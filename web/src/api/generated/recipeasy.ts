@@ -10092,7 +10092,9 @@ export const getUpdateImportDraftUrl = (jobId: string) => {
  * Replace an import's draft with the reviewed one, which also drops any raw extractor output.
  *
  * 409 once the import is saved, or if its stored draft was written by a newer Recipeasy. Moving a step photo (#310)
- * is an edit here, of the steps' `photos`; an id the import has no photo of (dismissed meanwhile) is dropped.
+ * is an edit here, of the steps' `photos`; an id the import has no photo of (dismissed meanwhile) is dropped. A step
+ * sent without `photos` keeps those of the stored step at its place, as long as the number of steps is the same;
+ * else they are on no step, still the import's.
  * @summary Update Import Draft
  */
 export const updateImportDraft = async (
@@ -10157,7 +10159,9 @@ export type UpdateImportDraftMutationVariables = { jobId: string; data: Draft };
  * Replace an import's draft with the reviewed one, which also drops any raw extractor output.
  *
  * 409 once the import is saved, or if its stored draft was written by a newer Recipeasy. Moving a step photo (#310)
- * is an edit here, of the steps' `photos`; an id the import has no photo of (dismissed meanwhile) is dropped.
+ * is an edit here, of the steps' `photos`; an id the import has no photo of (dismissed meanwhile) is dropped. A step
+ * sent without `photos` keeps those of the stored step at its place, as long as the number of steps is the same;
+ * else they are on no step, still the import's.
  * @summary Update Import Draft
  */
 export const useUpdateImportDraft = <

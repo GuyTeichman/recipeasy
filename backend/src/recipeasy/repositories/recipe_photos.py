@@ -27,12 +27,14 @@ def photo_paths(conn: sqlite3.Connection) -> set[str]:
     steps) refers to: what the start-up sweep keeps, a backup copies."""
     # Leave a table out and the sweep deletes its live photos at the next start (#176 added variants, #220 imports,
     # #310 their steps).
+    # An update backs up with the new code before the new schema is there: a table not made yet holds no photos.
+    step_photos = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'import_step_photo'")
     rows = conn.execute(
         'SELECT photo FROM recipe WHERE photo IS NOT NULL UNION SELECT path FROM step_photo '
         'UNION SELECT photo FROM variant WHERE photo IS NOT NULL '
         'UNION SELECT photo FROM import_job WHERE photo IS NOT NULL '
         'UNION SELECT suggested_photo FROM import_job WHERE suggested_photo IS NOT NULL '
-        'UNION SELECT path FROM import_step_photo'
+        + ('UNION SELECT path FROM import_step_photo' if step_photos.fetchone() else '')
     )
     return {row[0] for row in rows}
 

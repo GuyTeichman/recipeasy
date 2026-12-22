@@ -580,9 +580,15 @@ def update_import_draft(request: Request, conn: Connection, job_id: str, body: D
     """Replace an import's draft with the reviewed one, which also drops any raw extractor output.
 
     409 once the import is saved, or if its stored draft was written by a newer Recipeasy. Moving a step photo (#310)
-    is an edit here, of the steps' `photos`; an id the import has no photo of (dismissed meanwhile) is dropped.
+    is an edit here, of the steps' `photos`; an id the import has no photo of (dismissed meanwhile) is dropped. A step
+    sent without `photos` keeps those of the stored step at its place, as long as the number of steps is the same;
+    else they are on no step, still the import's.
     """
-    imports_repo.update_draft(conn, job_id, body.model_dump(mode='json', exclude=NOT_STORED))
+    document = body.model_dump(mode='json', exclude=NOT_STORED)
+    for step, sent in zip(document['steps'], body.steps, strict=True):
+        if 'photos' not in sent.model_fields_set:
+            del step['photos']
+    imports_repo.update_draft(conn, job_id, document)
     return _job_out(request, conn, job_id)
 
 

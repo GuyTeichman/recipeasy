@@ -266,13 +266,19 @@ def update_draft(conn: sqlite3.Connection, job_id: str, document: Any) -> None:
 
     InvalidFieldError where the draft breaks the schema; ConflictError once the job is saved; UnreadableError if
     the stored draft is of a version this Recipeasy does not know, which is never overwritten.
+
+    Steps that do not say their `photos` (a client that knows nothing of them, #310) keep those stored, by place, when
+    the draft still has as many steps.
     """
     try:
         draft = validate_draft(document)
     except DraftError as exc:
         raise InvalidFieldError(exc.loc, exc.message) from exc
+    unsaid = [i for i, step in enumerate(document.get('steps') or ()) if 'photos' not in step]
     with db.transaction(conn):
-        _writable(conn, job_id)
+        row = _writable(conn, job_id)
+        if unsaid and row['draft'] is not None:
+            _keep_stored_photos(parse_draft_text(row['draft']), draft, unsaid)
         _keep_own_photos(conn, job_id, draft)
         _set_draft(conn, job_id, dump_draft(draft), DRAFT_VERSION, None, None)
 
@@ -657,6 +663,15 @@ def _step_photos(conn: sqlite3.Connection, job_id: str) -> tuple[ImportStepPhoto
 def _drop_step_photos(conn: sqlite3.Connection, job_id: str) -> list[str]:
     rows = conn.execute('DELETE FROM import_step_photo WHERE import_job_id = ? RETURNING path', (job_id,)).fetchall()
     return [row['path'] for row in rows]
+
+
+def _keep_stored_photos(stored: dict[str, Any], draft: dict[str, Any], steps: Sequence[int]) -> None:
+    """Give these steps of the draft the photos the stored one has at their place, but any another step now names."""
+    if len(stored['steps']) != len(draft['steps']):
+        return
+    named = {photo_id for step in draft['steps'] for photo_id in step['photos']}
+    for i in steps:
+        draft['steps'][i]['photos'] = [p for p in stored['steps'][i]['photos'] if p not in named]
 
 
 def _keep_own_photos(conn: sqlite3.Connection, job_id: str, draft: dict[str, Any]) -> None:

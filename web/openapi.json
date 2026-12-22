@@ -5056,7 +5056,7 @@
           "imports"
         ],
         "summary": "Update Import Draft",
-        "description": "Replace an import's draft with the reviewed one, which also drops any raw extractor output.\n\n409 once the import is saved, or if its stored draft was written by a newer Recipeasy. Moving a step photo (#310)\nis an edit here, of the steps' `photos`; an id the import has no photo of (dismissed meanwhile) is dropped.",
+        "description": "Replace an import's draft with the reviewed one, which also drops any raw extractor output.\n\n409 once the import is saved, or if its stored draft was written by a newer Recipeasy. Moving a step photo (#310)\nis an edit here, of the steps' `photos`; an id the import has no photo of (dismissed meanwhile) is dropped. A step\nsent without `photos` keeps those of the stored step at its place, as long as the number of steps is the same;\nelse they are on no step, still the import's.",
         "operationId": "update_import_draft",
         "parameters": [
           {

@@ -253,6 +253,8 @@ class DatabaseLibrary(Library):
 
         def fetch_image(image_url: str) -> fetcher.FetchedPage:
             nonlocal interrupted
+            if interrupted:  # Ctrl-C at the dish's photo: the steps' are not fetched
+                raise fetcher.FetchError('the batch import was stopped')
             # The job is already stored when its photo is fetched (up to 30 s): a Ctrl-C there leaves a note on it and
             # lets the run report the item as captured before it stops, so a rerun's skip is the right one.
             try:
@@ -261,9 +263,15 @@ class DatabaseLibrary(Library):
                 interrupted = True
                 raise fetcher.FetchError('the batch import was stopped before it was fetched') from None
 
-        job_id = import_capture.capture_url(
-            self.conn, self.data_dir, url, fetch_page=self.fetch_page, fetch_image=fetch_image
-        )
+        try:
+            job_id = import_capture.capture_url(
+                self.conn, self.data_dir, url, fetch_page=self.fetch_page, fetch_image=fetch_image
+            )
+        except KeyboardInterrupt:  # e.g. while waiting for the step photos, which are fetched on other threads (#310)
+            stored = self.job_for_url(url)
+            if stored is None:
+                raise
+            raise batch_import.CaptureInterrupted(stored.id) from None
         if interrupted:
             raise batch_import.CaptureInterrupted(job_id)
         return job_id

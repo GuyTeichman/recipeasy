@@ -35,6 +35,7 @@ import codecs
 import json
 import math
 import re
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
@@ -238,6 +239,20 @@ def page_draft(body: bytes, charset: str | None, url: str) -> dict[str, Any] | N
         return prefer_metric(document, draft, draft_line)
     except Exception:  # noqa: BLE001 - an optional step on untrusted input may never cost the page's own draft
         return draft
+
+
+def step_images(document: str, url: str) -> list[str | None]:
+    """For each step of the draft `page_draft` gives, the photo the recipe data names for it alone (#310), or None.
+
+    Many sites name the dish's photo for every step: one named twice, or for the recipe itself, shows no step.
+    """
+    found = find_recipe(document)
+    if found is None:
+        return []
+    read = _Draft(found.node, found.index, url)
+    dish = read.build()['image_url']
+    named = Counter(read.step_images)
+    return [image if image != dish and named[image] == 1 else None for image in read.step_images]
 
 
 @dataclass(frozen=True)
@@ -665,14 +680,17 @@ class _Draft:
         self.draft['tags'] = tags
 
     def _image(self) -> None:
-        for entry in _entries(self.get('image')):
+        self.draft['image_url'] = self._image_url(self.get('image'))
+
+    def _image_url(self, value: Any) -> str | None:
+        for entry in _entries(value):
             entry = _deref(entry, self.index)
             raw = entry.get('url') or entry.get('contentUrl') if isinstance(entry, dict) else entry
             url = raw.strip() if isinstance(raw, str) else None
             # Kept as text only: never fetched here. Only an http(s) address, so it is never a script or data URL.
             if url and len(url) <= MAX_URL and _HTTP_URL.fullmatch(url):
-                self.draft['image_url'] = draft_schema.clean_text(url)
-                return
+                return draft_schema.clean_text(url)
+        return None
 
     # -- lines --
 
@@ -699,6 +717,7 @@ class _Draft:
 
     def _steps(self) -> None:
         steps: list[dict[str, Any]] = []
+        self.step_images: list[str | None] = []  # each step's own, beside `steps` (#310)
         self._visits = 0
         self._path: set[int] = set()
         self._read_instructions(self.get('recipeInstructions'), steps, None, 0)
@@ -753,10 +772,13 @@ class _Draft:
             self._read_instructions(children, steps, section, depth + 1)
             return section if len(steps) == before else None
         text = text or _first_text(entry.get('name'), self.index)
-        self._add_step(steps, text, entry.get('totalTime') or entry.get('performTime'), section)
+        duration = entry.get('totalTime') or entry.get('performTime')
+        self._add_step(steps, text, duration, section, self._image_url(entry.get('image')))
         return section if len(steps) == before else None
 
-    def _add_step(self, steps: list, text: str | None, duration: Any, section: str | None) -> None:
+    def _add_step(
+        self, steps: list, text: str | None, duration: Any, section: str | None, image: str | None = None
+    ) -> None:
         if not text:
             return
         if section:
@@ -777,6 +799,7 @@ class _Draft:
         step |= {'checked': [], 'input_lines': [], 'input_steps': [], 'portions': []}  # the cook's (#220)
         step['photos'] = []  # named once they are stored (#310)
         steps.append(step)
+        self.step_images.append(image)
 
     def _author_and_notes(self) -> None:
         names = []

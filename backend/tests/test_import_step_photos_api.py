@@ -5,7 +5,9 @@ The happy paths are flows (`integration/test_flow_import_step_photos.py`); these
 """
 
 import io
+import json
 import threading
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -14,14 +16,19 @@ from fastapi.testclient import TestClient
 from images import encode
 from model_fakes import CARD, FakeExtractor, ok, recipes
 from PIL import Image
+from test_import_photo_schema import migrated_to
 
-from recipeasy import db, photos
+from recipeasy import db, fetcher, pdf_pages, photos
+from recipeasy.backup import BackupError, make_snapshot
+from recipeasy.fetcher import FetchedPage, FetchError
 from recipeasy.main import create_app
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories import recipe_photos as photos_repo
 from recipeasy.services import import_capture, model_extraction, photo_suggestion
 from recipeasy.services.model_budget import Budget
 
+REAL_FETCH_IMAGE = fetcher.fetch_image  # before conftest replaces it for each test
+NOW = datetime(2026, 12, 18, 3, 0, tzinfo=UTC)
 BOX = {'page': 1, 'width': 200, 'height': 150, 'left': 100, 'top': 0, 'right': 200, 'bottom': 75}
 TWO = CARD | {'step_photos': [BOX | {'step': 0, 'best_guess': False}, BOX | {'step': 1, 'best_guess': True}]}
 
@@ -268,11 +275,31 @@ def test_discarding_deletes_them_and_reading_again_deletes_a_siblings(client, ex
     assert files(data_dir) == 0
 
 
-def test_the_sweep_and_a_backup_know_them(client, conn, data_dir):
+def test_the_sweep_and_a_backup_know_them(client, conn, data_dir, tmp_path):
     job = read(client, upload(client))
     kept = {photo.path for photo in imports_repo.get_job(conn, job['id']).step_photos}
     assert len(kept) == 2 and photos_repo.photo_paths(conn) == kept
     assert photos.sweep(data_dir, photos_repo.photo_paths(conn), grace_s=0) == []
+
+    backups = tmp_path / 'backups'
+    backups.mkdir()
+    taken = make_snapshot(data_dir, backups, now=NOW, allow_same_device=True)
+    copied = {f'photos/{path.name}' for path in (backups / taken.name / 'photos').iterdir()}
+    assert copied == kept
+    (data_dir / min(kept)).unlink()
+    with pytest.raises(BackupError, match='is missing from the data folder'):
+        make_snapshot(data_dir, backups, now=NOW + timedelta(days=1), allow_same_device=True)
+
+
+def test_a_database_from_before_them_is_backed_up(tmp_path):
+    # An update backs up with the new code first, the database still at the version before (29).
+    data_dir, backups = tmp_path / 'old', tmp_path / 'backups'
+    data_dir.mkdir()
+    backups.mkdir()
+    conn = migrated_to(data_dir, 29)
+    assert photos_repo.photo_paths(conn) == set()
+    conn.close()
+    assert make_snapshot(data_dir, backups, now=NOW, allow_same_device=True).snapshots == 1
 
 
 # ---- offering photos found any other way (the plain function) ----
@@ -322,15 +349,45 @@ def test_an_import_with_no_draft_takes_none_and_a_failure_leaves_no_file(client,
     assert files(data_dir) == 0
 
 
-def test_a_text_read_again_keeps_its_photos_on_no_step_until_placed(client, extractor, conn, data_dir):
+def test_a_text_read_again_keeps_its_photos_on_the_same_steps_while_there_are_as_many(
+    client, extractor, conn, data_dir
+):
     job_id = import_capture.capture_text(conn, data_dir, TYPED)
-    offered(conn, data_dir, job_id, [(0, photos.prepare(drawn()), False)])
-    extractor.replies = [ok(recipes(TWO))]  # boxes in a text mean nothing
+    photo = photos.prepare(drawn())
+    [first, second] = offered(conn, data_dir, job_id, [(0, photo, False), (1, photo, False)]).step_photos
+    answer(client.post(f'/api/imports/{job_id}/step-photos/{second.id}/accept'))
+    three = CARD | {'steps': ['Whisk.', 'Rest.', 'Bake.']}
+    extractor.replies = [ok(recipes(TWO)), ok(recipes(three))]  # boxes in a text mean nothing
 
     job = read(client, job_id, replace=True)
 
     assert job['draft']['title'] == CARD['title']
-    assert placed(job) == [[], []] and len(job['step_photos']) == 1 and files(data_dir) == 1
+    assert placed(job) == [[first.id], [second.id]]
+    assert [p['accepted'] for p in job['step_photos']] == [False, True]
+
+    # A step more: which is which is anyone's guess, so the cook places them.
+    job = read(client, job_id, replace=True)
+    assert placed(job) == [[], [], []]
+    assert [p['accepted'] for p in job['step_photos']] == [False, True] and files(data_dir) == 2
+
+
+def test_a_draft_saved_without_naming_photos_keeps_those_stored_by_place(client):
+    job = read(client, upload(client))
+    base, (first, second) = f'/api/imports/{job["id"]}', [photo['id'] for photo in job['step_photos']]
+    draft = job['draft']
+    silent = [{key: value for key, value in step.items() if key != 'photos'} for step in draft['steps']]
+
+    out = answer(client.put(f'{base}/draft', json=draft | {'steps': silent}))
+    assert placed(out) == [[first], [second]]
+
+    # One step says, taking the other's photo: it is on one step only.
+    out = answer(
+        client.put(f'{base}/draft', json=draft | {'steps': [silent[0] | {'photos': [first, second]}, silent[1]]})
+    )
+    assert placed(out) == [[first, second], []]
+    # As many steps no longer: not guessed at, and none is lost.
+    out = answer(client.put(f'{base}/draft', json=draft | {'steps': silent[:1]}))
+    assert placed(out) == [[]] and len(out['step_photos']) == 2
 
 
 # ---- cutting: pages, one budget, failures ----
@@ -384,6 +441,24 @@ def test_a_photo_on_another_page_of_a_pdf_read_in_parts_is_cut_from_the_right_pa
     assert len(found) == 2 and near(found[0], PAGE_COLOURS[3]) and near(found[1], PAGE_COLOURS[4])
 
 
+def test_a_page_is_read_once_however_its_boxes_are_ordered(client, extractor, monkeypatch):
+    # Two rounds over five pages, more than the images kept at a time.
+    order = [1, 2, 3, 4, 5, 1, 2, 3, 4, 5]
+    boxes = [LEFT | {'page': page, 'step': i % 2, 'best_guess': False} for i, page in enumerate(order)]
+    extractor.replies = [ok(recipes(CARD | {'step_photos': boxes}))]
+    reads = []
+    image_data = pdf_pages.image_data
+    monkeypatch.setattr(pdf_pages, 'image_data', lambda *args: reads.append(args[1]) or image_data(*args))
+
+    job = read(client, upload(client, scanned(PAGE_COLOURS), 'scan.pdf', 'application/pdf'))
+
+    assert reads == [1, 2, 3, 4, 5]
+    # Still offered in the reply's order: step 0 has the entries at even places, pages 1, 3, 5, 2, 4.
+    urls = {photo['id']: photo['url'] for photo in job['step_photos']}
+    found = [middle(client, urls[photo_id])[1] for photo_id in placed(job)[0]]
+    assert all(near(colour, PAGE_COLOURS[page - 1]) for colour, page in zip(found, [1, 3, 5, 2, 4], strict=True))
+
+
 def test_the_dish_is_cut_first_and_one_budget_covers_the_steps(client, extractor, data_dir, monkeypatch, caplog):
     # A clock that stands at 0 for the start and the dish's turn, then is past the budget.
     ticks = iter([0.0, 0.0])
@@ -417,3 +492,130 @@ def test_a_reading_that_cannot_be_stored_leaves_no_file(client, extractor, data_
         client.post(f'/api/imports/{job_id}/extract')
     assert files(data_dir) == 0
     assert answer(client.get(f'/api/imports/{job_id}'))['draft'] is None
+
+
+# ---- a web page's own (its recipe data, its article) ----
+
+SITE = 'https://kitchen.example/'
+WORDS = ['Whisk the eggs with the honey until pale.', 'Fold in the flour and bake for 40 minutes.']
+
+
+def web_page(article='', steps=WORDS, image=None) -> FetchedPage:
+    """An invented recipe page: `article` above the recipe data, whose steps may be texts or HowToSteps."""
+    data = {
+        '@context': 'https://schema.org',
+        '@type': 'Recipe',
+        'name': 'Invented honey cake',
+        'recipeIngredient': ['200 g flour', '3 eggs', '100 g honey'],
+        'recipeInstructions': [{'@type': 'HowToStep', 'text': s} if isinstance(s, str) else s for s in steps],
+    }
+    data |= {'image': image} if image else {}
+    html = f'<h1>Invented honey cake</h1>{article}<script type="application/ld+json">{json.dumps(data)}</script>'
+    return FetchedPage(url=SITE, media_type='text/html', charset='utf-8', body=html.encode())
+
+
+def told(*names) -> str:
+    """The article's method: a photo above each step's words."""
+    shown = zip(names, WORDS, strict=True)
+    return '<h2>How to make it</h2>' + ''.join(
+        f'<div><img src="/{name}.png"><p>{text}</p></div>' for name, text in shown
+    )
+
+
+def captured(conn, data_dir, page, fetch_image):
+    return imports_repo.get_job(
+        conn, import_capture.capture_url(conn, data_dir, SITE, fetch_page=lambda url: page, fetch_image=fetch_image)
+    )
+
+
+def picture(url) -> FetchedPage:
+    return FetchedPage(url=url, media_type='image/png', charset=None, body=drawn())
+
+
+def test_a_steps_own_photo_in_the_recipe_data_is_used_before_the_articles(client, conn, data_dir):
+    asked = []
+    own = {'@type': 'HowToStep', 'text': WORDS[0], 'image': {'@type': 'ImageObject', 'url': f'{SITE}own.png'}}
+    page = web_page(told('one', 'two'), [own, WORDS[1]])
+
+    job = captured(conn, data_dir, page, lambda url: asked.append(url) or picture(url))
+
+    assert sorted(asked) == [f'{SITE}own.png', f'{SITE}two.png']
+    assert [len(step['photos']) for step in job.draft['steps']] == [1, 1]
+    assert not any(photo.best_guess or photo.accepted for photo in job.step_photos)
+
+
+def test_the_dish_photo_named_for_every_step_is_no_step_photo(client, conn, data_dir):
+    asked = []
+    dish, other = f'{SITE}dish.png', f'{SITE}other.png'
+    three = [*WORDS, 'Leave to cool.']
+    for images in ([dish, None, None], [other, other, None]):
+        steps = [{'@type': 'HowToStep', 'text': t, 'image': i} for t, i in zip(three, images, strict=True)]
+        page = web_page(steps=steps, image=dish)
+        assert captured(conn, data_dir, page, lambda url: asked.append(url) or picture(url)).step_photos == ()
+    assert asked == [dish, dish]  # as the dish's photo alone
+
+
+def test_a_step_photo_that_fails_costs_only_itself(client, conn, data_dir):
+    def fetch(url):
+        if url.endswith('one.png'):
+            raise FetchError('the site answered with status 404')
+        return picture(url)
+
+    job = captured(conn, data_dir, web_page(told('one', 'two')), fetch)
+
+    assert [len(step['photos']) for step in job.draft['steps']] == [0, 1]
+    assert job.suggested_photo_note is None and files(data_dir) == 1
+
+
+def test_a_slow_site_holds_a_capture_only_so_long(client, conn, data_dir, monkeypatch):
+    monkeypatch.setattr(photo_suggestion, 'STEP_PHOTOS_S', 0.5)
+    release = threading.Event()
+
+    def fetch(url):
+        if url.endswith('one.png'):
+            release.wait(30)
+        return picture(url)
+
+    try:
+        job = captured(conn, data_dir, web_page(told('one', 'two')), fetch)
+        assert not release.is_set() and [len(step['photos']) for step in job.draft['steps']] == [0, 1]
+    finally:
+        release.set()
+
+
+@pytest.mark.parametrize('broken', ['read_article', 'match_step_photos'])
+def test_an_article_that_cannot_be_read_never_fails_the_capture(client, conn, data_dir, monkeypatch, broken):
+    def fail(*args):
+        raise RuntimeError('invented')
+
+    monkeypatch.setattr(import_capture, broken, fail)
+    job = captured(conn, data_dir, web_page(told('one', 'two')), picture)
+    assert job.draft['title'] == 'Invented honey cake' and job.step_photos == () and files(data_dir) == 0
+
+
+def test_photos_are_not_put_on_a_draft_changed_while_they_were_fetched(client, conn, data_dir):
+    def fetch(url):
+        [job] = answer(client.get('/api/imports'))
+        draft = answer(client.get(f'/api/imports/{job["id"]}'))['draft']
+        answer(client.put(f'/api/imports/{job["id"]}/draft', json=draft | {'steps': draft['steps'][1:]}))
+        return picture(url)
+
+    job = captured(conn, data_dir, web_page(told('one', 'two')), fetch)
+    assert len(job.draft['steps']) == 1 and job.step_photos == () and files(data_dir) == 0
+
+
+def test_a_private_address_in_an_article_is_never_reached(client, conn, data_dir):
+    # The real fetcher, no network under it: a private address is refused before any connection.
+    article = told('one', 'two').replace('src="/one.png"', 'src="http://192.168.1.1/one.png"')
+    refused = []
+
+    def fetch(url):
+        if '192.168' not in url:
+            return picture(url)
+        with pytest.raises(FetchError) as error:
+            REAL_FETCH_IMAGE(url, limits=photo_suggestion.PAGE_PHOTO_LIMITS)
+        refused.append(str(error.value))
+        raise error.value
+
+    job = captured(conn, data_dir, web_page(article), fetch)
+    assert len(refused) == 1 and [len(step['photos']) for step in job.draft['steps']] == [0, 1]

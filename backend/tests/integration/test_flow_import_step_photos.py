@@ -1,17 +1,23 @@
 """A scanned page with step photos → model reading → photos offered on their steps → accepted → saved on the recipe's
-steps (#310); the same for a variant, which can keep none, and for a page read again.
+steps (#310); the same for a variant, which can keep none, for a page read again, and for a web page whose article
+shows them.
 
-The model is `model_fakes.FakeExtractor` at the provider interface; nothing is sent anywhere. The page is drawn here,
-each photo one plain colour, so a crop's expected pixels are known from the drawing alone.
+The model is `model_fakes.FakeExtractor` at the provider interface, and web pages come from the real fetcher over a mock
+transport; nothing is sent anywhere. Pages are drawn or written here, each photo one plain colour, so a crop's
+expected pixels are known from the drawing alone.
 """
 
 import io
+from functools import partial
 
+import httpx
 import pytest
-from flows import get, post, put, review_body
+from flows import PUBLIC, get, post, put, review_body, serve_page
 from images import encode
 from model_fakes import CARD, FakeExtractor, ok, recipes
 from PIL import Image
+
+from recipeasy.fetcher import FetchLimits, fetch_image
 
 RED, GREEN, BLUE, YELLOW = (220, 30, 30), (30, 180, 30), (30, 30, 220), (230, 220, 30)
 WHITE = (255, 255, 255)
@@ -188,3 +194,65 @@ def test_reading_the_page_again_replaces_the_photos_and_leaves_no_file(client, e
 
     assert post(client, f'{base}/extract?replace=true', None, status=200)['step_photos'] == []
     assert files(data_dir) == set()
+
+
+# An invented recipe page in French: the article tells the three steps again, a photo above each, below the dish's.
+ARTICLE_PAGE = """<html><head><script type="application/ld+json">{"@context": "https://schema.org", "@type": "Recipe",
+"name": "Gâteau inventé", "recipeIngredient": ["200 g de farine", "3 oeufs"], "recipeInstructions": [
+"Fouetter les oeufs avec le sucre roux.", "Incorporer la farine et la levure.", "Verser dans un moule et enfourner."
+]}</script></head><body><h1>Gâteau inventé</h1><img src="/red.png"><p>Un gâteau tout simple.</p>
+<h2>Les étapes, method</h2>
+<div><img src="/green.png"><p>On commence par fouetter les oeufs et le sucre roux.</p></div>
+<div><img src="/blue.png"><p>Puis on ajoute la farine et la levure, sans trop mélanger.</p></div>
+<div><img src="/yellow.png"><p>Il reste à verser la pâte dans le moule beurré, puis enfourner.</p></div>
+</body></html>"""
+
+
+def test_a_web_pages_article_photos_are_offered_kept_through_translation_and_saved(app, client, extractor, data_dir):
+    colours = {'/red.png': RED, '/green.png': GREEN, '/blue.png': BLUE, '/yellow.png': YELLOW}
+    asked = []
+
+    def image(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.path)
+        body = encode(Image.new('RGB', (90, 60), colours[request.url.path]), 'PNG')
+        return httpx.Response(200, headers={'content-type': 'image/png'}, stream=httpx.ByteStream(body))
+
+    app.state.fetch_page = serve_page(ARTICLE_PAGE.encode())
+    app.state.fetch_image = partial(
+        fetch_image,
+        limits=FetchLimits(),
+        resolve=lambda host, port: [PUBLIC],
+        transport=httpx.MockTransport(image),
+    )
+
+    job = post(client, '/api/imports/url', {'url': 'https://example.com/gateau'})
+
+    assert sorted(asked) == ['/blue.png', '/green.png', '/yellow.png']  # never the dish's: it shows no step
+    assert [[look(client, p['url'])[1] for p in photos] for photos in on_steps(job)] == [[GREEN], [BLUE], [YELLOW]]
+    assert [(p['accepted'], p['best_guess']) for p in job['step_photos']] == [(False, False)] * 3
+
+    # The model reads the page into English, in as many steps: the photos stay with theirs.
+    steps = ['Whisk the eggs with the brown sugar.', 'Fold in the flour.', 'Pour into a tin and bake.']
+    english = CARD | {'steps': steps}
+    extractor.replies = [ok(recipes(english))]
+    base = f'/api/imports/{job["id"]}'
+    job = post(client, f'{base}/extract?replace=true', None, status=200)
+    assert [step['text'] for step in job['draft']['steps']] == english['steps']
+    [green], [blue], [yellow] = on_steps(job)
+    assert [look(client, p['url'])[1] for p in (green, blue, yellow)] == [GREEN, BLUE, YELLOW]
+
+    # One used, one dismissed, one used and moved to the first step.
+    post(client, f'{base}/step-photos/{green["id"]}/accept', None, status=200)
+    assert client.delete(f'{base}/step-photos/{blue["id"]}').status_code == 204
+    job = post(client, f'{base}/step-photos/{yellow["id"]}/accept', None, status=200)
+    body = body_of(job)
+    body['steps'][0]['photos'], body['steps'][2]['photos'] = [green['id'], yellow['id']], []
+    recipe = post(client, f'{base}/save', body)
+
+    saved = get(client, f'/api/recipes/{recipe["id"]}')
+    assert [[look(client, p['url']) for p in step['photos']] for step in saved['steps']] == [
+        [((90, 60), GREEN), ((90, 60), YELLOW)],
+        [],
+        [],
+    ]
+    assert files(data_dir) == {file_of(green['url']), file_of(yellow['url'])}

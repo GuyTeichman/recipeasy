@@ -344,7 +344,7 @@ class Suggested:
 def _suggested_photos(document: ModelDocument, read: ReadReply, data_dir: Path, job_id: str) -> list[Suggested] | None:
     """The photos cut for each draft, stored, by draft; None for a text document, whose suggestions (from its page, at
     capture) a reading leaves alone. A box that gives none is logged with why (#246). Every dish is cut before any
-    step, all within one budget."""
+    step, all within one budget, and the steps' in page order, so that a page's image is not read again for each box."""
     if document.kind not in ('image', 'pdf') or not document.data:
         return None
     stored: list[str] = []
@@ -373,10 +373,15 @@ def _suggested_photos(document: ModelDocument, read: ReadReply, data_dir: Path, 
 
     try:
         dishes = [box and cut(box, n, 'dish photo') for n, box in enumerate(read.photos, 1)]
-        steps: list[list[StepPhotoOffer]] = []
-        for n, boxes in enumerate(read.step_photos, 1):
-            cuts = [(photo, cut(photo.box, n, f'photo of step {photo.step + 1}')) for photo in boxes]
-            steps.append([StepPhotoOffer(photo.step, path, photo.best_guess) for photo, path in cuts if path])
+        wanted = [(n, i, photo) for n, boxes in enumerate(read.step_photos) for i, photo in enumerate(boxes)]
+        cuts = {
+            (n, i): cut(photo.box, n + 1, f'photo of step {photo.step + 1}')
+            for n, i, photo in sorted(wanted, key=lambda entry: entry[2].box.page or 0)
+        }
+        steps: list[list[StepPhotoOffer]] = [[] for _ in read.step_photos]
+        for n, i, photo in wanted:  # offered in the order the model gave
+            if (path := cuts[n, i]) is not None:
+                steps[n].append(StepPhotoOffer(photo.step, path, photo.best_guess))
     except BaseException:
         for path in stored:
             photos.remove(data_dir, path)
@@ -665,8 +670,8 @@ def _store(
 
     `suggested` holds the photos already stored for each draft, or None to leave suggestions alone: each job stored is
     offered its own, those it was offered before deleted, and any for a draft skipped deleted too. Its step photos go
-    with the draft replaced (#310), accepted ones too. Left alone, they stay the import's but are on no step of the new
-    draft, for the cook to place or dismiss.
+    with the draft replaced (#310), accepted ones too. Left alone (a page read again, often to translate it), they are
+    on the same steps of the new draft, by place, if it has as many; else on none, for the cook to place or dismiss.
     """
     unused: list[str] = []
     drafts = [prepare_draft(conn, job.id, draft) for draft in read.drafts]  # reads the catalogue; no write yet
@@ -689,6 +694,9 @@ def _store(
         for draft in drafts[1:]:
             skip = fold(draft['title'] or '') in saved
             ids.append(None if skip else imports_repo.create_sibling(conn, job.id))
+        if suggested is None and job.draft is not None and len(job.draft['steps']) == len(drafts[0]['steps']):
+            for step, was in zip(drafts[0]['steps'], job.draft['steps'], strict=True):
+                step['photos'] = was['photos']
         for index, draft in enumerate(drafts):
             job_id = ids[index]
             if job_id is None:

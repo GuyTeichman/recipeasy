@@ -11,6 +11,8 @@ a photo the app wrote. It is only ever offered: the cook accepts it (it becomes 
   it. Where each image lies, and the pixels of the one chosen, are read from the file in the isolated, time-limited
   PDF worker, never rendered. The image on top that holds most of the box is cut, only where the box lies on it; a box
   over no image, or over one drawn turned, gives no suggestion.
+- **A page's step photos (a URL import, #310):** those its recipe data names for a step, or its article shows beside the
+  step's words (`domain/article.py`), fetched the same way, a few at once, all within one time limit.
 - **A page's own photo (a URL import):** the `image_url` its schema.org data or og:image names, fetched when the page
   is captured, through the same fetcher and its rules (public addresses only, each redirect checked again, bytes and
   time limited). A fetch that fails gives no suggestion and a quiet note; it never holds up the import.
@@ -25,7 +27,9 @@ would be cut instead of the photo beneath.
 import io
 import logging
 import sqlite3
+import threading
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -139,6 +143,43 @@ def offer_step_photos(
         raise
     for path in unused:
         photos.remove(data_dir, path)
+
+
+# Fetching a page's step photos (#310): how long it may hold up a capture in all, and how many are fetched at once.
+STEP_PHOTOS_S = 20.0
+STEP_PHOTO_FETCHES = 4
+
+
+def step_photos_from_page(
+    wanted: Sequence[tuple[int, str]], fetch_image: Callable[[str], FetchedPage]
+) -> list[tuple[int, photos.PreparedPhoto, bool]]:
+    """The photos at these (step index, address) pairs, for `offer_step_photos`, in order.
+
+    One that fails, or is not there within STEP_PHOTOS_S of the start, is left out and logged. A fetch still going then
+    is not waited for: it ends at its own time limit, and what it brings is dropped.
+    """
+    decoding = threading.Lock()  # a decoded photo is large, so one at a time however many are fetched
+
+    def fetch(url: str) -> photos.PreparedPhoto:
+        fetched = fetch_image(url)
+        with decoding:
+            return photos.prepare(fetched.body)
+
+    pool = ThreadPoolExecutor(STEP_PHOTO_FETCHES, thread_name_prefix='step-photo')
+    try:
+        fetches = [pool.submit(fetch, url) for _, url in wanted]
+        wait(fetches, timeout=STEP_PHOTOS_S)
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    found = []
+    for (step, _), fetching in zip(wanted, fetches, strict=True):
+        if fetching.cancelled() or not fetching.done():
+            log.info('a photo of step %d was not fetched in time', step + 1)
+        elif (error := fetching.exception()) is not None:  # never the address: it may carry a token
+            log.info('a photo of step %d could not be fetched (%s)', step + 1, type(error).__name__)
+        else:
+            found.append((step, fetching.result(), False))
+    return found
 
 
 def fetch_page_photo(url: str) -> FetchedPage:
