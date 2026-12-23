@@ -4,6 +4,14 @@ The other view and shopping list tests assert the fields each rule is about; the
 key order included, over one invented library built through the API. The expected replies are the files in
 `fixtures/shown/`, with ids written as names ('layers/lines/1') and a photo's version as 'VERSION'.
 
+When a reply is meant to change (a new field, say), rewrite the files, from the repo root:
+
+    REWRITE_SHOWN_PAGES=1 uv run --project backend pytest backend/tests/test_shown_pages_api.py
+
+(in PowerShell, `$env:REWRITE_SHOWN_PAGES = '1'` first, and `Remove-Item Env:REWRITE_SHOWN_PAGES` after). Every test
+then fails on purpose, so a rewrite never passes for a check. Read the whole `git diff` of `fixtures/shown/` before
+committing it: the files are only worth what that reading is, and anything in it you did not mean to change is a bug.
+
 The kitchen region is EU (medium egg 51 g, large 60 g). The arithmetic behind the numbers, by hand:
 
 - **Sponge** (US region, 1 layer, weighs 400 g): 120 g flour (0.5 g/ml), 2 large eggs (US: 50 g each), 1 tsp rising
@@ -20,6 +28,7 @@ The kitchen region is EU (medium egg 51 g, large 60 g). The arithmetic behind th
 """
 
 import json
+import os
 import re
 from pathlib import Path
 
@@ -29,6 +38,8 @@ from images import encode
 from PIL import Image
 
 EXPECTED = Path(__file__).parent / 'fixtures' / 'shown'
+# Not a RECIPEASY_* name: the tests' isolation clears those.
+REWRITE = bool(os.environ.get('REWRITE_SHOWN_PAGES'))
 UUID = re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 VERSION = re.compile(r'\?v=[0-9a-f]{32}')
 READ_ONLY = ('ingredient_name', 'normalised_quantity', 'normalised_unit', 'scaled_by', 'sub_recipe_factor')
@@ -224,10 +235,43 @@ def take_butter_out_of_the_sponge(library):
     assert response.status_code == 200, response.text
 
 
+WIDTH = 116
+
+
+def laid_out(value, indent=0, used=0):
+    """`value` as JSON text for a reader: what fits on a line stays on it, short fields share one."""
+    whole = json.dumps(value, ensure_ascii=False)
+    if not isinstance(value, dict | list) or indent + used + len(whole) <= WIDTH:
+        return whole
+    keyed = isinstance(value, dict)
+    items = [(f'{json.dumps(key)}: ', item) for key, item in value.items()] if keyed else [('', item) for item in value]
+    rows, row = [], ''
+    for index, (key, item) in enumerate(items):
+        comma = ',' if index < len(items) - 1 else ''
+        text = f'{key}{json.dumps(item, ensure_ascii=False)}{comma}'
+        plain = not isinstance(item, dict | list) or not item
+        if row and not (plain and indent + 2 + len(row) + len(text) + 1 <= WIDTH):
+            rows.append(row)
+            row = ''
+        if plain:
+            row = f'{row} {text}' if row else text
+        else:
+            rows.append(f'{key}{laid_out(item, indent + 2, len(key))}{comma}')
+    if row:
+        rows.append(row)
+    start, end = '{}' if keyed else '[]'
+    pad = ' ' * (indent + 2)
+    return '\n'.join([start, *(pad + text for text in rows), ' ' * indent + end])
+
+
 def check(library, response, name):
     """The reply is the expected file's JSON, its key order and number types included."""
-    expected = json.loads((EXPECTED / f'{name}.json').read_text(encoding='utf-8'))
+    path = EXPECTED / f'{name}.json'
     found = json.loads(library.readable(response))
+    if REWRITE:
+        path.write_text(laid_out(found) + '\n', encoding='utf-8', newline='\n')
+        pytest.fail(f'rewrote {path.name}, checked nothing: read its diff, then run without REWRITE_SHOWN_PAGES')
+    expected = json.loads(path.read_text(encoding='utf-8'))
     assert found == expected
     assert json.dumps(found) == json.dumps(expected)
 
