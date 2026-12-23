@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- An import read by the model no longer stalls for seconds on a yield text with a very long run of spaces (#267).
+
 ## [0.5.0] - 2026-12-22
 
 ### Added
