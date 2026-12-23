@@ -10,6 +10,7 @@ import type {
 import { getGetIngredientQueryKey } from '../api/generated/recipeasy';
 import { type Call, fakeApi, type Routes } from '../test/fakeApi';
 import { renderApp } from '../test/render';
+import { settled } from '../test/settled';
 
 /** An invented ingredient using every field, as GET /api/ingredients/:id returns it. */
 function quailEgg(): IngredientOut {
@@ -441,6 +442,7 @@ describe('edit ingredient page', () => {
     expect(screen.getAllByLabelText('Size')[2]).toHaveAccessibleDescription(
       'Medium is already listed for the US.',
     );
+    await settled();
     expect(calls.some((c) => c.method === 'PUT')).toBe(false);
     // Moving the other row out of the way settles it.
     fireEvent.change(screen.getAllByLabelText('Region')[1]!, { target: { value: 'all' } });
@@ -616,6 +618,7 @@ describe('new ingredient page', () => {
       'yes',
     ]);
     // Nothing is sent until the cook saves, and then exactly what the form shows.
+    await settled();
     expect(calls.some((c) => c.method === 'POST')).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Create ingredient' }));
     expect(await screen.findByText('Ingredient created.')).toBeVisible();

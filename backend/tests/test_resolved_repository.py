@@ -6,11 +6,11 @@ variant, edit a base) on a really migrated database, using an invented layer cak
 """
 
 import json
-import time
-import uuid
 from dataclasses import replace
 
 import pytest
+from cpu_time import cpu_time_under
+from helpers import new_id
 
 from recipeasy.domain.catalogue import Ingredient, Tag
 from recipeasy.domain.errors import InvalidFieldError
@@ -21,10 +21,6 @@ from recipeasy.repositories import catalogue, resolved
 from recipeasy.repositories import recipes as recipe_repo
 from recipeasy.repositories import tags as tags_repo
 from recipeasy.repositories import variants as variant_repo
-
-
-def new_id() -> str:
-    return str(uuid.uuid4())
 
 
 def add_ingredient(conn, name) -> Ingredient:
@@ -316,10 +312,20 @@ def test_adding_a_tag_the_base_has_changes_nothing(conn, bakery):
 # ---- cost ----
 
 
-def test_rebuilding_200_recipes_with_variants_stays_well_under_a_second(conn, bakery, monkeypatch):
-    # Measures the headroom of rebuilding everything on every save (decision 1). Seeded directly through the
-    # repositories with the rebuild switched off, then one full rebuild timed: 200 recipes, 50 with a variant,
+def test_rebuilding_200_recipes_with_variants_reads_no_more_often_than_rebuilding_three(conn, bakery, monkeypatch):
+    # Every save rebuilds everything (decision 1), so its cost must not hide a query per recipe. Seeded directly
+    # through the repositories with the rebuild switched off, then one full rebuild: 200 recipes, 50 with a variant,
     # half of them assemblies using two of the others.
+    def rebuild() -> tuple[int, int]:
+        reads = []
+        conn.set_trace_callback(lambda sql: reads.append(sql) if sql.lstrip().upper().startswith('SELECT') else None)
+        try:
+            return resolved.rebuild_all(conn), len(reads)
+        finally:
+            conn.set_trace_callback(None)
+
+    few, reads_for_few = rebuild()
+    assert few == 3
     monkeypatch.setattr(resolved, 'rebuild_all', lambda conn: 0)
     made: list[Recipe] = []
     for n in range(200):
@@ -331,9 +337,7 @@ def test_rebuilding_200_recipes_with_variants_stays_well_under_a_second(conn, ba
         if n % 4 == 0:
             create_variant(conn, made[-1], 'Quick', [SetMeta(op='set_meta', total_time_s=600)])
     monkeypatch.undo()
-    start = time.perf_counter()
-    count = resolved.rebuild_all(conn)
-    elapsed = time.perf_counter() - start
+    with cpu_time_under(5):  # and no blow-up in the work between the reads
+        count, reads = rebuild()
     assert count == 3 + 200 + 50
-    print(f'rebuilt {count} resolved recipes in {elapsed * 1000:.0f} ms')
-    assert elapsed < 5  # generous for a slow CI runner; measured locally in the PR description
+    assert reads == reads_for_few

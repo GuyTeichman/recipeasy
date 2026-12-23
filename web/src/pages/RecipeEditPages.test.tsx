@@ -5,6 +5,7 @@ import type { RecipeOut, RecipeView } from '../api/generated/recipeasy.schemas';
 import { DISCARD_QUESTION } from '../recipe-form/useUnsavedChangesWarning';
 import { type Answer, fakeApi, type Routes } from '../test/fakeApi';
 import { renderApp } from '../test/render';
+import { settled } from '../test/settled';
 import { UNITS } from '../test/units';
 import { lineOut, lineView, recipeOut, recipeView, stepOut, stepView } from '../test/builders';
 
@@ -518,6 +519,7 @@ describe('photo on the edit page', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Remove photo' }));
 
+    await settled();
     expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(0);
     expect(screen.getByRole('img', { name: 'Photo of Test soda bread' })).toBeInTheDocument();
   });
@@ -698,6 +700,7 @@ describe('step photos on the edit page', () => {
     const caption = within(await stepPhotos()).getByLabelText('Caption for photo 1 of step 1');
     fireEvent.blur(caption);
 
+    await settled();
     expect(calls.some((c) => c.method === 'PATCH')).toBe(false);
   });
 
@@ -758,6 +761,7 @@ describe('step photos on the edit page', () => {
       within(await stepPhotos()).getByRole('button', { name: 'Remove photo 1 of step 1' }),
     );
 
+    await settled();
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
   });
 
@@ -851,7 +855,7 @@ describe('step photos on the edit page: overlapping and failed changes', () => {
     patch.release();
 
     // Let the reply land and the cache update before looking.
-    await new Promise((done) => setTimeout(done, 20));
+    await settled();
     expect(caption).toHaveValue('Soft peaks');
   });
 

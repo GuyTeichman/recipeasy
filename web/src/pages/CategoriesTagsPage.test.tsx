@@ -9,6 +9,7 @@ import type {
 } from '../api/generated/recipeasy.schemas';
 import { type Call, fakeApi, type Routes } from '../test/fakeApi';
 import { renderApp, stubFetch } from '../test/render';
+import { settled } from '../test/settled';
 
 const PATH = '/categories-and-tags';
 
@@ -534,7 +535,7 @@ describe('the type tag hierarchy (#317)', () => {
     const before = reads();
     finish();
     await waitFor(() => expect(reads()).toBeGreaterThan(before));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await settled();
     expect(nameBox()).toHaveValue('Icings');
   });
 

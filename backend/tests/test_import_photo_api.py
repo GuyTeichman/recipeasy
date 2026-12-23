@@ -23,11 +23,6 @@ TEXT = 'Invented lemon loaf\n\n200 g flour\n2 eggs\n\nMix and bake.'
 
 
 @pytest.fixture
-def data_dir(tmp_path):
-    return tmp_path / 'data'
-
-
-@pytest.fixture
 def client(data_dir):
     with TestClient(create_app(data_dir=data_dir)) as test_client:
         yield test_client

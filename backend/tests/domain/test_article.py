@@ -1,8 +1,7 @@
 """Reading a recipe page's article (#310, #311): its introduction, and its step photos. Every page here is invented."""
 
-import time
-
 import pytest
+from cpu_time import cpu_time_under
 
 from recipeasy.domain.article import MAX_PHOTOS, MAX_PHOTOS_PER_STEP, ArticlePhoto, match_step_photos, read_article
 
@@ -518,6 +517,5 @@ def test_a_site_name_in_a_first_main_heading_does_not_start_the_introduction():
     ],
 )
 def test_hostile_pages_are_read_in_bounded_time(document):
-    started = time.monotonic()
-    match_step_photos(read_article(document, BASE), STEPS * 50)
-    assert time.monotonic() - started < 15
+    with cpu_time_under(15):
+        match_step_photos(read_article(document, BASE), STEPS * 50)

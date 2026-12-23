@@ -5,18 +5,13 @@ from a version 4 database holding invented recipes, written as version 4 could w
 """
 
 import json
-import shutil
 import sqlite3
-import uuid
 
 import pytest
+from helpers import migrated_to, new_id
 
 from recipeasy import db
 from recipeasy.repositories import recipes as recipe_repo
-
-
-def new_id() -> str:
-    return str(uuid.uuid4())
 
 
 def add_recipe(conn, title='Sponge') -> str:
@@ -57,19 +52,8 @@ def rejects(conn, sql, params=(), match=None):
 # ---- upgrading a version 4 database ----
 
 
-def migrated_to_version_4(tmp_path) -> sqlite3.Connection:
-    """A database migrated with only the migrations that had shipped by version 4."""
-    shipped = tmp_path / 'migrations-v4'
-    shipped.mkdir()
-    for path in sorted(db.MIGRATIONS_DIR.glob('000[1234]_*.sql')):
-        shutil.copy(path, shipped / path.name)
-    conn = db.connect(tmp_path / 'v4.db')
-    assert db.migrate(conn, shipped) == [1, 2, 3, 4]
-    return conn
-
-
 def test_0005_applies_to_a_version_4_database_and_keeps_its_recipes(tmp_path):
-    conn = migrated_to_version_4(tmp_path)
+    conn = migrated_to(tmp_path, 4)
     # Written with plain SQL, as version 4 could: a sponge, and a layer cake taking 2x sponge,
     # with a step using that line.
     butter = conn.execute("SELECT id FROM ingredient WHERE name_key = 'butter'").fetchone()[0]

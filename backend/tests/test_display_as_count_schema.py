@@ -7,9 +7,9 @@ fully migrated database is checked for.
 
 import shutil
 import sqlite3
-import uuid
 
 import pytest
+from helpers import migrated_to, new_id
 
 from recipeasy import db
 from recipeasy.repositories import catalogue as repo
@@ -18,21 +18,6 @@ from recipeasy.repositories import recipes as recipe_repo
 EGG = 'a3a6b963-6907-4629-95a0-320bde2fd067'
 EGG_WHITE = 'e8683088-8ea9-43c2-8126-c70777236012'
 EGG_YOLK = '2a3ae74a-bfd0-4927-b3a9-64ab6458da4b'
-
-
-def new_id() -> str:
-    return str(uuid.uuid4())
-
-
-def migrated_to_version_9(tmp_path) -> sqlite3.Connection:
-    """A database migrated with only the migrations that had shipped by version 9."""
-    shipped = tmp_path / 'migrations-v9'
-    shipped.mkdir()
-    for path in sorted(db.MIGRATIONS_DIR.glob('000[123456789]_*.sql')):
-        shutil.copy(path, shipped / path.name)
-    conn = db.connect(tmp_path / 'v9.db')
-    assert db.migrate(conn, shipped) == [1, 2, 3, 4, 5, 6, 7, 8, 9]
-    return conn
 
 
 def flagged(conn) -> dict[str, str]:
@@ -61,7 +46,7 @@ def test_the_column_takes_only_0_or_1(tmp_path):
 
 
 def test_0010_upgrades_a_version_9_database_and_yields_to_the_users_edits(tmp_path):
-    conn = migrated_to_version_9(tmp_path)
+    conn = migrated_to(tmp_path, 9)
     # Plain SQL, as version 9 wrote it. The user weighed their own eggs (an edited row, still an egg),
     # renamed the seeded egg white to something else, deleted the seeded yolk, and added a quail egg.
     conn.execute('UPDATE ingredient SET density_g_per_ml = 1.03, density_source = ? WHERE id = ?', ('my jug', EGG))

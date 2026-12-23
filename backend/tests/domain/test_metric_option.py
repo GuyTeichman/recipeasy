@@ -10,9 +10,9 @@ ours) and the line parser's rules: metric units are read as written at high conf
 """
 
 import json
-import time
 
 import pytest
+from cpu_time import cpu_time_under
 
 from recipeasy.domain.draft import validate_draft
 from recipeasy.domain.schema_org import page_draft
@@ -360,9 +360,8 @@ def test_plugin_data_past_its_size_limit_is_not_read():
     script = wprm_script({'recipe-9001': ('Invented pandan dumplings', us_ingredients())}).replace(
         '{"recipe-9001"', json.dumps(padding)[:-1] + ', "recipe-9001"'
     )
-    start = time.perf_counter()
-    draft = draft_of(wprm_page(script=script))
-    assert time.perf_counter() - start < 5
+    with cpu_time_under(5):
+        draft = draft_of(wprm_page(script=script))
     assert_fallback(draft)
 
 
@@ -383,9 +382,8 @@ def test_too_many_recipes_fall_back():
 
 def test_many_unit_buttons_cost_little():
     buttons = BUTTONS + '<button class="wprm-unit-conversion" data-system="3">Metric</button>' * 5_000
-    start = time.perf_counter()
-    draft = draft_of(wprm_page(buttons=buttons))
-    assert time.perf_counter() - start < 5
+    with cpu_time_under(5):
+        draft = draft_of(wprm_page(buttons=buttons))
     # System 3 is not one the data has: the label is ambiguous, so the units decide (system 2: grams).
     assert parts(draft)[0][1] == '250 g'
 

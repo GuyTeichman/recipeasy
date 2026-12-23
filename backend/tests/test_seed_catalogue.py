@@ -198,7 +198,8 @@ def test_categories_form_a_hierarchy(conn):
     assert seeded(conn, 'Ground almonds').category_id == categories['Nuts'].id
 
 
-def test_ids_are_fixed_across_installs(conn, tmp_path):
+def test_ids_are_fixed_across_installs(conn, tmp_path, every_database_migrated):
+    # Two installs that each ran the migrations: a copy would have the same ids whatever they do.
     other = db.open_database(tmp_path / 'other-install')
     ids = {i.name: i.id for i in repo.list_ingredients(conn)}
     assert {i.name: i.id for i in repo.list_ingredients(other)} == ids

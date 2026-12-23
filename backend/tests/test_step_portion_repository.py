@@ -4,10 +4,10 @@ State is built through the repositories' own operations (create an ingredient, c
 really migrated database, using invented recipes and ingredients.
 """
 
-import uuid
 from dataclasses import replace
 
 import pytest
+from helpers import new_id
 
 from recipeasy.domain.catalogue import Ingredient
 from recipeasy.domain.errors import InvalidFieldError
@@ -16,10 +16,6 @@ from recipeasy.repositories import catalogue
 from recipeasy.repositories import recipes as repo
 
 HALF = Portion('fraction', 0.5)
-
-
-def new_id() -> str:
-    return str(uuid.uuid4())
 
 
 def create_slice(conn, portions_spread=(), portions_top=()) -> Recipe:

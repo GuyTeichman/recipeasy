@@ -5,6 +5,7 @@ import type { Draft, ImportJobOut, RecipeOut } from '../api/generated/recipeasy.
 import { NOT_READ_ERROR } from '../import-review/review';
 import { type Call, fakeApi, type Routes } from '../test/fakeApi';
 import { renderApp, stubFetch } from '../test/render';
+import { settled } from '../test/settled';
 import { UNITS } from '../test/units';
 import { REPLACE_QUESTION, REPLACE_TYPED_QUESTION } from '../import-review/extract';
 import { REMOVE_IMPORT_PHOTO_QUESTION } from '../import-review/ImportPhoto';
@@ -1962,7 +1963,7 @@ describe('reading the original with a model: review of #215', () => {
     await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue('Test oat bars'));
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'My j2 edit' } });
     answer([200, photoJob({ draft: honeyCake() })]);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await settled();
     expect(screen.getByLabelText('Title')).toHaveValue('My j2 edit');
   });
 

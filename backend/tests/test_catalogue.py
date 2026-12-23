@@ -1,13 +1,8 @@
-import uuid
-
 import pytest
+from helpers import new_id
 
 from recipeasy.domain.catalogue import Ingredient, IngredientCategory, ItemSize, ItemWeight, Tag, with_animal_derived
 from recipeasy.domain.errors import InvalidFieldError
-
-
-def new_id() -> str:
-    return str(uuid.uuid4())
 
 
 def test_item_sizes_are_each_and_s_to_xl():

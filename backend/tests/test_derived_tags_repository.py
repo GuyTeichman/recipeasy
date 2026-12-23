@@ -6,10 +6,10 @@ invented recipes. Every ingredient is created here, never taken from the seed, s
 test's own. Expected values are worked out by hand from the design doc's tables, in comments.
 """
 
-import uuid
 from dataclasses import replace
 
 import pytest
+from helpers import new_id
 
 from recipeasy.domain.catalogue import Ingredient
 from recipeasy.domain.derived_tags import FLAG_KEYS, TAG_KEYS
@@ -20,10 +20,6 @@ from recipeasy.domain.variant import Variant
 from recipeasy.repositories import catalogue, resolved, settings
 from recipeasy.repositories import recipes as recipe_repo
 from recipeasy.repositories import variants as variant_repo
-
-
-def new_id() -> str:
-    return str(uuid.uuid4())
 
 
 def ingredient(conn, name, *yes: str, **recorded: bool) -> Ingredient:

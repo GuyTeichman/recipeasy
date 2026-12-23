@@ -5,9 +5,8 @@ give their three-letter windows (a word of n letters gives n + 1); the score is 
 the sum of both counts (Dice), rounded to two places.
 """
 
-import time
-
 import pytest
+from cpu_time import cpu_time_under
 
 from recipeasy.domain.draft import validate_draft
 from recipeasy.domain.ingredient_matching import (
@@ -226,13 +225,11 @@ def test_matching_a_full_hostile_draft_against_a_large_catalogue_is_fast():
         CatalogueEntry(_id(n), f'ingredient {n} flour', (f'alias {n} sugar', f'other {n} butter')) for n in range(2000)
     ]
     names = [(f'{n} flour sugar butter ' * 20)[:200] for n in range(500)]
-    started = time.perf_counter()
-    index = IngredientIndex(catalogue)
-    results = [index.match(name) for name in names]
-    elapsed = time.perf_counter() - started
+    with cpu_time_under(10):
+        index = IngredientIndex(catalogue)
+        results = [index.match(name) for name in names]
     assert all(result.ingredient_id is None for result in results)
     assert all(len(result.candidates) <= 5 for result in results)
-    assert elapsed < 10, f'{elapsed:.1f} s'
 
 
 # ---- the draft ----

@@ -4,29 +4,13 @@ State is built with plain INSERTs of invented sample data, on a fully migrated d
 on one migrated with only the migrations shipped by version 6.
 """
 
-import shutil
 import sqlite3
-import uuid
 
 import pytest
+from helpers import migrated_to, new_id
 
 from recipeasy import db
 from recipeasy.repositories import recipes as repo
-
-
-def new_id() -> str:
-    return str(uuid.uuid4())
-
-
-def migrated_to_version_6(tmp_path) -> sqlite3.Connection:
-    """A database migrated with only the migrations that had shipped by version 6."""
-    shipped = tmp_path / 'migrations-v6'
-    shipped.mkdir()
-    for path in sorted(db.MIGRATIONS_DIR.glob('000[123456]_*.sql')):
-        shutil.copy(path, shipped / path.name)
-    conn = db.connect(tmp_path / 'v6.db')
-    assert db.migrate(conn, shipped) == [1, 2, 3, 4, 5, 6]
-    return conn
 
 
 def insert_recipe(conn, title='Fig loaf', **columns) -> str:
@@ -42,7 +26,7 @@ def insert_recipe(conn, title='Fig loaf', **columns) -> str:
 
 def test_0007_upgrades_a_version_6_database_and_keeps_its_recipes(tmp_path):
     # Plain SQL, as version 6 wrote it: two layers of sponge, and a cake taking 400 g of a 1 kg cream.
-    conn = migrated_to_version_6(tmp_path)
+    conn = migrated_to(tmp_path, 6)
     sponge = insert_recipe(conn, 'Sponge', yield_quantity=2.0, yield_unit='layers', tin_size='20 cm round')
     cream = insert_recipe(conn, 'Cream', yield_quantity=1000.0, yield_unit='g')
     cake = insert_recipe(conn, 'Cake', yield_label='One cake')

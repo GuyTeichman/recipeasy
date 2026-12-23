@@ -5,9 +5,8 @@ tablespoon (כף) 15 ml and a teaspoon (כפית) 5 ml, the measures Israeli rec
 ⅓, שלושת רבעי ¾, שני שליש ⅔, and "X וחצי" is X and a half.
 """
 
-import time
-
 import pytest
+from cpu_time import cpu_time_under
 
 from recipeasy.domain.ingredient_parser import (
     MAX_LINE_LENGTH,
@@ -277,9 +276,8 @@ def test_saving_reads_hebrew_number_words(text, quantity):
     ],
 )
 def test_hostile_hebrew_lines_are_parsed_in_bounded_time(text):
-    started = time.perf_counter()
-    parse_ingredient_line(text)
-    assert time.perf_counter() - started < 0.5
+    with cpu_time_under(0.5):
+        parse_ingredient_line(text)
 
 
 def test_hebrew_number_text_saved_before_181_still_saves_whatever_its_quantity():

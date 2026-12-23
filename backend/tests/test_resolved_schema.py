@@ -5,31 +5,15 @@ Version 8's data is written in plain SQL, as version 8 wrote it, with invented s
 """
 
 import json
-import shutil
 import sqlite3
-import uuid
 
 import pytest
 from fastapi.testclient import TestClient
+from helpers import migrated_to, new_id
 
 from recipeasy import db, rebuild
 from recipeasy.main import create_app
 from recipeasy.repositories import resolved
-
-
-def new_id() -> str:
-    return str(uuid.uuid4())
-
-
-def migrated_to_version_8(path) -> sqlite3.Connection:
-    """A database at `path`/recipeasy.db migrated with only the migrations that had shipped by version 8."""
-    shipped = path / 'migrations-v8'
-    shipped.mkdir(parents=True)
-    for path_ in sorted(db.MIGRATIONS_DIR.glob('000[1-8]_*.sql')):
-        shutil.copy(path_, shipped / path_.name)
-    conn = db.connect(path / db.DATABASE_FILENAME)
-    assert db.migrate(conn, shipped) == [1, 2, 3, 4, 5, 6, 7, 8]
-    return conn
 
 
 def insert_version_8_data(conn) -> dict[str, str]:
@@ -64,7 +48,7 @@ def insert_version_8_data(conn) -> dict[str, str]:
 
 
 def test_0009_upgrades_a_version_8_database_and_keeps_its_data(tmp_path):
-    conn = migrated_to_version_8(tmp_path)
+    conn = migrated_to(tmp_path, 8)
     ids = insert_version_8_data(conn)
 
     assert db.migrate(conn)[0] == 9  # later migrations may follow

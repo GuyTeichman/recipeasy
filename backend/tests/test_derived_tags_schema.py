@@ -5,20 +5,15 @@ Version 10's data is written in plain SQL, as version 10 stored it, with invente
 
 import shutil
 import sqlite3
-import uuid
 
 import pytest
 from before_curated import migrated_before_curated
+from helpers import migrated_to, new_id
 
 from recipeasy import db
 from recipeasy.domain.derived_tags import FLAG_KEYS
 from recipeasy.repositories import resolved
 from recipeasy.services import curated_seed
-
-
-def new_id() -> str:
-    return str(uuid.uuid4())
-
 
 BUTTER = '0a74503f-86fa-47f7-8a36-a621bb45d106'
 SALTED_BUTTER = '1e322354-efc1-43c6-aff9-a8c6cbcea0fc'
@@ -32,17 +27,6 @@ WALNUTS = 'fd25fab1-6671-481d-b14c-6d033075afe1'
 def flags_of(conn, ingredient_id) -> dict[str, str]:
     rows = conn.execute('SELECT flag, value FROM ingredient_flag WHERE ingredient_id = ?', (ingredient_id,))
     return {row['flag']: row['value'] for row in rows}
-
-
-def migrated_to_version_10(path) -> sqlite3.Connection:
-    """A database at `path`/recipeasy.db migrated with only the migrations that had shipped by version 10."""
-    shipped = path / 'migrations-v10'
-    shipped.mkdir(parents=True)
-    for path_ in sorted(p for p in db.MIGRATIONS_DIR.glob('*.sql') if int(p.name[:4]) <= 10):
-        shutil.copy(path_, shipped / path_.name)
-    conn = db.connect(path / db.DATABASE_FILENAME)
-    assert db.migrate(conn, shipped) == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-    return conn
 
 
 # ---- a fresh database ----
@@ -150,7 +134,7 @@ def insert_version_10_data(conn) -> dict[str, str]:
 
 
 def test_0011_upgrades_a_version_10_database_and_keeps_its_data(tmp_path):
-    conn = migrated_to_version_10(tmp_path)
+    conn = migrated_to(tmp_path, 10)
     ids = insert_version_10_data(conn)
 
     # Up to the curated catalogue (#233), which records the best case for every flag (tests/test_curated_migration.py):
