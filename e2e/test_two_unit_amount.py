@@ -71,3 +71,23 @@ def test_an_amount_saved_as_its_first_number_is_read_again_when_the_cook_asks(pa
     page.get_by_role('button', name='Save').first.click()
     page.wait_for_url(f'**/recipes/{recipe}')
     assert stored()['lines'][0]['quantity'] == 1.125
+
+
+def test_a_variant_whose_amount_is_typed_back_to_the_bases_changes_nothing(page: Page, server):
+    beef = server.api.post('/api/ingredients', json={'name': 'Test beef'}).json()['id']
+    line = {'ingredient_id': beef, 'quantity_text': '1 lb 2 oz', 'unit': 'lb'}
+    recipe = server.api.post('/api/recipes', json={'title': 'Invented stew', 'lines': [line]}).json()['id']
+
+    page.goto(f'{server.url}/recipes/{recipe}/variants/new')
+    page.get_by_label('Variant name').fill('Same')
+    page.get_by_role('button', name='Change 1 lb 2 oz').click()
+    amount = page.get_by_role('listitem', name='Ingredient 1').get_by_label('Amount')
+    save = page.get_by_role('button', name='Save variant')
+    amount.fill('1 lb 3 oz')
+    expect(save).to_have_text('Save variant · 1 change')
+    amount.fill('1 lb 2 oz')
+    expect(save).to_have_text('Save variant')
+    save.click()
+    page.wait_for_url(lambda url: 'variants/' in url and not url.endswith('/new'))
+    [variant] = server.api.get(f'/api/recipes/{recipe}/variants').json()
+    assert server.api.get(f'/api/recipes/{recipe}/variants/{variant["id"]}').json()['operations'] == []
