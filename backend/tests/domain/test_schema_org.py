@@ -615,3 +615,97 @@ def test_categories_naming_a_derived_tag_are_dropped_never_claimed():
 def test_a_category_only_resembling_a_derived_tag_is_kept():
     recipe = {'@type': 'Recipe', 'recipeCategory': ['Vegan baking', 'Free-form tart', 'Egg dishes']}
     assert [tag['name'] for tag in draft_of(page(recipe))['tags']] == ['Vegan baking', 'Free-form tart', 'Egg dishes']
+
+
+# ---- many references to one long text: the page costs its own size, not its size times the references ----
+
+
+@pytest.fixture
+def cleaned(monkeypatch):
+    """The length of every string whose markup was removed while a draft was read: the costly part of reading one."""
+    lengths = []
+    strip = schema_org.strip_html
+
+    def counted(markup):
+        lengths.append(len(markup))
+        return strip(markup)
+
+    monkeypatch.setattr(schema_org, 'strip_html', counted)
+    return lengths
+
+
+LONG = 'Rest it <b>well</b>. ' * 4_500  # 94,500 characters of markup, 63,000 of text ("Rest it well. ")
+
+
+def referring(recipe, *nodes):
+    return page({'@graph': [{'@type': 'Recipe', 'name': 'Loaf', **recipe}, *nodes]})
+
+
+@pytest.mark.parametrize(
+    'node',
+    [
+        {'@type': 'HowToTip', 'text': LONG},
+        {'@type': 'HowToTip', 'text': {'@id': '#text'}},
+        {'@type': 'HowToTip', 'text': '<b></b>' * 13_000},  # no text once its markup is gone
+        {'@type': 'HowToSection', 'name': LONG},  # a section with no steps
+        {'@type': 'HowToStep', 'text': LONG},
+        {'@type': 'HowToSection', 'itemListElement': ['<b></b>' * 13_000]},
+    ],
+    ids=['tip', 'shared text', 'empty tip', 'section', 'step', 'empty direction'],
+)
+def test_one_long_instruction_named_many_times_is_cleaned_once(cleaned, node):
+    # 10 lists of 200 references each: 2,000 visits, far inside MAX_NODES.
+    html = referring(
+        {'recipeInstructions': [[{'@id': '#n'}] * 200] * 10}, {'@id': '#n', **node}, {'@id': '#text', 'text': LONG}
+    )
+    draft = draft_of(html)
+    assert sum(cleaned) < 2 * len(LONG)  # 2,000 times it before
+    assert len(draft['notes'] or '') <= 10_000
+
+
+def test_one_long_image_list_named_many_times_is_looked_through_once(monkeypatch):
+    looked = []
+    urls = schema_org._Draft.image_urls
+    monkeypatch.setattr(schema_org._Draft, 'image_urls', lambda self, value: looked.append(value) or urls(self, value))
+    section = {'@id': '#n', '@type': 'HowToSection', 'image': ['no address'] * 1_000}
+    draft_of(referring({'recipeInstructions': [[{'@id': '#n'}] * 200] * 10}, section))
+    assert looked.count(section['image']) == 1  # 2,000 times before
+
+
+def test_tips_past_the_notes_limit_are_not_collected(monkeypatch):
+    read = []
+    first_text = schema_org._Draft._first_text
+    monkeypatch.setattr(
+        schema_org._Draft, '_first_text', lambda self, v, **k: read.append(v) or first_text(self, v, **k)
+    )
+    tips = [{'@type': 'HowToTip', 'text': f'{n:04d} ' + 'x' * 994} for n in range(900)]  # 999 characters each
+    draft = draft_of(page({'@type': 'Recipe', 'recipeInstructions': tips}))
+    # Ten tips and the line breaks after them are 10 x 1,000 = 10,000 characters, so an eleventh is started and cut.
+    assert len(draft['notes']) == 9_999  # the tenth's line break is at the cut, and dropped
+    assert draft['notes'].endswith('x') and draft['notes'].count('\n') == 9
+    assert draft['confidence']['notes'] == 'low'
+    assert sum(isinstance(value, str) and value[:4].isdigit() for value in read) <= 12
+
+
+def test_a_few_tips_read_as_written_repeats_included():
+    tip = {'@id': '#t', '@type': 'HowToTip', 'text': 'Serve it <i>warm</i>.'}
+    draft = draft_of(
+        referring(
+            {
+                'author': 'Test Cook',
+                'recipeInstructions': ['Mix.', {'@id': '#t'}, {'@type': 'HowToTip', 'name': 'Freezes well.'}, tip],
+            },
+            tip,
+        )
+    )
+    assert draft['notes'] == 'By Test Cook\nServe it warm.\nFreezes well.\nServe it warm.'
+    assert [s['text'] for s in draft['steps']] == ['Mix.']
+    assert 'notes' not in draft['confidence']
+
+
+def test_one_long_author_or_title_named_many_times_is_cleaned_once(cleaned):
+    empty = {'@id': '#e', '@type': 'Person', 'name': '<b></b>' * 13_000}
+    refs = [{'@id': '#e'}] * 900
+    draft = draft_of(referring({'name': [*refs, 'Loaf'], 'description': refs, 'author': [*refs, 'Test Cook']}, empty))
+    assert (draft['title'], draft['description'], draft['notes']) == ('Loaf', None, 'By Test Cook')
+    assert sum(cleaned) < 3 * 91_000  # the title's and the author's one-line reading, the description's, the names

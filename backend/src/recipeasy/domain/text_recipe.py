@@ -6,11 +6,15 @@ No model is asked: the text is split by its headings and its lines read by the i
   a line ending in a colon ("For the icing:", "לפבלובה:") followed right away by a line with an amount. A colon
   line inside a block starts a new group, labelled by it ("לקרם:" is the group "קרם": Hebrew's ל, "for", is
   dropped before a word naming a part of a dish, so "לימון:" keeps it). A block runs while its lines have an amount (a
-  number, an amount word, "to taste"); a line without one is kept only between two that have one, so a block
-  ends at two lines in a row with no amount, at a long line, or at the next heading. A line counting time, money
-  or readers ("24 minutes", "11.4K views") has no amount here. Lines may be written name first ("Heavy Cream 2
-  cups (475ml)"), as the line parser reads them. Text with no such heading at all may still have a block: the
-  first run of `MIN_UNHEADED_RUN` lines in a row with a unit or size starts one, unless it holds a nutrient. A
+  number, an amount word, "to taste", or a measure the parser cannot read: "1 cup plus 2 tbsp flour"). Lines
+  without one ("salt", "juice of half a lemon") are kept, as no ingredient may go missing unseen, where what
+  follows shows they are in the list: another amount, a method heading or a nutrition heading. Typed text is the
+  cook's own list, so there they are kept with nothing after them too, up to a blank line, a sentence or a
+  numbered step; a page's text (`page`) goes on into its footer, so there they are not. A line counting time,
+  money or readers ("24 minutes", "11.4K views") is never kept, and ends the block unless a method heading is
+  still to come. Lines may be written name first ("Heavy Cream 2 cups (475ml)"), as the line parser reads them.
+  Text with no such heading at all may still have a block: the first run of `MIN_UNHEADED_RUN` lines in a row
+  with a unit or size starts one, unless it holds a nutrient; in typed text, with the lines just above it. A
   nutrition heading ("Nutrition per serving") ends a block.
 - **The method** is the lines after a heading that names it ("Method", "Instructions", "אופן ההכנה", "הוראות
   הכנה"), else the lines after the last ingredient block. Numbered steps ("1.", "2)") are read in order, a
@@ -34,7 +38,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from recipeasy.domain import draft as draft_schema
-from recipeasy.domain.ingredient_parser import ParseStatus, parse_ingredient_line
+from recipeasy.domain.ingredient_parser import ParseStatus, parse_ingredient_line, starts_with_measure
 from recipeasy.domain.schema_org import draft_line, infer_draft_region
 
 __all__ = [
@@ -120,14 +124,20 @@ class TextDraft:
 class _Line:
     text: str
     parsed: Any = None  # the parse, for a line short enough to be an ingredient
-    amount: bool = False  # parsed with an amount: a number, an amount word or "to taste"
+    amount: bool = False  # has an amount: a number, an amount word, "to taste", or a measure that was not read
+    unread_measure: bool = False  # starts with a measure the parser could not read: "1 cup plus 2 tbsp flour"
     noise: bool = False  # counts time, money or readers ("24 minutes", "11.4K views"): never an ingredient
+    after_blank: bool = False  # a blank line comes before it
+    method_ahead: bool = False  # a method heading follows, before any other list, nutrition facts or notes
 
 
-def text_draft(text: str, *, title: str | None = None, source: str | None = None) -> TextDraft:
-    """The draft plain text gives, or none with a reason; `title` is the page's own, if it has one."""
+def text_draft(text: str, *, title: str | None = None, source: str | None = None, page: bool = False) -> TextDraft:
+    """The draft plain text gives, or none with a reason; `title` is the page's own, if it has one.
+
+    `page`: the text is a web page's, whose menus and footer run on from the recipe, not typed by the cook.
+    """
     lines = _read_lines(text)
-    blocks = _ingredient_blocks(lines)
+    blocks = _ingredient_blocks(lines, typed=not page)
     if not blocks:
         return TextDraft(None, NO_INGREDIENTS)
     draft = draft_schema.empty_draft()
@@ -157,20 +167,31 @@ def text_draft(text: str, *, title: str | None = None, source: str | None = None
 
 def _read_lines(text: str) -> list[_Line]:
     """The text's non-blank lines, whitespace collapsed and cleaned, each short one parsed once."""
-    lines = []
+    lines: list[_Line] = []
+    after_blank = False
     for raw in draft_schema.clean_text(text[:MAX_INPUT_CHARS]).split('\n'):
         line = ' '.join(raw.split())
         if not line:
+            after_blank = True
             continue
         if len(lines) >= MAX_TEXT_LINES:
             break
-        read = _Line(line)
+        read = _Line(line, after_blank=after_blank)
+        after_blank = False
         if len(line) <= MAX_CANDIDATE_LENGTH and not _is_heading(line):
             parsed = parse_ingredient_line(line)
             read.parsed = parsed
             read.noise = _counts_no_ingredient(parsed.name)
-            read.amount = parsed.status is ParseStatus.PARSED and parsed.quantity_text is not None and not read.noise
+            read.unread_measure = parsed.status is ParseStatus.UNPARSED and starts_with_measure(line)
+            read.amount = read.unread_measure or (parsed.quantity_text is not None and not read.noise)
         lines.append(read)
+    ahead = False
+    for read in reversed(lines):
+        read.method_ahead = ahead
+        if _is_method_heading(read.text):
+            ahead = True
+        elif _is_ingredient_heading(read.text) or _is_nutrition(read.text) or _is_notes_colon(read.text):
+            ahead = False
     return lines
 
 
@@ -209,6 +230,10 @@ def _is_notes_heading(line: str) -> bool:
     return any(word in _NOTES_WORDS for word in words)
 
 
+def _is_notes_colon(line: str) -> bool:
+    return _is_colon_heading(line) and _is_notes_heading(line)
+
+
 def _is_heading(line: str) -> bool:
     return _is_ingredient_heading(line) or _is_method_heading(line) or _is_colon_heading(line)
 
@@ -224,21 +249,22 @@ def _group_label(line: str) -> str | None:
 # ---- ingredient blocks ----
 
 
-def _ingredient_blocks(lines: list[_Line]) -> list[tuple[str | None, list[int]]]:
+def _ingredient_blocks(lines: list[_Line], *, typed: bool) -> list[tuple[str | None, list[int]]]:
     """Each run of ingredient lines, as (group label, indexes into `lines`), in order."""
     blocks: list[tuple[str | None, list[int]]] = []
     index = 0
     while index < len(lines):
         line = lines[index].text
         if _is_ingredient_heading(line):
-            index = _read_block(lines, index + 1, None, blocks)
-        elif _is_colon_heading(line) and _amount_at(lines, index + 1):
-            index = _read_block(lines, index + 1, _group_label(line), blocks)
+            index = _read_block(lines, index + 1, None, blocks, typed)
+        elif _is_colon_heading(line) and _opens_block(lines, index + 1, typed):
+            index = _read_block(lines, index + 1, _group_label(line), blocks, typed)
         else:
             index += 1
-    blocks = [block for block in blocks if block[1]]
-    if not blocks and (start := _unheaded_run(lines)) is not None:
-        _read_block(lines, start, None, blocks)
+    if not any(lines[index].amount for _, indexes in blocks for index in indexes):
+        blocks = []  # names alone, with no amount anywhere: no list to tell from other text
+        if (start := _unheaded_run(lines)) is not None:
+            _read_block(lines, _run_start(lines, start) if typed else start, None, blocks, typed)
     return [block for block in blocks if block[1]]
 
 
@@ -259,9 +285,24 @@ def _unheaded_run(lines: list[_Line]) -> int | None:
     return None
 
 
+def _run_start(lines: list[_Line], first: int) -> int:
+    """Where a typed list with no heading starts: its lines above the measured run at `first`, never the title.
+
+    "2 eggs" has no unit and "juice of half a lemon" no amount, so neither starts a run; both belong to the list when
+    they stand right above it. Text's own first line, with no amount, is its title.
+    """
+    start = first
+    while start > 0 and (not lines[start].after_blank or lines[start - 1].amount):
+        above = lines[start - 1]
+        if above.noise or _is_heading(above.text) or _reads_as_step(above):
+            break
+        start -= 1
+    return 1 if start == 0 and first > 0 and not lines[0].amount else start
+
+
 def _measured(line: _Line) -> bool:
     parsed = line.parsed
-    return line.amount and (parsed.unit is not None or parsed.item_size is not None)
+    return line.unread_measure or line.amount and (parsed.unit is not None or parsed.item_size is not None)
 
 
 def _is_nutrient(line: _Line) -> bool:
@@ -278,7 +319,62 @@ def _amount_at(lines: list[_Line], index: int) -> bool:
     return index < len(lines) and lines[index].amount
 
 
-def _read_block(lines: list[_Line], index: int, group: str | None, blocks: list) -> int:
+def _opens_block(lines: list[_Line], index: int, typed: bool) -> bool:
+    """Whether the line after a colon heading starts a block: an amount; in typed text, also a line leading to one."""
+    if _amount_at(lines, index):
+        return True
+    end = _run_end(lines, index, typed) if typed else None
+    return end is not None and _amount_at(lines, end)
+
+
+def _run_end(lines: list[_Line], start: int, typed: bool) -> int | None:
+    """Where the lines with no amount from `start` that belong to the list end; None if they do not belong to it.
+
+    They do when an amount, a method heading or nutrition facts follow them. With none of these, only in typed text,
+    up to the end of their paragraph, a sentence, a numbered step or a heading; a page's text goes on into its footer.
+    Before a method heading, typed lines are kept whatever they look like, and counts of time or readers passed over.
+    """
+    if start >= len(lines):
+        return None
+    first = lines[start]
+    if (
+        first.parsed is not None
+        and not first.noise
+        and not _NUMBERED.fullmatch(first.text)
+        and _amount_at(lines, start + 1)
+    ):
+        return start + 1  # one line between two amounts, even one that ends in a stop
+    ahead = first.method_ahead
+    end = None  # where the paragraph ends, once a blank line is passed
+    index = start
+    while index < len(lines):
+        line = lines[index]
+        if line.amount or _is_method_heading(line.text) or _is_nutrition(line.text):
+            return index if index > start else None
+        if _is_colon_heading(line.text) and _amount_at(lines, index + 1):
+            return index if index > start else None
+        if _is_heading(line.text):
+            break
+        if (line.noise and not ahead) or (_reads_as_step(line) and not (typed and ahead)):
+            break
+        if end is None and line.after_blank and not lines[index - 1].after_blank:
+            end = index
+        index += 1
+    if ahead:
+        end = index  # the method is still to come: a blank line ends nothing
+    elif not typed:
+        return None
+    elif end is None:
+        end = index
+    return end if end > start else None
+
+
+def _reads_as_step(line: _Line) -> bool:
+    """Whether a line with no amount is a sentence, a numbered step or a long line, not a name in a list."""
+    return line.parsed is None or _NUMBERED.fullmatch(line.text) is not None or _is_sentence(line.text, strict=True)
+
+
+def _read_block(lines: list[_Line], index: int, group: str | None, blocks: list, typed: bool) -> int:
     """Read one block's lines from `index`, a sub-heading starting a new group; return where it stopped."""
     current: list[int] = []
     blocks.append((group, current))
@@ -287,23 +383,32 @@ def _read_block(lines: list[_Line], index: int, group: str | None, blocks: list)
         if _is_method_heading(line.text) or _is_ingredient_heading(line.text) or _is_nutrition(line.text):
             break
         if _is_colon_heading(line.text):
-            if not _amount_at(lines, index + 1):
+            if not _amount_at(lines, index + 1) and not _names_follow(lines, index, typed):
                 break
             current = []
             blocks.append((_group_label(line.text), current))
         elif line.amount:
             current.append(index)
-        elif (
-            line.parsed is not None
-            and line.parsed.status is ParseStatus.PARSED
-            and not line.noise
-            and _amount_at(lines, index + 1)
-        ):
-            current.append(index)  # "zest of 1 lemon": no amount, but between two lines that have one
+        elif (end := _run_end(lines, index, typed)) is not None:
+            # "salt", "zest of 1 lemon": no amount, but in the list. A count of time or readers is no ingredient.
+            current += [at for at in range(index, end) if not lines[at].noise]
+            index = end
+            continue
         else:
             break
         index += 1
     return index
+
+
+def _names_follow(lines: list[_Line], heading: int, typed: bool) -> bool:
+    """Whether a colon heading inside a block labels lines with no amount ("For serving:", "parsley").
+
+    Not a notes heading, and not one over a count of time or money ("Working time:", "24 minutes").
+    """
+    after = heading + 1
+    if _is_notes_heading(lines[heading].text) or after >= len(lines) or lines[after].noise:
+        return False
+    return _run_end(lines, after, typed) is not None
 
 
 # ---- the method ----

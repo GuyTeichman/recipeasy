@@ -157,3 +157,22 @@ describe('reading answers', () => {
     expect(await apiFetch<string>('/number', { method: 'GET' })).toBe('42');
   });
 });
+
+describe('an answer from a proxy, not the server', () => {
+  it.each([502, 503, 504])(
+    '%i is an error with no status, as a lost connection',
+    async (status) => {
+      fakeApi({ 'GET /api/recipes': () => [status, 'Bad Gateway'] });
+      const error = await listRecipes().catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(Error);
+      expect((error as { status?: number }).status).toBeUndefined();
+      expect((error as Error).message).toContain(String(status));
+    },
+  );
+
+  it('keeps the server’s own 503, with its reason', async () => {
+    const info = { detail: 'The model is busy', code: 'model_busy' };
+    fakeApi({ 'GET /api/recipes': () => [503, info] });
+    await expect(listRecipes()).rejects.toMatchObject({ status: 503, info });
+  });
+});

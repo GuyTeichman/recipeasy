@@ -12,7 +12,7 @@ import {
   putDraft,
   putDraftPhoto,
 } from './store';
-import { conflictCurrent, retryPhotos, type UploadApi, uploadDraft } from './upload';
+import { conflictCurrent, needsFixing, retryPhotos, type UploadApi, uploadDraft } from './upload';
 import { lineOut, recipeOut, stepOut } from '../test/builders';
 
 const ID = '3f2b8c1e-7d4a-4e9b-a6c2-5b1d0e8f9a47';
@@ -242,6 +242,34 @@ describe('uploading a new recipe', () => {
   });
 });
 
+describe('a draft the form would not save', () => {
+  it.each([
+    ['a time', { workTime: 'abt 20' }],
+    ['a yield', { yieldQuantity: 'a dozen', yieldUnit: 'biscuits' }],
+    ['a thousands or decimal separator', { measuredWeight: '1,200' }],
+    ['no title', { title: '  ' }],
+  ])('is never sent, and stays as typed: %s', async (_, typed) => {
+    const draft = await storedNew();
+    await putDraft({ ...draft, form: { ...draft.form, ...typed } });
+    const calls = api();
+    const outcome = await uploadDraft(ID, calls);
+    expect(outcome.kind).toBe('kept');
+    expect(calls.create).not.toHaveBeenCalled();
+    const kept = (await getDraft(ID))!;
+    expect(kept.state).toBe('refused');
+    expect(needsFixing(kept)).toBe(true);
+    expect(kept.form).toEqual({ ...draft.form, ...typed });
+  });
+
+  it('is never sent as an edit either', async () => {
+    await storedEdit((base) => ({ ...base, yieldQuantity: '8-ish' }));
+    const calls = api();
+    await uploadDraft(ID, calls);
+    expect(calls.replace).not.toHaveBeenCalled();
+    expect((await getDraft(ID))?.form.yieldQuantity).toBe('8-ish');
+  });
+});
+
 describe('uploading an edit', () => {
   it('replaces the recipe expecting the revision it started from', async () => {
     await storedEdit((base) => ({ ...base, notes: 'Brush with milk.' }));
@@ -342,7 +370,9 @@ describe('telling a lost answer from a real difference', () => {
   });
 
   it('an edit that only reorders steps is kept as a conflict, never taken as saved', async () => {
-    const base = scone(1, { steps });
+    // Neither uses the other, so either order can be saved.
+    const apart = steps.map((step) => ({ ...step, input_step_ids: [] }));
+    const base = scone(1, { steps: apart });
     const opened = draftFromRecipe(base);
     await putDraft(
       freshDraft({
@@ -355,7 +385,7 @@ describe('telling a lost answer from a real difference', () => {
       }),
     );
     // Only a photo was added on the PC meanwhile: same fields, a newer revision.
-    const current = scone(2, { steps });
+    const current = scone(2, { steps: apart });
     const outcome = await uploadDraft(
       ID,
       api({

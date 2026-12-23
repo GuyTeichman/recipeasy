@@ -19,11 +19,12 @@ export const DRAFT_FORMAT = 1;
  * - `uploading`: an upload is on its way; a second one is refused.
  * - `photos_pending`: the recipe is saved, some of its photos are not.
  * - `conflict`: the recipe was saved elsewhere since the edit began; the cook chooses.
- * - `refused`: the server refused it (`problem` says why); fixed in the form, or discarded.
+ * - `refused`: the server refused it, or the form's own checks held it back (`problem` says which);
+ *   fixed in the form, or discarded.
  */
 export type DraftState = 'unsent' | 'uploading' | 'photos_pending' | 'conflict' | 'refused';
 
-/** The server's last refusal, as it answered. */
+/** The server's last refusal, as it answered; `status` 0 when it was not sent (drafts/upload.ts). */
 export interface DraftProblem {
   status: number;
   detail: unknown;

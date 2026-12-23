@@ -10,16 +10,30 @@ All notable changes to this project are documented here. The format follows
 - A model can suggest type tags for the recipes on the Untagged shelf (#288): "Suggest tags" on that shelf, or on the Categories and tags page. The page first says what is sent (recipe titles, the names of their ingredients and sub-recipes, and your type tags' names, nothing else), to which model, and the likely cost, and asks only when you press the button. It suggests only tags you already have, and none when it cannot tell. You tick, change or skip each recipe, and nothing is saved until you press "Add tags"; a recipe changed meanwhile is left as it is, and said so. The cost caps apply as for imports, and a model on this PC works too, for free.
 - Recipeasy keeps a log file, `logs/recipeasy.log` in the data dir: requests, imports, model calls, backups and errors, without any recipe's text. It used to drop most of these lines, and under the Windows task all of them (`docs/deploy.md`, *The log*).
 
+### Changed
+- `recipeasy-export`'s help and the README now say to write the export outside the repo, because a bare file name put a zip of your whole library in the public checkout. Git now ignores archives, PDFs, photos and `data/` folders anywhere in it, and the commit hook refuses them.
+
 ### Fixed
 - The API's own pages (`/docs`, `/redoc`, `/openapi.json`) ask for sign-in once an account exists, like the rest of the API.
 - While Recipeasy has no account, a web page from another site can no longer send changes to it through your browser. The app itself, scripts and the development server work as before.
 - A request may be at most 16 MB, unless it is an upload, which keeps its own limit. A larger one is refused (413) without being read: before, any address, sign-in included, read a request of any size into memory.
 - An unexpected server error is answered in the form the app reads, with a general message, and its details go to the log. While something else is being saved, a save that waits too long is told to try again (503), instead of failing as a server error.
+- The count of a line such as "2 (6 oz) salmon fillets" can be edited: "3 (6 oz)" was refused as being in oz.
+- A web page made to name one very long tip, step or author thousands of times in its recipe data no longer keeps an import busy for minutes or fills the server's memory.
+- An imported line with its amount in two parts ("1 lb 2 oz beef", "1 kg 200 g flour") is no longer read as the first part alone, 1 lb. It is left unread for you to fill in, as "1 cup plus 2 tbsp" already was.
+- A recipe typed or pasted as text no longer loses ingredient lines in the import: a line with no amount ("juice of half a lemon", "salt") or with one that could not be read ("1 cup plus 2 tbsp flour") could be left out of the draft without a word, with every line after it. Each is now listed, for you to check.
 - Saving an import as a variant shows the base's ingredients that aren't matched to your catalogue yet (#318). While the base is still in review, each is listed in its place among the changes, marked "Not matched to your catalogue yet", with a link to the base's review. They were left out without a word, so an ingredient the variation replaces looked like an addition. The save stays off, with the reason, until they are resolved, and no other ingredient is guessed to be the one replaced meanwhile; you can then pair the two.
 - An import read by the model no longer stalls for seconds on a yield text with a very long run of spaces (#267).
 - A recipe with an absurdly large amount (1e308 g, as a line, yield, extra yield or measured weight) opens and shows the amount, "1e+305 kg", instead of failing with a server error, and so do its variants and shopping list (#327). A shopping list whose lines add up to more than a number can hold says which ingredient to check. Exports holding such an amount still import.
 - Importing an export with a number too large to read, such as `1e999`, in a variant's changes is refused with its place in the file named, instead of failing with a server error (#327).
 - The backup made just before an update is no longer deleted by another backup later the same day (#282). The newest backup made by each of the last 3 versions of Recipeasy, and at each of the last 3 database versions, is now kept, besides the daily, weekly and monthly ones: it is the only way back if an update fails. The steps for going back were also wrong, and are corrected in `docs/deploy.md`: install the previous version first, then restore.
+- Changing a recipe's yield no longer silently changes how much of it another recipe takes. "1 batch" of a recipe making 2 batches is half of it, but became the whole recipe when the yield was changed to "24 cookies"; that change is now refused, naming the recipes to fix first.
+- Merging, deleting or renaming a tag is no longer undone by a recipe that was open on another device. Its save brought the old tag back; it now shows the conflict screen, as after any other change to the recipe.
+- What you typed in an import review, a variant, a category, a tag or a password being reset is no longer lost when the page reloads its data in the background and the server does not answer. A recipe or draft form also no longer closes while the list of units, which failed to load before, is asked for again.
+- A page that fails to draw because of a bug says so, with a Reload button and a link to the start, under the usual header, instead of a raw error.
+- A draft kept on the device with a number that can't be read ("abt 20" minutes) is no longer uploaded with that field blank and then deleted. It stays on the device, and opening it shows what to fix.
+- When the proxy in front of the server answers for it with a 502, 503 or 504, the app shows the offline copy and says it is offline, instead of a broken page.
+- An error on a recipe's scale ("Enter a number above 0…") is red again, as other errors are.
 
 ## [0.5.0] - 2026-12-22
 

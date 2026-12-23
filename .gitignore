@@ -1,13 +1,23 @@
 # ---- Private data: never commit ----
-# Recipe database, photos, import originals, backups, exports
-# Anchored to the repo root (and backend/, the usual cwd) so code packages named e.g.
-# `exports/` or `data/` deeper in the tree are NOT silently ignored.
-/data/
-/backend/data/
+# Recipe database, photos, import originals, backups, exports. The same kinds as the `forbid-private-data` hook in
+# .pre-commit-config.yaml, which also refuses one added by force; the `!` lines are its allow-list.
+# A data dir at any depth, and what `recipeasy-restore --replace` moves aside beside it
+data/
+*.before-restore-*/
+# Anchored to where a command is usually run, so code packages named e.g. `exports/` deeper in the
+# tree are NOT silently ignored.
 /backups/
 /exports/
 /uploads/
 /media/
+/backend/backups/
+/backend/exports/
+/backend/uploads/
+/backend/media/
+/web/backups/
+/web/exports/
+/web/uploads/
+/web/media/
 *.db
 *.db3
 *.db-*
@@ -15,6 +25,38 @@
 *.sqlite3
 *.sqlite-*
 *.sqlite3-*
+*.bak
+*.pid
+# Exports and backups as archives
+*.zip
+*.7z
+*.rar
+*.tar
+*.tgz
+*.tbz
+*.tbz2
+*.txz
+*.gz
+*.bz2
+*.xz
+*.zst
+!/backend/tests/fixtures/export/v[0-9]*.zip
+# Import originals and photos
+*.pdf
+*.jpg
+*.jpeg
+*.jfif
+*.png
+*.webp
+*.avif
+*.heic
+*.heif
+*.gif
+*.tif
+*.tiff
+*.bmp
+*.dng
+!/web/public/*.png
 # PR screenshots: published to the `assets` branch, never committed here
 .ui_shots/
 # Playwright traces of failed browser tests (e2e/), uploaded by CI, never committed

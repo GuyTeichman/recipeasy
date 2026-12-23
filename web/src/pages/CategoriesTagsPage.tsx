@@ -63,9 +63,14 @@ function CategorySection() {
           {error}
         </p>
       )}
+      {categories.data !== undefined && categories.isError && (
+        <p role="alert" className="inline-error">
+          Could not reload the categories: showing them as last loaded.
+        </p>
+      )}
       {categories.isPending ? (
         <p role="status">Loading categories…</p>
-      ) : categories.isError ? (
+      ) : categories.data === undefined ? (
         <p role="alert" className="error">
           Could not load the categories. Check that the server is running, then reload.
         </p>

@@ -214,6 +214,10 @@ def test_confidence_of_hebrew_parts(text, field, confidence):
         'כוס או שתיים קמח',  # a cup or two
         '2 עד 3 ביצים',
         '1 כוס ועוד 2 כפות קמח',  # two amounts added
+        '1 ק"ג 200 גרם קמח',  # 1 kg 200 g
+        '1 ק"ג ו-200 גרם קמח',  # and 200 g: Hebrew's "and" is a prefix
+        'כוס ו-2 כפות סוכר',  # a cup and 2 tablespoons
+        'כוס ושתי כפות סוכר',
         'לפבלובה:',  # a heading
         '2 כוסות',  # no ingredient
     ],
