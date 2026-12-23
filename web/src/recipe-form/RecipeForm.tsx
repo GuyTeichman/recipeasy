@@ -1,31 +1,17 @@
-import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { apiError, describeError } from '../api/errors';
+import type { ReactNode } from 'react';
 import type { RecipeReplace, UnitOut } from '../api/generated/recipeasy.schemas';
+import type { ReadQuantity } from './AmountNote';
 import { DetailsSection } from './DetailsSection';
-import {
-  type FieldErrors,
-  FORM_ERROR,
-  insertStep,
-  type LineDraft,
-  type LineItem,
-  mapServerErrors,
-  moveItem,
-  type RecipeDraft,
-  type StepDraft,
-  toRequest,
-  validateDraft,
-} from './draft';
-import { RECIPE_PATHS } from './fields';
-import { type FieldNote, fieldTools, type FormTools, inputId } from './formTools';
+import type { FieldErrors, LineDraft, LineItem, RecipeDraft, StepDraft } from './draft';
+import { type FieldNote, inputId } from './formTools';
 import type { Catalogue } from './IngredientPicker';
 import { LinesSection } from './LinesSection';
-import type { ReadQuantity } from './AmountNote';
 import type { TakenNames } from './names';
 import { StepsSection } from './StepsSection';
-import { withTagKinds } from './tagChoices';
 import { TagsSection } from './TagsSection';
 import { TextField } from './TextField';
 import type { KnownTags } from './useKnownTags';
+import { useRecipeForm } from './useRecipeForm';
 
 export interface RecipeFormProps {
   /** The draft to start from: blank, a stored recipe, or an import to review. */
@@ -59,12 +45,8 @@ export interface RecipeFormProps {
   stepPhotos?: (step: StepDraft, stepNumber: number) => ReactNode;
   /** Asked before a step is removed; false keeps it. Omitted, steps are removed without asking. */
   confirmRemoveStep?: (step: StepDraft, stepNumber: number) => boolean;
-  /** Top-level fields shown but not editable (a variant cannot change its base's title or yield). */
-  readOnlyFields?: ReadonlySet<string>;
   /** A note under a section's heading, saying what can and cannot change there. */
   sectionNotes?: Partial<Record<'details' | 'lines' | 'steps' | 'tags' | 'source', ReactNode>>;
-  /** Whether a line or step can be moved; omitted, every one can. */
-  canMove?: (section: 'lines' | 'steps', key: string) => boolean;
   /**
    * A control to choose which variant of its sub-recipe a sub-recipe line uses; omitted, none is
    * shown and a stored line's variant is kept as it is.
@@ -117,16 +99,6 @@ export interface RecipeFormProps {
   knownTags?: KnownTags;
 }
 
-/** Each item's first control, which takes focus when the item before it is removed. */
-const FIRST_FIELD: Record<'lines' | 'steps' | 'tags', string> = {
-  lines: 'quantity_text',
-  steps: 'text',
-  tags: 'name',
-};
-
-/** Recipe fields that have an input of their own; an error on any other top-level path is shown above the form. */
-const TOP_FIELDS = new Set<string>([...RECIPE_PATHS, 'extra_yields', 'aliases', 'step_photos']);
-
 /**
  * The recipe editor: every field, ingredient lines and steps that can be added, removed and moved,
  * and errors shown on the inputs they concern. It fetches nothing; the page passes in the starting
@@ -147,192 +119,46 @@ export function RecipeForm({
   cancel,
   stepPhotos,
   confirmRemoveStep,
-  readOnlyFields,
   sectionNotes = {},
-  canMove,
   subRecipeVariant,
   lineHint,
   stepHint,
-  fieldNotes = {},
+  fieldNotes,
   validate,
-  unchecked = false,
+  unchecked,
   initialErrors,
   takenNames,
   aliasSuggestions,
   knownTags,
 }: RecipeFormProps) {
-  const [draft, setDraft] = useState(initial);
-  const [errors, setErrors] = useState<FieldErrors>(() => initialErrors ?? {});
-  const [saving, setSaving] = useState(false);
-  // An element to focus after the next render: a moved item's button, or 'first-error'.
-  const focusTarget = useRef<string | null>(null);
-  const formRef = useRef<HTMLFormElement>(null);
-  const initialJson = useMemo(() => JSON.stringify(initial), [initial]);
-  const dirty = JSON.stringify(draft) !== initialJson;
-
-  useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
-  useEffect(() => onDraftChange?.(draft), [draft, onDraftChange]);
-
-  // An error about a noted input goes with its note: a page's check ("not read: fill it in, or
-  // mark it checked") is answered once the note is gone, so it no longer stands until the next save.
-  const noteKeys = Object.keys(fieldNotes).join('\n');
-  const shownNotes = useRef(noteKeys);
-  useEffect(() => {
-    const now = new Set(noteKeys.split('\n'));
-    const gone = shownNotes.current.split('\n').filter((path) => path !== '' && !now.has(path));
-    shownNotes.current = noteKeys;
-    if (gone.length === 0) return;
-    setErrors((current) =>
-      gone.some((path) => path in current)
-        ? Object.fromEntries(Object.entries(current).filter(([path]) => !gone.includes(path)))
-        : current,
-    );
-  }, [noteKeys]);
-
-  // After a move the moved item's button keeps focus; after a failed save the first error gets it.
-  useEffect(() => {
-    if (focusTarget.current === null) return;
-    const target =
-      focusTarget.current === 'first-error'
-        ? formRef.current?.querySelector<HTMLElement>(
-            ':is(input, select, textarea)[aria-invalid="true"], fieldset[aria-invalid="true"] input, .item-error, .form-errors',
-          )
-        : document.getElementById(focusTarget.current);
-    target?.focus();
-    focusTarget.current = null;
+  const { form, formRef, submit, saving, unplaced, insertStepAt } = useRecipeForm({
+    initial,
+    onSubmit,
+    onDirtyChange,
+    onDraftChange,
+    fieldNotes,
+    validate,
+    unchecked,
+    initialErrors,
+    takenNames,
+    knownTags,
   });
-
-  const update: FormTools['update'] = (next, ...paths) => {
-    setDraft(next);
-    const touched = (key: string) => paths.some((p) => key === p || key.startsWith(`${p}.`));
-    if (Object.keys(errors).some(touched)) {
-      setErrors((current) =>
-        Object.fromEntries(Object.entries(current).filter(([key]) => !touched(key))),
-      );
-    }
-  };
-
-  const removeItem: FormTools['removeItem'] = (section, index, next) => {
-    const items: { key: string }[] = draft[section];
-    const key = items[index]?.key ?? '';
-    update(next, `${section}.${key}`);
-    // Step-input errors may be about the removed line or step ("uses a later step", a server's
-    // "no line at index 2"); its references are gone from the draft, so those errors go too.
-    const stale =
-      section === 'lines' ? '.input_lines' : section === 'steps' ? '.input_steps' : null;
-    if (stale !== null) {
-      setErrors((current) =>
-        Object.fromEntries(
-          Object.entries(current).filter(
-            ([path]) => !(path.startsWith('steps.') && path.endsWith(stale)),
-          ),
-        ),
-      );
-    }
-    const neighbour = items[index + 1] ?? items[index - 1];
-    focusTarget.current =
-      neighbour === undefined
-        ? `add-${section}`
-        : inputId(`${section}.${neighbour.key}.${FIRST_FIELD[section]}`);
-  };
-
-  /** Drop every step's "Uses" errors: they name steps by number, which a move or insert shifts. */
-  const clearStepInputErrors = () =>
-    setErrors((current) =>
-      Object.fromEntries(
-        Object.entries(current).filter(([path]) => !path.endsWith('.input_steps')),
-      ),
-    );
-
-  const move: FormTools['move'] = (section, index, delta, key) => {
-    const items = draft[section] as { key: string }[];
-    // Errors follow their item by key; only "uses a later step", which a move may fix, is cleared.
-    setDraft({ ...draft, [section]: moveItem(items, index, delta) });
-    if (section === 'steps') clearStepInputErrors();
-    // Stay on the same button unless it is now disabled at the end of the list.
-    const atEnd = index + delta === 0 || index + delta === items.length - 1;
-    const direction = delta < 0 ? 'up' : 'down';
-    const other = delta < 0 ? 'down' : 'up';
-    focusTarget.current = `${inputId(`${section}.${key}`)}-${atEnd ? other : direction}`;
-  };
-
-  /** Insert an empty step at `index` (the step count adds it last) and focus its text. */
-  const insertStepAt = (index: number) => {
-    const next = insertStep(draft, index);
-    setDraft(next);
-    clearStepInputErrors();
-    focusTarget.current = inputId(`steps.${next.steps[index]!.key}.text`);
-  };
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    // The form's own message wins on an input both check.
-    const found = unchecked ? {} : { ...validate?.(draft), ...validateDraft(draft, takenNames) };
-    setErrors(found);
-    if (Object.keys(found).length > 0) {
-      focusTarget.current = 'first-error';
-      return;
-    }
-    const submitted = withTagKinds(draft, knownTags?.tags ?? []);
-    setDraft(submitted); // so what the page is told of the draft is what is saved
-    setSaving(true);
-    try {
-      await onSubmit(toRequest(submitted), submitted);
-    } catch (error) {
-      setErrors(saveErrors(error, submitted));
-      // A tag's kind may have changed elsewhere, or a variant's new tag been stored before the refusal.
-      knownTags?.refresh();
-      focusTarget.current = 'first-error';
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const unplaced = Object.entries(errors).filter(([path]) => {
-    if (TOP_FIELDS.has(path)) return false;
-    const [section, key] = path.split('.');
-    if (section === 'extra_yields') return !draft.extraYields?.some((extra) => extra.key === key);
-    if (section === 'aliases') return !draft.aliases?.some((alias) => alias.key === key);
-    const items =
-      section === 'lines' || section === 'steps' || section === 'tags' ? draft[section] : null;
-    return !items?.some((item) => item.key === key);
-  });
-
-  const fields = fieldTools(errors, fieldNotes, readOnlyFields);
-  const form: FormTools = {
-    ...fields,
-    draft,
-    update,
-    focusNext: (id) => {
-      focusTarget.current = id;
-    },
-    removeItem,
-    move,
-  };
 
   return (
     <form ref={formRef} className="recipe-form" noValidate onSubmit={submit}>
-      {unplaced.length > 0 && (
-        <div className="form-errors" role="alert" tabIndex={-1}>
-          {unplaced.map(([path, message]) => (
-            <p key={path}>{message}</p>
-          ))}
-        </div>
-      )}
+      <FormErrors unplaced={unplaced} />
 
       <DetailsSection
         form={form}
         initial={initial}
         units={units}
         note={sectionNotes.details}
-        readOnlyFields={readOnlyFields}
         takenNames={takenNames}
         aliasSuggestions={aliasSuggestions}
       />
       <LinesSection
         form={form}
         note={sectionNotes.lines}
-        canMove={canMove}
         units={units}
         catalogue={catalogue}
         readQuantity={readQuantity}
@@ -342,7 +168,6 @@ export function RecipeForm({
       <StepsSection
         form={form}
         note={sectionNotes.steps}
-        canMove={canMove}
         units={units}
         stepPhotos={stepPhotos}
         confirmRemoveStep={confirmRemoveStep}
@@ -363,12 +188,12 @@ export function RecipeForm({
         <div className="field">
           <label htmlFor={inputId('notes')}>Notes</label>
           <textarea
-            {...fields.field('notes')}
+            {...form.field('notes')}
             rows={4}
-            value={draft.notes}
-            onChange={(event) => update({ ...draft, notes: event.target.value }, 'notes')}
+            value={form.draft.notes}
+            onChange={(event) => form.update({ ...form.draft, notes: event.target.value }, 'notes')}
           />
-          {fields.errorFor('notes')}
+          {form.errorFor('notes')}
         </div>
       </section>
 
@@ -384,9 +209,14 @@ export function RecipeForm({
   );
 }
 
-/** What a failed save means for the form: a 422 on its inputs, anything else at the top. */
-function saveErrors(error: unknown, submitted: RecipeDraft): FieldErrors {
-  const { status, problems } = apiError(error);
-  if (status === 422 && problems !== null) return mapServerErrors(problems, submitted);
-  return { [FORM_ERROR]: describeError(error, { action: 'save the recipe', refused: 'save' }) };
+/** The errors that belong to no input on the page, above the form. */
+export function FormErrors({ unplaced }: { unplaced: readonly [string, string][] }) {
+  if (unplaced.length === 0) return null;
+  return (
+    <div className="form-errors" role="alert" tabIndex={-1}>
+      {unplaced.map(([path, message]) => (
+        <p key={path}>{message}</p>
+      ))}
+    </div>
+  );
 }

@@ -12,8 +12,11 @@ export const SIZE_LABELS: Record<ItemSize, string> = {
   xl: 'extra large',
 };
 
-/** A line in a few words, to pick it by in a step's "Uses" list: "200 g Flour", or "Line 3". */
-export function lineLabel(line: LineDraft, index: number, units: readonly UnitOut[]): string {
+/** What a line says of its amount ("200 g", "2 ×") and of what it uses ("Flour"); each may be blank. */
+export function lineParts(
+  line: LineDraft,
+  units: readonly UnitOut[],
+): { amount: string; name: string } {
   const amount = line.quantityText.trim();
   const known = line.unit === null ? null : findUnit(units, line.unit);
   const name = line.item?.name ?? '';
@@ -28,6 +31,11 @@ export function lineLabel(line: LineDraft, index: number, units: readonly UnitOu
         ? null
         : (known?.label ?? line.unit);
   const multiple = line.unit !== null && isMultiple(line.unit) && amount ? '×' : null;
-  const words = [amount, multiple, unit, name].filter(Boolean);
-  return words.length > 0 ? words.join(' ') : `Line ${index + 1}`;
+  return { amount: [amount, multiple, unit].filter(Boolean).join(' '), name };
+}
+
+/** A line in a few words, to pick it by in a step's "Uses" list: "200 g Flour", or "Line 3". */
+export function lineLabel(line: LineDraft, index: number, units: readonly UnitOut[]): string {
+  const { amount, name } = lineParts(line, units);
+  return [amount, name].filter(Boolean).join(' ') || `Line ${index + 1}`;
 }

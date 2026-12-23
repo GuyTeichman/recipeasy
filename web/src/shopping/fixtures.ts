@@ -18,6 +18,7 @@ export function total(fields: Partial<ShoppingTotalView> & Pick<ShoppingTotalVie
     assumed: null,
     has_range: false,
     not_scaled: false,
+    buy_text: null,
     ...fields,
   } satisfies ShoppingTotalView;
 }
@@ -54,6 +55,8 @@ export function cakeList(): ShoppingListView {
     items: [
       {
         ingredient_id: 'egg',
+        staple: false,
+        needs: [{ what: 'g', amount: 1 }],
         name: 'Egg',
         category: null,
         required: {
@@ -64,6 +67,8 @@ export function cakeList(): ShoppingListView {
       },
       {
         ingredient_id: 'butter',
+        staple: false,
+        needs: [{ what: 'g', amount: 1 }],
         name: 'Sample butter',
         category: null,
         required: { totals: [total({ text: '563 g' })], others: [] },
@@ -71,6 +76,8 @@ export function cakeList(): ShoppingListView {
       },
       {
         ingredient_id: 'nuts',
+        staple: false,
+        needs: [{ what: 'g', amount: 1 }],
         name: 'Sample hazelnuts',
         category: null,
         required: { totals: [total({ text: '40 g' })], others: [] },
@@ -87,6 +94,8 @@ export function cakeList(): ShoppingListView {
       },
       {
         ingredient_id: 'lemon',
+        staple: false,
+        needs: [{ what: 'g', amount: 1 }],
         name: 'Sample lemon',
         category: null,
         required: {
@@ -97,6 +106,8 @@ export function cakeList(): ShoppingListView {
       },
       {
         ingredient_id: 'milk',
+        staple: false,
+        needs: [{ what: 'g', amount: 1 }],
         name: 'Sample milk',
         category: null,
         required: {
@@ -107,6 +118,8 @@ export function cakeList(): ShoppingListView {
       },
       {
         ingredient_id: 'salt',
+        staple: false,
+        needs: [{ what: 'g', amount: 1 }],
         name: 'Sample salt',
         category: null,
         required: {
@@ -126,6 +139,8 @@ export function cakeList(): ShoppingListView {
       },
       {
         ingredient_id: 'vanilla',
+        staple: false,
+        needs: [{ what: 'g', amount: 1 }],
         name: 'Sample vanilla',
         category: null,
         required: {
@@ -181,6 +196,8 @@ export function combinedList(): CombinedShoppingListView {
     items: [
       {
         ingredient_id: 'butter',
+        staple: false,
+        needs: [{ what: 'g', amount: 1 }],
         name: 'Sample butter',
         category: null,
         required: { totals: [total({ text: '475 g' })], others: [] },
@@ -192,6 +209,8 @@ export function combinedList(): CombinedShoppingListView {
       },
       {
         ingredient_id: 'tomatoes',
+        staple: false,
+        needs: [{ what: 'g', amount: 1 }],
         name: 'Sample tomatoes',
         category: null,
         required: {
@@ -216,6 +235,8 @@ export function combinedList(): CombinedShoppingListView {
       },
       {
         ingredient_id: 'nuts',
+        staple: false,
+        needs: [{ what: 'g', amount: 1 }],
         name: 'Sample hazelnuts',
         category: null,
         required: { totals: [], others: [] },
@@ -225,9 +246,11 @@ export function combinedList(): CombinedShoppingListView {
       {
         // 3 lemons in the cake + 4½ in the tart, with no weight per item: a count, as is each share.
         ingredient_id: 'lemon',
+        staple: false,
+        needs: [{ what: 'g', amount: 1 }],
         name: 'Sample lemon',
         category: null,
-        required: { totals: [total({ text: '7½', item_size: 'each' })], others: [] },
+        required: { totals: [total({ text: '7½', item_size: 'each', buy_text: '8' })], others: [] },
         optional: { totals: [], others: [] },
         by_source: [
           { source: 0, required: [total({ text: '3', item_size: 'each' })], optional: [] },
@@ -236,6 +259,8 @@ export function combinedList(): CombinedShoppingListView {
       },
       {
         ingredient_id: 'salt',
+        staple: false,
+        needs: [{ what: 'g', amount: 1 }],
         name: 'Sample salt',
         category: null,
         required: { totals: [total({ text: '2 pinches', not_scaled: true })], others: [] },

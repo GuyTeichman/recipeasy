@@ -38,7 +38,7 @@ def test_a_variant_created_with_a_photo_shows_its_own_photo(page: Page, server):
     )
     # The picked photo is shown in the form before anything is sent.
     expect(page.get_by_role('img', name='Photo of Glazed')).to_be_visible()
-    page.get_by_role('button', name='Create variant').click()
+    page.get_by_role('button', name='Save variant').click()
 
     page.wait_for_url(VARIANT_PAGE)
     variant_id = page.url.split('?')[0].rsplit('/', 1)[1]
@@ -76,7 +76,7 @@ def test_a_variant_whose_photo_upload_fails_is_kept_and_its_page_retries_the_pho
     page.get_by_label('Add a photo').set_input_files(
         files=[{'name': 'sticky.png', 'mimeType': 'image/png', 'buffer': png((90, 50, 20))}]
     )
-    page.get_by_role('button', name='Create variant').click()
+    page.get_by_role('button', name='Save variant').click()
 
     # The variant is created, and its page (reached through the browser's own history, which carries the photo) says
     # the photo was not saved.

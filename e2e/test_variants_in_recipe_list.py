@@ -22,7 +22,7 @@ def test_a_new_variant_is_listed_beside_its_base_and_its_page_goes_by_its_own_na
 
     page.goto(f'{server.url}/recipes/{base["id"]}/variants/new')
     page.get_by_label('Variant name').fill('Invented pandan ice cream')
-    page.get_by_role('button', name='Create variant').click()
+    page.get_by_role('button', name='Save variant').click()
     page.wait_for_url(VARIANT_PAGE)
     variant_path = page.url.removeprefix(server.url).split('?')[0]
 

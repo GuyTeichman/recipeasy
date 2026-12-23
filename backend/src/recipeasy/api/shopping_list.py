@@ -33,7 +33,15 @@ from recipeasy.domain.limits import MAX_SCALE_FACTOR, MIN_SCALE_FACTOR
 from recipeasy.domain.recipe_display import yield_text_of
 from recipeasy.domain.scaling import targets_measured_weight
 from recipeasy.domain.shopping import Excluded, FlaggedSubRecipe, SubRecipeProblem
-from recipeasy.domain.shopping_display import ShownAmounts, ShownItem, ShownPart, ShownShare, ShownTotal, StaleVariant
+from recipeasy.domain.shopping_display import (
+    Need,
+    ShownAmounts,
+    ShownItem,
+    ShownPart,
+    ShownShare,
+    ShownTotal,
+    StaleVariant,
+)
 from recipeasy.domain.variant import Variant, VariantStatus
 from recipeasy.services import shopping_list as service
 
@@ -82,6 +90,11 @@ class ShoppingTotalView(BaseModel):
     not_scaled: bool = Field(
         description="Amount words ('a pinch') added up by word: counted as written, as scaling leaves them"
     )
+    buy_text: str | None = Field(
+        description="The whole items to buy where the count shown (`translation`'s if set, else `text`) is a fraction: "
+        "'2' for '1½', '2 cloves' for '1½ cloves'. The recipes still need the fraction: say so beside it. Null for a "
+        'whole count, a weight, a volume and a free-text unit, and in a share'
+    )
 
     @classmethod
     def from_domain(cls, total: ShownTotal) -> 'ShoppingTotalView':
@@ -99,6 +112,7 @@ class ShoppingTotalView(BaseModel):
             else AssumedView(count=assumed.count, text=assumed.text, region=assumed.region),
             has_range=total.has_range,
             not_scaled=total.not_scaled,
+            buy_text=total.buy_text,
         )
 
 
@@ -153,6 +167,22 @@ CATEGORY = 'The top-level category of its ingredient, which the list is grouped 
 ITEMS = 'Grouped by `category`: the groups by name, the uncategorised last; alphabetical by name inside each group'
 
 
+class NeedView(BaseModel):
+    """One thing an item needs, unrounded and the same in any units: for telling whether an amount has grown."""
+
+    what: str = Field(description="What `amount` counts ('g', 'count piece each', 'optional g'): to compare, not show")
+    amount: float
+
+    @classmethod
+    def from_domain(cls, need: Need) -> 'NeedView':
+        """Describe a need."""
+        return cls(what=need.what, amount=need.amount)
+
+
+STAPLE = 'What most kitchens have (water and salt, by their catalogue ids, whatever they are called now)'
+NEEDS = 'Everything it needs, each `what` once: totals and optional totals, and a count of each unsummed line'
+
+
 class ShoppingItemView(BaseModel):
     """One ingredient on the list."""
 
@@ -163,6 +193,8 @@ class ShoppingItemView(BaseModel):
     optional: ShoppingAmountsView = Field(
         description='Optional lines, and every line under an optional sub-recipe: summed apart, never in `required`'
     )
+    staple: bool = Field(description=STAPLE)
+    needs: list[NeedView] = Field(description=NEEDS)
 
     @classmethod
     def from_domain(cls, item: ShownItem) -> 'ShoppingItemView':
@@ -173,6 +205,8 @@ class ShoppingItemView(BaseModel):
             category=ShoppingCategoryView.from_domain(item.category),
             required=ShoppingAmountsView.from_domain(item.required),
             optional=ShoppingAmountsView.from_domain(item.optional),
+            staple=item.staple,
+            needs=[NeedView.from_domain(need) for need in item.needs],
         )
 
 
@@ -429,6 +463,8 @@ class CombinedShoppingItemView(BaseModel):
         description='Each chosen recipe with a part of it, in the order chosen: where the totals come from. A share '
         'with no totals has only lines that could not be summed (in `others`)'
     )
+    staple: bool = Field(description=STAPLE)
+    needs: list[NeedView] = Field(description=NEEDS)
 
     @classmethod
     def from_domain(cls, item: ShownItem) -> 'CombinedShoppingItemView':
@@ -440,6 +476,8 @@ class CombinedShoppingItemView(BaseModel):
             required=SourcedAmountsView.from_domain(item.required),
             optional=SourcedAmountsView.from_domain(item.optional),
             by_source=[ShareView.from_domain(share) for share in item.by_source],
+            staple=item.staple,
+            needs=[NeedView.from_domain(need) for need in item.needs],
         )
 
 

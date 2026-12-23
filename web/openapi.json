@@ -7391,6 +7391,19 @@
             "type": "array",
             "title": "By Source",
             "description": "Each chosen recipe with a part of it, in the order chosen: where the totals come from. A share with no totals has only lines that could not be summed (in `others`)"
+          },
+          "staple": {
+            "type": "boolean",
+            "title": "Staple",
+            "description": "What most kitchens have (water and salt, by their catalogue ids, whatever they are called now)"
+          },
+          "needs": {
+            "items": {
+              "$ref": "#/components/schemas/NeedView"
+            },
+            "type": "array",
+            "title": "Needs",
+            "description": "Everything it needs, each `what` once: totals and optional totals, and a count of each unsummed line"
           }
         },
         "type": "object",
@@ -7400,7 +7413,9 @@
           "category",
           "required",
           "optional",
-          "by_source"
+          "by_source",
+          "staple",
+          "needs"
         ],
         "title": "CombinedShoppingItemView",
         "description": "One ingredient on a list across several recipes."
@@ -11421,6 +11436,26 @@
         "title": "ModelUsageOut",
         "description": "The configured model, and for a paid one this calendar month's spend (UTC) against its cap."
       },
+      "NeedView": {
+        "properties": {
+          "what": {
+            "type": "string",
+            "title": "What",
+            "description": "What `amount` counts ('g', 'count piece each', 'optional g'): to compare, not show"
+          },
+          "amount": {
+            "type": "number",
+            "title": "Amount"
+          }
+        },
+        "type": "object",
+        "required": [
+          "what",
+          "amount"
+        ],
+        "title": "NeedView",
+        "description": "One thing an item needs, unrounded and the same in any units: for telling whether an amount has grown."
+      },
       "NeedsReviewView": {
         "properties": {
           "variant_id": {
@@ -14966,6 +15001,19 @@
           "optional": {
             "$ref": "#/components/schemas/ShoppingAmountsView",
             "description": "Optional lines, and every line under an optional sub-recipe: summed apart, never in `required`"
+          },
+          "staple": {
+            "type": "boolean",
+            "title": "Staple",
+            "description": "What most kitchens have (water and salt, by their catalogue ids, whatever they are called now)"
+          },
+          "needs": {
+            "items": {
+              "$ref": "#/components/schemas/NeedView"
+            },
+            "type": "array",
+            "title": "Needs",
+            "description": "Everything it needs, each `what` once: totals and optional totals, and a count of each unsummed line"
           }
         },
         "type": "object",
@@ -14974,7 +15022,9 @@
           "name",
           "category",
           "required",
-          "optional"
+          "optional",
+          "staple",
+          "needs"
         ],
         "title": "ShoppingItemView",
         "description": "One ingredient on the list."
@@ -15383,6 +15433,18 @@
             "type": "boolean",
             "title": "Not Scaled",
             "description": "Amount words ('a pinch') added up by word: counted as written, as scaling leaves them"
+          },
+          "buy_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buy Text",
+            "description": "The whole items to buy where the count shown (`translation`'s if set, else `text`) is a fraction: '2' for '1½', '2 cloves' for '1½ cloves'. The recipes still need the fraction: say so beside it. Null for a whole count, a weight, a volume and a free-text unit, and in a share"
           }
         },
         "type": "object",
@@ -15395,7 +15457,8 @@
           "translation",
           "assumed",
           "has_range",
-          "not_scaled"
+          "not_scaled",
+          "buy_text"
         ],
         "title": "ShoppingTotalView",
         "description": "Parts of one ingredient added up, ready to show as a recipe line is: '563 g', '6 large Egg (300 g)', a count\nwith no weight per item ('7.5'), a free-text unit ('6 cans'), or an amount word ('2 pinches')."
