@@ -11,6 +11,7 @@ import { fakeApi } from '../test/fakeApi';
 import { renderApp } from '../test/render';
 import { RECIPE_FIELDS, RECIPE_PATHS } from '../recipe-form/fields';
 import { UNITS } from '../test/units';
+import { changeButtonId } from '../variant/rowIds';
 
 /*
  * What the variant editor sends for a set of edits. Written against the editor that showed the whole
@@ -60,6 +61,20 @@ function biscuits(): RecipeOut {
     ],
   });
 }
+
+// The patch the page works out as it renders is the one it would send, readable without a save.
+let wouldSend: VariantOut['operations'] = [];
+vi.mock('../variant/patch', async (original) => {
+  const patch = await original<typeof import('../variant/patch')>();
+  return {
+    ...patch,
+    diffToOperations: (input: Parameters<typeof patch.diffToOperations>[0]) => {
+      const diff = patch.diffToOperations(input);
+      wouldSend = diff.operations;
+      return diff;
+    },
+  };
+});
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -616,6 +631,104 @@ describe('undoing under a rescaled line (review of #411)', () => {
   });
 });
 
+/** The variant of `openHalved` once saved with another change of the stirring step: its amount is stored. */
+const PINNED = {
+  op: 'replace_step' as const,
+  step_id: 's-stir',
+  step: {
+    text: 'Stir well.',
+    input_line_ids: ['oats', 'butter', 'sugar'],
+    portions: { oats: { kind: 'amount' as const, value: 50, unit: 'g' } },
+  },
+};
+
+const openPinned = () => {
+  const resolved = halved();
+  resolved.steps[1]!.text = 'Stir well.';
+  return open({ operations: [HALF, PINNED], resolved }, withAmount());
+};
+
+const OATS = 'f-steps-s-stir-portion-oats';
+const oatsTaken = () => (document.getElementById(OATS) as HTMLInputElement | null)?.value;
+
+describe('what a step shows it takes is what the server will resolve (second review of #411)', () => {
+  const button = (name: string | RegExp) => screen.getByRole('button', { name });
+  const all = ['oats', 'butter', 'sugar'];
+
+  it('undoes a stored change of the step: still half, as the oats are', async () => {
+    const save = await openPinned();
+    fireEvent.click(button('Undo the change to step 2'));
+    row('Step', 2);
+    expect(oatsTaken()).toBe('50 g');
+    expect(await save()).toEqual([HALF]);
+  });
+
+  it('sends that half when its text is then edited', async () => {
+    const save = await openPinned();
+    fireEvent.click(button('Undo the change to step 2'));
+    type(row('Step', 2).getByRole('textbox', { name: 'Step 2' }), 'Stir gently.');
+    expect(await save()).toEqual([HALF, stirring('Stir gently.', all, '50 g')]);
+  });
+
+  it('restores a step the stored patch leaves out: half too', async () => {
+    const resolved = halved();
+    resolved.steps.splice(1, 1);
+    resolved.steps[1]!.input_step_ids = [];
+    const removed = { op: 'remove_step' as const, step_id: 's-stir' };
+    const save = await open({ operations: [HALF, removed], resolved }, withAmount());
+    fireEvent.click(button(/^Restore the step/));
+    row('Step', 2);
+    expect(oatsTaken()).toBe('50 g');
+    expect(await save()).toEqual([HALF]);
+  });
+
+  it('retypes the oats’ amount: the rescale is gone, so the step takes the base’s', async () => {
+    const save = await openHalved();
+    row('Step', 2);
+    type(row('Ingredient', 1).getByLabelText('Amount'), '150');
+    expect(oatsTaken()).toBe('100 g');
+    const [replaced, ...rest] = await save();
+    expect(rest).toEqual([]);
+    expect(replaced).toMatchObject({ op: 'replace_line', line: { quantity_text: '150' } });
+  });
+
+  it('types the oats’ amount back: rescaled again, and nothing is changed', async () => {
+    const save = await openHalved();
+    row('Step', 2);
+    type(row('Ingredient', 1).getByLabelText('Amount'), '150');
+    type(row('Ingredient', 1).getByLabelText('Amount'), '200');
+    expect(oatsTaken()).toBe('50 g');
+    expect(await save()).toEqual([HALF]);
+  });
+
+  it('moves the amount of a step edited before too, and never one the cook typed', async () => {
+    const save = await openHalved();
+    type(row('Step', 2).getByRole('textbox', { name: 'Step 2' }), 'Stir.');
+    type(row('Ingredient', 1).getByLabelText('Amount'), '150');
+    expect(oatsTaken()).toBe('100 g');
+    type(document.getElementById(OATS)!, '70 g');
+    type(row('Ingredient', 1).getByLabelText('Amount'), '160');
+    expect(oatsTaken()).toBe('70 g');
+    expect((await save())[1]).toEqual(stirring('Stir.', all, '70 g'));
+  });
+
+  it('follows a rescale under “Needs review” pointed at the line, and lets go of it', async () => {
+    const lost = { ...HALF, line_id: 'gone' };
+    const save = await open({ operations: [lost], resolved: withAmount() }, withAmount(), [
+      { index: 0, operation: lost, missing_id: 'gone', reason: 'missing' },
+    ]);
+    row('Step', 2);
+    const target = screen.getByLabelText('Apply to the line');
+    fireEvent.change(target, { target: { value: 'oats' } });
+    expect(oatsTaken()).toBe('50 g');
+    fireEvent.change(target, { target: { value: '' } });
+    expect(oatsTaken()).toBe('100 g');
+    fireEvent.change(target, { target: { value: 'oats' } });
+    expect(screen.getByRole('button', { name: 'Save variant · 1 change' })).toBeInTheDocument();
+    expect(await save()).toEqual([HALF]);
+  });
+});
+
 describe('a change under “Needs review” pointed at another line', () => {
   const lost = {
     op: 'replace_line' as const,
@@ -686,6 +799,18 @@ describe('what counts as unsaved', () => {
     expect(screen.queryByText('Left out')).toBeNull();
   });
 
+  it('keeps a tag that differs from the base’s by an accent: another tag, as the server has it', async () => {
+    const base = biscuits();
+    base.tags = [tagOut({ id: 't-pate', name: 'Pate' })];
+    await open(undefined, base);
+    fireEvent.click(button('Add a tag'));
+    type(screen.getByRole('textbox', { name: 'Tag 2' }), 'Pâté');
+    expect(button('Save variant · 1 change')).toBeInTheDocument();
+    // The same tag in other capitals is the base's.
+    type(screen.getByRole('textbox', { name: 'Tag 2' }), 'PATE');
+    expect(button('Save variant')).toBeInTheDocument();
+  });
+
   it.each(['Variant name', 'Variant source'])('does not save on Enter in the %s', async (label) => {
     await open();
     expect(fireEvent.keyDown(screen.getByLabelText(label), { key: 'Enter' })).toBe(false);
@@ -705,53 +830,135 @@ describe('any run of edits, undone', () => {
   }
   const EDITS =
     /^(Change (?!the ingredient)|Leave out|Restore|Undo|Close|Remove|Insert step|Add an? (ingredient|step|tag)$|Move )/;
-  /** The halved oats' row stays as stored: what is on it is left alone. */
+  const BASE_LINES = ['oats', 'butter', 'sugar'];
+  /** What each portion of the stirring step comes to, as the server applies a patch (domain/patch.py). */
+  function resolve(operations: readonly unknown[]) {
+    let taken: Record<string, string | number> = { oats: 100 };
+    for (const op of operations as Record<string, any>[]) {
+      const oats = taken.oats;
+      if (op.op === 'remove_line') delete taken[op.line_id];
+      if (op.op === 'rescale_line' && typeof oats === 'number') taken.oats = oats * op.factor;
+      if (op.op === 'remove_step' && op.step_id === 's-stir') return undefined;
+      if (op.op === 'replace_step' && op.step_id === 's-stir') {
+        taken = Object.fromEntries(
+          Object.entries<any>(op.step.portions ?? {}).map(([id, { text, value }]) => [
+            id,
+            text === undefined ? value : read(text),
+          ]),
+        );
+      }
+    }
+    return Object.fromEntries(BASE_LINES.flatMap((id) => (id in taken ? [[id, taken[id]!]] : [])));
+  }
+  /** "50 g" as its number of grams, a fraction as typed. */
+  const read = (text: string) => (/g$/.test(text) ? parseFloat(text) : text);
+  /** The same, of what the open stirring step shows. */
+  const shown = () =>
+    Object.fromEntries(
+      BASE_LINES.flatMap((id) => {
+        const input = document.getElementById(`f-steps-s-stir-portion-${id}`);
+        const { value } = (input ?? { value: '' }) as HTMLInputElement;
+        return value === '' ? [] : [[id, read(value)]];
+      }),
+    );
+
+  /** Whether an element is not on the rescaled oats' row. */
   const elsewhere = (element: Element) =>
     !element.closest('li')?.textContent?.includes('scales the amount ×0.5');
-  const editButtons = (which: RegExp) =>
+  const anywhere = () => true;
+  const editButtons = (which: RegExp, on: (element: Element) => boolean) =>
     screen
       .getAllByRole<HTMLButtonElement>('button')
       .filter(
         (b) =>
-          !b.disabled &&
-          elsewhere(b) &&
-          which.test(b.getAttribute('aria-label') ?? b.textContent ?? ''),
+          !b.disabled && on(b) && which.test(b.getAttribute('aria-label') ?? b.textContent ?? ''),
       );
 
-  it.each([1, 2, 3, 4])(
-    'of a variant that rescales a line leaves only the rescale (seed %i)',
-    async (seed) => {
+  const seeds = [1, 2, 3, 4];
+  const starts = [
+    { of: 'a rescale', start: openHalved, on: elsewhere, left: [HALF], asStored: true },
+    {
+      of: 'a rescale, its line edited too,',
+      start: openHalved,
+      on: anywhere,
+      left: [],
+      asStored: false,
+    },
+    {
+      of: 'a rescale and a changed step',
+      start: openPinned,
+      on: elsewhere,
+      left: [HALF],
+      asStored: false,
+    },
+    {
+      of: 'both, the line edited too,',
+      start: openPinned,
+      on: anywhere,
+      left: [],
+      asStored: false,
+    },
+  ];
+  it.each(starts.flatMap((from) => seeds.map((seed) => ({ ...from, seed }))))(
+    'of a variant with $of leaves $left.length operations, and shows what is saved (seed $seed)',
+    async ({ start, on, left, asStored, seed }) => {
       const pick = random(seed);
-      const save = await openHalved();
+      const save = await start();
+      const seen: unknown[] = [];
+      const expected: unknown[] = [];
       for (let n = 0; n < 80; n++) {
         const inputs = [
           ...document.querySelectorAll<HTMLInputElement>(
             '.change-card input[type=text], .change-card textarea, .change-details input',
           ),
-        ].filter(elsewhere);
+        ].filter(on);
         const ticks = [
           ...document.querySelectorAll<HTMLElement>('.change-card .check input'),
-        ].filter(elsewhere);
-        const kind = pick(5);
-        if (kind < 2 && inputs.length > 0) {
-          type(inputs[pick(inputs.length)]!, ['7', '50 g', '100 g', '1/2', ''][pick(5)]!);
-        } else if (kind === 2 && ticks.length > 0) fireEvent.click(ticks[pick(ticks.length)]!);
-        else {
-          const buttons = editButtons(EDITS);
-          fireEvent.click(buttons[pick(buttons.length)]!);
+        ].filter(on);
+        const kind = pick(6);
+        const amount = document.getElementById('f-lines-oats-quantity_text');
+        let did: string;
+        if (kind === 5 && amount !== null && on(amount)) {
+          // Retyped, or typed back: what ends the rescale and brings it back.
+          const text = ['150', '200'][pick(2)]!;
+          did = `the oats := ${text}`;
+          type(amount, text);
+        } else if (kind < 2 && inputs.length > 0) {
+          const input = inputs[pick(inputs.length)]!;
+          const text = ['7', '50 g', '100 g', '1/2', '', '200'][pick(6)]!;
+          did = `${input.id} := ${text}`;
+          type(input, text);
+        } else if (kind === 2 && ticks.length > 0) {
+          const tick = ticks[pick(ticks.length)]!;
+          did = `tick ${tick.id}`;
+          fireEvent.click(tick);
+        } else {
+          const buttons = editButtons(EDITS, on);
+          const button = buttons[pick(buttons.length)]!;
+          did = button.getAttribute('aria-label') ?? '';
+          fireEvent.click(button);
+        }
+        const closed = document.getElementById(changeButtonId('row-steps-s-stir'));
+        if (closed !== null) fireEvent.click(closed);
+        if (document.getElementById('f-steps-s-stir-text') !== null) {
+          seen.push({ n, did, taken: shown() });
+          expected.push({ n, did, taken: resolve(wouldSend) });
         }
       }
-      for (let left = 200; left > 0; left--) {
-        const back = editButtons(/^(Restore|Undo|Remove)/)[0];
+      expect(seen).toEqual(expected);
+      expect(seen).not.toEqual([]);
+      for (let turns = 200; turns > 0; turns--) {
+        const back = editButtons(/^(Restore|Undo|Remove)/, on)[0];
         if (back === undefined) break;
         fireEvent.click(back);
       }
-      expect(screen.getByRole('button', { name: 'Save variant · 1 change' })).toBeInTheDocument();
-      // Nor is anything unsaved.
+      const name = left.length > 0 ? 'Save variant · 1 change' : 'Save variant';
+      expect(screen.getByRole('button', { name })).toBeInTheDocument();
+      // Nor is anything unsaved, once only what was stored is left.
       const leaving = new Event('beforeunload', { cancelable: true });
       window.dispatchEvent(leaving);
-      expect(leaving.defaultPrevented).toBe(false);
-      expect(await save()).toEqual([HALF]);
+      expect(leaving.defaultPrevented).toBe(!asStored);
+      expect(await save()).toEqual(left);
     },
   );
 });
