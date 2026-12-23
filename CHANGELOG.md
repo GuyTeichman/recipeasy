@@ -39,6 +39,7 @@ All notable changes to this project are documented here. The format follows
 - A stored time that is not a whole number of tenths of a minute, such as 100 seconds, shows as 1.67 minutes in the recipe form, not 1.6666666666666667 (#369).
 - An imported "1/2 tsp (3g)" still says so beside its 3 g after "Save progress": it came back as "From the original: 3" (#369).
 - On the Import page, the message about a missing or refused address or text goes away once you change it (#369).
+- "Saved, but the method uses more than all of…" is said once: it came back each time you went to a variant and returned (#369).
 
 ## [0.5.0] - 2026-12-22
 

@@ -1086,12 +1086,18 @@ function failureText(error: { status?: number; info?: unknown }, offline: boolea
 
 /**
  * What the save that opened this page handed it, kept for as long as the page is open; the history
- * entry is cleared at once, so a reload or coming back to it does not say it again.
+ * entry is cleared at once, so a reload or coming back to it does not say it again. The router keeps
+ * this component from a recipe to its variants and back, so the over-use notice goes once the page
+ * shows another address; a photo still to be sent stays, or its file would be lost.
  */
 function useSaveNotice(): SavedState | null {
   const location = useLocation();
   const navigate = useNavigate();
-  const [saved] = useState(() => location.state as SavedState | null);
+  const [saved, setSaved] = useState(() => location.state as SavedState | null);
+  const [savedAt] = useState(location.pathname);
+  if (saved !== null && saved.overused.length > 0 && location.pathname !== savedAt) {
+    setSaved({ ...saved, overused: [] });
+  }
   const carriesState = location.state !== null;
   useEffect(() => {
     if (carriesState) {
