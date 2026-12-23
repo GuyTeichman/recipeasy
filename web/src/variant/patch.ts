@@ -23,12 +23,12 @@ import {
   type LineDraft,
   portionedInputs,
   type RecipeDraft,
-  type StepDraft,
   type TagDraft,
   toRequest,
 } from '../recipe-form/draft';
 import { RECIPE_FIELDS, RECIPE_PATHS } from '../recipe-form/fields';
-import { followBase, takeBack } from './rows';
+import { recipeNameKey } from '../recipe-form/names';
+import { type Follow, follows, stepState, usedPortions } from './rows';
 
 /** One patch operation, as the variant API takes and returns it. */
 export type Operation = NonNullable<VariantIn['operations']>[number];
@@ -76,6 +76,8 @@ export interface Diff {
   inexpressible: Inexpressible[];
   /** The ids of the lines and steps the edits change (target of an operation not kept from before review). */
   touched: Set<string>;
+  /** Of the steps touched, those with no edit of their own: they used a line or step now left out. */
+  dependents: Set<string>;
   /**
    * Places in `keep` of retargeted kept operations aimed at a line or step the edits change: saving
    * both would show the cook one value and store another, so the page refuses until one goes.
@@ -160,31 +162,6 @@ const lineState = (line: LineDraft) =>
     line.prepNote,
   ]);
 
-const stepState = (step: StepDraft) =>
-  JSON.stringify([
-    step.text,
-    step.duration,
-    step.temperature,
-    step.temperatureUnit,
-    [...step.inputLineKeys].sort(),
-    [...step.inputStepKeys].sort(),
-    Object.entries(usedPortions(step, (key) => key)).sort(),
-  ]);
-
-/**
- * The portions a step sends, by input id (`idOf` maps a form key to it): only of inputs it uses, typed
- * (trimmed, not blank). Text, not a reading: the server reads it against the line (domain/portions.py).
- */
-function usedPortions(step: StepDraft, idOf: (key: string) => string | undefined) {
-  const used = new Set([...step.inputLineKeys, ...step.inputStepKeys]);
-  return Object.fromEntries(
-    Object.entries(step.portions).flatMap(([key, text]) => {
-      const id = idOf(key);
-      return used.has(key) && id !== undefined && text.trim() !== '' ? [[id, text.trim()]] : [];
-    }),
-  );
-}
-
 /** A step's fields with inputs as sorted ids, to compare steps whatever order inputs were ticked in. */
 function stepComparable(step: StepFields): string {
   return JSON.stringify([
@@ -237,6 +214,11 @@ function baseOrderKept(baseIds: readonly string[], draftKeys: readonly string[])
   const actual = draftKeys.filter((key) => baseIds.includes(key));
   return expected.every((id, index) => actual[index] === id);
 }
+
+/** Whether two patches have the same operations, in whatever order. */
+export const sameOps = (a: readonly Operation[], b: readonly Operation[]) =>
+  JSON.stringify(a.map((op) => JSON.stringify(op)).sort()) ===
+  JSON.stringify(b.map((op) => JSON.stringify(op)).sort());
 
 /** The patch that turns `base` into `draft`; see the module comment for what it can express. */
 export function diffToOperations(input: DiffInput): Diff {
@@ -362,12 +344,12 @@ export function diffToOperations(input: DiffInput): Diff {
   if (!baseOrderKept(baseStepIds, [...draftStepKeys])) inexpressible.push('step_order');
 
   const initialSteps = byKey(initial.steps);
-  const baseDraftSteps = byKey(baseDraft.steps);
-  // The base's lines and steps back in the form that it opened without.
-  const restored = new Set([
-    ...baseLineIds.filter((id) => draftKeys.has(id) && !initialLineKeys.has(id)),
-    ...baseStepIds.filter((id) => draftStepKeys.has(id) && !initialStepKeys.has(id)),
-  ]);
+  const follow: Follow = {
+    baseDraft,
+    initial,
+    undone,
+    hasStored: (id) => live.some((op) => targetOf(op) === id),
+  };
   // A base step as it is once this patch's removals have dropped their inputs from it.
   // Read as the form would send it (trimmed text, minutes back to seconds), so only edits differ.
   const baseSteps = new Map<string, StepFields>(
@@ -407,6 +389,7 @@ export function diffToOperations(input: DiffInput): Diff {
       ),
     ]),
   );
+  const dependents = new Set<string>();
   let stepAnchor: string | null = null;
   draft.steps.forEach((step, index) => {
     const origin = `steps.${step.key}`;
@@ -423,17 +406,20 @@ export function diffToOperations(input: DiffInput): Diff {
     };
     const stored = previousFor(id);
     const baseStep = baseSteps.get(id);
-    const opened = initialSteps.get(step.key);
-    const inBase = baseDraftSteps.get(id);
-    // A base step with no change of its own takes back, with a line or step the variant removed and
-    // the cook restored, the input it is there: that is following the base, not an edit of the step.
-    const before =
-      inBase !== undefined && undone.has(id)
-        ? followBase(draft, baseDraft, 'steps', id).steps[index]
-        : opened && inBase && stored.length === 0
-          ? takeBack(opened, inBase, restored)
-          : opened;
-    const untouched = before !== undefined && stepState(before) === stepState(step);
+    const before = initialSteps.get(step.key);
+    // Leaving out a line or step takes it from the steps that used it, and so changes them: one left
+    // as it was is compared with the base (where its rescaled amounts read otherwise), unless undone.
+    const lostInput =
+      before !== undefined &&
+      !undone.has(id) &&
+      [...before.inputLineKeys, ...before.inputStepKeys].some(
+        (key) => !(lineIds.has(key) || stepIds.has(key)),
+      );
+    const following = baseStep !== undefined && follows(step, draft, follow);
+    if (following && lostInput) dependents.add(id);
+    const untouched = following
+      ? !lostInput
+      : before !== undefined && stored.length > 0 && stepState(before) === stepState(step);
     if (baseStep !== undefined) {
       // Untouched, a base step keeps what it was: a rescale may have moved its portion's amount from
       // the base's text, which it moves again itself, so comparing with the base would pin it.
@@ -472,10 +458,11 @@ export function diffToOperations(input: DiffInput): Diff {
 
   // ---- times, complexity, servings, measured weight ----
   const metaFields = RECIPE_PATHS.filter((path) => RECIPE_FIELDS[path].inVariant);
-  const metaUntouched = metaFields.every(
-    (f) => draftRequest[f] === initialRequest[f] && !undone.has(f),
-  );
   const storedMeta = live.filter((op) => op.op === 'set_meta');
+  const metaUntouched = metaFields.every(
+    (f) =>
+      draftRequest[f] === initialRequest[f] && !(undone.has(f) && storedMeta.some((op) => f in op)),
+  );
   if (metaUntouched && storedMeta.length > 0) storedMeta.forEach((op) => add(op, 'meta'));
   else {
     const differsFromBase = (f: (typeof metaFields)[number]) => draftRequest[f] !== baseRequest[f];
@@ -498,9 +485,6 @@ export function diffToOperations(input: DiffInput): Diff {
   // Nothing edited: send back the stored operations in their stored order. Otherwise the patch is
   // rebuilt in the form's order; where several stored adds shared an anchor, that is an equivalent
   // re-encoding (the same lines in the same places), not a change.
-  const sameOps = (a: readonly Operation[], b: readonly Operation[]) =>
-    JSON.stringify(a.map((op) => JSON.stringify(op)).sort()) ===
-    JSON.stringify(b.map((op) => JSON.stringify(op)).sort());
   // An undone change changes the patch though the form may be as it opened.
   const unedited = undone.size === 0 && JSON.stringify(draft) === JSON.stringify(initial);
   const originOf = (op: Operation) => {
@@ -570,6 +554,7 @@ export function diffToOperations(input: DiffInput): Diff {
     origins: ordered.map(([, origin]) => origin),
     inexpressible,
     touched,
+    dependents,
     conflicts,
     keys,
   };
@@ -641,7 +626,7 @@ export function rescaledLines(
 }
 
 /**
- * Which draft tags already have a stored id (kept under their key, name and kind unchanged), and
+ * Which draft tags already have a stored id (kept under their key, or typed again), and
  * which must be found or stored by name first (POST /api/tags) before a patch can add them.
  */
 export function tagsNeedingIds(
@@ -652,8 +637,17 @@ export function tagsNeedingIds(
   const ids = new Map<string, string>();
   const missing: TagDraft[] = [];
   for (const tag of tags) {
-    const match = stored.get(tag.key);
-    if (match !== undefined && match.name === tag.name.trim() && match.kind === tag.kind) {
+    const kept = stored.get(tag.key);
+    const same = (other: TagOut) => other.name === tag.name.trim() && other.kind === tag.kind;
+    // One typed that is a known one, by the name key the server finds it by, is that one.
+    const match =
+      kept !== undefined && same(kept)
+        ? kept
+        : known.find(
+            (other) =>
+              recipeNameKey(other.name) === recipeNameKey(tag.name) && other.kind === tag.kind,
+          );
+    if (match !== undefined) {
       ids.set(tag.key, match.id);
     } else missing.push(tag);
   }

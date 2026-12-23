@@ -39,6 +39,32 @@ export function rowOrder(
   return result;
 }
 
+/** A draft step's fields that the form edits, for "did the cook touch it?". */
+export const stepState = (step: StepDraft) =>
+  JSON.stringify([
+    step.text,
+    step.duration,
+    step.temperature,
+    step.temperatureUnit,
+    [...step.inputLineKeys].sort(),
+    [...step.inputStepKeys].sort(),
+    Object.entries(usedPortions(step, (key) => key)).sort(),
+  ]);
+
+/**
+ * The portions a step sends, by input id (`idOf` maps a form key to it): only of inputs it uses, typed
+ * (trimmed, not blank). Text, not a reading: the server reads it against the line (domain/portions.py).
+ */
+export function usedPortions(step: StepDraft, idOf: (key: string) => string | undefined) {
+  const used = new Set([...step.inputLineKeys, ...step.inputStepKeys]);
+  return Object.fromEntries(
+    Object.entries(step.portions).flatMap(([key, text]) => {
+      const id = idOf(key);
+      return used.has(key) && id !== undefined && text.trim() !== '' ? [[id, text.trim()]] : [];
+    }),
+  );
+}
+
 /** A base step with only the inputs, and their portions, that `draft` still has. */
 function withInputsOf(step: StepDraft, draft: RecipeDraft): StepDraft {
   const has = new Set([...draft.lines, ...draft.steps].map((item) => item.key));
@@ -71,27 +97,96 @@ export function takeBack(
   };
 }
 
-/** The draft with one of the base's lines or steps as the base has it: the variant changes it no more. */
-export function followBase(
-  draft: RecipeDraft,
-  baseDraft: RecipeDraft,
-  section: RowSection,
+/** What decides how a base step reads while the variant does not change it. */
+export interface Follow {
+  baseDraft: RecipeDraft;
+  /** The draft the editor opened on. */
+  initial: RecipeDraft;
+  /** Whether the stored patch has an operation for this line or step. */
+  hasStored: (id: string) => boolean;
+  /** The lines and steps whose change was undone or that were restored: the base's again. */
+  undone: ReadonlySet<string>;
+}
+
+/**
+ * A base step as it reads in `draft` while it follows the base: the base's, using what is still there.
+ * An amount it takes of a line the stored patch rescales reads as the variant resolved it ("50 g" of
+ * the base's 100), until that line's change is undone; the patch's rescale moves it, not an edit.
+ * Undefined for a step that does not follow it: an added one, or one with a stored change of its own.
+ */
+export function followed(key: string, draft: RecipeDraft, follow: Follow): StepDraft | undefined {
+  const { baseDraft, initial, hasStored, undone } = follow;
+  const base = baseDraft.steps.find((step) => step.key === key);
+  if (base === undefined || (hasStored(key) && !undone.has(key))) return undefined;
+  const opened = hasStored(key) ? undefined : initial.steps.find((step) => step.key === key);
+  const step = withInputsOf(base, draft);
+  const portion = (input: string, text: string): [string, string] => [
+    input,
+    (undone.has(input) ? undefined : opened?.portions[input]) ?? text,
+  ];
+  return {
+    ...step,
+    portions: Object.fromEntries(
+      Object.entries(step.portions).map(([input, text]) => portion(input, text)),
+    ),
+  };
+}
+
+/** Whether a step of the draft follows the base: it reads as `followed` says, edited in nothing. */
+export function follows(step: StepDraft, draft: RecipeDraft, follow: Follow): boolean {
+  const base = followed(step.key, draft, follow);
+  return base !== undefined && stepState(base) === stepState(step);
+}
+
+/**
+ * The steps of `draft` once `key` is undone or restored in it. A step that followed the base still
+ * does. One edited here has the amount it takes of that line put back too, unless the cook typed it:
+ * an amount the rescale made is not the cook's, and the rescale is gone.
+ */
+function refollow(
+  before: { draft: RecipeDraft; follow: Follow },
+  after: { draft: RecipeDraft; follow: Follow },
   key: string,
 ): RecipeDraft {
-  return section === 'lines'
-    ? {
-        ...draft,
-        lines: draft.lines.map(
-          (line) => (line.key === key && baseDraft.lines.find((l) => l.key === key)) || line,
-        ),
-      }
-    : {
-        ...draft,
-        steps: draft.steps.map((step) => {
-          const found = step.key === key && baseDraft.steps.find((s) => s.key === key);
-          return found ? withInputsOf(found, draft) : step;
-        }),
-      };
+  const steps = after.draft.steps.map((step) => {
+    const was = before.draft.steps.find((s) => s.key === step.key);
+    const now = followed(step.key, after.draft, after.follow);
+    if (was === undefined || now === undefined) return step;
+    if (follows(was, before.draft, before.follow)) return now;
+    // Not on the form when the line is only now restored, so read from how the editor opened.
+    const { initial, hasStored, undone } = before.follow;
+    const read =
+      undone.has(key) || hasStored(step.key)
+        ? undefined
+        : initial.steps.find((s) => s.key === step.key)?.portions[key];
+    const base = now.portions[key];
+    return read !== undefined && base !== undefined && step.portions[key] === read
+      ? { ...step, portions: { ...step.portions, [key]: base } }
+      : step;
+  });
+  return { ...after.draft, steps };
+}
+
+const alsoUndone = (follow: Follow, key: string): Follow => ({
+  ...follow,
+  undone: new Set(follow.undone).add(key),
+});
+
+/** The draft with the variant's change to one of the base's lines or steps undone: it follows the base. */
+export function undoChange(
+  section: RowSection,
+  key: string,
+  draft: RecipeDraft,
+  follow: Follow,
+): RecipeDraft {
+  const after = alsoUndone(follow, key);
+  if (section === 'steps') {
+    const step = followed(key, draft, after);
+    return { ...draft, steps: draft.steps.map((s) => (s.key === key && step ? step : s)) };
+  }
+  const line = follow.baseDraft.lines.find((l) => l.key === key);
+  const next = { ...draft, lines: draft.lines.map((l) => (l.key === key && line ? line : l)) };
+  return refollow({ draft, follow }, { draft: next, follow: after }, key);
 }
 
 /**
@@ -106,26 +201,19 @@ export function bringBack(
   key: string,
   {
     draft,
-    baseDraft,
-    initial,
+    follow,
     order,
-    changedSteps,
-    hasStored,
     leftFrom,
   }: {
     draft: RecipeDraft;
-    baseDraft: RecipeDraft;
-    /** The draft the editor opened on. */
-    initial: RecipeDraft;
+    follow: Follow;
     /** The rows of the section as shown (`rowOrder`). */
     order: readonly string[];
-    /** The base's steps the variant changes now. */
-    changedSteps: ReadonlySet<string>;
-    /** Whether the stored patch has an operation for this step. */
-    hasStored: (stepKey: string) => boolean;
     leftFrom?: RecipeDraft;
   },
 ): RecipeDraft {
+  const { baseDraft, initial, hasStored, undone } = follow;
+  const after = alsoUndone(follow, key);
   const items: { key: string }[] = draft[section];
   const above = order.slice(0, order.indexOf(key));
   const at = items.filter((item) => above.includes(item.key)).length;
@@ -135,21 +223,27 @@ export function bringBack(
 
   const back = new Set([key]);
   const steps = draft.steps.map((step) => {
-    if (!changedSteps.has(step.key) && find(baseDraft, step.key)) {
-      return takeBack(step, find(baseDraft, step.key), back);
-    }
-    if (leftFrom !== undefined) return takeBack(step, find(leftFrom, step.key), back);
-    const untouched = JSON.stringify(step) === JSON.stringify(find(initial, step.key));
-    return untouched && hasStored(step.key)
-      ? step
-      : takeBack(step, find(baseDraft, step.key), back);
+    const opened = find(initial, step.key);
+    const asStored =
+      leftFrom === undefined &&
+      hasStored(step.key) &&
+      !undone.has(step.key) &&
+      opened !== undefined &&
+      stepState(step) === stepState(opened);
+    return asStored ? step : takeBack(step, find(leftFrom ?? baseDraft, step.key), back);
   });
-  if (section === 'lines') {
-    const line = baseDraft.lines.find((l) => l.key === key);
-    return { ...draft, lines: insert(draft.lines, line), steps };
-  }
-  const step = find(baseDraft, key);
-  return { ...draft, steps: insert(steps, step && withInputsOf(step, draft)) };
+  const next =
+    section === 'lines'
+      ? {
+          ...draft,
+          lines: insert(
+            draft.lines,
+            baseDraft.lines.find((l) => l.key === key),
+          ),
+          steps,
+        }
+      : { ...draft, steps: insert(steps, followed(key, draft, after)) };
+  return refollow({ draft, follow }, { draft: next, follow: after }, key);
 }
 
 /** The details the operations set; the servings, set as a pair, are one, by their low end. */
@@ -162,18 +256,24 @@ export function metaChanges(operations: readonly Operation[]): Set<RecipePath> {
   );
 }
 
-/** How many things the variant changes: rows changed, left out and added, and details. */
+/**
+ * How many things the variant changes: rows changed, left out and added, and details. `tagIds` has the
+ * stored id of each draft tag known to have one: a base tag taken off and typed again is no change.
+ * `pointed` has the lines and steps a change under "Needs review" was pointed at.
+ */
 export function countChanges(
   { touched, operations }: Pick<Diff, 'touched' | 'operations'>,
   base: RecipeOut,
   draft: RecipeDraft,
+  tagIds: ReadonlyMap<string, string>,
+  pointed: Iterable<string> = [],
 ): number {
-  // Tags by form key: a new one has no stored id, so no operation, until the variant is saved.
+  // A new tag has no stored id, so no operation, until the variant is saved: it goes by its form key.
   const had = new Set(base.tags.map((tag) => tag.id));
-  const has = new Set(draft.tags.map((tag) => tag.key));
+  const has = new Set(draft.tags.map((tag) => tagIds.get(tag.key) ?? tag.key));
   const tags =
     [...had].filter((id) => !has.has(id)).length + [...has].filter((key) => !had.has(key)).length;
-  return touched.size + tags + metaChanges(operations).size;
+  return new Set([...touched, ...pointed]).size + tags + metaChanges(operations).size;
 }
 
 /** A line as a row says it: its amount, what it uses, and the rest (size, prep note, optional). */
