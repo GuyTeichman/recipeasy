@@ -11,6 +11,7 @@ import type { CategoryOut } from '../api/generated/recipeasy.schemas';
 import { TagSection } from '../catalogue/TagSection';
 import { categoryTree, insideOf } from '../catalogue/tree';
 import { useWrite } from '../catalogue/useWrite';
+import { EditLink } from '../offline/OfflineParts';
 import { plural } from '../text';
 
 /**
@@ -26,6 +27,10 @@ export function CategoriesTagsPage() {
       <h1>Categories and tags</h1>
       <CategorySection />
       <TagSection />
+      <p>
+        Recipes with no type tag are on the Untagged shelf.{' '}
+        <EditLink to="/suggest-tags">Suggest type tags for them</EditLink>
+      </p>
     </>
   );
 }

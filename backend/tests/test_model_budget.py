@@ -151,3 +151,9 @@ def test_a_split_left_by_a_crash_is_swept_at_start_only_while_nothing_extracts(c
     assert left.exists()  # another process may be splitting it now
     model_extraction.settle_abandoned(conn, data_dir)
     assert not left.exists()
+
+
+def test_a_call_with_a_shorter_reply_limit_reserves_only_that(conn):
+    # In micro-dollars: 1 000 x $4 + 4 000 x $20 = 84 000, and the fallback's 1 000 x $5 + 4 000 x $25 = 105 000.
+    model_budget.reserve(conn, budget(), OPUS, 'anthropic', 'invented', 1_000, None, 4_000)
+    assert model_budget.month_spent_usd(conn) == Decimal('0.189')

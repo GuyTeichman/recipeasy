@@ -20,6 +20,7 @@ import { RecipeViewPage } from './pages/RecipeViewPage';
 import { SearchPage } from './pages/SearchPage';
 import { ShelfPage } from './pages/ShelfPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { SuggestTagsPage } from './pages/SuggestTagsPage';
 import { UsersPage } from './pages/UsersPage';
 import { ShoppingListPage } from './pages/ShoppingListPage';
 import { EditVariantPage, NewVariantPage } from './pages/VariantEditPages';
@@ -73,6 +74,7 @@ export const routes: RouteObject[] = [
       { path: 'ingredients/new', element: editor(<NewIngredientPage />) },
       { path: 'ingredients/:ingredientId', element: editor(<EditIngredientPage />) },
       { path: 'categories-and-tags', element: editor(<CategoriesTagsPage />) },
+      { path: 'suggest-tags', element: editor(<SuggestTagsPage />) },
       { path: 'imports', element: editor(<ImportStartPage />) },
       { path: 'imports/:importId', element: editor(<ImportReviewPage />) },
       { path: 'users', element: editor(<UsersPage />) },

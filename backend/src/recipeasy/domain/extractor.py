@@ -3,18 +3,30 @@
 A provider (Claude in the cloud, or a local Ollama model) is chosen in configuration and built with its transport
 injected, so tests drive the real request building over a fake transport and never touch the network. A provider
 only sends the document under `model_draft.system_prompt` and asks for `model_draft.output_schema` (each translating
-into English or not, as the document says: #294); it has no tools,
-and what it returns is raw text for `model_draft.parse_reply` to validate. Pure: these are only the shapes.
+into English or not, as the document says: #294), unless the document carries a `ModelTask` of its own (suggesting
+type tags, #288: `domain.tag_suggestion`); it has no tools, and what it returns is raw text for the caller to validate.
+Pure: these are only the shapes.
 """
 
 import math
 from dataclasses import dataclass
 from fractions import Fraction
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 DocumentKind = Literal['image', 'pdf', 'text']
 Stop = Literal['end', 'max_tokens', 'refusal']
 FailureKind = Literal['unreachable', 'busy', 'auth', 'failed']
+
+
+@dataclass(frozen=True)
+class ModelTask:
+    """What to ask about a document other than to transcribe it (#288): the prompt, the reply's JSON schema, and the
+    most tokens a reply may take, which is also what the cost caps reserve for one."""
+
+    system: str
+    instruction: str
+    schema: dict[str, Any]
+    max_tokens: int
 
 
 @dataclass(frozen=True)
@@ -27,6 +39,8 @@ class ModelDocument:
     text: str = ''
     # Whether to translate it into English as it is read (#294): it picks `model_draft`'s prompt and schema.
     translate: bool = False
+    # None: transcribe it. Otherwise what to do with it instead (then `translate` means nothing).
+    task: ModelTask | None = None
 
     @property
     def size(self) -> int:
@@ -101,7 +115,7 @@ class Extractor(Protocol):
         ...
 
     def extract(self, document: ModelDocument) -> ModelReply:
-        """Send `document` for transcription and return the reply; ExtractionFailedError if there is none."""
+        """Send `document` for transcription, or its own task; the reply, or ExtractionFailedError if there is none."""
         ...
 
 

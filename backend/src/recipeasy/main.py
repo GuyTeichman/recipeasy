@@ -31,6 +31,7 @@ from recipeasy.api import imports as imports_api
 from recipeasy.api import model_usage as model_usage_api
 from recipeasy.api import quantity_checks as quantity_checks_api
 from recipeasy.api import settings as settings_api
+from recipeasy.api import tag_suggestions as tag_suggestions_api
 from recipeasy.api import users as users_api
 from recipeasy.api.errors import install_error_handlers, reject_lone_surrogates
 from recipeasy.auth.ratelimit import SignInLimiter
@@ -150,6 +151,7 @@ def create_app(data_dir: Path | None = None, *, schedule_backups: bool = True) -
     app.include_router(imports_api.router)
     app.include_router(import_variants_api.router)
     app.include_router(model_usage_api.router)
+    app.include_router(tag_suggestions_api.router)
     app.include_router(backup_api.router)
     app.include_router(export_api.router)
     install_error_handlers(app)

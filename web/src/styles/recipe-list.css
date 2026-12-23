@@ -134,6 +134,12 @@
   justify-content: space-between;
 }
 
+.shelf-actions {
+  display: inline-flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
 .shelf-heading h2 {
   margin: 0;
   font-size: 1.25rem;

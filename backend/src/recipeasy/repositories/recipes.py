@@ -11,7 +11,7 @@ import json
 import sqlite3
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 from recipeasy import db
 from recipeasy.domain.catalogue import Region, Tag
@@ -177,6 +177,52 @@ def update_recipe(
         variant_review.recheck_variants(conn, recipe.id)
         resolved.rebuild_all(conn)  # its parents' rows read it too
         return SavedRecipe(get_recipe(conn, recipe.id), [row['path'] for row in dropped])
+
+
+class TagAddition(NamedTuple):
+    """Type tags to add to a recipe, if it is still at the revision they were chosen for."""
+
+    recipe_id: str
+    revision: int
+    tag_ids: tuple[str, ...]
+
+
+AdditionStatus = Literal['added', 'changed', 'gone', 'tag_gone']
+"""Added; or not, as the recipe changed since, or was deleted, or one of the tags is no longer a type tag."""
+
+
+def add_type_tags(conn: sqlite3.Connection, additions: Sequence[TagAddition]) -> list[AdditionStatus]:
+    """Add type tags to many recipes (#288), each only if it is at its expected revision; what became of each, in order.
+
+    Nothing else of a recipe changes but its revision and time of change; the tags it has stay. A recipe gets all of
+    its tags or none, and one refused holds up no other. One transaction, its derived rows rebuilt once at the end.
+    """
+    done: list[AdditionStatus] = []
+    with db.transaction(conn):
+        for recipe_id, revision, tag_ids in additions:
+            row = conn.execute('SELECT revision FROM recipe WHERE id = ?', (recipe_id,)).fetchone()
+            wanted = set(tag_ids)
+            known = conn.execute(
+                "SELECT count(*) FROM tag WHERE kind = 'type' AND id IN (SELECT value FROM json_each(?))",
+                (json.dumps(sorted(wanted)),),
+            ).fetchone()[0]
+            if row is None:
+                done.append('gone')
+            elif row['revision'] != revision:
+                done.append('changed')
+            elif known != len(wanted):
+                done.append('tag_gone')
+            else:
+                conn.executemany(
+                    'INSERT OR IGNORE INTO recipe_tag (recipe_id, tag_id) VALUES (?, ?)',
+                    [(recipe_id, tag_id) for tag_id in sorted(wanted)],
+                )
+                conn.execute(f'UPDATE recipe SET {STAMP} WHERE id = ?', (recipe_id,))
+                variant_review.recheck_variants(conn, recipe_id)  # as any save of a base does
+                done.append('added')
+        if 'added' in done:
+            resolved.rebuild_all(conn)
+    return done
 
 
 def delete_recipe(conn: sqlite3.Connection, recipe_id: str) -> list[str]:

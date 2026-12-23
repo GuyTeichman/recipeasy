@@ -32,6 +32,7 @@ import {
   readVariants,
   type Shelf,
   shelfEntries,
+  UNTAGGED,
 } from '../shelves/shelves';
 import { readView, type RecipesView, saveView } from '../shelves/storage';
 
@@ -189,7 +190,19 @@ function ShelvesView({
     <>
       {shelves.length === 0 && <p>Every shelf with something on it is hidden.</p>}
       {shelves.map((shelf) => (
-        <ShelfRow key={shelf.id} shelf={shelf} chosen={chosen} onLucky={() => onLucky(shelf.id)} />
+        <ShelfRow
+          key={shelf.id}
+          shelf={shelf}
+          chosen={chosen}
+          onLucky={() => onLucky(shelf.id)}
+          action={
+            shelf.id === UNTAGGED && (
+              <EditLink to="/suggest-tags" className="button-link small">
+                Suggest tags
+              </EditLink>
+            )
+          }
+        />
       ))}
       {arrange}
     </>

@@ -6241,6 +6241,152 @@
         }
       }
     },
+    "/api/tag-suggestions/estimate": {
+      "get": {
+        "tags": [
+          "tags"
+        ],
+        "summary": "Estimate Tag Suggestions",
+        "description": "How many recipes have no type tag, and what asking the model about them is likely to cost. Nothing is sent.",
+        "operationId": "estimate_tag_suggestions",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagSuggestionEstimate"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tag-suggestions": {
+      "post": {
+        "tags": [
+          "tags"
+        ],
+        "summary": "Suggest Type Tags",
+        "description": "Have the configured model suggest type tags for one batch of untagged recipes. Stores nothing.\n\nWhat is sent is each recipe's title and ingredient names, and the names of the type tags and how they are arranged;\nnothing else. Runs only when asked, one at a time with the reading of imports, under the same cost caps. A refusal\nof the document or the per-call cap is a 422 with the code `document_refused` or `over_import_cap`.",
+        "operationId": "suggest_type_tags",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TagSuggestionsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagSuggestionsOut"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "`over_budget`: it could pass this month's cap; nothing was sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`extraction_running`: the model is in use; `no_type_tags`: there is nothing to suggest from",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedMessage"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`unusable_reply`: the model answered, and was paid, but nothing in it can be used (another batch may still go well); `model_unreachable`, `model_auth` or `model_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedMessage"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`extraction_off`, or `model_busy` (with Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tag-suggestions/accept": {
+      "post": {
+        "tags": [
+          "tags"
+        ],
+        "summary": "Accept Type Tags",
+        "description": "Add existing type tags to recipes, changing nothing else of them.\n\nEach recipe is on its own: one saved since its suggestion is left as it is and said so, the others get their tags.",
+        "operationId": "accept_type_tags",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptTagsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptTagsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/backup/status": {
       "get": {
         "tags": [
@@ -6393,6 +6539,104 @@
   },
   "components": {
     "schemas": {
+      "AcceptTagsIn": {
+        "properties": {
+          "recipes": {
+            "items": {
+              "$ref": "#/components/schemas/AcceptedTagsIn"
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "title": "Recipes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "recipes"
+        ],
+        "title": "AcceptTagsIn",
+        "description": "The recipes to add type tags to."
+      },
+      "AcceptTagsOut": {
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/AcceptedTagsOut"
+            },
+            "type": "array",
+            "title": "Results"
+          }
+        },
+        "type": "object",
+        "required": [
+          "results"
+        ],
+        "title": "AcceptTagsOut",
+        "description": "What became of each recipe, in the order sent."
+      },
+      "AcceptedTagsIn": {
+        "properties": {
+          "recipe_id": {
+            "type": "string",
+            "title": "Recipe Id",
+            "description": "A lowercase uuid"
+          },
+          "revision": {
+            "type": "integer",
+            "maximum": 9007199254740992.0,
+            "minimum": 1.0,
+            "title": "Revision",
+            "description": "The revision its suggestion came with"
+          },
+          "tag_ids": {
+            "items": {
+              "type": "string",
+              "description": "A lowercase uuid"
+            },
+            "type": "array",
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Tag Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "recipe_id",
+          "revision",
+          "tag_ids"
+        ],
+        "title": "AcceptedTagsIn",
+        "description": "The type tags the cook accepted, or chose, for one recipe."
+      },
+      "AcceptedTagsOut": {
+        "properties": {
+          "recipe_id": {
+            "type": "string",
+            "title": "Recipe Id",
+            "description": "A lowercase uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "added",
+              "changed",
+              "gone",
+              "tag_gone"
+            ],
+            "title": "Status",
+            "description": "`added`; or nothing was added to it, as the recipe was saved since (`changed`) or deleted (`gone`), or one of the tags was deleted or is no longer a type tag (`tag_gone`)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "recipe_id",
+          "status"
+        ],
+        "title": "AcceptedTagsOut",
+        "description": "What became of one recipe's tags."
+      },
       "AddLine": {
         "properties": {
           "op": {
@@ -16297,6 +16541,37 @@
         "title": "SwitchSubVariant",
         "description": "Make a sub-recipe line use one of that sub-recipe's variants, or the sub-recipe itself when null."
       },
+      "TagBatchOut": {
+        "properties": {
+          "recipe_ids": {
+            "items": {
+              "type": "string",
+              "description": "A lowercase uuid"
+            },
+            "type": "array",
+            "title": "Recipe Ids"
+          },
+          "likely_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Likely Usd",
+            "description": "Null for a local model, which costs nothing, or with none"
+          }
+        },
+        "type": "object",
+        "required": [
+          "recipe_ids",
+          "likely_usd"
+        ],
+        "title": "TagBatchOut",
+        "description": "The recipes one call to the model would cover."
+      },
       "TagIn": {
         "properties": {
           "name": {
@@ -16462,6 +16737,200 @@
         ],
         "title": "TagOut",
         "description": "A stored manual tag."
+      },
+      "TagSuggestionEstimate": {
+        "properties": {
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "anthropic",
+                  "ollama"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider",
+            "description": "Null when no model is configured"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "local": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Local",
+            "description": "True: runs on this machine, so nothing leaves it and nothing is charged"
+          },
+          "type_tags": {
+            "type": "integer",
+            "title": "Type Tags",
+            "description": "How many type tags there are to suggest from"
+          },
+          "batches": {
+            "items": {
+              "$ref": "#/components/schemas/TagBatchOut"
+            },
+            "type": "array",
+            "title": "Batches",
+            "description": "The recipes with no type tag, by title, as the calls a run makes one after another: send each to `POST /api/tag-suggestions`"
+          },
+          "likely_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Likely Usd",
+            "description": "All the batches together, worked out locally (nothing is sent): their input and a usual reply"
+          },
+          "month_spent_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Month Spent Usd",
+            "description": "This calendar month's spend (UTC), settled and reserved"
+          },
+          "monthly_cap_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthly Cap Usd"
+          },
+          "over_cap": {
+            "type": "boolean",
+            "title": "Over Cap",
+            "description": "Whether this month's cap has no room for the first call's worst case"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "model",
+          "local",
+          "type_tags",
+          "batches",
+          "likely_usd",
+          "month_spent_usd",
+          "monthly_cap_usd",
+          "over_cap"
+        ],
+        "title": "TagSuggestionEstimate",
+        "description": "What suggesting type tags for every untagged recipe would send, to which model, and what it is likely to cost."
+      },
+      "TagSuggestionOut": {
+        "properties": {
+          "recipe_id": {
+            "type": "string",
+            "title": "Recipe Id",
+            "description": "A lowercase uuid"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision",
+            "description": "The recipe as it was read: send it back to accept the tags"
+          },
+          "tag_ids": {
+            "items": {
+              "type": "string",
+              "description": "A lowercase uuid"
+            },
+            "type": "array",
+            "title": "Tag Ids",
+            "description": "Existing type tags, the most specific that fit; empty when the model suggested none"
+          }
+        },
+        "type": "object",
+        "required": [
+          "recipe_id",
+          "title",
+          "revision",
+          "tag_ids"
+        ],
+        "title": "TagSuggestionOut",
+        "description": "What the model suggests for one recipe. A suggestion only: nothing is stored."
+      },
+      "TagSuggestionsIn": {
+        "properties": {
+          "recipe_ids": {
+            "items": {
+              "type": "string",
+              "description": "A lowercase uuid"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "minItems": 1,
+            "title": "Recipe Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "recipe_ids"
+        ],
+        "title": "TagSuggestionsIn",
+        "description": "One batch of an estimate."
+      },
+      "TagSuggestionsOut": {
+        "properties": {
+          "suggestions": {
+            "items": {
+              "$ref": "#/components/schemas/TagSuggestionOut"
+            },
+            "type": "array",
+            "title": "Suggestions"
+          },
+          "skipped": {
+            "items": {
+              "type": "string",
+              "description": "A lowercase uuid"
+            },
+            "type": "array",
+            "title": "Skipped",
+            "description": "Not sent: they have a type tag by now, or were deleted"
+          }
+        },
+        "type": "object",
+        "required": [
+          "suggestions",
+          "skipped"
+        ],
+        "title": "TagSuggestionsOut",
+        "description": "One call's suggestions."
       },
       "TagUpdateIn": {
         "properties": {

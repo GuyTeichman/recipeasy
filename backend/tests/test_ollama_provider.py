@@ -9,6 +9,7 @@ from model_fakes import card
 
 from recipeasy.domain import model_draft
 from recipeasy.domain.extractor import DocumentRefusedError, ExtractionFailedError, ModelDocument
+from recipeasy.domain.tag_suggestion import TASK
 from recipeasy.providers.ollama import MAX_IMAGE_BYTES, OllamaExtractor
 
 PNG = ModelDocument('image', 'image/png', data=b'\x89PNG invented card')
@@ -289,4 +290,17 @@ def test_a_translating_reading_is_sent_under_the_translating_prompt_and_schema()
     assert body['messages'] == [
         {'role': 'system', 'content': model_draft.TRANSLATING_SYSTEM_PROMPT},
         {'role': 'user', 'content': f'{TEXT.text}\n\n{model_draft.TRANSLATING_USER_INSTRUCTION}'},
+    ]
+
+
+def test_a_task_goes_with_its_own_prompt_schema_and_reply_limit():
+    recorder = Recorder(reply('{"suggestions": []}'))
+    document = ModelDocument('text', 'text/plain', text='<document>\n{}\n</document>', task=TASK)
+    assert extractor(recorder).extract(document).text == '{"suggestions": []}'
+    body = recorder.body()
+    assert body['format'] == TASK.schema
+    assert body['options']['num_predict'] == 4_000
+    assert body['messages'] == [
+        {'role': 'system', 'content': TASK.system},
+        {'role': 'user', 'content': f'{document.text}\n\n{TASK.instruction}'},
     ]

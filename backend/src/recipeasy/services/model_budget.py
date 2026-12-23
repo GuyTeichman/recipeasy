@@ -6,9 +6,9 @@
 - **Per month** (calendar month, UTC): the worst case is reserved in the `model_usage` ledger, in the same write
   transaction as the check against `RECIPEASY_MODEL_MONTHLY_CAP_USD`, so two callers (the server and a batch run)
   can never pass the cap together. After the call the row is settled at what the reply's usage says it cost.
-- The worst case is the input plus a full `MAX_TOKENS` reply, and again on the named fallback model if there is one,
-  rounded up: the cap is never passed, whatever the model does. A call whose cost cannot be known (a timeout, a
-  crash) keeps its reservation as its cost.
+- The worst case is the input plus a full reply (`MAX_TOKENS`, or the lower limit a call is sent with, #288), and
+  again on the named fallback model if there is one, rounded up: the cap is never passed, whatever the model does. A
+  call whose cost cannot be known (a timeout, a crash) keeps its reservation as its cost.
 
 A local model costs nothing and is never reserved. No function here sends anything.
 """
@@ -64,11 +64,11 @@ class CallPricing:
     fallback: Price | None
 
 
-def worst_case_microusd(pricing: CallPricing, input_tokens: int) -> int:
+def worst_case_microusd(pricing: CallPricing, input_tokens: int, max_output_tokens: int = MAX_TOKENS) -> int:
     """The most one call with this input can cost: a full reply, and the fallback's full reply too."""
-    worst = cost_microusd(pricing.price, input_tokens, MAX_TOKENS)
+    worst = cost_microusd(pricing.price, input_tokens, max_output_tokens)
     if pricing.fallback is not None:
-        worst += cost_microusd(pricing.fallback, input_tokens, MAX_TOKENS)
+        worst += cost_microusd(pricing.fallback, input_tokens, max_output_tokens)
     return worst
 
 
@@ -95,14 +95,14 @@ def month_spent_usd(conn: sqlite3.Connection) -> Decimal:
     return usd(_month_spent_microusd(conn))
 
 
-def check_import(budget: Budget, pricing: CallPricing, input_tokens: int) -> int:
+def check_import(budget: Budget, pricing: CallPricing, input_tokens: int, max_output_tokens: int = MAX_TOKENS) -> int:
     """The call's worst case in micro-dollars; OverLimitError if the document alone is over a per-import cap."""
     if input_tokens > budget.max_input_tokens:
         raise OverLimitError(
             f'the document is {input_tokens:,} tokens; one import may send at most {budget.max_input_tokens:,} '
             '(RECIPEASY_MODEL_MAX_INPUT_TOKENS)'
         )
-    worst = worst_case_microusd(pricing, input_tokens)
+    worst = worst_case_microusd(pricing, input_tokens, max_output_tokens)
     if usd(worst) > budget.import_cap_usd:
         raise OverLimitError(
             f'reading it could cost up to ${usd(worst):.2f}; one import may cost at most '
@@ -136,12 +136,16 @@ def reserve(
     model: str,
     input_tokens: int,
     job_id: str | None,
+    max_output_tokens: int = MAX_TOKENS,
 ) -> str:
     """Reserve a call's worst case against the caps, before it is sent; the ledger row's id.
 
+    `job_id` is the import it reads, or None for a call about no import (type tags, #288). `max_output_tokens` is the
+    reply limit the call is sent with.
+
     OverLimitError (per import) or BudgetExceededError (the month) if it does not fit; then nothing is written.
     """
-    worst = check_import(budget, pricing, input_tokens)
+    worst = check_import(budget, pricing, input_tokens, max_output_tokens)
     usage_id = str(uuid.uuid4())
     # One write transaction (BEGIN IMMEDIATE): the sum and the insert see no other reservation in between.
     with db.transaction(conn):

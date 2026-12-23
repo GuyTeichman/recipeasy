@@ -478,6 +478,16 @@ A draft that is a variant of another recipe (a card with a base and its variants
 - **What each job records**: `model_outcome` (`ok`, `invalid_output`, `no_recipe`, `refused`, `truncated`) and when, so a batch never sends a document twice by accident. A call that failed (unreachable, busy, key refused) changes nothing on the job and answers 502 or 503 with the reason; a document the provider will not take is refused (422) unsent.
 - **The cloud's cost caps** (`services/model_budget.py`, migration 0023's `model_usage` ledger): a monthly cap, a per-import cap and an input-token cap, in `.env`. Each call's exact input is counted (free), then its worst case (a full reply, and the named fallback model's too) is reserved in the same write transaction as the cap check, so the server and a batch run never pass a cap together; after the reply it is settled at its usage, or kept at the reservation when that cannot be known (a time-out, a crash, a fallback answer). A local model has no caps. `docs/model-extraction.md` is the user's account of all this.
 
+**Suggesting type tags** *(built in #288)*
+
+- **What it is for.** Most recipes saved before the type tag hierarchy have no type tag, so they sit on the Untagged shelf. On `/suggest-tags` (opened from that shelf and from Categories and tags; owners only, off offline) the cook has the configured model suggest tags for them, then ticks, edits or skips each. Untagged is the shelf's own rule: no tag of kind *type*, whatever others there are. Variants take their recipe's tags, so only recipes are asked about.
+- **Through the same door.** Each call goes through the `Extractor`, with a `ModelTask` on the document in place of the transcription prompt: its own prompt, reply schema and reply limit (4,000 tokens, which is what the caps reserve). It takes the one extraction slot, is counted, reserved and settled in the `model_usage` ledger as an import's reading is, with no `import_job_id`, and the per-import cap applies to each call.
+- **What is sent** (`domain/tag_suggestion.py`): per recipe a number, its title and its ingredients' names; the type tags, numbered, with the numbers of the tags directly above. As JSON inside the `<document>` delimiters, under a prompt saying it is data. Nothing else, not even ids. A sub-recipe's line sends nothing.
+- **What comes back** counts only as numbers that were sent: an unknown recipe or tag, or a second entry for a recipe, is dropped on its own. So is a tag above another one suggested, and any past three. A reply that is not the schema's JSON is a 502 `unusable_reply`, paid for. No suggestion is shown as just that.
+- **Batches.** `GET /api/tag-suggestions/estimate` splits the untagged recipes into calls (at most 30 recipes and 15,000 characters each) with the likely cost of each, worked out locally: nothing is sent. The page posts them one by one to `POST /api/tag-suggestions`, so a failed call loses only its own batch, and the cook can stop between two. After an unusable reply the run goes on; after any other failure (the cap, the key, a time-out) it stops, and what was not read can be asked about again. Nothing is retried on its own.
+- **Accepting** (`POST /api/tag-suggestions/accept`) adds existing type tags and changes nothing else of a recipe but its revision and time of change. Each recipe comes with the revision its suggestion was made for: one saved since, deleted, or given a tag that is gone is left alone and reported, and the others get theirs, in one transaction with one rebuild of the resolved rows.
+- **Nothing is stored before that**: no table, no export change. Leaving the page drops the suggestions, after a warning.
+
 **Reading a recipe from plain text** *(decided in #173)*
 
 Typed or pasted text, and the readable text of a page with no schema.org data, are read into a draft by rules, with no model call. The text is data, never instructions.
@@ -650,8 +660,6 @@ in the PR that builds it.
 - **Patch format v2** (#287, approved in principle; a written plan comes first, rule 6): `set_meta` also overrides the
   description, notes, main yield, extra yields and tin size, which a variant now always takes from its base. v1 patches
   stay valid and are never rewritten. Open: how a variant's own yield meets extra yields and sub-recipe amounts.
-- **Type tags suggested for the recipes already saved** (#288): one pass by the model, each suggestion confirmed by the
-  cook. It costs money, so it runs only on the author's go-ahead.
 
 ## Open questions and build phases
 

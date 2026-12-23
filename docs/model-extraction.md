@@ -3,7 +3,8 @@
 A model can read an import that no rule could: a PDF, a photo of a recipe card, or a page or typed text with no
 recipe data. The model only transcribes. Recipeasy's own parser, matcher and rules then build the draft, which you
 review like any other. Every field the model filled is at most *medium* confidence, and *low* where the model said
-it was unsure. Tags and diet or allergen claims never come from the model.
+it was unsure. An import's tags and diet or allergen claims never come from the model. Apart from imports, the model
+can suggest type tags for recipes you already have, when you ask: see *Suggesting type tags*.
 
 The model copies a stated yield as written. Our rules read it ("Yield 1 Qt (3 1/2 cups) enough to fill an 8" cake"
 is 1 Qt; "Makes two 8" layers" is 2 `8" layers`), and any text that reading leaves out goes into the notes. Each
@@ -54,13 +55,32 @@ The request holds:
   kept, and the language it was written in;
 - the JSON shape the reply must take.
 
-It never sends other recipes, your ingredient catalogue, settings, file names, URLs or anything about you. The
+An extraction never sends other recipes, your ingredient catalogue, settings, file names, URLs or anything about you. The
 model gets no tools: it can't fetch, browse or run anything. A free token-counting request with the same content
 goes first, so the cost caps can be checked before the real request.
 
 How Anthropic keeps and uses API data is set by its commercial terms and privacy policy; read them before
 sending anything you would not share. Recipeasy logs only the import's id, the model, the token counts and the outcome, never the
 content.
+
+## Suggesting type tags
+
+**Suggest tags**, on the Untagged shelf and on Categories and tags, asks the same model which of your type tags fit
+the recipes that have none (#288). Opening the page sends nothing: it says how many recipes there are and the likely
+cost, worked out here. Pressing its button sends, in calls of at most 30 recipes each:
+
+- each recipe's **title** and its **ingredients' names** (at most 30, each once), with a number, not its id;
+- the **names of your type tags** and which sits under which;
+- a fixed instruction, and the JSON shape the reply must take.
+
+It never sends amounts, methods, notes, sources, photos, other tags, or the recipes that have a type tag. Titles and
+names go inside the same `<document>` delimiters, as data. Of the reply only the numbers sent count, so the model can
+name no new tag and no other recipe; a tag above another suggested one is dropped, and at most three are kept. It may
+suggest none. Suggestions are not stored: they are on the page until you add them or leave.
+
+With Claude each call is counted, capped and settled as below, with a reply of at most 4,000 tokens instead of
+16,000: about $0.21 at the most with the default model and its fallback, and usually a few cents. The per-import cap
+applies to each call. A call that fails loses only its own recipes, which you can ask about again.
 
 ## Turning it on: Claude
 
@@ -226,7 +246,8 @@ How the caps are kept:
 
 - **Count, then reserve.** The call's exact input is counted first (free). Its **worst case** is then reserved
   in a ledger in the database, in the same transaction as the check, so the app and a batch run can never pass
-  the cap together. The worst case is the input plus a full 16 000-token reply, and the same again on the
+  the cap together. The worst case is the input plus a full 16 000-token reply (4 000 for
+  type tags), and the same again on the
   fallback model (below).
 - **Settle.** After the reply, the reservation becomes the real cost from the reply's usage. When it can't be
   known, the reservation stands as the cost:

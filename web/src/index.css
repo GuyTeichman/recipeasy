@@ -25,6 +25,7 @@
 
 /* Ingredients, categories and tags. */
 @import './styles/catalogue.css';
+@import './styles/tag-suggestions.css';
 
 /* Settings, backup, sign-in and accounts. */
 @import './styles/settings.css';

@@ -4,6 +4,63 @@
  * Recipeasy
  * OpenAPI spec version: 0.1.0
  */
+/**
+ * The type tags the cook accepted, or chose, for one recipe.
+ */
+export interface AcceptedTagsIn {
+  /** A lowercase uuid */
+  recipe_id: string;
+  /**
+   * The revision its suggestion came with
+   * @minimum 1
+   * @maximum 9007199254740992
+   */
+  revision: number;
+  /**
+   * @minItems 1
+   * @maxItems 10
+   */
+  tag_ids: string[];
+}
+
+/**
+ * The recipes to add type tags to.
+ */
+export interface AcceptTagsIn {
+  /** @maxItems 1000 */
+  recipes: AcceptedTagsIn[];
+}
+
+/**
+ * `added`; or nothing was added to it, as the recipe was saved since (`changed`) or deleted (`gone`), or one of the tags was deleted or is no longer a type tag (`tag_gone`)
+ */
+export type AcceptedTagsOutStatus =
+  (typeof AcceptedTagsOutStatus)[keyof typeof AcceptedTagsOutStatus];
+
+export const AcceptedTagsOutStatus = {
+  added: 'added',
+  changed: 'changed',
+  gone: 'gone',
+  tag_gone: 'tag_gone',
+} as const;
+
+/**
+ * What became of one recipe's tags.
+ */
+export interface AcceptedTagsOut {
+  /** A lowercase uuid */
+  recipe_id: string;
+  /** `added`; or nothing was added to it, as the recipe was saved since (`changed`) or deleted (`gone`), or one of the tags was deleted or is no longer a type tag (`tag_gone`) */
+  status: AcceptedTagsOutStatus;
+}
+
+/**
+ * What became of each recipe, in the order sent.
+ */
+export interface AcceptTagsOut {
+  results: AcceptedTagsOut[];
+}
+
 export type NewLineItemSize = (typeof NewLineItemSize)[keyof typeof NewLineItemSize] | null;
 
 export const NewLineItemSize = {
@@ -3352,6 +3409,15 @@ export interface StepPhotoPatch {
 }
 
 /**
+ * The recipes one call to the model would cover.
+ */
+export interface TagBatchOut {
+  recipe_ids: string[];
+  /** Null for a local model, which costs nothing, or with none */
+  likely_usd: number | null;
+}
+
+/**
  * The tag a merge keeps.
  */
 export interface TagMergeIn {
@@ -3400,6 +3466,72 @@ export interface TagNodeOut {
   id: string;
   /** The type tags this one sits under, by the name key of their names; empty for a top tag, and always for a cuisine, occasion or other tag. A recipe under any of them is under this one too, for search */
   parents: string[];
+}
+
+/**
+ * Null when no model is configured
+ */
+export type TagSuggestionEstimateProvider =
+  (typeof TagSuggestionEstimateProvider)[keyof typeof TagSuggestionEstimateProvider] | null;
+
+export const TagSuggestionEstimateProvider = {
+  anthropic: 'anthropic',
+  ollama: 'ollama',
+} as const;
+
+/**
+ * What suggesting type tags for every untagged recipe would send, to which model, and what it is likely to cost.
+ */
+export interface TagSuggestionEstimate {
+  /** Null when no model is configured */
+  provider: TagSuggestionEstimateProvider;
+  model: string | null;
+  /** True: runs on this machine, so nothing leaves it and nothing is charged */
+  local: boolean | null;
+  /** How many type tags there are to suggest from */
+  type_tags: number;
+  /** The recipes with no type tag, by title, as the calls a run makes one after another: send each to `POST /api/tag-suggestions` */
+  batches: TagBatchOut[];
+  /** All the batches together, worked out locally (nothing is sent): their input and a usual reply */
+  likely_usd: number | null;
+  /** This calendar month's spend (UTC), settled and reserved */
+  month_spent_usd: number | null;
+  monthly_cap_usd: number | null;
+  /** Whether this month's cap has no room for the first call's worst case */
+  over_cap: boolean;
+}
+
+/**
+ * What the model suggests for one recipe. A suggestion only: nothing is stored.
+ */
+export interface TagSuggestionOut {
+  /** A lowercase uuid */
+  recipe_id: string;
+  title: string;
+  /** The recipe as it was read: send it back to accept the tags */
+  revision: number;
+  /** Existing type tags, the most specific that fit; empty when the model suggested none */
+  tag_ids: string[];
+}
+
+/**
+ * One batch of an estimate.
+ */
+export interface TagSuggestionsIn {
+  /**
+   * @minItems 1
+   * @maxItems 30
+   */
+  recipe_ids: string[];
+}
+
+/**
+ * One call's suggestions.
+ */
+export interface TagSuggestionsOut {
+  suggestions: TagSuggestionOut[];
+  /** Not sent: they have a type tag by now, or were deleted */
+  skipped: string[];
 }
 
 export type TagUpdateInKind = (typeof TagUpdateInKind)[keyof typeof TagUpdateInKind];

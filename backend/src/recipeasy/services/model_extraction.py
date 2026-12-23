@@ -20,7 +20,7 @@ import sqlite3
 import threading
 import time
 import traceback
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -134,6 +134,14 @@ def _across_processes(data_dir: Path) -> Iterator[None]:
             yield
     except locks.LockHeldError as exc:
         raise ExtractionRunningError('another extraction is running; try again when it finishes') from exc
+
+
+@contextmanager
+def one_at_a_time(slot: ExtractionSlot, data_dir: Path, what: str) -> Iterator[None]:
+    """Run the block as the one use of the model, on this server and across processes on this data dir; `what` is the
+    import being read, or a name for a call about none. ExtractionRunningError at once if another runs."""
+    with slot.hold(what), _across_processes(data_dir):
+        yield
 
 
 def settle_abandoned(conn: sqlite3.Connection, data_dir: Path) -> int:
@@ -279,7 +287,7 @@ def extract_job(
     """
     if not extractor.local and budget is None:
         raise ValueError('a paid model needs a budget: pass budget=Budget.from_settings(settings)')
-    with slot.hold(job_id), _across_processes(data_dir):
+    with one_at_a_time(slot, data_dir, job_id):
         job = imports_repo.get_job(conn, job_id)
         if job.status != 'review':
             raise ConflictError(f'import {job_id} has already been saved')
@@ -521,17 +529,32 @@ def _fit(
     return [fitted[key] for key in sorted(fitted)]
 
 
-def _read_part(
-    conn: sqlite3.Connection, extractor: Extractor, part: Part, job_id: str, budget: model_budget.Budget | None
-) -> ReadReply:
-    """Send one part, its worst case reserved first for a paid model and settled after; what its reply leaves."""
+def charged_call[Read](
+    conn: sqlite3.Connection,
+    extractor: Extractor,
+    document: ModelDocument,
+    *,
+    tokens: int | None,
+    job_id: str | None,
+    budget: model_budget.Budget | None,
+    read: Callable[[ModelReply], tuple[Read, Outcome]],
+) -> tuple[ModelReply, Read, Outcome]:
+    """Send one document, its worst case reserved first for a paid model and settled after; the reply, and what `read`
+    makes of it, with the outcome the ledger records.
+
+    Every call to a model goes through here, whatever it asks. `tokens` is the exact input, counted for a paid model
+    and None for a local one. Hold the extraction slot (`one_at_a_time`) around it.
+    """
     usage_id = None
-    if not extractor.local and budget is not None and part.tokens is not None:
+    if not extractor.local:
+        if budget is None or tokens is None:
+            raise ValueError('a paid call needs a budget and its counted input')
         paid: PaidExtractor = extractor  # type: ignore[assignment]
         pricing = model_budget.CallPricing(paid.price, paid.fallback_price)
-        usage_id = model_budget.reserve(conn, budget, pricing, paid.provider, paid.model, part.tokens, job_id)
+        limit = {} if document.task is None else {'max_output_tokens': document.task.max_tokens}
+        usage_id = model_budget.reserve(conn, budget, pricing, paid.provider, paid.model, tokens, job_id, **limit)
     try:
-        reply = extractor.extract(part.document)
+        reply = extractor.extract(document)
     except ExtractionFailedError as exc:
         if usage_id is not None:
             # Refused at the door (key, rate limit, a bad request): not charged. Unreachable or timed out: it
@@ -545,12 +568,27 @@ def _read_part(
             model_budget.settle(conn, usage_id, cost_microusd=None, input_tokens=None, output_tokens=None,
                                 outcome='error')  # fmt: skip
         raise
-    read = _on_whole_pages(read_reply(reply, translated=part.document.translate), part)
+    found, outcome = read(reply)
     if usage_id is not None:
         model_budget.settle(
             conn, usage_id, cost_microusd=model_budget.reply_cost(extractor, reply),  # type: ignore[arg-type]
-            input_tokens=reply.input_tokens, output_tokens=reply.output_tokens, outcome=read.outcome,
+            input_tokens=reply.input_tokens, output_tokens=reply.output_tokens, outcome=outcome,
         )  # fmt: skip
+    return reply, found, outcome
+
+
+def _read_part(
+    conn: sqlite3.Connection, extractor: Extractor, part: Part, job_id: str, budget: model_budget.Budget | None
+) -> ReadReply:
+    """Send one part of an import; what its reply leaves."""
+
+    def on_reply(reply: ModelReply) -> tuple[ReadReply, Outcome]:
+        read = _on_whole_pages(read_reply(reply, translated=part.document.translate), part)
+        return read, read.outcome
+
+    reply, read, _ = charged_call(
+        conn, extractor, part.document, tokens=part.tokens, job_id=job_id, budget=budget, read=on_reply
+    )
     # Never the content: only what identifies the call.
     log.info(
         'import %s%s: %s %s read it: %s, %s in / %s out tokens, %d recipe(s)',
