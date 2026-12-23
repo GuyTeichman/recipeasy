@@ -19,6 +19,8 @@ jobs:
   test:
     name: test
     runs-on: ubuntu-latest
+    # Every job has a limit of at least three times what it takes, so a hang fails here and not after GitHub's six hours.
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: backend
@@ -35,12 +37,13 @@ jobs:
         run: uvx pre-commit run --all-files --show-diff-on-failure
         env:
           SKIP: gitleaks,forbid-private-data
-      # One worker per core: nearly all of this job is the tests, each on its own database in its own temp dir.
+      # One worker per core: each worker migrates one database, and every test works on its own copy of it.
       - run: uv run pytest -q -n auto
 
   secrets:
     name: secrets
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
         with:
@@ -57,12 +60,12 @@ jobs:
         run: uvx pre-commit run forbid-private-data --all-files
 
   # Browser end-to-end tests (#222): the real backend, on a temporary data dir and a free port, serving the built
-  # web app, driven by Chromium through Playwright (pinned in e2e/pyproject.toml, as in tools/capture_ui.py).
+  # web app, driven by Chromium through Playwright (pinned in backend/pyproject.toml, as in tools/capture_ui.py).
   e2e:
     name: e2e
-    # Not ubuntu-latest: Playwright 1.58 has no Chromium build for Ubuntu 26.04. Move with the Playwright pin.
+    # A fixed release, not ubuntu-latest: `playwright install --with-deps` installs system packages it knows by Ubuntu
+    # release, so check that the pinned Playwright supports a newer one before moving.
     runs-on: ubuntu-24.04
-    # A hung server or browser fails here rather than after GitHub's six hours.
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -99,6 +102,7 @@ jobs:
   web:
     name: web
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: web

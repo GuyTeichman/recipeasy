@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.13"
-# dependencies = ["playwright==1.58.0"]  # pinned: browser builds match the version
+# dependencies = ["playwright==1.66.1"]  # pinned: browser builds match the version
 # ///
 """Capture PNG screenshots of running Recipeasy pages for PR review.
 
