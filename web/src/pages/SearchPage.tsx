@@ -1,6 +1,7 @@
 import { keepPreviousData, type UseQueryResult } from '@tanstack/react-query';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
+import { checkServer } from '../api/errors';
 import {
   useGetDerivedTagGuide,
   useSearchRecipes,
@@ -168,11 +169,7 @@ function Results({
       );
     return (
       <div role="alert" className="inline-error">
-        <p>
-          {offline
-            ? 'Search needs a connection.'
-            : 'Could not search. Check that the server is running, then try again.'}
-        </p>
+        <p>{offline ? 'Search needs a connection.' : checkServer('Could not search')}</p>
         <button type="button" className="button-link" onClick={() => void search.refetch()}>
           Try again
         </button>
