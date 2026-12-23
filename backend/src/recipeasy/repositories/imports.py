@@ -269,6 +269,8 @@ def update_draft(conn: sqlite3.Connection, job_id: str, document: Any) -> None:
 
     Steps that do not say their `photos` (a client that knows nothing of them, #310) keep those stored, by place, when
     the draft still has as many steps.
+
+    A note beside the draft (lines of the text it left out) stays, as it is still true; why there was no draft goes.
     """
     try:
         draft = validate_draft(document)
@@ -280,7 +282,8 @@ def update_draft(conn: sqlite3.Connection, job_id: str, document: Any) -> None:
         if unsaid and row['draft'] is not None:
             _keep_stored_photos(parse_draft_text(row['draft']), draft, unsaid)
         _keep_own_photos(conn, job_id, draft)
-        _set_draft(conn, job_id, dump_draft(draft), DRAFT_VERSION, None, None)
+        note = row['draft_problem'] if row['draft'] is not None else None
+        _set_draft(conn, job_id, dump_draft(draft), DRAFT_VERSION, None, note)
 
 
 def attach_extraction(conn: sqlite3.Connection, job_id: str, output: Any) -> None:
@@ -352,12 +355,23 @@ def attach_problem(conn: sqlite3.Connection, job_id: str, problem: str) -> None:
 
 
 def note_problem(conn: sqlite3.Connection, job_id: str, problem: str) -> None:
-    """Note why a later extraction left nothing, keeping the draft (or raw output) the job already has (#45)."""
+    """Note something beside the draft (or raw output) the job already has, after any note there is (#45).
+
+    Such as the lines a typed text's draft left out, or why a later extraction left nothing. Of notes too long
+    together, the first is cut.
+    """
+    problem = clean_text(problem)[:MAX_PROBLEM_CHARS]
     with db.transaction(conn):
-        _writable(conn, job_id)
+        before = (_writable(conn, job_id)['draft_problem'] or '').strip()
+        if before and problem not in before:
+            before = before if before.endswith(('.', '!', '?')) else f'{before}.'
+            room = max(0, MAX_PROBLEM_CHARS - len(problem) - 1)
+            problem = f'{before[:room].rstrip()} {problem}'.strip()
+        elif before:
+            problem = before
         conn.execute(
             f'UPDATE import_job SET draft_problem = ?, updated_at = {_NOW} WHERE id = ?',
-            (clean_text(problem)[:MAX_PROBLEM_CHARS], job_id),
+            (problem, job_id),
         )
 
 

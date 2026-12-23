@@ -1489,7 +1489,7 @@ export interface ImportJobOut {
   draft: Draft | null;
   /** Extractor output that failed validation, or a draft this version cannot read, to fix by hand */
   draft_raw: string | null;
-  /** Why there is no draft, in plain words: `draft_raw` failed validation, or the original held nothing to read (a page without schema.org Recipe data) */
+  /** Why there is no draft, in plain words: `draft_raw` failed validation, or the original held nothing to read (a page without schema.org Recipe data). Beside a draft, a note on it: the lines of a typed text it leaves out, or why a later reading left nothing */
   draft_problem: string | null;
   /** The recipe it was saved as */
   recipe_id: string | null;

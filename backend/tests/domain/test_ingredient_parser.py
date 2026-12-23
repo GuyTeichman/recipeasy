@@ -297,6 +297,15 @@ def test_a_parsed_amount_saves_as_it_is_read(text, expected):
         '(300 g)',
         '1 cup plus 2 tbsp flour',  # two amounts added: neither alone is the quantity
         '1 cup + 2 tbsp sugar',
+        '1 lb 2-oz beef',
+        '1 cup 240 ml (100 ml) milk',  # the third amount is not the first
+        '1 cup 240 ml / 2 fl oz milk',
+        '1 lb two oz beef',
+        '1 lb half an oz beef',
+        '1 cup minus 2 tbsp flour',
+        '1 cup less 2 tbsp flour',
+        '1 cup flour plus 2 tbsp',  # added after the name
+        '1 cup flour minus 1 tbsp',
         '1 lb 2 oz beef',  # two amounts of one kind, added with no word between: 510 g, never 1 lb
         '1 lb. 2 oz. beef',
         '1lb2oz beef',
@@ -343,12 +352,48 @@ def test_text_that_cannot_be_read_is_unparsed_and_kept(text):
         ('2 (6 oz) fillets', 2, None, 'fillets'),
         ('1 clove 2 inch ginger', 1, 'clove', '2 inch ginger'),
         ('500 g 7up', 500, 'g', '7up'),
+        ('2 lb 1/2-inch cubes', 2, 'lb', '1/2-inch cubes'),
     ],
 )
 def test_a_second_number_that_is_no_further_amount_leaves_the_first_as_read(text, quantity, unit, name):
     parsed = parse_ingredient_line(text)
     assert (parsed.status, parsed.quantity, parsed.unit, parsed.name) == (ParseStatus.PARSED, quantity, unit, name)
     assert parsed.confidence['name'] is Confidence.MEDIUM
+
+
+@pytest.mark.parametrize(
+    ('text', 'quantity_text', 'quantity', 'unit', 'name', 'alternate'),
+    [
+        # 1 US cup = 236.6 ml, 200 g = 7.05 oz, 1 oz = 28.3 g: each second amount says the first again.
+        ('1 cup 240 ml milk', '1 cup 240 ml', 1, 'us_cup', 'milk', ParsedAmount('240 ml', 240, 'ml')),
+        ('200 g 7 oz butter', '200 g 7 oz', 200, 'g', 'butter', ParsedAmount('7 oz', 7, 'oz')),
+        # 8 US fl oz are the cup again; 8 oz of weight cannot be compared with it, as in "1 cup (8 oz)".
+        (
+            '1 cup 240 ml (8 fl oz) milk',
+            '1 cup 240 ml (8 fl oz)',
+            1,
+            'us_cup',
+            'milk',
+            ParsedAmount('240 ml', 240, 'ml'),
+        ),
+        ('1 cup 240 ml / 8 oz milk', '1 cup 240 ml / 8 oz', 1, 'us_cup', 'milk', ParsedAmount('240 ml', 240, 'ml')),
+        ('1 oz 28 g butter', '1 oz 28 g', 1, 'oz', 'butter', ParsedAmount('28 g', 28, 'g')),
+    ],
+)
+def test_an_amount_said_again_beside_the_first_is_its_other_measure(
+    text, quantity_text, quantity, unit, name, alternate
+):
+    parsed = parse_ingredient_line(text)
+    assert (parsed.quantity_text, parsed.quantity, parsed.unit, parsed.name) == (quantity_text, quantity, unit, name)
+    assert parsed.alternate == alternate
+    assert quantity_text_problem(parsed.quantity_text, parsed.quantity, parsed.unit) is None
+
+
+@pytest.mark.parametrize(
+    'text', ['1 cup sugar plus extra', '1 cup half and half', '1 lb half ham', '1 cup less-fat milk']
+)
+def test_a_word_that_adds_no_amount_leaves_the_line_read(text):
+    assert parse_ingredient_line(text).quantity == 1
 
 
 # ---- numbers that may be read two ways, or not at all, are kept but not claimed ----
@@ -489,7 +534,7 @@ def test_confidence_covers_every_part():
         ('salt, to taste', 'quantity', Confidence.HIGH),
         ('a pinch of salt', 'quantity', Confidence.HIGH),
         # A number left in the name may be an amount that was not read.
-        ('1 cup flour plus 2 tbsp', 'name', Confidence.MEDIUM),
+        ('1 cup flour 2 tbsp', 'name', Confidence.MEDIUM),
     ],
 )
 def test_confidence_marks_what_may_be_misread(text, field, confidence):

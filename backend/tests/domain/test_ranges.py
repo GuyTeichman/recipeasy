@@ -402,6 +402,7 @@ def test_a_bracketed_number_too_large_to_read_is_no_error():
         ('3 cloves', None),
         ('2 (6 oz)', None),  # two of 6 oz each: the bracket sizes each item, the count has no unit
         ('1-2 (6 oz)', None),
+        ('3 (6 oz)', 'piece'),
         ('1 can', None),  # "can" is in no table: free text, nothing to compare
         ('2', None),
         ('2 cups', 'cans'),  # a free-text unit: nothing to compare

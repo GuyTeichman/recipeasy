@@ -11,7 +11,7 @@ import { observeFetch, watchReachability } from './offline/connection';
 import { noteChanged, refreshOfflineNow, startOffline } from './offline/controller';
 import { OFFLINE_CACHE } from './offline/swFetch';
 import { reloadWhenSafe } from './offline/update';
-import { createQueryClient } from './queryClient';
+import { createQueryClient, refetchOnReconnect } from './queryClient';
 import { readUnitPreference } from './recipe/useUnitPreference';
 import { routes } from './routes';
 
@@ -40,6 +40,7 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator && 'caches' in window) 
 }
 
 const queryClient = createQueryClient();
+refetchOnReconnect(queryClient);
 const router = createBrowserRouter(routes);
 
 // Signing in or out, here or by the server's say-so (a 401), clears what the device holds of the

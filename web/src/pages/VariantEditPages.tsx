@@ -21,6 +21,8 @@ import type {
   ValidationError,
   VariantOut,
 } from '../api/generated/recipeasy.schemas';
+import { useOffline } from '../offline/connection';
+import { SYNC_HEADER } from '../offline/swFetch';
 import { draftFromRecipe, type RecipeDraft } from '../recipe-form/draft';
 import { RECIPE_FIELDS, RECIPE_PATHS } from '../recipe-form/fields';
 import { photoErrorText } from '../recipe-form/photoChanges';
@@ -95,17 +97,28 @@ function useRecipeTitles(): ReadonlyMap<string, string> | null {
   );
 }
 
+/**
+ * How both editors read what they open on: from the server, never the offline copy. A patch is worked
+ * out against the base, and nothing in its save says which revision that was, so an older one would
+ * go unnoticed. With no answer the page says so, and reads again once the server is back.
+ */
+const FROM_SERVER = { request: { headers: { [SYNC_HEADER]: '1' } } };
+
 /** /recipes/:recipeId/variants/new: the base in the form; saving creates the variant's patch. */
 export function NewVariantPage() {
   const { recipeId = '' } = useParams();
-  const base = useGetRecipe(recipeId);
+  const base = useGetRecipe(recipeId, FROM_SERVER);
+  const offline = useOffline();
   const titles = useRecipeTitles();
   const initial = useMemo(
     () => (base.data && titles ? draftFromRecipe(base.data, titles) : null),
     [base.data, titles],
   );
   // Not from a cached base: an older one would make the patch claim changes the cook never made (#281).
-  const opened = useOpenedOnce(recipeId, initial !== null && !base.isFetching && !base.isError);
+  const opened = useOpenedOnce(
+    recipeId,
+    initial !== null && !offline && !base.isFetching && !base.isError,
+  );
   if (base.isError && !opened) {
     return base.error.status === 404 ? (
       <NotFound what="Recipe" />
@@ -124,11 +137,12 @@ export function NewVariantPage() {
 /** /recipes/:recipeId/variants/:variantId/edit: the variant resolved in the form; saving rebuilds its patch. */
 export function EditVariantPage() {
   const { recipeId = '', variantId = '' } = useParams();
-  const base = useGetRecipe(recipeId);
-  const variant = useGetVariant(recipeId, variantId);
-  const resolved = useGetResolvedVariant(recipeId, variantId);
+  const base = useGetRecipe(recipeId, FROM_SERVER);
+  const variant = useGetVariant(recipeId, variantId, FROM_SERVER);
+  const resolved = useGetResolvedVariant(recipeId, variantId, FROM_SERVER);
+  const offline = useOffline();
   // The view lists the operations that are stale now.
-  const view = useViewVariant(recipeId, variantId, undefined);
+  const view = useViewVariant(recipeId, variantId, undefined, FROM_SERVER);
   const titles = useRecipeTitles();
   const initial = useMemo(
     () =>
@@ -148,6 +162,7 @@ export function EditVariantPage() {
   const opened = useOpenedOnce(
     variantId,
     initial !== null &&
+      !offline &&
       [base, variant, resolved, view].every((query) => !query.isFetching && !query.isError),
   );
   const failed = [base, variant, resolved, view].find((query) => query.isError);
