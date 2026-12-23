@@ -8,7 +8,9 @@ import { VitePWA } from 'vite-plugin-pwa';
 // RECIPEASY_API_URL points it at another backend, e.g. one on sample data beside a real one on 8000.
 const backend = process.env.RECIPEASY_API_URL ?? 'http://127.0.0.1:8000';
 // A regex key: only /api itself or /api/..., not a front-end path that merely starts with "/api" (/apiary).
-const proxy = { '^/api(/|$)': backend };
+// The browser's own Host is passed on: the server refuses a write whose Origin is not its Host, and Vite's
+// default for a plain address puts the backend's there.
+const proxy = { '^/api(/|$)': { target: backend, changeOrigin: false } };
 
 // https://vite.dev/config/
 export default defineConfig({

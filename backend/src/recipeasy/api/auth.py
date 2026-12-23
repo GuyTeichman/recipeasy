@@ -5,7 +5,8 @@ signed-in account) or `Public` (signing in, the session's state, the health chec
 when a route declares none, so a route added later can't be open by accident.
 
 While no account exists (and RECIPEASY_REQUIRE_LOGIN is off) nobody signs in and every route answers as before #47:
-the server is reached only from the host and the owner's own tailnet (ADR-0005). Once the first owner is created on
+the server is reached only from the host and the owner's own tailnet (ADR-0005). A write that a browser says came from
+another site's page is refused even then. Once the first owner is created on
 the server's terminal (`recipeasy-user add --owner`), every route needs a session from the next request on.
 
 A session is a `__Host-` cookie: Secure, HttpOnly, SameSite=Lax, Path=/, no Domain. Browsers keep a Secure cookie
@@ -103,6 +104,22 @@ def same_origin(request: Request) -> bool:
     return True
 
 
+def from_another_site(request: Request) -> bool:
+    """Whether a browser says this came from a page of another site: by its Origin, else its Sec-Fetch-Site.
+
+    The check while no account exists, when any page open on this machine could otherwise write. Looser than
+    `same_origin`: the scheme may differ, since a proxy that ends HTTPS without saying so needs no sign-in to work.
+    """
+    origin = request.headers.get('origin')
+    if origin is None:
+        return request.headers.get('sec-fetch-site') in ('cross-site', 'same-site')
+    host = request.headers.get('host', '')
+    if origin.lower().partition('://')[2] == host.lower():
+        return False
+    log.warning('Refused a write from origin %r; this server is %r', origin, host)
+    return True
+
+
 def _secure_transport(request: Request) -> bool:
     """HTTPS, or plain HTTP on the host itself; a password never crosses the network unencrypted."""
     if request.url.scheme == 'https':
@@ -114,9 +131,12 @@ def _secure_transport(request: Request) -> bool:
         return False
 
 
+_CROSS_ORIGIN = 'Refused: this request did not come from Recipeasy itself.'
+
+
 def _check_csrf(request: Request, session: Session) -> None:
     if not same_origin(request):
-        raise AccessDenied(403, 'cross_origin', 'Refused: this request did not come from Recipeasy itself.')
+        raise AccessDenied(403, 'cross_origin', _CROSS_ORIGIN)
     sent = request.headers.get(CSRF_HEADER, '').encode('latin-1', 'replace')
     if not hmac.compare_digest(sent, session.csrf_token.encode('ascii')):
         raise AccessDenied(403, 'csrf', 'Refused: the request is missing this session’s CSRF token.')
@@ -124,6 +144,8 @@ def _check_csrf(request: Request, session: Session) -> None:
 
 def _principal(request: Request, conn: Connection) -> Principal:
     if not auth_required(request, conn):
+        if request.method not in SAFE_METHODS and from_another_site(request):
+            raise AccessDenied(403, 'cross_origin', _CROSS_ORIGIN)
         return Principal(user=None, role='owner', session=None)
     now = _now(request)
     session = users.session_for(conn, request.cookies.get(COOKIE, ''), now=now)
@@ -264,7 +286,7 @@ def password_check(request: Request) -> Iterator[None]:
 def sign_in(request: Request, response: Response, conn: Connection, body: SignInIn) -> SessionOut:
     """Sign in, starting a new session (any session the request carried is ended, never adopted)."""
     if not same_origin(request):
-        raise AccessDenied(403, 'cross_origin', 'Refused: this request did not come from Recipeasy itself.')
+        raise AccessDenied(403, 'cross_origin', _CROSS_ORIGIN)
     if not _secure_transport(request):
         raise AccessDenied(403, 'insecure', 'Sign in over HTTPS: this connection is not encrypted.')
     keys = (f'user:{name_key(body.username)}', _client_key(request))

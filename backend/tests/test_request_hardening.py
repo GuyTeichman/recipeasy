@@ -139,3 +139,66 @@ def test_the_limit_leaves_room_for_the_largest_recipe(client):
     # 200 steps of 10,000 Hebrew letters, the most a draft may hold: 4 MB as UTF-8.
     body = {'title': 'Invented epic', 'steps': [{'text': 'א' * 10_000} for _ in range(200)]}
     assert client.post('/api/recipes', json=body).status_code == 201
+
+
+# ---- a write from another site, while no account exists ----
+
+
+def create(client, **headers):
+    return client.post('/api/recipes', json={'title': 'Invented flapjacks'}, headers=headers)
+
+
+@pytest.mark.parametrize(
+    'headers',
+    [
+        {'Origin': 'https://elsewhere.example'},
+        {'Origin': 'http://127.0.0.1:9999'},  # another program on this machine
+        {'Origin': 'http://127.0.0.1'},
+        {'Origin': 'null'},  # a sandboxed frame, or a file
+        {'Origin': 'http://127.0.0.1:8000.elsewhere.example'},
+        {'Origin': 'https://elsewhere.example', 'Sec-Fetch-Site': 'same-origin'},
+        {'Sec-Fetch-Site': 'cross-site'},
+        {'Sec-Fetch-Site': 'same-site'},
+    ],
+)
+def test_a_write_from_another_site_is_refused(client, headers):
+    response = create(client, **headers)
+    assert response.status_code == 403
+    assert response.json() == {
+        'detail': 'Refused: this request did not come from Recipeasy itself.',
+        'code': 'cross_origin',
+    }
+    assert client.get('/api/recipes').json() == []
+
+
+@pytest.mark.parametrize(
+    'headers',
+    [
+        {'Origin': HERE, 'Sec-Fetch-Site': 'same-origin'},
+        {'Origin': 'HTTP://127.0.0.1:8000'},
+        # HTTPS ended at a proxy that does not say so: the host is still this one.
+        {'Origin': 'https://127.0.0.1:8000'},
+        # The Vite dev server passes the browser's own Host on (vite.config.ts).
+        {'Origin': 'http://127.0.0.1:5173', 'Host': '127.0.0.1:5173', 'Sec-Fetch-Site': 'same-origin'},
+        {'Sec-Fetch-Site': 'none'},
+        {},  # curl, a script, the update scripts
+    ],
+)
+def test_the_apps_own_writes_and_scripts_still_work(client, headers):
+    assert create(client, **headers).status_code == 201
+
+
+@pytest.mark.parametrize('method', ['PUT', 'PATCH', 'DELETE'])
+def test_every_kind_of_write_is_checked(client, method):
+    recipe = create(client).json()
+    url = f'/api/recipes/{recipe["id"]}' + ('/steps/s/photos/p' if method == 'PATCH' else '')
+    response = client.request(method, url, json={}, headers={'Origin': 'https://elsewhere.example'})
+    assert (response.status_code, response.json()['code']) == (403, 'cross_origin')
+    assert client.get(f'/api/recipes/{recipe["id"]}').json() == recipe
+
+
+def test_a_read_from_another_site_is_answered_as_before(client):
+    # The browser keeps the answer from the other site: the app sends no CORS headers.
+    response = client.get('/api/recipes', headers={'Origin': 'https://elsewhere.example'})
+    assert response.status_code == 200
+    assert 'access-control-allow-origin' not in response.headers

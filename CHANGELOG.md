@@ -11,6 +11,7 @@ All notable changes to this project are documented here. The format follows
 - Recipeasy keeps a log file, `logs/recipeasy.log` in the data dir: requests, imports, model calls, backups and errors, without any recipe's text. It used to drop most of these lines, and under the Windows task all of them (`docs/deploy.md`, *The log*).
 
 ### Fixed
+- While Recipeasy has no account, a web page from another site can no longer send changes to it through your browser. The app itself, scripts and the development server work as before.
 - A request may be at most 16 MB, unless it is an upload, which keeps its own limit. A larger one is refused (413) without being read: before, any address, sign-in included, read a request of any size into memory.
 - An unexpected server error is answered in the form the app reads, with a general message, and its details go to the log. While something else is being saved, a save that waits too long is told to try again (503), instead of failing as a server error.
 - One missing photo file no longer stops every nightly backup. The rest is backed up and can be restored, and the banner and Settings name the file and its recipe, and say how to put it back. An export still needs every photo, but now also names the recipe.
