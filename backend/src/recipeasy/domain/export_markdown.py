@@ -33,7 +33,7 @@ from recipeasy.domain.display import (
     number_text,
     typed_amount,
 )
-from recipeasy.domain.inflection import counted_name, line_name
+from recipeasy.domain.inflection import counted_name, fold_unit, line_name
 from recipeasy.domain.patch import StaleOperation, StaleReason
 from recipeasy.domain.recipe import IngredientLine, Recipe, Step, asks_for_multiple
 from recipeasy.domain.units import GRAM, Dimension, Quantity, Unit, UnknownUnitError, get_unit
@@ -415,15 +415,20 @@ def _grams(grams: float) -> str:
 def _entered(quantity: float, unit: str | None) -> str:
     """A number and unit as the cook entered them where no typed text was kept, never rounded: "1.1 lb", "3 כוסות".
 
-    A third, which no decimal is, reads as its fraction. A unit stored by the table's own id ("us_cup") is named.
+    A third, which no decimal is, reads as its fraction. A unit in the recipe page's own word, or stored by the
+    table's id ("us_cup"), is named as the page names it: "2 cups", "0.9 cup".
     """
     if quantity >= 1e15:
         number = number_text(quantity)  # an absurd amount: its 300 digits would say no more
     else:
-        number = _fraction(quantity, _THIRDS) or f'{Decimal(f"{quantity:.10g}"):f}'
+        # 15 digits: all a float holds of a typed decimal, without its error (0.1 + 0.2 is 0.3)
+        number = _fraction(quantity, _THIRDS) or f'{Decimal(f"{quantity:.15g}"):f}'
     if unit is None or not unit.strip():
         return number
-    return typed_amount(number, unit, quantity) if '_' in unit else f'{number} {unit.strip()}'
+    named = typed_amount(number, unit, quantity)
+    word = unit.strip()
+    label = named.removeprefix(f'{number} ')
+    return named if '_' in word or fold_unit(label) == fold_unit(word) else f'{number} {word}'
 
 
 def _multiple(quantity: float) -> str:

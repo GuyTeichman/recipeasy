@@ -16,8 +16,8 @@ from recipeasy.domain.recipe import ExtraYield, IngredientLine, Recipe, takes_mu
 from recipeasy.domain.scaling import (
     IncompatibleYieldError,
     NoYieldError,
+    fits_two_yields,
     is_weight_unit,
-    names_another_yield,
     sub_recipe_factor,
 )
 
@@ -167,8 +167,9 @@ def _stranded(users: list[_AmountUser], title: str, old: Yield, new: Yield) -> l
 
 def _reread(users: list[_AmountUser], old: Yield, new: Yield) -> list[_AmountUser]:
     """The users whose amount is read another way under the new yields, and so takes a different amount of the recipe:
-    a share of the yield before and a multiple after, or the reverse, or a share of another yield than the one it
-    names (``scaling.names_another_yield``: "6 cookie" of 12 "cookie", once only 24 "cookies" are left).
+    a share of the yield before and a multiple after, or the reverse, or a share of another yield, where the old
+    ones held two it fits (``scaling.fits_two_yields``: "6 cookie" of 12 "cookie", once only 24 "cookies" are left).
+    Where it fits one, that yield's new count is the cook's to change: "1 loaf" of 1 loaf, then of 2 loaves.
 
     "1 batch" of 2 batches is half the recipe, and of 24 cookies one whole recipe: both convert, so nothing else
     would say that the line now takes twice as much. Of 1 batch it is one whole recipe either way, so that edit is
@@ -176,26 +177,28 @@ def _reread(users: list[_AmountUser], old: Yield, new: Yield) -> list[_AmountUse
     ("as needed") takes no amount to change.
     """
 
-    def differs(quantity: float, unit: str | None) -> bool:
+    def differs(user: _AmountUser, quantity: float) -> bool:
+        unit = user.unit
+        yields_before, yields_after = (
+            {
+                'yield_quantity': amount,
+                'yield_unit': yield_unit,
+                'measured_weight_g': weight(user),
+                'extra_yields': extras,
+            }
+            for amount, yield_unit, weight, extras in (old, new)
+        )
         same_kind = takes_multiple(unit, old[1]) == takes_multiple(unit, new[1])
-        if same_kind and not names_another_yield(unit, _yield_units(old), _yield_units(new)):
+        if same_kind and not fits_two_yields(unit, **yields_before):
             return False
-        # Such a line is in a multiple's word or a free-text one, so a measured weight has no part in it.
         try:
-            before, after = (
-                sub_recipe_factor(quantity, unit, yield_quantity=amount, yield_unit=yield_unit, extra_yields=extras)
-                for amount, yield_unit, _, extras in (old, new)
-            )
+            before = sub_recipe_factor(quantity, unit, **yields_before)
+            after = sub_recipe_factor(quantity, unit, **yields_after)
         except (NoYieldError, IncompatibleYieldError):
             return False  # no factor at all: `_stranded` answers for that
         return not math.isclose(before, after)
 
-    return [user for user in users if user.quantity is not None and differs(user.quantity, user.unit)]
-
-
-def _yield_units(yield_: Yield) -> list[str]:
-    """The units of the main yield, if any, and of each extra yield."""
-    return [unit for unit in (yield_[1], *(unit for _, unit in yield_[3])) if unit is not None]
+    return [user for user in users if user.quantity is not None and differs(user, user.quantity)]
 
 
 def _refuse_stranding(

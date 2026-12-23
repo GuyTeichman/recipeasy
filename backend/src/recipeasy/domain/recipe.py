@@ -526,14 +526,16 @@ def _check_yields_distinct(recipe: Recipe, before: Recipe | None) -> None:
 
     "3 cups" of a batch making 1.5 l or 6 cups would be 0.47 or 0.5 of it: two yields in one measure are refused,
     as is a weight beside a measured weight, which a weight is taken against first. What the recipe held `before` the
-    edit, in the same order, is left alone.
+    edit, in the same order, is left alone; a main yield by weight was no such extra yield, so moving it there is not.
     """
     stored = _yields(before) if before is not None else []
 
     def kept(first: tuple[float, str], second: tuple[float, str]) -> bool:
         return first in stored and second in stored and stored.index(first) < stored.index(second)
 
+    # The extra yields that already stood beside this same measured weight.
     same_weight = before is not None and before.measured_weight_g == recipe.measured_weight_g
+    weighed = [(extra.quantity, extra.unit) for extra in before.extra_yields] if same_weight else []
     taken = _yields(replace(recipe, extra_yields=()))
     for index, extra in enumerate(recipe.extra_yields):
         loc = ('extra_yields', index, 'unit')
@@ -546,7 +548,7 @@ def _check_yields_distinct(recipe: Recipe, before: Recipe | None) -> None:
                     f'{extra.unit!r} measures the batch as {other!r}, another of its yields, does, so an amount in '
                     'it could be taken from either; give each yield its own measure (such as cups and cupcakes)',
                 )
-        if recipe.measured_weight_g is not None and _is_weight(extra.unit) and not (same_weight and this in stored):
+        if recipe.measured_weight_g is not None and _is_weight(extra.unit) and this not in weighed:
             raise InvalidFieldError(
                 loc,
                 f'{extra.unit!r} is a weight, and an amount by weight is taken from the measured weight; '
