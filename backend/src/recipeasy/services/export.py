@@ -33,6 +33,7 @@ from typing import Any, BinaryIO
 
 from recipeasy import db, photos
 from recipeasy.domain import export_format
+from recipeasy.missing_files import name_files, used_by
 from recipeasy.repositories import settings
 from recipeasy.repositories import tags as tags_repo
 from recipeasy.services.export_markdown import markdown_files
@@ -192,6 +193,15 @@ def _write_snapshot(conn: sqlite3.Connection, data_dir: Path, file: BinaryIO) ->
         | {p['path'] for r in document['recipes'] for s in r['steps'] for p in s['photos']}
         | {v['photo'] for v in document['variants'] if 'photo' in v}
     )
+    if missing := [path for path in paths if photos.locate(data_dir, path) is None]:
+        one = len(missing) == 1
+        files_gone = 'A file is' if one else f'{len(missing)} files are'
+        them = 'it' if one else 'them'
+        raise MissingPhotoError(
+            f'{files_gone} missing from the data folder: {name_files(used_by(conn, path) for path in missing)}. '
+            f'An export without {them} could not be imported. Copy {them} back from a backup, upload the photo again, '
+            'or remove it, then export again.'
+        )
     files: dict[str, dict[str, Any]] = {}
     with zipfile.ZipFile(file, 'w') as archive:
         _write_entry(archive, 'README.txt', README.encode('utf-8'))
@@ -219,7 +229,7 @@ def _copy_photo(archive: zipfile.ZipFile, data_dir: Path, stored: str) -> dict[s
     """Stream one photo into the archive, uncompressed (it is compressed already); return its `files` entry."""
     source = photos.locate(data_dir, stored)
     if source is None:
-        raise MissingPhotoError(f'the photo {stored} is missing from the data dir, so the export could not be restored')
+        raise MissingPhotoError(f'{stored} was deleted while it was being exported. Export again.')
     info = zipfile.ZipInfo(stored, date_time=_ENTRY_DATE)
     info.compress_type = zipfile.ZIP_STORED
     digest, size = hashlib.sha256(), 0

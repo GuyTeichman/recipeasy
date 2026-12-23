@@ -12,6 +12,7 @@ const STATE_LABELS: Record<BackupStatusOutState, string> = {
   ok: 'Working',
   failing: 'Failing',
   stale: 'Out of date',
+  incomplete: 'Incomplete',
   not_configured: 'Not set up',
 };
 
@@ -76,6 +77,12 @@ export function BackupSettings() {
                   {status.files} {status.files === 1 ? 'file' : 'files'} (photos and imports),{' '}
                   {formatBytes(status.bytes)} in all
                 </dd>
+              </>
+            )}
+            {status.warning && (
+              <>
+                <dt>Missing</dt>
+                <dd className="backup-error">{status.warning}</dd>
               </>
             )}
             {status.last_error && (

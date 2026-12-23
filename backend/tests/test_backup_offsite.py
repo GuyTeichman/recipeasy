@@ -16,6 +16,8 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from images import encode
+from PIL import Image
 
 from recipeasy import backup, offsite
 from recipeasy.backup import BackupService
@@ -201,6 +203,31 @@ def test_a_failed_clean_up_is_a_failure_and_skips_the_check(data_dir, backup_dir
         'The off-site clean-up of old copies failed: '
         'Fatal: unable to create lock in backend: repository is already locked'
     )
+
+
+def test_old_off_site_copies_are_not_pruned_while_a_photo_is_missing(data_dir, backup_dir, password_file):
+    # A copy that lacks the photo would push out, day by day, the ones that still hold it.
+    restic, clock = FakeRestic(), Clock()
+    backups = service(data_dir, backup_dir, remote_for(password_file, restic), clock)
+    client = TestClient(create_app(data_dir=data_dir))
+    recipe = client.post('/api/recipes', json={'title': 'Invented flapjacks'}).json()
+    photo = encode(Image.new('RGB', (64, 48), 'red'), 'JPEG')
+    url = f'/api/recipes/{recipe["id"]}/photo'
+    assert client.put(url, files={'file': ('a.jpg', photo, 'image/jpeg')}).status_code == 200
+    (stored,) = (data_dir / 'photos').iterdir()
+    kept = stored.read_bytes()
+    stored.unlink()
+
+    assert backups.run() is True
+    assert [args[0] for args in restic.commands] == ['backup', 'check']
+    status = backups.status()
+    assert status['offsite']['state'] == 'ok'
+    assert status['warning'].endswith(' Until then, old off-site copies are not cleaned up.')
+
+    stored.write_bytes(kept)
+    clock.advance(days=1)
+    assert backups.run() is True
+    assert [args[0] for args in restic.commands] == ['backup', 'check', 'backup', 'forget']
 
 
 def test_an_off_site_success_clears_the_failure(data_dir, backup_dir, password_file):

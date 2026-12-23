@@ -10,7 +10,8 @@ linked, so nothing in a backup shares a file with the data dir.
 
 One run:
 1. Copy the database into `.tmp-<name>/`, switch the copy out of WAL into a single file, check its integrity.
-2. Copy or link every file in `photos/` and `imports/`; every one the copy refers to must be there. Steps 1-2
+2. Copy or link every file in `photos/` and `imports/`. A file the copy refers to that is already gone is
+   reported (`incomplete`), and does not stop the rest from being backed up. Steps 1-2
    hold `locks.files_lock`; a photo or original deleted meanwhile is deleted only once they are done, so no
    file the copy refers to can go before it is copied.
 3. Write the manifest, then **restore the snapshot into a temp folder** exactly as `recipeasy-restore` would,
@@ -28,7 +29,9 @@ cannot turn into a folder on the wrong disk.
 Retention keeps the newest snapshot of each of the last 7 days, 4 ISO weeks and 12 months that have one (UTC),
 as restic's `forget` counts them, and the newest snapshot made by each of the last 3 app versions and at each
 of the last 3 schema versions (#282): the last one before an update is the only way back from it, as the older
-version cannot open a migrated database, so a later backup the same day must not replace it. The newest
+version cannot open a migrated database, so a later backup the same day must not replace it. While the newest
+snapshot lacks files that are gone from the data dir, the newest snapshot holding each is kept as well, and the
+off-site copies are not pruned: otherwise the incomplete ones would push the last good copy out. The newest
 snapshot is never deleted. Only folders named and filled as snapshots are ever deleted.
 
 Status lives in `<data dir>/backup-status.json`, a file rather than a table so it can be read when the
@@ -58,6 +61,7 @@ from typing import Any
 
 from recipeasy import db, imports, locks, logs, photos
 from recipeasy.config import REPO_ROOT, Settings
+from recipeasy.missing_files import MissingFile, name_files, used_by
 from recipeasy.offsite import Offsite, OffsiteError, check_due
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories import recipe_photos as photos_repo
@@ -107,6 +111,8 @@ STATUS_FIELDS: dict[str, type] = {
     'failing_since': datetime,
     'last_snapshot': str,
     'last_error': str,
+    'warning': str,
+    'warning_summary': str,
     'files': int,
     'bytes': int,
     'snapshots': int,
@@ -131,20 +137,24 @@ class MadeBy:
 
 @dataclass(frozen=True)
 class SnapshotResult:
-    """A verified snapshot: its name, how many photo and original files it holds, its bytes, snapshots kept."""
+    """A verified snapshot: its name, how many photo and original files it holds, its bytes, snapshots kept, and
+    the files the library uses that were already gone, so it lacks them too."""
 
     name: str
     files: int
     bytes: int
     snapshots: int
+    missing: tuple[MissingFile, ...] = ()
 
 
 @dataclass(frozen=True)
 class RestoreResult:
-    """What a restore brought back, and where the data dir it replaced was moved (None if there was none)."""
+    """What a restore brought back, where the data dir it replaced was moved (None if there was none), and the files
+    the library uses that were already gone when it was backed up."""
 
     counts: dict[str, int]
     moved_aside: Path | None
+    missing: tuple[str, ...] = ()
 
 
 def utc_now() -> datetime:
@@ -269,10 +279,30 @@ def list_snapshots(backup_dir: Path) -> list[str]:
     return sorted(names, key=lambda name: _snapshot_key(name))
 
 
-def apply_retention(backup_dir: Path, *, protect: str) -> int:
-    """Delete the snapshots retention does not keep (never `protect`); return how many are left."""
+def _holders(backup_dir: Path, names: Iterable[str], missing: Iterable[str]) -> set[str]:
+    """The newest snapshot that holds each of the `missing` files, by its manifest. One whose manifest cannot be read
+    is among them while a file is still being looked for: it may be the only one that has it."""
+    wanted, holders = set(missing), set()
+    for name in reversed(list(names)):  # oldest first, as list_snapshots gives them
+        if not wanted:
+            break
+        try:
+            held = wanted & {entry['path'] for entry in read_manifest(backup_dir / name)['files']}
+        except BackupError:
+            holders.add(name)
+            continue
+        if held:
+            holders.add(name)
+            wanted -= held
+    return holders
+
+
+def apply_retention(backup_dir: Path, *, protect: str, missing: Iterable[str] = ()) -> int:
+    """Delete the snapshots retention does not keep (never `protect`, nor the newest that holds a file the data dir
+    is `missing`); return how many are left."""
     names = list_snapshots(backup_dir)
     keep = snapshots_to_keep(names, _made_by(Path(backup_dir), names)) | {protect}
+    keep |= _holders(Path(backup_dir), names, missing)
     left = len(names)
     for name in names:
         if name in keep:
@@ -318,11 +348,6 @@ def _make_snapshot(data_dir: Path, backup_dir: Path, database: Path, *, now: dat
             _snapshot_database(database, work / db.DATABASE_FILENAME)
             referenced = _referenced(work / db.DATABASE_FILENAME)
             missing = sorted(path for path in referenced if not (data_dir / path).is_file())
-            if missing:
-                more = f' ({len(missing) - 1} more are missing too.)' if len(missing) > 1 else ''
-                raise BackupError(
-                    f'{missing[0]} is missing from the data folder, but a recipe or import uses it.{more}'
-                )
             entries = []
             for relative in _data_files(data_dir):
                 link_from, link_sha = previous.get(relative, (None, None))
@@ -331,7 +356,11 @@ def _make_snapshot(data_dir: Path, backup_dir: Path, database: Path, *, now: dat
         manifest = _manifest(work / db.DATABASE_FILENAME, entries, now)
         _write_json(work / MANIFEST, manifest)
         try:
-            restore(work, verify / 'data', now=lambda: now)
+            restored = restore(work, verify / 'data', now=lambda: now)
+            # Only what was gone before the copy began: a file lost on the way is a failed backup.
+            if lost := sorted(set(restored.missing) - set(missing)):
+                raise BackupError(f'{lost[0]} is used by a recipe or import but is not in the backup.')
+            gone = _name_missing(work / db.DATABASE_FILENAME, missing)
         except BackupError as exc:
             raise BackupError(f'The test restore of the new backup failed: {exc}') from exc
         os.rename(work, backup_dir / name)
@@ -339,11 +368,48 @@ def _make_snapshot(data_dir: Path, backup_dir: Path, database: Path, *, now: dat
         _remove_tree(verify)
         _remove_tree(work)
     _write_text_atomic(backup_dir / LATEST, name + '\n')
-    snapshots = apply_retention(backup_dir, protect=name)
+    snapshots = apply_retention(backup_dir, protect=name, missing=missing)
     files = len(entries) - 1
     total = sum(entry['size'] for entry in entries)
     log.info('backup %s: %d files, %d bytes, %d snapshots kept', name, files, total, snapshots)
-    return SnapshotResult(name, files, total, snapshots)
+    for file in gone:
+        log.warning('backup %s: %s is missing from the data folder (%s %s)', name, file.path, file.what, file.id)
+    return SnapshotResult(name, files, total, snapshots, gone)
+
+
+def _name_missing(database: Path, missing: list[str]) -> tuple[MissingFile, ...]:
+    """What uses each missing file, read from the backup's copy of the database."""
+    conn = sqlite3.connect(database)
+    try:
+        return tuple(used_by(conn, path) for path in missing)
+    finally:
+        conn.close()
+
+
+def _missing_summary(missing: tuple[MissingFile, ...]) -> str | None:
+    """The banner's one sentence: how many files the backup lacks, and of which recipes, by title only."""
+    if not missing:
+        return None
+    photo = [file.path.startswith(f'{photos.PHOTOS_DIR}/') for file in missing]
+    kind = 'photo' if all(photo) else 'file' if any(photo) else 'import original'
+    what = f'{len(missing)} {kind}' + ('' if len(missing) == 1 else 's')
+    titles = list(dict.fromkeys(file.title for file in missing if file.title is not None))
+    if not titles:
+        return f'The last backup is missing {what}.'
+    more = f' and {len(titles) - 2} more' if len(titles) > 2 else ''
+    return f'The last backup is missing {what}: {", ".join(titles[:2])}{more}.'
+
+
+def _missing_warning(missing: tuple[MissingFile, ...], *, offsite: bool) -> str | None:
+    """What to tell the cook about files a backup could not copy because they are gone, and what is on hold."""
+    if not missing:
+        return None
+    what = 'a file that is' if len(missing) == 1 else f'{len(missing)} files that are'
+    return (
+        f'The backup was made, but without {what} missing from the data folder: {name_files(missing)}. Copy '
+        f'{"it" if len(missing) == 1 else "them"} back from an older backup, or, for a photo, upload it again or '
+        'remove it.' + (' Until then, old off-site copies are not cleaned up.' if offsite else '')
+    )
 
 
 @contextlib.contextmanager
@@ -630,9 +696,9 @@ def restore(snapshot_dir: Path, data_dir: Path, *, replace: bool = False, now: C
             raise BackupError(str(exc)) from exc
         try:
             listed = {entry['path'] for entry in manifest['files']}
-            absent = sorted(_referenced_paths(conn) - listed)
-            if absent:
-                raise BackupError(f'{absent[0]} is used by a recipe or import but is not in the backup.')
+            # Gone before the backup was made (one the backup lost is caught when it is made): not a reason to refuse
+            # everything else.
+            absent = tuple(sorted(_referenced_paths(conn) - listed))
             resolved.ensure_current(conn)
             counts = _counts(conn)
         finally:
@@ -643,7 +709,7 @@ def restore(snapshot_dir: Path, data_dir: Path, *, replace: bool = False, now: C
     except BaseException:
         _remove_tree(staging)
         raise
-    return RestoreResult(counts, moved_aside)
+    return RestoreResult(counts, moved_aside, absent)
 
 
 def _put_in_place(staging: Path, data_dir: Path, *, occupied: bool, stamp: str) -> Path | None:
@@ -747,7 +813,8 @@ def write_status(data_dir: Path, status: dict[str, Any]) -> None:
 
 
 def backup_state(status: dict[str, Any], *, configured: bool, now: datetime) -> str:
-    """`not_configured`, `failing` (the last attempt failed), `stale` (no success for 48 h, or ever) or `ok`."""
+    """`not_configured`, `failing` (the last attempt failed), `stale` (no success for 48 h, or ever), `incomplete`
+    (it was made, but a file the library uses was already gone) or `ok`."""
     if not configured:
         return 'not_configured'
     if status.get('last_error'):
@@ -755,7 +822,7 @@ def backup_state(status: dict[str, Any], *, configured: bool, now: datetime) -> 
     last = _parse_iso(status.get('last_success_at'))
     if last is None or now - last > STALE_AFTER:
         return 'stale'
-    return 'ok'
+    return 'incomplete' if status.get('warning') else 'ok'
 
 
 def describe_error(exc: BaseException) -> str:
@@ -876,6 +943,8 @@ class BackupService:
                 last_snapshot=result.name,
                 last_error=None,
                 failing_since=None,
+                warning=_missing_warning(result.missing, offsite=self.offsite is not None),
+                warning_summary=_missing_summary(result.missing),
                 files=result.files,
                 bytes=result.bytes,
                 snapshots=result.snapshots,
@@ -886,17 +955,17 @@ class BackupService:
         write_status(self.data_dir, status)
         if result is not None and self.offsite is not None:
             # The local snapshot already counts; an upload that fails shows as the off-site copy failing.
-            self._upload(self.backup_dir / result.name, result.name)
+            self._upload(self.backup_dir / result.name, result.name, prune=not result.missing)
         return result is not None
 
-    def _upload(self, snapshot: Path, name: str) -> None:
+    def _upload(self, snapshot: Path, name: str, *, prune: bool) -> None:
         started = self.clock()
         stored = read_status(self.data_dir).get('offsite')
         remote = dict(stored) if isinstance(stored, dict) else {}
         check = check_due(_parse_iso(remote.get('last_check_at')), started)
         uploaded = False
         try:
-            outcome = self.offsite.upload(snapshot, check=check)
+            outcome = self.offsite.upload(snapshot, check=check, prune=prune)
         except OffsiteError as exc:
             outcome, error, uploaded = None, str(exc), exc.uploaded
             log.warning('off-site copy failed: %s', error)
@@ -1000,6 +1069,8 @@ def backup_main(argv: list[str] | None = None) -> int:
         f'Backed up to {Path(backup_dir) / status["last_snapshot"]}: {status["files"]} photo and original files, '
         f'{status["bytes"]:,} bytes; {status["snapshots"]} snapshots kept.'
     )
+    if status['warning'] is not None:
+        print(f'recipeasy-backup: {status["warning"]}', file=sys.stderr)
     return 0
 
 
@@ -1025,6 +1096,12 @@ def restore_main(argv: list[str] | None = None, *, now: Clock = utc_now) -> int:
         f'recipes: {counts["recipes"]}, variants: {counts["variants"]}, '
         f'photos: {counts["photos"]}, originals: {counts["originals"]}'
     )
+    if result.missing:
+        print(
+            f'recipeasy-restore: already missing when the backup was made: {", ".join(result.missing)}. '
+            'An older backup may still hold them.',
+            file=sys.stderr,
+        )
     if result.moved_aside is not None:
         print(f'The data dir it replaced is now {result.moved_aside}; delete it once the restore looks right.')
     return 0
