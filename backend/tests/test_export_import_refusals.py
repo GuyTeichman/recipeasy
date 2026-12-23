@@ -169,6 +169,26 @@ def test_nan_is_refused(client, data_dir, export):
     assert 'NaN is not a JSON number' in refused(client, data_dir, rezip(files))
 
 
+@pytest.mark.parametrize('literal', [b'1e999', b'-1e999'])
+@pytest.mark.parametrize(('field', 'at'), [('quantity', ('line', 'quantity')), ('note', ('note', 0, 'deep'))])
+def test_a_number_too_large_for_a_float_in_a_patch_is_refused_at_its_path(client, data_dir, export, literal, field, at):
+    # JSON's own number, but infinity once read. A patch that cannot be read is kept as stored, so it reached SQLite,
+    # which refuses it: a 500 (#327). The second place is one no patch format has.
+    def change(doc):
+        op = {'op': 'add_line', 'line': {'id': str(uuid.uuid4()), 'ingredient_id': BUTTER, 'quantity': 1}}
+        if field == 'quantity':
+            op['line']['quantity'] = 123454321
+        else:
+            op['note'] = [{'deep': 123454321}]
+        doc['variants'][0]['operations'] = [op]
+
+    files = entries(with_document(export, change))
+    assert files['recipeasy.json'].count(b'123454321') == 1
+    files['recipeasy.json'] = files['recipeasy.json'].replace(b'123454321', literal)
+    path = '.'.join(str(part) for part in ('variants', 0, 'operations', 0, *at))
+    assert refused(client, data_dir, rezip(files)) == f'{path}: the number is too large; it must be finite'
+
+
 def test_a_lone_surrogate_is_refused(client, data_dir, export):
     def surrogate(doc):
         doc['recipes'][0]['notes'] = '\ud800'

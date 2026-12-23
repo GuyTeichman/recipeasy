@@ -39,6 +39,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from recipeasy.domain.catalogue import Ingredient, ItemSize, Region
+from recipeasy.domain.display import number_text
 from recipeasy.domain.ranges import scaled_low_end
 from recipeasy.domain.recipe import IngredientLine
 from recipeasy.domain.units import Dimension, Unit, UnknownUnitError, get_unit
@@ -89,9 +90,10 @@ def translate_count(
         return None
     candidates: list[tuple[float, Translation]] = []
     for size, weight in kitchen_weights.items():
-        steps = math.floor(grams / weight * per_item + 0.5)  # half up: 2.5 eggs is 3
-        if steps < 1:
+        exact = grams / weight * per_item
+        if exact < 0.5 or exact == math.inf:
             continue
+        steps = math.floor(exact + 0.5)  # half up: 2.5 eggs is 3
         # A count by division, not steps x 0.1, so a tenth reads exactly (0.3, never 0.30000000000000004).
         count = steps / per_item if per_item != 1 else steps
         error = abs(count * weight - grams) / grams
@@ -125,7 +127,7 @@ def translate_total(
 def count_text(count: float) -> str:
     """A translated count as read: '3', '1½', '½', else one decimal ('1.8')."""
     if float(count).is_integer():
-        return str(int(count))
+        return number_text(count)
     if float(count * 2).is_integer():
         whole = int(count)
         return f'{whole}\u00bd' if whole else '\u00bd'
