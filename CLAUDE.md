@@ -42,13 +42,15 @@ public, the author's recipes are not.
    database, photos, import originals, backups, exports, `.env` files, API keys or tokens. All of
    that lives in `RECIPEASY_DATA_DIR` (default `./data`, gitignored). Tests and fixtures use only
    invented sample recipes. If you need a real recipe to debug, keep it outside the repo or in
-   `data/`. The gitleaks + `forbid-private-data` pre-commit hooks and the `secrets` CI job (which re-runs
+   `data/`, and write exports and backups there or outside the checkout, never to a bare file name. A
+   legitimate image, PDF or archive needs its folder on the allow-list in `.pre-commit-config.yaml`.
+   The gitleaks + `forbid-private-data` pre-commit hooks and the `secrets` CI job (which re-runs
    that check) are a backstop, not permission to be careless.
 2. **PRs only.** `main` is protected: no direct pushes, no force pushes. Branch per issue
    (`issue-<N>-<slug>`), open a PR into `main` — or stacked on an open parent PR when the issue
    builds on it (preferred over waiting; see workflow.md) — and let the author merge. Claude never merges.
 3. **TDD for anything with real logic.** Red → green → refactor (use the `tdd` skill). New logic
-   ships with tests; the `test` CI check must pass. A change that crosses a boundary (parser →
+   ships with tests; the `test`, `secrets`, `web` and `e2e` CI checks must pass. A change that crosses a boundary (parser →
    draft → form → API → database) also needs each flow it touches covered by a golden-path test
    that runs the flow end to end — add or extend one if none covers it; unit tests of each piece
    alone are not enough (see *Testing habits*). Pure UI scaffolding with no logic, styling, copy,
@@ -131,8 +133,9 @@ CI (`.github/workflows/ci.yml`) runs `test` (every pre-commit hook except the tw
 integration flows included), `secrets` (gitleaks over the PR's
 commits, plus the `forbid-private-data` check over every tracked file), `web` (format, lint,
 typecheck, Vitest, build, and a check that the generated API client matches the backend) and `e2e` (builds the web
-app, installs Chromium, runs `e2e/`) on every PR; all must pass
-(`test` and `secrets` are required by the ruleset; `web` and `e2e` are to be added to it). `.env` and the data dir are resolved from the repo root, whatever the cwd.
+app, installs Chromium, runs `e2e/`) on every PR. All four must pass
+before a PR is merged, but the ruleset on `main` requires only `test` and `secrets` today, so GitHub does not block a
+merge on a red `web` or `e2e`; the author is to add those two. `.env` and the data dir are resolved from the repo root, whatever the cwd.
 
 ## Style
 

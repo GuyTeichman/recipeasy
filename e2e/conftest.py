@@ -43,18 +43,10 @@ def free_port() -> int:
 
 def start_server(data_dir: Path, model_reply: Path | None = None) -> tuple[subprocess.Popen, Server]:
     port = free_port()
-    # Only what the tests decide: a developer's .env must not turn on backups, a model, TLS or sign-in here.
-    env = os.environ | {
-        'RECIPEASY_DATA_DIR': str(data_dir),
-        'RECIPEASY_WEB_DIR': str(WEB_DIST),
-        'RECIPEASY_BACKUP_DIR': '',
-        'RECIPEASY_OFFSITE_REPO': '',
-        'RECIPEASY_OFFSITE_PASSWORD_FILE': '',
-        'RECIPEASY_TLS_CERT': '',
-        'RECIPEASY_TLS_KEY': '',
-        'RECIPEASY_REQUIRE_LOGIN': 'false',
-        'RECIPEASY_EXTRACT_PROVIDER': 'none',
-    }
+    # Only what the tests decide: no setting of the developer's (backups, a model, TLS, sign-in) reaches the server,
+    # from the shell here, nor from the .env, which serve_app.py turns off. Every other setting has its default.
+    env = {name: value for name, value in os.environ.items() if not name.upper().startswith('RECIPEASY_')}
+    env |= {'RECIPEASY_DATA_DIR': str(data_dir), 'RECIPEASY_WEB_DIR': str(WEB_DIST)}
     model = [] if model_reply is None else ['--model-reply', str(model_reply)]
     process = subprocess.Popen(
         [sys.executable, str(SERVE), '--data-dir', str(data_dir), '--port', str(port), *model], env=env, cwd=ROOT

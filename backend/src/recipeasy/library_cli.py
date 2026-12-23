@@ -19,7 +19,11 @@ from recipeasy.services import export, library_import
 def export_main(argv: list[str] | None = None) -> int:
     """Run `recipeasy-export`; return the process exit code (argparse exits with 2 on bad arguments)."""
     parser = argparse.ArgumentParser(prog='recipeasy-export', description='Export the whole library as a zip.')
-    parser.add_argument('out', type=Path, help='The zip to write, e.g. recipeasy-export.zip; replaced if it exists.')
+    parser.add_argument(
+        'out',
+        type=Path,
+        help='The zip to write, replaced if it exists. Keep it outside the repo: it holds your whole library.',
+    )
     parser.add_argument('--data-dir', type=Path, help='The data dir; defaults to the configured RECIPEASY_DATA_DIR.')
     args = parser.parse_args(argv)
     data_dir = args.data_dir if args.data_dir is not None else Settings().data_dir

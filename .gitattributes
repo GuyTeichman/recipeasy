@@ -3,3 +3,8 @@
 *.jpg binary
 *.pdf binary
 *.zip binary
+# Generated files: collapsed in PR diffs, left out of the language statistics
+web/openapi.json linguist-generated
+web/src/api/generated/** linguist-generated
+web/package-lock.json linguist-generated
+backend/uv.lock linguist-generated

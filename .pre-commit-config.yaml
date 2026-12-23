@@ -33,9 +33,38 @@ repos:
       - id: trailing-whitespace
   - repo: local
     hooks:
+      # What may be private is refused by its kind, wherever it is: exports and backups (archives), databases and their
+      # side files, copies and dumps, what a killed export or restore leaves, logs, documents, photos, data dirs and
+      # secrets. `exclude` is the allow-list: the only files of those kinds the repo keeps on purpose. To add a
+      # legitimate one (invented or generated, never the owner's), add a line that names it in full (or, for a folder
+      # that keeps gaining them, its folder and name pattern, as for the migrations; never a whole tree), the
+      # matching `!` line in .gitignore, and a case in backend/tests/test_private_data_guard.py. Keep the kinds here
+      # and in .gitignore the same.
       - id: forbid-private-data
-        name: Block private data (databases, data/, env files, backups)
+        name: Block private data (exports, backups, databases, data/, PDFs, photos, env files)
         language: fail
-        entry: 'Private data must stay out of the repo (see CLAUDE.md rule 1):'
-        files: '^(backend/)?(data|backups|exports|uploads|media)/|(^|/)\.ui_shots/|\.(db|db3|sqlite3?)(-wal|-shm|-journal)?$|\.(env|envrc|pem|key)$|(^|/)\.env($|\.)'
-        exclude: '(^|/)\.env\.example$'
+        entry: 'Private data must stay out of the repo (see CLAUDE.md rule 1; allow-list in .pre-commit-config.yaml):'
+        files: |
+          (?xi)
+            (^|/)(data|imports)/
+            | (^|/)[^/]+\.(before-restore|restoring)-[^/]+/
+            | (^|/)(\.tmp-)?[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z[^/]*/
+            | (^|/)latest\.txt$
+            | (^|/)recipeasy-export-[^/]*/
+            | (^|/)recipeasy\.json$
+            | ^((backend|web)/)?(backups|exports|uploads|media)/
+            | (^|/)\.ui_shots/
+            | \.(db|db3|sqlite3?)((-wal|-shm|-journal)?$|[.~])
+            | \.(bak|pid|part|log|sql)$
+            | \.(zip|7z|rar|tar|tgz|tbz2?|txz|gz|bz2|xz|zst)$
+            | \.(pdf|docx?)$
+            | \.(jpe?g|jfif|png|webp|avif|hei[cf]|gif|tiff?|bmp|jxl)$
+            | \.(dng|cr[23]|nef|arw|orf|rw2|raf)$
+            | \.(env|envrc|pem|key|p12|pfx)$
+            | (^|/)\.env($|\.)
+        exclude: |
+          (?x)
+            (^|/)\.env\.example$
+            | ^backend/tests/fixtures/export/v[0-9]+\.zip$
+            | ^backend/src/recipeasy/db/migrations/[^/]+\.sql$
+            | ^web/public/(apple-touch-icon-180x180|maskable-icon-512x512|pwa-(64x64|192x192|512x512))\.png$

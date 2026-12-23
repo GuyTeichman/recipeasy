@@ -1,13 +1,33 @@
 # ---- Private data: never commit ----
-# Recipe database, photos, import originals, backups, exports
-# Anchored to the repo root (and backend/, the usual cwd) so code packages named e.g.
-# `exports/` or `data/` deeper in the tree are NOT silently ignored.
-/data/
-/backend/data/
+# Recipe database, photos, import originals, backups, exports. The same kinds as the `forbid-private-data` hook in
+# .pre-commit-config.yaml, which also refuses one added by force; the `!` lines are its allow-list.
+# A data dir at any depth, its originals, what `recipeasy-restore --replace` moves aside beside it, and what a killed
+# restore leaves there
+data/
+imports/
+*.before-restore-*/
+*.restoring-*/
+# A backup folder's snapshots, finished or not, and its pointer to the newest
+[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z*/
+.tmp-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z*/
+latest.txt
+# An unpacked export
+recipeasy-export-*/
+recipeasy.json
+# Anchored to where a command is usually run, so code packages named e.g. `exports/` deeper in the
+# tree are NOT silently ignored.
 /backups/
 /exports/
 /uploads/
 /media/
+/backend/backups/
+/backend/exports/
+/backend/uploads/
+/backend/media/
+/web/backups/
+/web/exports/
+/web/uploads/
+/web/media/
 *.db
 *.db3
 *.db-*
@@ -15,16 +35,80 @@
 *.sqlite3
 *.sqlite-*
 *.sqlite3-*
+# Copies of a database (recipeasy.db.old, recipeasy.db~), and dumps, except the migrations
+*.db.*
+*.db~*
+*.db3.*
+*.db3~*
+*.sqlite.*
+*.sqlite~*
+*.sqlite3.*
+*.sqlite3~*
+*.sql
+!/backend/src/recipeasy/db/migrations/*.sql
+*.bak
+*.pid
+*.log
+# A killed export leaves the whole library in one
+*.part
+# Exports and backups as archives
+*.zip
+*.7z
+*.rar
+*.tar
+*.tgz
+*.tbz
+*.tbz2
+*.txz
+*.gz
+*.bz2
+*.xz
+*.zst
+# v1.zip to v99.zip and no other name: `v[0-9]*` would let v1-mine.zip through
+!/backend/tests/fixtures/export/v[0-9].zip
+!/backend/tests/fixtures/export/v[0-9][0-9].zip
+# Import originals and photos
+*.pdf
+*.doc
+*.docx
+*.jpg
+*.jpeg
+*.jfif
+*.png
+*.webp
+*.avif
+*.heic
+*.heif
+*.gif
+*.tif
+*.tiff
+*.bmp
+*.jxl
+*.dng
+*.cr2
+*.cr3
+*.nef
+*.arw
+*.orf
+*.rw2
+*.raf
+!/web/public/apple-touch-icon-180x180.png
+!/web/public/maskable-icon-512x512.png
+!/web/public/pwa-64x64.png
+!/web/public/pwa-192x192.png
+!/web/public/pwa-512x512.png
 # PR screenshots: published to the `assets` branch, never committed here
 .ui_shots/
 # Playwright traces of failed browser tests (e2e/), uploaded by CI, never committed
 /e2e/test-results/
 # Secrets
-.env
+*.env
 .env.*
 !.env.example
 *.pem
 *.key
+*.p12
+*.pfx
 .envrc
 
 # ---- Python ----
