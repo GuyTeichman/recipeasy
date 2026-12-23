@@ -223,7 +223,12 @@ def run() -> None:
     settings = Settings()
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     with logs.logging_to(settings.data_dir):
-        _serve(settings)
+        try:
+            _serve(settings)
+        except Exception:
+            # Re-raised for the console and the exit code; under the Windows task only the log file is ever seen.
+            log.exception('Recipeasy could not start')
+            raise
 
 
 def _serve(settings: Settings) -> None:

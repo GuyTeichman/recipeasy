@@ -13,6 +13,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from recipeasy import logs
 from recipeasy.domain.errors import ConflictError, IdTakenError, InvalidFieldError, NotFoundError, RevisionChangedError
 from recipeasy.imports import OriginalTooLargeError, UnsupportedOriginalError
 from recipeasy.photos import ImageTooLargeError, UnsupportedImageError
@@ -150,6 +151,7 @@ def install_error_handlers(app: FastAPI) -> None:
     async def _unexpected(request: Request, exc: Exception) -> JSONResponse:
         # The path only: a query may hold what the cook searched for. The client is told nothing of the error itself.
         log.error('%s %s failed', request.method, request.url.path, exc_info=exc)
+        logs.mark_logged(exc)
         detail = 'Something went wrong on the server. Its log has the details.'
         return JSONResponse(status_code=500, content={'detail': detail})
 

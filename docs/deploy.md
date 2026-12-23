@@ -46,6 +46,9 @@ so the app knows the phone's request came over HTTPS. That matters for its redir
 [cookie](#accounts-and-sign-in), which browsers keep only over HTTPS (or on the host itself). A device on the network can't spoof the header, because Recipeasy
 doesn't accept it from anyone else. This is fixed in code. `FORWARDED_ALLOW_IPS` doesn't change it.
 
+Any other proxy in front must pass the browser's original `Host` header, as `tailscale serve` does. nginx replaces it unless
+told `proxy_set_header Host $http_host;`, and then every save is refused as coming from another site.
+
 ## The log
 
 Recipeasy writes its log to `logs/recipeasy.log` in the data dir, and to the console when there is one (on the Pi,
@@ -53,7 +56,12 @@ Recipeasy writes its log to `logs/recipeasy.log` in the data dir, and to the con
 and error, but never a recipe's text, a password or a key. An error names where in the code it happened, and its message only
 when that is about a file or the database. The file is started afresh at 5 MB, and the 3 before it are kept as
 `recipeasy.log.1` to `.3`. `recipeasy-backup` and `recipeasy-batch-import` write to `logs/recipeasy-cli.log` beside it.
-Backups don't copy the logs.
+Backups don't copy the logs. On Windows, while another program holds one of these files open, the log goes on in the
+same file, past 5 MB.
+
+If Recipeasy cannot start, the end of the file says why: a database that is damaged, say, or made by a newer version.
+The exceptions are a mistake in `.env` and a data dir that cannot be made (its drive is missing), which stop it before
+there is a log. Those are shown only on the console, so if the log says nothing of the failed start, run `uv run --no-dev recipeasy` in `backend/`.
 
 ## Setting up the PC (Windows)
 
