@@ -42,6 +42,36 @@
     ],
     "kosher_label": "unknown"
   },
+  "unrecorded_flags": [
+    {
+      "ingredient_id": "butter", "name": "Sample butter",
+      "flags": [
+        "meat", "fish", "shellfish", "slaughter_byproduct", "animal_derived", "dairy", "egg", "gluten", "peanut",
+        "tree_nut", "soy", "sesame", "alcohol", "not_kosher", "not_halal", "chametz", "kitniyot"
+      ]
+    },
+    {
+      "ingredient_id": "flour", "name": "Sample flour",
+      "flags": [
+        "meat", "fish", "shellfish", "slaughter_byproduct", "animal_derived", "dairy", "egg", "peanut", "tree_nut",
+        "soy", "sesame", "alcohol", "not_kosher", "not_halal", "chametz", "kitniyot"
+      ]
+    },
+    {
+      "ingredient_id": "milk", "name": "Sample milk",
+      "flags": [
+        "meat", "fish", "shellfish", "slaughter_byproduct", "animal_derived", "dairy", "egg", "gluten", "peanut",
+        "tree_nut", "soy", "sesame", "alcohol", "not_kosher", "not_halal", "chametz", "kitniyot"
+      ]
+    },
+    {
+      "ingredient_id": "rising powder", "name": "Sample rising powder",
+      "flags": [
+        "meat", "fish", "shellfish", "slaughter_byproduct", "animal_derived", "dairy", "egg", "gluten", "peanut",
+        "tree_nut", "soy", "sesame", "alcohol", "not_kosher", "not_halal", "chametz", "kitniyot"
+      ]
+    }
+  ],
   "flags": ["fractional_count", "tin_size"],
   "lines": [
     {

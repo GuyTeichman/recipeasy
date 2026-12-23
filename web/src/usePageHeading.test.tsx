@@ -73,7 +73,7 @@ describe('keyboard focus when the page changes', () => {
     stub();
     const { router } = renderApp('/search');
     await heading('Search');
-    const link = screen.getByRole('link', { name: 'Ingredients' });
+    const link = screen.getByRole('link', { name: 'Shopping' });
     link.focus();
     await act(() => router.navigate('/search?q=rye'));
     expect(link).toHaveFocus();

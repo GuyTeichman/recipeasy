@@ -24,15 +24,17 @@ const VALUES = new Set<string>(['yes', 'no', 'unknown']);
 /**
  * A result's derived tags as badges, or null when they are hidden. Each says exactly what the API
  * says (CLAUDE.md rule 7): a value this app does not recognise reads unknown, never yes. A tag the
- * API says a stricter one implies (vegetarian, beside vegan) is left out, and so not counted.
+ * API says a stricter one implies (vegetarian, beside vegan) is left out, and so not counted, unless
+ * `every` tag is asked for.
  */
 export function derivedBadges(
   derived: DerivedTagsOut | null,
   guide: DerivedTagGuideOut,
+  every = false,
 ): DerivedBadge[] | null {
   if (derived === null) return null;
   const definitions = new Map(guide.tags.map((tag) => [tag.key, tag]));
-  const listed = derived.tags.filter((tag) => !tag.implied);
+  const listed = derived.tags.filter((tag) => every || !tag.implied);
   return listed.map((tag) => {
     const definition = definitions.get(tag.key);
     // A tag the guide doesn't describe (a stale guide) can't show its sourcing caveat, so it

@@ -11,6 +11,8 @@ import re
 
 from playwright.sync_api import Page, expect
 
+from recipe_page import choose, open_version
+
 ID = '[0-9a-f-]{36}'
 RECIPE_PAGE = re.compile(rf'/recipes/{ID}(\?.*)?$')
 VARIANT_PAGE = re.compile(rf'/recipes/{ID}/variants/{ID}(\?.*)?$')
@@ -51,7 +53,7 @@ def expect_variant(page: Page) -> None:
     expect(steps_of(page).nth(1)).to_contain_text('Sprinkle with the salt.')
     expect(page.locator('.mark-badge-removed')).to_have_count(0)
     expect(page.get_by_text('Rest the dough overnight.')).to_be_visible()
-    expect(page.get_by_text('needs review')).to_have_count(0)
+    expect(page.get_by_role('region', name='Needs review')).to_have_count(0)
     credit = page.locator('.variant-of')
     expect(credit).to_have_text(
         'Variant by: https://coconut.example/shortbread · based on Invented spelt shortbread (source: Dana Sample)'
@@ -77,7 +79,7 @@ def test_a_variant_inherits_a_later_base_edit_and_saves_after_it(page: Page, ser
     page.wait_for_url(RECIPE_PAGE)
 
     # The variant swaps the butter for coconut oil.
-    page.get_by_role('link', name='New variant').click()
+    choose(page, 'New variant')
     page.get_by_label('Variant name').fill('Coconut')
     page.get_by_label('Variant source').fill('https://coconut.example/shortbread')
     page.get_by_role('button', name=re.compile('^Change 100 g')).click()
@@ -90,7 +92,7 @@ def test_a_variant_inherits_a_later_base_edit_and_saves_after_it(page: Page, ser
     expect(lines_of(page).nth(1)).to_contain_text('test coconut oil')
 
     # The cook opens the variant's editor and leaves it: the app now holds the variant as it resolves today.
-    page.get_by_role('link', name='Edit variant').click()
+    choose(page, 'Edit variant')
     page.wait_for_url(VARIANT_EDIT)
     expect(page.get_by_label('Variant name')).to_have_value('Coconut')
     expect(page.get_by_label('Variant source')).to_have_value('https://coconut.example/shortbread')
@@ -98,9 +100,9 @@ def test_a_variant_inherits_a_later_base_edit_and_saves_after_it(page: Page, ser
     page.wait_for_url(VARIANT_PAGE)
 
     # The base is edited: notes, a salt line and a step that uses it.
-    page.get_by_role('link', name='Invented spelt shortbread', exact=True).click()
+    open_version(page, 'Base recipe')
     page.wait_for_url(RECIPE_PAGE)
-    page.get_by_role('link', name='Edit', exact=True).click()
+    choose(page, 'Edit')
     page.get_by_role('textbox', name='Notes').fill('Rest the dough overnight.')
     add_line(page, 3, '2', 'Test flaky salt')
     page.get_by_role('button', name='Add step').click()
@@ -110,13 +112,12 @@ def test_a_variant_inherits_a_later_base_edit_and_saves_after_it(page: Page, ser
     expect(lines_of(page)).to_have_count(3)
 
     # The variant, opened by its link: the salt and the new step are inherited, not removed.
-    nav = page.get_by_role('navigation', name='Base recipe and variants')
-    nav.get_by_role('link', name='Coconut').click()
+    open_version(page, 'Coconut')
     page.wait_for_url(VARIANT_PAGE)
     expect_variant(page)
 
     # Edited and saved with no change: no refusal over the notes, and no removal of what the base added.
-    page.get_by_role('link', name='Edit variant').click()
+    choose(page, 'Edit variant')
     page.wait_for_url(VARIANT_EDIT)
     expect(page.get_by_role('listitem', name='Ingredient 3')).to_contain_text('2 g Test flaky salt')
     expect(page.get_by_text('Left out', exact=True)).to_have_count(0)

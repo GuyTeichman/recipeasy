@@ -1,3 +1,4 @@
+import { pick } from '../test/menus';
 import { fireEvent, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type {
@@ -224,7 +225,7 @@ describe('sub-recipe lines on the recipe view', () => {
     );
     renderApp('/recipes/r-cake');
 
-    fireEvent.click(await screen.findByRole('button', { name: '3×' }));
+    await pick('Scale', '3×');
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Could not work out this recipe: a scaled amount is out of range. Showing the recipe as last loaded.',

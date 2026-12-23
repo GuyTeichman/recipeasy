@@ -21,6 +21,7 @@ Its own source (#286) is a column too: who or where the variant comes from, besi
 """
 
 import uuid
+from collections.abc import Sequence
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, Response
@@ -30,6 +31,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from recipeasy import db, photos
 from recipeasy.api.auth import Owner, Reader
 from recipeasy.api.deps import Connection, DataDir
+from recipeasy.api.derived_tags import DerivedTagsOut
 from recipeasy.api.errors import CONFLICT, NOT_FOUND, TOO_LARGE, UNSUPPORTED
 from recipeasy.api.recipe_fields import Id, VariantName
 from recipeasy.api.recipe_photos import (
@@ -45,7 +47,8 @@ from recipeasy.api.recipe_view import Factor, RecipeView, YieldAmount, build_vie
 from recipeasy.api.tags import TagOut
 from recipeasy.api.variant_portions import OperationIn, stored_operations
 from recipeasy.domain.display import DisplayPreference
-from recipeasy.domain.patch import Operation, StaleReason
+from recipeasy.domain.patch import Operation, StaleOperation, StaleReason, count_changes
+from recipeasy.domain.recipe import Recipe
 from recipeasy.domain.resolved import Problem
 from recipeasy.domain.variant import Variant, VariantStatus
 from recipeasy.repositories import recipes as recipe_repo
@@ -138,6 +141,13 @@ class VariantSummaryOut(BaseModel):
     )
     stale_operation_count: int | None = Field(
         description='How many of its operations do not apply to the base as it is now; null when unreadable'
+    )
+    change_count: int | None = Field(
+        description='How many things it changes in the base as it is now, as its editor counts them: lines and steps, '
+        'tags, and details; null when unreadable'
+    )
+    derived_tags: DerivedTagsOut | None = Field(
+        description="The variant's own diet and allergen tags, as on its view; null when hidden or unreadable"
     )
     unreadable_reason: str | None = Field(description='Why its patch cannot be read; null when it can')
     photo_url: str | None = Field(description=PHOTO_URL_DESCRIPTION)
@@ -244,7 +254,7 @@ _AS_STORED = {'response_model_exclude_unset': True}
 
 @router.get('', dependencies=[Reader], responses=NOT_FOUND)
 def list_variants(conn: Connection, recipe_id: str) -> list[VariantSummaryOut]:
-    """List a recipe's variants, ordered by name, each with its status and how many operations are stale now."""
+    """List a recipe's variants, ordered by name, each with its status, its own derived tags and its change counts."""
     with db.read_snapshot(conn):  # the rows and their stale counts as of one moment
         entries = repo.list_variant_entries(conn, recipe_id)
         readable = [e.variant for e in entries if e.variant is not None]
@@ -252,12 +262,19 @@ def list_variants(conn: Connection, recipe_id: str) -> list[VariantSummaryOut]:
         if readable:  # the base and the lookups read once for the whole list
             base, lookups = recipe_repo.get_recipe(conn, recipe_id), resolution_repo.library(conn)
             stale = {v.id: variant_review.broken_operations(conn, v, base=base, library=lookups) for v in readable}
+        derived = {
+            entry.id: resolved_repo.derived_tags(conn, recipe_id, entry.id)
+            for entry in entries
+            if entry.variant is not None
+        }
     return [
         VariantSummaryOut(
             id=entry.id,
             name=entry.name,
             status='unreadable' if entry.variant is None else entry.variant.status,
             stale_operation_count=None if entry.variant is None else len(stale[entry.id]),
+            change_count=None if entry.variant is None else _change_count(entry.variant, stale[entry.id], base),
+            derived_tags=DerivedTagsOut.from_domain(derived.get(entry.id)),
             unreadable_reason=entry.unreadable_reason,
             photo_url=variant_photo_url(recipe_id, entry.id, entry.photo),
             created_at=entry.created_at,
@@ -265,6 +282,13 @@ def list_variants(conn: Connection, recipe_id: str) -> list[VariantSummaryOut]:
         )
         for entry in entries
     ]
+
+
+def _change_count(variant: Variant, stale: Sequence[StaleOperation], base: Recipe) -> int:
+    """How many things the variant changes, leaving out the operations that do not apply."""
+    skipped = {item.index for item in stale}
+    applied = [operation for index, operation in enumerate(variant.operations) if index not in skipped]
+    return count_changes(applied, {tag.id for tag in base.tags})
 
 
 @router.post('', dependencies=[Owner], status_code=201, responses=NOT_FOUND | CONFLICT, **_AS_STORED)

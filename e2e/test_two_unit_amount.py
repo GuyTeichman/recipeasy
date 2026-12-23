@@ -8,6 +8,8 @@ from contextlib import closing
 
 from playwright.sync_api import Page, expect
 
+from recipe_page import set_units
+
 
 def test_an_amount_in_two_units_is_typed_saved_and_shown_whole(page: Page, server):
     assert server.api.post('/api/ingredients', json={'name': 'Test beef'}).status_code == 201
@@ -24,7 +26,7 @@ def test_an_amount_in_two_units_is_typed_saved_and_shown_whole(page: Page, serve
 
     expect(page.get_by_role('heading', level=1, name='Invented barley stew')).to_be_visible()
     expect(page.get_by_text('510 g')).to_be_visible()  # 18 oz x 28.35 g
-    page.get_by_label('As entered').check()
+    set_units(page, 'As entered')
     expect(page.get_by_text('1 lb 2 oz')).to_be_visible()
     [summary] = server.api.get('/api/recipes').json()
     [saved] = server.api.get(f'/api/recipes/{summary["id"]}').json()['lines']

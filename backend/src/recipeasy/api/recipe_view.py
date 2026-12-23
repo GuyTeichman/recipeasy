@@ -302,6 +302,14 @@ TARGETS_MEASURED_WEIGHT = (
 )
 
 
+class UnrecordedFlagsOut(BaseModel):
+    """An ingredient, and the diet and allergen flags it has no record of (`GET /api/derived-tags` names them)."""
+
+    ingredient_id: Id
+    name: str
+    flags: list[str]
+
+
 class RecipeView(BaseModel):
     """A recipe scaled by `factor`, its lines shown in `units`, every scaling flag beside what it is about."""
 
@@ -347,6 +355,10 @@ class RecipeView(BaseModel):
         description='Diet and allergen tags of the recipe (or variant) as resolved, unscaled; null when hidden '
         'because a patch in its tree needs review or the tree cannot be resolved'
     )
+    unrecorded_flags: list[UnrecordedFlagsOut] = Field(
+        description='Why a derived tag is unknown (#338): each ingredient, sub-recipes included, with a flag not '
+        'recorded, by name. Empty when `derived_tags` is null'
+    )
     flags: list[FlagReason] = Field(description="Flags on the recipe itself, such as 'tin_size'")
     lines: list[LineView]
     steps: list[StepView]
@@ -386,6 +398,10 @@ class RecipeView(BaseModel):
             region_suggestion=RegionSuggestionOut.from_domain(page.region_suggestion),
             tags=[TagOut(id=t.id, name=t.name, kind=t.kind) for t in scaled.tags],
             derived_tags=DerivedTagsOut.from_domain(page.derived_tags),
+            unrecorded_flags=[
+                UnrecordedFlagsOut(ingredient_id=found.ingredient_id, name=found.name, flags=list(found.flags))
+                for found in page.unrecorded_flags
+            ],
             flags=list(contents.flags),
             lines=[LineView.from_domain(line) for line in contents.lines],
             steps=[StepView.from_domain(scaled.id, step) for step in contents.steps],

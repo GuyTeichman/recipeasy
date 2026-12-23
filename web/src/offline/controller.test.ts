@@ -86,10 +86,10 @@ describe('the offline controller', () => {
     expect(asked).toContain('/api/recipes/r1/view?units=metric_weight');
   });
 
-  it('forgets pins of recipes deleted on the server', async () => {
-    const { controller } = start({ ...EMPTY_STATE, pinned: ['r1', 'deleted'] });
+  it('forgets recent pages of recipes deleted on the server', async () => {
+    const { controller } = start({ ...EMPTY_STATE, recent: ['r1', 'deleted'] });
     await controller.idle();
-    expect(getOfflineState().pinned).toEqual(['r1']);
+    expect(getOfflineState().recent).toEqual(['r1']);
   });
 
   it('refreshes once, shortly after a burst of saved changes, even if recently refreshed', async () => {
@@ -133,24 +133,6 @@ describe('the offline controller', () => {
     expect(asked.filter((url) => url !== '/api/health')).toEqual([]);
   });
 
-  it('pins a page and saves it; unpinning drops its extras', async () => {
-    const { cache, controller } = start({
-      ...EMPTY_STATE,
-      syncedAt: clock,
-      units: 'metric_weight',
-      scales: {},
-    });
-    controller.pinToggled('r1');
-    await controller.idle();
-    expect(getOfflineState().pinned).toEqual(['r1']);
-    expect(cache.paths()).toContain('/api/recipes/r1/view?units=metric_weight');
-    cache.entries.set('/api/recipes/r1/photo?v=1', new Response('jpeg'));
-    controller.pinToggled('r1');
-    await controller.idle();
-    expect(getOfflineState().pinned).toEqual([]);
-    expect(cache.paths()).not.toContain('/api/recipes/r1/photo?v=1');
-  });
-
   it('refreshes when the server is back, if the last refresh is old enough', async () => {
     const { asked, controller } = start();
     await controller.idle();
@@ -190,7 +172,7 @@ describe('the offline controller', () => {
 
 describe('signing out (#47)', () => {
   it('clears the copy and its bookkeeping', async () => {
-    const { cache, controller } = start({ ...EMPTY_STATE, pinned: ['r1'] });
+    const { cache, controller } = start({ ...EMPTY_STATE, recent: ['r1'] });
     await controller.idle();
     expect(cache.paths().length).toBeGreaterThan(0);
     await controller.clear();

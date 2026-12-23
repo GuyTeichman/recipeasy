@@ -9,6 +9,8 @@ import re
 
 from playwright.sync_api import Page, expect
 
+from recipe_page import choose
+
 ID = '[0-9a-f-]{36}'
 RECIPE_PAGE = re.compile(rf'/recipes/{ID}(\?.*)?$')
 VARIANT_PAGE = re.compile(rf'/recipes/{ID}/variants/{ID}(\?.*)?$')
@@ -44,7 +46,7 @@ def test_insert_a_step_between_steps_and_before_a_variants_first(page: Page, ser
     expect_steps(page, base_method)
 
     # The variant: a step before the base's first.
-    page.get_by_role('link', name='New variant').click()
+    choose(page, 'New variant')
     page.get_by_label('Variant name').fill('Overnight')
     page.get_by_role('button', name='Insert step before step 1').click()
     expect(page.get_by_role('textbox', name='Step 1', exact=True)).to_be_focused()
@@ -52,7 +54,7 @@ def test_insert_a_step_between_steps_and_before_a_variants_first(page: Page, ser
     page.get_by_role('button', name='Save variant').click()
     page.wait_for_url(VARIANT_PAGE)
     expect_steps(page, ['Soak the oats overnight.', *base_method])
-    expect(page.get_by_text('needs review')).to_have_count(0)
+    expect(page.get_by_role('region', name='Needs review')).to_have_count(0)
 
     # The base's own method is as it was.
     page.goto(base_url)

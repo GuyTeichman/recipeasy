@@ -3,6 +3,7 @@ import type { LineView, PortionView } from '../api/generated/recipeasy.schemas';
 import {
   formatDuration,
   formatFactor,
+  scaleLabel,
   formatTemperature,
   groupLines,
   itemSizeLabel,
@@ -40,6 +41,24 @@ describe('itemSizeLabel', () => {
     expect(itemSizeLabel('xl')).toBe('extra large');
     expect(itemSizeLabel('each')).toBeNull();
     expect(itemSizeLabel(null)).toBeNull();
+  });
+});
+
+describe('scaleLabel', () => {
+  it.each([
+    [null, '1×'],
+    [{ kind: 'factor', value: 0.5 }, '½×'],
+    [{ kind: 'factor', value: 0.75 }, '0.75×'],
+    [{ kind: 'factor', value: 3 }, '3×'],
+    [{ kind: 'yield', value: 18 }, 'to 18 cookies'],
+    [{ kind: 'yield', value: 2, unit: 'layers' }, 'to 2 layers'],
+    [{ kind: 'weight', value: 1.5, unit: 'kg' }, 'to 1.5 kg'],
+  ] as const)('reads %o as %s', (scale, label) => {
+    expect(scaleLabel(scale, 'cookies')).toBe(label);
+  });
+
+  it('gives a target alone when the recipe’s yield has no unit', () => {
+    expect(scaleLabel({ kind: 'yield', value: 18 }, null)).toBe('to 18');
   });
 });
 

@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useRef, useState } from 'react';
 import type { StepPhotoOut } from '../api/generated/recipeasy.schemas';
+import { Lightbox } from './Lightbox';
 import { PhotoPlaceholder } from './PhotoPlaceholder';
 import { useLoadable } from './useLoadable';
 
@@ -42,10 +42,6 @@ export function StepPhotos({ photos, stepNumber }: { photos: StepPhotoOut[]; ste
 
   if (photos.length === 0) return null;
 
-  const close = () => {
-    setOpenId(null);
-    opener.current?.focus();
-  };
   const shown = open === -1 ? undefined : photos[open];
 
   return (
@@ -89,7 +85,8 @@ export function StepPhotos({ photos, stepNumber }: { photos: StepPhotoOut[]; ste
           }
           alt={photoName(stepNumber, open, shown.caption)}
           caption={shown.caption}
-          onClose={close}
+          opener={opener}
+          onClose={() => setOpenId(null)}
         />
       )}
     </>
@@ -114,79 +111,5 @@ export function StepThumbnail({ url, alt = '' }: { url: string; alt?: string }) 
       decoding="async"
       onError={fail}
     />
-  );
-}
-
-/**
- * One photo shown large over the page: a modal dialog that Escape, Close or a tap outside the photo
- * closes. Focus starts on Close and stays inside (Close is its only control); the page behind is
- * made inert while it is open, so neither a pointer nor a screen reader reaches it.
- */
-function Lightbox({
-  url,
-  label,
-  alt,
-  caption,
-  onClose,
-}: {
-  url: string;
-  label: string;
-  alt: string;
-  caption: string | null;
-  onClose: () => void;
-}) {
-  const closeRef = useRef<HTMLButtonElement>(null);
-  const captionId = useId();
-  // The latest onClose, for the key listener set up once below.
-  const closeLatest = useRef(onClose);
-  useEffect(() => {
-    closeLatest.current = onClose;
-  });
-
-  useEffect(() => {
-    closeRef.current?.focus();
-    // On the document, not the dialog: tapping the photo moves focus to the body, and Escape and
-    // the Tab trap must still work then.
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        closeLatest.current();
-      } else if (event.key === 'Tab') {
-        event.preventDefault();
-        closeRef.current?.focus();
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    const root = document.getElementById('root');
-    if (root !== null) root.inert = true;
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      if (root !== null) root.inert = false;
-    };
-  }, []);
-
-  return createPortal(
-    <div className="lightbox-backdrop" data-testid="lightbox-backdrop" onClick={onClose}>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={label}
-        aria-describedby={caption !== null ? captionId : undefined}
-        className="lightbox"
-        // A tap on the photo or its caption is not a tap outside.
-        onClick={(event) => event.stopPropagation()}
-      >
-        <button ref={closeRef} type="button" className="lightbox-close" onClick={onClose}>
-          Close
-        </button>
-        <img src={url} alt={alt} />
-        {caption !== null && (
-          <p id={captionId} className="lightbox-caption" dir="auto">
-            {caption}
-          </p>
-        )}
-      </div>
-    </div>,
-    document.body,
   );
 }

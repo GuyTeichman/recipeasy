@@ -11,6 +11,8 @@ import re
 
 from playwright.sync_api import Page, expect
 
+from recipe_page import set_units
+
 ID = '[0-9a-f-]{36}'
 
 # In the shape `model_draft.TRANSLATING_OUTPUT_SCHEMA` asks for.
@@ -65,7 +67,7 @@ def test_a_french_page_read_by_the_model_is_reviewed_and_saved_in_english(page: 
     page.get_by_role('button', name='Save recipe').click()
     page.wait_for_url(re.compile(rf'/recipes/{ID}(\?.*)?$'), timeout=20_000)
     expect(page.get_by_role('heading', level=1)).to_have_text('Invented butter cake')
-    page.get_by_label('As entered').check()
+    set_units(page, 'As entered')
     lines = page.locator('section.ingredients li.line')
     expect(lines).to_have_count(3)
     expect(lines.nth(0)).to_contain_text('200 g')

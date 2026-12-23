@@ -137,3 +137,57 @@ def test_saving_an_ingredient_fills_in_animal_derived_or_refuses_a_contradiction
     assert response.status_code == 422
     assert response.json()['detail'][0]['loc'] == ['body', 'flags', 'animal_derived']
     assert client.get('/api/ingredients/lookup', params={'name': 'Test lard'}).status_code == 404
+
+
+def test_a_view_names_the_flags_its_ingredients_have_not_recorded(client):
+    """Why a tag reads unknown (#338): each ingredient of the tree with a flag not recorded, and which, by name."""
+    # Oats record gluten yes and dairy no, and nothing else; the honey records every flag; the seeds record none.
+    oats = post(client, '/api/ingredients', {'name': 'Test oats', 'flags': {'gluten': True, 'dairy': False}})
+    honey = ingredient(client, 'Test honey', 'animal_derived')
+    seeds = post(client, '/api/ingredients', {'name': 'Test aniseed'})
+    crumb = post(client, '/api/recipes', {'title': 'Test crumb', 'lines': [{'ingredient_id': oats['id']}]})
+    bars = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Test bars',
+            'yield_quantity': 8,
+            'yield_unit': 'bars',
+            'lines': [
+                {'sub_recipe_id': crumb['id'], 'quantity': 1, 'unit': 'x'},
+                {'ingredient_id': honey['id']},
+                {'ingredient_id': seeds['id'], 'optional': True},
+            ],
+        },
+    )
+    variant = post(
+        client,
+        f'/api/recipes/{bars["id"]}/variants',
+        {'name': 'Plain', 'operations': [{'op': 'remove_line', 'line_id': bars['lines'][2]['id']}]},
+    )
+    not_in_oats = [key for key in FLAG_KEYS if key not in ('gluten', 'dairy')]
+    base_view = client.get(f'/api/recipes/{bars["id"]}/view').json()
+    assert base_view['unrecorded_flags'] == [
+        {'ingredient_id': seeds['id'], 'name': 'Test aniseed', 'flags': list(FLAG_KEYS)},
+        {'ingredient_id': oats['id'], 'name': 'Test oats', 'flags': not_in_oats},
+    ]
+    variant_view = client.get(f'/api/recipes/{bars["id"]}/variants/{variant["id"]}/view').json()
+    assert variant_view['unrecorded_flags'] == [
+        {'ingredient_id': oats['id'], 'name': 'Test oats', 'flags': not_in_oats}
+    ]
+
+
+def test_the_variant_list_gives_each_variants_own_derived_tags_and_change_count(client, custard):
+    """What a variant's row says it changes: its own tags, not the base's, and how many of its changes apply."""
+    cornstarch_line, sugar_line, walnut_line = (line['id'] for line in custard['lines'])
+    path = f'/api/recipes/{custard["id"]}/variants'
+    operations = [
+        {'op': 'remove_line', 'line_id': walnut_line},
+        {'op': 'rescale_line', 'line_id': sugar_line, 'factor': 0.5},
+    ]
+    post(client, path, {'name': 'No nuts', 'operations': operations})
+    post(client, path, {'name': 'Plain'})
+    no_nuts, plain = client.get(path).json()
+    assert (no_nuts['change_count'], plain['change_count']) == (2, 0)
+    assert tags_of(no_nuts['derived_tags']) == CUSTARD | {'tree_nut_free': 'yes'}
+    assert tags_of(plain['derived_tags']) == CUSTARD

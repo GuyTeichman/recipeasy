@@ -6,6 +6,8 @@ hand in comments.
 
 from playwright.sync_api import Page, expect
 
+from recipe_page import set_scale
+
 
 def test_another_yield_is_added_in_the_form_shown_and_scaled(page: Page, server):
     flour = server.api.post('/api/ingredients', json={'name': 'Test cake flour'}).json()['id']
@@ -34,7 +36,7 @@ def test_another_yield_is_added_in_the_form_shown_and_scaled(page: Page, server)
     expect(makes).to_have_text('2 layers (8″ round) · or 18 cupcakes (muffin tin)')
 
     # To 36 cupcakes: 36 / 18 = 2× the batch, so 4 layers and 300 g x 2 = 600 g of flour.
-    page.get_by_role('radio', name='To yield').check()
+    set_scale(page, 'To a yield…')
     page.get_by_role('combobox', name='Yield unit').select_option(label='cupcakes')
     page.get_by_role('textbox', name='Makes').fill('36')
     expect(page).to_have_url(f'{server.url}/recipes/{cake["id"]}?yield=36&yield_unit=cupcakes')

@@ -50,6 +50,91 @@
   background: #f7dcd6;
 }
 
+/* A button that reads as part of its line ("Details", "3 variants"), with a full-size tap target. */
+.text-button {
+  min-height: 2.75rem;
+  padding: 0 0.25rem;
+  border: none;
+  font: inherit;
+  color: var(--accent);
+  background: none;
+  cursor: pointer;
+}
+
+/* A button with a small menu under it. */
+.menu {
+  position: relative;
+}
+
+.menu-button {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--muted);
+  border-radius: 0.5rem;
+  font: inherit;
+  color: var(--ink);
+  background: #fff;
+  cursor: pointer;
+}
+
+.menu-button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.menu-button.picker::after {
+  content: ' ▾' / '';
+}
+
+.menu-list {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  right: 0;
+  z-index: 5;
+  min-width: 10rem;
+  padding: 0.25rem 0;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: #fff;
+  box-shadow: 0 4px 16px rgb(43 29 23 / 0.2);
+}
+
+.menu-item {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.25rem 1rem;
+  border: none;
+  font: inherit;
+  color: var(--ink);
+  text-align: start;
+  text-decoration: none;
+  white-space: nowrap;
+  background: none;
+  cursor: pointer;
+}
+
+.menu-item:hover,
+.menu-item:focus {
+  background: var(--paper);
+}
+
+.menu-item[aria-checked='true'] {
+  font-weight: 600;
+}
+
+.menu-item[aria-disabled='true'] {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+.menu-hint {
+  font-size: 0.8125rem;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;

@@ -8,6 +8,8 @@ import re
 
 from playwright.sync_api import Page, expect
 
+from recipe_page import set_scale, set_units
+
 ID = '[0-9a-f-]{36}'
 
 
@@ -70,11 +72,11 @@ def amounts(scope) -> list[str]:
 def test_scaling_a_layer_cake_scales_inside_its_sub_recipes(page: Page, server):
     cake = layer_cake(server.api)
     page.goto(f'{server.url}/recipes/{cake["layer"]["id"]}')
-    page.get_by_label('As entered').check()
+    set_units(page, 'As entered')
     ingredients = page.locator('section.ingredients')
     expect(ingredients.locator('li.line .amount').first).to_have_text('2×')
 
-    page.get_by_role('button', name='3×').click()
+    set_scale(page, '3×')
 
     # x3: 2× genoise → 6×; 300 g of chantilly → 900 g.
     expect(ingredients.locator('li.line .amount').first).to_have_text('6×')
@@ -124,8 +126,8 @@ def test_an_export_imported_into_a_fresh_library_reads_and_scales_as_before(page
     expect(page.get_by_role('status').filter(has_text='Imported')).to_contain_text('Imported 3 recipes, 0 variants')
 
     page.goto(f'{fresh.url}/recipes/{cake["layer"]["id"]}')
-    page.get_by_label('As entered').check()
-    page.get_by_role('button', name='2×').click()
+    set_units(page, 'As entered')
+    set_scale(page, '2×')
     ingredients = page.locator('section.ingredients')
     # x2: 2× → 4×; 300 g → 600 g, the whole chantilly.
     expect(ingredients.locator('li.line .amount').first).to_have_text('4×')

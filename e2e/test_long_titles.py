@@ -29,7 +29,7 @@ def test_long_names_do_not_widen_the_shopping_list_or_stretch_the_shelves(page: 
     assert server.api.post(f'/api/recipes/{long}/variants', json={'name': VARIANT}).status_code == 201
 
     page.goto(f'{server.url}/recipes/{long}')
-    page.get_by_role('link', name='Add to shopping list').click()
+    page.get_by_role('link', name='Add to list').click()
     page.get_by_text('Recipes, scales and units').click()
     expect(page.get_by_label('Variant')).to_be_visible()
     expect(page.get_by_label('Add a recipe')).to_be_visible()

@@ -175,6 +175,9 @@ def test_list_gives_each_variant_with_its_status_and_stale_count_ordered_by_name
     flour = line_ids(cake)[0]
     zesty = post(client, variants_path(cake), {'name': 'zesty', 'operations': [rescale(flour, 0.9)]})
     brown = post(client, variants_path(cake), {'name': 'Brown sugar'})
+    # Neither changes an ingredient, so each has the tags the base's own page gives.
+    cake_tags = client.get(f'/api/recipes/{cake["id"]}/view').json()['derived_tags']
+    assert cake_tags is not None
     response = client.get(variants_path(cake))
     assert response.status_code == 200
     assert response.json() == [
@@ -183,6 +186,8 @@ def test_list_gives_each_variant_with_its_status_and_stale_count_ordered_by_name
             'name': 'Brown sugar',
             'status': 'ok',
             'stale_operation_count': 0,
+            'change_count': 0,
+            'derived_tags': cake_tags,
             'unreadable_reason': None,
             'photo_url': None,
             'created_at': brown['created_at'],
@@ -193,12 +198,27 @@ def test_list_gives_each_variant_with_its_status_and_stale_count_ordered_by_name
             'name': 'zesty',
             'status': 'ok',
             'stale_operation_count': 0,
+            'change_count': 1,
+            'derived_tags': cake_tags,
             'unreadable_reason': None,
             'photo_url': None,
             'created_at': zesty['created_at'],
             'updated_at': zesty['updated_at'],
         },
     ]
+
+
+def test_list_counts_each_detail_and_each_line_once_as_the_editor_does(client, cake):
+    flour, butter, _ = line_ids(cake)
+    operations = [
+        {'op': 'set_meta', 'work_time_s': 900, 'total_time_s': 1800, 'complexity': 3},  # 3
+        rescale(flour, 0.9),  # 4
+        rescale(flour, 0.8),
+        {'op': 'remove_line', 'line_id': butter},  # 5
+    ]
+    post(client, variants_path(cake), {'name': 'Quick', 'operations': operations})
+    [listed] = client.get(variants_path(cake)).json()
+    assert listed['change_count'] == 5
 
 
 def test_list_of_a_recipe_without_variants_is_empty(client, cake):
@@ -220,6 +240,8 @@ def test_list_counts_operations_a_base_edit_left_stale_and_shows_needs_review(cl
     [listed] = client.get(variants_path(cake)).json()
     assert listed['id'] == variant['id']
     assert listed['stale_operation_count'] == 2
+    assert listed['change_count'] == 1
+    assert listed['derived_tags'] is None
     # The base edit recorded it.
     assert listed['status'] == 'needs_review'
 
@@ -735,6 +757,7 @@ def test_an_unreadable_variant_is_listed_as_unreadable_beside_the_others(client,
     store_future_patch(database, future['id'])
     listed = client.get(variants_path(cake))
     assert listed.status_code == 200
+    assert [(v['change_count'], v['derived_tags'] is None) for v in listed.json()] == [(0, False), (None, True)]
     assert [(v['name'], v['status'], v['stale_operation_count'], v['unreadable_reason']) for v in listed.json()] == [
         ('Extra rich', 'ok', 0, None),
         (

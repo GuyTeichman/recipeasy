@@ -2766,6 +2766,16 @@ export interface RegionSuggestionOut {
 }
 
 /**
+ * An ingredient, and the diet and allergen flags it has no record of (`GET /api/derived-tags` names them).
+ */
+export interface UnrecordedFlagsOut {
+  /** A lowercase uuid */
+  ingredient_id: string;
+  name: string;
+  flags: string[];
+}
+
+/**
  * A recipe scaled by `factor`, its lines shown in `units`, every scaling flag beside what it is about.
  */
 export interface RecipeView {
@@ -2815,6 +2825,8 @@ export interface RecipeView {
   tags: TagOut[];
   /** Diet and allergen tags of the recipe (or variant) as resolved, unscaled; null when hidden because a patch in its tree needs review or the tree cannot be resolved */
   derived_tags: DerivedTagsOut | null;
+  /** Why a derived tag is unknown (#338): each ingredient, sub-recipes included, with a flag not recorded, by name. Empty when `derived_tags` is null */
+  unrecorded_flags: UnrecordedFlagsOut[];
   /** Flags on the recipe itself, such as 'tin_size' */
   flags: FlagReason[];
   lines: LineView[];
@@ -3933,6 +3945,10 @@ export interface VariantSummaryOut {
   status: 'ok' | 'needs_review' | 'unreadable';
   /** How many of its operations do not apply to the base as it is now; null when unreadable */
   stale_operation_count: number | null;
+  /** How many things it changes in the base as it is now, as its editor counts them: lines and steps, tags, and details; null when unreadable */
+  change_count: number | null;
+  /** The variant's own diet and allergen tags, as on its view; null when hidden or unreadable */
+  derived_tags: DerivedTagsOut | null;
   /** Why its patch cannot be read; null when it can */
   unreadable_reason: string | null;
   /** Where to GET the variant's own photo, null when it has none (its view then shows the base's); the query changes with each upload, so a cached copy is never shown for a new photo */
@@ -4003,6 +4019,8 @@ export interface VariantView {
   tags: TagOut[];
   /** Diet and allergen tags of the recipe (or variant) as resolved, unscaled; null when hidden because a patch in its tree needs review or the tree cannot be resolved */
   derived_tags: DerivedTagsOut | null;
+  /** Why a derived tag is unknown (#338): each ingredient, sub-recipes included, with a flag not recorded, by name. Empty when `derived_tags` is null */
+  unrecorded_flags: UnrecordedFlagsOut[];
   /** Flags on the recipe itself, such as 'tin_size' */
   flags: FlagReason[];
   lines: LineView[];

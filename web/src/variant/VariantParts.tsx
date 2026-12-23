@@ -1,82 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
 import { apiError, checkServer, describeError } from '../api/errors';
-import { deleteVariant, useListVariants } from '../api/generated/recipeasy';
+import { deleteVariant } from '../api/generated/recipeasy';
 import type { StaleOperationOut } from '../api/generated/recipeasy.schemas';
 import { EditLink } from '../offline/OfflineParts';
 import { useOffline } from '../offline/connection';
 import { describeStale } from './changes';
-import { isolated } from '../text';
 import { useNames } from './useNames';
-
-const STATUS_LABELS = { ok: null, needs_review: 'needs review', unreadable: 'cannot be read' };
-
-/**
- * The base recipe and its variants, each with its status, to switch between; the current one is
- * marked. An unreadable variant (from a newer Recipeasy) is listed but cannot be opened, with why.
- */
-export function VariantSwitcher({
-  recipeId,
-  currentVariantId,
-}: {
-  recipeId: string;
-  currentVariantId?: string;
-}) {
-  const variants = useListVariants(recipeId);
-  const listed = variants.data ?? [];
-  return (
-    <nav className="variant-switcher" aria-label="Base recipe and variants">
-      <ul>
-        <li>
-          <Link
-            to={`/recipes/${recipeId}`}
-            aria-current={currentVariantId === undefined ? 'page' : undefined}
-          >
-            Base recipe
-          </Link>
-        </li>
-        {listed.map((variant) => {
-          const status = STATUS_LABELS[variant.status];
-          if (variant.status === 'unreadable') {
-            return (
-              <li key={variant.id}>
-                <span className="variant-disabled" aria-disabled="true">
-                  {isolated(variant.name)} <span className="variant-status">({status})</span>
-                </span>
-                <span className="muted variant-reason">{variant.unreadable_reason}</span>
-              </li>
-            );
-          }
-          return (
-            <li key={variant.id}>
-              <Link
-                to={`/recipes/${recipeId}/variants/${variant.id}`}
-                aria-current={variant.id === currentVariantId ? 'page' : undefined}
-              >
-                <bdi>{variant.name}</bdi>
-                {status && (
-                  <>
-                    {' '}
-                    <span className="variant-status">({status})</span>
-                  </>
-                )}
-              </Link>
-            </li>
-          );
-        })}
-        <li>
-          <EditLink to={`/recipes/${recipeId}/variants/new`} className="new-variant">
-            New variant
-          </EditLink>
-        </li>
-      </ul>
-      {variants.isError && (
-        <p className="inline-error">Could not load the variants. Reload to try again.</p>
-      )}
-    </nav>
-  );
-}
 
 /**
  * The "needs review" banner: each operation the base no longer lets apply, in plain words, with a

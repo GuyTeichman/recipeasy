@@ -19,7 +19,7 @@
       {"region": "eu", "text": "millilitres", "weak": false}
     ]
   },
-  "tags": [], "derived_tags": null, "flags": [],
+  "tags": [], "derived_tags": null, "unrecorded_flags": [], "flags": [],
   "lines": [
     {
       "id": "sponge/lines/0", "group_label": null, "text": "120 g", "weight_text": null, "quantity_text": "120",

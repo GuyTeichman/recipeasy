@@ -10,6 +10,8 @@ import time
 
 from playwright.sync_api import Page, expect
 
+from recipe_page import set_units
+
 
 def wait_until_answered_offline(page: Page, path: str) -> None:
     """Wait until `path` would be answered offline: the app has saved it, and its service worker answers this page.
@@ -96,6 +98,6 @@ def test_a_recipe_typed_offline_is_kept_on_the_device_and_uploaded_when_back(pag
         (line['quantity_text'], line['quantity'], line['unit'], line['ingredient_name']) for line in stored['lines']
     ] == [('180', 180, 'g', 'Test rye flour')]
     uploaded.click()
-    page.get_by_label('As entered').check()
+    set_units(page, 'As entered')
     expect(page.locator('section.ingredients li.line')).to_have_text(['180 g test rye flour'])
     expect(page.get_by_role('link', name=re.compile(r'^Drafts'))).to_have_count(0)

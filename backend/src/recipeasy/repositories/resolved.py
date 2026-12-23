@@ -27,7 +27,7 @@ from dataclasses import dataclass
 
 from recipeasy import db
 from recipeasy.domain.catalogue import Tag
-from recipeasy.domain.derived_tags import TAG_KEYS, DerivedTags, KosherLabel, TagValue
+from recipeasy.domain.derived_tags import FLAG_KEYS, TAG_KEYS, DerivedTags, KosherLabel, TagValue
 from recipeasy.domain.errors import UnreadableError
 from recipeasy.domain.names import name_key
 from recipeasy.domain.recipe import Recipe
@@ -39,12 +39,14 @@ from recipeasy.repositories import catalogue, recipes, settings, variants
 
 __all__ = [
     'BUILD_VERSION',
+    'UnrecordedFlags',
     'VariantEntry',
     'derived_tags',
     'ensure_current',
     'rebuild_all',
     'stored_build_version',
     'stored_derived_tags',
+    'unrecorded_flags',
     'variant_entries',
 ]
 
@@ -90,6 +92,36 @@ def derived_tags(conn: sqlite3.Connection, recipe_id: str, variant_id: str | Non
         'SELECT tag, value, optional_only FROM resolved_derived_tag WHERE resolved_id = ?', (row['id'],)
     ).fetchall()
     return stored_derived_tags(row['kosher_label'], stored)
+
+
+@dataclass(frozen=True)
+class UnrecordedFlags:
+    """An ingredient of a resolved recipe and the flags it has no record of, in ``FLAG_KEYS`` order."""
+
+    ingredient_id: str
+    name: str
+    flags: tuple[str, ...]
+
+
+def unrecorded_flags(conn: sqlite3.Connection, recipe_id: str, variant_id: str | None) -> tuple[UnrecordedFlags, ...]:
+    """Which ingredients of a base or variant, sub-recipes included, leave a derived tag unknown; by name.
+
+    Empty when its derived tags are hidden: what they would read is then not known either.
+    """
+    rows = conn.execute(
+        'SELECT i.id, i.name, f.key FROM resolved_recipe r '
+        'JOIN resolved_ingredient ri ON ri.resolved_id = r.id JOIN ingredient i ON i.id = ri.ingredient_id '
+        'CROSS JOIN flag f WHERE r.recipe_id = ? AND r.variant_id IS ? AND r.kosher_label IS NOT NULL '
+        'AND NOT EXISTS (SELECT 1 FROM ingredient_flag g WHERE g.ingredient_id = i.id AND g.flag = f.key)',
+        (recipe_id, variant_id),
+    ).fetchall()
+    missing: dict[tuple[str, str], set[str]] = {}
+    for row in rows:
+        missing.setdefault((row['name'], row['id']), set()).add(row['key'])
+    return tuple(
+        UnrecordedFlags(ingredient_id, name, tuple(key for key in FLAG_KEYS if key in keys))
+        for (name, ingredient_id), keys in sorted(missing.items(), key=lambda item: (name_key(item[0][0]), item[0][1]))
+    )
 
 
 def stored_derived_tags(kosher_label: KosherLabel, stored: Iterable[sqlite3.Row]) -> DerivedTags:

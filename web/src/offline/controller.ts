@@ -3,14 +3,14 @@ import type { DisplayPreference } from '../api/generated/recipeasy.schemas';
 import type { Scale } from '../recipe/scale';
 import { getSession } from '../auth/session';
 import { isOffline, onConnectionChange } from './connection';
-import { EMPTY_STATE, isKept, type PageKey, pruneDeleted, recordView, togglePin } from './policy';
+import { EMPTY_STATE, type PageKey, pruneDeleted, recordView } from './policy';
 import { getOfflineState, updateOfflineState } from './store';
-import { pruneExtras, savePage, syncAll, Unreachable } from './sync';
+import { savePage, syncAll, Unreachable } from './sync';
 
 /**
  * When the offline copy is refreshed: on start, on getting the server back and on coming back to
  * the app (at most every SYNC_INTERVAL_MS), shortly after changes saved to the server, and when the
- * units change. A page the cook views or pins is saved at once. One job runs at a time, so a
+ * units change. A page the cook views is saved at once. One job runs at a time, so a
  * refresh never prunes what a page save is writing.
  */
 
@@ -34,7 +34,6 @@ export interface OfflineController {
   clear: () => Promise<void>;
   /** Refill the copy now: someone just signed in. */
   refreshNow: () => void;
-  pinToggled: (key: PageKey) => void;
   changed: () => void;
   /** Wait for the queued jobs, for tests. */
   idle: () => Promise<void>;
@@ -47,7 +46,7 @@ function signedOut(): boolean {
   return session.authRequired && session.user === null;
 }
 
-/** Empty the copy: its pins, recent pages and stamps, and every saved response. */
+/** Empty the copy: its recent pages and stamps, and every saved response. */
 async function wipe(openCache: () => Promise<Cache>): Promise<void> {
   updateOfflineState(() => EMPTY_STATE);
   const cache = await openCache();
@@ -84,7 +83,7 @@ export function createOfflineController(env: OfflineEnv): OfflineController {
       if (fresh && !force) return;
       const result = await syncAll(input);
       const { recipeIds, variantIds, storageFull } = result;
-      // Folded into the state as it is now: the cook may have pinned something meanwhile.
+      // Folded into the state as it is now: the cook may have viewed something meanwhile.
       updateOfflineState((now) =>
         recipeIds === null
           ? { ...now, storageFull }
@@ -129,11 +128,6 @@ export function createOfflineController(env: OfflineEnv): OfflineController {
       save(key);
       if (getOfflineState().units !== env.units()) refresh(true);
     },
-    pinToggled(key) {
-      updateOfflineState((state) => togglePin(state, key));
-      if (isKept(getOfflineState(), key)) save(key);
-      else run(async () => pruneExtras(await env.openCache(), getOfflineState(), env.units()));
-    },
     clear() {
       clearTimeout(changeTimer);
       run(() => wipe(env.openCache));
@@ -164,7 +158,7 @@ export function createOfflineController(env: OfflineEnv): OfflineController {
 
 let active: OfflineController | null = null;
 
-/** Start the offline copy for this page (main.tsx). Tests leave it off; pins then only change state. */
+/** Start the offline copy for this page (main.tsx). Tests leave it off. */
 export function startOffline(env: OfflineEnv): OfflineController {
   active?.stop();
   active = createOfflineController(env);
@@ -179,12 +173,6 @@ export function stopOffline() {
 /** The cook opened a page, at a scale or unscaled. */
 export function noteViewed(key: PageKey, scale: Scale | null) {
   active?.viewed(key, scale);
-}
-
-/** Pin or unpin a page for offline use. */
-export function togglePinned(key: PageKey) {
-  if (active) active.pinToggled(key);
-  else updateOfflineState((state) => togglePin(state, key));
 }
 
 /**

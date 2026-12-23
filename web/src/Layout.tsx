@@ -29,7 +29,6 @@ export function Layout() {
             Recipes
           </NavLink>
           <NavLink to="/search">Search</NavLink>
-          <NavLink to="/ingredients">Ingredients</NavLink>
           {owner && <NavLink to="/imports">Import</NavLink>}
           <NavLink to="/shopping-list">Shopping</NavLink>
           {/* Only while the device keeps some: they wait there to be uploaded (#106). */}
