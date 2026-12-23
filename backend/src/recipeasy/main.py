@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI
+from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
+from fastapi.responses import HTMLResponse, JSONResponse
 
 from recipeasy import db, fetcher, imports, logs, photos, web
 from recipeasy.api import (
@@ -78,6 +80,7 @@ def create_app(data_dir: Path | None = None, *, schedule_backups: bool = True) -
         generate_unique_id_function=lambda route: route.name,
         dependencies=[Depends(reject_lone_surrogates)],
         lifespan=_lifespan,
+        openapi_url=None,  # FastAPI's own pages ask for no sign-in: _serve_api_pages adds them back behind it
     )
     app.add_middleware(DefaultBodyLimit)
     app.state.data_dir = data_dir
@@ -156,6 +159,7 @@ def create_app(data_dir: Path | None = None, *, schedule_backups: bool = True) -
     app.include_router(tag_suggestions_api.router)
     app.include_router(backup_api.router)
     app.include_router(export_api.router)
+    _serve_api_pages(app)
     install_error_handlers(app)
     auth.install(app)
     # The web app answers only where no route matched, and never under /api (recipeasy.web).
@@ -163,6 +167,22 @@ def create_app(data_dir: Path | None = None, *, schedule_backups: bool = True) -
         web.install(app, settings.web_dir)
 
     return app
+
+
+def _serve_api_pages(app: FastAPI) -> None:
+    """The API's schema and FastAPI's two pages that show it, for whoever may read the library."""
+
+    @app.get('/openapi.json', dependencies=[auth.Reader], include_in_schema=False)
+    def openapi_schema() -> JSONResponse:
+        return JSONResponse(app.openapi())
+
+    @app.get('/docs', dependencies=[auth.Reader], include_in_schema=False)
+    def swagger_page() -> HTMLResponse:
+        return get_swagger_ui_html(openapi_url='/openapi.json', title=app.title)
+
+    @app.get('/redoc', dependencies=[auth.Reader], include_in_schema=False)
+    def redoc_page() -> HTMLResponse:
+        return get_redoc_html(openapi_url='/openapi.json', title=app.title)
 
 
 # Proxy headers (X-Forwarded-Proto) are believed only from this machine: tailscale serve, or Caddy, on the host. A

@@ -6,6 +6,7 @@ import json
 import sqlite3
 
 import pytest
+from accounts import OWNER, READER, add_user, https_client, sign_in
 from fastapi.testclient import TestClient
 from images import encode
 from PIL import Image
@@ -202,3 +203,22 @@ def test_a_read_from_another_site_is_answered_as_before(client):
     response = client.get('/api/recipes', headers={'Origin': 'https://elsewhere.example'})
     assert response.status_code == 200
     assert 'access-control-allow-origin' not in response.headers
+
+
+# ---- the API's own pages ----
+
+
+@pytest.mark.parametrize('path', ['/openapi.json', '/docs', '/redoc'])
+def test_the_api_pages_need_sign_in_once_an_account_exists(data_dir, client, path):
+    assert client.get(path).status_code == 200  # nobody signs in yet
+    add_user(data_dir, *OWNER, role='owner')
+    add_user(data_dir, *READER, role='reader')
+    with https_client(create_app(data_dir=data_dir)) as signed_in:
+        response = signed_in.get(path)
+        assert response.status_code == 401
+        assert response.json()['code'] == 'signed_out'
+        sign_in(signed_in, READER)
+        response = signed_in.get(path)
+        assert response.status_code == 200
+        if path != '/openapi.json':
+            assert '/openapi.json' in response.text
