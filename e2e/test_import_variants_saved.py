@@ -59,59 +59,38 @@ class Cook:
 
     def __init__(self, page: Page):
         self.page = page
-        self.url = page.url
-        self.variants = page.get_by_role('region', name='Its variations')
 
     def card(self, title: str) -> Locator:
-        return self.variants.locator('.variation-checklist > li').filter(
-            has=self.page.get_by_role('checkbox', name=title)
-        )
-
-    def _changes(self, card: Locator) -> None:
-        summary = card.locator('summary', has_text='Its changes')
-        if summary.locator('..').get_attribute('open') is None:
-            summary.click()
-
-    def _edit(self, ingredient: int, amount: str) -> None:
-        line = self.page.get_by_role('listitem', name=f'Ingredient {ingredient}')
-        line.get_by_role('textbox', name='Amount').fill(amount)
-        self.page.get_by_role('button', name='Save progress').click()
+        return self.page.get_by_role('listitem', name=title)
 
     def edit_base(self, ingredient: int, amount: str) -> None:
-        self._edit(ingredient, amount)
-        self.page.get_by_role('link', name='Next: its variations').click()
+        self.page.get_by_role('link', name='Review the recipe').click()
+        line = self.page.get_by_role('listitem', name=f'Ingredient {ingredient}')
+        line.get_by_role('textbox', name='Amount').fill(amount)
+        self.page.get_by_role('button', name='Done').click()
 
-    def edit_variant(self, title: str, ingredient: int, amount: str) -> None:
-        self.variants.get_by_role('link', name=f'Open its review ({title})').click()
-        expect(self.page.get_by_label('Title', exact=True)).to_have_value(title)
-        self._edit(ingredient, amount)
-        self.page.get_by_role('link', name=re.compile('^Back to')).click()
+    def edit_variant(self, title: str, words: str, amount: str) -> None:
+        card = self.card(title)
+        card.get_by_role('button', name='Edit this variant').click()
+        card.get_by_role('button', name=f'Change {words}').click()
+        card.get_by_role('textbox', name='Amount').fill(amount)
+        card.get_by_role('button', name='Done editing').click()
 
     def untick(self, title: str) -> None:
-        self.variants.get_by_role('checkbox', name=title).uncheck()
+        self.card(title).get_by_role('checkbox', name=title).uncheck()
 
     def answer(self, title: str, instead: bool) -> None:
         """The one guess of this variant: its ingredient is instead of the vanilla, or as well as it."""
-        card = self.card(title)
-        self._changes(card)
-        guess = card.locator('.proposal-row').filter(has_text='a guess: check it')
-        choice = '1 tsp Vanilla extract' if instead else 'Nothing in the base: a new one'
-        guess.get_by_label('In the base, this ingredient is').select_option(label=choice)
-        answered = card.locator('.proposal-row').filter(has_text='2 tsp Almond extract')
-        expect(answered).to_contain_text('paired by you' if instead else 'Added')
+        choice = self.card(title).get_by_role('button', name='Instead of' if instead else 'As well')
+        choice.click()
+        expect(choice).to_have_attribute('aria-pressed', 'true')
 
     def accept_words(self, title: str) -> None:
         """The changes the page states in words were checked against those shown."""
-        card = self.card(title)
-        self._changes(card)
-        card.get_by_label('I have checked these: save the variant as proposed').check()
+        self.card(title).get_by_label('The changes shown do all of this').check()
 
     def save(self, variants: int) -> None:
-        # With none ticked, only "Save recipe" at the end of the form is left.
-        if variants == 0:
-            name = 'Save recipe'
-        else:
-            name = 'Save base + all variations' if variants == 2 else 'Save base + 1 variation'
+        name = ('Save recipe', 'Save recipe and 1 variant', 'Save recipe and 2 variants')[variants]
         self.page.get_by_role('button', name=name, exact=True).click()
         self.page.wait_for_url(re.compile(rf'/recipes/{ID}(\?.*)?$'))
 
@@ -127,7 +106,7 @@ def imported(page: Page, start, tmp_path):
     assert read.status_code == 200, read.text
     page.goto(f'{server.url}/imports/{job["id"]}')
     cook = Cook(page)
-    expect(cook.variants.get_by_role('checkbox')).to_have_count(2)
+    expect(page.get_by_role('heading', name='Variants found with it (2)')).to_be_visible()
     return cook, server
 
 
@@ -251,7 +230,7 @@ def test_no_variant_ticked_saves_the_recipe_alone(imported):
 
 def test_a_variant_edited_before_saving(imported):
     cook, server = imported
-    cook.edit_variant(COCOA_NAME, 2, '40 g')
+    cook.edit_variant(COCOA_NAME, '30 g Cocoa powder', '40 g')
     cook.accept_words(COCOA_NAME)
     cook.untick(ALMOND_NAME)
     cook.save(1)

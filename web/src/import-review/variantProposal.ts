@@ -1,3 +1,4 @@
+import { apiError, checkServer } from '../api/errors';
 import type {
   Draft,
   DraftLine,
@@ -5,17 +6,16 @@ import type {
   LinePairIn,
   ProposalProblemOut,
   SaveAsVariantIn,
-  SaveWithBaseIn,
   SaveWithVariationsIn,
   StepPairIn,
   VariantProposalOut,
 } from '../api/generated/recipeasy.schemas';
-import { sentence } from '../recipe-form/draft';
+import { minutes, sentence } from '../recipe-form/draft';
 import { nameKey } from '../recipe-form/names';
 
 /**
  * Saving an import as a variant (#290): the server's proposal (#275) as the review shows it, the
- * cook's fixes to its pairings, and the checks before a base is saved with its variations. Nothing
+ * cook's fixes to its pairings, and the checks before a base is saved with its variants. Nothing
  * here works out a patch: the server proposes it, again with the cook's pairings when they change.
  */
 
@@ -419,80 +419,24 @@ export function notExpressedText(fields: readonly string[]): string | null {
   return `Not saved on the variant: ${list}. A variant cannot change these yet; it keeps the base’s.`;
 }
 
-/** How one variation is saved: with its base while that is in review, else on the saved recipe. */
-export function singleSave(
-  proposal: VariantProposalOut,
-  name: string,
-): { kind: 'with-base'; body: SaveWithBaseIn } | { kind: 'as-variant'; body: SaveAsVariantIn } {
+/** The body to save an import as a variant of a saved recipe. */
+export function saveAsVariantBody(proposal: VariantProposalOut, name: string): SaveAsVariantIn {
   // The operations go back as the server proposed them: what the cook saw is what is saved, and
   // only while the draft is as it was then (`updated_at`: a 409 otherwise).
-  const operations = proposal.operations as SaveAsVariantIn['operations'];
-  if (proposal.base.kind === 'import' && proposal.base.import_id !== null) {
-    return {
-      kind: 'with-base',
-      body: {
-        base_import_id: proposal.base.import_id,
-        name: name.trim(),
-        operations,
-        base_updated_at: proposal.base.import_updated_at,
-        updated_at: proposal.draft_updated_at,
-      },
-    };
-  }
   return {
-    kind: 'as-variant',
-    body: {
-      base_recipe_id: proposal.base.recipe_id,
-      name: name.trim(),
-      operations,
-      updated_at: proposal.draft_updated_at,
-    },
+    base_recipe_id: proposal.base.recipe_id,
+    name: name.trim(),
+    operations: proposal.operations as SaveAsVariantIn['operations'],
+    updated_at: proposal.draft_updated_at,
   };
 }
 
-const counted = (count: number, one: string, many = `${one}s`) =>
+export const counted = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`;
 
 /** Whether a pairing or a place in the proposal is a guess, for the cook to check. */
 export const guessesIn = (proposal: VariantProposalOut): number =>
   [...proposal.lines, ...proposal.steps].filter((row) => !row.certain).length;
-
-/** A proposal in a line: how many ingredients and steps it changes, and how many it removes. */
-export function proposalSummary(proposal: VariantProposalOut): string {
-  const count = (wanted: (change: string) => boolean) => {
-    const lines = proposal.lines.filter((row) => wanted(row.change)).length;
-    const steps = proposal.steps.filter((row) => wanted(row.change)).length;
-    return [lines > 0 && counted(lines, 'ingredient'), steps > 0 && counted(steps, 'step')]
-      .filter(Boolean)
-      .join(' and ');
-  };
-  const changed = count((change) => !['same', 'kept', 'remove'].includes(change));
-  const removed = count((change) => change === 'remove');
-  const parts = [changed && `changes ${changed}`, removed && `removes ${removed}`].filter(Boolean);
-  if (parts.length === 0) {
-    const details = proposal.operations.some((op) => op.op === 'set_meta' || op.op === 'add_tag');
-    parts.push(details ? 'changes its times, servings or tags' : NO_CHANGES);
-  }
-  return sentence(parts.join('; '));
-}
-
-const NO_CHANGES = 'no changes to save';
-
-/** What is left to do about these problems, counted: "1 ingredient to pick or create; 2 points to check". */
-export function toDoText(problems: readonly ProposalProblemOut[]): string {
-  const { unpicked, others } = sorted(problems);
-  return [
-    unpicked > 0 && `${counted(unpicked, 'ingredient')} to pick or create`,
-    others > 0 && `${counted(others, 'point')} to check`,
-  ]
-    .filter(Boolean)
-    .join('; ');
-}
-
-function sorted(problems: readonly ProposalProblemOut[]) {
-  const unpicked = problems.filter((problem) => problem.reason === 'no_ingredient').length;
-  return { unpicked, others: problems.length - unpicked };
-}
 
 /** Pairings the cook chose whose lines are gone or changed, so that they are not dropped in silence. */
 export const droppedText = (count: number): string =>
@@ -500,79 +444,120 @@ export const droppedText = (count: number): string =>
     ? 'A pairing you chose no longer applies'
     : `${count} pairings you chose no longer apply`;
 
-/** What the cook has left to do on a variation whose proposal has problems, and where. */
-function leftText(problems: readonly ProposalProblemOut[], dropped: number): string {
-  const { unpicked, others } = sorted(problems);
-  const parts = [
-    unpicked > 0 && `pick or create ${counted(unpicked, 'ingredient')} in its review`,
-    others > 0 && `check ${counted(others, 'point')} in “Its changes”`,
-  ].filter(Boolean);
-  return [
-    dropped > 0 && `${droppedText(dropped)}: check “Its changes”.`,
-    parts.length > 0 && `Still to do: ${parts.join('; ')}.`,
-    'Or untick it.',
-  ]
-    .filter(Boolean)
-    .join(' ');
+/** A detail a variant sets of its own, in words: "Servings: 8". */
+export interface DetailRow {
+  key: string;
+  text: string;
 }
 
-/** Everything of the draft the variant will not hold, in a few words each. */
-function notSaved(proposal: VariantProposalOut): string[] {
-  const { problems, not_expressed } = proposal;
-  const of = (wanted: (problem: ProposalProblemOut) => boolean) =>
-    new Set(problems.filter(wanted).map((problem) => problem.index)).size;
-  const lines = of(({ part }) => part === 'line');
-  const empty = of(({ reason }) => reason === 'no_text');
-  const partly = of(({ part, reason }) => part === 'step' && reason !== 'no_text');
-  const tags = problems.filter(({ part }) => part === 'tag').length;
-  const fields = [
-    ...problems.flatMap(({ part, reason, field }) =>
-      part === 'recipe' && reason === 'unsure' && field ? [field] : [],
-    ),
-    ...not_expressed,
-  ];
-  return [
-    ...(lines > 0 ? [counted(lines, 'ingredient')] : []),
-    ...(empty > 0 ? [counted(empty, 'empty step')] : []),
-    ...(partly > 0 ? [`details of ${counted(partly, 'step')}`] : []),
-    ...(tags > 0 ? [counted(tags, 'new tag')] : []),
-    ...(problems.some(({ reason }) => reason === 'meta') ? ['the times, servings or weight'] : []),
-    ...new Set(fields.map(fieldWords)),
-  ];
+const seconds = (value: number | null | undefined) =>
+  value == null ? 'none' : `${minutes(value)} min`;
+
+/** The times, servings, weight and tags the proposal sets, which its rows do not show. */
+export function detailRows(proposal: VariantProposalOut, draft: Draft): DetailRow[] {
+  const rows: DetailRow[] = [];
+  for (const op of proposal.operations) {
+    if (op.op !== 'set_meta') continue;
+    if ('work_time_s' in op)
+      rows.push({ key: 'work', text: `Work time: ${seconds(op.work_time_s)}` });
+    if ('total_time_s' in op)
+      rows.push({ key: 'total', text: `Total time: ${seconds(op.total_time_s)}` });
+    if ('complexity' in op)
+      rows.push({ key: 'complexity', text: `Complexity: ${op.complexity ?? 'none'}` });
+    if ('servings_low' in op) {
+      const servings = [op.servings_low, op.servings_high].filter((n) => n != null).join('–');
+      rows.push({ key: 'servings', text: `Servings: ${servings || 'none'}` });
+    }
+    if ('measured_weight_g' in op)
+      rows.push({
+        key: 'weight',
+        text: `Weight: ${op.measured_weight_g == null ? 'none' : `${op.measured_weight_g} g`}`,
+      });
+  }
+  const added = proposal.operations.filter((op) => op.op === 'add_tag').length;
+  if (added > 0) {
+    // The operation has only the tag's id: the draft's tags name those it may be.
+    const names = (draft.tags ?? []).map((tag) => tag.name).join(', ');
+    rows.push({ key: 'tags', text: `${counted(added, 'tag')} added, of: ${names}` });
+  }
+  return rows;
 }
 
 /**
- * A variation that can be saved, at a glance. "Ready" only with changes to save, and no guess the
- * cook has not checked; what will not be saved is named even once the cook has accepted that. Nor
- * while the base has ingredients it could not be compared with: they may be what it changes.
+ * Whether a draft line or step is instead of one of the base's, or as well (#378): asked only where the
+ * server guessed that it is instead, so where both readings are open.
  */
-export function readyText(proposal: VariantProposalOut, acknowledged: boolean): string {
-  const summary = proposalSummary(proposal);
-  const left = notSaved(proposal);
-  const guesses = acknowledged ? 0 : guessesIn(proposal);
-  const unread = proposal.base.unread_lines.length;
-  const ready = guesses === 0 && unread === 0 && summary !== sentence(NO_CHANGES) ? 'Ready. ' : '';
-  const toCheck = guesses > 0 ? `; ${counted(guesses, 'guess', 'guesses')} to check.` : '.';
-  const lost = left.length > 0 ? ` Not saved: ${left.join(', ')}.` : '';
-  const uncompared =
-    unread > 0 ? ` Not compared yet with ${counted(unread, 'ingredient')} of the base.` : '';
-  return `${ready}${summary.replace(/\.$/, toCheck)}${uncompared}${lost}`;
+export interface PairQuestion {
+  kind: 'line' | 'step';
+  draftIndex: number;
+  baseId: string;
+  /** What the base has, and what the variant lists, in words. */
+  before: string;
+  after: string;
+  /** The base step's number. */
+  stepNumber: number | null;
+  answer: 'instead' | 'as-well' | null;
 }
 
-/** An import read beside this one as its variation. */
-export interface Variation {
+/**
+ * The questions a proposal leaves open, and those the cook has answered, so that an answer can be
+ * changed. `plain` is the proposal without the cook's pairings. A variant written out in full has none:
+ * what it does not list is left out either way, so both readings are the same recipe.
+ */
+export function pairQuestions(
+  plain: VariantProposalOut,
+  proposal: VariantProposalOut,
+  pairs: Pairs,
+  draft: Draft,
+  names: ReadonlyMap<string, string>,
+  recipeTitles: ReadonlyMap<string, string>,
+): PairQuestion[] {
+  if (proposal.draft_holds !== 'changes_only') return [];
+  const guessed = new Map<string, { kind: 'line' | 'step'; row: ProposalRow }>();
+  for (const from of [plain, proposal]) {
+    const rows = proposalRows(from, draft, names, recipeTitles);
+    for (const kind of ['line', 'step'] as const) {
+      for (const row of kind === 'line' ? rows.lines : rows.steps) {
+        const answered = (kind === 'line' ? pairs.lines : pairs.steps).has(row.draftIndex ?? -1);
+        // Without an answer, only what the proposal shown guesses is asked.
+        if (row.guess && row.baseId !== null && row.draftIndex !== null)
+          if (from === proposal || answered) guessed.set(row.key, { kind, row });
+      }
+    }
+  }
+  return [...guessed.values()].flatMap(({ kind, row }): PairQuestion[] => {
+    const answer = (kind === 'line' ? pairs.lines : pairs.steps).get(row.draftIndex!);
+    // Paired by hand with another of the base's: settled there.
+    if (answer !== undefined && answer !== null && answer !== row.baseId) return [];
+    const at = proposal.base_steps.findIndex((step) => step.id === row.baseId);
+    return [
+      {
+        kind,
+        draftIndex: row.draftIndex!,
+        baseId: row.baseId!,
+        before: row.before ?? '',
+        after: row.after ?? '',
+        stepNumber: kind === 'step' ? at + 1 : null,
+        answer: answer === undefined ? null : answer === null ? 'as-well' : 'instead',
+      },
+    ];
+  });
+}
+
+/** An import read beside this one as its variant. */
+export interface FoundVariant {
   id: string;
   title: string;
 }
 
-/** The imports in review read as variations of `baseId`, in the order listed. */
-export function variationsOf(imports: readonly ImportSummaryOut[], baseId: string): Variation[] {
+/** The imports in review read as variants of `baseId`, in the order listed. */
+export function variantsOf(imports: readonly ImportSummaryOut[], baseId: string): FoundVariant[] {
   return imports
     .filter((item) => item.variant_of_import === baseId && item.id !== baseId)
-    .map((item) => ({ id: item.id, title: item.title ?? 'Untitled variation' }));
+    .map((item) => ({ id: item.id, title: item.title ?? 'Untitled variant' }));
 }
 
-/** A variation on the base's page: ticked or not, its name, and its proposal once it is in. */
+/** A variant on its base's page: ticked or not, its name, and its proposal once it is in. */
 export interface BatchItem {
   id: string;
   title: string;
@@ -585,43 +570,46 @@ export interface BatchItem {
   dropped: number;
   /** The cook has read what the proposal leaves out, and saves it without. */
   acknowledged: boolean;
+  /** Questions of `pairQuestions` not answered yet. */
+  open: number;
 }
+
+/** Whether the cook must say that they checked the proposal: it leaves something out, or lost a pairing. */
+const mustCheck = (item: Pick<BatchItem, 'proposal' | 'dropped' | 'acknowledged'>): boolean =>
+  !item.acknowledged && (item.dropped > 0 || (item.proposal?.problems.length ?? 0) > 0);
 
 /**
- * Whether "Save base + variations" can go: at least one ticked, and each ticked one with its
- * proposal in, a name no other has, and any problem checked by the cook. `notes` says, by id, what
- * each one still needs.
+ * What each ticked variant still needs before it can be saved, by its id; one that can go has none.
+ * Its proposal must be in, its questions answered, its name its own, and what it leaves out checked.
  */
-export function batchCheck(items: readonly BatchItem[]): {
-  ready: boolean;
-  count: number;
-  notes: Record<string, string>;
-} {
-  const notes: Record<string, string> = {};
+export function batchNeeds(items: readonly BatchItem[]): Record<string, string> {
+  const needs: Record<string, string> = {};
   const seen = new Set<string>();
-  let count = 0;
   for (const item of items) {
     if (!item.ticked) continue;
-    count += 1;
     const key = nameKey(item.name);
-    const note = item.failed
-      ? `${item.failed === 'draft' ? 'Its draft could not be loaded' : 'Its changes could not be worked out'}: untick it, or reload to try again.`
+    const need = item.failed
+      ? item.failed === 'draft'
+        ? 'its draft could not be loaded: untick it, or reload'
+        : 'its changes could not be worked out: untick it, or reload'
       : item.proposal === null
-        ? 'Still working out its changes…'
-        : !item.acknowledged && (item.dropped > 0 || item.proposal.problems.length > 0)
-          ? leftText(item.proposal.problems, item.dropped)
+        ? 'working out its changes…'
+        : item.open > 0
+          ? `answer ${counted(item.open, 'question')}`
           : key === ''
-            ? 'Give it a name.'
+            ? 'give it a name'
             : seen.has(key)
-              ? 'Another variation has this name.'
-              : null;
+              ? 'another variant has this name'
+              : mustCheck(item)
+                ? `check ${counted(item.proposal.problems.length || item.dropped, 'point')}`
+                : null;
     if (key !== '') seen.add(key);
-    if (note !== null) notes[item.id] = note;
+    if (need !== null) needs[item.id] = need;
   }
-  return { ready: count > 0 && Object.keys(notes).length === 0, count, notes };
+  return needs;
 }
 
-/** The batch save's body: each ticked variation with its name and the operations it showed. */
+/** The batch save's body: each ticked variant with its name and the operations it showed. */
 export function batchBody(items: readonly BatchItem[]): SaveWithVariationsIn {
   const ticked = items.filter((item) => item.ticked && item.proposal !== null);
   return {
@@ -633,4 +621,20 @@ export function batchBody(items: readonly BatchItem[]): SaveWithVariationsIn {
     })),
     base_updated_at: ticked[0]?.proposal?.base.import_updated_at ?? null,
   };
+}
+
+/** Why a save or a proposal was refused, in a sentence; `place` names a variant by its index. */
+export function failureText(error: unknown, place: (index: number) => string = () => ''): string {
+  const { reason, problems } = apiError(error);
+  if (reason === null) return checkServer('Not saved');
+  const loc = problems?.[0]?.loc ?? [];
+  const at = loc.indexOf('variations');
+  const index = loc[at + 1];
+  const where =
+    at >= 0 && typeof index === 'number'
+      ? place(index)
+      : loc.includes('base_import')
+        ? 'The base: '
+        : '';
+  return `${where}${sentence(reason)}`;
 }

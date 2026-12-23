@@ -1,11 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { apiError, checkServer } from '../api/errors';
 import {
   getGetImportQueryKey,
   getListImportsQueryKey,
   updateImportDraft,
 } from '../api/generated/recipeasy';
+import type { ImportJobOut } from '../api/generated/recipeasy.schemas';
+import { isOffline, onConnectionChange } from '../offline/connection';
 import { type RecipeDraft, sentence } from '../recipe-form/draft';
 import { withTagKinds } from '../recipe-form/tagChoices';
 import type { KnownTags } from '../recipe-form/useKnownTags';
@@ -23,11 +25,29 @@ interface Standing {
   photos: Placement;
 }
 
-/** "Save progress" (#220): whether anything is unsaved, storing it, and what came of that. */
+/** How long after the last change the progress is stored by itself. */
+export const AUTOSAVE_MS = 800;
+
+/**
+ * "Save progress" (#220): whether anything is unsaved, storing it, and what came of that. With `auto`
+ * (#378) each change is stored by itself once settled, one save at a time; what was refused is tried
+ * again at the next change, when the connection is back, or when asked.
+ */
 export function useSaveProgress(
   jobId: string,
   { review, initial, current, checked, suggestions, photos }: Standing,
   { tags }: KnownTags,
+  {
+    auto = false,
+    held = false,
+    onStored,
+  }: {
+    auto?: boolean;
+    /** Not now: a model reads the import, or a photo change is on its way. */
+    held?: boolean;
+    /** Told the import as stored, and the form's draft it was stored from, before the page draws it. */
+    onStored?: (job: ImportJobOut, sent: RecipeDraft) => void;
+  } = {},
 ) {
   const queryClient = useQueryClient();
   // What "Save progress" last stored (#220): leaving asks only about what came after it. Checked
@@ -35,15 +55,20 @@ export function useSaveProgress(
   const snapshot = (draft: RecipeDraft, marks: ReadonlySet<string>, placement: Placement) =>
     JSON.stringify([draft, [...marks].sort(), placement]);
   const [stored, setStored] = useState(() => snapshot(initial, new Set(), review.photos));
-  const unsaved = snapshot(current, checked, photos) !== stored;
+  const storedNow = useRef(stored);
+  const now = snapshot(current, checked, photos);
+  const unsaved = now !== stored;
+  /** What was last refused: not tried again by itself while it stands. */
+  const [refused, setRefused] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState<{ text: string; failed: boolean } | null>(null);
 
   /**
    * Store the review as it stands in the import's draft, edits and checked marks with it (#220): the
    * import stays in review, and coming back to it brings both back. Nothing is saved as a recipe.
+   * Whether it was stored.
    */
-  const save = async () => {
+  const store = async (): Promise<boolean> => {
     const built = progressDraft(
       review,
       initial,
@@ -54,20 +79,24 @@ export function useSaveProgress(
     );
     if ('problem' in built) {
       setNote({ text: built.problem, failed: true });
-      return;
+      setRefused(now);
+      return false;
     }
-    const sent = snapshot(current, checked, photos);
     setSaving(true);
     setNote(null);
     try {
       const out = await updateImportDraft(jobId, built.draft);
       // A reload already on its way must not put the old draft back.
       await queryClient.cancelQueries({ queryKey: getGetImportQueryKey(jobId) });
+      onStored?.(out, current);
       // The form keeps its state; the cache holds what is stored, for the next visit.
       queryClient.setQueryData(getGetImportQueryKey(jobId), out);
       void queryClient.invalidateQueries({ queryKey: getListImportsQueryKey() });
-      setStored(sent);
+      storedNow.current = now;
+      setStored(now);
+      setRefused(null);
       setNote({ text: 'Progress saved. The import stays in review.', failed: false });
+      return true;
     } catch (error) {
       const { status, reason, problems } = apiError(error);
       const place = progressPlace(problems?.[0]?.loc);
@@ -82,12 +111,45 @@ export function useSaveProgress(
       if (status === 409) {
         void queryClient.invalidateQueries({ queryKey: getGetImportQueryKey(jobId) });
       }
+      setRefused(now);
+      return false;
     } finally {
       setSaving(false);
     }
   };
 
-  return { unsaved, saving, note, save };
+  // The page as last drawn, for what goes on after a wait.
+  const latest = useRef({ now, store });
+  useEffect(() => {
+    latest.current = { now, store };
+  });
+  const running = useRef<Promise<boolean> | null>(null);
+  const save = (): Promise<boolean> => {
+    running.current ??= latest.current.store().finally(() => {
+      running.current = null;
+    });
+    return running.current;
+  };
+  /** Store what is unsaved before leaving, after any save already on its way; false if it was refused. */
+  const flush = async (): Promise<boolean> => {
+    if (running.current !== null) await running.current;
+    return latest.current.now === storedNow.current || save();
+  };
+
+  const autosave = useEffectEvent(() => void save());
+  useEffect(() => {
+    if (!auto || held || saving || !unsaved || now === refused) return;
+    const timer = setTimeout(autosave, AUTOSAVE_MS);
+    return () => clearTimeout(timer);
+  }, [auto, held, saving, unsaved, now, refused]);
+  useEffect(() => {
+    if (!auto || refused === null) return;
+    return onConnectionChange(() => {
+      if (!isOffline()) setRefused(null);
+    });
+  }, [auto, refused]);
+
+  return { unsaved, saving, note, save, flush };
 }
 
 const PROGRESS_PARTS: Record<string, string> = { lines: 'ingredient', steps: 'step' };

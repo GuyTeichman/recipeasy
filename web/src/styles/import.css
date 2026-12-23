@@ -12,6 +12,16 @@
   list-style: none;
 }
 
+.import-list ul ul {
+  margin: 0.25rem 0 0;
+  padding-inline-start: 1rem;
+  border-inline-start: 2px solid var(--line);
+}
+
+.import-list li > p {
+  margin: 0.25rem 0 0;
+}
+
 .import-list .flag {
   margin-left: 0.5rem;
 }

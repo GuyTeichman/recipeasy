@@ -1,0 +1,316 @@
+"""Import a page holding a base and two variants → one page for all of it (#378): the recipe's review and back, each
+variant's changes, the cook's answers and edits in place → one save → the recipe with its variants (#290).
+
+The page is `pages/sponge-card.html`; the model is mocked at the `Extractor` (`serve_app.InventedModel`), answering
+with three recipes as a real model is told to: the base whole, each variant as its changes only. Every recipe is
+invented, and nothing is sent anywhere.
+"""
+
+import json
+import re
+
+from playwright.sync_api import Locator, Page, expect
+
+ID = '[0-9a-f-]{36}'
+
+# In the shape `model_draft.OUTPUT_SCHEMA` asks for.
+SPONGE = {
+    'kind': 'recipe',
+    'variant_of': None,
+    'title': 'Invented sponge',
+    'description': None,
+    'yield_text': None,
+    'servings_text': None,
+    'work_time_min': None,
+    'total_time_min': None,
+    'tin_size': None,
+    'ingredient_groups': [{'label': None, 'lines': ['200 g all-purpose flour', '100 g butter', '150 g sugar']}],
+    'steps': ['Cream the butter and sugar until pale.', 'Fold in the flour and bake for 30 minutes.'],
+    'notes': None,
+    'changes': [],
+    'starts_before_document': False,
+    'continues_after_document': False,
+    'unsure': [],
+    'step_uses': [],
+}
+LEMON = SPONGE | {
+    'kind': 'variant',
+    'variant_of': 0,
+    'title': 'Invented lemon sponge',
+    'ingredient_groups': [{'label': None, 'lines': ['1 lemon']}],
+    'steps': ['Grate the lemon zest into the creamed butter.'],
+    'changes': ['Add the zest of 1 lemon.'],
+}
+COCOA = SPONGE | {
+    'kind': 'variant',
+    'variant_of': 0,
+    'title': 'Invented cocoa sponge',
+    'ingredient_groups': [{'label': None, 'lines': ['250 g all-purpose flour', '30 g cocoa powder']}],
+    'steps': [],
+    'changes': ['Use 250 g flour and add 30 g cocoa powder.'],
+}
+
+
+# The almond extract is in the vanilla's category, so the server guesses that it replaces it.
+VANILLA_SPONGE = SPONGE | {
+    'ingredient_groups': [
+        {'label': None, 'lines': ['200 g all-purpose flour', '100 g butter', '1 tsp vanilla extract']}
+    ]
+}
+ALMOND = COCOA | {
+    'title': 'Invented almond sponge',
+    'ingredient_groups': [{'label': None, 'lines': ['2 tsp almond extract']}],
+    'changes': ['Use almond extract.'],
+}
+WORDS_CHECKED = 'The changes shown do all of this'
+
+
+def import_and_read(page: Page, start, tmp_path, *recipes: dict):
+    """Import the page in the browser and have the model read it: its server, on the page of what was found."""
+    reply = tmp_path / 'reply.json'
+    reply.write_text(json.dumps({'recipes': recipes}), encoding='utf-8')
+    server = start(model_reply=reply)
+    page.goto(f'{server.url}/imports')
+    page.get_by_label('Address of the page').fill('https://recipes.example/sponge-card')
+    page.get_by_role('button', name='Import', exact=True).click()
+    page.wait_for_url(re.compile(rf'/imports/{ID}$'))
+    # The page has no recipe data, so the import drafted it from its text alone; the model reads it again.
+    page.once('dialog', lambda dialog: dialog.accept())
+    page.get_by_role('button', name='Read again with the local model').click()
+    # With variants found, the one page takes the review's place by itself.
+    expect(page.get_by_role('heading', name=f'Variants found with it ({len(recipes) - 1})')).to_be_visible(
+        timeout=20_000
+    )
+    return server
+
+
+def card(page: Page, name: str) -> Locator:
+    return page.get_by_role('listitem', name=name)
+
+
+def test_a_base_and_its_variants_are_reviewed_and_saved_on_one_page(page: Page, start, tmp_path):
+    server = import_and_read(page, start, tmp_path, SPONGE, LEMON, COCOA)
+    base_url = page.url
+    expect(page.get_by_role('heading', level=1)).to_have_text('Invented sponge')
+
+    # The recipe's own review: an edit is kept without asking, and "Done" is back at "Review".
+    page.get_by_role('link', name='Review the recipe').click()
+    page.wait_for_url(f'{base_url}/recipe')
+    sugar = page.get_by_role('listitem', name='Ingredient 3').get_by_role('textbox', name='Amount')
+    sugar.fill('160 g')
+    page.get_by_role('button', name='Done').click()
+    page.wait_for_url(f'{base_url}#the-recipe')
+    expect(page.get_by_role('link', name='Review the recipe')).to_be_focused()
+
+    # The cocoa sponge, in place: its cocoa is wrong.
+    cocoa = card(page, 'Invented cocoa sponge')
+    expect(cocoa).to_contain_text('Was: 200 g All-purpose flour')
+    expect(cocoa).to_contain_text('Now: 250 g all-purpose flour', ignore_case=True)
+    cocoa.get_by_role('button', name='Edit this variant').click()
+    cocoa.get_by_role('button', name='Change 30 g Cocoa powder').click()
+    cocoa.get_by_role('textbox', name='Amount').fill('40 g')
+    cocoa.get_by_role('button', name='Done editing').click()
+    expect(cocoa).to_contain_text('Now: 40 g Cocoa powder')
+    expect(cocoa.get_by_role('button', name='Edit this variant')).to_be_focused()
+
+    # The lemon sponge: a name of its own, and its zest step is the base's first one. Its lemon is edited after that,
+    # which must not lose the pairing.
+    lemon = card(page, 'Invented lemon sponge')
+    lemon.get_by_role('button', name='Edit this variant').click()
+    lemon.get_by_label('Variant name').fill('Lemon zest sponge')
+    lemon = card(page, 'Lemon zest sponge')
+    lemon.get_by_role('button', name='Change Grate the lemon zest').click()
+    lemon.get_by_text('Instead of one of the recipe’s?').click()
+    lemon.get_by_label('In the base, this step is').select_option(
+        label='Step 1: Cream the butter and sugar until pale.'
+    )
+    expect(lemon.get_by_text('Was: Cream the butter and sugar until pale.')).to_be_visible()
+    lemon.get_by_role('button', name='Change 1 Lemon').click()
+    lemon.get_by_role('textbox', name='Amount').fill('2')
+    lemon.get_by_role('button', name='Done editing').click()
+    expect(lemon).to_contain_text('Now: 2 Lemon')
+    expect(lemon).to_contain_text('Was: Cream the butter and sugar until pale.')
+
+    # Each states its changes in words: for the cook to check against those shown, before anything can be saved.
+    save = page.get_by_role('button', name='Save recipe and 2 variants')
+    expect(save).to_be_disabled()
+    expect(lemon).to_contain_text('Add the zest of 1 lemon.')
+    lemon.get_by_label(WORDS_CHECKED).check()
+    reason = page.get_by_role('button', name='Invented cocoa sponge: check 1 point')
+    reason.click()
+    expect(cocoa).to_be_focused()
+    cocoa.get_by_label(WORDS_CHECKED).check()
+    save.click()
+
+    # The base recipe, with both variants.
+    page.wait_for_url(re.compile(rf'/recipes/{ID}(\?.*)?$'))
+    expect(page.get_by_role('heading', level=1)).to_have_text('Invented sponge')
+    switcher = page.get_by_role('navigation', name='Base recipe and variants')
+    expect(switcher.get_by_role('link', name='Lemon zest sponge')).to_be_visible()
+    expect(switcher.get_by_role('link', name='Invented cocoa sponge')).to_be_visible()
+    page.get_by_label('As entered').check()
+    lines = page.locator('section.ingredients li.line')
+    expect(lines).to_have_count(3)
+    expect(lines.nth(0)).to_contain_text('200 g')
+    expect(lines.nth(2)).to_contain_text('160 g')
+
+    # The cocoa sponge: 250 g flour (200 × 1.25), the 40 g of cocoa set in its review, the base's butter and
+    # sugar kept, the sugar as edited.
+    switcher.get_by_role('link', name='Invented cocoa sponge').click()
+    page.wait_for_url(re.compile(rf'/recipes/{ID}/variants/{ID}(\?.*)?$'))
+    expect(page.get_by_role('heading', level=1)).to_have_text('Invented cocoa sponge')
+    lines = page.locator('section.ingredients li.line')
+    expect(lines).to_have_count(4)
+    expect(lines.nth(0)).to_contain_text('250 g')
+    expect(lines.nth(0)).to_contain_text('flour', ignore_case=True)
+    expect(lines.nth(1)).to_contain_text('40 g')
+    expect(lines.nth(1)).to_contain_text('cocoa', ignore_case=True)
+    expect(lines.nth(2)).to_contain_text('butter', ignore_case=True)
+    expect(lines.nth(3)).to_contain_text('160 g')
+    expect(lines.nth(3)).to_contain_text('sugar', ignore_case=True)
+
+    # The lemon sponge: the base's lines with the lemon last, and the zest step in place of the base's first.
+    page.get_by_role('navigation', name='Base recipe and variants').get_by_role(
+        'link', name='Lemon zest sponge'
+    ).click()
+    expect(page.get_by_role('heading', level=1)).to_have_text('Lemon zest sponge')
+    lines = page.locator('section.ingredients li.line')
+    expect(lines).to_have_count(4)
+    expect(lines.nth(0)).to_contain_text('200 g')
+    expect(lines.nth(3)).to_contain_text('lemon', ignore_case=True)
+
+    # And the server holds what the pages show: one recipe, two variants, every import saved.
+    [recipe] = server.api.get('/api/recipes').json()
+    variants = server.api.get(f'/api/recipes/{recipe["id"]}/variants').json()
+    assert sorted(v['name'] for v in variants) == ['Invented cocoa sponge', 'Lemon zest sponge']
+    assert server.api.get('/api/imports').json() == []
+    lemon_variant = next(v for v in variants if v['name'] == 'Lemon zest sponge')
+    view = server.api.get(f'/api/recipes/{recipe["id"]}/variants/{lemon_variant["id"]}/view').json()
+    assert [step['text'] for step in view['steps']] == [
+        'Grate the lemon zest into the creamed butter.',
+        'Fold in the flour and bake for 30 minutes.',
+    ]
+
+
+PLUM = SPONGE | {
+    'title': 'Invented plum cake',
+    'ingredient_groups': [
+        {'label': None, 'lines': ['200 g all-purpose flour', '120 g invented plum puree', '150 g sugar']}
+    ],
+    'steps': ['Whisk everything until smooth.', 'Bake for 30 minutes.'],
+}
+PLAIN = PLUM | {
+    'kind': 'variant',
+    'variant_of': 0,
+    'title': 'Invented plain cake',
+    'ingredient_groups': [{'label': None, 'lines': ['110 ml water']}],
+    'steps': [],
+    'changes': ['Use water instead of the plum puree.'],
+}
+
+
+def test_a_base_ingredient_not_matched_to_the_catalogue_is_shown_then_resolved_and_paired(page: Page, start, tmp_path):
+    """The variant replaces the one base ingredient no catalogue has (#318): said at once, paired once created."""
+    server = import_and_read(page, start, tmp_path, PLUM, PLAIN)
+    base_url = page.url
+    plain = card(page, 'Invented plain cake')
+    expect(plain).to_contain_text('1 ingredient of the recipe can’t be compared yet')
+    save = page.get_by_role('button', name='Save recipe and 1 variant')
+    expect(save).to_be_disabled()
+    expect(page.get_by_text('1 thing needs you')).to_be_visible()
+
+    # Resolved in the recipe's review, which opens at it.
+    page.get_by_role('link', name='Review the recipe').click()
+    puree = page.get_by_role('listitem', name='Ingredient 2')
+    expect(puree.get_by_label('Ingredient', exact=True)).to_be_focused()
+    puree.get_by_role('button', name='Create', exact=True).click()
+    expect(puree.get_by_label('Or create a new ingredient')).to_have_count(0)
+    page.get_by_role('button', name='Done').click()
+    page.wait_for_url(f'{base_url}#the-recipe')
+    expect(page.get_by_text('1 thing needs you')).to_have_count(0)
+
+    # Now it can be paired, and what is shown is what is saved.
+    expect(plain).not_to_contain_text('compared yet')
+    plain.get_by_role('button', name='Edit this variant').click()
+    plain.get_by_role('button', name='Change 110 ml Water').click()
+    plain.get_by_text('Instead of one of the recipe’s?').click()
+    plain.get_by_label('In the base, this ingredient is').select_option(label='120 g Invented plum puree')
+    plain.get_by_role('button', name='Done editing').click()
+    expect(plain).to_contain_text('Was: 120 g Invented plum puree')
+    plain.get_by_label(WORDS_CHECKED).check()
+    save.click()
+
+    page.wait_for_url(re.compile(rf'/recipes/{ID}(\?.*)?$'))
+    [recipe] = server.api.get('/api/recipes').json()
+    [variant] = server.api.get(f'/api/recipes/{recipe["id"]}/variants').json()
+    assert (recipe['title'], variant['name']) == ('Invented plum cake', 'Invented plain cake')
+    page.goto(f'{server.url}/recipes/{recipe["id"]}/variants/{variant["id"]}')
+    page.get_by_label('As entered').check()
+    lines = page.locator('section.ingredients li.line')
+    expect(lines).to_have_count(3)
+    expect(lines.nth(0)).to_contain_text('200 g')
+    expect(lines.nth(1)).to_contain_text('110 ml')
+    expect(lines.nth(1)).to_contain_text('water', ignore_case=True)
+    expect(lines.nth(2)).to_contain_text('150 g')
+    page.goto(f'{server.url}/recipes/{recipe["id"]}')
+    page.get_by_label('As entered').check()
+    expect(lines).to_have_count(3)
+    expect(lines.nth(1)).to_contain_text('120 g')
+    expect(lines.nth(1)).to_contain_text('invented plum puree', ignore_case=True)
+
+
+def test_later_keeps_everything_and_a_variant_left_out_stays_in_review(page: Page, start, tmp_path):
+    server = import_and_read(page, start, tmp_path, VANILLA_SPONGE, COCOA, ALMOND)
+    base_url = page.url
+    cocoa, almond = card(page, 'Invented cocoa sponge'), card(page, 'Invented almond sponge')
+
+    # A guess is asked about, and holds the save until it is answered.
+    almond.get_by_role('button', name='As well').click()
+    almond.get_by_label(WORDS_CHECKED).check()
+    # Kept both ways the cook can leave: "Later" straight after typing, with no save asked for.
+    cocoa.get_by_role('button', name='Edit this variant').click()
+    cocoa.get_by_role('button', name='Change 30 g Cocoa powder').click()
+    cocoa.get_by_role('textbox', name='Amount').fill('45 g')
+    page.get_by_role('link', name='Later').click()
+    page.wait_for_url(f'{server.url}/imports')
+    waiting = page.get_by_role('region', name='Waiting for review')
+    base_item = waiting.get_by_role('listitem').filter(has=page.get_by_role('link', name='Invented sponge')).first
+    expect(base_item.get_by_role('listitem')).to_have_count(2)
+
+    # Another day: a new tab, opened from the list at the variant's card.
+    page = page.context.new_page()
+    page.goto(f'{server.url}/imports')
+    page.get_by_role('link', name='Invented almond sponge').click()
+    page.wait_for_url(re.compile(re.escape(base_url) + '#variant-'))
+    cocoa, almond = card(page, 'Invented cocoa sponge'), card(page, 'Invented almond sponge')
+    expect(almond).to_be_focused()
+    expect(almond.get_by_role('button', name='As well')).to_have_attribute('aria-pressed', 'true')
+    expect(almond.get_by_label(WORDS_CHECKED)).to_be_checked()
+    expect(cocoa).to_contain_text('Now: 45 g Cocoa powder')
+
+    almond.get_by_role('checkbox', name='Invented almond sponge').uncheck()
+    cocoa.get_by_label(WORDS_CHECKED).check()
+    page.get_by_role('button', name='Save recipe and 1 variant').click()
+
+    page.wait_for_url(re.compile(rf'/recipes/{ID}(\?.*)?$'))
+    switcher = page.get_by_role('navigation', name='Base recipe and variants')
+    switcher.get_by_role('link', name='Invented cocoa sponge').click()
+    page.wait_for_url(re.compile(rf'/recipes/{ID}/variants/{ID}(\?.*)?$'))
+    page.get_by_label('As entered').check()
+    expect(page.locator('section.ingredients li.line').nth(1)).to_contain_text('45 g')
+    expect(switcher.get_by_role('link', name='Invented almond sponge')).to_have_count(0)
+
+    # Only the variant left out still waits; its base is a recipe now, and it is saved on that from its own page.
+    page.goto(f'{server.url}/imports')
+    waiting = page.get_by_role('region', name='Waiting for review')
+    expect(waiting.get_by_role('listitem')).to_have_count(1)
+    waiting.get_by_role('link', name='Invented almond sponge').click()
+    save_as = page.locator('#variant-save')
+    expect(save_as.get_by_label('The recipe it was read beside')).to_be_checked()
+    save_as.get_by_label('I have checked these: save the variant as proposed').check()
+    save_as.get_by_role('button', name='Save as a variant').click()
+    page.wait_for_url(re.compile(rf'/recipes/{ID}(\?.*)?$'))
+    [recipe] = server.api.get('/api/recipes').json()
+    names = [variant['name'] for variant in server.api.get(f'/api/recipes/{recipe["id"]}/variants').json()]
+    assert sorted(names) == ['Invented almond sponge', 'Invented cocoa sponge']
+    assert server.api.get('/api/imports').json() == []

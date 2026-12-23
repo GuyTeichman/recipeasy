@@ -1,5 +1,9 @@
 /** Which step each photo an import suggests is on (#310), in the review: pure steps, nothing here fetches. */
-import type { ImportStepPhotoOut } from '../api/generated/recipeasy.schemas';
+import type {
+  ImportSaveIn,
+  ImportStepPhotoOut,
+  RecipeReplace,
+} from '../api/generated/recipeasy.schemas';
 
 /** The server's limit. */
 export const MAX_STEP_PHOTOS = 6;
@@ -19,6 +23,20 @@ export function photosOn(
 ): ImportStepPhotoOut[] {
   return (placement[stepKey] ?? []).flatMap((id) => photos.find((photo) => photo.id === id) ?? []);
 }
+
+/** The body that saves an import as a recipe: the form's, with each step's photos. */
+export const importSaveBody = (
+  body: RecipeReplace,
+  steps: readonly { key: string }[],
+  placement: Placement,
+  photos: readonly ImportStepPhotoOut[],
+): ImportSaveIn => ({
+  ...body,
+  steps: body.steps.map((step, index) => ({
+    ...step,
+    photos: photosOn(placement, photos, steps[index]?.key ?? '').map((photo) => photo.id),
+  })),
+});
 
 /** The photos on none of these steps: for the cook to put on one, or dismiss. */
 export function onNoStep(

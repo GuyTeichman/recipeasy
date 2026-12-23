@@ -91,6 +91,7 @@ export const routes: RouteObject[] = [
           { path: 'suggest-tags', element: editor(<SuggestTagsPage />) },
           { path: 'imports', element: editor(<ImportStartPage />) },
           { path: 'imports/:importId', element: editor(<ImportReviewPage />) },
+          { path: 'imports/:importId/recipe', element: editor(<ImportReviewPage recipeOnly />) },
           { path: 'users', element: editor(<UsersPage />) },
           { path: 'drafts', element: owners(<DraftsPage />) },
           { path: 'drafts/:draftId', element: owners(<DraftEditPage />) },

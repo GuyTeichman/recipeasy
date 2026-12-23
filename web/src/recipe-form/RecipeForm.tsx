@@ -26,7 +26,7 @@ export interface RecipeFormProps {
    */
   onSubmit: (body: RecipeReplace, draft: RecipeDraft) => Promise<void>;
   submitLabel: string;
-  /** The page's main action is another button (an import saved with its variations): style this as lesser. */
+  /** The page's main action is another button (an import to save as a variant): style this as lesser. */
   submitSecondary?: boolean;
   /** Shown above the buttons, at the end of the form. */
   beforeActions?: ReactNode;

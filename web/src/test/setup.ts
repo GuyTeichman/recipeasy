@@ -28,7 +28,7 @@ afterEach(async () => {
   localStorage.removeItem('recipeasy.recipesView');
   localStorage.removeItem('recipeasy.luckyRecent');
   reloadOfflineState();
-  // Nor any choices made for a variation in review (#323).
+  // Nor any choices made for a variant in review (#323).
   forgetChoices();
   // Each test starts on a device that never signed in: no accounts, as before #47.
   resetSession();

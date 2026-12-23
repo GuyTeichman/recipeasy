@@ -9,8 +9,13 @@ import {
   getListImportsQueryKey,
   useListImports,
 } from '../api/generated/recipeasy';
-import type { ImportJobOut, ImportSummaryOutSourceKind } from '../api/generated/recipeasy.schemas';
+import type {
+  ImportJobOut,
+  ImportSummaryOut,
+  ImportSummaryOutSourceKind,
+} from '../api/generated/recipeasy.schemas';
 import { captureError } from '../import-review/capture';
+import { withVariantsPath } from '../import-review/paths';
 
 type Source = 'url' | 'file' | 'text';
 
@@ -44,27 +49,67 @@ export function ImportStartPage() {
           <p className="muted">None: every import has been saved or discarded.</p>
         ) : (
           <ul>
-            {imports.data.map((job) => (
+            {nested(imports.data).map(({ job, variants }) => (
               <li key={job.id}>
-                <Link to={`/imports/${job.id}`} dir="auto">
-                  {job.title ?? 'Untitled import'}
-                </Link>
-                <span className="muted">
-                  {' '}
-                  · {KIND_LABELS[job.source_kind]} · {job.created_at.slice(0, 10)}
-                </span>
-                {job.duplicates > 0 && (
-                  <span className="flag">
-                    {job.duplicates === 1
-                      ? 'Also imported once more'
-                      : `Also imported ${job.duplicates} more times`}
-                  </span>
+                <WaitingImport job={job} to={`/imports/${job.id}`} />
+                {variants.length > 0 && (
+                  <>
+                    <p className="muted small">
+                      {variants.length === 1
+                        ? 'With 1 variant, saved together:'
+                        : `With ${variants.length} variants, saved together:`}
+                    </p>
+                    <ul>
+                      {variants.map((variant) => (
+                        <li key={variant.id}>
+                          <WaitingImport job={variant} to={withVariantsPath(job.id, variant.id)} />
+                        </li>
+                      ))}
+                    </ul>
+                  </>
                 )}
               </li>
             ))}
           </ul>
         )}
       </section>
+    </>
+  );
+}
+
+/** Each import with the variants found with it under it (#378); one whose base is not listed stands alone. */
+function nested(imports: readonly ImportSummaryOut[]) {
+  const ids = new Set(imports.map((job) => job.id));
+  const alone = (job: ImportSummaryOut) =>
+    job.variant_of_import === null || !ids.has(job.variant_of_import);
+  const bases = new Set(imports.filter(alone).map((job) => job.id));
+  return imports
+    .filter((job) => alone(job) || !bases.has(job.variant_of_import!))
+    .map((job) => ({
+      job,
+      variants: bases.has(job.id)
+        ? imports.filter((other) => other.variant_of_import === job.id && other.id !== job.id)
+        : [],
+    }));
+}
+
+function WaitingImport({ job, to }: { job: ImportSummaryOut; to: string }) {
+  return (
+    <>
+      <Link to={to} dir="auto">
+        {job.title ?? 'Untitled import'}
+      </Link>
+      <span className="muted">
+        {' '}
+        · {KIND_LABELS[job.source_kind]} · {job.created_at.slice(0, 10)}
+      </span>
+      {job.duplicates > 0 && (
+        <span className="flag">
+          {job.duplicates === 1
+            ? 'Also imported once more'
+            : `Also imported ${job.duplicates} more times`}
+        </span>
+      )}
     </>
   );
 }

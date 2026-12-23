@@ -3,12 +3,15 @@ import { Link, useParams } from 'react-router';
 import { LoadError } from '../api/LoadError';
 import {
   useGetImport,
+  useListImports,
   useListIngredients,
   useListRecipes,
   useListUnits,
 } from '../api/generated/recipeasy';
 import type { RecipeSummaryOut, UnitOut } from '../api/generated/recipeasy.schemas';
 import { ImportReview } from '../import-review/ImportReview';
+import { ImportWithVariants } from '../import-review/ImportWithVariants';
+import { variantsOf } from '../import-review/variantProposal';
 import { takenNames } from '../recipe-form/names';
 import { useOpenedOnce } from '../recipe-form/useOpenedOnce';
 
@@ -17,8 +20,12 @@ export { DISCARD_IMPORT_QUESTION } from '../import-review/useDiscardImport';
 const NO_UNITS: UnitOut[] = [];
 const NO_RECIPES: RecipeSummaryOut[] = [];
 
-/** /imports/:importId: the draft in the recipe form, beside the original; save it as a recipe or discard it. */
-export function ImportReviewPage() {
+/**
+ * /imports/:importId: the draft in the recipe form, beside the original; save it as a recipe or discard
+ * it. One that came with variants is saved with them on one page (#378), and its recipe reviewed at
+ * /imports/:importId/recipe (`recipeOnly`).
+ */
+export function ImportReviewPage({ recipeOnly = false }: { recipeOnly?: boolean }) {
   const { importId = '' } = useParams();
   // While a model reads it elsewhere (another window, a batch run), look again every few seconds.
   const job = useGetImport(importId, {
@@ -48,7 +55,15 @@ export function ImportReviewPage() {
   const units = useListUnits({ query: { staleTime: Infinity } });
   // Names a sub-recipe the cook picked before saving progress (#220); without the list, "Recipe".
   const recipes = useListRecipes();
-  const listsReady = useOpenedOnce(importId, !units.isPending && !recipes.isPending);
+  // Without the list, as for an import with no variants.
+  const imports = useListImports();
+  const variants = variantsOf(imports.data ?? [], importId);
+  // The ordinary review holds what is typed: found while it does, the variants wait for it to be saved.
+  const [typed, setTyped] = useState<string | null>(null);
+  const listsReady = useOpenedOnce(
+    importId,
+    !units.isPending && !recipes.isPending && !imports.isPending,
+  );
   const recipeTitles = useMemo(
     () => new Map((recipes.data ?? []).map((r) => [r.id, r.title])),
     [recipes.data],
@@ -100,19 +115,31 @@ export function ImportReviewPage() {
       </>
     );
   }
+  const shared = {
+    job: job.data,
+    names,
+    recipeTitles,
+    taken,
+    known,
+    units: units.data ?? NO_UNITS,
+  };
+  const visit = `${importId}:${readings}`;
+  if (variants.length > 0 && !recipeOnly && typed !== visit) {
+    return <ImportWithVariants key={importId} {...shared} variants={variants} />;
+  }
   return (
     <ImportReview
       // Another import's review, or a new reading of this one, starts afresh.
-      key={`${importId}:${readings}`}
-      job={job.data}
+      key={`${visit}:${recipeOnly}`}
+      {...shared}
       onRead={onRead}
-      names={names}
-      recipeTitles={recipeTitles}
       recipes={recipes.data ?? NO_RECIPES}
-      taken={taken}
-      known={known}
-      units={units.data ?? NO_UNITS}
       unitsFailed={units.isError}
+      isBase={recipeOnly && variants.length > 0}
+      variantsFound={!recipeOnly && variants.length > 0}
+      onUnsavedChange={(unsaved) => {
+        if (!recipeOnly) setTyped(unsaved ? visit : null);
+      }}
     />
   );
 }

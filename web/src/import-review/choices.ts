@@ -2,11 +2,19 @@ import { useSyncExternalStore } from 'react';
 import type { StoredPair } from './variantProposal';
 
 /**
- * What the cook chose for each variation in review (#323): kept for the browser tab, by import id, so
- * that "Save progress" and going between the base's page and the variation's lose none of it.
+ * What the cook chose for each import with variants in review (#323): kept on this device, by import
+ * id, so that saving progress, going between its pages and coming back another day lose none of it
+ * (#378). What is typed is in the import's draft, on the server; signing out forgets these.
  */
+export interface KeptAlias {
+  /** The ingredient's id and name. */
+  id: string;
+  name: string;
+  alias: string;
+}
+
 export interface Choices {
-  /** On the base's page: saved with the base. */
+  /** Saved with its base. */
   ticked: boolean;
   /** The variant's name; null for the draft's title. */
   name: string | null;
@@ -16,9 +24,18 @@ export interface Choices {
   pairs: readonly StoredPair[];
   /** The proposal the cook has checked (`proposalSignature`); any other is asked about again. */
   accepted: string | null;
+  /** Names ticked to be remembered as aliases (#177), once the recipe is saved. */
+  aliases: readonly KeptAlias[];
 }
 
-export const FRESH: Choices = { ticked: true, name: null, base: null, pairs: [], accepted: null };
+export const FRESH: Choices = {
+  ticked: true,
+  name: null,
+  base: null,
+  pairs: [],
+  accepted: null,
+  aliases: [],
+};
 export const CHOICES_KEY = 'recipeasy.variantChoices';
 
 type AllChoices = Readonly<Record<string, Choices>>;
@@ -36,6 +53,11 @@ function isPair(value: unknown): value is StoredPair {
   );
 }
 
+function isAlias(value: unknown): value is KeptAlias {
+  const kept = value as Partial<KeptAlias> | null;
+  return [kept?.id, kept?.name, kept?.alias].every((part) => typeof part === 'string');
+}
+
 function isChoices(value: unknown): value is Choices {
   const choices = value as Partial<Choices> | null;
   return (
@@ -44,14 +66,16 @@ function isChoices(value: unknown): value is Choices {
     textOrNull(choices.base) &&
     textOrNull(choices.accepted) &&
     Array.isArray(choices.pairs) &&
-    choices.pairs.every(isPair)
+    choices.pairs.every(isPair) &&
+    Array.isArray(choices.aliases) &&
+    choices.aliases.every(isAlias)
   );
 }
 
-/** What the tab has kept, less any entry that is not of this shape (another version's, say). */
+/** What the device has kept, less any entry that is not of this shape (another version's, say). */
 function read(): AllChoices {
   try {
-    const stored: unknown = JSON.parse(sessionStorage.getItem(CHOICES_KEY) ?? '{}');
+    const stored: unknown = JSON.parse(localStorage.getItem(CHOICES_KEY) ?? '{}');
     const entries = Object.entries(stored ?? {}) as [string, unknown][];
     return Object.fromEntries(
       entries.filter((entry): entry is [string, Choices] => isChoices(entry[1])),
@@ -66,12 +90,19 @@ let all: AllChoices = read();
 function write(next: AllChoices) {
   all = next;
   try {
-    sessionStorage.setItem(CHOICES_KEY, JSON.stringify(next));
+    localStorage.setItem(CHOICES_KEY, JSON.stringify(next));
   } catch {
     // No storage, or full: the choices last until the page is reloaded.
   }
   for (const listener of listeners) listener();
 }
+
+/** Choices made in another tab: taken over here, so neither writes over the other's. */
+window.addEventListener('storage', (event) => {
+  if (event.key !== CHOICES_KEY && event.key !== null) return;
+  all = read();
+  for (const listener of listeners) listener();
+});
 
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
