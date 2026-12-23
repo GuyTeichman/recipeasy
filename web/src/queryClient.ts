@@ -1,4 +1,5 @@
 import { QueryClient } from '@tanstack/react-query';
+import { apiError } from './api/errors';
 import { isOffline, onConnectionChange } from './offline/connection';
 
 /** Failed attempts retried after the first, for a server error or a network failure. */
@@ -10,8 +11,8 @@ export const MAX_RETRIES = 2;
  * unless the app is offline: what the offline copy lacks will not appear on a retry.
  */
 export function shouldRetry(failureCount: number, error: unknown): boolean {
-  const status = (error as { status?: unknown } | null)?.status;
-  if (typeof status === 'number' && status < 500) return false;
+  const { status } = apiError(error);
+  if (status !== undefined && status < 500) return false;
   if (isOffline()) return false;
   return failureCount < MAX_RETRIES;
 }

@@ -16,6 +16,12 @@ export const listed = (items: string[]): string =>
 export const isolated = (name: string): string =>
   /[\p{Script=Hebrew}\p{Script=Arabic}]/u.test(name) ? `\u2068${name}\u2069` : name;
 
+/** A message, trimmed and ending in one full stop, its words as they are. */
+export const stopped = (message: string): string => {
+  const trimmed = message.trim();
+  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+};
+
 /** Why the server refused a request, in its own words (a 422's first message); null if it gave none. */
 export function serverMessage(error: unknown): string | null {
   const { info } = (error ?? {}) as { info?: { detail?: unknown } };

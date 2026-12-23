@@ -2,19 +2,20 @@
  * The generated API client's fetch (orval's mutator, see orval.config.ts). It sends the session's
  * CSRF token on every write, fetches a fresh one and retries once when the server says the token
  * was refused, and ends the session on this device when the server answers 401 (#47). Answers are
- * read by their type: JSON, text (as a string, even an empty one) or a file, and an error carrying
- * `status` and `info` (the parsed body) for anything but 2xx. A proxy's word that the server is down
- * is an error without either, as a lost connection is: the server never answered.
+ * read by their type: JSON, text (as a string, even an empty one) or a file. Anything but 2xx is an
+ * `ApiError` (errors.ts) carrying `status` and `info` (the parsed body). A proxy's word that the
+ * server is down is one without either, as a lost connection is: the server never answered. So is a
+ * success that is not what the API sends (a web page, cut-short JSON), never taken for the data.
  */
 import { getSession, sessionEnded, setSession } from '../auth/session';
 import { isGatewayError } from '../offline/swFetch';
+import { ApiError } from './errors';
 import type { SessionOut } from './generated/recipeasy.schemas';
 
 export const CSRF_HEADER = 'X-CSRF-Token';
 const SESSION_URL = '/api/session';
 const SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
 
-export type ApiError = Error & { status?: number; info?: unknown };
 /** How the generated hooks type an error (orval reads this name from the mutator's file). */
 export type ErrorType<E> = Error & { status?: number; info?: E };
 
@@ -26,11 +27,7 @@ function withToken(options: RequestInit, method: string): RequestInit {
   return { ...options, headers };
 }
 
-async function readBody(res: Response): Promise<string | null> {
-  return [204, 205, 304].includes(res.status) ? null : res.text();
-}
-
-function parsed(body: string | null): { info: unknown; cause?: unknown } {
+function parsed(body: string): { info: unknown; cause?: unknown } {
   if (!body) return { info: {} };
   try {
     return { info: JSON.parse(body) as unknown };
@@ -41,29 +38,33 @@ function parsed(body: string | null): { info: unknown; cause?: unknown } {
 }
 
 async function errorOf(res: Response): Promise<ApiError> {
-  const { info, cause } = parsed(await readBody(res));
-  const error: ApiError = new globalThis.Error();
-  error.status = res.status;
-  error.info = info;
-  if (cause !== undefined) {
-    Object.defineProperty(error, 'cause', { value: cause, configurable: true, writable: true });
-  }
-  return error;
+  const { info, cause } = parsed(await res.text());
+  return new ApiError(
+    { status: res.status, info },
+    undefined,
+    cause === undefined ? {} : { cause },
+  );
 }
 
+const unreadable = (res: Response, cause?: unknown) =>
+  new ApiError({}, `Not an answer of the server's (HTTP ${res.status})`, { cause });
+
 async function dataOf<T>(res: Response): Promise<T> {
+  // No content (a delete, signing out): `T` is void there, as the generated client types it.
+  if (res.status === 204 || res.status === 205) return undefined as T;
   const type = (res.headers.get('content-type') ?? '').toLowerCase();
   // Text (an import's text) is the text itself, even empty or shaped like JSON: an empty page read
   // as `{}` broke the review (#241).
-  if (type.startsWith('text/')) return ((await readBody(res)) ?? '') as T;
+  if (type.startsWith('text/plain')) return (await res.text()) as T;
+  // No endpoint sends any other text: a web page here is a proxy's or a sign-in page's.
+  if (type.startsWith('text/')) throw unreadable(res);
   // A photo or an export zip.
   if (type !== '' && !type.includes('json')) return (await res.blob()) as T;
-  const body = await readBody(res);
-  if (!body) return {} as T;
+  const body = await res.text();
   try {
     return JSON.parse(body) as T;
-  } catch {
-    return body as T;
+  } catch (cause) {
+    throw unreadable(res, cause);
   }
 }
 
@@ -95,7 +96,9 @@ export const apiFetch = async <T>(url: string, options: RequestInit): Promise<T>
   // A wrong password is a 401 too, but it ends nothing: nobody was signed in on that request.
   const signingIn = method === 'POST' && new URL(url, location.href).pathname === SESSION_URL;
   if (res.status === 401 && !signingIn) sessionEnded();
-  if (isGatewayError(res)) throw new Error(`No answer from the server (HTTP ${res.status})`);
+  if (isGatewayError(res)) {
+    throw new ApiError({}, `No answer from the server (HTTP ${res.status})`);
+  }
   if (!res.ok) throw await errorOf(res);
   return dataOf<T>(res);
 };
