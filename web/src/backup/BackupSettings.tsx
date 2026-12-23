@@ -1,6 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { useLocation } from 'react-router';
+import { checkServer } from '../api/errors';
+import { LoadError } from '../api/LoadError';
 import { getGetBackupStatusQueryKey, useRunBackup } from '../api/generated/recipeasy';
 import type { BackupStatusOutState, OffsiteStatusOut } from '../api/generated/recipeasy.schemas';
 import { formatBytes, formatWhen } from './banner';
@@ -46,11 +48,7 @@ export function BackupSettings() {
         Every night Recipeasy copies its recipes, photos and imports to a folder on a second drive,
         and checks that the copy restores.
       </p>
-      {query.isError && (
-        <p role="alert" className="inline-error">
-          Could not load the backup status. Check that the server is running, then reload.
-        </p>
-      )}
+      {query.isError && <LoadError what="the backup status" inline />}
       {status && (
         <>
           <dl className="backup-facts">
@@ -111,7 +109,7 @@ export function BackupSettings() {
       )}
       {mutation.isError && (
         <p role="alert" className="inline-error">
-          Could not start a backup. Check that the server is running, then try again.
+          {checkServer('Could not start a backup')}
         </p>
       )}
     </section>

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ApiError } from '../api/errors';
 import { getIngredient, updateIngredient } from '../api/generated/recipeasy';
 import type { IngredientReplace } from '../api/generated/recipeasy.schemas';
 import type { LineDraft, RecipeDraft } from '../recipe-form/draft';
@@ -75,12 +76,12 @@ export function useAliasOffers(review: Review, known: KnownNames): AliasOffers {
         await putBack();
         const reason = aliasRefusal(error).replace(/\.$/, '');
         setAliasErrors((was) => ({ ...was, [line.key]: `Not remembered: ${reason}.` }));
-        throw {
+        throw new ApiError({
           status: 409,
           info: {
             detail: `“${alias}” could not be remembered as ${line.item.name}. Untick it to save the recipe without it.`,
           },
-        };
+        });
       }
       setAliasErrors(({ [line.key]: _done, ...rest }) => rest);
     }

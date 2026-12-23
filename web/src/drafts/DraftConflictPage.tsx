@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
+import { apiError } from '../api/errors';
 import { updateRecipe } from '../api/generated/recipeasy';
 import { useOffline } from '../offline/connection';
 import {
@@ -126,16 +127,15 @@ export function DraftConflictPage() {
               ...draft,
               problem: {
                 status: 409,
-                detail: (failure as { info?: unknown }).info,
+                detail: apiError(failure).info,
               },
               updatedAt: new Date().toISOString(),
             };
             await putDraft(next);
             setDraft(next);
           } else {
-            const status = (failure as { status?: number }).status;
             setError(
-              status === undefined
+              apiError(failure).status === undefined
                 ? 'Could not reach the server: the draft is kept.'
                 : 'The server refused your version as it now stands. Edit on top of the server’s version instead.',
             );

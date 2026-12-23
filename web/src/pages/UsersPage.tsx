@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useId, useState } from 'react';
 import { Link } from 'react-router';
+import { LoadError } from '../api/LoadError';
 import {
   getListUsersQueryKey,
   getSession,
@@ -50,9 +51,7 @@ export function UsersPage() {
       {accounts.isPending ? (
         <p role="status">Loading accounts…</p>
       ) : accounts.data === undefined ? (
-        <p role="alert" className="error">
-          Could not load the accounts. Check that the server is running, then reload.
-        </p>
+        <LoadError what="the accounts" />
       ) : (
         <ul className="account-list">
           {accounts.data.map((account) => (

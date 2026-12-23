@@ -3,6 +3,7 @@
  * edits or skips, and what the page says is sent and costs. Pure, so it is tested without rendering.
  * Suggestions live only here until accepted.
  */
+import { apiError } from '../api/errors';
 import type {
   AcceptedTagsOut,
   TagBatchOut,
@@ -11,7 +12,7 @@ import type {
 } from '../api/generated/recipeasy.schemas';
 import { dollars } from '../import-review/extract';
 import { sentence } from '../recipe-form/draft';
-import { plural, serverMessage } from '../text';
+import { plural } from '../text';
 
 /** The most tags one recipe is given at once (api/tag_suggestions.py). */
 export const MAX_TAGS = 10;
@@ -127,14 +128,13 @@ export function leftCost(batches: readonly TagBatchOut[]): string {
 
 /** Why a call failed, and whether the next batch may still go well (the model answered badly once). */
 export function callFailure(error: unknown): { message: string; goOn: boolean } {
-  const code = ((error as { info?: unknown } | null)?.info as { code?: unknown } | undefined)?.code;
-  const message = serverMessage(error);
+  const { code, reason } = apiError(error);
   return {
     message:
       code === 'extraction_running'
         ? 'The model is reading something else. Try again when it is done.'
-        : message !== null
-          ? sentence(message)
+        : reason !== null
+          ? sentence(reason)
           : 'No answer from the server, though it may have asked the model. Check that it is running before you ask again.',
     goOn: code === 'unusable_reply',
   };

@@ -1,6 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
+import { apiError, describeError } from '../api/errors';
+import { LoadError } from '../api/LoadError';
 import {
   createRecipe,
   getGetRecipeQueryKey,
@@ -213,9 +215,7 @@ function OnlineEditRecipe({ recipeId }: { recipeId: string }) {
         </p>
       </>
     ) : (
-      <p role="alert" className="error">
-        Could not load the recipe. Check that the server is running, then reload.
-      </p>
+      <LoadError what="the recipe" />
     );
   }
   if (start === null || recipe.data === undefined) return <p role="status">Loading recipe…</p>;
@@ -317,12 +317,10 @@ const dropPhotosQuestion = (photos: number) =>
 
 /** Why a save over the server's version failed, for the conflict screen. */
 function overwriteFailure(error: unknown): string {
-  const { status, info } = (error ?? {}) as { status?: number; info?: { detail?: unknown } };
-  if (status === 422) {
+  if (apiError(error).status === 422) {
     return 'The server refused your version as it now stands (it may name something since removed). Edit on top of the server’s version instead.';
   }
-  if (typeof info?.detail === 'string') return `Could not save: ${info.detail}`;
-  return 'Could not save. Check that the server is running, then try again.';
+  return describeError(error, { action: 'save' });
 }
 
 /** The conflict screen of the edit page, with its three ways out. */

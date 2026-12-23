@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { FakeCache } from '../test/fakeCache';
 import {
+  deleteOldCaches,
   isGatewayError,
   isOfflinePath,
   networkThenCache,
+  OFFLINE_CACHE,
   OFFLINE_HEADER,
   SYNC_HEADER,
 } from './swFetch';
@@ -62,6 +64,22 @@ describe('isGatewayError', () => {
   ])('%i as %s: %s', (status, type, expected) => {
     const headers = type === null ? undefined : { 'content-type': type };
     expect(isGatewayError(new Response(null, { status, headers }))).toBe(expected);
+  });
+});
+
+describe('deleteOldCaches', () => {
+  it('drops the offline copies of other versions, and no other cache', async () => {
+    const names = new Set([
+      'recipeasy-offline-v0',
+      OFFLINE_CACHE,
+      'recipeasy-offline-v99',
+      'workbox-precache-v2-http://app.test/',
+    ]);
+    await deleteOldCaches({
+      keys: async () => [...names],
+      delete: async (name) => names.delete(name),
+    });
+    expect([...names]).toEqual([OFFLINE_CACHE, 'workbox-precache-v2-http://app.test/']);
   });
 });
 

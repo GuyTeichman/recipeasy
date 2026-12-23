@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
+import { LoadError } from '../api/LoadError';
 import {
   createImportFromFile,
   createImportFromText,
@@ -38,9 +39,7 @@ export function ImportStartPage() {
         {imports.isPending ? (
           <p role="status">Loading imports…</p>
         ) : imports.isError ? (
-          <p role="alert" className="error">
-            Could not load the imports. Check that the server is running, then reload.
-          </p>
+          <LoadError what="the imports" />
         ) : imports.data.length === 0 ? (
           <p className="muted">None: every import has been saved or discarded.</p>
         ) : (

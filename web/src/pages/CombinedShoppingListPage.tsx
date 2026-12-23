@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router';
+import { apiError, checkServer } from '../api/errors';
 import {
   useGetCombinedShoppingList,
   useListRecipes,
@@ -245,30 +246,25 @@ function AddedMessage({ notice, count }: { notice: AddedNotice; count: number })
   );
 }
 
-function failureText(
-  error: { status?: number; info?: unknown },
-  labels: string[],
-  shown: boolean,
-): string {
+function failureText(error: unknown, labels: string[], shown: boolean): string {
+  const { status, detail, problems } = apiError(error);
   const last = shown ? ' Showing the list as last loaded.' : '';
-  if (error.status === 404) {
+  if (status === 404) {
     return `A recipe or variant on the list was not found: it may have been deleted. Remove it, or choose another variant.${last}`;
   }
-  if (error.status === 409) {
+  if (status === 409) {
     // Its sub-recipes cannot be followed, or a scaled amount is out of range: the server says which.
-    const detail = (error.info as { detail?: unknown } | undefined)?.detail;
-    const why = typeof detail === 'string' ? `: ${detail}` : '';
+    const why = detail !== null ? `: ${detail}` : '';
     return `Could not make the list at these scales${why}. Try a smaller scale.${last}`;
   }
-  if (error.status === 422) {
+  if (status === 422) {
     // FastAPI points at the entry: ["body", "recipes", 2, "yield_amount"].
-    const detail = (error.info as { detail?: { loc?: unknown[]; msg?: string }[] } | undefined)
-      ?.detail?.[0];
-    const index = detail?.loc?.[2];
+    const first = problems?.[0];
+    const index = first?.loc[2];
     const which = typeof index === 'number' && labels[index] ? ` of ${labels[index]}` : '';
-    return `Could not use the scale${which}${detail?.msg ? `: ${detail.msg}` : ''}.${last}`;
+    return `Could not use the scale${which}${first?.msg ? `: ${first.msg}` : ''}.${last}`;
   }
-  return 'Could not make the shopping list. Check that the server is running, then reload.';
+  return checkServer('Could not make the shopping list', 'reload');
 }
 
 /** A scale as a row's summary says it: "1.5×", "makes 36 cookies", "1×". */

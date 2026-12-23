@@ -3,8 +3,16 @@
  * (src/sw.ts) and the page; uses only Request, Response and Cache, which both have.
  */
 
-/** The one cache the offline copy lives in. A new name drops the old copy on the next activation. */
-export const OFFLINE_CACHE = 'recipeasy-offline-v1';
+/**
+ * The version of what the offline copy holds. Raise it by hand when an API answer the copy keeps
+ * (`OFFLINE_PATHS`) changes so that a page would misread an old one: a field removed, renamed or of
+ * another meaning, or a new one a page cannot do without. The old copy is then dropped when the new
+ * worker takes over, and filled again from the server. (e2e/test_offline_draft.py names it too.)
+ */
+const OFFLINE_CACHE_VERSION = 1;
+const OFFLINE_CACHE_PREFIX = 'recipeasy-offline-v';
+/** The one cache the offline copy lives in. */
+export const OFFLINE_CACHE = `${OFFLINE_CACHE_PREFIX}${OFFLINE_CACHE_VERSION}`;
 /** Set on a response answered from the offline copy, so the page knows the server was not reached. */
 export const OFFLINE_HEADER = 'X-Recipeasy-Offline';
 /** How long the network gets before a saved copy is shown instead; the network still finishes. */
@@ -37,6 +45,16 @@ export function isOfflinePath(pathname: string): boolean {
 export function isGatewayError(response: Response): boolean {
   const json = (response.headers.get('content-type') ?? '').toLowerCase().includes('json');
   return [502, 503, 504].includes(response.status) && !json;
+}
+
+/** Delete the offline copies other versions left; the app shell's caches are Workbox's to clean. */
+export async function deleteOldCaches(
+  storage: Pick<CacheStorage, 'keys' | 'delete'>,
+): Promise<void> {
+  const old = (await storage.keys()).filter(
+    (name) => name.startsWith(OFFLINE_CACHE_PREFIX) && name !== OFFLINE_CACHE,
+  );
+  await Promise.all(old.map((name) => storage.delete(name)));
 }
 
 interface Deps {

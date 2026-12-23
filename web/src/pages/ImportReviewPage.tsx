@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
+import { LoadError } from '../api/LoadError';
 import {
   useGetImport,
   useListIngredients,
@@ -76,18 +77,11 @@ export function ImportReviewPage() {
         </p>
       </>
     ) : (
-      <p role="alert" className="error">
-        Could not load the import. Check that the server is running, then reload.
-      </p>
+      <LoadError what="the import" />
     );
   }
   if (ingredients.data === undefined && ingredients.isError) {
-    return (
-      <p role="alert" className="error">
-        Could not load the ingredients to match against. Check that the server is running, then
-        reload.
-      </p>
-    );
+    return <LoadError what="the ingredients to match against" />;
   }
   if (job.data === undefined || ingredients.data === undefined || !listsReady) {
     return <p role="status">Loading import…</p>;

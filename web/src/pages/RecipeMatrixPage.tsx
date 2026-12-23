@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router';
+import { LoadError } from '../api/LoadError';
 import { useListRecipes, useListTags } from '../api/generated/recipeasy';
 import type { RecipeSummaryOut, TagNodeOut } from '../api/generated/recipeasy.schemas';
 import {
@@ -59,9 +60,7 @@ export function RecipeMatrixPage() {
       {recipes.isPending || tagList.isPending ? (
         <p role="status">Loading recipes…</p>
       ) : recipes.isError ? (
-        <p role="alert" className="error">
-          Could not load recipes. Check that the server is running, then reload.
-        </p>
+        <LoadError what="recipes" />
       ) : (
         <>
           <section className="controls matrix-controls" aria-label="Matrix options">

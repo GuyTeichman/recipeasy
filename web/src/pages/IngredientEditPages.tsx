@@ -1,6 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
+import { describeError } from '../api/errors';
+import { LoadError } from '../api/LoadError';
 import {
   createIngredient,
   deleteIngredient,
@@ -96,9 +98,7 @@ export function EditIngredientPage() {
         </p>
       </>
     ) : (
-      <p role="alert" className="error">
-        Could not load the ingredient. Check that the server is running, then reload.
-      </p>
+      <LoadError what="the ingredient" />
     );
   }
   return <p role="status">Loading ingredient…</p>;
@@ -145,12 +145,9 @@ function IngredientEditor({ stored }: { stored: IngredientOut }) {
     try {
       await deleteIngredient(id);
     } catch (error) {
-      const { info } = (error ?? {}) as { info?: { detail?: unknown } };
       // A recipe or a variant still using it: the server says which, so say it as it does.
       setDeleteError(
-        typeof info?.detail === 'string'
-          ? `Could not delete: ${sentence(info.detail)}`
-          : 'Could not delete the ingredient. Check that the server is running, then try again.',
+        describeError(error, { action: 'delete the ingredient', refused: 'delete', say: sentence }),
       );
       return;
     }

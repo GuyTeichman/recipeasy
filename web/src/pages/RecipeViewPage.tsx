@@ -1,3 +1,4 @@
+import { apiError, checkServer } from '../api/errors';
 import { useCanWrite } from '../auth/session';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -57,7 +58,7 @@ import { useOfflineState } from '../offline/store';
 import { tagParents } from '../matrix/matrix';
 import { placeUnder } from '../recipe-form/tagChoices';
 import { topTags } from '../shelves/shelves';
-import { isolated, listed } from '../text';
+import { isolated, listed, stopped } from '../text';
 
 /** What a save hands the recipe view through the router: what the method uses more than all of. */
 export interface SavedState {
@@ -616,7 +617,7 @@ function useSetRegion(recipeId: string) {
   });
   const error = mutation.isError ? (
     <p role="alert" className="inline-error">
-      Could not set the region. Check that the server is running, then try again.
+      {checkServer('Could not set the region')}
     </p>
   ) : null;
   const set = (region: Region) => mutation.mutate({ recipeId, data: { region } });
@@ -1101,25 +1102,23 @@ function offlineScales(saved: Scale | undefined, yieldUnit: string | null): stri
  * What went wrong, in words: the backend's reason for a refused scale, else a generic failure.
  * Offline, a request with no answer is one the offline copy does not hold.
  */
-function failureText(error: { status?: number; info?: unknown }, offline: boolean): string {
-  if (offline && error.status === undefined) {
+function failureText(error: unknown, offline: boolean): string {
+  const { status, detail, problems, reason } = apiError(error);
+  if (offline && status === undefined) {
     return 'This is not saved on this device, and the server cannot be reached.';
   }
-  if (error.status === 409) {
+  if (status === 409) {
     // Sub-recipes nested too deep or too many to follow, or an amount out of range.
-    const detail = (error.info as { detail?: unknown } | undefined)?.detail;
-    return typeof detail === 'string'
-      ? `Could not work out this recipe: ${detail.replace(/\.$/, '')}.`
+    return detail !== null
+      ? `Could not work out this recipe: ${stopped(detail)}`
       : 'Could not work out this recipe.';
   }
-  if (error.status === 422) {
-    const detail = (error.info as { detail?: unknown } | undefined)?.detail;
-    const reason = Array.isArray(detail) ? (detail[0] as { msg?: unknown } | undefined)?.msg : null;
-    return typeof reason === 'string'
-      ? `This recipe cannot be scaled that way: ${reason.replace(/\.$/, '')}.`
+  if (status === 422) {
+    return problems !== null && reason !== null
+      ? `This recipe cannot be scaled that way: ${stopped(reason)}`
       : 'This recipe cannot be scaled that way.';
   }
-  return 'Could not load the recipe. Check that the server is running, then reload.';
+  return checkServer('Could not load the recipe', 'reload');
 }
 
 /**

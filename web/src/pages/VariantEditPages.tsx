@@ -1,6 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
+import { ApiError, apiError, checkServer } from '../api/errors';
+import { LoadError } from '../api/LoadError';
 import {
   createVariant,
   ensureTag,
@@ -18,7 +20,6 @@ import type {
   StaleOperationOut,
   TagOut,
   UnitOut,
-  ValidationError,
   VariantOut,
 } from '../api/generated/recipeasy.schemas';
 import { useOffline } from '../offline/connection';
@@ -46,16 +47,13 @@ import { useNames } from '../variant/useNames';
 import { NewVariantPhoto, type PhotoNotSaved, VariantPhotoEditor } from '../variant/VariantPhoto';
 import { readQuantity } from '../recipe-form/readQuantity';
 import type { SavedState } from './RecipeViewPage';
-import { isolated } from '../text';
+import { isolated, stopped } from '../text';
 
 const NO_UNITS: UnitOut[] = [];
 
 /** A refused save the recipe form shows above itself, as it shows a server's message. */
-function saveError(detail: unknown, status?: number): Error & { status?: number; info: unknown } {
-  return Object.assign(new Error(typeof detail === 'string' ? detail : 'refused'), {
-    status,
-    info: { detail },
-  });
+function saveError(detail: unknown, status?: number): ApiError {
+  return new ApiError({ status, info: { detail } });
 }
 
 /** A variant keeps these of its base: patch format v1 cannot change them (ADR-0003). */
@@ -121,13 +119,7 @@ export function NewVariantPage() {
     initial !== null && !offline && !base.isFetching && !base.isError,
   );
   if (base.isError && !opened) {
-    return base.error.status === 404 ? (
-      <NotFound what="Recipe" />
-    ) : (
-      <p role="alert" className="error">
-        Could not load the recipe. Check that the server is running, then reload.
-      </p>
-    );
+    return base.error.status === 404 ? <NotFound what="Recipe" /> : <LoadError what="the recipe" />;
   }
   if (base.data === undefined || initial === null || !opened) {
     return <p role="status">Loading recipe…</p>;
@@ -168,14 +160,14 @@ export function EditVariantPage() {
   );
   const failed = [base, variant, resolved, view].find((query) => query.isError);
   if (failed?.error && !opened) {
-    const { status, info } = failed.error as { status?: number; info?: { detail?: unknown } };
+    const { status, detail } = apiError(failed.error);
     if (status === 404) return <NotFound what="Variant" />;
     return (
       <div role="alert" className="error">
         <p>
-          {status === 409 && typeof info?.detail === 'string'
-            ? `This variant cannot be edited: ${info.detail.replace(/\.$/, '')}.`
-            : 'Could not load the variant. Check that the server is running, then reload.'}
+          {status === 409 && detail !== null
+            ? `This variant cannot be edited: ${stopped(detail)}`
+            : checkServer('Could not load the variant', 'reload')}
         </p>
         <p>
           <Link to={`/recipes/${recipeId}`}>Open the base recipe</Link>
@@ -360,14 +352,11 @@ function VariantEditor({
         const found = await ensureTag({ name: tag.name.trim(), kind: tag.kind });
         ids.set(tag.key, found.id);
       } catch (error) {
-        const { status, info } = (error ?? {}) as {
-          status?: number;
-          info?: { detail?: ValidationError[] };
-        };
-        if (status === 422 && Array.isArray(info?.detail)) {
+        const { status, problems } = apiError(error);
+        if (status === 422 && problems !== null) {
           const index = draft.tags.indexOf(tag);
           throw saveError(
-            info.detail.map((e) => ({ ...e, loc: ['body', 'tags', index, 'kind'] })),
+            problems.map((e) => ({ ...e, loc: ['body', 'tags', index, 'kind'] })),
             422,
           );
         }
@@ -388,20 +377,14 @@ function VariantEditor({
         ? await updateVariant(base.id, variant.id, body)
         : await createVariant(base.id, body);
     } catch (error) {
-      const { status, info } = (error ?? {}) as {
-        status?: number;
-        info?: { detail?: unknown };
-      };
-      if (status === 422 && Array.isArray(info?.detail)) {
-        const detail = info.detail as ValidationError[];
-        const nameProblem = detail.find((e) => e.loc[1] === 'name');
+      const { status, detail, problems } = apiError(error);
+      if (status === 422 && problems !== null) {
+        const nameProblem = problems.find((e) => e.loc[1] === 'name');
         if (nameProblem) setNameError(nameProblem.msg);
-        throw saveError(variantErrorsToForm(detail, diff.origins, draft, diff.keys), 422);
+        throw saveError(variantErrorsToForm(problems, diff.origins, draft, diff.keys), 422);
       }
-      if (status === 409 && typeof info?.detail === 'string') {
-        // A taken name is the usual 409; say it beside the name too.
-        if (/name/i.test(info.detail)) setNameError(info.detail);
-      }
+      // A taken name is the usual 409; say it beside the name too.
+      if (status === 409 && detail !== null && /name/i.test(detail)) setNameError(detail);
       throw error;
     }
     // The variant is created whatever becomes of its photo. A photo that fails is said on the
