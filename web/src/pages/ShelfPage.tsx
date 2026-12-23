@@ -1,4 +1,5 @@
 import { Link, useParams, useSearchParams } from 'react-router';
+import { LoadError } from '../api/LoadError';
 import { useListAllVariants, useListRecipes, useListTags } from '../api/generated/recipeasy';
 import type { TagNodeOut } from '../api/generated/recipeasy.schemas';
 import { FilterPanel, LuckyPick, ShelfRow } from '../shelves/ShelfParts';
@@ -40,11 +41,7 @@ export function ShelfPage() {
 
   if (recipes.isPending || tagList.isPending) return <p role="status">Loading recipes…</p>;
   if (recipes.isError || tagList.isError) {
-    return (
-      <p role="alert" className="error">
-        Could not load recipes. Check that the server is running, then reload.
-      </p>
-    );
+    return <LoadError what="recipes" />;
   }
   if (tag === undefined) {
     return (

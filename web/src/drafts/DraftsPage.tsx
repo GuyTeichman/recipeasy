@@ -11,7 +11,14 @@ import {
 import { useOffline } from '../offline/connection';
 import { asNewRecipe, useDraftPhotos, useDrafts } from './start';
 import { deleteDraft, DRAFT_FORMAT, type LocalDraft, putDraft } from './store';
-import { isUploading, needsFixing, retryPhotos, type UploadApi, uploadDraft } from './upload';
+import {
+  draftRefusal,
+  isUploading,
+  needsFixing,
+  retryPhotos,
+  type UploadApi,
+  uploadDraft,
+} from './upload';
 import { isolated } from '../text';
 
 const API: UploadApi = {
@@ -55,8 +62,8 @@ function stateText(draft: LocalDraft): string {
 }
 
 function reason(draft: LocalDraft): string {
-  const detail = (draft.problem?.detail as { detail?: unknown } | null)?.detail;
-  return typeof detail === 'string' ? `: ${detail}` : '';
+  const detail = draftRefusal(draft)?.detail ?? null;
+  return detail !== null ? `: ${detail}` : '';
 }
 
 const when = (iso: string) =>

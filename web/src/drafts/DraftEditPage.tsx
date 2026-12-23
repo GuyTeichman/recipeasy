@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useListUnits } from '../api/generated/recipeasy';
-import type { UnitOut, ValidationError } from '../api/generated/recipeasy.schemas';
+import type { UnitOut } from '../api/generated/recipeasy.schemas';
 import { YourChangesNote } from '../recipe-form/ConflictView';
 import {
   type FieldErrors,
@@ -28,7 +28,7 @@ import {
   type LocalDraft,
   putDraft,
 } from './store';
-import { needsFixing } from './upload';
+import { draftRefusal, needsFixing } from './upload';
 import { isolated } from '../text';
 
 const NO_UNITS: UnitOut[] = [];
@@ -47,9 +47,9 @@ export const DRAFT_SAVE_DELAY_MS = 500;
  */
 function refusedErrors(draft: LocalDraft): FieldErrors | undefined {
   if (needsFixing(draft) || draft.state === 'conflict') return validateDraft(draft.form);
-  const detail = (draft.problem?.detail as { detail?: unknown } | null)?.detail;
-  if (draft.problem?.status !== 422 || !Array.isArray(detail)) return undefined;
-  return mapServerErrors(detail as ValidationError[], draft.form);
+  const refusal = draftRefusal(draft);
+  if (refusal?.status !== 422 || refusal.problems === null) return undefined;
+  return mapServerErrors(refusal.problems, draft.form);
 }
 
 /**

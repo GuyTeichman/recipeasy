@@ -2,6 +2,7 @@
  * Uploading a draft (#106): through the recipe API, so every check a save makes applies. Only when
  * the cook presses Upload; nothing here runs on its own.
  */
+import { ApiError, apiError } from '../api/errors';
 import type { RecipeCreate, RecipeOut, RecipeReplace } from '../api/generated/recipeasy.schemas';
 import { revisionConflict } from '../recipe-form/conflict';
 import { draftFromRecipe, type RecipeDraft, toRequest, validateDraft } from '../recipe-form/draft';
@@ -58,16 +59,17 @@ export function isUploading(id: string): boolean {
   return inFlight.has(id);
 }
 
-const failure = (error: unknown) =>
-  (error ?? {}) as { status?: number; info?: { code?: unknown; detail?: unknown } };
-
 /** The problem of a draft held back by the form's own checks: it was never sent. */
 const NEEDS_FIXING: DraftProblem = { status: 0, detail: { code: 'needs_fixing' } };
 
 /** Whether the draft was held back by the form's own checks, for the cook to fix. */
 export function needsFixing(draft: LocalDraft): boolean {
-  const { code } = (draft.problem?.detail ?? {}) as { code?: unknown };
-  return draft.state === 'refused' && code === 'needs_fixing';
+  return draft.state === 'refused' && draftRefusal(draft)?.code === 'needs_fixing';
+}
+
+/** The server's refusal a draft was kept with, to read as any other. */
+export function draftRefusal({ problem }: LocalDraft): ApiError | null {
+  return problem === null ? null : new ApiError({ status: problem.status, info: problem.detail });
 }
 
 /** Whether the form would refuse to save this. Its request would send a number it cannot read as none. */
@@ -174,15 +176,15 @@ export async function uploadDraft(id: string, api: UploadApi): Promise<UploadOut
 }
 
 async function refused(draft: LocalDraft, error: unknown, api: UploadApi): Promise<UploadOutcome> {
-  const { status, info } = failure(error);
+  const { status, info, code } = apiError(error);
   if (status === undefined) return keep(draft, { state: 'unsent' }); // never reached the server
-  if (status === 409 && info?.code === 'id_taken') {
+  if (status === 409 && code === 'id_taken') {
     // A first upload saved it and its answer was lost: the recipe under the draft's id is this one.
     let stored: RecipeOut;
     try {
       stored = await api.get(draft.id);
     } catch (lookup) {
-      if (failure(lookup).status === undefined) return keep(draft, { state: 'unsent' });
+      if (apiError(lookup).status === undefined) return keep(draft, { state: 'unsent' });
       return keep(draft, { state: 'refused', problem: { status, detail: info } });
     }
     if (alreadySaved(draft, stored)) return afterSave(draft, stored, api);
@@ -293,7 +295,7 @@ const NO_STEP = 'Its step is no longer in this draft.';
  * down, busy or timing out. The photo is tried again later, never marked refused.
  */
 function unanswered(error: unknown): boolean {
-  const { status } = failure(error);
+  const { status } = apiError(error);
   return status === undefined || status >= 500 || status === 408 || status === 429;
 }
 
@@ -313,6 +315,6 @@ function photoProblem(error: unknown): string {
 
 /** The server's recipe a draft in conflict met. */
 export function conflictCurrent(draft: LocalDraft): RecipeOut | null {
-  if (draft.state !== 'conflict' || draft.problem === null) return null;
-  return revisionConflict({ status: draft.problem.status, info: draft.problem.detail });
+  if (draft.state !== 'conflict') return null;
+  return revisionConflict(draftRefusal(draft));
 }

@@ -3,6 +3,7 @@
  * changed where, field by field, and the request that overwrites the server's version on purpose.
  * Pure: the page fetches and shows. Nothing is merged on its own; the cook chooses.
  */
+import { apiError } from '../api/errors';
 import type { RecipeOut, RecipeReplace } from '../api/generated/recipeasy.schemas';
 import { REGION_LABELS } from '../recipe/format';
 import {
@@ -423,14 +424,9 @@ function toldApart(
 
 /** The server's recipe from a 409 `revision_changed`; null for any other failure. */
 export function revisionConflict(error: unknown): RecipeOut | null {
-  const { status, info } = (error ?? {}) as {
-    status?: number;
-    info?: { code?: unknown; current?: RecipeOut };
-  };
-  if (status !== 409 || info?.code !== 'revision_changed' || info.current === undefined) {
-    return null;
-  }
-  return info.current;
+  const { status, code, info } = apiError(error);
+  if (status !== 409 || code !== 'revision_changed') return null;
+  return (info as { current?: RecipeOut }).current ?? null;
 }
 
 /** How many step photos the server's version has on steps the edit leaves out: saving it deletes them. */
