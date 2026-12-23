@@ -1,9 +1,7 @@
 # ---- Private data: never commit ----
 # Recipe database, photos, import originals, backups, exports
-# Anchored to the repo root (and backend/, the usual cwd) so code packages named e.g.
-# `exports/` or `data/` deeper in the tree are NOT silently ignored.
-/data/
-/backend/data/
+# `data/` matches at any depth (web/data/ leaked before); the other folders are anchored to the repo root.
+data/
 /backups/
 /exports/
 /uploads/
@@ -15,6 +13,38 @@
 *.sqlite3
 *.sqlite-*
 *.sqlite3-*
+# Exports (the README's export command writes a zip into backend/), scanned PDFs, photos, backups and
+# PID files: ignored at any depth, the same types the forbid-private-data hook refuses. Re-included only
+# for the invented fixtures and app assets; the re-includes name each type, so .env or keys there stay ignored.
+*.zip
+*.pdf
+*.tar.gz
+*.bak
+*.pid
+*.jpg
+*.jpeg
+*.png
+*.gif
+*.webp
+*.heic
+*.heif
+*.bmp
+*.tif
+*.tiff
+*.ZIP
+*.PDF
+*.JPG
+*.JPEG
+*.PNG
+*.GIF
+*.WEBP
+*.HEIC
+*.HEIF
+*.BMP
+*.TIF
+*.TIFF
+!backend/tests/fixtures/**/*.zip
+!web/public/**/*.png
 # PR screenshots: published to the `assets` branch, never committed here
 .ui_shots/
 # Playwright traces of failed browser tests (e2e/), uploaded by CI, never committed

@@ -37,5 +37,8 @@ repos:
         name: Block private data (databases, data/, env files, backups)
         language: fail
         entry: 'Private data must stay out of the repo (see CLAUDE.md rule 1):'
-        files: '^(backend/)?(data|backups|exports|uploads|media)/|(^|/)\.ui_shots/|\.(db|db3|sqlite3?)(-wal|-shm|-journal)?$|\.(env|envrc|pem|key)$|(^|/)\.env($|\.)'
+        # Exports, scanned PDFs, photos and backups are private wherever they sit (the README's export
+        # command wrote one into backend/), so the binary types are refused at any depth. The allowlist
+        # holds invented fixtures and app assets only; keep it to those folders.
+        files: '^(backend/)?(backups|exports|uploads|media)/|(^|/)data/|(^|/)\.ui_shots/|\.(db|db3|sqlite3?)(-wal|-shm|-journal)?$|\.(env|envrc|pem|key)$|(^|/)\.env($|\.)|^(?!(backend/tests/fixtures|web/public|e2e/pages)/).*(?i:\.(zip|pdf|tar\.gz|bak|pid|jpe?g|png|gif|webp|heic|heif|bmp|tiff?))$'
         exclude: '(^|/)\.env\.example$'
