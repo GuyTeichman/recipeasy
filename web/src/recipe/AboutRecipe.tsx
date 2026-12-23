@@ -23,7 +23,8 @@ import { formatDuration, REGION_LABELS, sourceUrl, yieldWithAside } from './form
 
 /**
  * What there is to know of a recipe that cooking it does not need: its description, other names,
- * further facts, source, tags, notes and region, under the method. Nothing when there is none of it.
+ * further facts, source, tags, notes and region, under the method. With none of it, the
+ * stylesheet hides the card.
  */
 export function AboutRecipe({
   recipe,

@@ -85,6 +85,11 @@
   background: var(--card);
 }
 
+/* Nothing but its heading: a recipe with none of it. */
+.about-recipe:not(:has(> :not(h2, .metadata:empty))) {
+  display: none;
+}
+
 .about-recipe h2 {
   margin: 0 0 0.5rem;
 }

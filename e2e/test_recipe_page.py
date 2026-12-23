@@ -82,6 +82,8 @@ def test_cooking_from_a_phone(page: Page, server):
     assert amounts.first.bounding_box()['y'] < 1.25 * 844
     assert page.evaluate('document.documentElement.scrollWidth') == 390  # no sideways scroll
 
+    expect(page.get_by_role('region', name='About this recipe')).to_contain_text('Egg sizes read as EU/UK.')
+
     # The photo, large and back: focus returns to the thumbnail, in a real browser too.
     thumbnail = page.get_by_role('button', name=re.compile('^Enlarge'))
     thumbnail.click()

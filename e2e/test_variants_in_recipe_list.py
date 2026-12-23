@@ -45,4 +45,7 @@ def test_a_new_variant_is_listed_beside_its_base_and_its_page_goes_by_its_own_na
     expect(variant_of).to_contain_text('a variant of Invented vanilla ice cream')
     variant_of.get_by_role('link', name='Invented vanilla ice cream').click()
     page.wait_for_url(f'{server.url}/recipes/{base["id"]}')
+    # A title and a step alone: no card about it, empty but for its heading.
+    expect(page.get_by_role('region', name='Method')).to_be_visible()
+    expect(page.get_by_role('heading', name='About this recipe')).to_have_count(0)
     expect(page.get_by_role('heading', level=1)).to_have_text('Invented vanilla ice cream')

@@ -46,7 +46,7 @@ export function VariantLine({
             </Link>
           </span>
         )}
-        {listed.length > 0 && <span aria-hidden="true">·</span>}
+        {listed.length > 0 && ' · '}
         {listed.length > 0 && (
           <button
             type="button"

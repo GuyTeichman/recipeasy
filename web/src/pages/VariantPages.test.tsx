@@ -235,7 +235,7 @@ describe('switching between the base and its variants', () => {
     const nav = await screen.findByRole('navigation', { name: 'Base recipe and variants' });
     const button = await within(nav).findByRole('button', { name: '3 variants' });
     // One line until it is opened.
-    expect(nav).toHaveTextContent(/^Base recipe·3 variants ▾$/);
+    expect(nav).toHaveTextContent(/^Base recipe · 3 variants ▾$/);
     expect(button).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(button);
     expect(button).toHaveAttribute('aria-expanded', 'true');
@@ -280,7 +280,7 @@ describe('switching between the base and its variants', () => {
     await screen.findByRole('heading', { level: 1, name: 'vegan' });
     const nav = screen.getByRole('navigation', { name: 'Base recipe and variants' });
     expect(within(nav).queryByRole('list')).toBeNull();
-    expect(nav).toHaveTextContent(/^vegan · a variant of Shortbread·3 variants ▾$/);
+    expect(nav).toHaveTextContent(/^vegan · a variant of Shortbread · 3 variants ▾$/);
     expect(within(nav).getByRole('link', { name: 'Shortbread' })).toHaveAttribute(
       'href',
       '/recipes/r1',
