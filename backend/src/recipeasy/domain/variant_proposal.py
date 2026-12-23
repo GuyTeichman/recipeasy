@@ -82,8 +82,18 @@ __all__ = [
 META_FIELDS = ('work_time_s', 'total_time_s', 'complexity', 'measured_weight_g')
 """The recipe fields a `set_meta` sets one by one; servings are set as a pair beside them."""
 
-NOT_EXPRESSED_FIELDS = ('yield', 'extra_yields', 'tin_size', 'description', 'notes')
-"""Recipe fields a draft may change that patch format v1 has no operation for: the variant keeps its base's."""
+NOT_EXPRESSED_FIELDS = (
+    'yield',
+    'extra_yields',
+    'tin_size',
+    'description',
+    'notes',
+    'line_order',
+    'step_order',
+)
+"""What a draft may change that patch format v1 has no operation for, as `Proposal.not_expressed` lists it: the
+variant keeps its base's. A text field added here is compared by its name; one of another kind needs its own case in
+`_not_expressed`."""
 
 # Similar enough to pair two steps of different text: a word-level ratio (difflib), and lower when the steps are also
 # in the same place between paired steps.
@@ -524,7 +534,7 @@ def propose(
         lines=tuple(builder.line_pairings()),
         steps=tuple(builder.step_pairings()),
         problems=tuple(problems),
-        not_expressed=_not_expressed(base, draft.recipe) + builder.reordered(),
+        not_expressed=_not_expressed(base, draft.recipe, builder.reordered()),
     )
 
 
@@ -1158,20 +1168,21 @@ def _meta_operation(base: Recipe, draft: Recipe, unsure: frozenset[str], problem
     return operation
 
 
-def _not_expressed(base: Recipe, draft: Recipe) -> tuple[str, ...]:
-    """The fields the draft gives otherwise than the base that no v1 operation can set: the variant keeps the base's."""
-    found = []
-    draft_yield = (draft.yield_quantity, draft.yield_unit, draft.yield_label)
-    if any(value is not None for value in draft_yield) and draft_yield != (
-        base.yield_quantity,
-        base.yield_unit,
-        base.yield_label,
-    ):
-        found.append('yield')
-    if draft.extra_yields and draft.extra_yields != base.extra_yields:
-        found.append('extra_yields')
-    for name in ('tin_size', 'description', 'notes'):
-        value = getattr(draft, name)
-        if value and _text_key(value) != _text_key(getattr(base, name)):
-            found.append(name)
-    return tuple(found)
+def _not_expressed(base: Recipe, draft: Recipe, reordered: Collection[str]) -> tuple[str, ...]:
+    """The NOT_EXPRESSED_FIELDS the draft gives otherwise than the base; `reordered` are those of order that differ."""
+
+    def differs(name: str) -> bool:
+        match name:
+            case 'yield':
+                given = (draft.yield_quantity, draft.yield_unit, draft.yield_label)
+                kept = (base.yield_quantity, base.yield_unit, base.yield_label)
+                return any(value is not None for value in given) and given != kept
+            case 'extra_yields':
+                return bool(draft.extra_yields) and draft.extra_yields != base.extra_yields
+            case 'line_order' | 'step_order':
+                return name in reordered
+            case _:
+                value = getattr(draft, name)
+                return bool(value) and _text_key(value) != _text_key(getattr(base, name))
+
+    return tuple(name for name in NOT_EXPRESSED_FIELDS if differs(name))

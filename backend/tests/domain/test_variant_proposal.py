@@ -34,6 +34,7 @@ from recipeasy.domain.patch import (
 )
 from recipeasy.domain.recipe import IngredientLine, Portion, Recipe, Step
 from recipeasy.domain.variant_proposal import (
+    NOT_EXPRESSED_FIELDS,
     LinePairing,
     ProblemReason,
     StepPairing,
@@ -519,6 +520,24 @@ def test_what_no_operation_can_set_is_listed_and_kept_from_the_base():
 
     assert proposal.operations == ()
     assert proposal.not_expressed == ('yield', 'tin_size', 'notes')
+
+
+def test_a_draft_that_changes_all_no_operation_can_set_lists_every_not_expressed_field():
+    # Everything v1 has no operation for, at once: the last two lines swapped, and the steps reversed.
+    lines = base_lines()
+    document = draft(
+        [*lines[:-2], lines[-1], lines[-2]],
+        BASE_STEPS[::-1],
+        yield_quantity=2,
+        yield_unit='layers',
+        extra_yields=[{'quantity': 18, 'unit': 'cupcakes'}],
+        tin_size='20 cm round',
+        description='An invented sponge.',
+        notes='Keeps for 3 days.',
+    )
+    every = ('yield', 'extra_yields', 'tin_size', 'description', 'notes', 'line_order', 'step_order')
+    assert every == NOT_EXPRESSED_FIELDS
+    assert proposal_for(document).not_expressed == every
 
 
 def test_a_tag_the_library_has_is_added_by_id_and_a_new_one_reported():
