@@ -7,6 +7,7 @@ medium, low where the model said it was unsure (rule 7).
 
 import json
 import re
+import time
 
 import pytest
 
@@ -513,6 +514,41 @@ def test_a_yield_that_cannot_be_read_stays_its_label(yield_text):
     d = draft_of(yield_text=yield_text, servings_text=None)
     assert (d['yield_quantity'], d['yield_unit'], d['yield_label']) == (None, None, yield_text)
     assert d['notes'] is None
+
+
+# Every place a run of spaces can fall in a stated yield, with what it says: 1 cup of "x", 1 qt.
+LONG_RUNS = [
+    ('Makes 1 cup' + ' ' * 20_000 + 'x', 1, 'cup x', False),
+    ('Makes 1' + ' ' * 20_000 + 'cup', 1, 'cup', False),
+    ('Makes' + ' ' * 20_000 + 'about' + ' ' * 20_000 + '1 cup', 1, 'cup', False),
+    ('Yield 1 Qt' + ' \n\t' * 7_000 + '(4 cups) to fill one cake', 1, 'Qt', True),
+]
+
+
+@pytest.mark.parametrize(('yield_text', 'quantity', 'unit', 'in_notes'), LONG_RUNS)
+def test_a_stated_yield_with_a_long_run_of_whitespace_is_read_at_once(yield_text, quantity, unit, in_notes):
+    # A regex backtracking over the run took about 2 s of CPU (#267). CPU time, so a busy machine cannot fail it.
+    started = time.process_time()
+    d = draft_of(yield_text=yield_text, servings_text=None)
+    assert time.process_time() - started < 1
+    assert (d['yield_quantity'], d['yield_unit'], d['yield_label']) == (quantity, unit, None)
+    # What the reading left out is kept, its spaces collapsed where they would fill the notes (10 000 characters).
+    assert d['notes'] == ('Yield 1 Qt (4 cups) to fill one cake' if in_notes else None)
+
+
+def test_a_very_long_yield_text_keeps_its_yield_and_the_whole_text_in_the_notes():
+    # Only the start is read for the yield; the rest goes to the notes, all 1 000 words of it.
+    yield_text = 'Yield 1 Qt (4 cups), ' + ' '.join(['enough'] * 1_000)
+    d = draft_of(yield_text=yield_text, servings_text=None)
+    assert (d['yield_quantity'], d['yield_unit']) == (1, 'Qt')
+    assert d['notes'] == yield_text
+
+
+def test_a_very_long_yield_text_that_cannot_be_read_is_kept_in_the_notes():
+    yield_text = 'Yield 1 ' + ' '.join(['glossy'] * 1_000)
+    d = draft_of(yield_text=yield_text, servings_text=None)
+    assert (d['yield_quantity'], d['yield_unit']) == (None, None)
+    assert d['notes'] == yield_text
 
 
 def test_a_yield_line_left_in_the_notes_is_read():

@@ -34,6 +34,8 @@ Rounding rules (rounding is half-up, not half-to-even, so 2.25 g shows as 2.5 g)
 8. A nonzero amount is never shown as zero. If it rounds to 0, it shows as "less than the
    smallest step" ("<0.1 g", "<⅛ tsp", "<½ egg") with `less_than` set and `amount` that step.
    Zero itself shows as "0 g".
+9. From 1e15 up, which no kitchen has but saving accepts, a number is shown with an exponent and not rounded:
+   "1e+305 kg". If converting it gives more than a float holds, it is shown as entered, with no note.
 
 Labels: metric and abbreviated units (mg, g, kg, ml, cl, dl, l, tsp, tbsp, oz, lb, fl oz) never pluralise;
 word units (cup, pint, quart, gallon, egg, clove, piece, stick) take an "s" above 1 ("½ cup", "1 cup", "1½ cups").
@@ -134,6 +136,7 @@ __all__ = [
     'display_quantity',
     'display_servings',
     'name_follows_count',
+    'number_text',
     'typed_amount',
     'whole_servings',
 ]
@@ -205,6 +208,10 @@ SPOON_TOLERANCE = 0.2
 
 CUP_TOLERANCE = 0.1
 """In Imperial, how far from the real volume the nearest friendly cup (¼ ⅓ ½ ⅔ ¾, whole) may be; else fl oz."""
+
+_EXPONENT_FROM = 1e15
+"""Amounts from here up are shown with an exponent ("1e+308 g"), not rounded to a step: a float holds 15 digits, so the
+300 more it would take to write one out are not the cook's. No kitchen has one, but saving accepts it (#327)."""
 
 _KILOGRAM = get_unit('kg')
 _PIECE = get_unit('piece')
@@ -530,27 +537,30 @@ def _ounces(grams: float | None) -> DisplayQuantity | None:
     """Grams as ounces to 0.1 (half up), "8.8 oz"; from 16 oz as pounds and ounces, "2 lb 3.3 oz"; None for None.
 
     A tenth of an ounce (2.8 g) is what an imperial kitchen scale reads. A nonzero amount that rounds to 0 (under
-    0.05 oz) is "<0.1 oz".
+    0.05 oz) is "<0.1 oz". None too for more grams than a float holds.
     """
-    if grams is None:
+    if grams is None or grams == math.inf:
         return None
     _require_amount(grams)
     ounces = _round_half_up(grams / _OUNCE.factor, '0.1')
     if ounces == 0 and grams > 0:
         return DisplayQuantity(amount=0.1, unit=_OUNCE, text='<0.1 oz', less_than=True)
+    if ounces >= _EXPONENT_FROM:
+        return DisplayQuantity(amount=float(ounces), unit=_OUNCE, text=f'{number_text(float(ounces) / 16)} lb')
     if ounces < 16:
-        return DisplayQuantity(amount=float(ounces), unit=_OUNCE, text=f'{_decimal_text(float(ounces))} oz')
+        return DisplayQuantity(amount=float(ounces), unit=_OUNCE, text=f'{number_text(float(ounces))} oz')
     pounds, rest = divmod(ounces, 16)
-    text = f'{pounds:f} lb' + ('' if rest == 0 else f' {_decimal_text(float(rest))} oz')
+    text = f'{pounds:f} lb' + ('' if rest == 0 else f' {number_text(float(rest))} oz')
     return DisplayQuantity(amount=float(ounces), unit=_OUNCE, text=text)
 
 
 def _poured(millilitres: float | None) -> DisplayQuantity | None:
     """A volume in US cups, when ¼ ⅓ ½ ⅔ ¾ or whole is within `CUP_TOLERANCE`, else in US fluid ounces.
 
-    Fluid ounces are rounded as millilitres are (whole from 10, 0.5 from 1, 0.1 below). None for None.
+    Fluid ounces are rounded as millilitres are (whole from 10, 0.5 from 1, 0.1 below). None for None,
+    and for more than a float holds.
     """
-    if millilitres is None:
+    if millilitres is None or millilitres == math.inf:
         return None
     _require_amount(millilitres)
     cups = millilitres / _CUP.factor
@@ -563,7 +573,7 @@ def _poured(millilitres: float | None) -> DisplayQuantity | None:
     rounded = _round_half_up(fluid, '1' if fluid >= 10 else '0.5' if fluid >= 1 else '0.1')
     if rounded == 0 and fluid > 0:
         return DisplayQuantity(amount=0.1, unit=_FL_OZ, text='<0.1 fl oz', less_than=True)
-    return DisplayQuantity(amount=float(rounded), unit=_FL_OZ, text=f'{_decimal_text(float(rounded))} fl oz')
+    return DisplayQuantity(amount=float(rounded), unit=_FL_OZ, text=f'{number_text(float(rounded))} fl oz')
 
 
 def display_count_first(
@@ -575,8 +585,8 @@ def display_count_first(
     """A line entered as a count, shown count first with its weight (in oz under Imperial); None for no such line.
 
     None for a line in grams or a volume (shown as entered under metric weight anyway), an unmeasured
-    line, a multiple, a free-text unit, or a count whose weight per item is unknown: the caller then
-    shows it as `display_line` does, with its note.
+    line, a multiple, a free-text unit, or a count whose weight per item is unknown (or its weight too large for a
+    float): the caller then shows it as `display_line` does, with its note.
     """
     if line.quantity is None or weight_per_item is None or asks_for_multiple(line):
         return None
@@ -588,6 +598,8 @@ def display_count_first(
     if unit.dimension is not Dimension.COUNT:
         return None
     per_item = weight_per_item
+    if line.quantity * unit.factor * per_item == math.inf:
+        return None
     weight = (
         _each_end(line, unit, lambda items: _ounces(items * per_item))
         if preference is DisplayPreference.IMPERIAL
@@ -665,7 +677,7 @@ def _format_multiple(amount: float) -> DisplayQuantity:
     rounded = _round_half_up(amount, '0.01')
     if rounded == 0 and amount > 0:
         return DisplayQuantity(amount=0.01, unit=_MULTIPLE, text='<0.01\u00d7', less_than=True)
-    return DisplayQuantity(amount=float(rounded), unit=_MULTIPLE, text=f'{_decimal_text(float(rounded))}\u00d7')
+    return DisplayQuantity(amount=float(rounded), unit=_MULTIPLE, text=f'{number_text(float(rounded))}\u00d7')
 
 
 def _free_text_range(line: IngredientLine) -> DisplayRange | None:
@@ -771,13 +783,15 @@ def _convert(
     if target is None:
         return quantity, None
     try:
-        return convert(quantity, target, density=density, weight_per_item=weight_per_item), None
+        converted = convert(quantity, target, density=density, weight_per_item=weight_per_item)
     except MissingDensityError:
         return quantity, DisplayNote.MISSING_DENSITY
     except MissingWeightPerItemError:
         if weight_unknown is UnknownWeight.REGION_UNKNOWN:
             return quantity, DisplayNote.REGION_UNKNOWN
         return quantity, DisplayNote.MISSING_WEIGHT_PER_ITEM
+    # Too large for a float once converted (1e308 ml of honey in grams): as entered, which its unit says.
+    return (converted if converted.amount != math.inf else quantity), None
 
 
 def _preferred_unit(dimension: Dimension, preference: DisplayPreference) -> Unit | None:
@@ -801,6 +815,8 @@ def _format(quantity: Quantity, note: DisplayNote | None = None, *, force_large:
 
 def _round_half_up(value: float, step: str) -> Decimal:
     """Round to a multiple of `step`, ties away from zero; Decimal avoids 2.25 -> 2.0 float surprises."""
+    if value >= _EXPONENT_FROM:
+        return Decimal(repr(value))  # quantize would need more digits than Decimal keeps, and raise
     step_d = Decimal(step)
     return (Decimal(repr(value)) / step_d).quantize(Decimal(1), rounding=ROUND_HALF_UP) * step_d
 
@@ -810,14 +826,16 @@ def _format_metric(quantity: Quantity, note: DisplayNote | None, force_large: bo
     is_mass = quantity.unit.dimension is Dimension.MASS
     small_unit, large_unit = (GRAM, _KILOGRAM) if is_mass else (MILLILITRE, _LITRE)
     base = quantity.amount * quantity.unit.factor
+    if base == math.inf:  # 1e308 kg has no grams a float can hold: in its own unit
+        return _make(quantity.amount, quantity.unit, number_text, note)
     step = '1' if base >= 10 else '0.5' if base >= 1 else '0.1'
     rounded = _round_half_up(base, step)
     in_large = _round_half_up(base / large_unit.factor, '0.01')
     if rounded >= 1000 or (force_large and not (in_large == 0 and base > 0)):
-        return _make(float(in_large), large_unit, _decimal_text, note)
+        return _make(float(in_large), large_unit, number_text, note)
     if rounded == 0 and base > 0:
-        return _make(0.1, small_unit, _decimal_text, note, less_than=True)
-    return _make(float(rounded), small_unit, _decimal_text, note)
+        return _make(0.1, small_unit, number_text, note, less_than=True)
+    return _make(float(rounded), small_unit, number_text, note)
 
 
 def _format_fraction(quantity: Quantity, fractions: tuple[Fraction, ...], note: DisplayNote | None) -> DisplayQuantity:
@@ -851,13 +869,17 @@ def _make(
     return DisplayQuantity(amount=amount, unit=unit, text=text, less_than=less_than, note=note)
 
 
-def _decimal_text(amount: float | Fraction) -> str:
-    """'125', '2.5', '1.25': no trailing zeros, no exponent."""
+def number_text(amount: float | Fraction) -> str:
+    """'125', '2.5', '1.25': at most two decimals, no trailing zeros, and no exponent below `_EXPONENT_FROM`."""
+    if amount >= _EXPONENT_FROM:
+        return f'{float(amount):.15g}'
     return f'{amount:.2f}'.rstrip('0').rstrip('.')
 
 
 def _fraction_text(value: float | Fraction) -> str:
     """'2', '½', '1⅓' from an exact whole-plus-fraction value."""
+    if value >= _EXPONENT_FROM:
+        return number_text(value)
     value = Fraction(value)
     whole = math.floor(value)
     part = value - whole

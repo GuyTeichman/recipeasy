@@ -22,6 +22,7 @@ The file is untrusted (CLAUDE.md rule 8), so nothing in it is taken on trust:
 
 import hashlib
 import json
+import math
 import sqlite3
 import zipfile
 from collections.abc import Callable, Sequence
@@ -540,6 +541,9 @@ def _variant(
     try:
         operations = parse_operations(doc.operations, doc.format_version)
     except InvalidFieldError:
+        # Kept as stored, but only as JSON: 1e999 reads as infinity, which JSON cannot hold and SQLite refuses (#327).
+        if (at := _infinite(doc.operations)) is not None:
+            raise invalid((*loc, 'operations', *at), 'the number is too large; it must be finite') from None
         return variant, doc.format_version, list(doc.operations)
     prepared = []
     for index, op in enumerate(operations):
@@ -557,6 +561,19 @@ def _variant(
         prepared.append(op)
     # Stored in the current patch format, as a save stores it.
     return replace(variant, operations=tuple(prepared)), PATCH_FORMAT_VERSION, None
+
+
+def _infinite(document: Any) -> tuple[str | int, ...] | None:
+    """The path of the first number in parsed JSON that is not finite, or None."""
+    # An explicit stack: Python's JSON parser accepts nesting deeper than the recursion limit.
+    stack: list[tuple[tuple[str | int, ...], Any]] = [((), document)]
+    while stack:
+        at, value = stack.pop()
+        if isinstance(value, float) and not math.isfinite(value):
+            return at
+        children = value.items() if isinstance(value, dict) else enumerate(value) if isinstance(value, list) else ()
+        stack.extend(((*at, key), child) for key, child in reversed(list(children)))
+    return None
 
 
 def _ingredient(doc: export_format.IngredientDoc) -> Ingredient:
