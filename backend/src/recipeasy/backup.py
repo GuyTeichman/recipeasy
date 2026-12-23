@@ -26,8 +26,10 @@ or by the next run if the process died. The backup folder itself is never create
 cannot turn into a folder on the wrong disk.
 
 Retention keeps the newest snapshot of each of the last 7 days, 4 ISO weeks and 12 months that have one (UTC),
-as restic's `forget` counts them, and never the newest snapshot. Only folders named and filled as snapshots
-are ever deleted.
+as restic's `forget` counts them, and the newest snapshot made by each of the last 3 app versions and at each
+of the last 3 schema versions (#282): the last one before an update is the only way back from it, as the older
+version cannot open a migrated database, so a later backup the same day must not replace it. The newest
+snapshot is never deleted. Only folders named and filled as snapshots are ever deleted.
 
 Status lives in `<data dir>/backup-status.json`, a file rather than a table so it can be read when the
 database cannot. `BackupService` runs backups and reads the status; `BackupScheduler` checks every hour and
@@ -47,7 +49,7 @@ import sqlite3
 import sys
 import tempfile
 import threading
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from importlib import metadata
@@ -72,6 +74,8 @@ CHECK_INTERVAL_S = 60 * 60
 # The status turns stale when the last success is older than this: two nights missed.
 STALE_AFTER = timedelta(hours=48)
 KEEP_DAILY, KEEP_WEEKLY, KEEP_MONTHLY = 7, 4, 12
+KEEP_VERSIONS = 3
+_UNKNOWN_VERSION = 'unknown'
 # How long shutting down waits for a backup in progress before leaving it to die with the process.
 STOP_TIMEOUT_S = 120
 
@@ -115,6 +119,14 @@ log = logging.getLogger(__name__)
 
 class BackupError(Exception):
     """A backup or restore refused or failed; the message is written for the cook, not as a traceback."""
+
+
+@dataclass(frozen=True)
+class MadeBy:
+    """The app version that made a snapshot and its database's schema version, each None if not known."""
+
+    app_version: str | None
+    schema_version: int | None
 
 
 @dataclass(frozen=True)
@@ -184,8 +196,11 @@ def _snapshot_key(name: str) -> tuple[datetime, int] | None:
     return moment, int(match.group(2) or 1)
 
 
-def snapshots_to_keep(names: Iterable[str]) -> set[str]:
+def snapshots_to_keep(names: Iterable[str], made_by: Mapping[str, MadeBy] | None = None) -> set[str]:
     """The snapshots retention keeps: the newest of each of the last 7 days, 4 ISO weeks, 12 months with one.
+
+    Also, from `made_by`, the newest by each of the last 3 app versions and at each of the last 3 schema versions:
+    the last backup before an update, and the last an older version can still open however many fixes followed.
 
     Buckets are counted only where a snapshot exists, as restic's `forget` does, so a month with no backups
     (the drive was away) does not age the older ones out.
@@ -212,7 +227,32 @@ def snapshots_to_keep(names: Iterable[str]) -> set[str]:
                 break
             seen.append(bucket)
             kept.add(name)
+    made = made_by or {}
+    for version_of in (lambda by: by.app_version, lambda by: by.schema_version):
+        newest: dict[object, str] = {}
+        for _, name in dated:
+            version = version_of(made[name]) if name in made else None
+            if version is not None and len(newest) < KEEP_VERSIONS:
+                newest.setdefault(version, name)
+        kept.update(newest.values())
     return kept
+
+
+def _made_by(backup_dir: Path, names: Iterable[str]) -> dict[str, MadeBy]:
+    """What made each snapshot, by its manifest; one whose manifest cannot be read is left out."""
+    made = {}
+    for name in names:
+        try:
+            manifest = read_manifest(backup_dir / name)
+        except BackupError:
+            log.warning('backup retention: the manifest of %s cannot be read, so its version is not known', name)
+            continue
+        app, schema = manifest.get('app_version'), manifest.get('schema_version')
+        made[name] = MadeBy(
+            app if isinstance(app, str) and app and app != _UNKNOWN_VERSION else None,
+            schema if isinstance(schema, int) else None,
+        )
+    return made
 
 
 def list_snapshots(backup_dir: Path) -> list[str]:
@@ -232,7 +272,7 @@ def list_snapshots(backup_dir: Path) -> list[str]:
 def apply_retention(backup_dir: Path, *, protect: str) -> int:
     """Delete the snapshots retention does not keep (never `protect`); return how many are left."""
     names = list_snapshots(backup_dir)
-    keep = snapshots_to_keep(names) | {protect}
+    keep = snapshots_to_keep(names, _made_by(Path(backup_dir), names)) | {protect}
     left = len(names)
     for name in names:
         if name in keep:
@@ -493,7 +533,7 @@ def _app_version() -> str:
     try:
         return metadata.version('recipeasy')
     except metadata.PackageNotFoundError:
-        return 'unknown'
+        return _UNKNOWN_VERSION
 
 
 # ---- restoring ----

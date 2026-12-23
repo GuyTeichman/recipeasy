@@ -10,6 +10,7 @@ All notable changes to this project are documented here. The format follows
 - An import read by the model no longer stalls for seconds on a yield text with a very long run of spaces (#267).
 - A recipe with an absurdly large amount (1e308 g, as a line, yield, extra yield or measured weight) opens and shows the amount, "1e+305 kg", instead of failing with a server error, and so do its variants and shopping list (#327). A shopping list whose lines add up to more than a number can hold says which ingredient to check. Exports holding such an amount still import.
 - Importing an export with a number too large to read, such as `1e999`, in a variant's changes is refused with its place in the file named, instead of failing with a server error (#327).
+- The backup made just before an update is no longer deleted by another backup later the same day (#282). The newest backup made by each of the last 3 versions of Recipeasy, and at each of the last 3 database versions, is now kept, besides the daily, weekly and monthly ones: it is the only way back if an update fails. The steps for going back were also wrong, and are corrected in `docs/deploy.md`: install the previous version first, then restore.
 
 ## [0.5.0] - 2026-12-22
 
