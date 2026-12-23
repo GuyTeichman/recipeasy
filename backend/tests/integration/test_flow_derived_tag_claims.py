@@ -116,3 +116,55 @@ def test_reclassifying_an_ingredient_as_an_allergen_turns_the_claim_to_no_in_bas
         ('Invented amaranth bars', None),
         ('Invented amaranth bars', 'Less sweet'),
     ]
+
+
+def diet_tags(derived):
+    """The diet tags (vegan, vegetarian, pescatarian) a list of these shows, with their values."""
+    diets = ('vegan', 'vegetarian', 'pescatarian')
+    return {tag['key']: tag['value'] for tag in derived['tags'] if tag['key'] in diets and not tag['implied']}
+
+
+def test_only_the_strictest_diet_tag_is_listed_as_ingredients_are_added(client):
+    """Oats alone, then with egg, fish and an ingredient nobody classified (#409): the view and the search row agree."""
+    oats = ingredient(client, 'Test oats', flags=all_no())
+    egg = ingredient(client, 'Test egg', flags=all_no() | {'egg': True, 'animal_derived': True})
+    fish = ingredient(client, 'Test fish', flags=all_no() | {'fish': True, 'animal_derived': True})
+    mystery = ingredient(client, 'Test mystery')
+
+    def listed(title, *used):
+        lines = [{'quantity': 100, 'unit': 'g', 'ingredient_id': found['id']} for found in used]
+        recipe = post(client, '/api/recipes', {'title': title, 'lines': lines})
+        derived = view_tags(client, recipe['id'])
+        [hit] = get(client, '/api/search', q=title)
+        assert hit['derived_tags'] == derived
+        return derived
+
+    vegan = listed('Invented plain', oats)
+    assert diet_tags(vegan) == {'vegan': 'yes'}
+    # Every tag is still derived and returned, and the allergen facts are all listed.
+    assert tags_of(vegan) == dict.fromkeys(TAG_KEYS, 'yes')
+    assert {tag['key'] for tag in vegan['tags'] if tag['implied']} == {'vegetarian', 'pescatarian', 'kosher'}
+
+    assert diet_tags(listed('Invented eggy', oats, egg)) == {'vegan': 'no', 'vegetarian': 'yes'}
+    fishy = {'vegan': 'no', 'vegetarian': 'no', 'pescatarian': 'yes'}
+    assert diet_tags(listed('Invented fishy', oats, fish)) == fishy
+    # Nothing recorded about the mystery: no yes, so nothing is left out (rule 7).
+    unknown = dict.fromkeys(('vegan', 'vegetarian', 'pescatarian'), 'unknown')
+    assert diet_tags(listed('Invented mystery', oats, mystery)) == unknown
+
+    # What a list leaves out still counts in a filter.
+    assert search(client, derived=['vegetarian']) == [('Invented eggy', None), ('Invented plain', None)]
+    assert search(client, derived=['pescatarian']) == [
+        ('Invented eggy', None),
+        ('Invented fishy', None),
+        ('Invented plain', None),
+    ]
+
+
+def test_vegetarian_is_listed_beside_an_unknown_vegan(client):
+    # No meat, fish, shellfish or by-product, but whether it is animal-derived was never recorded.
+    flags = {key: False for key in FLAG_KEYS if key != 'animal_derived'}
+    syrup = ingredient(client, 'Test syrup', flags=flags)
+    lines = [{'quantity': 10, 'unit': 'g', 'ingredient_id': syrup['id']}]
+    recipe = post(client, '/api/recipes', {'title': 'Invented syrup', 'lines': lines})
+    assert diet_tags(view_tags(client, recipe['id'])) == {'vegan': 'unknown', 'vegetarian': 'yes'}

@@ -123,14 +123,6 @@
   font: inherit;
 }
 
-/* A base field a variant cannot change: still readable, plainly not editable. */
-.recipe-form input[readonly],
-.recipe-form textarea[readonly] {
-  border-style: dashed;
-  color: var(--muted);
-  background: transparent;
-}
-
 /* What a variant changes: a word on every marked item, the colour only a second cue. */
 .mark-badge {
   display: inline-block;
@@ -202,25 +194,158 @@
   background: #fff;
 }
 
-/* A variant editor's list of the base's lines and steps the variant leaves out (#281). */
-.removed-from-base {
-  margin: 0 0 1rem;
-  padding: 0.5rem 1rem 0.75rem;
-  border-left: 4px solid var(--muted);
-  border-radius: 0.25rem;
+/* ---- the variant editor (#377): the base's rows with the variant's changes marked in place ---- */
+
+.mark-badge-left-out {
+  color: #5f4d45;
+  background: #f1e4d6;
 }
 
-.removed-from-base h2 {
-  margin: 0.25rem 0;
-  font-size: 1.125rem;
+.variant-form .variant-name {
+  flex: none; /* a field's basis is a width, and the form is a column */
+  margin: 0;
 }
 
-.removed-from-base .broken-list button {
-  min-height: 2.75rem;
-  padding: 0.25rem 1rem;
-  border: 1px solid var(--muted);
-  border-radius: 0.5rem;
-  font: inherit;
-  background: #fff;
-  cursor: pointer;
+.change-rows {
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.change-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.375rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.change-row-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.change-row .mark-badge {
+  flex: none;
+  margin: 0;
+}
+
+.recipe-form .change-row button:not(.icon-button) {
+  flex: none;
+  padding: 0 0.625rem;
+  font-size: 0.875rem;
+}
+
+.change-row .icon-button,
+.change-card .icon-button {
+  flex: none;
+}
+
+.change-row-left-out .change-row-text {
+  color: var(--muted);
+}
+
+.change-group {
+  margin-top: 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+/* A row open to edit. */
+.change-card {
+  margin: 0.5rem 0;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--card);
+}
+
+.change-card-head {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.change-card-head .mark-badge {
+  margin: 0;
+}
+
+.change-card-actions {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.was-line {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+/* The place to insert a step is itself the rule between two of them. */
+.change-steps .change-row {
+  border-bottom: none;
+}
+
+.recipe-form .change-insert .insert-step {
+  position: static;
+  width: 100%;
+}
+
+/* As many details side by side as fit, each with its mark below it. */
+.change-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  gap: 0 0.75rem;
+  align-items: start;
+}
+
+.change-details .field {
+  margin-bottom: 0.25rem;
+}
+
+/* The two ends of the servings stay side by side. */
+.change-details .field-row {
+  flex-wrap: nowrap;
+}
+
+.change-details .field-row .field {
+  flex: 1 1 0;
+}
+
+.change-details .field-row label {
+  white-space: nowrap;
+}
+
+.change-detail-mark {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.5rem;
+  align-items: center;
+}
+
+.change-detail-mark .mark-badge {
+  margin: 0;
+}
+
+/* What is focused is scrolled clear of the sticky Save bar, as the tag results are: padding on the
+   page, not a margin on each input, as a text area is scrolled to by its caret. */
+html:has(.variant-form) {
+  scroll-padding-block: 1rem 6rem;
+}
+
+.variant-form .form-actions {
+  z-index: 1;
+  border-top: 1px solid var(--line);
+}
+
+.variant-form .form-actions .primary {
+  flex: 1;
+  max-width: 24rem;
 }

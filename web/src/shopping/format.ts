@@ -1,6 +1,7 @@
 import type {
   CombinedShoppingItemView,
   CombinedShoppingListView,
+  DisplayNote,
   NeedsReviewView,
   ShareView,
   ShoppingSourceView,
@@ -14,7 +15,8 @@ import type {
   ShoppingTotalView,
   SubRecipeProblem,
 } from '../api/generated/recipeasy.schemas';
-import { formatFactor, itemSizeLabel, NOTE_LABELS, REGION_LABELS } from '../recipe/format';
+import { formatFactor, itemSizeLabel, REGION_LABELS } from '../recipe/format';
+import { isolated, plural } from '../text';
 import { variantTitle } from '../variant/changes';
 
 /** The items under one top-level category, or the uncategorised (`category` null). */
@@ -107,6 +109,48 @@ export function totalText(total: ShoppingTotalView): string {
     .join(' ');
 }
 
+/**
+ * A total as a row's amount: what to buy, alone. A fraction of a whole item is the whole ones to buy
+ * ("2" for 1½ lemons, "4 large" for ≈ 3½ eggs); what else `totalText` says goes in `totalNotes`.
+ */
+export function amountText(total: ShoppingTotalView): string {
+  const { translation, buy_text: buy } = total;
+  const bare = { ...total, weight_text: null, has_range: false, not_scaled: false };
+  if (buy === null) {
+    return totalText({
+      ...bare,
+      translation: translation && { ...translation, weight_text: '' },
+    });
+  }
+  // A number of items to buy, so no longer "≈"; of the kitchen's own where it was given in those.
+  const own = translation && { item_size: translation.item_size, region_tag: null };
+  return totalText({ ...bare, ...own, text: buy, translation: null });
+}
+
+/**
+ * What goes beside a row's amount: what the recipes need where that is not what to buy ("needs 1½"),
+ * its weight, and what a cook should know about it. Why a total is not in the chosen units is told
+ * once for the list (`footnotes`), but for an egg of unknown region, which is another egg.
+ */
+export function totalNotes(total: ShoppingTotalView): string[] {
+  const needed = totalText({ ...total, not_scaled: false });
+  const weight = total.translation ? total.translation.weight_text : total.weight_text;
+  return [
+    ...(total.buy_text !== null
+      ? [`needs ${needed}`]
+      : [
+          // Bought as the number shown, so say that it is short: "2" for 2.1.
+          total.needs_over
+            ? `needs a little over ${totalText({ ...total, has_range: false, not_scaled: false })}`
+            : weight,
+          total.has_range && 'the most needed, from a range',
+        ]),
+    total.not_scaled && 'not scaled',
+    total.note === 'region_unknown' && 'region unknown',
+    assumedText(total),
+  ].filter((note) => typeof note === 'string' && note !== '') as string[];
+}
+
 /** What a translated total says before translation, "6 large (US) (300 g)"; null for any other. */
 export function untranslatedText(total: ShoppingTotalView): string | null {
   if (!total.translation) return null;
@@ -129,37 +173,145 @@ export function partText(part: ShoppingPartView): string {
   return [amount, size, part.weight_text && `(${part.weight_text})`].filter(Boolean).join(' ');
 }
 
-function amountsText<A extends ShoppingAmountsView | SourcedAmountsView>(
-  amounts: A,
-  where: (part: A['others'][number]) => string = (part) => part.recipe_title,
-  shares = '',
-): string {
+/** What an item of either list comes to. */
+export interface Amounted {
+  required: ShoppingAmountsView | SourcedAmountsView;
+  optional: ShoppingAmountsView | SourcedAmountsView;
+}
+
+/** The parts of an item that its row is made from. */
+type Item = Amounted & Pick<ShoppingItemView, 'name'>;
+type Amounts = Item['required'];
+type Part = Amounts['others'][number];
+
+const isEmpty = (amounts: Amounts) => amounts.totals.length === 0 && amounts.others.length === 0;
+
+/** Whether a line's amount was typed but how much of it is needed is unknown: never shown as an amount to buy. */
+const unknownAmount = (part: Part) => part.excluded === 'sub_recipe_amount_unknown';
+
+const unique = (texts: string[]) => [...new Set(texts)];
+
+/** An item's amount to buy, and what goes beside it. */
+function rowText(amounts: Amounts): { amount: string; notes: string[] } {
+  const typed = amounts.others.filter((part) => !unknownAmount(part));
+  const unknown = amounts.others.filter(unknownAmount);
+  const asWritten = unique(unknown.map(partText).filter(Boolean)).map(
+    (text) => `${text} as written`,
+  );
+  if (amounts.totals.length > 0) {
+    return {
+      amount: amounts.totals.map(amountText).join(' + '),
+      notes: unique([
+        ...amounts.totals.flatMap(totalNotes),
+        ...typed.map((part) => `+ ${partText(part) || 'some, no amount given'}`),
+        ...(unknown.length > 0 ? ['+ an unknown amount', ...asWritten] : []),
+      ]),
+    };
+  }
+  const words = unique(typed.map((part) => partText(part) || 'no amount given'));
+  return {
+    amount: [...words, ...(unknown.length > 0 ? ['amount unknown'] : [])].join(' + '),
+    notes: asWritten,
+  };
+}
+
+/** What an item's row says to buy, as one text to tell whether it still says the same; not to show. */
+export function toBuy({ required, optional }: Amounted): string {
+  return [required, optional]
+    .map(({ totals, others }) => [...totals.map(amountText), others.length].join(' + '))
+    .join(' | ');
+}
+
+/**
+ * An item's row: the amount to buy, and its notes. Optional amounts are never added in: they are a
+ * note of their own, or, of an item only optional lines ask for, the amount, said to be optional.
+ */
+export function itemRow(
+  item: Item,
+  sharesOf: (which: 'required' | 'optional') => string = () => '',
+): { amount: string; notes: string[] } {
+  const optional = rowText(item.optional);
+  const withShares = (notes: string[], which: 'required' | 'optional') =>
+    [...notes, sharesOf(which)].filter(Boolean);
+  if (isEmpty(item.required)) {
+    return {
+      amount: optional.amount,
+      notes: ['optional', ...withShares(optional.notes, 'optional')],
+    };
+  }
+  const required = rowText(item.required);
+  const beside = withShares(optional.notes, 'optional');
+  return {
+    amount: required.amount,
+    notes: [
+      ...withShares(required.notes, 'required'),
+      ...(isEmpty(item.optional)
+        ? []
+        : [`optional: ${optional.amount}${beside.length > 0 ? ` (${beside.join('; ')})` : ''}`]),
+    ],
+  };
+}
+
+const FOOTNOTES: Record<DisplayNote, string> = {
+  missing_density: 'Shown as entered, with no density recorded',
+  missing_weight_per_item: 'Shown as entered, with no weight per item recorded',
+  region_unknown: "Shown as entered, as the weight depends on the recipe's region",
+  unreadable_range: 'A range could not be read, so this is the most you will need',
+};
+
+/**
+ * What the amounts of a list need said once, each with the items it is about: why some are not in
+ * the chosen units, and what is rounded up to whole items.
+ */
+export function footnotes(items: readonly Item[]): string[] {
+  const totals = (item: Item) => [...item.required.totals, ...item.optional.totals];
+  const reasons = (Object.keys(FOOTNOTES) as DisplayNote[]).flatMap((note) => {
+    const names = items.filter((item) => totals(item).some((total) => total.note === note));
+    if (names.length === 0) return [];
+    return [`${FOOTNOTES[note]}: ${names.map((item) => isolated(item.name)).join(', ')}.`];
+  });
+  const rounded = items.some((item) => totals(item).some((total) => total.buy_text !== null));
   return [
-    // A total's note says why it is not in the chosen units ("No density recorded: shown as entered"),
-    // or which of its eggs were taken as the kitchen's sizes.
-    ...amounts.totals.map((t, index) => {
-      const notes = [t.note && NOTE_LABELS[t.note], assumedText(t)].filter(Boolean);
-      const text = notes.length > 0 ? `${totalText(t)} (${notes.join('; ')})` : totalText(t);
-      // Where the totals come from, after the last of them: "475 g (Cake 375 g, Cookies 100 g)".
-      return shares && index === amounts.totals.length - 1 ? `${text} (${shares})` : text;
-    }),
-    ...amounts.others.map((part) => `${partText(part)} (${where(part)}: ${excludedLabel(part)})`),
-  ].join(' + ');
+    // "Some": 2.1 lemons, shown as "2", are 2 to buy, and "1½ cans" stays as it is.
+    ...(rounded
+      ? ['Some amounts are rounded up to whole items, with what is needed beside them.']
+      : []),
+    ...reasons,
+  ];
 }
 
-function isEmpty(amounts: ShoppingAmountsView | SourcedAmountsView): boolean {
-  return amounts.totals.length === 0 && amounts.others.length === 0;
+/** One item as a line of plain text: "Butter: 563 g", "Lemon: 2 (needs 1½)". */
+export function itemText(
+  item: Item,
+  sharesOf?: (which: 'required' | 'optional') => string,
+): string {
+  const { amount, notes } = itemRow(item, sharesOf);
+  return `${item.name}: ${amount}${notes.length > 0 ? ` (${notes.join('; ')})` : ''}`;
 }
 
-/** One item as a line of plain text: "Butter: 563 g", "Hazelnuts: 40 g; optional: 100 g". */
-export function itemText(item: ShoppingItemView): string {
-  const required = isEmpty(item.required) ? null : amountsText(item.required);
-  const optional = isEmpty(item.optional) ? null : `optional: ${amountsText(item.optional)}`;
-  return `${item.name}: ${[required, optional].filter(Boolean).join('; ')}`;
+/** The items of a list as plain text, under their headings, then what the amounts need said. */
+function itemsText<T extends Item & { category: ShoppingCategoryView | null }>(
+  items: readonly T[],
+  line: (item: T) => string,
+): string[] {
+  // Nothing to say about buying: the rest may be ticked, at home, or unknown (rule 7).
+  if (items.length === 0) return ['Nothing left on the list.'];
+  const said = footnotes(items);
+  return [...groupedText(items, line), ...(said.length > 0 ? ['', ...said] : [])];
 }
 
-/** The whole list as plain text, to paste into a note or a message. */
-export function listText(list: ShoppingListView, title: string): string {
+/** What is left out as probably at home, by name: whoever shops with the text may know better. */
+function atHomeText(items: readonly Item[]): string[] {
+  if (items.length === 0) return [];
+  return ['', `Not listed, probably at home: ${items.map((item) => item.name).join(', ')}`];
+}
+
+/** The whole list as plain text, `atHome` named at the end, to paste into a note or a message. */
+export function listText(
+  list: ShoppingListView,
+  title: string,
+  atHome: readonly Item[] = [],
+): string {
   const scaled = list.factor === 1 ? '' : ` (${formatFactor(list.factor)})`;
   const lines = [
     `Shopping list: ${title}${scaled}`,
@@ -169,13 +321,13 @@ export function listText(list: ShoppingListView, title: string): string {
         `${needsReviewTitle(stale)} needs review: some of its changes no longer apply, so check the list.`,
     ),
     '',
-    ...groupedText(list.items, itemText),
+    ...itemsText(list.items, (item) => itemText(item)),
   ];
   if (list.flagged.length > 0) {
     lines.push('', 'Check:');
     lines.push(...list.flagged.map((f) => `- ${f.title}: ${PROBLEM_LABELS[f.problem]}`));
   }
-  return lines.join('\n');
+  return [...lines, ...atHomeText(atHome)].join('\n');
 }
 
 // --- a list across several recipes -----------------------------------------------------------------
@@ -239,42 +391,71 @@ export function sharesText(
   );
 }
 
-/** Where a line that is not added up comes from: "Cake", or "Cake › Sponge" from a sub-recipe. */
-export function partSource(
-  part: { recipe_title: string; source: number },
+/** "For 1 recipe", "For 3 recipes". */
+export const forRecipes = (count: number): string => `For ${plural(count, 'recipe')}`;
+
+/** Where an item comes from, one line for each recipe: what its own lines come to. */
+export interface SourceLine {
+  label: string;
+  text: string;
+}
+
+/** An unsummed line as told apart from its item's totals: "to taste (no amount given, in Sauce)". */
+function unsummedText(part: Part, inRecipe: string, optional: boolean): string {
+  const place = part.recipe_title === inRecipe ? '' : `, in ${isolated(part.recipe_title)}`;
+  const amount = partText(part);
+  const why = `${excludedLabel(part)}${place}`;
+  return `${optional ? 'optional ' : ''}${amount ? `${amount} (${why})` : why}`;
+}
+
+/** What each chosen recipe with an item asks of it, its unsummed lines with why. */
+export function sourceLines(
+  item: CombinedShoppingItemView,
   sources: ShoppingSourceView[],
   labels: string[],
-): string {
-  const label = labels[part.source] ?? '';
-  return sources[part.source]?.title === part.recipe_title
-    ? label
-    : `${label} › ${part.recipe_title}`;
+): SourceLine[] {
+  return item.by_source.map((share) => {
+    const own = (amounts: SourcedAmountsView, optional: boolean) =>
+      amounts.others
+        .filter((part) => part.source === share.source)
+        .map((part) => unsummedText(part, sources[share.source]?.title ?? '', optional));
+    return {
+      label: labels[share.source] ?? '',
+      text: [
+        ...share.required.map(totalText),
+        ...own(item.required, false),
+        ...share.optional.map((total) => `optional ${totalText(total)}`),
+        ...own(item.optional, true),
+      ].join(' + '),
+    };
+  });
+}
+
+/** The lines of one recipe's item that are not added up, each by the recipe or sub-recipe it is in. */
+export function unsummedLines(item: Item): SourceLine[] {
+  return ([item.required, item.optional] as const).flatMap((amounts) =>
+    amounts.others.map((part) => ({
+      label: part.recipe_title,
+      text: unsummedText(part, part.recipe_title, amounts === item.optional),
+    })),
+  );
 }
 
 /** One item of a list across several recipes as a line of plain text, with the shares of a shared total. */
-export function combinedItemText(
-  item: CombinedShoppingItemView,
-  list: CombinedShoppingListView,
-  labels: string[],
-): string {
-  const where = (part: { recipe_title: string; source: number }) =>
-    partSource(part, list.sources, labels);
+export function combinedItemText(item: CombinedShoppingItemView, labels: string[]): string {
   // One recipe's share is the total itself: name the shares only when several add up.
-  const shares = (which: 'required' | 'optional') => {
-    const adding = item.by_source.filter((share) => share[which].length > 0);
-    return adding.length > 1 ? sharesText(item.by_source, labels, which) : '';
-  };
-  const required = isEmpty(item.required)
-    ? null
-    : amountsText(item.required, where, shares('required'));
-  const optional = isEmpty(item.optional)
-    ? null
-    : `optional: ${amountsText(item.optional, where, shares('optional'))}`;
-  return `${item.name}: ${[required, optional].filter(Boolean).join('; ')}`;
+  return itemText(item, (which) =>
+    item.by_source.filter((share) => share[which].length > 0).length > 1
+      ? sharesText(item.by_source, labels, which)
+      : '',
+  );
 }
 
 /** A list across several recipes as plain text, to paste into a note or a message. */
-export function combinedListText(list: CombinedShoppingListView): string {
+export function combinedListText(
+  list: CombinedShoppingListView,
+  atHome: readonly Item[] = [],
+): string {
   const labels = sourceLabels(list.sources);
   const named = list.sources.map((source, index) => scaledSourceLabel(source, labels[index]!));
   const lines = [
@@ -284,7 +465,7 @@ export function combinedListText(list: CombinedShoppingListView): string {
         `${needsReviewTitle(stale)} needs review: some of its changes no longer apply, so check the list.`,
     ),
     '',
-    ...groupedText(list.items, (item) => combinedItemText(item, list, labels)),
+    ...itemsText(list.items, (item) => combinedItemText(item, labels)),
   ];
   if (list.flagged.length > 0) {
     lines.push('', 'Check:');
@@ -294,5 +475,5 @@ export function combinedListText(list: CombinedShoppingListView): string {
       ),
     );
   }
-  return lines.join('\n');
+  return [...lines, ...atHomeText(atHome)].join('\n');
 }
