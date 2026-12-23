@@ -434,6 +434,66 @@ describe('RecipeForm', () => {
     expect(Object.keys(saved(onSubmit).lines[0] ?? {})).not.toContain('quantity');
   });
 
+  describe('an amount saved before its two units were summed', () => {
+    const reading = async () => ({ quantity: 1.125, problem: null });
+    const old = () => {
+      const draft = flapjack();
+      const line: LineDraft = {
+        ...draft.lines[0]!,
+        quantityText: '1 lb 2 oz',
+        known: { quantityText: '1 lb 2 oz', quantity: 1, unit: 'lb' },
+        unit: 'lb',
+      };
+      const onSubmit = renderForm({ ...draft, lines: [line], steps: [] }, undefined, {
+        readQuantity: reading,
+      });
+      return { onSubmit, line: within(screen.getByRole('listitem', { name: 'Ingredient 1' })) };
+    };
+    const save = async (onSubmit: ReturnType<typeof old>['onSubmit']) => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+      return saved(onSubmit).lines[0];
+    };
+
+    it('says what it was read as, and changes nothing by itself', async () => {
+      const { onSubmit, line } = old();
+      expect(await line.findByText('Read as 1 lb when it was saved.')).toBeVisible();
+      expect(await save(onSubmit)).toMatchObject({ quantity_text: '1 lb 2 oz', quantity: 1 });
+    });
+
+    it('is read again at a tap', async () => {
+      const { onSubmit, line } = old();
+      fireEvent.click(await line.findByRole('button', { name: 'Read as 1 lb 2 oz (1.125 lb)' }));
+      expect(await line.findByText('= 1.125 lb')).toBeVisible();
+      expect(line.queryByRole('button', { name: /^Read as/ })).toBeNull();
+      expect(await save(onSubmit)).not.toHaveProperty('quantity');
+    });
+
+    it('is read again once typed again, though the text is the same', async () => {
+      const { onSubmit, line } = old();
+      const amount = line.getByLabelText('Amount');
+      fireEvent.change(amount, { target: { value: '1 lb 2 o' } });
+      fireEvent.change(amount, { target: { value: '1 lb 2 oz' } });
+      const sent = await save(onSubmit);
+      expect(sent).toMatchObject({ quantity_text: '1 lb 2 oz' });
+      expect(sent).not.toHaveProperty('quantity');
+    });
+  });
+
+  it('refuses a changed title over 50 characters, and lets a stored one be', async () => {
+    const stored = 'Invented flapjack '.repeat(4).trim(); // 71
+    const onSubmit = renderForm({ ...flapjack(), title: stored });
+    const title = screen.getByLabelText('Title');
+    fireEvent.change(title, { target: { value: `${stored}s` } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(title).toHaveAccessibleDescription('At most 50 characters, and this is 72: shorten it.');
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.change(title, { target: { value: stored } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+  });
+
   it('says under each amount what the line will store, in its unit', async () => {
     // The server's readings, worked out by hand: the lone bracketed 120 g stands in on a line in g; in
     // cups the leading 1/2 is the amount; "1/2 cup" alone names another unit than g.

@@ -777,6 +777,41 @@ describe('variantErrorsToForm', () => {
   });
 });
 
+describe('an amount stored before "1 lb 2 oz" was summed', () => {
+  /** The shortbread with its sugar "1 lb 2 oz", stored as 1 lb. */
+  const old = () => {
+    const base = shortbread();
+    return {
+      ...base,
+      lines: base.lines.map((l) =>
+        l.id === 'l-sugar' ? { ...l, quantity_text: '1 lb 2 oz', quantity: 1, unit: 'lb' } : l,
+      ),
+    };
+  };
+  const initial = () => draftFromRecipe(old(), titles);
+  const operations = (patch: Partial<RecipeDraft['lines'][number]>) =>
+    diff(editLine(initial(), 'l-sugar', patch), { base: old(), initial: initial() }).operations;
+
+  it('goes along as stored with another change to its line', () => {
+    expect(operations({ prepNote: 'caster' })).toMatchObject([
+      {
+        op: 'replace_line',
+        line: { quantity_text: '1 lb 2 oz', quantity: 1, prep_note: 'caster' },
+      },
+    ]);
+  });
+
+  it('is read again once typed again, though the text is the base’s', () => {
+    expect(operations({ known: undefined })).toEqual([
+      {
+        op: 'replace_line',
+        line_id: 'l-sugar',
+        line: { quantity_text: '1 lb 2 oz', unit: 'lb', ingredient_id: 'i-sugar' },
+      },
+    ]);
+  });
+});
+
 describe('review fixes', () => {
   it('makes no replacement for an amount typed back to the base’s text', () => {
     // The variant replaced the sugar with 30 g; the cook types the base's "50 g" back.

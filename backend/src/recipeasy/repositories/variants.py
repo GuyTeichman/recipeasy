@@ -258,17 +258,21 @@ def _prepared(
 
     An operation exactly as in `kept` (the stored version) skips the database checks: what it names may
     have changed since it was saved (a sub-recipe since edited to contain the base), and refusing it then
-    would stop a variant being sent back as read. Its line bodies are read as stored ones too (`validate_recipe`). New
-    and changed bodies are checked in full.
+    would stop a variant being sent back as read. New and changed bodies are checked in full, but for an amount
+    (text, number and unit) the base or the stored version has: it is read as a stored one (`validate_recipe`),
+    whatever else of the line changed.
     """
     unchanged = Counter(_stored_form(op) for op in kept)
+    amounts = _stored_amounts(conn, variant.base_recipe_id, kept)
     prepared = []
     for index, op in enumerate(variant.operations):
         if isinstance(op, AddLine | ReplaceLine):
             loc = ('operations', index, 'line')
             line_id = op.line.id if isinstance(op, AddLine) else op.line_id
             body = op.line
-            as_stored = unchanged[_stored_form(op)] > 0
+            as_stored = (
+                'quantity' in body.model_fields_set and (body.quantity_text, body.quantity, body.unit) in amounts
+            )
             if body.sub_recipe_id is not None:
                 row = conn.execute('SELECT yield_unit FROM recipe WHERE id = ?', (body.sub_recipe_id,)).fetchone()
                 if row is None:
@@ -297,6 +301,17 @@ def _prepared(
             )
         prepared.append(op)
     return tuple(prepared)
+
+
+def _stored_amounts(
+    conn: sqlite3.Connection, base_recipe_id: str, kept: tuple[Operation, ...]
+) -> set[tuple[str | None, float | None, str | None]]:
+    """The amounts, as (text, number, unit), of the base's lines and of those the stored version puts in."""
+    rows = conn.execute(
+        'SELECT quantity_text, quantity, unit FROM ingredient_line WHERE recipe_id = ?', (base_recipe_id,)
+    )
+    bodies = (op.line for op in kept if isinstance(op, AddLine | ReplaceLine))
+    return {tuple(row) for row in rows} | {(body.quantity_text, body.quantity, body.unit) for body in bodies}
 
 
 def _stored_form(op: Operation) -> str:

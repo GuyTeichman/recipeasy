@@ -264,7 +264,7 @@ when it is next edited (`validate_recipe`, `stored`); for the yields, only when 
 Two later tightenings are treated the same way. A title or a variant's name is at most 50 characters, and a line with
 the text "1 lb 2 oz" holds their sum, 1.125, where it once held 1. An import keeps a longer name and the number as
 exported (a line body with no `quantity` is read as it was then, as 1), and an edit is checked only where it changes
-the name, or the line's amount or unit.
+the name, or the line's amount or unit; a variant's line may have the amount its base's line or its stored version has.
 
 ## What an import checks
 
