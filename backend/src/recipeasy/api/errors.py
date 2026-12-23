@@ -1,7 +1,10 @@
-"""Domain errors as HTTP responses: 404 not found, 409 conflict, 413/415 refused photo or import, 422 invalid field."""
+"""Errors as HTTP responses: 404 not found, 409 conflict, 413/415 refused photo or import, 422 invalid field, and
+503 busy or 500 for what no route expects."""
 
 import email.message
+import logging
 import math
+import sqlite3
 from typing import Any, Literal
 
 from fastapi import FastAPI, Request
@@ -14,6 +17,8 @@ from recipeasy.domain.errors import ConflictError, IdTakenError, InvalidFieldErr
 from recipeasy.imports import OriginalTooLargeError, UnsupportedOriginalError
 from recipeasy.photos import ImageTooLargeError, UnsupportedImageError
 from recipeasy.services.library_import import ImportTooLargeError
+
+log = logging.getLogger(__name__)
 
 
 class ErrorMessage(BaseModel):
@@ -139,7 +144,23 @@ def _safe(value: Any) -> Any:
 
 
 def install_error_handlers(app: FastAPI) -> None:
-    """Register the handlers that turn domain errors into responses."""
+    """Register the handlers that turn domain errors, and any other, into responses."""
+
+    @app.exception_handler(Exception)
+    async def _unexpected(request: Request, exc: Exception) -> JSONResponse:
+        # The path only: a query may hold what the cook searched for. The client is told nothing of the error itself.
+        log.error('%s %s failed', request.method, request.url.path, exc_info=exc)
+        detail = 'Something went wrong on the server. Its log has the details.'
+        return JSONResponse(status_code=500, content={'detail': detail})
+
+    @app.exception_handler(sqlite3.OperationalError)
+    async def _database_busy(request: Request, exc: sqlite3.OperationalError) -> JSONResponse:
+        # The low byte: an extended code (SQLITE_BUSY_SNAPSHOT) keeps its kind there.
+        if getattr(exc, 'sqlite_errorcode', 0) & 0xFF not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+            raise exc
+        log.warning('%s %s: the database was busy: %s', request.method, request.url.path, exc)
+        detail = 'Recipeasy is busy saving something else. Try again in a moment.'
+        return JSONResponse(status_code=503, content={'detail': detail}, headers={'Retry-After': '1'})
 
     @app.exception_handler(RequestValidationError)
     async def _request_invalid(request: Request, exc: RequestValidationError) -> JSONResponse:
