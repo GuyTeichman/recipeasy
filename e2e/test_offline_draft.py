@@ -26,6 +26,21 @@ def wait_until_answered_offline(page: Page, path: str) -> None:
         page.wait_for_timeout(50)
 
 
+def test_an_offline_copy_of_another_version_is_dropped(page: Page, server):
+    """An update that changes what the copy holds names it anew, and the old one goes (#363)."""
+    # On a page of the same origin with no app on it, so the old copy is there before the worker is.
+    page.goto(f'{server.url}/api/health')
+    page.evaluate("""async () => {
+        await (await caches.open('recipeasy-offline-v0')).put('/api/recipes', new Response('{"another": "shape"}'));
+        await caches.open('not-the-offline-copy');
+    }""")
+    page.goto(server.url)
+    wait_until_answered_offline(page, '/api/recipes')
+    names = page.evaluate('() => caches.keys()')
+    assert 'recipeasy-offline-v0' not in names
+    assert {'recipeasy-offline-v1', 'not-the-offline-copy'} <= set(names)
+
+
 def test_a_recipe_typed_offline_is_kept_on_the_device_and_uploaded_when_back(page: Page, server):
     assert server.api.post('/api/ingredients', json={'name': 'Test rye flour'}).status_code == 201
     # The catalogue loaded online, so the form's ingredient picker has it in memory once the browser is offline (the
