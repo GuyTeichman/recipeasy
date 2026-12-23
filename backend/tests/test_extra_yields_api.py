@@ -373,31 +373,38 @@ def test_a_client_from_before_extra_yields_is_told_why_it_cannot_clear_the_yield
 
 @pytest.fixture
 def pair(client, tmp_path):
-    """Cookies (480 g flour) yielding 24 cookies, or 12 cookie, and a trifle taking "6 cookie": half of the 12.
+    """Cookies (480 g flour) yielding 24 cookies, or 12 cookie, and a trifle taking "6 cookie": half of the 12."""
+    cookies, trifle_id = stored_pair(client, tmp_path, (24, 'cookies'), (12, 'cookie'), taking=6)
+    assert taken(client, trifle_id) == (0.5, ['240 g'])
+    return cookies, trifle_id
 
-    A save refuses the two yields now, so they come in as such a library would: written under another word, exported,
-    the word changed in the file, and imported.
+
+def stored_pair(client, tmp_path, main, extra, *, taking, **fields):
+    """Cookies (480 g flour) with two yields a save refuses together, and the id of a recipe taking `taking` of the
+    extra one's unit. They come in as an older library would: written under another word, exported, the word changed
+    in the file, and imported.
     """
     with TestClient(create_app(data_dir=tmp_path / 'source')) as source:
         flour = post(source, '/api/ingredients', {'name': 'Sample flour', 'density_g_per_ml': 0.5})['id']
         cookies = {
             'title': 'Sample cookies',
-            'yield_quantity': 24,
-            'yield_unit': 'cookies',
-            'extra_yields': [{'quantity': 12, 'unit': 'biscuit'}],
+            'yield_quantity': main[0],
+            'yield_unit': main[1],
+            'extra_yields': [{'quantity': extra[0], 'unit': 'biscuit'}],
             'lines': [{'ingredient_id': flour, 'quantity_text': '480 g', 'quantity': 480, 'unit': 'g'}],
-        }
+        } | fields
         cookies_id = post(source, '/api/recipes', cookies)['id']
-        trifle_id = cake_taking(source, {'id': cookies_id}, '6', 6, 'biscuit')['id']
+        trifle_id = cake_taking(source, {'id': cookies_id}, str(taking), taking, 'biscuit')['id']
         exported = source.get('/api/export').content
     changed = io.BytesIO()
     with zipfile.ZipFile(io.BytesIO(exported)) as old, zipfile.ZipFile(changed, 'w') as new:
         for name in old.namelist():
             data = old.read(name)
-            new.writestr(name, data.replace(b'"biscuit"', b'"cookie"') if name == 'recipeasy.json' else data)
+            if name == 'recipeasy.json':
+                data = data.replace(b'"biscuit"', f'"{extra[1]}"'.encode())
+            new.writestr(name, data)
     response = client.post('/api/export/import', files={'file': ('export.zip', changed.getvalue(), 'application/zip')})
     assert response.status_code == 201, response.text
-    assert taken(client, trifle_id) == (0.5, ['240 g'])
     return client.get(f'/api/recipes/{cookies_id}').json(), trifle_id
 
 
@@ -471,10 +478,83 @@ def test_a_changed_yield_pair_is_refused(client, pair, changes):
     assert ['body', 'extra_yields', 0, 'unit'] in [error['loc'] for error in response.json()['detail']]
 
 
-def test_renaming_a_yield_to_its_singular_is_checked_by_what_a_line_takes(client):
-    # 6 of 24 is a quarter, and of 24 again still is: fine. Of 30 it is a fifth, in a word that line does not name.
-    pieces = post(client, '/api/recipes', {'title': 'Sample rolls', 'yield_quantity': 24, 'yield_unit': 'rolls'})
-    cake_taking(client, pieces, '6', 6, 'rolls')
-    path = f'/api/recipes/{pieces["id"]}'
-    assert client.put(path, json=put_body(pieces, yield_quantity=30, yield_unit='roll')).status_code == 409
-    assert client.put(path, json=put_body(pieces, yield_unit='roll')).status_code == 200
+@pytest.mark.parametrize(
+    ('main', 'extras', 'line', 'changes', 'before', 'after'),
+    [
+        # 1 of 1 loaf is all of it (480 g), of 2 loaves half; 2 of 2 is all, of 1 loaf twice it.
+        ((1, 'loaf'), [], (1, 'loaf'), {'yield_quantity': 2, 'yield_unit': 'loaves'}, (1, '480 g'), (0.5, '240 g')),
+        ((2, 'loaves'), [], (2, 'loaves'), {'yield_quantity': 1, 'yield_unit': 'loaf'}, (1, '480 g'), (2, '960 g')),
+        (
+            (4, 'layers'),
+            [{'quantity': 1, 'unit': 'cake'}],
+            (1, 'cake'),
+            {'extra_yields': [{'quantity': 2, 'unit': 'cakes'}]},
+            (1, '480 g'),
+            (0.5, '240 g'),
+        ),
+        # 6 of 24 is a quarter, of 30 a fifth.
+        ((24, 'rolls'), [], (6, 'rolls'), {'yield_quantity': 30, 'yield_unit': 'roll'}, (0.25, '120 g'), (0.2, '96 g')),
+        ((24, 'rolls'), [], (6, 'rolls'), {'yield_unit': 'roll'}, (0.25, '120 g'), (0.25, '120 g')),
+    ],
+)
+def test_a_new_count_may_change_the_yield_to_its_singular_or_plural(client, main, extras, line, changes, before, after):
+    flour = post(client, '/api/ingredients', {'name': 'Sample flour', 'density_g_per_ml': 0.5})['id']
+    bread = {
+        'title': 'Sample bread',
+        'yield_quantity': main[0],
+        'yield_unit': main[1],
+        'extra_yields': extras,
+        'lines': [{'ingredient_id': flour, 'quantity_text': '480 g', 'quantity': 480, 'unit': 'g'}],
+    }
+    bread = post(client, '/api/recipes', bread)
+    parent_id = cake_taking(client, bread, str(line[0]), *line)['id']
+    assert taken(client, parent_id) == (pytest.approx(before[0]), [before[1]])
+    response = client.put(f'/api/recipes/{bread["id"]}', json=put_body(bread, **changes))
+    assert response.status_code == 200, response.text
+    assert taken(client, parent_id) == (pytest.approx(after[0]), [after[1]])
+
+
+def test_a_main_weight_cannot_move_beside_the_measured_weight(client):
+    # 250 of the 500 g yield is half; beside "2 layers" it would be 250 of the measured 480 g, 0.52.
+    flour = post(client, '/api/ingredients', {'name': 'Sample flour', 'density_g_per_ml': 0.5})['id']
+    sponge = {
+        'title': 'Sample sponge',
+        'yield_quantity': 500,
+        'yield_unit': 'g',
+        'measured_weight_g': 480,
+        'lines': [{'ingredient_id': flour, 'quantity_text': '480 g', 'quantity': 480, 'unit': 'g'}],
+    }
+    sponge = post(client, '/api/recipes', sponge)
+    parent_id = cake_taking(client, sponge, '250', 250, 'g')['id']
+    body = put_body(sponge, yield_quantity=2, yield_unit='layers', extra_yields=[{'quantity': 500, 'unit': 'g'}])
+    response = client.put(f'/api/recipes/{sponge["id"]}', json=body)
+    assert response.status_code == 422, response.text
+    assert [error['loc'] for error in response.json()['detail']] == [['body', 'extra_yields', 0, 'unit']]
+    assert taken(client, parent_id) == (0.5, ['240 g'])
+
+
+def test_a_pair_in_words_the_unit_table_has_learned_is_checked_the_same(client, tmp_path):
+    # 6 is taken of the main 24, a quarter; with that yield gone it would be of the 12, half.
+    pieces, parent_id = stored_pair(client, tmp_path, (24, 'pieces'), (12, 'pièces'), taking=6)
+    assert taken(client, parent_id) == (0.25, ['120 g'])
+    path, twelve = f'/api/recipes/{pieces["id"]}', {'quantity': 12, 'unit': 'pièces'}
+    refused = client.put(path, json=put_body(pieces, yield_quantity=1, yield_unit='tray', extra_yields=[twelve]))
+    assert refused.status_code == 409, refused.text
+    assert 'Sample frosted cake' in refused.json()['detail']
+    # Without the 12 the line still takes its quarter.
+    assert client.put(path, json=put_body(pieces, extra_yields=[])).status_code == 200
+    assert taken(client, parent_id) == (0.25, ['120 g'])
+
+
+def test_a_stored_weight_beside_the_measured_weight_is_checked_the_same(client, tmp_path):
+    # 300 g is taken of the measured 1000 g, 0.3; without that it would be of the 900 g, a third.
+    layers, parent_id = stored_pair(client, tmp_path, (2, 'layers'), (900, 'g'), taking=300, measured_weight_g=1000)
+    assert taken(client, parent_id) == (0.3, ['144 g'])
+    path, nine = f'/api/recipes/{layers["id"]}', {'quantity': 900, 'unit': 'g'}
+    refused = client.put(path, json=put_body(layers, measured_weight_g=None, extra_yields=[nine]))
+    assert refused.status_code == 409, refused.text
+    assert 'Sample frosted cake' in refused.json()['detail']
+    # Untouched, or without the 900 g, it is saved.
+    assert client.put(path, json=put_body(layers, title='Sample layers', extra_yields=[nine])).status_code == 200
+    assert client.put(path, json=put_body(layers, extra_yields=[])).status_code == 200
+    assert taken(client, parent_id) == (0.3, ['144 g'])
