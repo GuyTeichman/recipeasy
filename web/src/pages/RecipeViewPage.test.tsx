@@ -12,6 +12,7 @@ import { getOfflineState, reloadOfflineState } from '../offline/store';
 import { UNIT_PREFERENCE_KEY } from '../recipe/useUnitPreference';
 import { fakeApi } from '../test/fakeApi';
 import { renderApp, requestedUrls, stubApi, withoutVariants } from '../test/render';
+import { settled } from '../test/settled';
 import { lineView, recipeView, stepView, subRecipeView, tagOut } from '../test/builders';
 
 function line(fields: Partial<LineView> & Pick<LineView, 'id' | 'name'>): LineView {
@@ -182,7 +183,7 @@ describe('recipe view', () => {
       const shown = await tagsShown(new Promise((resolve) => (send = resolve)));
       expect(shown()).toEqual(['Swiss meringue', 'Frostings', 'French']);
       send([200, TAG_LIST.map(({ id, name, kind }) => ({ id, name, kind }))]);
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await settled();
       expect(shown()).toEqual(['Swiss meringue', 'Frostings', 'French']);
     });
   });
