@@ -10,6 +10,7 @@ import type {
   SubRecipeView,
   TagOut,
   VariantListEntryOut,
+  VariantSummaryOut,
 } from '../api/generated/recipeasy.schemas';
 
 /*
@@ -138,6 +139,7 @@ export function recipeView(fields: Partial<RecipeView> = {}): RecipeView {
     region_suggestion: { region: null, clues: [] },
     tags: [],
     derived_tags: null, // hidden, as for a variant that needs review; not "nothing recorded"
+    unrecorded_flags: [],
     flags: [],
     lines: [],
     steps: [],
@@ -205,6 +207,23 @@ export function variantListEntry(fields: Partial<VariantListEntryOut> = {}): Var
     problem: null,
     photo_url: null,
     tags: [],
+    created_at: AT,
+    updated_at: AT,
+    ...fields,
+  };
+}
+
+/** A variant in its recipe's own list, as GET /api/recipes/:id/variants sends it. */
+export function variantSummary(fields: Partial<VariantSummaryOut> = {}): VariantSummaryOut {
+  return {
+    id: 'v1',
+    name: 'Test variant',
+    status: 'ok',
+    stale_operation_count: 0,
+    change_count: 0,
+    derived_tags: null,
+    unreadable_reason: null,
+    photo_url: null,
     created_at: AT,
     updated_at: AT,
     ...fields,

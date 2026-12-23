@@ -29,6 +29,7 @@ class RecipePage:
     shown: ShownRecipe
     region_suggestion: RegionInference  # from the base's own text
     derived_tags: DerivedTags | None  # as resolved, unscaled; None when hidden
+    unrecorded_flags: tuple[resolved.UnrecordedFlags, ...]  # why a derived tag is unknown
 
 
 def recipe_page(
@@ -56,6 +57,7 @@ def recipe_page(
             ingredients[ingredient_id] = catalogue.get_ingredient(conn, ingredient_id)
         return ingredients[ingredient_id]
 
+    variant_id = None if variant is None else variant.id
     tree = resolution.scale_loaded(conn, recipe, top_factor, variant=variant)
     return RecipePage(
         base=recipe,
@@ -63,5 +65,6 @@ def recipe_page(
         units=units,
         shown=shown_recipe(tree, units, ingredient, settings.kitchen_region(conn)),
         region_suggestion=infer_region(recipe.lines, recipe.steps, ()),
-        derived_tags=resolved.derived_tags(conn, recipe.id, None if variant is None else variant.id),
+        derived_tags=resolved.derived_tags(conn, recipe.id, variant_id),
+        unrecorded_flags=resolved.unrecorded_flags(conn, recipe.id, variant_id),
     )

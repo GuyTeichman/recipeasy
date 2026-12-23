@@ -2841,7 +2841,7 @@
           "variants"
         ],
         "summary": "List Variants",
-        "description": "List a recipe's variants, ordered by name, each with its status and how many operations are stale now.",
+        "description": "List a recipe's variants, ordered by name, each with its status, its own derived tags and its change counts.",
         "operationId": "list_variants",
         "parameters": [
           {
@@ -13878,6 +13878,14 @@
             ],
             "description": "Diet and allergen tags of the recipe (or variant) as resolved, unscaled; null when hidden because a patch in its tree needs review or the tree cannot be resolved"
           },
+          "unrecorded_flags": {
+            "items": {
+              "$ref": "#/components/schemas/UnrecordedFlagsOut"
+            },
+            "type": "array",
+            "title": "Unrecorded Flags",
+            "description": "Why a derived tag is unknown (#338): each ingredient, sub-recipes included, with a flag not recorded, by name. Empty when `derived_tags` is null"
+          },
           "flags": {
             "items": {
               "$ref": "#/components/schemas/FlagReason"
@@ -13932,6 +13940,7 @@
           "region_suggestion",
           "tags",
           "derived_tags",
+          "unrecorded_flags",
           "flags",
           "lines",
           "steps"
@@ -17248,6 +17257,34 @@
         "title": "UnitOut",
         "description": "A known unit: its canonical name (what a line stores), a display label and its aliases."
       },
+      "UnrecordedFlagsOut": {
+        "properties": {
+          "ingredient_id": {
+            "type": "string",
+            "title": "Ingredient Id",
+            "description": "A lowercase uuid"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "flags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Flags"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ingredient_id",
+          "name",
+          "flags"
+        ],
+        "title": "UnrecordedFlagsOut",
+        "description": "An ingredient, and the diet and allergen flags it has no record of (`GET /api/derived-tags` names them)."
+      },
       "UrlImportIn": {
         "properties": {
           "url": {
@@ -18233,6 +18270,29 @@
             "title": "Stale Operation Count",
             "description": "How many of its operations do not apply to the base as it is now; null when unreadable"
           },
+          "change_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Count",
+            "description": "How many of its operations apply to the base as it is now; null when unreadable"
+          },
+          "derived_tags": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DerivedTagsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The variant's own diet and allergen tags, as on its view; null when hidden or unreadable"
+          },
           "unreadable_reason": {
             "anyOf": [
               {
@@ -18272,6 +18332,8 @@
           "name",
           "status",
           "stale_operation_count",
+          "change_count",
+          "derived_tags",
           "unreadable_reason",
           "photo_url",
           "created_at",
@@ -18558,6 +18620,14 @@
             ],
             "description": "Diet and allergen tags of the recipe (or variant) as resolved, unscaled; null when hidden because a patch in its tree needs review or the tree cannot be resolved"
           },
+          "unrecorded_flags": {
+            "items": {
+              "$ref": "#/components/schemas/UnrecordedFlagsOut"
+            },
+            "type": "array",
+            "title": "Unrecorded Flags",
+            "description": "Why a derived tag is unknown (#338): each ingredient, sub-recipes included, with a flag not recorded, by name. Empty when `derived_tags` is null"
+          },
           "flags": {
             "items": {
               "$ref": "#/components/schemas/FlagReason"
@@ -18628,6 +18698,7 @@
           "region_suggestion",
           "tags",
           "derived_tags",
+          "unrecorded_flags",
           "flags",
           "lines",
           "steps",

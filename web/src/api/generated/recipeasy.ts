@@ -5451,7 +5451,7 @@ export const getListVariantsUrl = (recipeId: string) => {
 };
 
 /**
- * List a recipe's variants, ordered by name, each with its status and how many operations are stale now.
+ * List a recipe's variants, ordered by name, each with its status, its own derived tags and its change counts.
  * @summary List Variants
  */
 export const listVariants = async (
@@ -5504,7 +5504,7 @@ export type ListVariantsQueryResult = NonNullable<Awaited<ReturnType<typeof list
 export type ListVariantsQueryError = ErrorType<ErrorMessage | HTTPValidationError>;
 
 /**
- * List a recipe's variants, ordered by name, each with its status and how many operations are stale now.
+ * List a recipe's variants, ordered by name, each with its status, its own derived tags and its change counts.
  * @summary List Variants
  */
 export function useListVariants<
@@ -5529,7 +5529,7 @@ export function useListVariants<
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listVariants>>, TError>;
 };
 /**
- * List a recipe's variants, ordered by name, each with its status and how many operations are stale now.
+ * List a recipe's variants, ordered by name, each with its status, its own derived tags and its change counts.
  * @summary List Variants
  */
 export function useListVariants<
@@ -5554,7 +5554,7 @@ export function useListVariants<
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listVariants>>, TError>;
 };
 /**
- * List a recipe's variants, ordered by name, each with its status and how many operations are stale now.
+ * List a recipe's variants, ordered by name, each with its status, its own derived tags and its change counts.
  * @summary List Variants
  */
 export function useListVariants<
@@ -5571,7 +5571,7 @@ export function useListVariants<
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listVariants>>, TError>;
 };
 /**
- * List a recipe's variants, ordered by name, each with its status and how many operations are stale now.
+ * List a recipe's variants, ordered by name, each with its status, its own derived tags and its change counts.
  * @summary List Variants
  */
 export function useListVariants<

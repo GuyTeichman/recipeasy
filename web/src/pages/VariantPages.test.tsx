@@ -26,6 +26,7 @@ import {
   stepOut,
   stepView,
   tagOut,
+  variantSummary,
 } from '../test/builders';
 
 // ---- an invented shortbread, its vegan variant, and what the API says about them ----
@@ -175,38 +176,23 @@ function veganView(): VariantView {
 }
 
 function summaries(): VariantSummaryOut[] {
-  const at = '2026-12-02T00:00:00Z';
   return [
-    {
+    variantSummary({
       id: 'v-chewy',
       name: 'chewy',
       status: 'needs_review',
       stale_operation_count: 1,
-      unreadable_reason: null,
-      photo_url: null,
-      created_at: at,
-      updated_at: at,
-    },
-    {
+      change_count: 1,
+    }),
+    variantSummary({
       id: 'v-future',
       name: 'future',
       status: 'unreadable',
       stale_operation_count: null,
+      change_count: null,
       unreadable_reason: 'patch format version 9 is newer than this Recipeasy knows',
-      photo_url: null,
-      created_at: at,
-      updated_at: at,
-    },
-    {
-      id: 'v-vegan',
-      name: 'vegan',
-      status: 'ok',
-      stale_operation_count: 0,
-      unreadable_reason: null,
-      photo_url: null,
-      created_at: at,
-      updated_at: at,
-    },
+    }),
+    variantSummary({ id: 'v-vegan', name: 'vegan', change_count: veganOps.length }),
   ];
 }
 

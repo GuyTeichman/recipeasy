@@ -30,6 +30,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from recipeasy import db, photos
 from recipeasy.api.auth import Owner, Reader
 from recipeasy.api.deps import Connection, DataDir
+from recipeasy.api.derived_tags import DerivedTagsOut
 from recipeasy.api.errors import CONFLICT, NOT_FOUND, TOO_LARGE, UNSUPPORTED
 from recipeasy.api.recipe_fields import Id, Name
 from recipeasy.api.recipe_photos import (
@@ -139,6 +140,12 @@ class VariantSummaryOut(BaseModel):
     stale_operation_count: int | None = Field(
         description='How many of its operations do not apply to the base as it is now; null when unreadable'
     )
+    change_count: int | None = Field(
+        description='How many of its operations apply to the base as it is now; null when unreadable'
+    )
+    derived_tags: DerivedTagsOut | None = Field(
+        description="The variant's own diet and allergen tags, as on its view; null when hidden or unreadable"
+    )
     unreadable_reason: str | None = Field(description='Why its patch cannot be read; null when it can')
     photo_url: str | None = Field(description=PHOTO_URL_DESCRIPTION)
     created_at: str
@@ -244,7 +251,7 @@ _AS_STORED = {'response_model_exclude_unset': True}
 
 @router.get('', dependencies=[Reader], responses=NOT_FOUND)
 def list_variants(conn: Connection, recipe_id: str) -> list[VariantSummaryOut]:
-    """List a recipe's variants, ordered by name, each with its status and how many operations are stale now."""
+    """List a recipe's variants, ordered by name, each with its status, its own derived tags and its change counts."""
     with db.read_snapshot(conn):  # the rows and their stale counts as of one moment
         entries = repo.list_variant_entries(conn, recipe_id)
         readable = [e.variant for e in entries if e.variant is not None]
@@ -252,12 +259,19 @@ def list_variants(conn: Connection, recipe_id: str) -> list[VariantSummaryOut]:
         if readable:  # the base and the lookups read once for the whole list
             base, lookups = recipe_repo.get_recipe(conn, recipe_id), resolution_repo.library(conn)
             stale = {v.id: variant_review.broken_operations(conn, v, base=base, library=lookups) for v in readable}
+        derived = {
+            entry.id: resolved_repo.derived_tags(conn, recipe_id, entry.id)
+            for entry in entries
+            if entry.variant is not None
+        }
     return [
         VariantSummaryOut(
             id=entry.id,
             name=entry.name,
             status='unreadable' if entry.variant is None else entry.variant.status,
             stale_operation_count=None if entry.variant is None else len(stale[entry.id]),
+            change_count=None if entry.variant is None else len(entry.variant.operations) - len(stale[entry.id]),
+            derived_tags=DerivedTagsOut.from_domain(derived.get(entry.id)),
             unreadable_reason=entry.unreadable_reason,
             photo_url=variant_photo_url(recipe_id, entry.id, entry.photo),
             created_at=entry.created_at,
