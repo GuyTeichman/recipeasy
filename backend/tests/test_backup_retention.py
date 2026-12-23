@@ -6,7 +6,7 @@ snapshot; the buckets overlap. Expected sets are listed by hand from a calendar.
 
 from datetime import UTC, datetime, timedelta
 
-from recipeasy.backup import snapshot_name, snapshots_to_keep
+from recipeasy.backup import MadeBy, snapshot_name, snapshots_to_keep
 
 
 def at(day: str, hour: int = 3) -> str:
@@ -65,24 +65,41 @@ def test_nothing_to_keep_from_nothing():
 def test_the_last_snapshot_before_an_update_outlives_a_later_one_the_same_day():
     # 0.4.0's last snapshot at 14:00, just before the update; 0.5.0 backs up at 15:00 and 22:00.
     versions = {
-        at('2026-12-10', 3): '0.4.0',
-        at('2026-12-10', 14): '0.4.0',
-        at('2026-12-10', 15): '0.5.0',
-        at('2026-12-10', 22): '0.5.0',
+        at('2026-12-10', 3): MadeBy('0.4.0', 29),
+        at('2026-12-10', 14): MadeBy('0.4.0', 29),
+        at('2026-12-10', 15): MadeBy('0.5.0', 29),
+        at('2026-12-10', 22): MadeBy('0.5.0', 29),
     }
     assert snapshots_to_keep(versions, versions) == {at('2026-12-10', 14), at('2026-12-10', 22)}
 
 
 def test_only_the_last_three_versions_keep_theirs():
     versions = {
-        at('2026-12-10', 1): '0.2.0',
-        at('2026-12-10', 2): '0.3.0',
-        at('2026-12-10', 3): '0.4.0',
-        at('2026-12-10', 4): '0.5.0',
+        at('2026-12-10', 1): MadeBy('0.2.0', 29),
+        at('2026-12-10', 2): MadeBy('0.3.0', 29),
+        at('2026-12-10', 3): MadeBy('0.4.0', 29),
+        at('2026-12-10', 4): MadeBy('0.5.0', 29),
     }
     assert snapshots_to_keep(versions, versions) == {at('2026-12-10', hour) for hour in (2, 3, 4)}
 
 
 def test_a_snapshot_whose_version_is_not_known_takes_no_versions_place():
     names = [at('2026-12-10', hour) for hour in (1, 2, 3)]
-    assert snapshots_to_keep(names, {names[0]: '0.4.0'}) == {names[0], names[2]}
+    assert snapshots_to_keep(names, {names[0]: MadeBy('0.4.0', None)}) == {names[0], names[2]}
+    assert snapshots_to_keep(names, {names[0]: MadeBy(None, 29)}) == {names[0], names[2]}
+
+
+def test_fixes_released_the_same_day_keep_the_last_snapshot_the_old_version_can_open():
+    # 0.6.0 migrated the database from 29 to 30, and two fixes followed: 0.5.0 can open only the first.
+    made_by = {
+        at('2026-12-10', 9): MadeBy('0.5.0', 29),
+        at('2026-12-10', 10): MadeBy('0.6.0', 30),
+        at('2026-12-10', 11): MadeBy('0.6.1', 30),
+        at('2026-12-10', 12): MadeBy('0.6.2', 30),
+    }
+    assert snapshots_to_keep(made_by, made_by) == set(made_by)
+
+
+def test_only_the_last_three_schema_versions_keep_theirs():
+    made_by = {at('2026-12-10', hour): MadeBy('0.5.0', 26 + hour) for hour in (1, 2, 3, 4)}
+    assert snapshots_to_keep(made_by, made_by) == {at('2026-12-10', hour) for hour in (2, 3, 4)}
