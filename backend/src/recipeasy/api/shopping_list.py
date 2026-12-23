@@ -1,75 +1,41 @@
 """GET .../shopping-list: every ingredient a recipe or variant needs, summed through its sub-recipes (#66).
 
-The list is worked out in the domain (`domain.shopping`) from the same resolved, scaled tree as the
-recipe view, and each total is shown with the view's own rules (`recipe_view.line_amount`): rounding,
-the chosen units, and eggs count first. Under metric weight, eggs summed across regions are given in the
-kitchen region's own eggs, to the nearest half or tenth where no whole count fits (the domain's
-`Total.kitchen`), with any eggs of unknown region it took as the kitchen's said. A count with no grams is
-shown as a count with the view's note on why, a free-text unit as a count in it ("6 cans"), and amount
-words by word ("2 pinches"), marked not scaled. A part that cannot be summed is shown beside the totals as
-the view would show its line.
+The list is worked out in the domain, from the same resolved, scaled tree as the recipe view: `shopping` adds it up
+and `shopping_display` says how each total reads. This only asks for the page (`services.shopping_list`) and
+describes it.
 
 POST /api/shopping-list makes one list for several recipes and variants, each scaled on its own, summed
-by the same rules (`domain.shopping.combined_shopping_list`), each total with every recipe's share. It is a
+by the same rules, each total with every recipe's share. It is a
 read sent as a POST: each chosen recipe is a small record with optional fields (variant, factor or target
 yield), which repeated query parameters could only carry as parallel lists that fall out of step when one
 is left out. Nothing is stored; the web app keeps the selection in its own URL.
 """
 
-import sqlite3
-from collections.abc import Callable, Collection, Iterator, Sequence
-from contextlib import contextmanager
-from dataclasses import dataclass
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 
-from recipeasy import db
 from recipeasy.api.auth import Reader
 from recipeasy.api.deps import Connection
 from recipeasy.api.errors import CONFLICT, NOT_FOUND
 from recipeasy.api.recipe_fields import Id
 from recipeasy.api.recipe_view import (
-    BAKER_UNITS,
     TARGETS_MEASURED_WEIGHT,
     Factor,
     TranslationView,
     YieldAmount,
-    line_amount,
-    scale_factor,
-    yield_text_of,
+    scale_errors_answered,
 )
-from recipeasy.domain.catalogue import Ingredient, IngredientCategory, Region, RegionKey, top_category
-from recipeasy.domain.display import DisplayNote, DisplayPreference, display_free_text, display_line
-from recipeasy.domain.errors import NotFoundError
-from recipeasy.domain.inflection import counted_name
+from recipeasy.domain.catalogue import IngredientCategory, RegionKey
+from recipeasy.domain.display import DisplayNote, DisplayPreference
 from recipeasy.domain.limits import MAX_SCALE_FACTOR, MIN_SCALE_FACTOR
-from recipeasy.domain.recipe import IngredientLine, Recipe
-from recipeasy.domain.resolution import Library, ResolvedTree, resolve
-from recipeasy.domain.scaling import ScaledTree, ScalingError, scale_resolved, targets_measured_weight
-from recipeasy.domain.shopping import (
-    Amounts,
-    CountTotal,
-    Excluded,
-    FreeTextTotal,
-    Share,
-    ShoppingItem,
-    ShoppingPart,
-    SubRecipeProblem,
-    Total,
-    WordTotal,
-    by_category,
-    combined_shopping_list,
-    shopping_list,
-)
-from recipeasy.domain.translation import count_text, region_tag
+from recipeasy.domain.recipe_display import yield_text_of
+from recipeasy.domain.scaling import targets_measured_weight
+from recipeasy.domain.shopping import Excluded, FlaggedSubRecipe, SubRecipeProblem
+from recipeasy.domain.shopping_display import ShownAmounts, ShownItem, ShownPart, ShownShare, ShownTotal, StaleVariant
 from recipeasy.domain.variant import Variant, VariantStatus
-from recipeasy.repositories import catalogue as catalogue_repo
-from recipeasy.repositories import recipes as recipe_repo
-from recipeasy.repositories import resolution as resolution_repo
-from recipeasy.repositories import settings as settings_repo
-from recipeasy.repositories import variants as variant_repo
+from recipeasy.services import shopping_list as service
 
 router = APIRouter(prefix='/api/recipes/{recipe_id}', tags=['recipes'])
 
@@ -117,6 +83,24 @@ class ShoppingTotalView(BaseModel):
         description="Amount words ('a pinch') added up by word: counted as written, as scaling leaves them"
     )
 
+    @classmethod
+    def from_domain(cls, total: ShownTotal) -> 'ShoppingTotalView':
+        """Describe a total as shown."""
+        assumed = total.assumed
+        return cls(
+            text=total.text,
+            weight_text=total.weight_text,
+            item_size=None if total.item_size is None else total.item_size.value,
+            note=total.note,
+            region_tag=total.region_tag,
+            translation=TranslationView.from_domain(total.translation),
+            assumed=None
+            if assumed is None
+            else AssumedView(count=assumed.count, text=assumed.text, region=assumed.region),
+            has_range=total.has_range,
+            not_scaled=total.not_scaled,
+        )
+
 
 class ShoppingPartView(BaseModel):
     """A line that could not be added to a total, shown as the recipe view shows it, with why and where from."""
@@ -132,6 +116,11 @@ class ShoppingPartView(BaseModel):
     )
     recipe_title: str = Field(description='The recipe (or sub-recipe) the line is in')
 
+    @classmethod
+    def from_domain(cls, shown: ShownPart) -> 'ShoppingPartView':
+        """Describe a line listed beside the totals."""
+        return cls(**_part_fields(shown))
+
 
 class ShoppingAmountsView(BaseModel):
     """What an ingredient comes to: totals (grams first, then millilitres when no density joins them) and the rest."""
@@ -139,12 +128,25 @@ class ShoppingAmountsView(BaseModel):
     totals: list[ShoppingTotalView]
     others: list[ShoppingPartView] = Field(description='Lines that could not be summed, listed beside the totals')
 
+    @classmethod
+    def from_domain(cls, shown: ShownAmounts) -> 'ShoppingAmountsView':
+        """Describe what an ingredient comes to."""
+        return cls(
+            totals=[ShoppingTotalView.from_domain(total) for total in shown.totals],
+            others=[ShoppingPartView.from_domain(part) for part in shown.others],
+        )
+
 
 class ShoppingCategoryView(BaseModel):
     """The top-level ingredient category an item is grouped under."""
 
     id: Id
     name: str
+
+    @classmethod
+    def from_domain(cls, category: IngredientCategory | None) -> 'ShoppingCategoryView | None':
+        """Describe a category; None stays None."""
+        return None if category is None else cls(id=category.id, name=category.name)
 
 
 CATEGORY = 'The top-level category of its ingredient, which the list is grouped by; null when it has none'
@@ -162,6 +164,17 @@ class ShoppingItemView(BaseModel):
         description='Optional lines, and every line under an optional sub-recipe: summed apart, never in `required`'
     )
 
+    @classmethod
+    def from_domain(cls, item: ShownItem) -> 'ShoppingItemView':
+        """Describe an item of one recipe's list."""
+        return cls(
+            ingredient_id=item.ingredient_id,
+            name=item.name,
+            category=ShoppingCategoryView.from_domain(item.category),
+            required=ShoppingAmountsView.from_domain(item.required),
+            optional=ShoppingAmountsView.from_domain(item.optional),
+        )
+
 
 class FlaggedSubRecipeView(BaseModel):
     """A sub-recipe the list cannot fully account for."""
@@ -173,6 +186,11 @@ class FlaggedSubRecipeView(BaseModel):
         "listed as written and not summed; 'no_lines': it has no ingredient lines, so what it needs is unknown"
     )
 
+    @classmethod
+    def from_domain(cls, found: FlaggedSubRecipe) -> 'FlaggedSubRecipeView':
+        """Describe a flagged sub-recipe of one recipe's list."""
+        return cls(line_id=found.line_id, title=found.title, problem=found.problem)
+
 
 class NeedsReviewView(BaseModel):
     """A variant in the tree with operations that no longer apply: the list follows its base for those."""
@@ -182,6 +200,16 @@ class NeedsReviewView(BaseModel):
     recipe_id: Id = Field(description='The recipe it is a variant of')
     recipe_title: str
 
+    @classmethod
+    def from_domain(cls, found: StaleVariant) -> 'NeedsReviewView':
+        """Describe a variant with stale operations."""
+        return cls(
+            variant_id=found.variant_id,
+            variant_name=found.variant_name,
+            recipe_id=found.recipe_id,
+            recipe_title=found.recipe_title,
+        )
+
 
 class ShoppingVariantRef(BaseModel):
     """Which variant the list is for."""
@@ -189,6 +217,11 @@ class ShoppingVariantRef(BaseModel):
     id: Id
     name: str
     status: VariantStatus
+
+    @classmethod
+    def from_domain(cls, variant: Variant | None) -> 'ShoppingVariantRef | None':
+        """Name a variant; None stays None."""
+        return None if variant is None else cls(id=variant.id, name=variant.name, status=variant.status)
 
 
 MEASURED_WEIGHT = (
@@ -217,6 +250,27 @@ class ShoppingListView(BaseModel):
         'those operations are skipped, so the list may not be what the cook meant'
     )
 
+    @classmethod
+    def from_domain(cls, page: service.ShoppingListPage) -> 'ShoppingListView':
+        """Describe the list of the one recipe chosen."""
+        (source,) = page.sources
+        scaled = source.tree.recipe
+        return cls(
+            id=source.recipe.id,
+            title=source.recipe.title,
+            variant=ShoppingVariantRef.from_domain(source.variant),
+            factor=source.factor,
+            units=page.units,
+            yield_quantity=scaled.yield_quantity,
+            yield_unit=scaled.yield_unit,
+            yield_text=yield_text_of(scaled),
+            measured_weight_g=scaled.measured_weight_g,
+            targets_measured_weight=targets_measured_weight(scaled),
+            items=[ShoppingItemView.from_domain(item) for item in page.items],
+            flagged=[FlaggedSubRecipeView.from_domain(found) for found in page.flagged],
+            needs_review=[NeedsReviewView.from_domain(found) for found in page.needs_review],
+        )
+
 
 YieldUnit = Annotated[str | None, Query(description="Default: the recipe's own yield unit")]
 
@@ -234,9 +288,10 @@ def get_shopping_list(
 
     Every sub-recipe is followed with the variant its line names. 409 as for the recipe view.
     """
-    with db.read_snapshot(conn):
-        recipe = recipe_repo.get_recipe(conn, recipe_id)
-        return _build(conn, recipe, None, factor, yield_amount, yield_unit, units)
+    chosen = service.Chosen(recipe_id, None, factor, yield_amount, yield_unit)
+    with scale_errors_answered('query'):
+        page = service.shopping_list_page(conn, [chosen], units)
+    return ShoppingListView.from_domain(page)
 
 
 @router.get('/variants/{variant_id}/shopping-list', dependencies=[Reader], responses=NOT_FOUND | CONFLICT)
@@ -254,10 +309,10 @@ def get_variant_shopping_list(
     A sub-recipe variant it switches to is the one listed. 409 as for the recipe view, or if the variant
     was written by a newer Recipeasy.
     """
-    with db.read_snapshot(conn):
-        recipe = recipe_repo.get_recipe(conn, recipe_id)
-        variant = variant_repo.get_variant(conn, variant_id, base_recipe_id=recipe_id)
-        return _build(conn, recipe, variant, factor, yield_amount, yield_unit, units)
+    chosen = service.Chosen(recipe_id, variant_id, factor, yield_amount, yield_unit)
+    with scale_errors_answered('query'):
+        page = service.shopping_list_page(conn, [chosen], units)
+    return ShoppingListView.from_domain(page)
 
 
 # --- one list across several recipes --------------------------------------------------------------------
@@ -300,11 +355,32 @@ class ShoppingSourceView(BaseModel):
     measured_weight_g: float | None = Field(description=MEASURED_WEIGHT)
     targets_measured_weight: bool = Field(description=TARGETS_MEASURED_WEIGHT)
 
+    @classmethod
+    def from_domain(cls, source: service.Listed) -> 'ShoppingSourceView':
+        """Describe a chosen recipe as listed."""
+        scaled = source.tree.recipe
+        return cls(
+            recipe_id=source.recipe.id,
+            title=source.recipe.title,
+            variant=ShoppingVariantRef.from_domain(source.variant),
+            factor=source.factor,
+            yield_quantity=scaled.yield_quantity,
+            yield_unit=scaled.yield_unit,
+            yield_text=yield_text_of(scaled),
+            measured_weight_g=scaled.measured_weight_g,
+            targets_measured_weight=targets_measured_weight(scaled),
+        )
+
 
 class SourcedPartView(ShoppingPartView):
     """A line that could not be added to a total, and the chosen recipe it is under."""
 
     source: int = Field(description='Its chosen recipe: an index into `sources`')
+
+    @classmethod
+    def from_domain(cls, shown: ShownPart) -> 'SourcedPartView':
+        """Describe a line listed beside the totals, and where it is from."""
+        return cls(**_part_fields(shown), source=shown.part.source)
 
 
 class SourcedAmountsView(BaseModel):
@@ -313,6 +389,14 @@ class SourcedAmountsView(BaseModel):
     totals: list[ShoppingTotalView]
     others: list[SourcedPartView] = Field(description='Lines that could not be summed, listed beside the totals')
 
+    @classmethod
+    def from_domain(cls, shown: ShownAmounts) -> 'SourcedAmountsView':
+        """Describe what an ingredient comes to."""
+        return cls(
+            totals=[ShoppingTotalView.from_domain(total) for total in shown.totals],
+            others=[SourcedPartView.from_domain(part) for part in shown.others],
+        )
+
 
 class ShareView(BaseModel):
     """One chosen recipe's share of an ingredient: its totals alone, summed by the same rules."""
@@ -320,6 +404,15 @@ class ShareView(BaseModel):
     source: int = Field(description='The chosen recipe: an index into `sources`')
     required: list[ShoppingTotalView]
     optional: list[ShoppingTotalView]
+
+    @classmethod
+    def from_domain(cls, share: ShownShare) -> 'ShareView':
+        """Describe one chosen recipe's share."""
+        return cls(
+            source=share.source,
+            required=[ShoppingTotalView.from_domain(total) for total in share.required],
+            optional=[ShoppingTotalView.from_domain(total) for total in share.optional],
+        )
 
 
 class CombinedShoppingItemView(BaseModel):
@@ -337,11 +430,28 @@ class CombinedShoppingItemView(BaseModel):
         'with no totals has only lines that could not be summed (in `others`)'
     )
 
+    @classmethod
+    def from_domain(cls, item: ShownItem) -> 'CombinedShoppingItemView':
+        """Describe an item of a list across several recipes."""
+        return cls(
+            ingredient_id=item.ingredient_id,
+            name=item.name,
+            category=ShoppingCategoryView.from_domain(item.category),
+            required=SourcedAmountsView.from_domain(item.required),
+            optional=SourcedAmountsView.from_domain(item.optional),
+            by_source=[ShareView.from_domain(share) for share in item.by_source],
+        )
+
 
 class SourcedFlagView(FlaggedSubRecipeView):
     """A sub-recipe the list cannot fully account for, and the chosen recipe it is under."""
 
     source: int = Field(description='Its chosen recipe: an index into `sources`')
+
+    @classmethod
+    def from_domain(cls, found: FlaggedSubRecipe) -> 'SourcedFlagView':
+        """Describe a flagged sub-recipe, and where it is from."""
+        return cls(line_id=found.line_id, title=found.title, problem=found.problem, source=found.source)
 
 
 class CombinedShoppingListView(BaseModel):
@@ -356,6 +466,17 @@ class CombinedShoppingListView(BaseModel):
         'operations are skipped, so the list may not be what the cook meant'
     )
 
+    @classmethod
+    def from_domain(cls, page: service.ShoppingListPage) -> 'CombinedShoppingListView':
+        """Describe one list for every recipe chosen."""
+        return cls(
+            units=page.units,
+            sources=[ShoppingSourceView.from_domain(source) for source in page.sources],
+            items=[CombinedShoppingItemView.from_domain(item) for item in page.items],
+            flagged=[SourcedFlagView.from_domain(found) for found in page.flagged],
+            needs_review=[NeedsReviewView.from_domain(found) for found in page.needs_review],
+        )
+
 
 @combined_router.post('', dependencies=[Reader], responses=NOT_FOUND | CONFLICT)
 def get_combined_shopping_list(conn: Connection, body: CombinedShoppingListIn) -> CombinedShoppingListView:
@@ -365,402 +486,24 @@ def get_combined_shopping_list(conn: Connection, body: CombinedShoppingListIn) -
     all by the one-recipe list's rules, with each recipe's share. The same recipe may be chosen more than once. 404
     if a recipe, or a variant of that recipe, is not found; 422 at the entry for a bad scale; 409 as for one recipe.
     """
-    with db.read_snapshot(conn):
-        chosen: list[_Chosen] = []
-        library = resolution_repo.library(conn)
-        leaveners = catalogue_repo.leavening_ingredient_ids(conn)
-        sources: list[ShoppingSourceView] = []
-        for index, wanted in enumerate(body.recipes):
-            recipe = recipe_repo.get_recipe(conn, wanted.recipe_id)
-            variant = (
-                None
-                if wanted.variant_id is None
-                else variant_repo.get_variant(conn, wanted.variant_id, base_recipe_id=wanted.recipe_id)
-            )
-            scaled = _scaled(
-                conn,
-                recipe,
-                variant,
-                wanted.factor,
-                wanted.yield_amount,
-                wanted.yield_unit,
-                ('body', 'recipes', index),
-                library,
-                leaveners,
-            )
-            chosen.append(scaled)
-            sources.append(
-                ShoppingSourceView(
-                    recipe_id=recipe.id,
-                    title=recipe.title,
-                    variant=_variant_ref(variant),
-                    factor=scaled.factor,
-                    yield_quantity=scaled.tree.recipe.yield_quantity,
-                    yield_unit=scaled.tree.recipe.yield_unit,
-                    yield_text=yield_text_of(scaled.tree.recipe),
-                    measured_weight_g=scaled.tree.recipe.measured_weight_g,
-                    targets_measured_weight=targets_measured_weight(scaled.tree.recipe),
-                )
-            )
-        ingredient = _ingredients(conn)
-        kitchen = settings_repo.kitchen_region(conn)
-        with _out_of_range_as_409():
-            found = combined_shopping_list([c.tree for c in chosen], ingredient, kitchen)
-        units = body.units
-
-        def amounts(of: Amounts, food: Ingredient | None) -> SourcedAmountsView:
-            return SourcedAmountsView(
-                totals=[_total_view(total, units, food, kitchen) for total in of.totals],
-                others=[
-                    SourcedPartView(**_part_view(part, units, food).model_dump(), source=part.source)
-                    for part in of.parts
-                    if part.excluded is not None
-                ],
-            )
-
-        def share(of: Share, food: Ingredient | None, spoons: tuple[bool, bool]) -> ShareView:
-            # A share reads as its total does: as a small amount (a spoon where one fits) only where the total is one.
-            return ShareView(
-                source=of.source,
-                required=[_total_view(t, units, food, kitchen, spoons=spoons[0]) for t in of.required.totals],
-                optional=[_total_view(t, units, food, kitchen, spoons=spoons[1]) for t in of.optional.totals],
-            )
-
-        items = []
-        for item, category in _grouped(conn, found.items, ingredient):
-            food = ingredient(item.ingredient_id)
-            items.append(
-                CombinedShoppingItemView(
-                    ingredient_id=item.ingredient_id,
-                    name=item.name,
-                    category=category,
-                    required=amounts(item.required, food),
-                    optional=amounts(item.optional, food),
-                    by_source=[
-                        share(s, food, (_small(item.required, units, food), _small(item.optional, units, food)))
-                        for s in item.by_source
-                    ],
-                )
-            )
-        return CombinedShoppingListView(
-            units=units,
-            sources=sources,
-            items=items,
-            flagged=[
-                SourcedFlagView(line_id=f.line_id, title=f.title, problem=f.problem, source=f.source)
-                for f in found.flagged
-            ],
-            needs_review=_needs_review(conn, [c.resolved for c in chosen]),
-        )
-
-
-def _build(
-    conn: sqlite3.Connection,
-    recipe: Recipe,
-    variant: Variant | None,
-    factor: float | None,
-    yield_amount: float | None,
-    yield_unit: str | None,
-    units: DisplayPreference,
-) -> ShoppingListView:
-    chosen = _scaled(conn, recipe, variant, factor, yield_amount, yield_unit)
-    ingredient = _ingredients(conn)
-    kitchen = settings_repo.kitchen_region(conn)
-    with _out_of_range_as_409():
-        found = shopping_list(chosen.tree, ingredient, kitchen)
-
-    def amounts(of: Amounts, food: Ingredient | None) -> ShoppingAmountsView:
-        return ShoppingAmountsView(
-            totals=[_total_view(total, units, food, kitchen) for total in of.totals],
-            others=[_part_view(part, units, food) for part in of.parts if part.excluded is not None],
-        )
-
-    return ShoppingListView(
-        id=recipe.id,
-        title=recipe.title,
-        variant=_variant_ref(variant),
-        factor=chosen.factor,
-        units=units,
-        yield_quantity=chosen.tree.recipe.yield_quantity,
-        yield_unit=chosen.tree.recipe.yield_unit,
-        yield_text=yield_text_of(chosen.tree.recipe),
-        measured_weight_g=chosen.tree.recipe.measured_weight_g,
-        targets_measured_weight=targets_measured_weight(chosen.tree.recipe),
-        items=[
-            ShoppingItemView(
-                ingredient_id=item.ingredient_id,
-                name=item.name,
-                category=category,
-                required=amounts(item.required, ingredient(item.ingredient_id)),
-                optional=amounts(item.optional, ingredient(item.ingredient_id)),
-            )
-            for item, category in _grouped(conn, found.items, ingredient)
-        ],
-        needs_review=_needs_review(conn, [chosen.resolved]),
-        flagged=[FlaggedSubRecipeView(line_id=f.line_id, title=f.title, problem=f.problem) for f in found.flagged],
-    )
-
-
-@dataclass(frozen=True)
-class _Chosen:
-    """A recipe or variant resolved and scaled, with the factor it was scaled by."""
-
-    factor: float
-    resolved: ResolvedTree
-    tree: ScaledTree
-
-
-def _scaled(
-    conn: sqlite3.Connection,
-    recipe: Recipe,
-    variant: Variant | None,
-    factor: float | None,
-    yield_amount: float | None,
-    yield_unit: str | None,
-    at: tuple[str | int, ...] = ('query',),
-    library: Library | None = None,
-    leaveners: Collection[str] | None = None,
-) -> _Chosen:
-    """Resolve and scale a recipe or variant as the recipe view does; 422 at `at` for a bad scale, 409 as the view.
-
-    `library` and `leaveners` are loaded here unless given: a list across several recipes loads them once.
-    """
-    if leaveners is None:
-        leaveners = catalogue_repo.leavening_ingredient_ids(conn)
-    if library is None:
-        library = resolution_repo.library(conn)
-    # A patch cannot change the yield, so the base's yield gives the factor for a variant too (as in the view).
-    top_factor = scale_factor(recipe, factor, yield_amount, yield_unit, leaveners, at)
-    with _out_of_range_as_409():
-        resolved = resolve(recipe, variant, library)
-        tree = scale_resolved(resolved, top_factor, leavening_ingredient_ids=leaveners)
-    return _Chosen(top_factor, resolved, tree)
-
-
-@contextmanager
-def _out_of_range_as_409() -> Iterator[None]:
-    """Answer 409, as the recipe view does, when a scaled amount or a total is out of range (ScalingError)."""
-    try:
-        yield
-    except ScalingError as error:
-        raise HTTPException(status_code=409, detail=str(error)) from error
-
-
-def _ingredients(conn: sqlite3.Connection) -> Callable[[str], Ingredient | None]:
-    """Look an ingredient up by id, each once; None for one that is gone."""
-    found: dict[str, Ingredient | None] = {}
-
-    def ingredient(ingredient_id: str) -> Ingredient | None:
-        if ingredient_id not in found:
-            try:
-                found[ingredient_id] = catalogue_repo.get_ingredient(conn, ingredient_id)
-            except NotFoundError:
-                found[ingredient_id] = None
-        return found[ingredient_id]
-
-    return ingredient
-
-
-def _grouped(
-    conn: sqlite3.Connection,
-    items: Sequence[ShoppingItem],
-    ingredient: Callable[[str], Ingredient | None],
-) -> list[tuple[ShoppingItem, ShoppingCategoryView | None]]:
-    """The items in list order, grouped by their ingredient's top-level category (#178), each with it."""
-    categories = {category.id: category for category in catalogue_repo.list_categories(conn)}
-
-    def category_of(ingredient_id: str) -> IngredientCategory | None:
-        food = ingredient(ingredient_id)
-        return None if food is None else top_category(food.category_id, categories)
-
-    return [
-        (item, None if group.category is None else ShoppingCategoryView(id=group.category.id, name=group.category.name))
-        for group in by_category(items, category_of)
-        for item in group.items
+    chosen = [
+        service.Chosen(wanted.recipe_id, wanted.variant_id, wanted.factor, wanted.yield_amount, wanted.yield_unit)
+        for wanted in body.recipes
     ]
+    with scale_errors_answered('body'):
+        page = service.shopping_list_page(conn, chosen, body.units, at=('recipes',))
+    return CombinedShoppingListView.from_domain(page)
 
 
-def _variant_ref(variant: Variant | None) -> ShoppingVariantRef | None:
-    return None if variant is None else ShoppingVariantRef(id=variant.id, name=variant.name, status=variant.status)
-
-
-def _needs_review(conn: sqlite3.Connection, trees: list[ResolvedTree]) -> list[NeedsReviewView]:
-    """The variants in the resolved trees with stale operations, each once, in tree order and top first."""
-    found: dict[str, NeedsReviewView] = {}
-    for tree in trees:
-        nodes = [tree]
-        while nodes:
-            node = nodes.pop(0)
-            if node.variant_id is not None and node.stale and node.variant_id not in found:
-                name = variant_repo.get_variant(conn, node.variant_id).name
-                found[node.variant_id] = NeedsReviewView(
-                    variant_id=node.variant_id,
-                    variant_name=name,
-                    recipe_id=node.recipe.id,
-                    recipe_title=node.recipe.title,
-                )
-            nodes.extend(node.sub_recipes)
-    return list(found.values())
-
-
-def _small(of: Amounts, units: DisplayPreference, ingredient: Ingredient | None) -> bool:
-    """Whether a total in grams or millilitres of these amounts is a small amount, shown as a spoon where one fits."""
-    ingredient_id = None if ingredient is None else ingredient.id
-    return any(
-        line_amount(_total_line(total, ingredient_id), units, ingredient, _region(total)).small
-        for total in of.totals
-        if isinstance(total, Total)
-    )
-
-
-def _region(total: Total) -> Region | None:
-    """The region a total's count is weighed in, the one its parts share; grams and volumes have none."""
-    return None if total.entered is None else total.entered.region
-
-
-def _total_line(total: Total, ingredient_id: str | None) -> IngredientLine:
-    """A total as a line, so it is shown by the recipe view's own rules: in the unit its parts were all entered
-    in when they agree (6 large eggs, 3 tbsp), else in the grams or millilitres they were summed in."""
-    entered = total.entered
-    if entered is None:
-        return IngredientLine(
-            id='total', position=0, quantity=total.amount, unit=total.unit, ingredient_id=ingredient_id
-        )
-    return IngredientLine(
-        id='total',
-        position=0,
-        quantity=entered.amount,
-        unit=entered.unit,
-        item_size=None if entered.item_size is None else entered.item_size.value,
-        ingredient_id=ingredient_id,
-    )
-
-
-def _total_view(
-    total: Total | CountTotal | FreeTextTotal | WordTotal,
-    units: DisplayPreference,
-    ingredient: Ingredient | None,
-    kitchen: Region | None,
-    *,
-    spoons: bool = True,
-) -> ShoppingTotalView:
-    """A total as shown; `spoons` False shows a small amount as a larger one is (a share of a total with no spoon)."""
-    if isinstance(total, WordTotal):
-        return _word_view(total)
-    if isinstance(total, FreeTextTotal):
-        return _free_text_view(total)
-    if isinstance(total, CountTotal):
-        return _count_view(total, units, ingredient, kitchen)
-    line = _total_line(total, None if ingredient is None else ingredient.id)
-    region = _region(total)
-    amount = line_amount(line, units, ingredient, region, spoons=spoons)
-    text, weight_text = amount.text, amount.weight_text
-    assert text is not None  # a total always has an amount
-    translated = total.kitchen if units in BAKER_UNITS else None
-    return ShoppingTotalView(
-        text=text,
-        weight_text=weight_text,
-        item_size=line.item_size,
-        note=amount.note,
-        region_tag=None if ingredient is None else region_tag(line, ingredient, region, kitchen),
-        translation=None
-        if translated is None or ingredient is None
-        else TranslationView(
-            count=translated.count,
-            count_text=count_text(translated.count),
-            item_size=translated.size.value,
-            # Named for its own count, as a line's translation is (#124): '1½ eggs', '½ egg'.
-            display_name=counted_name(ingredient.name, ingredient.plural_name, translated.count),
-            # The summed grams: beside the count of a total shown count first, else the amount itself.
-            weight_text=weight_text or text,
-        ),
-        assumed=None
-        if total.assumed is None
-        else AssumedView(
-            count=total.assumed.count,
-            text=count_text(total.assumed.count),
-            region=total.assumed.region,  # type: ignore[arg-type]  # a kitchen region is a known region
-        ),
-        has_range=total.has_range,
-        not_scaled=False,
-    )
-
-
-def _count_view(
-    total: CountTotal, units: DisplayPreference, ingredient: Ingredient | None, kitchen: Region | None
-) -> ShoppingTotalView:
-    """A count with no grams, shown as the recipe view shows a count with no weight: as entered, with why."""
-    line = IngredientLine(
-        id='total',
-        position=0,
-        quantity=total.amount,
-        unit=total.unit,
-        item_size=total.item_size.value,
-        ingredient_id=None if ingredient is None else ingredient.id,
-    )
-    # No weight per item is passed: some part has none, so any grams would be only part of the count.
-    # In Metric or Imperial a count with no weight is as Metric shows it: as entered, with the note saying why.
-    preference = DisplayPreference.METRIC_WEIGHT if units in BAKER_UNITS else units
-    shown = display_line(line, preference, weight_unknown=total.weight_unknown)
-    assert shown is not None  # a count always has an amount
-    return ShoppingTotalView(
-        text=shown.text,
-        weight_text=None,
-        item_size=line.item_size,
-        note=shown.note,
-        region_tag=None if ingredient is None else region_tag(line, ingredient, total.region, kitchen),
-        translation=None,  # the kitchen's eggs are worked out from grams, which this count has not got
-        assumed=None,
-        has_range=total.has_range,
-        not_scaled=False,
-    )
-
-
-def _free_text_view(total: FreeTextTotal) -> ShoppingTotalView:
-    """A free-text unit summed as a count, as the recipe view shows a scaled one: '6 cans', '4½ jars'."""
-    return ShoppingTotalView(
-        text=display_free_text(total.amount, total.unit).text,
-        weight_text=None,
-        item_size=None if total.item_size is None else total.item_size.value,
-        note=None,
-        region_tag=None,
-        translation=None,
-        assumed=None,
-        has_range=total.has_range,
-        not_scaled=False,
-    )
-
-
-def _word_view(total: WordTotal) -> ShoppingTotalView:
-    """Amount words added up: '2 pinches', '1 dash'."""
-    word = total.word if total.count == 1 else _plural(total.word)
-    return ShoppingTotalView(
-        text=f'{total.count} {word}',
-        weight_text=None,
-        item_size=None,
-        note=None,
-        region_tag=None,
-        translation=None,
-        assumed=None,
-        has_range=False,
-        not_scaled=True,
-    )
-
-
-def _plural(word: str) -> str:
-    """The plural of an amount word: pinches, dashes, splashes; handfuls, knobs, drizzles."""
-    return f'{word}es' if word.endswith(('ch', 'sh', 's', 'x')) else f'{word}s'
-
-
-def _part_view(part: ShoppingPart, units: DisplayPreference, ingredient: Ingredient | None) -> ShoppingPartView:
-    assert part.excluded is not None
-    amount = line_amount(part.line, units, ingredient, part.region)
-    return ShoppingPartView(
-        text=amount.text,
-        weight_text=amount.weight_text,
-        quantity_text=part.line.quantity_text,
-        item_size=part.line.item_size,
-        note=amount.note,
-        excluded=part.excluded,
-        recipe_title=part.recipe_title,
-    )
+def _part_fields(shown: ShownPart) -> dict[str, object]:
+    """The fields of a `ShoppingPartView`, which a list across several recipes adds to."""
+    line = shown.part.line
+    return {
+        'text': shown.text,
+        'weight_text': shown.weight_text,
+        'quantity_text': line.quantity_text,
+        'item_size': line.item_size,
+        'note': shown.note,
+        'excluded': shown.excluded,
+        'recipe_title': shown.part.recipe_title,
+    }
