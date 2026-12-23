@@ -156,10 +156,19 @@ Without it, the copy on Drive can't be read by anyone, including you.
      terminal.
    - Raspberry Pi OS: `sudo apt install restic rclone`. If the packaged versions are old,
      `sudo restic self-update` updates restic, and rclone's site has a current install script.
-2. **Connect rclone to Google Drive**: run `rclone config`, then answer:
+2. **Make your own Google client ID** (once, free), following
+   [rclone's steps](https://rclone.org/drive/#making-your-own-client-id): a Google Cloud project with the
+   Google Drive API enabled, a consent screen (audience *External*, yourself as a test user) and an
+   OAuth client of type *Desktop app*. Where it asks for scopes, `.../auth/drive.file` is the only one
+   this setup uses. Then press **Publish app** under *Audience*: left in *Testing*,
+   Google ends the sign-in after a week and the nightly upload starts failing. An app only you use
+   needs no verification; the sign-in shows an "unverified app" warning once, which you click through.
+   The client secret is a password for this app: paste it only into `rclone config`.
+3. **Connect rclone to Google Drive**: run `rclone config`, then answer:
    - `n` (new remote), and name it `gdrive`;
    - storage type: `drive` (Google Drive);
-   - `client_id` and `client_secret`: leave blank;
+   - `client_id` and `client_secret`: your own, from step 2. rclone's shared client is being
+     retired during 2026, and `rclone config` now warns if these are left blank;
    - scope: `drive.file`, so rclone sees only the files it creates itself, not the rest of your
      Drive;
    - `root_folder_id` and `service_account_file`: leave blank;
@@ -170,11 +179,11 @@ Without it, the copy on Drive can't be read by anyone, including you.
    - shared drive: `n`. Then confirm with `y` and quit with `q`.
 
    Check the remote with `rclone lsd gdrive:`.
-3. **Make the password file.** Put one long random line in a file **outside the Recipeasy
+4. **Make the password file.** Put one long random line in a file **outside the Recipeasy
    folder** (Recipeasy refuses a password file inside it), such as
    `C:\recipeasy-secrets\restic-password.txt` or `/home/pi/.config/recipeasy/restic-password`.
    On Linux, `chmod 600` it. Save the same password in your password manager.
-4. **Create the restic repository once.** In PowerShell:
+5. **Create the restic repository once.** In PowerShell:
 
    ```powershell
    $env:RESTIC_REPOSITORY = 'rclone:gdrive:recipeasy'
@@ -183,7 +192,7 @@ Without it, the copy on Drive can't be read by anyone, including you.
    ```
 
    On the Pi, the same with `export RESTIC_REPOSITORY=…` and `export RESTIC_PASSWORD_FILE=…`.
-5. **Tell Recipeasy.** Add to `.env` (never commit it), then restart Recipeasy:
+6. **Tell Recipeasy.** Add to `.env` (never commit it), then restart Recipeasy:
 
    ```
    RECIPEASY_OFFSITE_REPO=rclone:gdrive:recipeasy
