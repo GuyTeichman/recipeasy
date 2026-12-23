@@ -267,6 +267,8 @@ export interface BackupStatusOut {
   last_error: string | null;
   /** What the last backup lacks and what to do, written for the cook */
   warning: string | null;
+  /** The same as one short sentence, for the banner */
+  warning_summary: string | null;
   /** Photo and original files in the last snapshot */
   files: number | null;
   /** Bytes in the last snapshot, the database included */

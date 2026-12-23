@@ -14,6 +14,7 @@ const OK: BackupStatusOut = {
   last_snapshot: '2026-12-18T030000Z',
   last_error: null,
   warning: null,
+  warning_summary: null,
   files: 3,
   bytes: 183_500_000,
   snapshots: 7,
@@ -69,7 +70,13 @@ describe('backup settings', () => {
   it('names a file the last backup lacks', async () => {
     const warning =
       'The backup was made, but without a file that is missing from the data folder: photos/a.jpg.';
-    const incomplete: BackupStatusOut = { ...OK, state: 'incomplete', warning };
+    const warning_summary = 'The last backup is missing 1 photo: Plum jam.';
+    const incomplete: BackupStatusOut = {
+      ...OK,
+      state: 'incomplete',
+      warning,
+      warning_summary,
+    };
     fakeApi({ 'GET /api/backup/status': () => [200, incomplete] });
     renderApp('/settings');
 
@@ -77,7 +84,8 @@ describe('backup settings', () => {
     await within(section).findByText('Incomplete');
     expect(section).toHaveTextContent(warning);
     const banner = screen.getByRole('complementary', { name: 'Backups' });
-    expect(banner).toHaveTextContent(warning);
+    expect(banner).toHaveTextContent(warning_summary);
+    expect(banner).not.toHaveTextContent('photos/a.jpg');
     expect(banner).not.toHaveTextContent('not being backed up');
   });
 

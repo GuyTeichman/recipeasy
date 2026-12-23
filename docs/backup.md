@@ -75,6 +75,9 @@ E:\recipeasy-backups\
   like a full copy but costs only its new files.
 - **Retention** keeps the newest snapshot of each of the last 7 days, 4 weeks and 12 months that have
   one, and never deletes the newest snapshot. Folders Recipeasy didn't make are left alone.
+- **A lost photo's last copy is kept.** While a backup lacks a file that is missing from the data folder, the newest
+  snapshot that still holds it is never deleted. Retention goes on as usual once the file is back, or no recipe uses
+  it any more.
 - **The last backup before an update is kept too**, even if you back up again the same day. Retention
   keeps the newest snapshot made by each of the last 3 versions of Recipeasy, and the newest at each
   of the last 3 database versions. Each `MANIFEST.json` names both (`app_version`,
@@ -90,7 +93,7 @@ A banner shows on every page, linked to Settings, whenever backups aren't `ok`:
 | State | Meaning | What to do |
 |---|---|---|
 | failing | The last attempt failed; the reason is shown, e.g. "The backup folder isn't there (E:\recipeasy-backups not found). Is the backup drive connected?" | Fix the cause (connect the drive, free space), then **Back up now**. Otherwise the next hourly check retries. |
-| incomplete | The backup was made and can be restored, but a photo or import original was already missing from the data folder. The file and its recipe are named. | Copy the file back from an older backup's `photos` or `imports` folder, or upload the photo again, or remove it. Then **Back up now**. Do it within the year: older backups are deleted in time. |
+| incomplete | The backup was made and can be restored, but a photo or import original was already missing from the data folder. The banner names the recipe; Settings also names the file. | Copy the file back from an older backup's `photos` or `imports` folder, or upload the photo again, or remove it. Then **Back up now**. Until then, the newest backup that holds the file is kept, however old. |
 | stale | No successful backup for 48 hours, or none yet | Check that Recipeasy is running and the drive is connected. |
 | not_configured | `RECIPEASY_BACKUP_DIR` isn't set | Set it (above). |
 
@@ -138,7 +141,8 @@ backup, Recipeasy can upload that snapshot with [restic](https://restic.net/) to
 - **Daily, weekly and monthly retention:** old copies are thinned as the local ones are, with
   `restic forget --prune --keep-daily 7 --keep-weekly 4 --keep-monthly 12`, and
   `restic check` runs once a week. Off-site, only the newest copy of a day is kept, even on the day
-  of an update; the backup from before the update stays in the local folder.
+  of an update; the backup from before the update stays in the local folder. While the newest backup lacks a missing
+  file, nothing off-site is thinned at all, so the copies that hold it stay; Settings says so.
 - **When an upload fails,** the local backup still counts, but the banner says the off-site copy
   is failing and why.
 

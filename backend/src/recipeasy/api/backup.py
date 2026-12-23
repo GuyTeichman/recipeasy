@@ -46,6 +46,7 @@ class BackupStatusOut(BaseModel):
     last_snapshot: str | None = Field(description='The newest verified snapshot, e.g. 2026-12-18T030000Z')
     last_error: str | None = Field(description='Why the last attempt failed, written for the cook')
     warning: str | None = Field(description='What the last backup lacks and what to do, written for the cook')
+    warning_summary: str | None = Field(description='The same as one short sentence, for the banner')
     files: int | None = Field(description='Photo and original files in the last snapshot')
     bytes: int | None = Field(description='Bytes in the last snapshot, the database included')
     snapshots: int | None = Field(description='Snapshots kept after the last success')

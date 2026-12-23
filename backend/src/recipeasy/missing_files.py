@@ -20,7 +20,11 @@ _USES = (
         "SELECT variant.id, recipe.title || ': ' || variant.name FROM variant "
         'JOIN recipe ON recipe.id = variant.base_recipe_id WHERE variant.photo = ?',
     ),
-    ('the original of import', 'SELECT id, NULL FROM import_job WHERE original_path = ?'),
+    (
+        'the original of import',  # the title of the recipe it was saved as, if it was
+        'SELECT import_job.id, recipe.title FROM import_job LEFT JOIN recipe ON recipe.id = import_job.recipe_id '
+        'WHERE original_path = ? ORDER BY recipe.title IS NULL',
+    ),
     ('a photo of import', 'SELECT id, NULL FROM import_job WHERE ? IN (photo, suggested_photo)'),
     ('a step photo of import', 'SELECT import_job_id, NULL FROM import_step_photo WHERE path = ?'),
 )

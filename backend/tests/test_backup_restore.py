@@ -22,6 +22,7 @@ from PIL import Image
 from recipeasy import backup, db
 from recipeasy.backup import BackupError, BackupService
 from recipeasy.main import create_app
+from recipeasy.missing_files import MissingFile
 
 NOW = datetime(2026, 12, 18, 3, 0, tzinfo=UTC)
 ORIGINAL_TEXT = 'Invented shortbread: 200 g flour, 100 g sugar.'
@@ -456,6 +457,7 @@ def test_a_photo_missing_on_disk_is_reported_and_everything_else_is_backed_up(
         f'"Invented shortbread" ({library["recipe_id"]}). Copy it back from an older backup, or, for a photo, '
         'upload it again or remove it.'
     )
+    assert status['warning_summary'] == 'The last backup is missing 1 photo: Invented shortbread.'
     assert status['last_error'] is None and status['failing_since'] is None
     assert status['last_success_at'] == '2026-12-19T03:00:00Z'
     assert status['last_snapshot'] == latest(backup_dir) == '2026-12-19T030000Z'
@@ -486,7 +488,67 @@ def test_a_photo_missing_on_disk_is_reported_and_everything_else_is_backed_up(
     clock.advance(days=1)
     assert backups.run() is True
     status = backups.status()
-    assert (status['state'], status['warning'], status['files']) == ('ok', None, 3)
+    assert (status['state'], status['warning'], status['warning_summary'], status['files']) == ('ok', None, None, 3)
+
+
+def test_the_newest_backup_holding_a_missing_photo_is_kept_until_it_is_back(library, data_dir, backup_dir):
+    # A photo added on Monday 7 December, backed up that night and the next, and lost before Wednesday's backup.
+    clock = Clock(datetime(2026, 12, 7, 3, 0, tzinfo=UTC))
+    backups = service(data_dir, backup_dir, clock)
+    gone = stored_photo(data_dir, library['recipe_id'])
+    assert backups.run() is True
+    clock.advance(days=1)
+    assert backups.run() is True
+    (data_dir / gone).unlink()
+    for _ in range(35):  # Wednesday 9 December to Tuesday 12 January
+        clock.advance(days=1)
+        assert backups.run() is True
+    assert latest(backup_dir) == '2027-01-12T030000Z'
+    assert backups.status()['state'] == 'incomplete'
+    # Daily: 6-12 January. Weekly (to Sunday): 12, 10 and 3 January, 27 December. Monthly: 12 January, 31 December.
+    usual = {f'2027-01-{day:02}T030000Z' for day in (3, 6, 7, 8, 9, 10, 11, 12)} | {
+        '2026-12-27T030000Z',
+        '2026-12-31T030000Z',
+    }
+    assert set(snapshot_dirs(backup_dir)) == usual | {'2026-12-08T030000Z'}
+    held = backup_dir / '2026-12-08T030000Z' / gone
+    assert hashlib.sha256(held.read_bytes()).hexdigest() == library['recipe_photo_sha']
+
+    # Put back from it, the next backup is whole and the old one goes as any other would.
+    shutil.copyfile(held, data_dir / gone)
+    clock.advance(days=1)
+    assert backups.run() is True
+    assert backups.status()['state'] == 'ok'
+    assert '2026-12-08T030000Z' not in snapshot_dirs(backup_dir)
+    assert (backup_dir / '2027-01-13T030000Z' / gone).is_file()
+
+
+def test_each_missing_file_keeps_the_newest_backup_that_has_it(tmp_path):
+    def snapshot(name: str, *paths: str) -> None:
+        (tmp_path / name).mkdir()
+        files = [{'path': path, 'size': 1, 'sha256': '0' * 64} for path in ('recipeasy.db', *paths)]
+        manifest = {'format': 1, 'app_version': '1', 'schema_version': 1, 'files': files}
+        manifest['counts'] = {'recipes': 0, 'variants': 0, 'photos': 0, 'originals': 0}
+        (tmp_path / name / 'MANIFEST.json').write_text(json.dumps(manifest), encoding='utf-8')
+
+    # All but the last are far too close together for the usual rules to keep them.
+    snapshot('2026-12-01T010000Z', 'photos/a.jpg', 'imports/b.txt')
+    snapshot('2026-12-01T020000Z', 'photos/a.jpg', 'imports/b.txt')
+    snapshot('2026-12-01T030000Z', 'photos/a.jpg')
+    snapshot('2026-12-01T040000Z')
+    snapshot('2026-12-01T050000Z')
+    missing = ['photos/a.jpg', 'imports/b.txt', 'photos/never-backed-up.jpg']
+    assert backup.apply_retention(tmp_path, protect='2026-12-01T050000Z', missing=missing) == 3
+    assert snapshot_dirs(tmp_path) == ['2026-12-01T020000Z', '2026-12-01T030000Z', '2026-12-01T050000Z']
+    # Nothing missing: only the day's newest is left.
+    assert backup.apply_retention(tmp_path, protect='2026-12-01T050000Z') == 1
+
+
+def test_a_backup_that_cannot_be_read_is_kept_while_a_file_is_not_found(tmp_path):
+    for name in ('2026-12-01T010000Z', '2026-12-01T050000Z'):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / 'MANIFEST.json').write_text('{damaged', encoding='utf-8')
+    assert backup.apply_retention(tmp_path, protect='2026-12-01T050000Z', missing=['photos/a.jpg']) == 2
 
 
 def test_several_missing_files_are_named_and_the_rest_counted(library, data_dir, backup_dir):
@@ -498,6 +560,23 @@ def test_several_missing_files_are_named_and_the_rest_counted(library, data_dir,
     assert 'the photo of recipe "Invented shortbread"' in warning
     assert 'a step photo of recipe "Invented shortbread"' in warning
     assert f'the original of import {library["job_id"]}' in warning
+    # Two photos of one recipe, and an import still in review, which has no title of its own.
+    summary = service(data_dir, backup_dir).status()['warning_summary']
+    assert summary == 'The last backup is missing 3 files: Invented shortbread.'
+
+
+def test_the_summary_names_two_recipes_and_counts_the_rest():
+    def photo(title: str | None) -> MissingFile:
+        return MissingFile('photos/a.jpg', 'the photo of recipe', 'r', title)
+
+    def original(title: str | None) -> MissingFile:
+        return MissingFile('imports/a.pdf', 'the original of import', 'j', title)
+
+    assert backup._missing_summary((original('Plum jam'),)) == 'The last backup is missing 1 import original: Plum jam.'
+    assert backup._missing_summary((original(None), original(None))) == 'The last backup is missing 2 import originals.'
+    four = tuple(photo(title) for title in ('Plum jam', 'Rye rolls', 'Oat bars', 'Pea soup'))
+    assert backup._missing_summary(four) == 'The last backup is missing 4 photos: Plum jam, Rye rolls and 2 more.'
+    assert backup._missing_summary(()) is None
 
 
 def test_the_backup_command_warns_of_a_missing_file_and_exits_0(library, data_dir, backup_dir, monkeypatch, capsys):

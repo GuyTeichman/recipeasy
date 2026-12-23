@@ -6892,6 +6892,18 @@
             "title": "Warning",
             "description": "What the last backup lacks and what to do, written for the cook"
           },
+          "warning_summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning Summary",
+            "description": "The same as one short sentence, for the banner"
+          },
           "files": {
             "anyOf": [
               {
@@ -6951,6 +6963,7 @@
           "last_snapshot",
           "last_error",
           "warning",
+          "warning_summary",
           "files",
           "bytes",
           "snapshots",

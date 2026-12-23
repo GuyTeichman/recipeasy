@@ -29,7 +29,9 @@ cannot turn into a folder on the wrong disk.
 Retention keeps the newest snapshot of each of the last 7 days, 4 ISO weeks and 12 months that have one (UTC),
 as restic's `forget` counts them, and the newest snapshot made by each of the last 3 app versions and at each
 of the last 3 schema versions (#282): the last one before an update is the only way back from it, as the older
-version cannot open a migrated database, so a later backup the same day must not replace it. The newest
+version cannot open a migrated database, so a later backup the same day must not replace it. While the newest
+snapshot lacks files that are gone from the data dir, the newest snapshot holding each is kept as well, and the
+off-site copies are not pruned: otherwise the incomplete ones would push the last good copy out. The newest
 snapshot is never deleted. Only folders named and filled as snapshots are ever deleted.
 
 Status lives in `<data dir>/backup-status.json`, a file rather than a table so it can be read when the
@@ -110,6 +112,7 @@ STATUS_FIELDS: dict[str, type] = {
     'last_snapshot': str,
     'last_error': str,
     'warning': str,
+    'warning_summary': str,
     'files': int,
     'bytes': int,
     'snapshots': int,
@@ -276,10 +279,30 @@ def list_snapshots(backup_dir: Path) -> list[str]:
     return sorted(names, key=lambda name: _snapshot_key(name))
 
 
-def apply_retention(backup_dir: Path, *, protect: str) -> int:
-    """Delete the snapshots retention does not keep (never `protect`); return how many are left."""
+def _holders(backup_dir: Path, names: Iterable[str], missing: Iterable[str]) -> set[str]:
+    """The newest snapshot that holds each of the `missing` files, by its manifest. One whose manifest cannot be read
+    is among them while a file is still being looked for: it may be the only one that has it."""
+    wanted, holders = set(missing), set()
+    for name in reversed(list(names)):  # oldest first, as list_snapshots gives them
+        if not wanted:
+            break
+        try:
+            held = wanted & {entry['path'] for entry in read_manifest(backup_dir / name)['files']}
+        except BackupError:
+            holders.add(name)
+            continue
+        if held:
+            holders.add(name)
+            wanted -= held
+    return holders
+
+
+def apply_retention(backup_dir: Path, *, protect: str, missing: Iterable[str] = ()) -> int:
+    """Delete the snapshots retention does not keep (never `protect`, nor the newest that holds a file the data dir
+    is `missing`); return how many are left."""
     names = list_snapshots(backup_dir)
     keep = snapshots_to_keep(names, _made_by(Path(backup_dir), names)) | {protect}
+    keep |= _holders(Path(backup_dir), names, missing)
     left = len(names)
     for name in names:
         if name in keep:
@@ -345,7 +368,7 @@ def _make_snapshot(data_dir: Path, backup_dir: Path, database: Path, *, now: dat
         _remove_tree(verify)
         _remove_tree(work)
     _write_text_atomic(backup_dir / LATEST, name + '\n')
-    snapshots = apply_retention(backup_dir, protect=name)
+    snapshots = apply_retention(backup_dir, protect=name, missing=missing)
     files = len(entries) - 1
     total = sum(entry['size'] for entry in entries)
     log.info('backup %s: %d files, %d bytes, %d snapshots kept', name, files, total, snapshots)
@@ -363,15 +386,29 @@ def _name_missing(database: Path, missing: list[str]) -> tuple[MissingFile, ...]
         conn.close()
 
 
-def _missing_warning(missing: tuple[MissingFile, ...]) -> str | None:
-    """What to tell the cook about files a backup could not copy because they are gone."""
+def _missing_summary(missing: tuple[MissingFile, ...]) -> str | None:
+    """The banner's one sentence: how many files the backup lacks, and of which recipes, by title only."""
+    if not missing:
+        return None
+    photo = [file.path.startswith(f'{photos.PHOTOS_DIR}/') for file in missing]
+    kind = 'photo' if all(photo) else 'file' if any(photo) else 'import original'
+    what = f'{len(missing)} {kind}' + ('' if len(missing) == 1 else 's')
+    titles = list(dict.fromkeys(file.title for file in missing if file.title is not None))
+    if not titles:
+        return f'The last backup is missing {what}.'
+    more = f' and {len(titles) - 2} more' if len(titles) > 2 else ''
+    return f'The last backup is missing {what}: {", ".join(titles[:2])}{more}.'
+
+
+def _missing_warning(missing: tuple[MissingFile, ...], *, offsite: bool) -> str | None:
+    """What to tell the cook about files a backup could not copy because they are gone, and what is on hold."""
     if not missing:
         return None
     what = 'a file that is' if len(missing) == 1 else f'{len(missing)} files that are'
     return (
         f'The backup was made, but without {what} missing from the data folder: {name_files(missing)}. Copy '
         f'{"it" if len(missing) == 1 else "them"} back from an older backup, or, for a photo, upload it again or '
-        'remove it.'
+        'remove it.' + (' Until then, old off-site copies are not cleaned up.' if offsite else '')
     )
 
 
@@ -906,7 +943,8 @@ class BackupService:
                 last_snapshot=result.name,
                 last_error=None,
                 failing_since=None,
-                warning=_missing_warning(result.missing),
+                warning=_missing_warning(result.missing, offsite=self.offsite is not None),
+                warning_summary=_missing_summary(result.missing),
                 files=result.files,
                 bytes=result.bytes,
                 snapshots=result.snapshots,
@@ -917,17 +955,17 @@ class BackupService:
         write_status(self.data_dir, status)
         if result is not None and self.offsite is not None:
             # The local snapshot already counts; an upload that fails shows as the off-site copy failing.
-            self._upload(self.backup_dir / result.name, result.name)
+            self._upload(self.backup_dir / result.name, result.name, prune=not result.missing)
         return result is not None
 
-    def _upload(self, snapshot: Path, name: str) -> None:
+    def _upload(self, snapshot: Path, name: str, *, prune: bool) -> None:
         started = self.clock()
         stored = read_status(self.data_dir).get('offsite')
         remote = dict(stored) if isinstance(stored, dict) else {}
         check = check_due(_parse_iso(remote.get('last_check_at')), started)
         uploaded = False
         try:
-            outcome = self.offsite.upload(snapshot, check=check)
+            outcome = self.offsite.upload(snapshot, check=check, prune=prune)
         except OffsiteError as exc:
             outcome, error, uploaded = None, str(exc), exc.uploaded
             log.warning('off-site copy failed: %s', error)
