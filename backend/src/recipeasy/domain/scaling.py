@@ -51,6 +51,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Protocol
 
+from recipeasy.domain.inflection import fold_unit
 from recipeasy.domain.portions import overused_inputs
 from recipeasy.domain.ranges import scaled_low_end
 from recipeasy.domain.recipe import (
@@ -61,7 +62,9 @@ from recipeasy.domain.recipe import (
     Recipe,
     Step,
     asks_for_multiple,
+    is_multiple_unit,
     names_yield_unit,
+    same_measure,
     takes_multiple,
 )
 from recipeasy.domain.units import Dimension, Quantity, UnitError, UnknownUnitError, convert, get_unit
@@ -87,6 +90,7 @@ __all__ = [
     'scale_to_yield',
     'scale_tree',
     'is_weight_unit',
+    'fits_two_yields',
     'sub_recipe_factor',
 ]
 
@@ -205,12 +209,12 @@ def _is_share_of_yield(line: IngredientLine) -> bool:
     if line.sub_recipe_id is None or line.unit is None:
         return False
     if line.sub_recipe_yield_unit is not None and (
-        _free_text_key(line.unit) == _free_text_key(line.sub_recipe_yield_unit)
+        fold_unit(line.unit) == fold_unit(line.sub_recipe_yield_unit)
         or names_yield_unit(line.unit, line.sub_recipe_yield_unit)  # "1 batch" of 2 batches
     ):
         return True
     # "18 cupcakes" of a cake yielding 2 layers, or 18 cupcakes (#257).
-    return any(_free_text_key(line.unit) == _free_text_key(unit) for _, unit in line.sub_recipe_extra_yields)
+    return any(fold_unit(line.unit) == fold_unit(unit) for _, unit in line.sub_recipe_extra_yields)
 
 
 def _scale_line(
@@ -353,13 +357,38 @@ def _free_text_key(unit: str) -> str:
     return ' '.join(unit.lower().split())
 
 
-def _target_in_recipe_unit(recipe_unit: str, amount: float, unit: str) -> float:
-    """Express the target amount in the recipe's yield unit, or raise IncompatibleYieldError."""
+def fits_two_yields(
+    unit: str | None,
+    *,
+    yield_quantity: float | None,
+    yield_unit: str | None,
+    measured_weight_g: float | None,
+    extra_yields: Sequence[tuple[float, str]],
+) -> bool:
+    """Whether an amount in `unit` converts to two of a recipe's yields, or to an extra yield and the measured weight.
+
+    Saving refuses such a recipe, but one from before a rule or a unit word may hold it ("24 cookies" beside "12
+    cookie", "24 pieces" beside "12 pièces"). Which of the two a line takes can then change with an edit of the other.
+    """
+    if unit is None or is_multiple_unit(unit):
+        return False
+    fitting = sum(same_measure(unit, extra_unit) for _, extra_unit in extra_yields)
+    if fitting and measured_weight_g is not None and is_weight_unit(unit):
+        return True
+    if yield_quantity is not None and yield_unit is not None:
+        fitting += same_measure(unit, yield_unit)
+    return fitting > 1
+
+
+def _target_in_recipe_unit(recipe_unit: str, amount: float, unit: str, key: Callable[[str], str]) -> float:
+    """Express the target amount in the recipe's yield unit, or raise IncompatibleYieldError.
+
+    A free-text unit ("cookies") converts only to itself: units are one word when `key` gives them one key.
+    """
     try:
         source, target = get_unit(unit), get_unit(recipe_unit)
     except UnknownUnitError:
-        # Free-text yield units ("cookies") only compare equal to themselves; "cookie" != "cookies".
-        if _free_text_key(unit) == _free_text_key(recipe_unit):
+        if key(unit) == key(recipe_unit):
             return amount
         raise IncompatibleYieldError(f'cannot scale a yield in {recipe_unit!r} to {unit!r}') from None
     try:
@@ -381,22 +410,25 @@ def _share_of_yields(
     extra_yields: Sequence[tuple[float, str]],
 ) -> float:
     """`amount` `unit` as a share of the batch: against the main yield if it converts, else the first extra yield
-    that does (#257). NoYieldError when there is no yield at all, IncompatibleYieldError when none converts."""
-    has_main = yield_quantity is not None and yield_unit is not None and yield_quantity > 0
-    if not has_main and not extra_yields:
+    that does (#257). NoYieldError when there is no yield at all, IncompatibleYieldError when none converts.
+
+    A free-text word is looked for as written first, then folded to its singular ("6 cookie" of 24 cookies). Saving
+    refuses two yields in one word, but a recipe from before it folded them may hold "24 cookies" beside "12 cookie",
+    and a line keeps taking the one it names.
+    """
+    yields = list(extra_yields)
+    if yield_quantity is not None and yield_unit is not None and yield_quantity > 0:
+        yields.insert(0, (yield_quantity, yield_unit))
+    if not yields:
         raise NoYieldError('the recipe has no yield quantity to take an amount from')
-    if has_main:
-        try:
-            return _target_in_recipe_unit(yield_unit, amount, unit) / yield_quantity
-        except IncompatibleYieldError:
-            if not extra_yields:
-                raise
-    for quantity, extra_unit in extra_yields:
-        try:
-            return _target_in_recipe_unit(extra_unit, amount, unit) / quantity
-        except IncompatibleYieldError:
-            continue
-    raise IncompatibleYieldError(f'none of the yields can be converted to {unit!r} without guessing')
+    for key in (_free_text_key, fold_unit):
+        for quantity, one_unit in yields:
+            try:
+                return _target_in_recipe_unit(one_unit, amount, unit, key) / quantity
+            except IncompatibleYieldError:
+                continue
+    said = ' or '.join(repr(one_unit) for _, one_unit in yields)
+    raise IncompatibleYieldError(f'cannot scale a yield in {said} to {unit!r} without guessing')
 
 
 def scale_to_yield(

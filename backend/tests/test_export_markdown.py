@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 
 from recipeasy import db
 from recipeasy.domain.export_markdown import RecipeFile, file_names, recipe_markdown
-from recipeasy.domain.recipe import ExtraYield, IngredientLine, Recipe
+from recipeasy.domain.recipe import ExtraYield, IngredientLine, Recipe, Step
 from recipeasy.main import create_app
 
 GOLDEN = Path(__file__).parent / 'fixtures' / 'markdown'
@@ -497,3 +497,97 @@ def test_a_recipes_file_names_its_aliases_under_its_title_and_a_variants_does_no
     assert page.startswith('# Vegan chocolate cake\n\nAlso known as: Depression cake, \\*Wacky\\* cake\n')
     variant = recipe_markdown(RecipeFile(recipe, variant_name='Gluten-free'), links={}, densities={})
     assert 'Also known as' not in variant
+
+
+def untyped(position, quantity, unit, **fields):
+    return IngredientLine(id=f'l{position}', position=position, quantity=quantity, unit=unit, **fields)
+
+
+@pytest.mark.parametrize(
+    ('quantity', 'unit', 'shown'),
+    [
+        # As entered: the recipe page rounds these to 1 lb, ½ lb, 1 cup, ⅓ cup and 1.23 kg.
+        (1.1, 'lb', '1.1 lb'),
+        (0.4, 'lb', '0.4 lb'),
+        # The unit is named as the page names it: singular up to 1. A word the page would swap for its own stays.
+        (0.9, 'cups', '0.9 cup'),
+        (0.4, 'cups', '0.4 cup'),
+        (2, 'cup', '2 cups'),
+        (1, 'cloves', '1 clove'),
+        (2, 'uk_cup', '2 UK cups'),
+        (2, 'grams', '2 grams'),
+        (1234.5678, 'g', '1234.5678 g'),
+        (3, 'כוסות', '3 כוסות'),
+        (1.50, 'kg', '1.5 kg'),
+        (0.001, 'kg', '0.001 kg'),
+        (0.00001, 'kg', '0.00001 kg'),
+        (1234567, 'crumbs', '1234567 crumbs'),
+        (1234567.891, 'crumbs', '1234567.891 crumbs'),
+        # No decimal is exactly a third, so a third is the fraction the cook meant; 0.33 is not one.
+        (1 / 3, 'trays', '⅓ trays'),
+        (5 / 3, 'cups', '1⅔ cups'),
+        (0.33, 'cups', '0.33 cup'),
+        (12345678901, 'g', '12345678901 g'),
+        (123456789012.25, 'g', '123456789012.25 g'),
+        (0.1 + 0.2, 'kg', '0.3 kg'),  # 0.30000000000000004 as a float
+    ],
+)
+def test_a_yield_and_an_untyped_amount_keep_the_number_and_unit_entered(quantity, unit, shown):
+    recipe = Recipe(
+        id='r',
+        title='Sample tart',
+        yield_quantity=quantity,
+        yield_unit=unit,
+        extra_yields=(ExtraYield(quantity=quantity, unit=unit),),
+        lines=(untyped(0, quantity, unit, ingredient_id='i', ingredient_name='Sample milk'),),
+    )
+    page = recipe_markdown(RecipeFile(recipe), links={}, densities={})
+    assert f'- Makes: {shown}\n- Or makes: {shown}\n' in page
+    assert f'- {shown} sample milk\n' in page
+
+
+@pytest.mark.parametrize(
+    ('quantity', 'shown'),
+    [
+        (1 / 3, '⅓×'),
+        (2 / 3, '⅔×'),
+        (0.25, '¼×'),
+        (0.5, '½×'),
+        (1.75, '1¾×'),
+        (0.33, '0.33×'),  # typed so: not a third
+        (0.4, '0.4×'),
+        (1 / 7, '0.14×'),  # 0.142857…, to two decimals
+        (2.0, '2×'),
+        (1234567.0, '1234567×'),
+        (2e10, '20000000000×'),  # a third is far within a relative error of it
+        (0.001, '\\<0.01×'),  # escaped, as any "<" is
+    ],
+)
+def test_a_multiple_is_an_exact_common_fraction_or_two_decimals(quantity, shown):
+    recipe = Recipe(id='r', title='Sample trifle', lines=(untyped(0, quantity, 'x', sub_recipe_id='s'),))
+    page = recipe_markdown(RecipeFile(recipe), links={('s', None): ('Sponge', 'sponge.md')}, densities={})
+    assert f'- {shown} [Sponge](sponge.md)\n' in page
+
+
+def test_a_yield_in_pieces_is_named_as_the_page_names_it():
+    # Its own test: a line in pieces is a bare count, "2 lemons", with no unit written.
+    recipe = Recipe(id='r', title='Sample tart', yield_quantity=2, yield_unit='Piece')
+    assert '- Makes: 2 pieces\n' in recipe_markdown(RecipeFile(recipe), links={}, densities={})
+
+
+def test_other_numbers_with_no_typed_text_and_a_temperature():
+    eggs = {'ingredient_id': 'e', 'ingredient_name': 'Egg'}
+    recipe = Recipe(
+        id='r',
+        title='Sample custard',
+        lines=(
+            untyped(0, 1.2, None, **eggs),  # above 1, so plural; the page would round it to 1
+            untyped(1, 3.0, 'egg', **eggs),
+            untyped(2, 2.0, 'us_cup', ingredient_id='i', ingredient_name='Sample milk'),  # an id, never shown
+            untyped(3, 1 / 3, 'us_cup', ingredient_id='i', ingredient_name='Sample cream', quantity_text='1/3'),
+        ),
+        steps=(Step(id='st', position=0, text='Bake.', temperature=176.6666667, temperature_unit='C'),),
+    )
+    page = recipe_markdown(RecipeFile(recipe), links={}, densities={})
+    assert '- 1.2 eggs\n- 3 eggs\n- 2 cups sample milk\n- 1/3 cup sample cream\n' in page
+    assert '1. Bake. (176.67 °C)' in page

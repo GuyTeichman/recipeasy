@@ -5,6 +5,14 @@ from typing import Annotated
 from fastapi import Query
 from pydantic import AfterValidator, Field, StringConstraints
 
+from recipeasy.domain.limits import (
+    MAX_COMPLEXITY,
+    MAX_DURATION_S,
+    MAX_QUANTITY_TEXT,
+    MAX_REVISION,
+    MAX_SERVINGS,
+    MIN_COMPLEXITY,
+)
 from recipeasy.domain.names import name_key
 from recipeasy.domain.recipe import MAX_ALIAS_LENGTH, MAX_EXTRA_YIELD_TEXT
 
@@ -21,12 +29,8 @@ Name = Annotated[str, AfterValidator(_not_blank)]
 Id = Annotated[str, Field(description='A lowercase uuid')]
 Index = Annotated[int, Field(ge=0)]
 Amount = Annotated[float, Field(gt=0, allow_inf_nan=False)]
-# Bounded so a huge number is a 422, not an overflow (SQLite INTEGER is 64-bit) and a 500.
-MAX_DURATION_S = 366 * 24 * 60 * 60
 Seconds = Annotated[int, Field(ge=0, le=MAX_DURATION_S)]
-Complexity = Annotated[int, Field(ge=1, le=10)]
-# Far past any kitchen, and the same bound a variant's set_meta has; keeps an INTEGER column from overflowing.
-MAX_SERVINGS = 10_000
+Complexity = Annotated[int, Field(ge=MIN_COMPLEXITY, le=MAX_COMPLEXITY)]
 Servings = Annotated[int, Field(ge=1, le=MAX_SERVINGS)]
 REGION = (
     "Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one "
@@ -48,7 +52,7 @@ EXPECTED_REVISION = (
     'Write only if the recipe is still at this revision; otherwise 409 `revision_changed`, with the recipe as it is '
     'now, and nothing is written. Omitted, the write is unconditional'
 )
-Revision = Annotated[int, Field(ge=1, le=2**53)]  # as an export bounds it
+Revision = Annotated[int, Field(ge=1, le=MAX_REVISION)]
 ExpectedRevision = Annotated[Revision | None, Query(description=EXPECTED_REVISION)]
 # A lowercase uuid4, as `uuid.uuid4()` writes one: version 4, and the RFC 4122 variant.
 UUID4 = r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
@@ -59,9 +63,6 @@ MEASURED_WEIGHT = (
     'against it when the yield is not a weight ("400 g" of a sponge yielding "2 layers")'
 )
 Temperature = Annotated[float, Field(allow_inf_nan=False)]
-# Typed quantity text is read with regular expressions; a bound keeps any slow input small, and leaves
-# room for "1 1/2 cups (about 350 g), sifted".
-MAX_QUANTITY_TEXT = 200
 QuantityText = Annotated[str, Field(max_length=MAX_QUANTITY_TEXT)]
 
 EXTRA_YIELDS = (

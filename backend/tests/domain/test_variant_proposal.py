@@ -12,7 +12,9 @@ out by hand in the comments, and each proposal is applied to the base (`patch.ap
 draft's lines and steps, value by value.
 """
 
+import difflib
 import itertools
+import random
 from dataclasses import replace
 
 import pytest
@@ -34,10 +36,12 @@ from recipeasy.domain.patch import (
 )
 from recipeasy.domain.recipe import IngredientLine, Portion, Recipe, Step
 from recipeasy.domain.variant_proposal import (
+    NOT_EXPRESSED_FIELDS,
     LinePairing,
     ProblemReason,
     StepPairing,
     UnreadLine,
+    _mutual_bests,
     propose,
     read_draft,
     unread_lines,
@@ -521,6 +525,24 @@ def test_what_no_operation_can_set_is_listed_and_kept_from_the_base():
     assert proposal.not_expressed == ('yield', 'tin_size', 'notes')
 
 
+def test_a_draft_that_changes_all_no_operation_can_set_lists_every_not_expressed_field():
+    # Everything v1 has no operation for, at once: the last two lines swapped, and the steps reversed.
+    lines = base_lines()
+    document = draft(
+        [*lines[:-2], lines[-1], lines[-2]],
+        BASE_STEPS[::-1],
+        yield_quantity=2,
+        yield_unit='layers',
+        extra_yields=[{'quantity': 18, 'unit': 'cupcakes'}],
+        tin_size='20 cm round',
+        description='An invented sponge.',
+        notes='Keeps for 3 days.',
+    )
+    every = ('yield', 'extra_yields', 'tin_size', 'description', 'notes', 'line_order', 'step_order')
+    assert every == NOT_EXPRESSED_FIELDS
+    assert proposal_for(document).not_expressed == every
+
+
 def test_a_tag_the_library_has_is_added_by_id_and_a_new_one_reported():
     tags = {CHOCOLATE_TAG: Tag(CHOCOLATE_TAG, 'Chocolate', 'other')}
     document = draft(tags=[{'name': 'chocolate', 'kind': 'other'}, {'name': 'Invented party', 'kind': 'occasion'}])
@@ -801,3 +823,63 @@ def test_a_version_cut_off_at_the_documents_edge_is_for_the_cook_to_check(whole,
     [problem] = proposal_for(document, whole=whole).problems
     assert problem.reason == ProblemReason.CUT_OFF
     assert fate in problem.message
+
+
+# ---- pairing long recipes takes work in proportion to the pairs, not to their square ----
+
+
+def test_mutual_bests_are_each_the_others_single_best():
+    # Base 0: draft 0 is its best (3), and it is draft 0's. Base 1: its best (2) is draft 1, tied there with base 2.
+    # Base 3: two equal bests. Base 4 and draft 5 have only each other.
+    scores = {(0, 0): 3, (0, 1): 1, (1, 0): 1, (1, 1): 2, (2, 1): 2, (3, 3): 2, (3, 4): 2, (4, 5): 1}
+    assert _mutual_bests(scores) == [(0, 0), (4, 5)]
+
+
+def test_mutual_bests_agree_with_their_definition_on_many_ties():
+    rng = random.Random(7)
+    for _ in range(200):
+        scores = {(b, d): rng.randint(1, 4) for b in range(6) for d in range(6) if rng.random() < 0.6}
+        expected = []
+        for (b, d), value in scores.items():
+            rivals = [v for (bb, dd), v in scores.items() if (bb == b) != (dd == d)]  # in its row or its column
+            if all(v < value for v in rivals):
+                expected.append((b, d))
+        assert _mutual_bests(scores) == expected
+
+
+def test_mutual_bests_reads_each_score_a_fixed_number_of_times():
+    reads = 0
+
+    class Counted(dict):
+        def items(self):
+            nonlocal reads
+            for item in super().items():
+                reads += 1
+                yield item
+
+    _mutual_bests(Counted({(b, d): b + d for b in range(40) for d in range(40)}))
+    assert reads <= 2 * 1600  # two passes over 40 x 40 scores, not one pass for each
+
+
+def test_steps_that_cannot_be_similar_are_not_compared_in_full(monkeypatch):
+    built, compared = 0, 0
+
+    class Counted(difflib.SequenceMatcher):
+        def __init__(self, *args, **kwargs):
+            nonlocal built
+            built += 1
+            super().__init__(*args, **kwargs)
+
+        def ratio(self):
+            nonlocal compared
+            compared += 1
+            return super().ratio()
+
+    monkeypatch.setattr(difflib, 'SequenceMatcher', Counted)
+    steps = [Step(id=uid(500 + n), position=n, text=f'base{n} old{n} way{n}') for n in range(30)]
+    document = draft(steps=[{'text': f'draft{n} new{n} words{n}'} for n in range(30)])
+
+    proposal = proposal_for(document, base=replace(BASE, steps=tuple(steps)))
+
+    assert [pairing.change for pairing in proposal.steps] == ['add'] * 30 + ['remove'] * 30
+    assert (built, compared) == (30, 0)  # one matcher per draft step; no word is shared, so no pair needs more

@@ -30,6 +30,14 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationErr
 from recipeasy.domain.catalogue import RegionKey, Tag, with_animal_derived
 from recipeasy.domain.derived_tags import FLAG_KEYS
 from recipeasy.domain.errors import InvalidFieldError
+from recipeasy.domain.limits import (
+    MAX_CAPTION,
+    MAX_COMPLEXITY,
+    MAX_PLURAL,
+    MAX_QUANTITY_TEXT,
+    MAX_REVISION,
+    MIN_COMPLEXITY,
+)
 from recipeasy.domain.names import name_key
 from recipeasy.domain.patch import Seconds, Servings
 from recipeasy.domain.recipe import MAX_STEP_PHOTOS, recipe_name_key
@@ -74,9 +82,6 @@ _UUID = r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 # As the database's default writes it: strftime('%Y-%m-%dT%H:%M:%fZ', 'now').
 _TIMESTAMP = r'^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?Z$'  # \d is any script's
 _INT64 = 2**63 - 1  # an SQLite INTEGER
-MAX_QUANTITY_TEXT = 200  # as the API's QuantityText: the text is read with regular expressions
-MAX_CAPTION = 300  # as the API's step photo caption
-MAX_PLURAL = 200  # as migration 0016's CHECK on ingredient.plural_name
 
 
 def _not_blank(text: str) -> str:
@@ -261,7 +266,7 @@ class RecipeDoc(_Model):
     measured_weight_g: Positive | None = None
     work_time_s: Seconds | None = None
     total_time_s: Seconds | None = None
-    complexity: Annotated[int, Field(ge=1, le=10)] | None = None
+    complexity: Annotated[int, Field(ge=MIN_COMPLEXITY, le=MAX_COMPLEXITY)] | None = None
     tin_size: str | None = None
     region: RegionKey | None = None
     region_inferred: bool = False
@@ -272,7 +277,7 @@ class RecipeDoc(_Model):
     updated_at: Timestamp
     # Which state of the recipe this is (#106). Left out by an export from before it: 1, as migration 0018 starts one.
     # At most 2**53, so a client's number still counts it exactly; 2**53 saves are out of reach anyway.
-    revision: Annotated[int, Field(ge=1, le=2**53)] = 1
+    revision: Annotated[int, Field(ge=1, le=MAX_REVISION)] = 1
     tag_ids: list[Id] = Field(default_factory=list)
     lines: list[LineDoc] = Field(default_factory=list)
     steps: list[StepDoc] = Field(default_factory=list)

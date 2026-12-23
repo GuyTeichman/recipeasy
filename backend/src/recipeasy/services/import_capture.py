@@ -19,6 +19,7 @@ from recipeasy.domain import ingredient_matching, schema_org, step_inputs, text_
 from recipeasy.domain.article import MAX_PHOTOS, match_step_photos, read_article
 from recipeasy.domain.html_text import page_heading, page_text
 from recipeasy.domain.ingredient_matching import CatalogueEntry, IngredientIndex
+from recipeasy.domain.limits import MAX_URL
 from recipeasy.fetcher import FetchedPage, FetchError
 from recipeasy.repositories import catalogue as catalogue_repo
 from recipeasy.repositories import imports as imports_repo
@@ -27,7 +28,6 @@ from recipeasy.services import photo_suggestion
 
 log = logging.getLogger(__name__)
 
-MAX_URL_CHARS = 2048
 UNUSED_NAMED = (
     8  # lines of a typed text left out of its draft that the review names, each cut to `UNUSED_CUT` characters
 )
@@ -89,14 +89,14 @@ def capture_url(
     CaptureError with the reason if the page is refused or fails, leaving no job and no file; the dish's photo that
     cannot be fetched only leaves a note, a step's is left out.
     """
-    if len(url) > MAX_URL_CHARS:
-        raise CaptureError(f'the address is over {MAX_URL_CHARS} characters long')
+    if len(url) > MAX_URL:
+        raise CaptureError(f'the address is over {MAX_URL} characters long')
     try:
         page = fetch_page(url)
     except FetchError as exc:
         raise CaptureError(str(exc)) from exc
-    if len(page.url) > MAX_URL_CHARS:
-        raise CaptureError(f'the page redirected to an address over {MAX_URL_CHARS} characters long')
+    if len(page.url) > MAX_URL:
+        raise CaptureError(f'the page redirected to an address over {MAX_URL} characters long')
     try:
         original = imports.prepare_page(page.body, page.media_type, page.charset)
     except imports.OriginalError as exc:

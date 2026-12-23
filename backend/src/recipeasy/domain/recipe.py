@@ -10,6 +10,13 @@ from typing import Literal
 
 from recipeasy.domain.catalogue import REGIONS, Ingredient, Region, Tag
 from recipeasy.domain.errors import InvalidFieldError
+from recipeasy.domain.inflection import fold_unit
+from recipeasy.domain.limits import (
+    MAX_COMPLEXITY,
+    MAX_DURATION_S,
+    MAX_SERVINGS,
+    MIN_COMPLEXITY,
+)
 from recipeasy.domain.names import fold, name_key
 from recipeasy.domain.ranges import (
     QuantityTextError,
@@ -402,12 +409,19 @@ def _blank(text: str | None) -> bool:
     return text is not None and not name_key(text)
 
 
-def validate_recipe(recipe: Recipe, *, stored: bool = False) -> None:
+def validate_recipe(recipe: Recipe, *, stored: bool = False, before: Recipe | None = None) -> None:
     """Raise InvalidFieldError, naming the field, for the first rule the recipe breaks before it can be stored.
 
     `stored`: the recipe was saved before, as an export's was. The rules that depend on which names the unit table
-    knows are then left out, since it may have learned some since ("pièces" was free text until #296): two yields in
-    one measure, and a bracketed amount beside the line's. Such a recipe stays as it is until it is next edited.
+    knows, or on which words are one unit, are then left out, since either may have changed since ("pièces" was free
+    text until #296, "cookie" and "cookies" two words): two yields in one measure, and a bracketed amount beside the
+    line's.
+
+    `before`: the recipe as it is stored, when this is an edit of it. Two of its yields in one measure stay valid while
+    the edit leaves both as they were, so a new title can be saved; a new or changed one is checked.
+
+    Numbers are bounded here as the API's bodies bound them (`domain.limits`), so a caller that is not the API gets
+    this error too, never the database's.
 
     Order is list order: a step's input steps must come before it in `recipe.steps`. Checks needing
     the database (do the ingredients exist, do the ids belong to this recipe) are the repository's.
@@ -419,11 +433,16 @@ def validate_recipe(recipe: Recipe, *, stored: bool = False) -> None:
             raise InvalidFieldError((name,), f'{name} must not be blank; leave it out instead')
     if recipe.yield_quantity is not None and recipe.yield_label is not None:
         raise InvalidFieldError(('yield_label',), 'a yield is a quantity and unit or a label, not both')
+    _check_positive(recipe.yield_quantity, ('yield_quantity',))
     _validate_extra_yields(recipe)
     if not stored:
-        _check_yields_distinct(recipe)
+        _check_yields_distinct(recipe, before)
     _validate_aliases(recipe)
     _validate_servings_and_weight(recipe)
+    if recipe.complexity is not None and not MIN_COMPLEXITY <= recipe.complexity <= MAX_COMPLEXITY:
+        raise InvalidFieldError(('complexity',), f'complexity is from {MIN_COMPLEXITY} to {MAX_COMPLEXITY}')
+    _check_time(recipe.work_time_s, ('work_time_s',))
+    _check_time(recipe.total_time_s, ('total_time_s',))
     if recipe.work_time_s is not None and recipe.total_time_s is not None and recipe.total_time_s < recipe.work_time_s:
         raise InvalidFieldError(('total_time_s',), 'total time must not be shorter than work time')
     _validate_lines(recipe.lines, stored=stored)
@@ -436,6 +455,16 @@ def validate_recipe(recipe: Recipe, *, stored: bool = False) -> None:
         if key in seen:
             raise InvalidFieldError(('tags', index, 'name'), f'tag {tag.name!r} is listed twice')
         seen.add(key)
+
+
+def _check_positive(value: float | None, loc: tuple[str | int, ...]) -> None:
+    if value is not None and not (math.isfinite(value) and value > 0):  # also refuses NaN
+        raise InvalidFieldError(loc, f'{loc[-1]} must be a number above 0')
+
+
+def _check_time(seconds: int | None, loc: tuple[str | int, ...]) -> None:
+    if seconds is not None and not 0 <= seconds <= MAX_DURATION_S:
+        raise InvalidFieldError(loc, f'{loc[-1]} must be from 0 to {MAX_DURATION_S} seconds')
 
 
 def _validate_aliases(recipe: Recipe) -> None:
@@ -492,37 +521,59 @@ def _validate_extra_yields(recipe: Recipe) -> None:
             )
 
 
-def _check_yields_distinct(recipe: Recipe) -> None:
+def _check_yields_distinct(recipe: Recipe, before: Recipe | None) -> None:
     """Each yield in its own measure, so an amount fits one at most and none is chosen by list order (#257).
 
     "3 cups" of a batch making 1.5 l or 6 cups would be 0.47 or 0.5 of it: two yields in one measure are refused,
-    as is a weight beside a measured weight, which a weight is taken against first.
+    as is a weight beside a measured weight, which a weight is taken against first. What the recipe held `before` the
+    edit, in the same order, is left alone; a main yield by weight was no such extra yield, so moving it there is not.
     """
-    taken = [recipe.yield_unit] if recipe.yield_quantity is not None and recipe.yield_unit is not None else []
+    stored = _yields(before) if before is not None else []
+
+    def kept(first: tuple[float, str], second: tuple[float, str]) -> bool:
+        return first in stored and second in stored and stored.index(first) < stored.index(second)
+
+    # The extra yields that already stood beside this same measured weight.
+    same_weight = before is not None and before.measured_weight_g == recipe.measured_weight_g
+    weighed = [(extra.quantity, extra.unit) for extra in before.extra_yields] if same_weight else []
+    taken = _yields(replace(recipe, extra_yields=()))
     for index, extra in enumerate(recipe.extra_yields):
         loc = ('extra_yields', index, 'unit')
-        for other in taken:
-            if same_measure(extra.unit, other):
+        this = (extra.quantity, extra.unit)
+        for one in taken:
+            other = one[1]
+            if same_measure(extra.unit, other) and not kept(one, this):
                 raise InvalidFieldError(
                     loc,
                     f'{extra.unit!r} measures the batch as {other!r}, another of its yields, does, so an amount in '
                     'it could be taken from either; give each yield its own measure (such as cups and cupcakes)',
                 )
-        if recipe.measured_weight_g is not None and _is_weight(extra.unit):
+        if recipe.measured_weight_g is not None and _is_weight(extra.unit) and this not in weighed:
             raise InvalidFieldError(
                 loc,
                 f'{extra.unit!r} is a weight, and an amount by weight is taken from the measured weight; '
                 'leave this yield out, or the measured weight',
             )
-        taken.append(extra.unit)
+        taken.append(this)
+
+
+def _yields(recipe: Recipe) -> list[tuple[float, str]]:
+    """The main yield, if it has a quantity, then the extra yields, each as (quantity, unit)."""
+    main = (
+        []
+        if recipe.yield_quantity is None or recipe.yield_unit is None
+        else [(recipe.yield_quantity, recipe.yield_unit)]
+    )
+    return [*main, *((extra.quantity, extra.unit) for extra in recipe.extra_yields)]
 
 
 def same_measure(unit: str, other: str) -> bool:
-    """Whether an amount in `unit` converts to `other` without guessing: the same word, or units of one kind."""
+    """Whether an amount in `unit` converts to `other` without guessing: the same word (singular or
+    plural), or units of one kind."""
     try:
         first, second = get_unit(unit), get_unit(other)
     except UnknownUnitError:
-        return ' '.join(unit.casefold().split()) == ' '.join(other.casefold().split())
+        return fold_unit(unit) == fold_unit(other)
     try:
         convert(Quantity(1, first), second)
     except UnitError:
@@ -542,6 +593,8 @@ def _validate_servings_and_weight(recipe: Recipe) -> None:
     for name, value in (('servings_low', low), ('servings_high', high)):
         if value is not None and not (value > 0 and float(value).is_integer()):
             raise InvalidFieldError((name,), f'{name} must be a whole number above 0')
+        if value is not None and value > MAX_SERVINGS:
+            raise InvalidFieldError((name,), f'{name} is at most {MAX_SERVINGS}')
     if high is not None and low is None:
         raise InvalidFieldError(('servings_high',), 'servings_high needs servings_low: a range has a low end')
     if high is not None and low is not None and high < low:
@@ -571,6 +624,7 @@ def validate_line(line: IngredientLine, loc: tuple[str | int, ...], *, stored: b
         raise InvalidFieldError((*loc, 'sub_recipe_variant_id'), 'only a sub-recipe line can name a variant')
     if line.item_size is not None and line.ingredient_id is None:
         raise InvalidFieldError((*loc, 'item_size'), 'only an ingredient line has an item size')
+    _check_positive(line.quantity, (*loc, 'quantity'))
     # A factor is one number: the high end of "200-300 g" would pass for an exact 300 g. Text that
     # merely looks like a range ("200 to about 300") is refused too, rather than guessed at.
     if line.sub_recipe_id is not None and range_low_end(line.quantity_text) is not None:
@@ -650,6 +704,9 @@ def _validate_steps(steps: tuple[Step, ...], lines: dict[str, IngredientLine]) -
             raise InvalidFieldError(('steps', index, 'id'), f'step {step.id} is listed twice')
         if _blank(step.text):
             raise InvalidFieldError(('steps', index, 'text'), 'step text must not be blank')
+        _check_time(step.duration_s, ('steps', index, 'duration_s'))
+        if step.temperature is not None and not math.isfinite(step.temperature):
+            raise InvalidFieldError(('steps', index, 'temperature'), 'temperature must be a finite number')
         if (step.temperature is None) != (step.temperature_unit is None):
             raise InvalidFieldError(
                 ('steps', index, 'temperature_unit'), 'temperature and temperature_unit go together'

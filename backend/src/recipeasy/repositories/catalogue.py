@@ -9,6 +9,7 @@ from recipeasy import db
 from recipeasy.domain.catalogue import Ingredient, IngredientCategory, ItemSize, ItemWeight, with_animal_derived
 from recipeasy.domain.errors import CycleError, InUseError, InvalidFieldError, NameTakenError, NotFoundError
 from recipeasy.domain.ingredient_matching import CatalogueEntry
+from recipeasy.domain.limits import MAX_PLURAL
 from recipeasy.domain.names import name_key
 from recipeasy.repositories import patch_uses, resolved, variant_review
 from recipeasy.repositories.lines import renormalise_lines
@@ -16,8 +17,6 @@ from recipeasy.repositories.lines import renormalise_lines
 _INGREDIENT_COLUMNS = (
     'id, name, category_id, density_g_per_ml, density_source, default_item_size, leavening, measured_as, plural_name'
 )
-
-MAX_PLURAL_LENGTH = 200  # as migration 0016's CHECK
 
 # ---- ingredients ----
 
@@ -236,8 +235,8 @@ def _check_plural(conn: sqlite3.Connection, ingredient: Ingredient, key: str) ->
     loc = ('plural_name',)
     if not plural_key:
         raise InvalidFieldError(loc, 'plural must not be blank')
-    if len(ingredient.plural_name or '') > MAX_PLURAL_LENGTH:
-        raise InvalidFieldError(loc, f'plural must be at most {MAX_PLURAL_LENGTH} characters')
+    if len(ingredient.plural_name or '') > MAX_PLURAL:
+        raise InvalidFieldError(loc, f'plural must be at most {MAX_PLURAL} characters')
     try:
         _check_name_free(conn, ingredient.id, plural_key, ingredient.plural_name or '')
     except NameTakenError as error:

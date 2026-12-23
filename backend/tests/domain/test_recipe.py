@@ -14,6 +14,7 @@ from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.recipe import (
     IngredientLine,
     Recipe,
+    Step,
     is_multiple_unit,
     normalise_line,
     normalise_multiple,
@@ -214,6 +215,70 @@ def test_bad_servings_or_measured_weight_are_refused_naming_the_field(fields, fi
     with pytest.raises(InvalidFieldError) as error:
         validate_recipe(Recipe(id='r1', title='Fig loaf', **fields))
     assert error.value.loc == (field,)
+
+
+# ---- the numbers the API's bodies bound, whoever the caller is ----
+
+YEAR = 31_622_400  # 366 days in seconds, the longest time
+
+
+def sized(**fields) -> Recipe:
+    """A recipe with one line and one step, given the fields named `line_...` and `step_...`."""
+    of = {
+        part: {k.removeprefix(part): v for k, v in fields.items() if k.startswith(part)} for part in ('line_', 'step_')
+    }
+    own = {k: v for k, v in fields.items() if not k.startswith(('line_', 'step_'))}
+    line = IngredientLine(id='l1', position=0, ingredient_id='i1', unit='g', **of['line_'])
+    step = Step(id='s1', position=0, text='Bake.', **of['step_'])
+    return Recipe(id='r1', title='Fig loaf', lines=(line,), steps=(step,), **own)
+
+
+@pytest.mark.parametrize(
+    'fields',
+    [
+        {'complexity': 1},
+        {'complexity': 10},
+        {'work_time_s': 0, 'total_time_s': YEAR},
+        {'servings_low': 1, 'servings_high': 10_000},
+        {'yield_quantity': 0.001, 'yield_unit': 'kg'},
+        {'yield_quantity': 1e308, 'yield_unit': 'kg'},  # no kitchen's, but finite, and always accepted (#327)
+        {'line_quantity': 0.001},
+        {'step_duration_s': 0},
+        {'step_duration_s': YEAR},
+        {'step_temperature': -18.0, 'step_temperature_unit': 'C'},
+    ],
+)
+def test_values_at_the_bounds_are_valid(fields):
+    validate_recipe(sized(**fields))  # no error
+
+
+@pytest.mark.parametrize(
+    ('fields', 'loc'),
+    [
+        ({'complexity': 0}, ('complexity',)),
+        ({'complexity': 99}, ('complexity',)),
+        ({'work_time_s': -5}, ('work_time_s',)),
+        ({'work_time_s': YEAR + 1}, ('work_time_s',)),
+        ({'total_time_s': -1}, ('total_time_s',)),
+        ({'total_time_s': 2**70}, ('total_time_s',)),  # past SQLite's INTEGER
+        ({'servings_low': 10_001}, ('servings_low',)),
+        ({'servings_low': 1, 'servings_high': 10_001}, ('servings_high',)),
+        ({'yield_quantity': 0, 'yield_unit': 'kg'}, ('yield_quantity',)),
+        ({'yield_quantity': math.inf, 'yield_unit': 'kg'}, ('yield_quantity',)),
+        ({'yield_quantity': math.nan, 'yield_unit': 'kg'}, ('yield_quantity',)),
+        ({'line_quantity': 0}, ('lines', 0, 'quantity')),
+        ({'line_quantity': -1}, ('lines', 0, 'quantity')),
+        ({'line_quantity': math.inf}, ('lines', 0, 'quantity')),
+        ({'step_duration_s': -1}, ('steps', 0, 'duration_s')),
+        ({'step_duration_s': YEAR + 1}, ('steps', 0, 'duration_s')),
+        ({'step_temperature': math.inf, 'step_temperature_unit': 'C'}, ('steps', 0, 'temperature')),
+    ],
+)
+@pytest.mark.parametrize('stored', [False, True])
+def test_values_past_the_bounds_are_refused_naming_the_field(fields, loc, stored):
+    with pytest.raises(InvalidFieldError) as error:
+        validate_recipe(sized(**fields), stored=stored)
+    assert error.value.loc == loc
 
 
 # ---- the quantity a line saved with text alone stores (#17), unit-aware ----

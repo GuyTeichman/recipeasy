@@ -156,7 +156,7 @@ def update_recipe(
         if keep_aliases:
             recipe = replace(recipe, aliases=aliases_of(conn, [recipe.id]).get(recipe.id, ()))
         try:
-            recipe_checks.check(conn, recipe, minted_ids)
+            recipe_checks.check(conn, recipe, minted_ids, before=get_recipe(conn, recipe.id))
         except InvalidFieldError as exc:
             if keep_aliases and exc.loc[:1] == ('aliases',):
                 # The client sent no aliases, so it cannot show a problem on one: a kept alias can only clash with
@@ -505,7 +505,8 @@ def _step_values(step: Step) -> tuple:
 
 
 def _load_recipes(conn: sqlite3.Connection, where: str, params: tuple) -> list[Recipe]:
-    """Read recipes matching `where` with their lines, steps, inputs, step photos and tags, in six queries in all."""
+    """Read recipes matching `where` with all that belongs to them: one query per kind (lines, steps, tags, ...),
+    however many recipes there are."""
     rows = conn.execute(
         f'SELECT id, {", ".join(_WRITABLE)}, photo, created_at, updated_at, revision FROM recipe {where}', params
     ).fetchall()

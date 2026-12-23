@@ -39,6 +39,7 @@ from pydantic import (
 
 from recipeasy.domain.catalogue import ItemSize, RegionKey
 from recipeasy.domain.ingredient_parser import MAX_LINE_LENGTH
+from recipeasy.domain.limits import MAX_URL
 from recipeasy.domain.recipe import (
     MAX_ALIAS_LENGTH,
     MAX_ALIASES,
@@ -54,7 +55,6 @@ MAX_TAGS = 50
 MAX_CLUES = 50
 MAX_TEXT = 10_000
 MAX_NAME = 200
-MAX_URL = 2048
 # A language's name, as a translated draft records it (#294): "Hebrew", "Brazilian Portuguese".
 MAX_LANGUAGE = 40
 # As the draft column's CHECK has it: characters of the stored JSON.

@@ -22,6 +22,7 @@ from recipeasy.domain.catalogue import (
     RegionKey,
 )
 from recipeasy.domain.errors import InvalidFieldError, NotFoundError
+from recipeasy.domain.limits import MAX_PLURAL
 from recipeasy.domain.names import name_key
 from recipeasy.repositories import catalogue as repo
 
@@ -95,7 +96,7 @@ class IngredientIn(BaseModel):
     display_as_count: bool | None = Field(
         default=None, description=DISPLAY_AS_COUNT, json_schema_extra={'deprecated': True}
     )
-    plural_name: str | None = Field(default=None, max_length=200, description=PLURAL_NAME)
+    plural_name: str | None = Field(default=None, max_length=MAX_PLURAL, description=PLURAL_NAME)
 
     @model_validator(mode='after')
     def _measured_as_agrees(self) -> 'IngredientIn':
@@ -149,7 +150,7 @@ class IngredientReplace(IngredientIn):
     regional_item_weights: dict[RegionKey, dict[ItemSize, ItemWeightModel]] = Field(description=REGIONAL_ITEM_WEIGHTS)
     flags: dict[str, bool]
     leavening: bool
-    plural_name: str | None = Field(max_length=200, description=PLURAL_NAME)
+    plural_name: str | None = Field(max_length=MAX_PLURAL, description=PLURAL_NAME)
 
     @model_validator(mode='after')
     def _measured_as_given(self) -> 'IngredientReplace':

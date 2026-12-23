@@ -38,6 +38,7 @@ from recipeasy.domain import model_draft, schema_org
 from recipeasy.domain.draft import MAX_IMPORT_STEP_PHOTOS, NOT_STORED, Draft, DraftLine
 from recipeasy.domain.errors import InvalidFieldError, NotFoundError
 from recipeasy.domain.html_text import page_text
+from recipeasy.domain.limits import MAX_URL
 from recipeasy.domain.ranges import QuantityTextError, quantity_from_text
 from recipeasy.domain.recipe import MAX_STEP_PHOTOS
 from recipeasy.repositories import imports as imports_repo
@@ -57,7 +58,6 @@ log = logging.getLogger(__name__)
 MAX_URL_IMPORTS = 4
 # The readable text of a page, as the review shows it beside the form; past this it is cut.
 MAX_TEXT_SHOWN = 500_000
-MAX_URL_CHARS = import_capture.MAX_URL_CHARS
 # Room for the multipart boundaries and part headers around the file itself.
 _MULTIPART_OVERHEAD = 64 * 1024
 # Typed text is at most 100 000 characters, each at most 6 bytes of JSON (a \uXXXX escape).
@@ -305,7 +305,7 @@ class UrlImportIn(BaseModel):
 
     model_config = ConfigDict(extra='forbid')
 
-    url: str = Field(min_length=1, max_length=MAX_URL_CHARS, description='A public http(s) address')
+    url: str = Field(min_length=1, max_length=MAX_URL, description='A public http(s) address')
 
 
 class TextImportIn(BaseModel):
@@ -355,7 +355,7 @@ ImportFile = Annotated[
     dependencies=[Owner],
     status_code=201,
     responses=_TOO_MANY,
-    max_body_size=MAX_URL_CHARS * 6 + _MULTIPART_OVERHEAD,
+    max_body_size=MAX_URL * 6 + _MULTIPART_OVERHEAD,
 )
 def create_import_from_url(request: Request, conn: Connection, data_dir: DataDir, body: UrlImportIn) -> ImportJobOut:
     """Fetch a public web page and store it as a new import's original.

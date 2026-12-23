@@ -39,11 +39,11 @@ from typing import Any
 from recipeasy.domain import draft as draft_schema
 from recipeasy.domain.ingredient_matching import fold, name_forms
 from recipeasy.domain.ingredient_parser import ParseStatus
+from recipeasy.domain.limits import MAX_DURATION_S
 from recipeasy.domain.photo_box import PhotoBox, photo_box_problem, read_photo_box
 from recipeasy.domain.ranges import QuantityTextError, leading_amount, quantity_from_text, range_low_end
 from recipeasy.domain.recipe import MAX_STEP_PHOTOS
 from recipeasy.domain.schema_org import (
-    MAX_DURATION_S,
     draft_line,
     infer_draft_region,
     measured_apart,

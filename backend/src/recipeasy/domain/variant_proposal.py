@@ -36,6 +36,7 @@ from typing import Any, Literal
 
 from recipeasy.domain.catalogue import Tag
 from recipeasy.domain.errors import InvalidFieldError
+from recipeasy.domain.limits import MAX_DURATION_S, MAX_QUANTITY_TEXT, MAX_SCALE_FACTOR, MIN_SCALE_FACTOR
 from recipeasy.domain.names import fold, name_key
 from recipeasy.domain.patch import (
     FORMAT_VERSION,
@@ -81,16 +82,23 @@ __all__ = [
 META_FIELDS = ('work_time_s', 'total_time_s', 'complexity', 'measured_weight_g')
 """The recipe fields a `set_meta` sets one by one; servings are set as a pair beside them."""
 
-NOT_EXPRESSED_FIELDS = ('yield', 'extra_yields', 'tin_size', 'description', 'notes')
-"""Recipe fields a draft may change that patch format v1 has no operation for: the variant keeps its base's."""
+NOT_EXPRESSED_FIELDS = (
+    'yield',
+    'extra_yields',
+    'tin_size',
+    'description',
+    'notes',
+    'line_order',
+    'step_order',
+)
+"""What a draft may change that patch format v1 has no operation for, as `Proposal.not_expressed` lists it: the
+variant keeps its base's. A text field added here is compared by its name; one of another kind needs its own case in
+`_not_expressed`."""
 
 # Similar enough to pair two steps of different text: a word-level ratio (difflib), and lower when the steps are also
 # in the same place between paired steps.
 _SIMILAR = 0.6
 _SIMILAR_IN_PLACE = 0.3
-_MIN_FACTOR, _MAX_FACTOR = 0.001, 1000.0  # the patch format's bounds on a rescale
-_MAX_DURATION_S = 366 * 24 * 60 * 60  # as the patch format bounds a step's time
-_MAX_QUANTITY_TEXT = 200  # as the patch format bounds a line's typed amount
 
 
 class ProblemReason(StrEnum):
@@ -318,7 +326,7 @@ def _read_line(raw: Mapping[str, Any], index: int, line_id: str, problems: list[
     # A draft is looser than a recipe: an amount a line (or a patch's line body) cannot hold is the cook's to fix.
     if (quantity is not None and not (math.isfinite(quantity) and quantity > 0)) or len(
         raw.get('quantity_text') or ''
-    ) > _MAX_QUANTITY_TEXT:
+    ) > MAX_QUANTITY_TEXT:
         problems.append(Problem('line', index, ProblemReason.AMOUNT, f'"{text}": the amount cannot be saved as it is'))
         return None
     return IngredientLine(
@@ -383,7 +391,7 @@ def _read_step(
                 Problem('step', index, ProblemReason.PORTION, f'step {index + 1}: "{portion["text"]}": {error.message}')
             )
     duration = raw.get('duration_s')
-    if duration is not None and duration > _MAX_DURATION_S:
+    if duration is not None and duration > MAX_DURATION_S:
         problems.append(
             Problem('step', index, ProblemReason.UNSURE, f'step {index + 1}: its time is too long', field='duration_s')
         )
@@ -526,7 +534,7 @@ def propose(
         lines=tuple(builder.line_pairings()),
         steps=tuple(builder.step_pairings()),
         problems=tuple(problems),
-        not_expressed=_not_expressed(base, draft.recipe) + builder.reordered(),
+        not_expressed=_not_expressed(base, draft.recipe, builder.reordered()),
     )
 
 
@@ -738,15 +746,8 @@ class _Builder:
             if d not in self.line_of_draft and d not in self.fixed_lines and not self._may_replace_unread(d)
         ]
         scores = {(b, d): score(b, d) for b in free_b for d in free_d}
-        for (b, d), (value, basis) in scores.items():
-            if value == 0:
-                continue
-            # Each the other's single best: a tie is a choice, never made for the cook (rule 7).
-            best_for_b = [s for (bb, _), (s, _) in scores.items() if bb == b]
-            best_for_d = [s for (_, dd), (s, _) in scores.items() if dd == d]
-            if best_for_b.count(value) == 1 and max(best_for_b) == value and best_for_d.count(value) == 1:
-                if max(best_for_d) == value:
-                    self._pair_line(d, b, False, basis)
+        for b, d in _mutual_bests({pair: value for pair, (value, _) in scores.items() if value}):
+            self._pair_line(d, b, False, scores[b, d][1])
 
     def hold_unread_lines(self) -> None:
         """Keep a base line a draft line of its name could not be read for: removing it would be a guess."""
@@ -868,18 +869,22 @@ class _Builder:
         free_b = [b for b in range(len(self.bsteps)) if b not in self.step_of_base]
         free_d = [d for d in range(len(self.dsteps)) if d not in self.step_of_draft and d not in self.fixed_steps]
         scores: dict[tuple[int, int], tuple[float, str]] = {}
+        # A matcher indexes its second text once, so each draft step keeps its own; the quick ratios are upper bounds
+        # of the real one, which is worked out only for a pair they leave in.
+        matchers = {d: difflib.SequenceMatcher(None, (), dfold[d].split()) for d in free_d}
         for b in free_b:
-            for d in free_d:
-                ratio = difflib.SequenceMatcher(None, bfold[b].split(), dfold[d].split()).ratio()
+            words = bfold[b].split()
+            for d, matcher in matchers.items():
                 in_place = self.whole and base_slots[b] == draft_slots[d]
-                if ratio >= _SIMILAR or (in_place and ratio >= _SIMILAR_IN_PLACE):
+                least = _SIMILAR_IN_PLACE if in_place else _SIMILAR
+                matcher.set_seq1(words)
+                if matcher.real_quick_ratio() < least or matcher.quick_ratio() < least:
+                    continue
+                if (ratio := matcher.ratio()) >= least:
                     scores[(b, d)] = (ratio + (1 if in_place else 0), 'place' if in_place else 'similar_text')
-        for (b, d), (value, basis) in scores.items():
-            for_b = [s for (bb, _), (s, _) in scores.items() if bb == b]
-            for_d = [s for (_, dd), (s, _) in scores.items() if dd == d]
-            if value == max(for_b) and value == max(for_d) and for_b.count(value) == 1 and for_d.count(value) == 1:
-                self.step_of_draft[d], self.step_of_base[b] = b, d
-                self.step_basis[d] = (False, basis)
+        for b, d in _mutual_bests({pair: value for pair, (value, _) in scores.items()}):
+            self.step_of_draft[d], self.step_of_base[b] = b, d
+            self.step_basis[d] = (False, scores[b, d][1])
 
     @staticmethod
     def _step_slots(count: int, paired: Mapping[int, int], base_side: bool) -> dict[int, tuple[int | None, int]]:
@@ -994,6 +999,22 @@ class _Builder:
         return tuple(found)
 
 
+def _mutual_bests(scores: Mapping[tuple[int, int], float]) -> list[tuple[int, int]]:
+    """The (base, draft) pairs that are each the other's single best score, in the order of `scores`.
+
+    A tie is a choice, never made for the cook (rule 7). Each side's best is found once, in one pass: long recipes
+    have tens of thousands of pairs.
+    """
+    best: dict[
+        tuple[str, int], tuple[float, int]
+    ] = {}  # per base and draft index: its best score, and how many have it
+    for (b, d), score in scores.items():
+        for side in (('base', b), ('draft', d)):
+            top, count = best.get(side, (score, 0))
+            best[side] = (score, 1) if score > top else (top, count + (score == top))
+    return [(b, d) for (b, d), score in scores.items() if best['base', b] == best['draft', d] == (score, 1)]
+
+
 def _name_key(name: str) -> str:
     """A name as a held line is found by: folded, a final 's' dropped on both sides ("eggs" is Egg)."""
     key = fold(name)
@@ -1084,7 +1105,7 @@ def _rescale_factor(base: IngredientLine, line: IngredientLine) -> float | None:
     if not _same_except_amount(base, line) or not base.quantity or line.quantity is None:
         return None
     factor = line.quantity / base.quantity
-    if not (_MIN_FACTOR <= factor <= _MAX_FACTOR) or not _same_low_end(base, line, factor):
+    if not (MIN_SCALE_FACTOR <= factor <= MAX_SCALE_FACTOR) or not _same_low_end(base, line, factor):
         return None
     return factor
 
@@ -1160,20 +1181,21 @@ def _meta_operation(base: Recipe, draft: Recipe, unsure: frozenset[str], problem
     return operation
 
 
-def _not_expressed(base: Recipe, draft: Recipe) -> tuple[str, ...]:
-    """The fields the draft gives otherwise than the base that no v1 operation can set: the variant keeps the base's."""
-    found = []
-    draft_yield = (draft.yield_quantity, draft.yield_unit, draft.yield_label)
-    if any(value is not None for value in draft_yield) and draft_yield != (
-        base.yield_quantity,
-        base.yield_unit,
-        base.yield_label,
-    ):
-        found.append('yield')
-    if draft.extra_yields and draft.extra_yields != base.extra_yields:
-        found.append('extra_yields')
-    for name in ('tin_size', 'description', 'notes'):
-        value = getattr(draft, name)
-        if value and _text_key(value) != _text_key(getattr(base, name)):
-            found.append(name)
-    return tuple(found)
+def _not_expressed(base: Recipe, draft: Recipe, reordered: Collection[str]) -> tuple[str, ...]:
+    """The NOT_EXPRESSED_FIELDS the draft gives otherwise than the base; `reordered` are those of order that differ."""
+
+    def differs(name: str) -> bool:
+        match name:
+            case 'yield':
+                given = (draft.yield_quantity, draft.yield_unit, draft.yield_label)
+                kept = (base.yield_quantity, base.yield_unit, base.yield_label)
+                return any(value is not None for value in given) and given != kept
+            case 'extra_yields':
+                return bool(draft.extra_yields) and draft.extra_yields != base.extra_yields
+            case 'line_order' | 'step_order':
+                return name in reordered
+            case _:
+                value = getattr(draft, name)
+                return bool(value) and _text_key(value) != _text_key(getattr(base, name))
+
+    return tuple(name for name in NOT_EXPRESSED_FIELDS if differs(name))

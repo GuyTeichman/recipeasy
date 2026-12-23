@@ -15,15 +15,12 @@ from recipeasy.api.recipe_fields import ExpectedRevision
 from recipeasy.api.recipe_requests import RecipeCreate, RecipeReplace
 from recipeasy.api.recipe_responses import REVISION_CONFLICT, RecipeOut, RecipeSummaryOut, ScaledRecipeOut
 from recipeasy.domain.catalogue import RegionKey
+from recipeasy.domain.limits import MAX_SCALE_FACTOR, MIN_SCALE_FACTOR
 from recipeasy.domain.scaling import ScalingError
 from recipeasy.repositories import recipes as repo
 from recipeasy.repositories import resolution as resolution_repo
 
 router = APIRouter(prefix='/api', tags=['recipes'])
-
-
-MIN_SCALE_FACTOR = 0.001
-MAX_SCALE_FACTOR = 1000
 
 
 @router.get('/recipes', dependencies=[Reader])
@@ -56,7 +53,7 @@ def get_scaled_recipe(
         float,
         Query(
             ge=MIN_SCALE_FACTOR,
-            le=MAX_SCALE_FACTOR,
+            le=int(MAX_SCALE_FACTOR),  # whole, so the API schema keeps saying 1000 here and not 1000.0
             allow_inf_nan=False,
             description='Scale factor: 1.5 makes one and a half times',
         ),

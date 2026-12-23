@@ -45,7 +45,6 @@ from typing import Any
 from recipeasy.domain import draft as draft_schema
 from recipeasy.domain.derived_tags import tag_definitions
 from recipeasy.domain.html_text import strip_html
-from recipeasy.domain.inflection import fold_unit
 from recipeasy.domain.ingredient_parser import (
     MAX_LINE_LENGTH,
     Confidence,
@@ -53,6 +52,7 @@ from recipeasy.domain.ingredient_parser import (
     ParseStatus,
     parse_ingredient_line,
 )
+from recipeasy.domain.limits import MAX_DURATION_S, MAX_URL
 from recipeasy.domain.names import name_key
 from recipeasy.domain.ranges import QuantityTextError, leading_amount, quantity_from_text, range_low_end
 from recipeasy.domain.recipe import MAX_EXTRA_YIELDS, IngredientLine, Step, is_multiple_unit, same_measure
@@ -83,9 +83,6 @@ MAX_COLLECTED_CHARS = 500_000  # characters of text microdata properties collect
 MAX_FIELD_INPUT = 100_000  # characters of one string read before its markup is removed
 MAX_LIST = 1_000  # entries read from any one list (ingredients, instructions, names, ...)
 MAX_TAGS_PER_KIND = 10
-MAX_URL = 2048
-# Durations are read up to a year: past any recipe, and far inside a whole number the draft holds.
-MAX_DURATION_S = 366 * 24 * 3600
 
 _LD_TYPES = frozenset({'application/ld+json'})
 _VOID = frozenset({'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source',
@@ -210,8 +207,12 @@ def _charset_name(name: str | None) -> str | None:
         info = codecs.lookup(name)
     except (LookupError, ValueError):
         return None
-    if not info._is_text_encoding:  # base64, zlib, rot13: codecs, but not charsets
+    try:
+        b' '.decode(info.name)
+    except LookupError:  # base64, zlib, rot13: codecs, but not charsets, which `decode` refuses by this error alone
         return None
+    except UnicodeError:
+        pass  # a charset one byte is not a whole character of (UTF-16)
     return 'cp1252' if info.name in ('iso8859-1', 'latin-1', 'ascii') else info.name
 
 
@@ -929,8 +930,7 @@ def measured_apart(main_unit: str | None, extras: list[dict[str, Any]]) -> bool:
         unit = extra['unit']
         if unit is None:
             continue  # a range, its unit for the cook to set
-        # "1 loaf" beside "2 loaves" is one measure too, though saving compares words exactly.
-        if any(same_measure(unit, other) or fold_unit(unit) == fold_unit(other) for other in taken):
+        if any(same_measure(unit, other) for other in taken):
             return False
         taken.append(unit)
     return True

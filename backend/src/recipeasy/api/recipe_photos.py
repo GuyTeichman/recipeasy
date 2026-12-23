@@ -15,6 +15,7 @@ from recipeasy.api.errors import NOT_FOUND, TOO_LARGE, UNSUPPORTED
 from recipeasy.api.recipe_fields import ExpectedRevision
 from recipeasy.api.recipe_responses import REVISION_CONFLICT, RecipeOut, photo_version
 from recipeasy.domain.errors import NotFoundError
+from recipeasy.domain.limits import MAX_CAPTION
 from recipeasy.domain.recipe import StepPhoto
 from recipeasy.repositories import recipe_photos as photos_repo
 from recipeasy.repositories import recipes as repo
@@ -128,7 +129,6 @@ def delete_recipe_photo(
 
 # ---- step photos ----
 
-MAX_CAPTION = 300
 Caption = Annotated[str | None, Field(max_length=MAX_CAPTION, description='Blank or null means no caption')]
 
 

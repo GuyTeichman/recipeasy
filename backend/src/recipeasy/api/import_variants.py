@@ -22,6 +22,7 @@ from recipeasy.api.recipe_fields import Id, Name
 from recipeasy.api.recipe_responses import RecipeOut
 from recipeasy.api.variant_portions import OperationIn, stored_operations
 from recipeasy.api.variants import OPERATIONS_DESCRIPTION, VariantOut
+from recipeasy.domain.draft import MAX_LINES, MAX_STEPS
 from recipeasy.domain.patch import Operation
 from recipeasy.domain.recipe import IngredientLine, Recipe
 from recipeasy.domain.variant_proposal import LineBasis, Problem, ProblemReason, StepBasis
@@ -74,12 +75,12 @@ class VariantProposalIn(BaseModel):
     )
     line_pairs: list[LinePairIn] = Field(
         default_factory=list,
-        max_length=500,
+        max_length=MAX_LINES,
         description="The cook's pairings of draft lines, made before the rest (basis 'cook'); 422 at one naming a line "
         'the draft could not read, a base line there is not, or a line twice',
     )
     step_pairs: list[StepPairIn] = Field(
-        default_factory=list, max_length=200, description="The cook's pairings of draft steps, as `line_pairs`"
+        default_factory=list, max_length=MAX_STEPS, description="The cook's pairings of draft steps, as `line_pairs`"
     )
 
 

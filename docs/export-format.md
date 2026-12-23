@@ -208,6 +208,8 @@ file listed is referred to by exactly one recipe, variant or step photo.
 
 For people, never read back. A file shows a recipe as the cook wrote it, a variant with its patch applied: the title,
 its other names ("Also known as", a recipe's file only), what it makes (each extra yield on an "Or makes" line, with its note and tin), servings, times, complexity, tin, region, measured weight, source and manual tags; the lines as typed,
+(yields, and amounts with no typed text, by the number and unit entered, "2 cup" as "2 cups", not rounded as the recipe page rounds them;
+a multiple of a recipe as "⅓×" when it is exactly a common fraction, else to two decimals),
 with their grams in brackets when they are known and the line is not typed in a weight; a sub-recipe line linking to
 that recipe's (or variant's) file; numbered steps, with their duration, temperature and photos (relative links into
 `photos/`); then the description and notes.
@@ -257,7 +259,7 @@ add an upgrade step. Add a case to the fixture's library for the rule, so CI che
 A name the unit table learns is such a tightening: "pièces" was free text, a measure of its own beside "piece", until
 #296. So the two rules that compare units are not applied to an import: that a recipe's yields are in different
 measures, and that a bracketed amount agrees with its line's. Such a recipe imports as it was, and the rule is applied
-when it is next edited (`validate_recipe`, `stored`).
+when it is next edited (`validate_recipe`, `stored`); for the yields, only when the edit changes them (`before`).
 
 ## What an import checks
 

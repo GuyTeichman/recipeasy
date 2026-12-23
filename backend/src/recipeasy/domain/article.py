@@ -19,6 +19,7 @@ from urllib.parse import urldefrag, urljoin, urlsplit
 
 from recipeasy.domain.draft import clean_text
 from recipeasy.domain.html_text import strip_html
+from recipeasy.domain.limits import MAX_URL
 from recipeasy.domain.names import fold
 
 __all__ = ['MAX_PHOTOS', 'MAX_PHOTOS_PER_STEP', 'Article', 'ArticlePhoto', 'match_step_photos', 'read_article']
@@ -29,7 +30,6 @@ MAX_PHOTOS = 40  # offered for one recipe
 _MAX_BLOCKS = 5_000  # paragraphs, headings and photos read from one page
 _MAX_PHOTOS_READ = 300
 _MAX_TEXT = 2_000  # characters read of one paragraph
-_MAX_URL = 2_048
 _MAX_INTRODUCTION = 3_000
 _MIN_INTRODUCTION = 60  # shorter than this is a stray line, not an introduction
 _MIN_WIDTH, _MIN_HEIGHT = 200, 150  # pixels; anything smaller is an icon, an avatar or a thumbnail
@@ -247,7 +247,7 @@ def _photo_url(values: dict[str, str], base_url: str) -> str | None:
     sources = [values.get(name, '') for name in ('data-lazy-src', 'data-src', 'data-original', 'src')]
     sources += [_largest(values.get(name, '')) for name in ('data-lazy-srcset', 'data-srcset', 'srcset')]
     for source in sources:
-        if not source.strip() or len(source) > _MAX_URL:
+        if not source.strip() or len(source) > MAX_URL:
             continue
         try:
             url = urldefrag(urljoin(base_url, source.strip())).url

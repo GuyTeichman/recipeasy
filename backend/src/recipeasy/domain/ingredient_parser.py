@@ -47,6 +47,7 @@ from enum import StrEnum
 from typing import Literal
 
 from recipeasy.domain.catalogue import ItemSize
+from recipeasy.domain.limits import CONVERSION_TOLERANCE
 from recipeasy.domain.ranges import (
     FOREIGN_OF,
     UNIT_NAME_WORD,
@@ -284,9 +285,6 @@ _INSTRUCTION_VERBS = frozenset(
 _OPTIONAL_WORDS = frozenset({'optional', 'לא חובה', 'אופציונלי', 'אופציונאלי', 'רשות'})
 # "X או Y": an alternative to the ingredient (#181), kept in the note.
 _HEBREW_OR = re.compile(r'\s+(?=או\s)')
-
-# A printed conversion is rounded (1 US cup is 236.6 ml, printed 240 or 250): the tolerance saving uses.
-_CONVERSION_TOLERANCE = 0.1
 
 
 @dataclass(frozen=True)
@@ -860,7 +858,7 @@ def _agrees(a: _Amount, b: _Amount) -> bool | None:
     if a.is_range or b.is_range or a.quantity is None or b.quantity is None:
         return None
     converted = convert(Quantity(a.quantity, unit_a), unit_b).amount
-    return math.isclose(converted, b.quantity, rel_tol=_CONVERSION_TOLERANCE)
+    return math.isclose(converted, b.quantity, rel_tol=CONVERSION_TOLERANCE)
 
 
 def _may_agree(a: _Amount, b: _Amount, *, sure: bool = False) -> bool:

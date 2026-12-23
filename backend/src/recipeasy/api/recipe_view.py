@@ -33,11 +33,13 @@ from recipeasy.domain.display import (
     display_multiple,
     display_quantity,
     display_servings,
+    display_yield,
     name_follows_count,
     number_text,
     typed_amount,
 )
 from recipeasy.domain.inflection import counted_name, line_name
+from recipeasy.domain.limits import MAX_SCALE_FACTOR, MIN_SCALE_FACTOR
 from recipeasy.domain.portions import fraction_text, portion_share
 from recipeasy.domain.recipe import IngredientLine, Portion, Recipe, asks_for_multiple
 from recipeasy.domain.regions import infer_region
@@ -59,11 +61,6 @@ from recipeasy.repositories import resolved as resolved_repo
 from recipeasy.repositories import settings as settings_repo
 
 router = APIRouter(prefix='/api', tags=['recipes'])
-
-# Far beyond any real kitchen batch; the bound keeps scaled amounts finite (1e308 x 10 is inf).
-MAX_FACTOR = 1000.0
-MIN_FACTOR = 1 / MAX_FACTOR
-
 
 BAKER_UNITS = frozenset({DisplayPreference.METRIC_WEIGHT, DisplayPreference.IMPERIAL})
 """The units shown as a baker measures (`display_measured`): Metric (metric weight) and Imperial."""
@@ -272,7 +269,7 @@ class RecipeView(BaseModel):
     steps: list[StepView]
 
 
-Factor = Annotated[float | None, Query(ge=MIN_FACTOR, le=MAX_FACTOR, allow_inf_nan=False)]
+Factor = Annotated[float | None, Query(ge=MIN_SCALE_FACTOR, le=MAX_SCALE_FACTOR, allow_inf_nan=False)]
 YieldAmount = Annotated[float | None, Query(gt=0, allow_inf_nan=False)]
 IngredientOf = Callable[[str | None], Ingredient | None]
 
@@ -429,7 +426,7 @@ def extra_yield_views(tree: ScaledTree) -> list[ExtraYieldView]:
             unit=extra.unit,
             note=extra.note,
             tin=extra.tin,
-            text=_amount_text(extra.quantity, extra.unit),
+            text=display_yield(extra.quantity, extra.unit),
             flags=reasons.get(index, []),
         )
         for index, extra in enumerate(tree.recipe.extra_yields)
@@ -486,8 +483,8 @@ def scale_factor(
     # (yield_amount=5e-324), which the factor bound below would refuse anyway.
     except ValueError as error:
         raise _invalid((*at, 'yield_amount'), str(error)) from error
-    if not MIN_FACTOR <= result.factor <= MAX_FACTOR:
-        raise _invalid((*at, 'yield_amount'), f'the target is more than {MAX_FACTOR:g} times off')
+    if not MIN_SCALE_FACTOR <= result.factor <= MAX_SCALE_FACTOR:
+        raise _invalid((*at, 'yield_amount'), f'the target is more than {MAX_SCALE_FACTOR:g} times off')
     return result.factor
 
 
@@ -693,17 +690,7 @@ def yield_text_of(recipe: Recipe) -> str | None:
     """The yield to show: a known unit is rounded like any quantity, a free-text one to 0.01."""
     if recipe.yield_quantity is None or recipe.yield_unit is None:
         return recipe.yield_label
-    return _amount_text(recipe.yield_quantity, recipe.yield_unit)
-
-
-def _amount_text(quantity: float, unit_name: str) -> str:
-    try:
-        unit = get_unit(unit_name)
-    except UnknownUnitError:
-        # "31.25 biscuits" says what the arithmetic gives; rounding it to 31 would hide that.
-        return f'{_number(quantity)} {unit_name}'
-    # As entered: a yield has no single ingredient whose density could convert it.
-    return display_quantity(Quantity(quantity, unit), DisplayPreference.AS_ENTERED).text
+    return display_yield(recipe.yield_quantity, recipe.yield_unit)
 
 
 def _weight_text(grams: float | None) -> str | None:
