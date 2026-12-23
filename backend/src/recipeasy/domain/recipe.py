@@ -409,13 +409,16 @@ def _blank(text: str | None) -> bool:
     return text is not None and not name_key(text)
 
 
-def validate_recipe(recipe: Recipe, *, stored: bool = False) -> None:
+def validate_recipe(recipe: Recipe, *, stored: bool = False, before: Recipe | None = None) -> None:
     """Raise InvalidFieldError, naming the field, for the first rule the recipe breaks before it can be stored.
 
     `stored`: the recipe was saved before, as an export's was. The rules that depend on which names the unit table
     knows, or on which words are one unit, are then left out, since either may have changed since ("pièces" was free
     text until #296, "cookie" and "cookies" two words): two yields in one measure, and a bracketed amount beside the
-    line's. Such a recipe stays as it is until it is next edited.
+    line's.
+
+    `before`: the recipe as it is stored, when this is an edit of it. Two of its yields in one measure stay valid while
+    the edit leaves both as they were, so a new title can be saved; a new or changed one is checked.
 
     Numbers are bounded here as the API's bodies bound them (`domain.limits`), so a caller that is not the API gets
     this error too, never the database's.
@@ -433,7 +436,7 @@ def validate_recipe(recipe: Recipe, *, stored: bool = False) -> None:
     _check_positive(recipe.yield_quantity, ('yield_quantity',))
     _validate_extra_yields(recipe)
     if not stored:
-        _check_yields_distinct(recipe)
+        _check_yields_distinct(recipe, before)
     _validate_aliases(recipe)
     _validate_servings_and_weight(recipe)
     if recipe.complexity is not None and not MIN_COMPLEXITY <= recipe.complexity <= MAX_COMPLEXITY:
@@ -518,29 +521,48 @@ def _validate_extra_yields(recipe: Recipe) -> None:
             )
 
 
-def _check_yields_distinct(recipe: Recipe) -> None:
+def _check_yields_distinct(recipe: Recipe, before: Recipe | None) -> None:
     """Each yield in its own measure, so an amount fits one at most and none is chosen by list order (#257).
 
     "3 cups" of a batch making 1.5 l or 6 cups would be 0.47 or 0.5 of it: two yields in one measure are refused,
-    as is a weight beside a measured weight, which a weight is taken against first.
+    as is a weight beside a measured weight, which a weight is taken against first. What the recipe held `before` the
+    edit, in the same order, is left alone.
     """
-    taken = [recipe.yield_unit] if recipe.yield_quantity is not None and recipe.yield_unit is not None else []
+    stored = _yields(before) if before is not None else []
+
+    def kept(first: tuple[float, str], second: tuple[float, str]) -> bool:
+        return first in stored and second in stored and stored.index(first) < stored.index(second)
+
+    same_weight = before is not None and before.measured_weight_g == recipe.measured_weight_g
+    taken = _yields(replace(recipe, extra_yields=()))
     for index, extra in enumerate(recipe.extra_yields):
         loc = ('extra_yields', index, 'unit')
-        for other in taken:
-            if same_measure(extra.unit, other):
+        this = (extra.quantity, extra.unit)
+        for one in taken:
+            other = one[1]
+            if same_measure(extra.unit, other) and not kept(one, this):
                 raise InvalidFieldError(
                     loc,
                     f'{extra.unit!r} measures the batch as {other!r}, another of its yields, does, so an amount in '
                     'it could be taken from either; give each yield its own measure (such as cups and cupcakes)',
                 )
-        if recipe.measured_weight_g is not None and _is_weight(extra.unit):
+        if recipe.measured_weight_g is not None and _is_weight(extra.unit) and not (same_weight and this in stored):
             raise InvalidFieldError(
                 loc,
                 f'{extra.unit!r} is a weight, and an amount by weight is taken from the measured weight; '
                 'leave this yield out, or the measured weight',
             )
-        taken.append(extra.unit)
+        taken.append(this)
+
+
+def _yields(recipe: Recipe) -> list[tuple[float, str]]:
+    """The main yield, if it has a quantity, then the extra yields, each as (quantity, unit)."""
+    main = (
+        []
+        if recipe.yield_quantity is None or recipe.yield_unit is None
+        else [(recipe.yield_quantity, recipe.yield_unit)]
+    )
+    return [*main, *((extra.quantity, extra.unit) for extra in recipe.extra_yields)]
 
 
 def same_measure(unit: str, other: str) -> bool:

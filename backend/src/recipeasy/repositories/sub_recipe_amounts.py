@@ -13,7 +13,13 @@ from dataclasses import dataclass
 from recipeasy.domain.errors import InUseError, InvalidFieldError
 from recipeasy.domain.patch import Operation, meta_overrides, parse_operations
 from recipeasy.domain.recipe import ExtraYield, IngredientLine, Recipe, takes_multiple
-from recipeasy.domain.scaling import IncompatibleYieldError, NoYieldError, is_weight_unit, sub_recipe_factor
+from recipeasy.domain.scaling import (
+    IncompatibleYieldError,
+    NoYieldError,
+    is_weight_unit,
+    names_another_yield,
+    sub_recipe_factor,
+)
 
 ExtraPairs = tuple[tuple[float, str], ...]
 
@@ -159,12 +165,10 @@ def _stranded(users: list[_AmountUser], title: str, old: Yield, new: Yield) -> l
     return [user for user in users if problem(user, old) is None and problem(user, new) is not None]
 
 
-MainYield = tuple[float | None, str | None]
-
-
-def _reread(users: list[_AmountUser], old: MainYield, new: MainYield) -> list[_AmountUser]:
-    """The users whose amount is a share of the yield under one main yield and a multiple under the other, and so
-    takes a different amount of the recipe.
+def _reread(users: list[_AmountUser], old: Yield, new: Yield) -> list[_AmountUser]:
+    """The users whose amount is read another way under the new yields, and so takes a different amount of the recipe:
+    a share of the yield before and a multiple after, or the reverse, or a share of another yield than the one it
+    names (``scaling.names_another_yield``: "6 cookie" of 12 "cookie", once only 24 "cookies" are left).
 
     "1 batch" of 2 batches is half the recipe, and of 24 cookies one whole recipe: both convert, so nothing else
     would say that the line now takes twice as much. Of 1 batch it is one whole recipe either way, so that edit is
@@ -173,19 +177,25 @@ def _reread(users: list[_AmountUser], old: MainYield, new: MainYield) -> list[_A
     """
 
     def differs(quantity: float, unit: str | None) -> bool:
-        if takes_multiple(unit, old[1]) == takes_multiple(unit, new[1]):
+        same_kind = takes_multiple(unit, old[1]) == takes_multiple(unit, new[1])
+        if same_kind and not names_another_yield(unit, _yield_units(old), _yield_units(new)):
             return False
-        # Such a line is in a multiple's word, so neither a measured weight nor an extra yield has a part in it.
+        # Such a line is in a multiple's word or a free-text one, so a measured weight has no part in it.
         try:
             before, after = (
-                sub_recipe_factor(quantity, unit, yield_quantity=amount, yield_unit=yield_unit)
-                for amount, yield_unit in (old, new)
+                sub_recipe_factor(quantity, unit, yield_quantity=amount, yield_unit=yield_unit, extra_yields=extras)
+                for amount, yield_unit, _, extras in (old, new)
             )
         except (NoYieldError, IncompatibleYieldError):
             return False  # no factor at all: `_stranded` answers for that
         return not math.isclose(before, after)
 
     return [user for user in users if user.quantity is not None and differs(user.quantity, user.unit)]
+
+
+def _yield_units(yield_: Yield) -> list[str]:
+    """The units of the main yield, if any, and of each extra yield."""
+    return [unit for unit in (yield_[1], *(unit for _, unit in yield_[3])) if unit is not None]
 
 
 def _refuse_stranding(
@@ -226,8 +236,8 @@ def _refuse_stranding(
 def check_yield_still_serves_users(conn: sqlite3.Connection, recipe: Recipe) -> None:
     """Refuse a yield, extra yield or measured weight change that strands an amount line: it converted before and no
     longer does ("3 cups" of a buttercream whose 6 cups extra yield is removed, #257). A yield unit that turns a
-    line's share of the yield into a multiple, or back, and so changes how much it takes, is refused the same way
-    (`_reread`).
+    line's share of the yield into a multiple, or back, or a line's share of one yield into another's, and so changes
+    how much it takes, is refused the same way (`_reread`).
 
     The line may be another recipe's, or in a variant's patch (named "variant 'name' of 'base title'"), as a
     line body or a line it switches to one of this recipe's variants. A weight amount of a recipe whose
@@ -249,12 +259,9 @@ def check_yield_still_serves_users(conn: sqlite3.Connection, recipe: Recipe) -> 
         return lambda user: variant_measured_weight(conn, user.variant_id, base_weight)
 
     users = _amount_users(conn, recipe.id)
-    stranded = _stranded(
-        users,
-        recipe.title,
-        (*old_yield, weight(old_weight), old_extras),
-        (*new_yield, weight(new_weight), new_extras),
-    )
+    old_yields = (*old_yield, weight(old_weight), old_extras)
+    new_yields = (*new_yield, weight(new_weight), new_extras)
+    stranded = _stranded(users, recipe.title, old_yields, new_yields)
     changed = (
         ('yield', old_yield != new_yield),
         ('extra yields', old_extras != new_extras),
@@ -262,7 +269,7 @@ def check_yield_still_serves_users(conn: sqlite3.Connection, recipe: Recipe) -> 
     )
     what = ' and '.join(name for name, differs in changed if differs)
     weigh = repr(recipe.title) if new_weight is None else None
-    reread = _reread(users, old_yield, new_yield)
+    reread = _reread(users, old_yields, new_yields)
     _refuse_stranding(stranded, repr(recipe.title), what, weigh=weigh, reread=reread)
 
 

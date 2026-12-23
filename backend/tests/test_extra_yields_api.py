@@ -5,8 +5,14 @@ to frost 30 cupcakes, and a vanilla cake batter that makes 2 layers (8″ round)
 expected value is worked out by hand in a comment next to it.
 """
 
+import io
+import zipfile
+
 import pytest
+from fastapi.testclient import TestClient
 from helpers import post
+
+from recipeasy.main import create_app
 
 CREAM_YIELDS = [
     {'quantity': 6, 'unit': 'cups', 'note': None, 'tin': None},
@@ -360,3 +366,115 @@ def test_a_client_from_before_extra_yields_is_told_why_it_cannot_clear_the_yield
     response = client.put(f'/api/recipes/{cream["id"]}', json=body)
     assert response.status_code == 422
     assert 'remove the extra yields first' in response.text
+
+
+# ---- a recipe from before singular and plural were one word: "24 cookies" beside "12 cookie" ----
+
+
+@pytest.fixture
+def pair(client, tmp_path):
+    """Cookies (480 g flour) yielding 24 cookies, or 12 cookie, and a trifle taking "6 cookie": half of the 12.
+
+    A save refuses the two yields now, so they come in as such a library would: written under another word, exported,
+    the word changed in the file, and imported.
+    """
+    with TestClient(create_app(data_dir=tmp_path / 'source')) as source:
+        flour = post(source, '/api/ingredients', {'name': 'Sample flour', 'density_g_per_ml': 0.5})['id']
+        cookies = {
+            'title': 'Sample cookies',
+            'yield_quantity': 24,
+            'yield_unit': 'cookies',
+            'extra_yields': [{'quantity': 12, 'unit': 'biscuit'}],
+            'lines': [{'ingredient_id': flour, 'quantity_text': '480 g', 'quantity': 480, 'unit': 'g'}],
+        }
+        cookies_id = post(source, '/api/recipes', cookies)['id']
+        trifle_id = cake_taking(source, {'id': cookies_id}, '6', 6, 'biscuit')['id']
+        exported = source.get('/api/export').content
+    changed = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(exported)) as old, zipfile.ZipFile(changed, 'w') as new:
+        for name in old.namelist():
+            data = old.read(name)
+            new.writestr(name, data.replace(b'"biscuit"', b'"cookie"') if name == 'recipeasy.json' else data)
+    response = client.post('/api/export/import', files={'file': ('export.zip', changed.getvalue(), 'application/zip')})
+    assert response.status_code == 201, response.text
+    assert taken(client, trifle_id) == (0.5, ['240 g'])
+    return client.get(f'/api/recipes/{cookies_id}').json(), trifle_id
+
+
+def taken(client, recipe_id):
+    """How much of its one sub-recipe the recipe takes, and what its shopping list needs."""
+    (item,) = client.get(f'/api/recipes/{recipe_id}/shopping-list').json()['items']
+    line = client.get(f'/api/recipes/{recipe_id}').json()['lines'][0]
+    return line['sub_recipe_factor'], [total['text'] for total in item['required']['totals']]
+
+
+COOKIE = {'quantity': 12, 'unit': 'cookie', 'note': None, 'tin': None}
+
+
+@pytest.mark.parametrize(
+    'changes',
+    [
+        {'extra_yields': []},
+        {'extra_yields': [COOKIE | {'unit': 'big cookie'}]},
+        # The main yield takes over the word, but not the 12: 6 of 24 would be a quarter.
+        {'yield_unit': 'cookie', 'extra_yields': []},
+    ],
+)
+def test_an_edit_of_a_yield_pair_that_would_halve_a_line_is_refused(client, pair, changes):
+    cookies, trifle_id = pair
+    response = client.put(f'/api/recipes/{cookies["id"]}', json=put_body(cookies, **changes))
+    assert response.status_code == 409, response.text
+    assert 'Sample frosted cake' in response.json()['detail']
+    assert taken(client, trifle_id) == (0.5, ['240 g'])
+
+
+def test_the_yield_a_line_takes_can_become_the_main_one(client, pair):
+    cookies, trifle_id = pair
+    body = put_body(cookies, yield_quantity=12, yield_unit='cookie', extra_yields=[])
+    response = client.put(f'/api/recipes/{cookies["id"]}', json=body)
+    assert response.status_code == 200, response.text
+    assert taken(client, trifle_id) == (0.5, ['240 g'])
+
+
+def test_a_yield_pair_can_go_once_the_line_no_longer_needs_it(client, pair):
+    cookies, trifle_id = pair
+    trifle = client.get(f'/api/recipes/{trifle_id}').json()
+    trifle['lines'][0] |= {'quantity': 0.5, 'quantity_text': '0.5', 'unit': 'x'}
+    assert client.put(f'/api/recipes/{trifle_id}', json=put_body(trifle)).status_code == 200
+    response = client.put(f'/api/recipes/{cookies["id"]}', json=put_body(cookies, extra_yields=[]))
+    assert response.status_code == 200, response.text
+    assert taken(client, trifle_id) == (0.5, ['240 g'])
+
+
+def test_an_edit_that_leaves_a_stored_yield_pair_alone_is_saved(client, pair):
+    cookies, trifle_id = pair
+    tray = {'quantity': 1, 'unit': 'tray', 'note': None, 'tin': None}
+    body = put_body(cookies, title='Sample oat cookies', extra_yields=[COOKIE, tray])
+    response = client.put(f'/api/recipes/{cookies["id"]}', json=body)
+    assert response.status_code == 200, response.text
+    assert response.json()['extra_yields'] == [COOKIE, tray]
+    assert taken(client, trifle_id) == (0.5, ['240 g'])
+
+
+@pytest.mark.parametrize(
+    'changes',
+    [
+        {'yield_quantity': 30, 'extra_yields': [COOKIE]},
+        {'extra_yields': [COOKIE | {'quantity': 15}]},
+        {'yield_quantity': 12, 'yield_unit': 'cookie', 'extra_yields': [COOKIE | {'quantity': 24, 'unit': 'cookies'}]},
+    ],
+)
+def test_a_changed_yield_pair_is_refused(client, pair, changes):
+    cookies, _ = pair
+    response = client.put(f'/api/recipes/{cookies["id"]}', json=put_body(cookies, **changes))
+    assert response.status_code == 422, response.text
+    assert ['body', 'extra_yields', 0, 'unit'] in [error['loc'] for error in response.json()['detail']]
+
+
+def test_renaming_a_yield_to_its_singular_is_checked_by_what_a_line_takes(client):
+    # 6 of 24 is a quarter, and of 24 again still is: fine. Of 30 it is a fifth, in a word that line does not name.
+    pieces = post(client, '/api/recipes', {'title': 'Sample rolls', 'yield_quantity': 24, 'yield_unit': 'rolls'})
+    cake_taking(client, pieces, '6', 6, 'rolls')
+    path = f'/api/recipes/{pieces["id"]}'
+    assert client.put(path, json=put_body(pieces, yield_quantity=30, yield_unit='roll')).status_code == 409
+    assert client.put(path, json=put_body(pieces, yield_unit='roll')).status_code == 200

@@ -16,9 +16,11 @@ from recipeasy.repositories import catalogue, tags
 from recipeasy.repositories.sub_recipe_amounts import check_sub_recipe_amount, check_sub_recipe_amounts
 
 
-def check(conn: sqlite3.Connection, recipe: Recipe, minted_ids: Collection[str]) -> None:
-    """Refuse the save, naming the field, before anything is written."""
-    validate_recipe(recipe)
+def check(
+    conn: sqlite3.Connection, recipe: Recipe, minted_ids: Collection[str], *, before: Recipe | None = None
+) -> None:
+    """Refuse the save, naming the field, before anything is written; `before` is the stored recipe it replaces."""
+    validate_recipe(recipe, before=before)
     _check_ids(conn, recipe.id, 'ingredient_line', 'lines', 'line', recipe.lines, minted_ids)
     _check_ids(conn, recipe.id, 'step', 'steps', 'step', recipe.steps, minted_ids)
     for index, line in enumerate(recipe.lines):

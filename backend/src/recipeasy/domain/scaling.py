@@ -62,6 +62,7 @@ from recipeasy.domain.recipe import (
     Recipe,
     Step,
     asks_for_multiple,
+    is_multiple_unit,
     names_yield_unit,
     takes_multiple,
 )
@@ -88,6 +89,7 @@ __all__ = [
     'scale_to_yield',
     'scale_tree',
     'is_weight_unit',
+    'names_another_yield',
     'sub_recipe_factor',
 ]
 
@@ -352,6 +354,28 @@ def _grams(amount: float, unit: str) -> float:
 
 def _free_text_key(unit: str) -> str:
     return ' '.join(unit.lower().split())
+
+
+def names_another_yield(unit: str | None, old_units: Collection[str], new_units: Collection[str]) -> bool:
+    """Whether a line in the free-text `unit`, which names one of `old_units`, may be taken from another of the
+    recipe's yields once they are in `new_units`: its word is gone, or was one of two that fold alike ("12 cookie"
+    beside "24 cookies"). The line's amount then tells whether that matters.
+    """
+    if unit is None or is_multiple_unit(unit) or not _is_free_text(unit):
+        return False
+    key = _free_text_key(unit)
+    if key not in map(_free_text_key, old_units):
+        return False
+    alike = [old for old in old_units if fold_unit(old) == fold_unit(unit)]
+    return len(alike) > 1 or key not in map(_free_text_key, new_units)
+
+
+def _is_free_text(unit: str) -> bool:
+    try:
+        get_unit(unit)
+    except UnknownUnitError:
+        return True
+    return False
 
 
 def _target_in_recipe_unit(recipe_unit: str, amount: float, unit: str, key: Callable[[str], str]) -> float:
