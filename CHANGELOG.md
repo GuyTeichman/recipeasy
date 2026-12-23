@@ -16,6 +16,7 @@ All notable changes to this project are documented here. The format follows
 - Importing an export with a number too large to read, such as `1e999`, in a variant's changes is refused with its place in the file named, instead of failing with a server error (#327).
 - The backup made just before an update is no longer deleted by another backup later the same day (#282). The newest backup made by each of the last 3 versions of Recipeasy, and at each of the last 3 database versions, is now kept, besides the daily, weekly and monthly ones: it is the only way back if an update fails. The steps for going back were also wrong, and are corrected in `docs/deploy.md`: install the previous version first, then restore.
 - Changing a recipe's yield no longer silently changes how much of it another recipe takes. "1 batch" of a recipe making 2 batches is half of it, but became the whole recipe when the yield was changed to "24 cookies"; that change is now refused, naming the recipes to fix first.
+- Merging, deleting or renaming a tag is no longer undone by a recipe that was open on another device. Its save brought the old tag back; it now shows the conflict screen, as after any other change to the recipe.
 
 ## [0.5.0] - 2026-12-22
 
