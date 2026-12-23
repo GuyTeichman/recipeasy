@@ -21,7 +21,7 @@ from typing import Literal
 
 __all__ = [
     'FLAG_KEYS',
-    'STRICTNESS_CHAINS',
+    'IMPLIES',
     'TAG_KEYS',
     'DerivedTags',
     'FlaggedIngredient',
@@ -54,12 +54,18 @@ FLAG_KEYS = (
 )
 """Every diet/allergen flag an ingredient can record, in the design doc's order (seeded by migration 0011)."""
 
-STRICTNESS_CHAINS = (('vegan', 'vegetarian', 'pescatarian'), ('kosher_for_passover', 'kosher'))
-"""Tags nested by definition, strictest first (#409): each reads every flag the next reads and fails whenever it does,
-so when it reads yes the next does too, and a list of a recipe's tags need not say both.
+IMPLIES: Mapping[str, tuple[str, ...]] = MappingProxyType(
+    {
+        'vegan': ('vegetarian', 'dairy_free', 'egg_free'),
+        'vegetarian': ('pescatarian', 'fish_free', 'shellfish_free'),
+        'kosher_for_passover': ('kosher',),
+    }
+)
+"""The weaker tags each tag implies by definition (#409): it reads every flag they read and fails whenever they do, so
+when it reads yes they do too, and a list of a recipe's tags need not say both. What a weaker one implies is implied
+too, so a tag comes before those it implies.
 
-An allergen fact that follows from another tag (vegan: dairy free; halal: alcohol free) is in no chain: people look for
-those by name.
+Others would hold too (halal: alcohol free; kosher: shellfish free), but are left out on purpose: those stay listed.
 """
 
 Value = Literal['yes', 'no', 'unknown']
@@ -99,14 +105,12 @@ class DerivedTags:
 
     @property
     def implied(self) -> frozenset[str]:
-        """The tags a list of these leaves out: a stricter tag of their chain reads yes (unknown or no: nothing)."""
-        yes = {key for key, found in self.tags.items() if found.value == 'yes'}
-        return frozenset(
-            looser
-            for chain in STRICTNESS_CHAINS
-            for place, looser in enumerate(chain)
-            if looser in self.tags and not yes.isdisjoint(chain[:place])
-        )
+        """The tags a list of these leaves out: a tag that implies them reads yes (unknown or no: nothing)."""
+        implied: set[str] = set()
+        for stricter, weaker in IMPLIES.items():
+            if stricter in implied or (stricter in self.tags and self.tags[stricter].value == 'yes'):
+                implied.update(weaker)
+        return frozenset(implied & self.tags.keys())
 
 
 @dataclass(frozen=True)
