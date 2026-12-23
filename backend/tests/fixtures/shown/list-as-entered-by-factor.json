@@ -1,0 +1,174 @@
+{
+  "id": "layers", "title": "Sample layer cake", "variant": null, "factor": 1.5, "units": "as_entered",
+  "yield_quantity": 18.0, "yield_unit": "slices", "yield_text": "18 slices", "measured_weight_g": null,
+  "targets_measured_weight": false,
+  "items": [
+    {
+      "ingredient_id": "egg", "name": "Egg",
+      "category": {"id": "egg-category", "name": "Eggs"},
+      "required": {
+        "totals": [
+          {
+            "text": "570 g", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": false
+          }
+        ],
+        "others": []
+      },
+      "optional": {"totals": [], "others": []}
+    },
+    {
+      "ingredient_id": "flour", "name": "Sample flour",
+      "category": {"id": "baking", "name": "Sample baking"},
+      "required": {
+        "totals": [
+          {
+            "text": "360 g", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": false
+          }
+        ],
+        "others": []
+      },
+      "optional": {"totals": [], "others": []}
+    },
+    {
+      "ingredient_id": "rising powder", "name": "Sample rising powder",
+      "category": {"id": "baking", "name": "Sample baking"},
+      "required": {
+        "totals": [
+          {
+            "text": "3 tsp", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": false
+          }
+        ],
+        "others": []
+      },
+      "optional": {"totals": [], "others": []}
+    },
+    {
+      "ingredient_id": "beans", "name": "Sample beans", "category": null,
+      "required": {
+        "totals": [
+          {
+            "text": "3 cans", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": false
+          }
+        ],
+        "others": []
+      },
+      "optional": {"totals": [], "others": []}
+    },
+    {
+      "ingredient_id": "berry", "name": "Sample berry", "category": null,
+      "required": {
+        "totals": [
+          {
+            "text": "225 g", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": false
+          }
+        ],
+        "others": [
+          {
+            "text": "300 g", "weight_text": null, "quantity_text": "300", "item_size": null, "note": null,
+            "excluded": "sub_recipe_amount_unknown", "recipe_title": "Sample jam"
+          }
+        ]
+      },
+      "optional": {"totals": [], "others": []}
+    },
+    {
+      "ingredient_id": "butter", "name": "Sample butter", "category": null,
+      "required": {
+        "totals": [
+          {
+            "text": "240 g", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": false
+          }
+        ],
+        "others": []
+      },
+      "optional": {"totals": [], "others": []}
+    },
+    {
+      "ingredient_id": "lemon", "name": "Sample lemon", "category": null,
+      "required": {
+        "totals": [
+          {
+            "text": "1½", "weight_text": null, "item_size": "each", "note": null, "region_tag": null,
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": false
+          }
+        ],
+        "others": []
+      },
+      "optional": {"totals": [], "others": []}
+    },
+    {
+      "ingredient_id": "milk", "name": "Sample milk", "category": null,
+      "required": {
+        "totals": [
+          {
+            "text": "300 ml", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": false
+          }
+        ],
+        "others": []
+      },
+      "optional": {"totals": [], "others": []}
+    },
+    {
+      "ingredient_id": "nuts", "name": "Sample nuts", "category": null,
+      "required": {"totals": [], "others": []},
+      "optional": {
+        "totals": [
+          {
+            "text": "45 g", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
+            "translation": null, "assumed": null, "has_range": true, "not_scaled": false
+          }
+        ],
+        "others": []
+      }
+    },
+    {
+      "ingredient_id": "salt", "name": "Sample salt", "category": null,
+      "required": {
+        "totals": [
+          {
+            "text": "1 pinch", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": true
+          }
+        ],
+        "others": [
+          {
+            "text": null, "weight_text": null, "quantity_text": "to taste", "item_size": null, "note": null,
+            "excluded": "unmeasured", "recipe_title": "Sample layer cake"
+          },
+          {
+            "text": null, "weight_text": null, "quantity_text": "a pinch", "item_size": null, "note": null,
+            "excluded": "sub_recipe_amount_unknown", "recipe_title": "Sample jam"
+          }
+        ]
+      },
+      "optional": {"totals": [], "others": []}
+    },
+    {
+      "ingredient_id": "sugar", "name": "Sample sugar", "category": null,
+      "required": {
+        "totals": [
+          {
+            "text": "⅓ cup", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": false
+          }
+        ],
+        "others": [
+          {
+            "text": "½ cup", "weight_text": null, "quantity_text": "½", "item_size": null, "note": null,
+            "excluded": "sub_recipe_amount_unknown", "recipe_title": "Sample jam"
+          }
+        ]
+      },
+      "optional": {"totals": [], "others": []}
+    }
+  ],
+  "flagged": [{"line_id": "layers/lines/7", "title": "Sample jam", "problem": "amount_unknown"}],
+  "needs_review": []
+}

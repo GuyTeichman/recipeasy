@@ -1,0 +1,70 @@
+{
+  "id": "sponge", "title": "Sample sponge", "aliases": [], "description": null, "factor": 1.0,
+  "units": "metric_weight", "yield_quantity": 1.0, "yield_unit": "layer", "yield_label": null,
+  "yield_text": "1 layer",
+  "extra_yields": [
+    {
+      "quantity": 5.0, "unit": "cupcakes", "note": "to share", "tin": "muffin tin", "text": "5 cupcakes",
+      "flags": []
+    }
+  ],
+  "work_time_s": null, "total_time_s": null, "complexity": null, "tin_size": "20 cm round", "servings_low": 3.0,
+  "servings_high": 4.0, "servings_text": "3–4", "measured_weight_g": 400.0, "measured_weight_text": "400 g",
+  "targets_measured_weight": true, "photo_url": null, "source": null, "notes": null, "region": "us",
+  "region_inferred": false,
+  "region_suggestion": {
+    "region": "eu",
+    "clues": [
+      {"region": "eu", "text": "grams", "weak": false},
+      {"region": "eu", "text": "millilitres", "weak": false}
+    ]
+  },
+  "tags": [], "derived_tags": null, "flags": [],
+  "lines": [
+    {
+      "id": "sponge/lines/0", "group_label": null, "text": "120 g", "weight_text": null, "quantity_text": "120",
+      "name": "Sample flour", "display_name": "sample flour", "ingredient_id": "flour", "sub_recipe_id": null,
+      "item_size": null, "optional": false, "prep_note": "sifted", "note": null, "region_tag": null,
+      "translation": null, "flags": [], "sub_recipe": null
+    },
+    {
+      "id": "oily/added-line", "group_label": null, "text": "10 g", "weight_text": null, "quantity_text": "10",
+      "name": "Sample nuts", "display_name": "sample nuts", "ingredient_id": "nuts", "sub_recipe_id": null,
+      "item_size": null, "optional": false, "prep_note": null, "note": null, "region_tag": null,
+      "translation": null, "flags": [], "sub_recipe": null
+    },
+    {
+      "id": "sponge/lines/1", "group_label": null, "text": "2", "weight_text": "100 g", "quantity_text": "2 large",
+      "name": "Egg", "display_name": "eggs", "ingredient_id": "egg", "sub_recipe_id": null, "item_size": "l",
+      "optional": false, "prep_note": null, "note": null, "region_tag": "us",
+      "translation": {
+        "count": 2.0, "count_text": "2", "item_size": "m", "display_name": "eggs", "weight_text": "100 g"
+      },
+      "flags": [], "sub_recipe": null
+    },
+    {
+      "id": "sponge/lines/2", "group_label": null, "text": "1 tsp", "weight_text": "4.5 g", "quantity_text": "1",
+      "name": "Sample rising powder", "display_name": "sample rising powder", "ingredient_id": "rising powder",
+      "sub_recipe_id": null, "item_size": null, "optional": false, "prep_note": null, "note": null,
+      "region_tag": null, "translation": null, "flags": [], "sub_recipe": null
+    },
+    {
+      "id": "sponge/lines/3", "group_label": null, "text": "100 ml", "weight_text": null, "quantity_text": "100",
+      "name": "Sample milk", "display_name": "sample milk", "ingredient_id": "milk", "sub_recipe_id": null,
+      "item_size": null, "optional": false, "prep_note": null, "note": "missing_density", "region_tag": null,
+      "translation": null, "flags": [], "sub_recipe": null
+    }
+  ],
+  "steps": [], "photo_is_base": false,
+  "variant": {"id": "oily", "name": "Oily", "status": "needs_review", "source": null},
+  "stale_operations": [
+    {
+      "index": 0,
+      "operation": {
+        "op": "replace_line", "line_id": "sponge/lines/4",
+        "line": {"quantity_text": "50", "quantity": 50.0, "unit": "ml", "ingredient_id": "oil"}
+      },
+      "missing_id": "sponge/lines/4", "reason": "missing"
+    }
+  ]
+}

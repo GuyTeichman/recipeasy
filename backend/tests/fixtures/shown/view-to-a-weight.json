@@ -1,0 +1,111 @@
+{
+  "id": "sponge", "title": "Sample sponge", "aliases": [], "description": null, "factor": 2.5,
+  "units": "metric_weight", "yield_quantity": 2.5, "yield_unit": "layer", "yield_label": null,
+  "yield_text": "2.5 layer",
+  "extra_yields": [
+    {
+      "quantity": 12.5, "unit": "cupcakes", "note": "to share", "tin": "muffin tin", "text": "12.5 cupcakes",
+      "flags": ["fractional_count", "tin_size"]
+    }
+  ],
+  "work_time_s": null, "total_time_s": null, "complexity": null, "tin_size": "20 cm round", "servings_low": 7.5,
+  "servings_high": 10.0, "servings_text": "7–10", "measured_weight_g": 1000.0, "measured_weight_text": "1 kg",
+  "targets_measured_weight": true, "photo_url": null, "source": null, "notes": null, "region": "us",
+  "region_inferred": false,
+  "region_suggestion": {
+    "region": "eu",
+    "clues": [
+      {"region": "eu", "text": "grams", "weak": false},
+      {"region": "eu", "text": "millilitres", "weak": false},
+      {"region": "eu", "text": "°C", "weak": false}
+    ]
+  },
+  "tags": [],
+  "derived_tags": {
+    "tags": [
+      {"key": "vegetarian", "value": "unknown", "optional_only": false},
+      {"key": "pescatarian", "value": "unknown", "optional_only": false},
+      {"key": "vegan", "value": "no", "optional_only": false},
+      {"key": "gluten_free", "value": "no", "optional_only": false},
+      {"key": "dairy_free", "value": "unknown", "optional_only": false},
+      {"key": "egg_free", "value": "no", "optional_only": false},
+      {"key": "peanut_free", "value": "unknown", "optional_only": false},
+      {"key": "tree_nut_free", "value": "unknown", "optional_only": false},
+      {"key": "soy_free", "value": "unknown", "optional_only": false},
+      {"key": "sesame_free", "value": "unknown", "optional_only": false},
+      {"key": "fish_free", "value": "unknown", "optional_only": false},
+      {"key": "shellfish_free", "value": "unknown", "optional_only": false},
+      {"key": "alcohol_free", "value": "unknown", "optional_only": false},
+      {"key": "kosher", "value": "unknown", "optional_only": false},
+      {"key": "kosher_for_passover", "value": "unknown", "optional_only": false},
+      {"key": "halal", "value": "unknown", "optional_only": false}
+    ],
+    "kosher_label": "unknown"
+  },
+  "flags": ["fractional_count", "tin_size"],
+  "lines": [
+    {
+      "id": "sponge/lines/0", "group_label": null, "text": "300 g", "weight_text": null, "quantity_text": "120",
+      "name": "Sample flour", "display_name": "sample flour", "ingredient_id": "flour", "sub_recipe_id": null,
+      "item_size": null, "optional": false, "prep_note": "sifted", "note": null, "region_tag": null,
+      "translation": null, "flags": [], "sub_recipe": null
+    },
+    {
+      "id": "sponge/lines/1", "group_label": null, "text": "5", "weight_text": "250 g", "quantity_text": "2 large",
+      "name": "Egg", "display_name": "eggs", "ingredient_id": "egg", "sub_recipe_id": null, "item_size": "l",
+      "optional": false, "prep_note": null, "note": null, "region_tag": "us",
+      "translation": {
+        "count": 4.0, "count_text": "4", "item_size": "l", "display_name": "eggs", "weight_text": "250 g"
+      },
+      "flags": [], "sub_recipe": null
+    },
+    {
+      "id": "sponge/lines/2", "group_label": null, "text": "2½ tsp", "weight_text": "11 g", "quantity_text": "1",
+      "name": "Sample rising powder", "display_name": "sample rising powder", "ingredient_id": "rising powder",
+      "sub_recipe_id": null, "item_size": null, "optional": false, "prep_note": null, "note": null,
+      "region_tag": null, "translation": null,
+      "flags": ["leavening"],
+      "sub_recipe": null
+    },
+    {
+      "id": "sponge/lines/3", "group_label": null, "text": "250 ml", "weight_text": null, "quantity_text": "100",
+      "name": "Sample milk", "display_name": "sample milk", "ingredient_id": "milk", "sub_recipe_id": null,
+      "item_size": null, "optional": false, "prep_note": null, "note": "missing_density", "region_tag": null,
+      "translation": null, "flags": [], "sub_recipe": null
+    },
+    {
+      "id": "sponge/lines/4", "group_label": null, "text": "200 g", "weight_text": null, "quantity_text": "80",
+      "name": "Sample butter", "display_name": "sample butter", "ingredient_id": "butter", "sub_recipe_id": null,
+      "item_size": null, "optional": false, "prep_note": null, "note": null, "region_tag": null,
+      "translation": null, "flags": [], "sub_recipe": null
+    }
+  ],
+  "steps": [
+    {
+      "id": "sponge/steps/0", "text": "Whisk the eggs with half the flour.", "duration_s": null,
+      "temperature": null, "temperature_unit": null,
+      "input_line_ids": ["sponge/lines/0", "sponge/lines/1"],
+      "input_step_ids": [],
+      "portions": {
+        "sponge/lines/0": {
+          "kind": "fraction", "value": 0.5, "text": "½", "display_name": "sample flour", "amount_text": "150 g",
+          "weight_text": null
+        },
+        "sponge/lines/1": {
+          "kind": "amount", "value": 2.5, "text": "125 g", "display_name": "egg", "amount_text": null,
+          "weight_text": null
+        }
+      },
+      "photos": [],
+      "flags": ["step_needs_review"]
+    },
+    {
+      "id": "sponge/steps/1", "text": "Fold in the rest and bake.", "duration_s": 1500, "temperature": 180.0,
+      "temperature_unit": "C",
+      "input_line_ids": ["sponge/lines/0", "sponge/lines/1", "sponge/lines/2", "sponge/lines/3", "sponge/lines/4"],
+      "input_step_ids": ["sponge/steps/0"],
+      "portions": {}, "photos": [],
+      "flags": ["step_needs_review"]
+    }
+  ]
+}
