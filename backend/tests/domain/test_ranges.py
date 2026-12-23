@@ -400,6 +400,9 @@ def test_a_bracketed_number_too_large_to_read_is_no_error():
         ('2 whole', 'egg'),  # count words differ freely ("whole" is a piece): both are counts
         ('2 eggs', None),  # no unit is a count, and a count word is a count too
         ('3 cloves', None),
+        ('2 (6 oz)', None),  # two of 6 oz each: the bracket sizes each item, the count has no unit
+        ('1-2 (6 oz)', None),
+        ('3 (6 oz)', 'piece'),
         ('1 can', None),  # "can" is in no table: free text, nothing to compare
         ('2', None),
         ('2 cups', 'cans'),  # a free-text unit: nothing to compare
@@ -443,6 +446,8 @@ def test_text_naming_another_unit_is_a_unit_problem(text, unit, named):
         ('200 g', 'g', 'g'),  # stored with no unit it would be 200 pieces of flour, the g lost
         ('2 cups', 'cups', 'us_cup'),  # an unqualified cup is the US one
         ('1-2 kg', 'kg', 'kg'),
+        ('2 (6 oz) cups', 'cups', 'us_cup'),  # past the size of each, a unit still counts
+        ('2 cups (475 ml)', 'cups', 'us_cup'),  # the bracket restates the cups
         ('200g/7oz', 'g', 'g'),  # #228 with the ounces beside it: still 200 g, never 200 pieces
     ],
 )

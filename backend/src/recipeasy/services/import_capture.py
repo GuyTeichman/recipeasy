@@ -9,7 +9,7 @@ import copy
 import io
 import logging
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -28,6 +28,10 @@ from recipeasy.services import photo_suggestion
 log = logging.getLogger(__name__)
 
 MAX_URL_CHARS = 2048
+UNUSED_NAMED = (
+    8  # lines of a typed text left out of its draft that the review names, each cut to `UNUSED_CUT` characters
+)
+UNUSED_CUT = 80
 NO_RECIPE_DATA = (
     'the page has no schema.org Recipe data, and no ingredient list could be found in its text; '
     'fill the recipe in by hand beside the original'
@@ -185,7 +189,9 @@ def captured_steps(job: ImportJob, data_dir: Path) -> list[str] | None:
             draft = schema_org.page_draft(data, job.charset, source or '')
             if draft is None:
                 document = schema_org.decode_page(data, job.charset)
-                draft = text_recipe.text_draft(page_text(document), title=page_heading(document), source=source).draft
+                draft = text_recipe.text_draft(
+                    page_text(document), title=page_heading(document), source=source, page=True
+                ).draft
         return None if draft is None else [step['text'] for step in draft_schema.validate_draft(draft)['steps']]
     except Exception:  # untrusted input: not knowing costs only the photos' places
         log.warning('import %s: its first steps could not be read again', job.id, exc_info=True)
@@ -263,18 +269,25 @@ def _extract_page(conn: sqlite3.Connection, job_id: str, page: FetchedPage) -> N
             log.exception('import %s: reading the page text failed', job_id)
             imports_repo.attach_problem(conn, job_id, NO_RECIPE_TEXT_READ)
             return
-        _extract_text(conn, job_id, text, title=title, source=page.url, no_draft=NO_RECIPE_DATA)
+        _extract_text(conn, job_id, text, title=title, source=page.url, no_draft=NO_RECIPE_DATA, page=True)
         return
     log.info('import %s: schema.org Recipe with %d lines, %d steps', job_id, len(draft['lines']), len(draft['steps']))
     attach_draft(conn, job_id, draft)
 
 
 def _extract_text(
-    conn: sqlite3.Connection, job_id: str, text: str, *, title: str | None, source: str | None, no_draft: str
+    conn: sqlite3.Connection,
+    job_id: str,
+    text: str,
+    *,
+    title: str | None,
+    source: str | None,
+    no_draft: str,
+    page: bool = False,
 ) -> None:
-    """Draft plain text into the job (#173): typed text, or a page's readable text; without one, record `no_draft`."""
+    """Draft plain text into the job (#173): typed text, or a `page`'s readable text; without one, record `no_draft`."""
     try:
-        found = text_recipe.text_draft(text, title=title, source=source)
+        found = text_recipe.text_draft(text, title=title, source=source, page=page)
         draft = None if found.draft is None else draft_schema.validate_draft(found.draft)
     except Exception:  # noqa: BLE001 - untrusted input; the stored original is still worth reviewing by hand
         log.exception('import %s: reading the text failed', job_id)
@@ -286,6 +299,16 @@ def _extract_text(
         return
     log.info('import %s: text with %d lines, %d steps', job_id, len(draft['lines']), len(draft['steps']))
     attach_draft(conn, job_id, draft)
+    if found.unused:
+        imports_repo.note_problem(conn, job_id, _unused_note(found.unused))
+
+
+def _unused_note(unused: Sequence[str]) -> str:
+    """What the review says of a typed text's lines that are not in its draft: how many, and the first of them."""
+    count = f'{len(unused)} lines of the text were' if len(unused) > 1 else '1 line of the text was'
+    named = [f'“{text}”' if len(text) <= UNUSED_CUT else f'“{text[:UNUSED_CUT].rstrip()}…”' for text in unused]
+    more = f'; and {len(unused) - UNUSED_NAMED} more' if len(unused) > UNUSED_NAMED else ''
+    return f'{count} not used: {"; ".join(named[:UNUSED_NAMED])}{more}. Add what is missing from the original'
 
 
 def prepare_draft(conn: sqlite3.Connection, job_id: str, draft: dict[str, Any]) -> dict[str, Any]:

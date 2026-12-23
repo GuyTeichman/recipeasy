@@ -214,6 +214,17 @@ def test_confidence_of_hebrew_parts(text, field, confidence):
         'כוס או שתיים קמח',  # a cup or two
         '2 עד 3 ביצים',
         '1 כוס ועוד 2 כפות קמח',  # two amounts added
+        '1 ק"ג 200 גרם קמח',  # 1 kg 200 g
+        '1 ק"ג ו-200 גרם קמח',  # and 200 g: Hebrew's "and" is a prefix
+        'כוס ו-2 כפות סוכר',  # a cup and 2 tablespoons
+        'כוס ושתי כפות סוכר',
+        'כוס וכף סוכר',  # a cup and a tablespoon
+        '2 כפות וכפית סוכר',
+        '2 כוסות ורבע חלב',  # 2¼ cups: saving would read the text as 2
+        '2 כוסות וחצי סוכר',
+        '1 ק"ג ורבע קמח',
+        '2 ורבע כוסות חלב',
+        'כוס ורבע ליטר חלב',  # a cup and a quarter of a litre
         'לפבלובה:',  # a heading
         '2 כוסות',  # no ingredient
     ],
@@ -283,3 +294,25 @@ def test_hebrew_number_text_saved_before_181_still_saves_whatever_its_quantity()
 def test_a_curly_gershayim_names_the_unit_too():
     parsed = parse_ingredient_line('200 מ“ל חלב')
     assert (parsed.quantity, parsed.unit, parsed.name) == (200.0, 'ml', 'חלב')
+
+
+@pytest.mark.parametrize(
+    ('text', 'quantity_text', 'quantity', 'name'),
+    [
+        ('כוס וחצי סוכר', 'כוס וחצי', 1.5, 'סוכר'),
+        ('כוס ורבע חלב', 'כוס ורבע', 1.25, 'חלב'),
+        ('כוס ושליש חלב', 'כוס ושליש', 4 / 3, 'חלב'),
+        ('כוס ושלושת רבעי חלב', 'כוס ושלושת רבעי', 1.75, 'חלב'),
+    ],
+)
+def test_a_cup_and_a_part_of_one_is_read(text, quantity_text, quantity, name):
+    parsed = parse_ingredient_line(text)
+    assert (parsed.quantity_text, parsed.unit, parsed.name) == (quantity_text, 'il_cup', name)
+    assert parsed.quantity == pytest.approx(quantity)
+    assert quantity_text_problem(parsed.quantity_text, parsed.quantity, parsed.unit) is None
+
+
+def test_a_hebrew_amount_said_again_is_its_other_measure():
+    # An Israeli cup is 240 ml.
+    parsed = parse_ingredient_line('2 כוסות 480 מ"ל חלב')
+    assert (parsed.quantity, parsed.unit, parsed.name, parsed.alternate.quantity) == (2, 'il_cup', 'חלב', 480)

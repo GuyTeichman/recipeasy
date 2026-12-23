@@ -488,8 +488,9 @@ def text_unit_problem(quantity_text: str | None, unit: str | None) -> UnitMismat
     line with no unit 200 pieces. A lone bracketed amount in the line's unit stands in for the quantity ("1/2 tsp
     (3g)" in g is 3 g), so such text has no problem. The unit word is the one right after the leading number (or
     a range's low end), in the unit table; the line's US, UK or Israeli twin is the cook's word for it ("1 cup"
-    of a UK cup), and counts never disagree ("2 whole" eggs, "3 cloves" with no unit). A line in a free-text unit
-    ("cans") or a multiple has nothing to compare with.
+    of a UK cup), and counts never disagree ("2 whole" eggs, "3 cloves" with no unit). On a line that counts, an
+    amount in brackets right after the count is the size of each item ("2 (6 oz)" fillets), so it is passed over. A
+    line in a free-text unit ("cans") or a multiple has nothing to compare with.
     """
     if quantity_text is None or not quantity_text.strip():
         return None
@@ -503,7 +504,10 @@ def text_unit_problem(quantity_text: str | None, unit: str | None) -> UnitMismat
     lead = leading_amount(quantity_text)
     if lead is None:
         return None
-    for typed in (lead.low_unit, _unit_word(quantity_text[lead.end :])):
+    rest = quantity_text[lead.end :]
+    if line_unit.dimension is Dimension.COUNT and (size_of_each := _BRACKETED.match(rest.lstrip())) is not None:
+        rest = rest.lstrip()[size_of_each.end() :]
+    for typed in (lead.low_unit, _unit_word(rest)):
         named = _table_unit(typed)
         if named is not None and not _same_measure(named, line_unit):
             the_line = 'the line has no unit' if bare else f"the line's unit is {unit}"
