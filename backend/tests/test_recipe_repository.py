@@ -5,10 +5,10 @@ update it) on a really migrated database, using invented recipes and ingredients
 Expected values are worked out by hand in comments, not read from the code.
 """
 
-import uuid
 from dataclasses import replace
 
 import pytest
+from helpers import new_id
 
 from recipeasy import db
 from recipeasy.domain.catalogue import Ingredient, ItemSize, ItemWeight, Tag
@@ -17,10 +17,6 @@ from recipeasy.domain.recipe import ExtraYield, IngredientLine, Recipe, Step
 from recipeasy.repositories import catalogue
 from recipeasy.repositories import recipe_photos as photos_repo
 from recipeasy.repositories import recipes as repo
-
-
-def new_id() -> str:
-    return str(uuid.uuid4())
 
 
 def add_ingredient(conn, name, **fields) -> Ingredient:

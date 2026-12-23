@@ -9,19 +9,11 @@ import json
 import uuid
 
 import pytest
-from fastapi.testclient import TestClient
 
 from recipeasy import db
-from recipeasy.main import create_app
 from recipeasy.starter_tags import STARTER_TAGS
 
 STARTER = {tag.id for tag in STARTER_TAGS}  # a fresh install's starter tags (#272), unused here
-
-
-@pytest.fixture
-def client(tmp_path):
-    with TestClient(create_app(data_dir=tmp_path)) as test_client:
-        yield test_client
 
 
 def recipe(client, title, *tags):

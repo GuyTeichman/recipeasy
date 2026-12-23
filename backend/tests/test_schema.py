@@ -10,6 +10,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from helpers import new_id
 
 from recipeasy import db
 from recipeasy.domain.catalogue import ItemSize
@@ -33,10 +34,6 @@ def conn(tmp_path, schema_0002) -> Iterator[sqlite3.Connection]:
     db.migrate(connection, schema_0002)
     yield connection
     connection.close()
-
-
-def new_id() -> str:
-    return str(uuid.uuid4())
 
 
 def count(conn: sqlite3.Connection, table: str) -> int:

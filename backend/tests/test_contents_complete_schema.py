@@ -3,32 +3,16 @@
 Version 14's data is written in plain SQL, as version 14 stored it, with an invented sample recipe.
 """
 
-import shutil
 import sqlite3
-import uuid
 
 import pytest
+from helpers import migrated_to, new_id
 
 from recipeasy import db
 from recipeasy.main import create_app
 from recipeasy.repositories import resolved
 
 SUGAR = '62172916-e38a-4e56-a9a8-ed8184544131'  # seeded by 0003
-
-
-def new_id() -> str:
-    return str(uuid.uuid4())
-
-
-def migrated_to_version_14(path) -> sqlite3.Connection:
-    """A database at `path`/recipeasy.db migrated with only the migrations that had shipped by version 14."""
-    shipped = path / 'migrations-v14'
-    shipped.mkdir(parents=True)
-    for path_ in sorted(p for p in db.MIGRATIONS_DIR.glob('*.sql') if int(p.name[:4]) <= 14):
-        shutil.copy(path_, shipped / path_.name)
-    conn = db.connect(path / db.DATABASE_FILENAME)
-    assert db.migrate(conn, shipped) == list(range(1, 15))
-    return conn
 
 
 def insert_version_14_data(conn) -> dict[str, str]:
@@ -65,7 +49,7 @@ def _columns(conn, table) -> str:
 
 
 def test_0015_upgrades_a_version_14_database_and_the_start_up_rebuilds_the_rows(tmp_path):
-    conn = migrated_to_version_14(tmp_path)
+    conn = migrated_to(tmp_path, 14)
     ids = insert_version_14_data(conn)
     # By the columns each had: a later migration adds some (0018's recipe.revision).
     columns = {table: _columns(conn, table) for table in ('recipe', 'ingredient_line')}

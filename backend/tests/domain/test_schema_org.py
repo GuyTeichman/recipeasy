@@ -8,9 +8,9 @@ the region from #67's clues (grams and °C point to EU/UK, cups and °F to the U
 """
 
 import json
-import time
 
 import pytest
+from cpu_time import cpu_time_under
 
 from recipeasy.domain import schema_org
 from recipeasy.domain.draft import MAX_LINES, MAX_NAME, MAX_STEPS, empty_draft, validate_draft
@@ -422,9 +422,8 @@ def test_instructions_that_refer_to_themselves_end_quickly():
             {'@id': '#t', '@type': 'HowToStep', 'text': 'Stir.'},
         ]
     }
-    started = time.perf_counter()
-    d = draft_of(page(graph))
-    assert time.perf_counter() - started < 5
+    with cpu_time_under(5):
+        d = draft_of(page(graph))
     assert d['steps'] == [step('Again: Stir.')]
 
 
@@ -434,9 +433,8 @@ def test_a_fan_out_of_repeated_references_is_walked_within_its_budget():
              for i in range(30)]  # fmt: skip
     nodes.append({'@id': '#n30', '@type': 'HowToStep', 'text': 'Stir.'})
     graph = {'@graph': [{'@type': 'Recipe', 'recipeInstructions': [{'@id': '#n0'}]}, *nodes]}
-    started = time.perf_counter()
-    d = draft_of(page(graph))
-    assert time.perf_counter() - started < 5
+    with cpu_time_under(5):
+        d = draft_of(page(graph))
     assert 0 < len(d['steps']) <= MAX_STEPS
 
 
@@ -446,18 +444,16 @@ def test_a_microdata_item_listed_many_times_is_walked_within_its_budget():
         repeated = ' '.join(['itemListElement'] * 4)
         item = f'<div itemprop="{repeated}" itemscope itemtype="https://schema.org/HowToSection">{item}</div>'
     body = f'<div itemscope itemtype="https://schema.org/Recipe"><div itemprop="recipeInstructions">x</div>{item}</div>'
-    started = time.perf_counter()
-    draft_of(page(body=body))
-    assert time.perf_counter() - started < 5
+    with cpu_time_under(5):
+        draft_of(page(body=body))
 
 
 def test_a_flood_of_category_names_is_read_quickly_and_kept_to_ten():
     names = [
         ', '.join(f'Name {i}-{j}' for j in range(100)) for i in range(1_000)
     ]  # 100 000 names, inside the page's JSON-LD allowance
-    started = time.perf_counter()
-    d = draft_of(page({'@type': 'Recipe', 'recipeCategory': names, 'recipeCuisine': 'Thai, thai, THAI'}))
-    assert time.perf_counter() - started < 5
+    with cpu_time_under(5):
+        d = draft_of(page({'@type': 'Recipe', 'recipeCategory': names, 'recipeCuisine': 'Thai, thai, THAI'}))
     assert [tag['name'] for tag in d['tags']] == [f'Name 0-{j}' for j in range(10)] + ['Thai']
 
 
@@ -520,9 +516,8 @@ def test_a_hostile_page_is_read_quickly_within_its_limits():
     many_tags = '<div>' * 1_000 + '<i>x</i>' * 200_000  # deep, then many elements: each costs the same
     html = page(body=nesting + huge_text + stray_ends + many_scripts + many_tags)
     assert len(html) > 3_000_000
-    started = time.perf_counter()
-    found = find_recipe(html)
-    assert time.perf_counter() - started < 30  # generous: the point is no quadratic blow-up
+    with cpu_time_under(30):  # generous: the point is no quadratic blow-up
+        found = find_recipe(html)
     assert found is not None
     names = found.node['name']
     assert all(len(name) <= schema_org.MAX_FIELD_INPUT for name in names)

@@ -58,11 +58,6 @@ HALF_BOX = {'page': None, 'width': 200, 'height': 150, 'left': 100, 'top': 0, 'r
 
 
 @pytest.fixture
-def data_dir(tmp_path):
-    return tmp_path / 'data'
-
-
-@pytest.fixture
 def extractor():
     return FakeExtractor()
 

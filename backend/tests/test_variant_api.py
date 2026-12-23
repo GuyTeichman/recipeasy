@@ -11,16 +11,9 @@ import sqlite3
 import uuid
 
 import pytest
-from fastapi.testclient import TestClient
+from helpers import new_id, post
 
 from recipeasy import db
-from recipeasy.main import create_app
-
-
-@pytest.fixture
-def client(tmp_path):
-    with TestClient(create_app(data_dir=tmp_path)) as test_client:
-        yield test_client
 
 
 @pytest.fixture
@@ -31,20 +24,10 @@ def database(tmp_path):
     conn.close()
 
 
-def post(client, path, body):
-    response = client.post(path, json=body)
-    assert response.status_code == 201, response.text
-    return response.json()
-
-
 def put(client, path, body):
     response = client.put(path, json=body)
     assert response.status_code == 200, response.text
     return response.json()
-
-
-def new_id() -> str:
-    return str(uuid.uuid4())
 
 
 @pytest.fixture

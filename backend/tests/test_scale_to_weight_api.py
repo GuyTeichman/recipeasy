@@ -6,21 +6,7 @@ Each test builds an invented 2-layer sponge weighed at 1200 g, through the API. 
 """
 
 import pytest
-from fastapi.testclient import TestClient
-
-from recipeasy.main import create_app
-
-
-@pytest.fixture
-def client(tmp_path):
-    with TestClient(create_app(data_dir=tmp_path)) as test_client:
-        yield test_client
-
-
-def post(client, path, body):
-    response = client.post(path, json=body)
-    assert response.status_code == 201, response.text
-    return response.json()
+from helpers import post
 
 
 @pytest.fixture

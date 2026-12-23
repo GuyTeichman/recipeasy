@@ -158,6 +158,7 @@ export function StepPhotoEditor({
                 <StepThumbnail url={photo.url} alt={`Photo ${index + 1} of step ${stepNumber}`} />
                 <input
                   type="text"
+                  dir="auto"
                   aria-label={`Caption for ${which}`}
                   placeholder="Caption (optional)"
                   maxLength={MAX_CAPTION}

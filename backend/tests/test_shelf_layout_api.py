@@ -18,12 +18,6 @@ STARTER = {tag.name: tag.id for tag in STARTER_TAGS}
 CAKES, COOKIES, SAUCES = STARTER['Cakes'], STARTER['Cookies'], STARTER['Sauces']
 
 
-@pytest.fixture
-def client(tmp_path):
-    with TestClient(create_app(data_dir=tmp_path)) as test_client:
-        yield test_client
-
-
 def ok(response, status=200):
     assert response.status_code == status, response.text
     return response.json()

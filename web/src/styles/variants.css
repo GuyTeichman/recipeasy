@@ -134,7 +134,7 @@
 /* What a variant changes: a word on every marked item, the colour only a second cue. */
 .mark-badge {
   display: inline-block;
-  margin-left: 0.375rem;
+  margin-inline-start: 0.375rem;
   padding: 0 0.5rem;
   border-radius: 999px;
   font-size: 0.75rem;
@@ -170,7 +170,7 @@
 .line.mark-removed,
 .step.mark-removed {
   color: var(--muted);
-  box-shadow: inset 3px 0 0 #b5482f;
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 .line.mark-changed,

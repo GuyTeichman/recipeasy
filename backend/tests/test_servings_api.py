@@ -7,21 +7,13 @@ comments, from the rounding rules in the design doc: servings round down, weight
 import uuid
 
 import pytest
-from fastapi.testclient import TestClient
 
 from recipeasy import db
 from recipeasy.domain.patch import SetMeta
 from recipeasy.domain.recipe import IngredientLine, Recipe
 from recipeasy.domain.variant import Variant
-from recipeasy.main import create_app
 from recipeasy.repositories import recipes as recipe_repo
 from recipeasy.repositories import variants as variant_repo
-
-
-@pytest.fixture
-def client(tmp_path):
-    with TestClient(create_app(data_dir=tmp_path)) as test_client:
-        yield test_client
 
 
 def post(client, body):

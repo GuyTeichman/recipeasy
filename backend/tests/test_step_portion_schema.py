@@ -4,29 +4,13 @@ State is built with plain INSERTs of invented sample data, on a fully migrated d
 on one migrated with only the migrations shipped by version 6.
 """
 
-import shutil
 import sqlite3
-import uuid
 
 import pytest
+from helpers import migrated_to, new_id
 
 from recipeasy import db
 from recipeasy.repositories import recipes as repo
-
-
-def new_id() -> str:
-    return str(uuid.uuid4())
-
-
-def migrated_to_version_6(tmp_path) -> sqlite3.Connection:
-    """A database migrated with only the migrations that had shipped by version 6."""
-    shipped = tmp_path / 'migrations-v6'
-    shipped.mkdir()
-    for path in sorted(db.MIGRATIONS_DIR.glob('000[123456]_*.sql')):
-        shutil.copy(path, shipped / path.name)
-    conn = db.connect(tmp_path / 'v6.db')
-    assert db.migrate(conn, shipped) == [1, 2, 3, 4, 5, 6]
-    return conn
 
 
 def insert_recipe(conn) -> tuple[str, str, str, str]:
@@ -61,7 +45,7 @@ def insert_input(conn, recipe_id, step_id, *, line_id=None, from_step_id=None, k
 
 def test_0008_upgrades_a_version_6_database_and_keeps_its_step_inputs(tmp_path):
     # Plain SQL, as version 6 wrote it: no portion columns yet.
-    conn = migrated_to_version_6(tmp_path)
+    conn = migrated_to(tmp_path, 6)
     recipe_id, line_id, first, second = insert_recipe(conn)
     conn.executemany(
         'INSERT INTO step_input (recipe_id, step_id, line_id, from_step_id) VALUES (?, ?, ?, ?)',

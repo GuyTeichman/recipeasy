@@ -7,9 +7,9 @@ medium, low where the model said it was unsure (rule 7).
 
 import json
 import re
-import time
 
 import pytest
+from cpu_time import cpu_time_under
 
 from recipeasy.domain import draft as draft_schema
 from recipeasy.domain import model_draft
@@ -528,9 +528,8 @@ LONG_RUNS = [
 @pytest.mark.parametrize(('yield_text', 'quantity', 'unit', 'in_notes'), LONG_RUNS)
 def test_a_stated_yield_with_a_long_run_of_whitespace_is_read_at_once(yield_text, quantity, unit, in_notes):
     # A regex backtracking over the run took about 2 s of CPU (#267). CPU time, so a busy machine cannot fail it.
-    started = time.process_time()
-    d = draft_of(yield_text=yield_text, servings_text=None)
-    assert time.process_time() - started < 1
+    with cpu_time_under(1):
+        d = draft_of(yield_text=yield_text, servings_text=None)
     assert (d['yield_quantity'], d['yield_unit'], d['yield_label']) == (quantity, unit, None)
     # What the reading left out is kept, its spaces collapsed where they would fill the notes (10 000 characters).
     assert d['notes'] == ('Yield 1 Qt (4 cups) to fill one cake' if in_notes else None)

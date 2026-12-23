@@ -18,12 +18,6 @@ from recipeasy.main import create_app
 PATH = '/api/settings/translate-imports'
 
 
-@pytest.fixture
-def client(tmp_path):
-    with TestClient(create_app(data_dir=tmp_path)) as test_client:
-        yield test_client
-
-
 def ok(response, status=200):
     assert response.status_code == status, response.text
     return response.json()

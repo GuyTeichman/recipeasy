@@ -4,30 +4,14 @@ State is built with plain INSERTs of invented sample data, on a fully migrated d
 migrated with only the migrations shipped by version 26.
 """
 
-import shutil
 import sqlite3
-import uuid
 
 import pytest
+from helpers import migrated_to, new_id
 
 from recipeasy import db
 from recipeasy.domain.recipe import ExtraYield
 from recipeasy.repositories import recipes as repo
-
-
-def new_id() -> str:
-    return str(uuid.uuid4())
-
-
-def migrated_to_version_26(tmp_path) -> sqlite3.Connection:
-    shipped = tmp_path / 'migrations-v26'
-    shipped.mkdir()
-    for path in sorted(db.MIGRATIONS_DIR.glob('*.sql')):
-        if int(path.name[:4]) <= 26:
-            shutil.copy(path, shipped / path.name)
-    conn = db.connect(tmp_path / 'v26.db')
-    assert db.migrate(conn, shipped)[-1] == 26
-    return conn
 
 
 def insert_recipe(conn, title, **columns) -> str:
@@ -39,7 +23,7 @@ def insert_recipe(conn, title, **columns) -> str:
 
 
 def test_0027_upgrades_a_version_26_database_and_its_recipes_have_no_extra_yields(tmp_path):
-    conn = migrated_to_version_26(tmp_path)
+    conn = migrated_to(tmp_path, 26)
     cream = insert_recipe(conn, 'Buttercream', yield_quantity=1.0, yield_unit='batch', tin_size='bowl')
     conn.commit()
 

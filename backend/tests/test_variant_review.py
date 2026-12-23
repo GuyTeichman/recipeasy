@@ -6,10 +6,10 @@ Expected values are worked out by hand in comments, not read from the code.
 """
 
 import json
-import uuid
 from dataclasses import replace
 
 import pytest
+from helpers import new_id
 
 from recipeasy import db
 from recipeasy.domain.catalogue import Ingredient, ItemSize, ItemWeight
@@ -31,10 +31,6 @@ from recipeasy.repositories import recipes as recipe_repo
 from recipeasy.repositories import variants as variant_repo
 
 BACKDATED = '2000-01-01T00:00:00.000Z'
-
-
-def new_id() -> str:
-    return str(uuid.uuid4())
 
 
 def add_ingredient(conn, name) -> Ingredient:

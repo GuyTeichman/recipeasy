@@ -90,7 +90,7 @@ export function StepUses({
                     )
                   }
                 />
-                {name}
+                <bdi>{name}</bdi>
               </label>
               {used && portionField(line.key, name)}
             </div>
@@ -129,7 +129,11 @@ export function StepUses({
                   {/* One flex item, so "Step 1: text" wraps as a sentence. */}
                   <span>
                     {`Step ${number}`}
-                    {choice.text.trim() && <span className="muted">: {truncate(choice.text)}</span>}
+                    {choice.text.trim() && (
+                      <span className="muted">
+                        : <bdi>{truncate(choice.text)}</bdi>
+                      </span>
+                    )}
                   </span>
                 </label>
                 {used && portionField(choice.key, `step ${number}`)}

@@ -6,13 +6,12 @@ the seed's own ingredient names.
 
 import io
 import json
-import shutil
-import sqlite3
 import uuid
 import zipfile
 
 import pytest
 from fastapi.testclient import TestClient
+from helpers import migrated_to
 
 from recipeasy import db
 from recipeasy.domain.ingredient_matching import IngredientIndex
@@ -144,16 +143,6 @@ def test_a_parsed_hebrew_line_matches_the_catalogue(conn, line, expected):
 # ---- upgrading a version 18 database ----
 
 
-def migrated_to_version_18(path) -> sqlite3.Connection:
-    shipped = path / 'migrations-v18'
-    shipped.mkdir(parents=True)
-    for found in sorted(p for p in db.MIGRATIONS_DIR.glob('*.sql') if int(p.name[:4]) <= 18):
-        shutil.copy(found, shipped / found.name)
-    conn = db.connect(path / db.DATABASE_FILENAME)
-    assert db.migrate(conn, shipped) == list(range(1, 19))
-    return conn
-
-
 def insert_ingredient(conn, name, *, aliases=(), plural=None) -> str:
     ingredient_id = str(uuid.uuid4())
     conn.execute(
@@ -168,7 +157,7 @@ def insert_ingredient(conn, name, *, aliases=(), plural=None) -> str:
 
 
 def test_0019_yields_to_the_users_own_entries(tmp_path):
-    conn = migrated_to_version_18(tmp_path)
+    conn = migrated_to(tmp_path, 18)
     # The cook's own: a sugar of their own called סוכר, a potato starch of their own, and an alias on it.
     raw = insert_ingredient(conn, 'Raw sugar', aliases=('סוכר',))
     starch = insert_ingredient(conn, 'Potato starch', aliases=('קמח תפו"א',))

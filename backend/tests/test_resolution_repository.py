@@ -6,10 +6,10 @@ Expected values are worked out by hand in comments, not read from the code.
 """
 
 import json
-import uuid
 from dataclasses import replace
 
 import pytest
+from helpers import new_id
 
 from recipeasy import db
 from recipeasy.domain.catalogue import Ingredient, Tag
@@ -30,10 +30,6 @@ from recipeasy.repositories import catalogue
 from recipeasy.repositories import recipes as recipe_repo
 from recipeasy.repositories import resolution as repo
 from recipeasy.repositories import variants as variant_repo
-
-
-def new_id() -> str:
-    return str(uuid.uuid4())
 
 
 def approx(value):

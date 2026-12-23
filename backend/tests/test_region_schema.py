@@ -12,12 +12,11 @@ The upgrade's starting state is written with plain SQL, as version 12 wrote it: 
 columns a version-12 database does not have yet. Only invented sample recipes.
 """
 
-import shutil
 import sqlite3
-import uuid
 
 import pytest
 from before_curated import migrations_before_curated
+from helpers import migrated_to, new_id
 
 from recipeasy import db
 from recipeasy.domain.catalogue import REGIONS, ItemSize, ItemWeight
@@ -41,23 +40,8 @@ US_WEIGHTS = {
 }
 
 
-def new_id() -> str:
-    return str(uuid.uuid4())
-
-
 def grams(weights) -> dict:
     return {key: w.weight_g for key, w in weights.items()}
-
-
-def migrated_to_version_12(tmp_path) -> sqlite3.Connection:
-    """A database migrated with only the migrations that had shipped by version 12, seed included."""
-    shipped = tmp_path / 'migrations-v12'
-    shipped.mkdir()
-    for path in sorted(p for p in db.MIGRATIONS_DIR.glob('*.sql') if int(p.name[:4]) <= 12):
-        shutil.copy(path, shipped / path.name)
-    conn = db.connect(tmp_path / 'v12.db')
-    assert db.migrate(conn, shipped) == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
-    return conn
 
 
 def insert_recipe(conn, title: str) -> str:
@@ -179,7 +163,7 @@ def test_recipe_region_must_be_a_known_region_and_is_unknown_by_default(conn):
 
 
 def test_0013_upgrades_untouched_seed_rows_to_us_and_adds_eu_rows(tmp_path):
-    conn = migrated_to_version_12(tmp_path)
+    conn = migrated_to(tmp_path, 12)
     recipe_id = insert_recipe(conn, 'Sponge fingers')
 
     assert db.migrate(conn)[:1] == [13]
@@ -207,7 +191,7 @@ def test_0013_upgrades_untouched_seed_rows_to_us_and_adds_eu_rows(tmp_path):
 
 
 def test_0013_clears_grams_only_on_lines_that_count_a_now_regional_size(tmp_path):
-    conn = migrated_to_version_12(tmp_path)
+    conn = migrated_to(tmp_path, 12)
     recipe_id = insert_recipe(conn, 'Sponge fingers')
     # Grams as version 12 stored them, from the region-free (then US) weights.
     two_large = insert_line(conn, recipe_id, 0, EGG, 2, None, 'l', 100.0)  # 2 x 50 g
@@ -233,7 +217,7 @@ def test_0013_clears_grams_only_on_lines_that_count_a_now_regional_size(tmp_path
 
 
 def test_0013_keeps_the_users_own_weights_region_free_and_adds_no_eu_row_for_them(tmp_path):
-    conn = migrated_to_version_12(tmp_path)
+    conn = migrated_to(tmp_path, 12)
     # Under version 12 the user weighed their own large eggs (52 g), gave egg whites a medium weight of
     # their own, and renamed Egg yolk to Duck egg yolk, keeping its seeded weight.
     conn.execute(
@@ -274,7 +258,7 @@ def test_0013_keeps_the_users_own_weights_region_free_and_adds_no_eu_row_for_the
 
 
 def test_0013_treats_every_count_unit_spelling_as_a_count_and_no_other_unit(tmp_path):
-    conn = migrated_to_version_12(tmp_path)
+    conn = migrated_to(tmp_path, 12)
     recipe_id = insert_recipe(conn, 'Unit spellings')
     # The count spellings version 12 knew, pinned: the migration is frozen, while the unit table may grow.
     count_spellings = ['piece', 'pieces', 'pc', 'pcs', 'item', 'items', 'whole', 'clove', 'cloves', 'egg', 'eggs']
@@ -306,7 +290,7 @@ def test_0013_treats_every_count_unit_spelling_as_a_count_and_no_other_unit(tmp_
 
 
 def test_0013_leaves_ingredients_without_regional_weights_alone(tmp_path):
-    conn = migrated_to_version_12(tmp_path)
+    conn = migrated_to(tmp_path, 12)
     quail = new_id()
     conn.execute("INSERT INTO ingredient (id, name, name_key) VALUES (?, 'Quail egg', 'quail egg')", (quail,))
     conn.execute(
@@ -326,7 +310,7 @@ def test_0013_leaves_ingredients_without_regional_weights_alone(tmp_path):
 def test_0013_keeps_every_child_row_of_a_populated_version_12_database(tmp_path):
     # The runner migrates with foreign keys off: the weight table rebuild and the recipe columns must neither
     # lose nor orphan a child row, and the runner's foreign_key_check must pass at the end.
-    conn = migrated_to_version_12(tmp_path)
+    conn = migrated_to(tmp_path, 12)
     duck = new_id()
     conn.execute("INSERT INTO ingredient (id, name, name_key) VALUES (?, 'Duck egg', 'duck egg')", (duck,))
     conn.execute("INSERT INTO ingredient_alias (alias_key, alias, ingredient_id) VALUES ('duck', 'duck', ?)", (duck,))

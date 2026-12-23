@@ -1,8 +1,10 @@
 import sqlite3
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from settings_isolation import isolate_settings
+from template_database import copy_a_template, migrate_from_scratch
 
 from recipeasy import db
 
@@ -14,6 +16,20 @@ def _isolated_session(tmp_path_factory):
     with pytest.MonkeyPatch.context() as monkeypatch:
         isolate_settings(monkeypatch, tmp_path_factory.mktemp('session') / 'data')
         yield
+
+
+@pytest.fixture(scope='session', autouse=True)
+def _template_database(_isolated_session, tmp_path_factory):
+    """A database a test creates starts as a copy of one migrated once per process (see template_database.py)."""
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        copy_a_template(monkeypatch, tmp_path_factory.mktemp('template'))
+        yield
+
+
+@pytest.fixture
+def every_database_migrated(monkeypatch):
+    """For a test of the migrations themselves: `db.open_database` runs all of them on a new database, as in the app."""
+    monkeypatch.setattr(db, 'open_database', migrate_from_scratch)
 
 
 @pytest.fixture(autouse=True)
@@ -28,6 +44,23 @@ def conn(tmp_path) -> Iterator[sqlite3.Connection]:
     connection = db.open_database(tmp_path / 'db')
     yield connection
     connection.close()
+
+
+@pytest.fixture
+def data_dir(tmp_path) -> Path:
+    """Where a test's app keeps its data; nothing is there yet."""
+    return tmp_path / 'data'
+
+
+@pytest.fixture
+def client(tmp_path):
+    """A client of the real app on its own database, straight in `tmp_path`. A file whose app differs has its own."""
+    from fastapi.testclient import TestClient  # here, so that the domain tests alone never load the web app
+
+    from recipeasy.main import create_app
+
+    with TestClient(create_app(data_dir=tmp_path)) as test_client:
+        yield test_client
 
 
 @pytest.fixture(autouse=True)

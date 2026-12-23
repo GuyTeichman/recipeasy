@@ -77,11 +77,6 @@ def fake_fetch(addresses=(PUBLIC,), handler=site):
 
 
 @pytest.fixture
-def data_dir(tmp_path):
-    return tmp_path / 'data'
-
-
-@pytest.fixture
 def app(data_dir):
     application = create_app(data_dir=data_dir)
     application.state.fetch_page = fake_fetch()

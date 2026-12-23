@@ -44,6 +44,7 @@ import {
   saveChosen,
   toRequest,
 } from '../shopping/selection';
+import { isolated } from '../text';
 
 /** What the list page says about a recipe just added from its page ("Add to shopping list"). */
 export type AddedNotice = {
@@ -220,8 +221,9 @@ function matched(sources: ShoppingSourceView[], chosen: Chosen[]): ShoppingSourc
 }
 
 function AddedMessage({ notice, count }: { notice: AddedNotice; count: number }) {
-  const what = notice.title ?? 'the recipe';
-  const whatFirst = notice.title ?? 'The recipe';
+  const named = notice.title && isolated(notice.title);
+  const what = named ?? 'the recipe';
+  const whatFirst = named ?? 'The recipe';
   const onIt = count === 1 ? '1 recipe' : `${count} recipes`;
   const text = {
     added: `Added ${what} to the list: ${onIt} on it.`,
@@ -276,10 +278,10 @@ function scaleSummary(chosen: Chosen, source: ShoppingSourceView | null): string
     return `weighs ${chosen.scale.value} ${chosen.scale.unit}${factor ? ` (${factor})` : ''}`;
   }
   if (chosen.scale?.kind === 'yield') {
-    const unit = source?.yield_unit ? ` ${source.yield_unit}` : '';
+    const unit = source?.yield_unit ? ` ${isolated(source.yield_unit)}` : '';
     return `makes ${chosen.scale.value}${unit}${factor ? ` (${factor})` : ''}`;
   }
-  const made = source?.yield_text ? `, makes ${source.yield_text}` : '';
+  const made = source?.yield_text ? `, makes ${isolated(source.yield_text)}` : '';
   return `${factor ?? formatFactor(chosen.scale?.value ?? 1)}${made}`;
 }
 
@@ -311,7 +313,13 @@ function ChosenRow({
   return (
     <li className="chosen-recipe">
       <div className="chosen-head">
-        {missing ? <span>{name}</span> : <Link to={path}>{name}</Link>}
+        {missing ? (
+          <span>{name}</span>
+        ) : (
+          <Link to={path} dir="auto">
+            {name}
+          </Link>
+        )}
         <button
           type="button"
           className="button-link"
@@ -455,7 +463,7 @@ function ListBody({ list, labels }: { list: CombinedShoppingListView; labels: st
   return (
     <>
       <p className="print-only">
-        For: {list.sources.map((s, i) => scaledSourceLabel(s, names[i]!)).join(', ')}
+        For: {list.sources.map((s, i) => scaledSourceLabel(s, isolated(names[i]!))).join(', ')}
       </p>
       <NeedsReviewAlert stale={list.needs_review} />
       <p className="muted">
@@ -468,8 +476,8 @@ function ListBody({ list, labels }: { list: CombinedShoppingListView; labels: st
             {list.flagged.map((flag, index) => (
               <li key={`${index}-${flag.line_id}-${flag.problem}`} className="flag">
                 <span aria-hidden="true">⚠ </span>
-                {several ? `${names[flag.source]} › ` : ''}
-                {flag.title}: {PROBLEM_LABELS[flag.problem]}
+                {several ? `${isolated(names[flag.source] ?? '')} › ` : ''}
+                {isolated(flag.title)}: {PROBLEM_LABELS[flag.problem]}
               </li>
             ))}
           </ul>
@@ -481,7 +489,7 @@ function ListBody({ list, labels }: { list: CombinedShoppingListView; labels: st
         <ShoppingItems
           items={list.items}
           render={(item) => (
-            <CombinedItem item={item} list={list} labels={names} several={several} />
+            <CombinedItem item={item} list={list} labels={names.map(isolated)} several={several} />
           )}
         />
       )}
@@ -509,7 +517,9 @@ function CombinedItem({
   const hasOptional = item.optional.totals.length > 0 || item.optional.others.length > 0;
   return (
     <>
-      <span className="shopping-name">{item.name}</span>
+      <span className="shopping-name" dir="auto">
+        {item.name}
+      </span>
       {hasRequired && (
         <ShoppingAmounts amounts={item.required} where={where} shares={shares('required')} />
       )}

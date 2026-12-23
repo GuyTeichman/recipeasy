@@ -5,10 +5,10 @@ invented recipes. Expected values are worked out by hand, not read from the code
 """
 
 import json
-import uuid
 from dataclasses import replace
 
 import pytest
+from helpers import new_id
 
 from recipeasy.domain.catalogue import Ingredient
 from recipeasy.domain.errors import (
@@ -25,10 +25,6 @@ from recipeasy.domain.variant import Variant
 from recipeasy.repositories import catalogue
 from recipeasy.repositories import recipes as recipe_repo
 from recipeasy.repositories import variants as repo
-
-
-def new_id() -> str:
-    return str(uuid.uuid4())
 
 
 def create_recipe(conn, title, lines=()) -> Recipe:

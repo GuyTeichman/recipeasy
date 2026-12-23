@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { setSession } from '../auth/session';
 import { fakeApi } from '../test/fakeApi';
 import { renderApp, stubFetch } from '../test/render';
+import { settled } from '../test/settled';
 
 // Invented accounts.
 const DANA = { id: 'u-dana', username: 'Dana', role: 'owner' as const };
@@ -102,6 +103,7 @@ describe('the Users page (#47)', () => {
     renderApp('/users');
     const dana = await row('Dana');
     fireEvent.click(within(dana).getByRole('button', { name: 'Make reader' }));
+    await settled();
     expect(await within(dana).findByRole('alert')).toHaveTextContent('only owner');
     vi.restoreAllMocks();
   });
@@ -150,6 +152,7 @@ describe('the Users page (#47)', () => {
     renderApp('/users');
     const ezra = await row('Ezra');
     fireEvent.click(within(ezra).getByRole('button', { name: 'Delete' }));
+    await settled();
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
     fireEvent.click(within(ezra).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE')).toBe(true));

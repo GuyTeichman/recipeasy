@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from helpers import post
 from images import encode
 from PIL import Image
 
@@ -40,19 +41,8 @@ class Clock:
         self.now += timedelta(**delta)
 
 
-def post(client, path, body):
-    response = client.post(path, json=body)
-    assert response.status_code == 201, response.text
-    return response.json()
-
-
 def jpeg(color: str) -> bytes:
     return encode(Image.new('RGB', (64, 48), color), 'JPEG')
-
-
-@pytest.fixture
-def data_dir(tmp_path):
-    return tmp_path / 'data'
 
 
 @pytest.fixture

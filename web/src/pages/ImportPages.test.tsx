@@ -5,6 +5,7 @@ import type { Draft, ImportJobOut, RecipeOut } from '../api/generated/recipeasy.
 import { NOT_READ_ERROR } from '../import-review/review';
 import { type Call, fakeApi, type Routes } from '../test/fakeApi';
 import { renderApp, stubFetch } from '../test/render';
+import { settled } from '../test/settled';
 import { UNITS } from '../test/units';
 import { REPLACE_QUESTION, REPLACE_TYPED_QUESTION } from '../import-review/extract';
 import { REMOVE_IMPORT_PHOTO_QUESTION } from '../import-review/ImportPhoto';
@@ -300,6 +301,24 @@ describe('import start page', () => {
     expect(address).toHaveAccessibleDescription(
       '10.0.0.1 is not a public address, so it is not fetched. Only the page itself is fetched, never what it links to.',
     );
+  });
+
+  it('drops the message once the address or the text it was about is changed', async () => {
+    fakeApi({ 'GET /api/imports': () => [200, []] });
+    renderApp('/imports');
+
+    const address = await screen.findByLabelText('Address of the page');
+    fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter the address of the page.');
+    fireEvent.change(address, { target: { value: 'https://example.com/' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(address).not.toHaveAttribute('aria-invalid');
+
+    fireEvent.click(screen.getByLabelText('Typed text'));
+    fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Type or paste the recipe.');
+    fireEvent.change(screen.getByLabelText('The recipe'), { target: { value: '100 g oats' } });
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('imports typed text, and asks for some first', async () => {
@@ -1944,7 +1963,7 @@ describe('reading the original with a model: review of #215', () => {
     await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue('Test oat bars'));
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'My j2 edit' } });
     answer([200, photoJob({ draft: honeyCake() })]);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await settled();
     expect(screen.getByLabelText('Title')).toHaveValue('My j2 edit');
   });
 

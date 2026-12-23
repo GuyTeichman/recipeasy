@@ -29,10 +29,9 @@ praline, brittle and crunch; no for both sponges and the layer cake; unknown for
 """
 
 import pytest
-from fastapi.testclient import TestClient
+from helpers import post
 
 from recipeasy.domain.derived_tags import FLAG_KEYS
-from recipeasy.main import create_app
 
 SPONGE = ('Brown butter sponge', None)
 SPONGE_DF = ('Brown butter sponge', 'Dairy free')
@@ -42,18 +41,6 @@ BRITTLE = ('Peanut brittle', None)
 SYRUP = ('Spiced syrup', None)
 CRUNCH = ('Sugar crunch', None)
 EVERY_ROW = [SPONGE, SPONGE_DF, PRALINE, BRITTLE, LAYER, SYRUP, CRUNCH]  # by title, each base before its variants
-
-
-@pytest.fixture
-def client(tmp_path):
-    with TestClient(create_app(data_dir=tmp_path)) as test_client:
-        yield test_client
-
-
-def post(client, path, body):
-    response = client.post(path, json=body)
-    assert response.status_code == 201, response.text
-    return response.json()
 
 
 def found(client, **params) -> list[tuple[str, str | None]]:

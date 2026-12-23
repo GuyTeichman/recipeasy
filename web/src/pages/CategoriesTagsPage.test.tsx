@@ -9,6 +9,7 @@ import type {
 } from '../api/generated/recipeasy.schemas';
 import { type Call, fakeApi, type Routes } from '../test/fakeApi';
 import { renderApp, stubFetch } from '../test/render';
+import { settled } from '../test/settled';
 
 const PATH = '/categories-and-tags';
 
@@ -308,6 +309,23 @@ describe('tags', () => {
     );
   });
 
+  it.each([
+    [1, 0, '1 recipe uses it; it comes off that one.'],
+    [0, 1, '1 variant uses it; it comes off that one.'],
+    [1, 1, '1 recipe and 1 variant use it; it comes off all of them.'],
+    [2, 0, '2 recipes use it; it comes off all of them.'],
+  ])(
+    'counts %i recipes and %i variants in the delete question',
+    async (recipes, variants, says) => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      api({ 'GET /api/tags/usage': () => [200, [{ tag_id: 't-pinic', recipes, variants }]] });
+      renderApp(PATH);
+      await waitFor(() => expect(within(row('Pinic')).getByText(/^1|^2/)).toBeTruthy());
+      fireEvent.click(screen.getByRole('button', { name: 'Delete Pinic' }));
+      expect(confirm).toHaveBeenCalledWith(`Delete the tag Pinic? ${says} This cannot be undone.`);
+    },
+  );
+
   it('asks before deleting a tag in use, saying how many use it, and keeps it if the cook says no', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     const calls = api({ 'DELETE /api/tags/t-pinic': () => [204, null] });
@@ -517,7 +535,7 @@ describe('the type tag hierarchy (#317)', () => {
     const before = reads();
     finish();
     await waitFor(() => expect(reads()).toBeGreaterThan(before));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await settled();
     expect(nameBox()).toHaveValue('Icings');
   });
 

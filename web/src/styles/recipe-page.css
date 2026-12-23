@@ -213,6 +213,12 @@
   border-bottom: 1px solid var(--line);
 }
 
+/* A block, so a line that reads right to left starts at the right edge. */
+.line-main,
+.flow-line {
+  display: block;
+}
+
 .amount {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -265,18 +271,20 @@
   border-bottom: none;
 }
 
-.sub-recipe ol {
-  margin: 0;
-  padding-left: 1.25rem;
-}
-
+.sub-recipe ol,
 .steps ol {
   margin: 0;
-  padding-left: 1.5rem;
+  padding: 0;
 }
 
+/* Room for the number on the side the step starts from: the right, for one in Hebrew. */
 .step {
   margin-bottom: 0.75rem;
+  margin-inline-start: 1.5rem;
+}
+
+.sub-recipe .step {
+  margin-inline-start: 1.25rem;
 }
 
 .step p {

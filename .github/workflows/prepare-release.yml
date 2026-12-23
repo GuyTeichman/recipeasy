@@ -21,6 +21,7 @@ jobs:
     name: prepare
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: write # push the release branch
       pull-requests: write # open the PR

@@ -17,7 +17,7 @@ import {
   portionText,
   REGION_LABELS,
 } from './format';
-import { listed } from '../text';
+import { isolated, listed } from '../text';
 
 /**
  * The recipe as a flow chart: ingredients down the side, each step spanning what it combines, the
@@ -163,14 +163,14 @@ function RowHeader({ row, onToggle }: { row: FlowRow; onToggle: () => void }) {
 function SubRecipeFacts({ sub }: { sub: SubRecipeView }) {
   const made =
     sub.factor_text === null
-      ? `Shown as written${sub.yield_text ? `: makes ${sub.yield_text}` : ''}`
-      : [sub.yield_text && `Makes ${sub.yield_text}`, `${sub.factor_text} the recipe`]
+      ? `Shown as written${sub.yield_text ? `: makes ${isolated(sub.yield_text)}` : ''}`
+      : [sub.yield_text && `Makes ${isolated(sub.yield_text)}`, `${sub.factor_text} the recipe`]
           .filter(Boolean)
           .join(' · ');
   return (
     <>
       <span className="line-note">{made}</span>
-      {sub.tin_size && <span className="line-note">Tin: {sub.tin_size}</span>}
+      {sub.tin_size && <span className="line-note">Tin: {isolated(sub.tin_size)}</span>}
       <Flags flags={sub.flags} />
     </>
   );
@@ -187,12 +187,27 @@ function LineLabel({ line }: { line: LineView }) {
   // A translated count names its own number of items: "≈ 1 medium egg" for "2 small eggs".
   const name = translation ? translation.display_name : lineName(line);
   return (
-    <span className="flow-line">
-      {amount && <span className="amount">{amount}</span>} {sized && `${sized} `}
+    <span className="flow-line" dir="auto">
+      {amount && <bdi className="amount">{amount}</bdi>} {sized && <bdi>{sized}</bdi>}
+      {sized && ' '}
       {line.sub_recipe_id ? <Link to={`/recipes/${line.sub_recipe_id}`}>{name}</Link> : name}
-      {weight && ` (${weight})`}
-      {line.prep_note && <span className="muted">, {line.prep_note}</span>}
-      {line.optional && <span className="optional"> (optional)</span>}
+      {weight && (
+        <>
+          {' '}
+          <bdi>({weight})</bdi>
+        </>
+      )}
+      {line.prep_note && (
+        <span className="muted">
+          , <bdi>{line.prep_note}</bdi>
+        </span>
+      )}
+      {line.optional && (
+        <>
+          {' '}
+          <bdi className="optional">(optional)</bdi>
+        </>
+      )}
     </span>
   );
 }
@@ -204,11 +219,13 @@ function StepCell({ cell, headers }: { cell: FlowCell; headers: string }) {
     return (
       <td rowSpan={cell.rowSpan} headers={headers} className={classes}>
         <div className="flow-cell">
-          <span className="flow-step-number">{cell.recipe}, method</span>
+          <span className="flow-step-number">
+            <bdi>{cell.recipe}</bdi>, method
+          </span>
           <ol className="flow-method">
             {cell.steps.map((step) => (
               <li key={step.id}>
-                {step.text}
+                <bdi>{step.text}</bdi>
                 <Oven step={step} />
                 <Flags flags={step.flags} />
               </li>
@@ -223,9 +240,13 @@ function StepCell({ cell, headers }: { cell: FlowCell; headers: string }) {
     <td rowSpan={cell.rowSpan} headers={headers} className={classes}>
       <div className="flow-cell">
         <span className="flow-step-number">
-          {cell.recipe === null ? `Step ${cell.number}` : `${cell.recipe}, step ${cell.number}`}
+          {cell.recipe === null
+            ? `Step ${cell.number}`
+            : `${isolated(cell.recipe)}, step ${cell.number}`}
         </span>
-        <span className="flow-step-text">{step.text}</span>
+        <span className="flow-step-text" dir="auto">
+          {step.text}
+        </span>
         <Oven step={step} />
         {/* Part of an earlier step's output ("½ of step 2"); a line's part shows on its own row. */}
         {cell.parts.map(({ stepNumber, portion, alsoIn }) => (
@@ -255,12 +276,12 @@ function lineName(line: LineView): string {
 
 /** "step 2", or "step 2 of Caramel" inside an opened sub-recipe. */
 function stepName(number: number, recipe: string | null): string {
-  return recipe === null ? `step ${number}` : `step ${number} of ${recipe}`;
+  return recipe === null ? `step ${number}` : `step ${number} of ${isolated(recipe)}`;
 }
 
 /** "½ cup Milk", "½ of the filling (≈ 200 g)", or "The rest of Milk" for no portion. */
 function portionOf(portion: PortionView | null, name: string): string {
-  if (portion === null) return `The rest of ${name}`;
+  if (portion === null) return `The rest of ${isolated(name)}`;
   // The portion names its input as its amount reads ("1 egg"), as the list does (#124).
   return portionText(portion, portion.display_name ?? name);
 }
@@ -275,8 +296,8 @@ function sharedText(portion: PortionView | null, alsoIn: number[], of?: string):
     portion === null
       ? `Uses part${target}`
       : portion.kind === 'amount'
-        ? `Uses ${portion.text}${target}${portion.weight_text ? ` (${portion.weight_text})` : ''}`
-        : `Uses ${portion.text}${target}${fractionAmount(portion)}`;
+        ? `Uses ${isolated(portion.text)}${target}${portion.weight_text ? ` (${portion.weight_text})` : ''}`
+        : `Uses ${isolated(portion.text)}${target}${fractionAmount(portion)}`;
   if (alsoIn.length === 0) return used;
   const later =
     alsoIn.length === 1 ? `step ${alsoIn[0]} takes` : `steps ${listed(alsoIn.map(String))} take`;

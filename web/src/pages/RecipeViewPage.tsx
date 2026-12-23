@@ -57,7 +57,7 @@ import { useOfflineState } from '../offline/store';
 import { tagParents } from '../matrix/matrix';
 import { placeUnder } from '../recipe-form/tagChoices';
 import { topTags } from '../shelves/shelves';
-import { listed } from '../text';
+import { isolated, listed } from '../text';
 
 /** What a save hands the recipe view through the router: what the method uses more than all of. */
 export interface SavedState {
@@ -259,20 +259,25 @@ export function RecipeViewPage() {
           </EditLink>
         </span>
       </p>
-      <h1>{title}</h1>
+      <h1 dir="auto">{title}</h1>
       {!asVariant && recipe.aliases.length > 0 && (
-        <p className="also-known">Also known as: {recipe.aliases.join(', ')}</p>
+        <p className="also-known">Also known as: {recipe.aliases.map(isolated).join(', ')}</p>
       )}
       {asVariant && (
         <p className="variant-of">
           {variantBy === null ? (
             <>
-              Variant of <Link to={`/recipes/${recipe.id}`}>{recipe.title}</Link>
+              Variant of{' '}
+              <Link to={`/recipes/${recipe.id}`} dir="auto">
+                {recipe.title}
+              </Link>
             </>
           ) : (
             <>
               Variant by: <SourceText source={variantBy} /> · based on{' '}
-              <Link to={`/recipes/${recipe.id}`}>{recipe.title}</Link>
+              <Link to={`/recipes/${recipe.id}`} dir="auto">
+                {recipe.title}
+              </Link>
               {recipe.source?.trim() && (
                 <>
                   {' '}
@@ -291,7 +296,11 @@ export function RecipeViewPage() {
       {asVariant && asVariant.stale_operations.length > 0 && (
         <NeedsReview stale={asVariant.stale_operations} editPath={editPath} />
       )}
-      {recipe.description && <p className="description">{recipe.description}</p>}
+      {recipe.description && (
+        <p className="description" dir="auto">
+          {recipe.description}
+        </p>
+      )}
       {asVariant &&
         saved?.photoNotSaved?.variantId === asVariant.variant.id &&
         !photoNoticeDone && (
@@ -388,7 +397,7 @@ export function RecipeViewPage() {
       )}
       {changes && (
         <p className="muted variant-legend">
-          Marked lines and steps differ from {recipe.title}: changed, added or removed.
+          Marked lines and steps differ from <bdi>{recipe.title}</bdi>: changed, added or removed.
           {(removed(changes.lines).size > 0 || removed(changes.steps).size > 0) &&
             ' To bring back a removed one, edit the variant and restore it.'}
         </p>
@@ -409,7 +418,9 @@ export function RecipeViewPage() {
       {recipe.notes && (
         <section>
           <h2>Notes</h2>
-          <p className="notes">{recipe.notes}</p>
+          <p className="notes" dir="auto">
+            {recipe.notes}
+          </p>
         </section>
       )}
       {asVariant && (
@@ -465,9 +476,9 @@ function MarkBadge({ mark }: { mark: Mark | undefined }) {
 function SourceText({ source }: { source: string }) {
   const url = sourceUrl(source);
   return url === null ? (
-    source
+    <bdi>{source}</bdi>
   ) : (
-    <a href={url} rel="noopener noreferrer" target="_blank">
+    <a href={url} dir="auto" rel="noopener noreferrer" target="_blank">
       {source}
     </a>
   );
@@ -543,7 +554,7 @@ function Metadata({
         )}
         {recipe.tin_size && !(recipe.yield_text && recipe.extra_yields.length > 0) && (
           <Fact term="Tin">
-            {recipe.tin_size}
+            <bdi>{recipe.tin_size}</bdi>
             <Flags flags={recipe.flags} />
           </Fact>
         )}
@@ -566,14 +577,14 @@ function Metadata({
         <ul className="tags" aria-label="Tags">
           {recipe.tags.map((tag) => (
             <li key={tag.id} className={addedTags.has(tag.id) ? 'mark-added' : undefined}>
-              {tag.name}
+              <bdi>{tag.name}</bdi>
               <TagPlace id={tag.id} />
               {addedTags.has(tag.id) && <MarkBadge mark="added" />}
             </li>
           ))}
           {removedTags.map((tag) => (
             <li key={tag.id} className="mark-removed">
-              <del>{tag.name}</del>
+              <del dir="auto">{tag.name}</del>
               <MarkBadge mark="removed" />
             </li>
           ))}
@@ -697,19 +708,19 @@ function Yields({
   flags: FlagReason[];
   extraYields: ExtraYieldView[];
 }) {
-  if (extraYields.length === 0) return <>{yieldText}</>;
+  if (extraYields.length === 0) return <bdi>{yieldText}</bdi>;
   // A flag sits under its yield, so once one is flagged each yield takes its own line, read "or …".
   const stacked = flags.length > 0 || extraYields.some((extra) => extra.flags.length > 0);
   return (
     <span className={stacked ? 'yields stacked' : 'yields'}>
       <span className="yield">
-        {yieldWithAside(yieldText, tinSize)}
+        <bdi>{yieldWithAside(yieldText, tinSize)}</bdi>
         <Flags flags={flags} />
       </span>
       {extraYields.map((extra, index) => (
         <span key={index} className="yield">
           {stacked ? 'or ' : ' · or '}
-          {yieldWithAside(extra.text, extra.note, extra.tin)}
+          <bdi>{yieldWithAside(extra.text, extra.note, extra.tin)}</bdi>
           <Flags flags={extra.flags} />
         </span>
       ))}
@@ -752,7 +763,7 @@ function LineGroups({
   const Heading = nested ? 'h4' : 'h3';
   return groupLines(lines).map((group, index) => (
     <div key={group.label ?? `ungrouped-${index}`} className="line-group">
-      {group.label && <Heading>{group.label}</Heading>}
+      {group.label && <Heading dir="auto">{group.label}</Heading>}
       <ul>
         {group.lines.map((line) => (
           <Line key={line.id} line={line} mark={marks?.get(line.id)} />
@@ -785,6 +796,7 @@ function TranslatedAmount({
       <button
         type="button"
         className="translation"
+        dir="auto"
         title={`Recipe says: ${original}`}
         aria-expanded={showOriginal}
         aria-controls={showOriginal ? noteId : undefined}
@@ -829,7 +841,8 @@ function Line({ line, mark }: { line: LineView; mark?: Mark }) {
         />
       ) : (
         <>
-          {amount && <span className="amount">{amount}</span>} {sized && <span>{sized} </span>}
+          {amount && <bdi className="amount">{amount}</bdi>} {sized && <bdi>{sized}</bdi>}
+          {sized && ' '}
         </>
       )}
       {line.sub_recipe_id && mark !== 'removed' ? (
@@ -840,24 +853,42 @@ function Line({ line, mark }: { line: LineView; mark?: Mark }) {
       {/* Count first ("3 large eggs (150 g)"): the backend sends the count as `text` and its grams here.
           A translated line keeps the recipe's grams in the brackets. */}
       {translation ? (
-        <span> ({translation.weight_text})</span>
+        <>
+          {' '}
+          <bdi>({translation.weight_text})</bdi>
+        </>
       ) : (
-        line.weight_text && <span> ({line.weight_text})</span>
+        line.weight_text && (
+          <>
+            {' '}
+            <bdi>({line.weight_text})</bdi>
+          </>
+        )
       )}
-      {line.prep_note && <span className="muted">, {line.prep_note}</span>}
-      {line.optional && <span className="optional"> (optional)</span>}
+      {line.prep_note && (
+        <span className="muted">
+          , <bdi>{line.prep_note}</bdi>
+        </span>
+      )}
+      {line.optional && (
+        <>
+          {' '}
+          <bdi className="optional">(optional)</bdi>
+        </>
+      )}
     </>
   );
   const classes = ['line', line.flags.length > 0 && 'flagged', mark && `mark-${mark}`];
   return (
     <li className={classes.filter(Boolean).join(' ')}>
-      <span className="line-main">
+      {/* Each part apart, so the name alone says which way the line reads: "250 g קמח" from the right. */}
+      <span className="line-main" dir="auto">
         {mark === 'removed' ? <del>{content}</del> : content}
         <MarkBadge mark={mark} />
       </span>
       {translation && showOriginal && (
         <span id={originalId} className="line-note">
-          Recipe says: {original}
+          Recipe says: <bdi>{original}</bdi>
         </span>
       )}
       {line.note && <span className="line-note">{NOTE_LABELS[line.note]}</span>}
@@ -895,8 +926,8 @@ function Line({ line, mark }: { line: LineView; mark?: Mark }) {
 function SubRecipe({ id, sub }: { id: string; sub: SubRecipeView }) {
   const made =
     sub.factor_text === null
-      ? `Shown as written${sub.yield_text ? `: makes ${sub.yield_text}` : ''}`
-      : [sub.yield_text && `Makes ${sub.yield_text}`, `${sub.factor_text} the recipe`]
+      ? `Shown as written${sub.yield_text ? `: makes ${isolated(sub.yield_text)}` : ''}`
+      : [sub.yield_text && `Makes ${isolated(sub.yield_text)}`, `${sub.factor_text} the recipe`]
           .filter(Boolean)
           .join(' · ');
   return (
@@ -906,13 +937,13 @@ function SubRecipe({ id, sub }: { id: string; sub: SubRecipeView }) {
         <div className="muted sub-recipe-yields">
           {sub.extra_yields.map((extra, index) => (
             <div key={index}>
-              or {yieldWithAside(extra.text, extra.note, extra.tin)}
+              or {isolated(yieldWithAside(extra.text, extra.note, extra.tin))}
               <Flags flags={extra.flags} />
             </div>
           ))}
         </div>
       )}
-      {sub.tin_size && <p className="muted">Tin: {sub.tin_size}</p>}
+      {sub.tin_size && <p className="muted">Tin: {isolated(sub.tin_size)}</p>}
       <Flags flags={sub.flags} />
       {sub.lines.length === 0 ? (
         <p className="muted">No ingredients.</p>
@@ -978,7 +1009,7 @@ function StepList({
         const classes = ['step', step.flags.length > 0 && 'flagged', mark && `mark-${mark}`];
         if (mark === 'removed') {
           return (
-            <li key={step.id} className={classes.filter(Boolean).join(' ')}>
+            <li key={step.id} dir="auto" className={classes.filter(Boolean).join(' ')}>
               <p>
                 <del>{step.text}</del> <MarkBadge mark={mark} />
               </p>
@@ -986,7 +1017,7 @@ function StepList({
           );
         }
         return (
-          <li key={step.id} value={number} className={classes.filter(Boolean).join(' ')}>
+          <li key={step.id} value={number} dir="auto" className={classes.filter(Boolean).join(' ')}>
             <p>
               {step.text}
               {mark && (
@@ -996,7 +1027,11 @@ function StepList({
                 </>
               )}
             </p>
-            {details.length > 0 && <p className="muted">{details.join(' · ')}</p>}
+            {details.length > 0 && (
+              <p className="muted">
+                <bdi>{details.join(' · ')}</bdi>
+              </p>
+            )}
             <Portions step={step} lines={lines} numbers={numbers} />
             <StepPhotos photos={step.photos} stepNumber={number} />
             <Flags flags={step.flags} />
@@ -1037,7 +1072,10 @@ function Portions({
   return (
     <ul className="portions" aria-label="How much it uses">
       {inputs.map(({ id, text }) => (
-        <li key={id}>{text}</li>
+        // Worded in English around the names, whichever way the step reads.
+        <li key={id} dir="ltr">
+          {text}
+        </li>
       ))}
     </ul>
   );
@@ -1086,12 +1124,18 @@ function failureText(error: { status?: number; info?: unknown }, offline: boolea
 
 /**
  * What the save that opened this page handed it, kept for as long as the page is open; the history
- * entry is cleared at once, so a reload or coming back to it does not say it again.
+ * entry is cleared at once, so a reload or coming back to it does not say it again. The router keeps
+ * this component from a recipe to its variants and back, so the over-use notice goes once the page
+ * shows another address; a photo still to be sent stays, or its file would be lost.
  */
 function useSaveNotice(): SavedState | null {
   const location = useLocation();
   const navigate = useNavigate();
-  const [saved] = useState(() => location.state as SavedState | null);
+  const [saved, setSaved] = useState(() => location.state as SavedState | null);
+  const [savedAt] = useState(location.pathname);
+  if (saved !== null && saved.overused.length > 0 && location.pathname !== savedAt) {
+    setSaved({ ...saved, overused: [] });
+  }
   const carriesState = location.state !== null;
   useEffect(() => {
     if (carriesState) {

@@ -3,11 +3,11 @@
 Version 13's data is written in plain SQL, as version 13 stored it, with an invented sample recipe.
 """
 
-import shutil
 import sqlite3
 import uuid
 
 import pytest
+from helpers import migrated_to
 
 from recipeasy import db
 
@@ -16,20 +16,8 @@ HASH = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
 PATH = 'imports/0123456789abcdef0123456789abcdef.txt'
 
 
-def migrated_to_version_13(path) -> sqlite3.Connection:
-    """A database at `path`/recipeasy.db migrated with only the migrations that had shipped by version 13."""
-    shipped = path / 'migrations-v13'
-    shipped.mkdir(parents=True)
-    for path_ in sorted(db.MIGRATIONS_DIR.glob('*.sql')):
-        if int(path_.name[:4]) <= 13:
-            shutil.copy(path_, shipped / path_.name)
-    conn = db.connect(path / db.DATABASE_FILENAME)
-    assert db.migrate(conn, shipped) == list(range(1, 14))
-    return conn
-
-
 def test_0014_upgrades_a_version_13_database_and_keeps_its_data(tmp_path):
-    conn = migrated_to_version_13(tmp_path)
+    conn = migrated_to(tmp_path, 13)
     recipe_id, line_id = str(uuid.uuid4()), str(uuid.uuid4())
     conn.execute(
         'INSERT INTO recipe (id, title, source, region, region_inferred) '
