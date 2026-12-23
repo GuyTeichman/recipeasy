@@ -64,6 +64,7 @@ from recipeasy.domain.recipe import (
     asks_for_multiple,
     is_multiple_unit,
     names_yield_unit,
+    same_measure,
     takes_multiple,
 )
 from recipeasy.domain.units import Dimension, Quantity, UnitError, UnknownUnitError, convert, get_unit
@@ -89,7 +90,7 @@ __all__ = [
     'scale_to_yield',
     'scale_tree',
     'is_weight_unit',
-    'names_another_yield',
+    'fits_two_yields',
     'sub_recipe_factor',
 ]
 
@@ -356,26 +357,27 @@ def _free_text_key(unit: str) -> str:
     return ' '.join(unit.lower().split())
 
 
-def names_another_yield(unit: str | None, old_units: Collection[str], new_units: Collection[str]) -> bool:
-    """Whether a line in the free-text `unit`, which names one of `old_units`, may be taken from another of the
-    recipe's yields once they are in `new_units`: its word is gone, or was one of two that fold alike ("12 cookie"
-    beside "24 cookies"). The line's amount then tells whether that matters.
+def fits_two_yields(
+    unit: str | None,
+    *,
+    yield_quantity: float | None,
+    yield_unit: str | None,
+    measured_weight_g: float | None,
+    extra_yields: Sequence[tuple[float, str]],
+) -> bool:
+    """Whether an amount in `unit` converts to two of a recipe's yields, or to an extra yield and the measured weight.
+
+    Saving refuses such a recipe, but one from before a rule or a unit word may hold it ("24 cookies" beside "12
+    cookie", "24 pieces" beside "12 pièces"). Which of the two a line takes can then change with an edit of the other.
     """
-    if unit is None or is_multiple_unit(unit) or not _is_free_text(unit):
+    if unit is None or is_multiple_unit(unit):
         return False
-    key = _free_text_key(unit)
-    if key not in map(_free_text_key, old_units):
-        return False
-    alike = [old for old in old_units if fold_unit(old) == fold_unit(unit)]
-    return len(alike) > 1 or key not in map(_free_text_key, new_units)
-
-
-def _is_free_text(unit: str) -> bool:
-    try:
-        get_unit(unit)
-    except UnknownUnitError:
+    fitting = sum(same_measure(unit, extra_unit) for _, extra_unit in extra_yields)
+    if fitting and measured_weight_g is not None and is_weight_unit(unit):
         return True
-    return False
+    if yield_quantity is not None and yield_unit is not None:
+        fitting += same_measure(unit, yield_unit)
+    return fitting > 1
 
 
 def _target_in_recipe_unit(recipe_unit: str, amount: float, unit: str, key: Callable[[str], str]) -> float:
