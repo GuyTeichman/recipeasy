@@ -45,6 +45,11 @@ export interface LineDraft {
    * number. Dropped once the cook types in text that may hold two amounts (`typedAmount`). Another unit makes it no longer that number's ("2 cups" is not 2 ml): the server reads it.
    */
   known?: { quantityText: string; quantity: number | null; unit?: string | null };
+  /**
+   * What the server last read from typed text that may hold two amounts. Never sent: it tells a
+   * variant whether the base's text typed back is the base's amount too (`againstBase`).
+   */
+  reading?: { quantityText: string; quantity: number; unit: string | null };
   unit: string | null;
   itemSize: ItemSize | null;
   item: LineItem | null;
@@ -369,8 +374,8 @@ export function maybeTwoAmounts(text: string): boolean {
 /** The change that typing `quantityText` makes to a line. */
 export function typedAmount(line: LineDraft, quantityText: string): Partial<LineDraft> {
   return line.known !== undefined && maybeTwoAmounts(line.known.quantityText)
-    ? { quantityText, known: undefined }
-    : { quantityText };
+    ? { quantityText, known: undefined, reading: undefined }
+    : { quantityText, reading: undefined };
 }
 
 /** Whether the line's text, and its unit, are still the ones its known quantity goes with. */

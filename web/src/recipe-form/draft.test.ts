@@ -962,6 +962,11 @@ describe('text that may hold two amounts', () => {
     expect(typedAmount({ ...old, known: range }, '2 to about')).toEqual({
       quantityText: '2 to about',
     });
+    // And what the server read from the text before, or the form would look edited once typed back.
+    const reading = { quantityText: '1 lb 2 oz', quantity: 1.125, unit: 'lb' };
+    expect(JSON.stringify({ ...old, reading, ...typedAmount({ ...old, reading }, '200 g') })).toBe(
+      JSON.stringify({ ...old, quantityText: '200 g' }),
+    );
   });
 });
 

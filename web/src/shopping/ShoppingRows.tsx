@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import type {
+  NeedView,
   ShoppingCategoryView,
   ShoppingItemView,
   SourcedAmountsView,
@@ -41,15 +42,15 @@ export function ShoppingRows<T extends RowItem>({
   lead,
   about,
   sourcesOf,
-  recipesOf,
+  neededOf,
 }: {
   items: readonly T[];
   marks: ListMarks;
   lead: string;
   about: string;
   sourcesOf: (item: T) => RowSources;
-  /** The ids of the recipes that need an item: what it is ticked for. */
-  recipesOf: (item: T) => string[];
+  /** What each recipe on the list needs of an item, in their order: what it is ticked for. */
+  neededOf: (item: T) => NeedView[][];
 }) {
   const [view, setView] = useListView();
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
@@ -81,7 +82,7 @@ export function ShoppingRows<T extends RowItem>({
       sources={sourcesOf(item)}
       onTick={() => {
         if (view === 'list') moving(item, among);
-        marks.toggle(item, recipesOf(item));
+        marks.toggle(item, neededOf(item));
       }}
       onHome={() => {
         moving(item, among);

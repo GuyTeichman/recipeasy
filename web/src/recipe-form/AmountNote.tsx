@@ -34,6 +34,7 @@ export function AmountNote({
   readQuantity,
   chooseUnit,
   readAgain,
+  onRead,
   quiet = false,
 }: {
   text: string;
@@ -49,6 +50,8 @@ export function AmountNote({
   chooseUnit: (unit: string) => void;
   /** Lets the known number go, for the server to read the text: offered when it would read another. */
   readAgain: () => void;
+  /** Told the number typed text that may hold two amounts gives. */
+  onRead: (quantity: number) => void;
   /** Says nothing, while an error on the amount says it; a unit fix is still offered. */
   quiet?: boolean;
 }) {
@@ -92,6 +95,12 @@ export function AmountNote({
     read && note?.text === trimmed && note.subRecipe === subRecipe && note.unit === unit
       ? note.reading
       : null;
+  const twoRead =
+    known === undefined && maybeTwoAmounts(trimmed) ? (reading?.quantity ?? null) : null;
+  // After the render that shows it, so it is added to the draft as it is then, not as it was asked.
+  useEffect(() => {
+    if (twoRead !== null) onRead(twoRead);
+  }, [twoRead, onRead]);
   if (known !== undefined) {
     message = known === null ? null : stores(known);
     const now = reading?.quantity ?? null;
