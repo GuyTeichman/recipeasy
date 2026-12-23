@@ -2,6 +2,7 @@
 
 import os
 
+import pytest
 from pydantic import AliasChoices
 from settings_isolation import isolate_settings
 
@@ -59,6 +60,21 @@ def test_no_setting_of_the_developers_reaches_a_test(monkeypatch, tmp_path):
     assert Settings().web_dir is None
     left = {name for name in developers if name in os.environ}
     assert left == {'RECIPEASY_DATA_DIR', 'RECIPEASY_WEB_DIR'}
+
+
+@pytest.fixture(scope='module')
+def seen_by_a_module_fixture() -> tuple[object, Settings]:
+    """What a module-scoped fixture that builds an app gets: pytest sets it up before any function-scoped one."""
+    return Settings.model_config['env_file'], Settings()
+
+
+def test_a_module_scoped_fixture_runs_isolated(seen_by_a_module_fixture, tmp_path):
+    env_file, settings = seen_by_a_module_fixture
+    assert env_file is None
+    assert _changed(settings) == {'data_dir', 'web_dir'}
+    assert settings.web_dir is None
+    # A temp dir of the session's, not this test's own and not the checkout's ./data.
+    assert settings.data_dir not in (tmp_path / 'data', Settings.model_fields['data_dir'].get_default())
 
 
 def test_every_test_runs_isolated(tmp_path):

@@ -147,6 +147,48 @@ def test_a_yield_edit_that_would_change_what_a_batch_means_is_refused_until_the_
     assert sub_lines(client, tart['id'], 1) == half
 
 
+@pytest.mark.parametrize(
+    ('old', 'line', 'new', 'factor'),
+    [
+        ((1, 'batch'), ('1 batch', 'batch'), (24, 'cookies'), 1),  # 1 of 1 batch, then 1 x the recipe
+        ((1, 'batch'), ('2 batches', 'batches'), (1, 'kg'), 2),  # 2 of 1 batch, then 2 x
+        ((1, 'recipe'), ('1 recipe', 'recipe'), (None, None), 1),
+    ],
+)
+def test_a_yield_edit_after_which_a_batch_is_as_much_as_before_is_saved(client, old, line, new, factor):
+    juice = ingredient(client, 'Test yuzu juice')
+    curd = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Invented yuzu curd',
+            'yield_quantity': old[0],
+            'yield_unit': old[1],
+            'lines': [{'ingredient_id': juice['id'], 'quantity_text': '100 g', 'unit': 'g'}],
+        },
+    )
+    tart = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Invented yuzu tart',
+            'lines': [{'sub_recipe_id': curd['id'], 'quantity_text': line[0], 'unit': line[1]}],
+        },
+    )
+    taken = [(pytest.approx(factor), [pytest.approx(100 * factor)])]
+    assert sub_lines(client, tart['id'], 1) == taken
+
+    path = f'/api/recipes/{curd["id"]}'
+    curd = put(client, path, replace_body(curd, yield_quantity=new[0], yield_unit=new[1]))
+    assert (curd['yield_quantity'], curd['yield_unit']) == new
+    assert sub_lines(client, tart['id'], 1) == taken
+
+    # Two of the line's word would halve what the tart takes: refused, and nothing changes.
+    refused = put(client, path, replace_body(curd, yield_quantity=2, yield_unit=old[1]), status=409)
+    assert "'Invented yuzu tart' takes an amount" in refused['detail']
+    assert sub_lines(client, tart['id'], 1) == taken
+
+
 def test_search_follows_a_renamed_sub_recipe_and_a_new_alias(client, cake):
     # The cake is found by an ingredient in its sub-recipe, and by its alias.
     # Both match in the ingredients column; their order is search's ranking, not what this flow checks.

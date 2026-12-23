@@ -9,7 +9,7 @@ import copy
 import io
 import logging
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -28,6 +28,10 @@ from recipeasy.services import photo_suggestion
 log = logging.getLogger(__name__)
 
 MAX_URL_CHARS = 2048
+UNUSED_NAMED = (
+    8  # lines of a typed text left out of its draft that the review names, each cut to `UNUSED_CUT` characters
+)
+UNUSED_CUT = 80
 NO_RECIPE_DATA = (
     'the page has no schema.org Recipe data, and no ingredient list could be found in its text; '
     'fill the recipe in by hand beside the original'
@@ -295,6 +299,16 @@ def _extract_text(
         return
     log.info('import %s: text with %d lines, %d steps', job_id, len(draft['lines']), len(draft['steps']))
     attach_draft(conn, job_id, draft)
+    if found.unused:
+        imports_repo.note_problem(conn, job_id, _unused_note(found.unused))
+
+
+def _unused_note(unused: Sequence[str]) -> str:
+    """What the review says of a typed text's lines that are not in its draft: how many, and the first of them."""
+    count = f'{len(unused)} lines of the text were' if len(unused) > 1 else '1 line of the text was'
+    named = [f'“{text}”' if len(text) <= UNUSED_CUT else f'“{text[:UNUSED_CUT].rstrip()}…”' for text in unused]
+    more = f'; and {len(unused) - UNUSED_NAMED} more' if len(unused) > UNUSED_NAMED else ''
+    return f'{count} not used: {"; ".join(named[:UNUSED_NAMED])}{more}. Add what is missing from the original'
 
 
 def prepare_draft(conn: sqlite3.Connection, job_id: str, draft: dict[str, Any]) -> dict[str, Any]:
