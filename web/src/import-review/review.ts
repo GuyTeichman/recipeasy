@@ -30,6 +30,7 @@ import {
   type RecipeDraft,
   type StepDraft,
   text,
+  textUnchanged,
   typedFields,
 } from '../recipe-form/draft';
 import { RECIPE_FIELDS, RECIPE_PATHS, type RecipePath } from '../recipe-form/fields';
@@ -423,7 +424,11 @@ function importLine(
           : [{ id: candidate.ingredient_id, name, score: candidate.score }];
       }),
       newIngredientName: line.new_ingredient_name ?? null,
-      originalAmount: precise === null ? null : text(line.quantity_text),
+      // The number alone says nothing more than the form does (progress saved before its text was kept).
+      originalAmount:
+        precise === null || line.quantity_text === String(precise)
+          ? null
+          : text(line.quantity_text),
       recipeOffers: (line.recipe_offers ?? []).flatMap((offer): RecipeOffer[] => {
         const title = offerTitles.get(offerKey(offer.recipe_id, offer.import_id));
         if (title === undefined) return [];
@@ -714,11 +719,14 @@ export function progressDraft(
     lines: current.lines.map((line, index): DraftLine => {
       const sent = body.lines[index];
       const source = review.lineSources[line.key];
+      const original = review.lines[line.key]?.originalAmount ?? null;
       return {
         ...(source ?? { text: '', confidence: {} }),
         name: source?.name ?? line.item?.name ?? null,
         group_label: sent?.group_label ?? null,
-        quantity_text: sent?.quantity_text ?? null,
+        // Shown as its precise measure and left so: kept as the original gives it, to show beside it again.
+        quantity_text:
+          original !== null && textUnchanged(line) ? original : (sent?.quantity_text ?? null),
         quantity: sent?.quantity ?? null,
         unit: sent?.unit ?? null,
         item_size: sent?.item_size ?? null,
