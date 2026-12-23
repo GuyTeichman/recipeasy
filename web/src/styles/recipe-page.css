@@ -22,8 +22,89 @@
   font-size: 0.875rem;
 }
 
-.recipe .back {
+/* On a phone the actions take a row of their own, so the title has the whole width beside the
+   photo; where there is room, all three share one. */
+.recipe-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: flex-start;
+  margin: 0 0 0.75rem;
+}
+
+.recipe-header .recipe-actions {
+  flex-basis: 100%;
+}
+
+.recipe-title {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.recipe-title h1 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.recipe-meta {
+  margin: 0.125rem 0 0;
+}
+
+@media (min-width: 40rem) {
+  .recipe-header .recipe-actions {
+    flex-basis: auto;
+    order: 1;
+  }
+}
+
+/* The photo beside the title, a button that enlarges it. */
+.recipe-photo-button {
+  flex: none;
+  padding: 0;
+  border: none;
+  border-radius: 0.625rem;
+  background: none;
+  cursor: zoom-in;
+}
+
+.recipe-photo-button img {
+  display: block;
+  width: 76px;
+  height: 76px;
+  border-radius: 0.625rem;
+  object-fit: cover;
+  background: #f3e3d1;
+}
+
+/* What the cook does not need while cooking: under the method. */
+.about-recipe {
+  margin: 1.5rem 0 0;
+  padding: 0.75rem 1rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--card);
+}
+
+.about-recipe h2 {
   margin: 0 0 0.5rem;
+}
+
+.about-recipe h3 {
+  margin: 0.75rem 0 0.25rem;
+  font-size: 1rem;
+}
+
+.about-recipe .region-flag {
+  margin: 0.75rem 0 0;
+}
+
+.about-recipe .notes {
+  margin: 0;
+}
+
+.region-line {
+  margin-top: 0.75rem;
+  font-size: 0.875rem;
 }
 
 .description {
@@ -182,6 +263,55 @@
   background: var(--accent);
 }
 
+/* The heading of the ingredients with the scale and units on its row, the amount typed under both. */
+.ingredients-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: flex-end;
+  margin: 1rem 0 0.5rem;
+}
+
+.ingredients-head h2 {
+  margin: 0;
+  margin-inline-end: auto;
+}
+
+/* Its button sits on the row, its panel takes a row of its own under it. */
+.scale-picker {
+  display: contents;
+}
+
+.scale-panel {
+  display: flex;
+  flex-wrap: wrap;
+  flex-basis: 100%;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+  order: 1;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--card);
+}
+
+.scale-panel p {
+  flex: 1 1 60%;
+  margin: 0;
+}
+
+.scale-panel .field-error {
+  order: 1;
+}
+
+.region-notice {
+  margin: 0 0 0.5rem;
+  font-size: 0.875rem;
+  color: var(--flag-ink);
+}
+
 .recipe-body {
   display: grid;
   gap: 0 2rem;
@@ -196,8 +326,15 @@
   .ingredients {
     position: sticky;
     top: 1rem;
-    /* A long list scrolls on its own instead of running past the bottom of the screen. */
+    display: flex;
+    flex-direction: column;
     max-height: calc(100vh - 2rem);
+  }
+
+  /* A long list scrolls on its own instead of running past the bottom of the screen; the pickers
+     stay outside it, or their menus would be cut off. */
+  .ingredients-lines {
+    min-height: 6rem;
     overflow-y: auto;
   }
 }
@@ -404,13 +541,6 @@
   white-space: pre-line;
 }
 
-.recipe-nav {
-  display: flex;
-  gap: 1rem;
-  align-items: center;
-  justify-content: space-between;
-}
-
 .recipe-actions {
   display: flex;
   flex-wrap: wrap;
@@ -430,7 +560,7 @@
   background: var(--flag-bg);
 }
 
-.region-flag h2 {
+.region-flag h3 {
   margin: 0.25rem 0;
   font-size: 1.125rem;
 }

@@ -11,6 +11,8 @@ import re
 
 from playwright.sync_api import Page, expect
 
+from recipe_page import open_version, set_units
+
 ID = '[0-9a-f-]{36}'
 
 # In the shape `model_draft.OUTPUT_SCHEMA` asks for.
@@ -139,9 +141,10 @@ def test_a_base_and_its_variations_are_reviewed_in_order_and_saved_together(page
     page.wait_for_url(re.compile(rf'/recipes/{ID}(\?.*)?$'))
     expect(page.get_by_role('heading', level=1)).to_have_text('Invented sponge')
     switcher = page.get_by_role('navigation', name='Base recipe and variants')
+    switcher.get_by_role('button', name='2 variants').click()
     expect(switcher.get_by_role('link', name='Lemon zest sponge')).to_be_visible()
     expect(switcher.get_by_role('link', name='Invented cocoa sponge')).to_be_visible()
-    page.get_by_label('As entered').check()
+    set_units(page, 'As entered')
     lines = page.locator('section.ingredients li.line')
     expect(lines).to_have_count(3)
     expect(lines.nth(0)).to_contain_text('200 g')
@@ -163,9 +166,7 @@ def test_a_base_and_its_variations_are_reviewed_in_order_and_saved_together(page
     expect(lines.nth(3)).to_contain_text('sugar', ignore_case=True)
 
     # The lemon sponge: the base's lines with the lemon last, and the zest step in place of the base's first.
-    page.get_by_role('navigation', name='Base recipe and variants').get_by_role(
-        'link', name='Lemon zest sponge'
-    ).click()
+    open_version(page, 'Lemon zest sponge')
     expect(page.get_by_role('heading', level=1)).to_have_text('Lemon zest sponge')
     lines = page.locator('section.ingredients li.line')
     expect(lines).to_have_count(4)
@@ -259,7 +260,7 @@ def test_a_base_ingredient_not_matched_to_the_catalogue_is_shown_then_resolved_a
     [variant] = server.api.get(f'/api/recipes/{recipe["id"]}/variants').json()
     assert (recipe['title'], variant['name']) == ('Invented plum cake', 'Invented plain cake')
     page.goto(f'{server.url}/recipes/{recipe["id"]}/variants/{variant["id"]}')
-    page.get_by_label('As entered').check()
+    set_units(page, 'As entered')
     lines = page.locator('section.ingredients li.line')
     expect(lines).to_have_count(3)
     expect(lines.nth(0)).to_contain_text('200 g')
@@ -267,7 +268,7 @@ def test_a_base_ingredient_not_matched_to_the_catalogue_is_shown_then_resolved_a
     expect(lines.nth(1)).to_contain_text('water', ignore_case=True)
     expect(lines.nth(2)).to_contain_text('150 g')
     page.goto(f'{server.url}/recipes/{recipe["id"]}')
-    page.get_by_label('As entered').check()
+    set_units(page, 'As entered')
     expect(lines).to_have_count(3)
     expect(lines.nth(1)).to_contain_text('120 g')
     expect(lines.nth(1)).to_contain_text('invented plum puree', ignore_case=True)

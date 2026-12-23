@@ -9,6 +9,8 @@ import re
 
 from playwright.sync_api import Locator, Page, expect
 
+from recipe_page import choose, set_units
+
 ID = '[0-9a-f-]{36}'
 VARIANT_PAGE = re.compile(rf'/recipes/{ID}/variants/{ID}(\?.*)?$')
 VARIANT_EDIT = re.compile(rf'/recipes/{ID}/variants/{ID}/edit$')
@@ -53,7 +55,7 @@ def test_a_variant_is_made_marked_and_partly_undone_in_its_editor(page: Page, se
     base = created.json()
 
     page.goto(f'{server.url}/recipes/{base["id"]}')
-    page.get_by_role('link', name='New variant').click()
+    choose(page, 'New variant')
     page.get_by_label('Variant name').fill('Invented oil biscuits')
     # One amount changed: 90 g of sugar to 60 g.
     page.get_by_role('button', name='Change 90 g Test sugar').click()
@@ -79,7 +81,7 @@ def test_a_variant_is_made_marked_and_partly_undone_in_its_editor(page: Page, se
     page.wait_for_url(VARIANT_PAGE)
 
     # Its page: the oil keeps the butter's prep note, the cinnamon is struck through and the cocoa is there.
-    page.get_by_label('As entered').check()
+    set_units(page, 'As entered')
     changed = lines_of(page).filter(has_text='Changed')
     expect(changed).to_have_count(2)
     expect(changed.nth(0)).to_contain_text('110 g test oil, melted')
@@ -88,7 +90,7 @@ def test_a_variant_is_made_marked_and_partly_undone_in_its_editor(page: Page, se
     expect(lines_of(page).filter(has_text='Added')).to_contain_text('20 g test cocoa')
 
     # The editor again: the four marks, and what each line was.
-    page.get_by_role('link', name='Edit variant').click()
+    choose(page, 'Edit variant')
     page.wait_for_url(VARIANT_EDIT)
     expect(page.get_by_role('heading', level=1)).to_have_text('Invented oil biscuits')
     rows = page.get_by_role('region', name='Ingredients')

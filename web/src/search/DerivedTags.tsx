@@ -46,6 +46,23 @@ export function DerivedTags({
           </>
         )}
       </summary>
+      <DerivedTagList derived={derived} badges={badges} guide={guide} />
+    </details>
+  );
+}
+
+/** The tags as chips, the kosher label and the sourcing note: Search's and the recipe page's list. */
+export function DerivedTagList({
+  derived,
+  badges,
+  guide,
+}: {
+  derived: DerivedTagsOut;
+  badges: DerivedBadge[];
+  guide: DerivedTagGuideOut;
+}) {
+  return (
+    <>
       <ul className="derived-badges" aria-label="Diet and allergen tags">
         {badges.map((badge) => (
           <Badge key={badge.key} badge={badge} />
@@ -61,7 +78,7 @@ export function DerivedTags({
       {badges.some((badge) => badge.assumesSourcing) && (
         <p className="muted derived-note">* {guide.sourcing_note}</p>
       )}
-    </details>
+    </>
   );
 }
 

@@ -1,3 +1,5 @@
+import { openMenu } from '../test/menus';
+import { settled } from '../test/settled';
 import { QueryClient } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -231,24 +233,114 @@ describe('switching between the base and its variants', () => {
     renderApp('/recipes/r1');
 
     const nav = await screen.findByRole('navigation', { name: 'Base recipe and variants' });
-    await within(nav).findByRole('link', { name: 'vegan' });
-    expect(within(nav).getByRole('link', { name: 'Base recipe' })).toHaveAttribute(
-      'aria-current',
-      'page',
+    const button = await within(nav).findByRole('button', { name: '3 variants' });
+    // One line until it is opened.
+    expect(nav).toHaveTextContent(/^Base recipe·3 variants ▾$/);
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+
+    const list = within(nav).getByRole('list');
+    const rows = within(list).getAllByRole('listitem');
+    expect(rows.map((row) => row.textContent)).toEqual([
+      'Base recipeShowing',
+      'chewy (needs review)1 change',
+      'future (cannot be read)patch format version 9 is newer than this Recipeasy knows',
+      `vegan${veganOps.length} changes`,
+    ]);
+    expect(within(rows[0]!).getByText('Base recipe')).toHaveAttribute('aria-current', 'page');
+    expect(within(rows[0]!).queryByRole('link')).toBeNull();
+    const chewy = within(list).getByRole('link', { name: 'chewy (needs review)' });
+    expect(chewy).toHaveAttribute('href', '/recipes/r1/variants/v-chewy');
+    expect(chewy).toHaveAccessibleDescription('1 change');
+    expect(within(rows[2]!).queryByRole('link')).toBeNull();
+    expect(within(rows[2]!).getByText('future').parentElement).toHaveAttribute(
+      'aria-disabled',
+      'true',
     );
-    expect(within(nav).getByRole('link', { name: 'chewy (needs review)' })).toHaveAttribute(
-      'href',
-      '/recipes/r1/variants/v-chewy',
-    );
-    expect(within(nav).queryByRole('link', { name: /future/ })).toBeNull();
-    expect(within(nav).getByText(/future/)).toHaveAttribute('aria-disabled', 'true');
-    expect(
-      within(nav).getByText('patch format version 9 is newer than this Recipeasy knows'),
-    ).toBeInTheDocument();
     expect(within(nav).getByRole('link', { name: 'New variant' })).toHaveAttribute(
       'href',
       '/recipes/r1/variants/new',
     );
+  });
+
+  it('has no line for a recipe without variants', async () => {
+    api({ 'GET /api/recipes/r1/variants': () => [200, []] });
+    renderApp('/recipes/r1');
+    await screen.findByRole('heading', { level: 1, name: 'Shortbread' });
+    await settled();
+    expect(screen.queryByRole('navigation', { name: 'Base recipe and variants' })).toBeNull();
+  });
+
+  it('closes the list on the variant it led to, which says whose variant it is', async () => {
+    api();
+    renderApp('/recipes/r1');
+    fireEvent.click(await screen.findByRole('button', { name: '3 variants' }));
+    fireEvent.click(screen.getByRole('link', { name: 'vegan' }));
+    await screen.findByRole('heading', { level: 1, name: 'vegan' });
+    const nav = screen.getByRole('navigation', { name: 'Base recipe and variants' });
+    expect(within(nav).queryByRole('list')).toBeNull();
+    expect(nav).toHaveTextContent(/^vegan · a variant of Shortbread·3 variants ▾$/);
+    expect(within(nav).getByRole('link', { name: 'Shortbread' })).toHaveAttribute(
+      'href',
+      '/recipes/r1',
+    );
+  });
+
+  it('says how a variant’s diet differs from the base’s, never from an unknown', async () => {
+    const tag = (key: string, value: 'yes' | 'no' | 'unknown') => ({
+      key,
+      value,
+      optional_only: false,
+      implied: false,
+    });
+    const guide = {
+      tags: [
+        { key: 'dairy_free', label: 'Dairy free', reads: ['dairy'], assumes_sourcing: false },
+        { key: 'soy_free', label: 'Soy free', reads: ['soy'], assumes_sourcing: false },
+      ],
+      flags: [],
+      disclaimer: 'Check.',
+      sourcing_note: 'Assumes.',
+    };
+    api({
+      'GET /api/derived-tags': () => [200, guide],
+      'GET /api/recipes/r1/view': () => [
+        200,
+        {
+          ...baseView(),
+          derived_tags: {
+            tags: [tag('dairy_free', 'no'), tag('soy_free', 'unknown')],
+            kosher_label: 'dairy',
+          },
+        },
+      ],
+      'GET /api/recipes/r1/variants': () => [
+        200,
+        [
+          variantSummary({
+            id: 'v-vegan',
+            name: 'vegan',
+            change_count: 2,
+            derived_tags: {
+              tags: [tag('dairy_free', 'yes'), tag('soy_free', 'yes')],
+              kosher_label: 'parve',
+            },
+          }),
+          // As an offline copy from before these fields has it.
+          {
+            ...variantSummary({ id: 'v-old', name: 'old' }),
+            change_count: undefined,
+            derived_tags: undefined,
+          },
+        ],
+      ],
+    });
+    renderApp('/recipes/r1');
+    fireEvent.click(await screen.findByRole('button', { name: '2 variants' }));
+    expect(await screen.findByText('Dairy free · 2 changes')).toBeVisible();
+    expect(screen.getByText('Diet differences are with suitable products.')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'old' })).not.toHaveAccessibleDescription();
   });
 });
 
@@ -294,20 +386,23 @@ describe('variant view', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: 'vegan' })).toBeInTheDocument();
     expect(screen.queryByText(/Shortbread · vegan/)).toBeNull();
-    const variantOf = screen.getByText(/^Variant of/);
-    expect(variantOf).toHaveTextContent('Variant of Shortbread');
-    expect(within(variantOf).getByRole('link', { name: 'Shortbread' })).toHaveAttribute(
+    const nav = screen.getByRole('navigation', { name: 'Base recipe and variants' });
+    expect(within(nav).getByRole('link', { name: 'Shortbread' })).toHaveAttribute(
       'href',
       '/recipes/r1',
     );
-    expect(screen.getByRole('link', { name: 'Edit variant' })).toHaveAttribute(
+    const menu = await openMenu('More actions');
+    expect(menu.getByRole('menuitem', { name: 'Edit variant' })).toHaveAttribute(
       'href',
       '/recipes/r1/variants/v-vegan/edit',
     );
-    const nav = screen.getByRole('navigation', { name: 'Base recipe and variants' });
-    expect(await within(nav).findByRole('link', { name: 'vegan' })).toHaveAttribute(
-      'aria-current',
-      'page',
+    fireEvent.click(await within(nav).findByRole('button', { name: '3 variants' }));
+    const showing = within(nav).getByText('Showing').closest('li')!;
+    expect(showing).toHaveTextContent(/^vegan/);
+    expect(showing.querySelector('[aria-current="page"]')).toHaveTextContent('vegan');
+    expect(within(nav).getByRole('link', { name: 'Base recipe' })).toHaveAttribute(
+      'href',
+      '/recipes/r1',
     );
   });
 
@@ -323,12 +418,12 @@ describe('variant view', () => {
       });
       const { container } = renderApp('/recipes/r1/variants/v-vegan');
       await screen.findByRole('heading', { level: 1, name: 'vegan' });
-      return container.querySelector<HTMLElement>('.variant-of')!;
+      return container.querySelector<HTMLElement>('.variant-of');
     }
     const sourceFact = () => screen.queryByText('Source');
 
     it('credits the variant and its base in one line, web addresses as safe links', async () => {
-      const line = await creditLine('https://rye.example/vegan', 'https://bakes.example/short');
+      const line = (await creditLine('https://rye.example/vegan', 'https://bakes.example/short'))!;
       expect(line).toHaveTextContent(
         /^Variant by: https:\/\/rye\.example\/vegan · based on Shortbread \(source: https:\/\/bakes\.example\/short\)$/,
       );
@@ -346,12 +441,12 @@ describe('variant view', () => {
     });
 
     it('leaves out the base’s source when it has none', async () => {
-      const line = await creditLine('Dana Sample', null);
+      const line = (await creditLine('Dana Sample', null))!;
       expect(line).toHaveTextContent(/^Variant by: Dana Sample · based on Shortbread$/);
     });
 
     it('links nothing but a web address, on either side', async () => {
-      const line = await creditLine('javascript:alert(1)', '<b>data:text/html,x</b>');
+      const line = (await creditLine('javascript:alert(1)', '<b>data:text/html,x</b>'))!;
       expect(line).toHaveTextContent(
         'Variant by: javascript:alert(1) · based on Shortbread (source: <b>data:text/html,x</b>)',
       );
@@ -368,7 +463,7 @@ describe('variant view', () => {
       ['the base’s own', ' A baking book '],
     ])('shows the base’s source alone, as before, when its own is %s', async (_, own) => {
       const line = await creditLine(own, 'A baking book');
-      expect(line).toHaveTextContent(/^Variant of Shortbread$/);
+      expect(line).toBeNull();
       expect(sourceFact()!.parentElement).toHaveTextContent('SourceA baking book');
     });
   });
@@ -612,7 +707,7 @@ describe('variant view', () => {
 
     const photo = await screen.findByRole('img', { name: 'Photo of Shortbread' });
     expect(photo).toHaveAttribute('src', base);
-    expect(photo.closest('figure')).toHaveTextContent('Photo of the base recipe');
+    expect(photo.closest('button')).toHaveAccessibleName(/\(Photo of the base recipe\)$/);
   });
 
   it('deletes the variant after asking, and opens the base', async () => {
@@ -1053,7 +1148,7 @@ describe('new variant page', () => {
       // Its photo is still the base's, and says so.
       const shown = await screen.findByRole('img', { name: 'Photo of Shortbread' });
       expect(shown).toHaveAttribute('src', BASE_PHOTO);
-      expect(shown.closest('figure')).toHaveTextContent('Photo of the base recipe');
+      expect(shown.closest('button')).toHaveAccessibleName(/\(Photo of the base recipe\)$/);
 
       fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
 
@@ -1098,7 +1193,9 @@ describe('new variant page', () => {
 
       fireEvent.click(within(alert).getByRole('button', { name: 'Dismiss' }));
       expect(screen.queryByRole('alert')).toBeNull();
-      expect(screen.getByText('Photo of the base recipe')).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: /\(Photo of the base recipe\)$/ }),
+      ).toBeInTheDocument();
     });
   });
 

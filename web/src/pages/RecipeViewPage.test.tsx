@@ -11,6 +11,7 @@ import { reloadOfflineState } from '../offline/store';
 import { UNIT_PREFERENCE_KEY } from '../recipe/useUnitPreference';
 import { fakeApi } from '../test/fakeApi';
 import { renderApp, requestedUrls, stubApi, withoutVariants } from '../test/render';
+import { openMenu, pick } from '../test/menus';
 import { settled } from '../test/settled';
 import { lineView, recipeView, stepView, subRecipeView, tagOut } from '../test/builders';
 
@@ -120,7 +121,7 @@ beforeEach(() => {
 });
 
 describe('recipe view', () => {
-  it('shows the other names a recipe is known by under its title (#268)', async () => {
+  it('shows the other names a recipe is known by in what there is about it (#268)', async () => {
     stubView(() => ({ ...biscuits(), aliases: ['Shortbread rounds', 'Petticoat tails'] }));
     renderApp('/recipes/r1');
     expect(
@@ -131,7 +132,7 @@ describe('recipe view', () => {
   it('shows no line for a recipe with no other names', async () => {
     stubView();
     renderApp('/recipes/r1');
-    await screen.findByRole('link', { name: 'Edit' });
+    await screen.findByRole('heading', { level: 1, name: 'Lemon-thyme biscuits' });
     expect(screen.queryByText(/Also known as/)).not.toBeInTheDocument();
   });
 
@@ -187,24 +188,35 @@ describe('recipe view', () => {
     });
   });
 
-  it('links to the editor', async () => {
+  it('links to the editor and to a new variant in the menu, not to pages the top bar has', async () => {
     stubView();
     renderApp('/recipes/r1');
-    expect(await screen.findByRole('link', { name: 'Edit' })).toHaveAttribute(
-      'href',
-      '/recipes/r1/edit',
-    );
+    const menu = await openMenu('More actions');
+    expect(
+      menu.getAllByRole('menuitem').map((item) => [item.textContent, item.getAttribute('href')]),
+    ).toEqual([
+      ['Edit', '/recipes/r1/edit'],
+      ['New variant', '/recipes/r1/variants/new'],
+      ['Shopping list for this recipe', '/recipes/r1/shopping-list'],
+      ['Show as a flow chart', null],
+    ]);
+    const page = within(screen.getByRole('article'));
+    for (const name of ['All recipes', 'Shopping list', 'Pin offline']) {
+      expect(page.queryByRole('link', { name })).toBeNull();
+      expect(page.queryByRole('button', { name })).toBeNull();
+    }
   });
 
   it('links to its shopping list at the scale shown', async () => {
     stubView((url) => (url.searchParams.get('factor') === '1.25' ? scaledBiscuits() : biscuits()));
     renderApp('/recipes/r1?factor=1.25');
-    expect(await screen.findByRole('link', { name: 'Shopping list' })).toHaveAttribute(
+    const menu = await openMenu('More actions');
+    expect(menu.getByRole('menuitem', { name: 'Shopping list for this recipe' })).toHaveAttribute(
       'href',
       '/recipes/r1/shopping-list?factor=1.25',
     );
     // Onto the list across several recipes, at the same scale.
-    expect(screen.getByRole('link', { name: 'Add to shopping list' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Add to list' })).toHaveAttribute(
       'href',
       '/shopping-list?add=r1_x1.25',
     );
@@ -326,7 +338,7 @@ describe('recipe view', () => {
 
     await screen.findByRole('heading', { level: 1, name: 'Lemon-thyme biscuits' });
     expect(screen.queryByRole('img')).toBeNull();
-    expect(document.querySelector('.recipe-photo')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Enlarge/ })).toBeNull();
   });
 
   it('drops the frame when the photo fails to load', async () => {
@@ -336,7 +348,7 @@ describe('recipe view', () => {
     fireEvent.error(await screen.findByRole('img', { name: 'Photo of Lemon-thyme biscuits' }));
 
     expect(screen.queryByRole('img')).toBeNull();
-    expect(document.querySelector('.recipe-photo')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Enlarge/ })).toBeNull();
   });
 
   it('shows ingredients by group, the amounts as the backend wrote them, and optional lines marked', async () => {
@@ -509,12 +521,15 @@ describe('recipe view', () => {
     const steps = within(method).getAllByRole('listitem');
     expect(steps[0]).toHaveTextContent('Rub the butter into the flour.5 min');
     expect(steps[1]).toHaveTextContent('Bake until golden.180 °C');
-    expect(screen.getByText('Makes').nextSibling).toHaveTextContent('24 biscuits');
+    // The yield, the total time and the servings are the line under the title, and only there.
+    expect(screen.getByRole('heading', { level: 1 }).nextSibling).toHaveTextContent(
+      '24 biscuits · 45 min · serves 12–16',
+    );
+    for (const term of ['Makes', 'Total time', 'Serves'])
+      expect(screen.queryByText(term)).toBeNull();
     expect(screen.getByText('Work time').nextSibling).toHaveTextContent('20 min');
-    expect(screen.getByText('Total time').nextSibling).toHaveTextContent('45 min');
     expect(screen.getByText('Complexity').nextSibling).toHaveTextContent('3 / 10');
     expect(screen.getByText('Tin').nextSibling).toHaveTextContent('2 flat trays');
-    expect(screen.getByText('Serves').nextSibling).toHaveTextContent('12–16');
     expect(screen.getByText('Weighs').nextSibling).toHaveTextContent('600 g');
     expect(screen.getByRole('link', { name: 'https://example.com/biscuits' })).toHaveAttribute(
       'href',
@@ -532,7 +547,7 @@ describe('recipe view', () => {
     stubView((url) => (url.searchParams.get('factor') === '1.25' ? scaledBiscuits() : biscuits()));
     renderApp('/recipes/r1?factor=1.25');
 
-    await waitFor(() => expect(screen.getByText('Serves').nextSibling).toHaveTextContent('15–20'));
+    expect(await screen.findByText(/serves 15–20/)).toBeVisible();
     expect(screen.getByText('Weighs').nextSibling).toHaveTextContent('750 g');
   });
 
@@ -548,8 +563,8 @@ describe('recipe view', () => {
     }));
     renderApp('/recipes/r1');
 
-    await screen.findByText('Makes');
-    expect(screen.queryByText('Serves')).not.toBeInTheDocument();
+    const heading = await screen.findByRole('heading', { level: 1 });
+    expect(heading.nextSibling).toHaveTextContent(/^24 biscuits · 45 min$/);
     expect(screen.queryByText('Weighs')).not.toBeInTheDocument();
   });
 
@@ -559,7 +574,8 @@ describe('recipe view', () => {
     );
     renderApp('/recipes/r1');
 
-    const factor = await screen.findByRole('textbox', { name: 'Factor' });
+    await pick('Scale', 'Other…');
+    const factor = screen.getByRole('textbox', { name: 'Factor' });
     fireEvent.change(factor, { target: { value: '1.25' } });
 
     expect(
@@ -583,14 +599,24 @@ describe('recipe view', () => {
     expect(screen.getByText('Tin').nextSibling).toHaveTextContent(
       'Check the tin size for the new amount',
     );
-    expect(screen.getByText('Makes').nextSibling).toHaveTextContent('30 biscuits');
+    // Beside the ingredients too: the tin's own line is under the method.
+    expect(
+      within(screen.getByRole('region', { name: 'Ingredients' })).getByText(
+        'Check the tin size for the new amount',
+      ),
+    ).toBeVisible();
+    expect(screen.getByText(/^30 biscuits/)).toHaveTextContent(/^30 biscuits · /);
+    expect(screen.getByRole('button', { name: 'Scale: 1.25×' })).toBeInTheDocument();
+    // The number typed in keeps focus while the page changes under it.
+    expect(screen.getByRole('textbox', { name: 'Factor' })).toHaveValue('1.25');
   });
 
   it('never sends an invalid factor, and says what it needs', async () => {
     const fetchMock = stubView();
     renderApp('/recipes/r1');
 
-    const factor = await screen.findByRole('textbox', { name: 'Factor' });
+    await pick('Scale', 'Other…');
+    const factor = screen.getByRole('textbox', { name: 'Factor' });
     fireEvent.change(factor, { target: { value: '0' } });
 
     expect(screen.getByText('Enter a number above 0, up to 1000.')).toBeInTheDocument();
@@ -604,7 +630,7 @@ describe('recipe view', () => {
     );
     renderApp('/recipes/r1');
 
-    fireEvent.click(await screen.findByRole('radio', { name: 'To yield' }));
+    await pick('Scale', 'To a yield…');
     const makes = screen.getByRole('textbox', { name: /Makes/ });
     expect(makes).toHaveValue('24'); // starts from the current yield: switching changes nothing
     fireEvent.change(makes, { target: { value: '30' } });
@@ -622,7 +648,7 @@ describe('recipe view', () => {
     );
     const { router } = renderApp('/recipes/r1');
 
-    fireEvent.click(await screen.findByRole('radio', { name: 'To weight' }));
+    await pick('Scale', 'To a weight…');
     const weighs = screen.getByRole('textbox', { name: /Weighs/ });
     expect(weighs).toHaveValue('600'); // starts from the measured weight: switching changes nothing
     const unit = screen.getByRole('combobox', { name: 'Weight unit' });
@@ -653,7 +679,8 @@ describe('recipe view', () => {
     expect(await screen.findByText('2½ eggs')).toBeInTheDocument();
     const first = viewRequests(fetchMock)[0]!;
     expect([first.get('yield_amount'), first.get('yield_unit')]).toEqual(['750', 'g']);
-    expect(screen.getByRole('radio', { name: 'To weight' })).toBeChecked();
+    await pick('Scale', 'To a weight…');
+    expect(screen.getByRole('button', { name: 'Scale: to 750 g' })).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Weight unit' })).toHaveValue('g');
     expect(screen.getByRole('textbox', { name: /Weighs/ })).toHaveValue('750');
   });
@@ -667,9 +694,8 @@ describe('recipe view', () => {
     }));
     renderApp('/recipes/r1');
 
-    const toWeight = await screen.findByRole('radio', { name: 'To weight' });
-    expect(toWeight).toBeDisabled();
-    expect(toWeight).toHaveAccessibleDescription(
+    await pick('Scale', 'To a weight…');
+    expect(screen.getByRole('group', { name: 'Scale to a weight' })).toHaveTextContent(
       'To scale to a weight, weigh the whole recipe and save it as its measured weight.',
     );
   });
@@ -684,12 +710,12 @@ describe('recipe view', () => {
     }));
     renderApp('/recipes/r1');
 
-    const toWeight = await screen.findByRole('radio', { name: 'To weight' });
-    expect(toWeight).toBeDisabled();
-    expect(toWeight).toHaveAccessibleDescription(
+    await pick('Scale', 'To a weight…');
+    expect(screen.getByRole('group', { name: 'Scale to a weight' })).toHaveTextContent(
       'Its yield is a weight already: scale it to yield.',
     );
-    expect(screen.getByRole('radio', { name: 'To yield' })).toBeEnabled();
+    await pick('Scale', 'To a yield…');
+    expect(screen.getByRole('textbox', { name: /Makes/ })).toHaveValue('500');
   });
 
   it('scales from a factor in the page URL, and the preset buttons set one', async () => {
@@ -699,15 +725,12 @@ describe('recipe view', () => {
     }));
     renderApp('/recipes/r1?factor=3');
 
-    expect(await screen.findByRole('button', { name: '3×' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    expect(await screen.findByRole('button', { name: 'Scale: 3×' })).toBeInTheDocument();
     expect(viewRequests(fetchMock)[0]?.get('factor')).toBe('3');
 
-    fireEvent.click(screen.getByRole('button', { name: '2×' }));
+    await pick('Scale', '2×');
     await waitFor(() => expect(viewRequests(fetchMock).at(-1)?.get('factor')).toBe('2'));
-    fireEvent.click(screen.getByRole('button', { name: '1×' }));
+    await pick('Scale', '1×');
     // 1x is unscaled: no factor sent at all.
     await waitFor(() => expect(viewRequests(fetchMock).at(-1)?.has('factor')).toBe(false));
   });
@@ -716,7 +739,7 @@ describe('recipe view', () => {
     const fetchMock = stubView();
     renderApp('/recipes/r1');
 
-    expect(await screen.findByRole('radio', { name: 'Metric' })).toBeChecked();
+    expect(await screen.findByRole('button', { name: 'Units: Metric' })).toBeInTheDocument();
     expect(viewRequests(fetchMock)[0]?.get('units')).toBe('metric_weight');
     // The default is not written back: only a real choice is remembered.
     expect(localStorage.getItem(UNIT_PREFERENCE_KEY)).toBeNull();
@@ -727,7 +750,7 @@ describe('recipe view', () => {
     const fetchMock = stubView();
     renderApp('/recipes/r1');
 
-    expect(await screen.findByRole('radio', { name: 'Metric' })).toBeChecked();
+    expect(await screen.findByRole('button', { name: 'Units: Metric' })).toBeInTheDocument();
     expect(viewRequests(fetchMock)[0]?.get('units')).toBe('metric_weight');
   });
 
@@ -735,8 +758,7 @@ describe('recipe view', () => {
     const fetchMock = stubView();
     renderApp('/recipes/r1');
 
-    await screen.findByRole('radio', { name: 'Metric' });
-    fireEvent.click(screen.getByRole('radio', { name: 'As entered' }));
+    await pick('Units', 'As entered');
 
     await waitFor(() => expect(viewRequests(fetchMock).at(-1)?.get('units')).toBe('as_entered'));
     expect(localStorage.getItem(UNIT_PREFERENCE_KEY)).toBe('as_entered');
@@ -746,11 +768,10 @@ describe('recipe view', () => {
     const fetchMock = stubView();
     renderApp('/recipes/r1');
 
-    await screen.findByRole('radio', { name: 'Metric' });
-    fireEvent.click(screen.getByRole('radio', { name: 'Imperial' }));
+    await pick('Units', 'Imperial');
 
     await waitFor(() => expect(viewRequests(fetchMock).at(-1)?.get('units')).toBe('imperial'));
-    expect(screen.getByRole('radio', { name: 'Imperial' })).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Units: Imperial' })).toBeInTheDocument();
     expect(localStorage.getItem(UNIT_PREFERENCE_KEY)).toBe('imperial');
   });
 
@@ -759,7 +780,7 @@ describe('recipe view', () => {
     const fetchMock = stubView();
     renderApp('/recipes/r1');
 
-    expect(await screen.findByRole('radio', { name: 'Metric volume' })).toBeChecked();
+    expect(await screen.findByRole('button', { name: 'Units: Metric volume' })).toBeInTheDocument();
     expect(viewRequests(fetchMock)[0]?.get('units')).toBe('metric_volume');
   });
 
@@ -815,7 +836,7 @@ describe('recipe view', () => {
     );
     renderApp('/recipes/r1');
 
-    fireEvent.click(await screen.findByRole('radio', { name: 'To yield' }));
+    await pick('Scale', 'To a yield…');
     const makes = screen.getByRole('textbox', { name: /Makes/ });
     fireEvent.change(makes, { target: { value: '3' } });
     fireEvent.change(makes, { target: { value: '30' } });
@@ -829,7 +850,7 @@ describe('recipe view', () => {
     const fetchMock = stubView();
     renderApp('/recipes/r1');
 
-    fireEvent.click(await screen.findByRole('radio', { name: 'To yield' }));
+    await pick('Scale', 'To a yield…');
     const makes = screen.getByRole('textbox', { name: /Makes/ });
     fireEvent.change(makes, { target: { value: '24001' } }); // 24 biscuits x 1000 = 24 000
 
@@ -855,7 +876,7 @@ describe('recipe view', () => {
     );
     renderApp('/recipes/r1');
 
-    fireEvent.click(await screen.findByRole('radio', { name: 'To yield' }));
+    await pick('Scale', 'To a yield…');
     fireEvent.change(screen.getByRole('textbox', { name: /Makes/ }), { target: { value: '30' } });
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -878,7 +899,7 @@ describe('recipe view', () => {
     );
     renderApp('/recipes/r1');
 
-    fireEvent.click(await screen.findByRole('radio', { name: 'Metric volume' }));
+    await pick('Units', 'Metric volume');
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the recipe');
     expect(
@@ -938,6 +959,17 @@ describe('recipe view: region', () => {
   function serve(view: RecipeView, after: RecipeView = view) {
     let current = view;
     return fakeApi({
+      // The duck egg weighs differently by region.
+      'GET /api/ingredients': () => [
+        200,
+        [
+          {
+            id: 'i-egg',
+            name: 'Duck egg',
+            regional_item_weights: { eu: { l: { weight_g: 80, source: null } } },
+          },
+        ],
+      ],
       'GET /api/recipes/r1/view': () => [200, current],
       'GET /api/recipes/r1/variants': () => [200, []],
       'PUT /api/recipes/r1/region': () => {
@@ -965,6 +997,11 @@ describe('recipe view: region', () => {
       .getByText('Duck egg')
       .closest('li')!;
     expect(egg).toHaveTextContent("Weight depends on the recipe's region: shown as entered");
+    // By the ingredients one line says so, leading to where the region is set, under the method.
+    const notice = screen.getByText(/^Some egg weights are left out/);
+    expect(screen.getByRole('region', { name: 'Ingredients' })).toContainElement(notice);
+    fireEvent.click(within(notice).getByRole('button', { name: 'See why' }));
+    expect(within(flag).getByRole('heading', { name: 'Region unknown' })).toHaveFocus();
 
     fireEvent.click(within(flag).getByRole('button', { name: 'Set US' }));
 
@@ -1015,7 +1052,16 @@ describe('recipe view: region', () => {
     renderApp('/recipes/r1');
     await screen.findByRole('heading', { name: 'Lemon-thyme biscuits' });
     expect(screen.queryByRole('region', { name: 'Region unknown' })).not.toBeInTheDocument();
-    expect(screen.queryByText('Region')).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Egg sizes read as|^Some egg weights/)).not.toBeInTheDocument();
+  });
+
+  it('says nothing of a known region when no line depends on it', async () => {
+    const recipe = biscuits();
+    serve({ ...recipe, lines: recipe.lines.filter((l) => l.id !== 'egg') });
+    renderApp('/recipes/r1');
+    await screen.findByRole('heading', { name: 'About this recipe' });
+    await settled();
+    expect(screen.queryByText(/^Egg sizes read as/)).toBeNull();
   });
 
   it('shows an inferred region as inferred, to confirm or change in one tap', async () => {
@@ -1028,13 +1074,14 @@ describe('recipe view: region', () => {
     const calls = serve(inferred, { ...inferred, region_inferred: false });
     renderApp('/recipes/r1');
 
-    const region = (await screen.findByText('Region')).closest('div')!;
-    expect(region).toHaveTextContent('US, inferred from cups, °F');
+    const region = (await screen.findByText(/^Egg sizes read as/)).closest('div')!;
+    expect(region).toHaveTextContent('Egg sizes read as US, inferred from cups, °F.');
+    fireEvent.click(within(region).getByRole('button', { name: /^Change/ }));
     expect(
       within(region)
         .getAllByRole('button')
         .map((b) => b.textContent),
-    ).toEqual(['Confirm US', 'Change to EU/UK']);
+    ).toEqual(['Change the region of the egg sizes', 'Confirm US', 'Change to EU/UK']);
     fireEvent.click(within(region).getByRole('button', { name: 'Change to EU/UK' }));
 
     await waitFor(() =>
@@ -1049,9 +1096,12 @@ describe('recipe view: region', () => {
   it('shows a region the cook set plainly', async () => {
     serve(biscuits());
     renderApp('/recipes/r1');
-    const region = (await screen.findByText('Region')).closest('div')!;
-    expect(region).toHaveTextContent('EU/UK');
-    expect(within(region).queryByRole('button')).not.toBeInTheDocument();
+    const region = (await screen.findByText(/^Egg sizes read as/)).closest('div')!;
+    expect(region).toHaveTextContent(/^Egg sizes read as EU\/UK\.Change/);
+    fireEvent.click(within(region).getByRole('button', { name: /^Change/ }));
+    // Nothing to confirm: only the other region to change to.
+    expect(within(region).queryByRole('button', { name: /^Confirm/ })).toBeNull();
+    expect(within(region).getByRole('button', { name: 'Change to US' })).toBeEnabled();
   });
 
   it('says so when setting the region fails, and keeps the flag', async () => {
@@ -1097,13 +1147,20 @@ describe('recipe view offline', () => {
 
   it('keeps the editor link, which edits a draft on the device (#106)', async () => {
     await openOffline();
-    expect(screen.getByRole('link', { name: 'Edit' })).toHaveAttribute('href', '/recipes/r1/edit');
+    const menu = await openMenu('More actions');
+    expect(menu.getByRole('menuitem', { name: 'Edit' })).toHaveAttribute(
+      'href',
+      '/recipes/r1/edit',
+    );
+    // A variant cannot be drafted: said, and going nowhere.
+    const variant = menu.getByRole('menuitem', { name: /^New variant/ });
+    expect(variant).toHaveAttribute('aria-disabled', 'true');
+    expect(variant).toHaveTextContent('Needs a connection');
   });
 
   it('disables the units, which the copy holds one of, and says which scales open', async () => {
     await openOffline();
-    const units = screen.getByRole('group', { name: 'Units' });
-    for (const radio of within(units).getAllByRole('radio')) expect(radio).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^Units: / })).toBeDisabled();
     expect(
       screen.getByText(
         'Offline: saved on this device unscaled. Other scales and units need a connection.',
@@ -1144,7 +1201,7 @@ describe('recipe view offline', () => {
 
   it('explains a scale the copy does not hold, keeping the recipe on screen', async () => {
     await openOffline();
-    fireEvent.click(screen.getByRole('button', { name: '2×' }));
+    await pick('Scale', '2×');
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'This is not saved on this device, and the server cannot be reached. Showing the recipe as last loaded.',
     );
@@ -1207,7 +1264,8 @@ describe('recipe view: flow chart', () => {
     stubView();
     const { router } = renderApp('/recipes/r1');
 
-    fireEvent.click(await screen.findByRole('radio', { name: 'Flow chart' }));
+    let menu = await openMenu('More actions');
+    fireEvent.click(menu.getByRole('menuitem', { name: 'Show as a flow chart' }));
 
     const table = await screen.findByRole('table');
     expect(router.state.location.search).toBe('?view=chart');
@@ -1230,7 +1288,8 @@ describe('recipe view: flow chart', () => {
     expect(rub).toHaveTextContent('5 min');
     expect(screen.queryByRole('region', { name: 'Ingredients' })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('radio', { name: 'List' }));
+    menu = await openMenu('More actions');
+    fireEvent.click(menu.getByRole('menuitem', { name: 'Show as a list' }));
     expect(await screen.findByRole('region', { name: 'Ingredients' })).toBeInTheDocument();
     expect(router.state.location.search).toBe('');
   });
@@ -1432,7 +1491,7 @@ describe('extra yields (#257)', () => {
     );
     renderApp('/recipes/r1');
 
-    fireEvent.click(await screen.findByRole('radio', { name: 'To yield' }));
+    await pick('Scale', 'To a yield…');
     const unit = screen.getByRole('combobox', { name: 'Yield unit' });
     expect(
       within(unit)
@@ -1444,16 +1503,19 @@ describe('extra yields (#257)', () => {
     expect(makes).toHaveValue('18'); // the same batch in cupcakes: nothing changes yet
     fireEvent.change(makes, { target: { value: '36' } });
 
-    expect(await screen.findByText('4 layers', { exact: false })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: 'Scale: to 36 cupcakes' }),
+    ).toBeInTheDocument();
     const last = viewRequests(fetchMock).at(-1)!;
     expect(last.get('yield_amount')).toBe('36');
     expect(last.get('yield_unit')).toBe('cupcakes');
-    expect(screen.getByRole('link', { name: 'Shopping list' })).toHaveAttribute(
+    const menu = await openMenu('More actions');
+    expect(menu.getByRole('menuitem', { name: 'Shopping list for this recipe' })).toHaveAttribute(
       'href',
       '/recipes/r1/shopping-list?yield=36&yield_unit=cupcakes',
     );
     // The combined list takes a factor or a target in the main yield: 36 cupcakes is 2× the recipe.
-    expect(screen.getByRole('link', { name: 'Add to shopping list' }).getAttribute('href')).toMatch(
+    expect(screen.getByRole('link', { name: 'Add to list' }).getAttribute('href')).toMatch(
       /r1_x2(&|$)/,
     );
   });
@@ -1468,7 +1530,7 @@ describe('extra yields (#257)', () => {
     );
     renderApp('/recipes/r1?yield=99999&yield_unit=cupcakes');
     expect(await screen.findByText(/cannot be scaled that way/)).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Add to shopping list' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Add to list' })).not.toBeInTheDocument();
   });
 
   it('shows a sub-recipe’s extra yields when it is opened in place', async () => {
@@ -1510,9 +1572,11 @@ describe('extra yields (#257)', () => {
   it('opens at a target in an extra yield bookmarked in the URL', async () => {
     stubView(() => cake());
     renderApp('/recipes/r1?yield=36&yield_unit=cupcakes');
-    expect(await screen.findByRole('combobox', { name: 'Yield unit' })).toHaveDisplayValue(
-      'cupcakes',
-    );
+    expect(
+      await screen.findByRole('button', { name: 'Scale: to 36 cupcakes' }),
+    ).toBeInTheDocument();
+    await pick('Scale', 'To a yield…');
+    expect(screen.getByRole('combobox', { name: 'Yield unit' })).toHaveDisplayValue('cupcakes');
   });
 });
 

@@ -26,7 +26,6 @@
   display: contents;
 }
 
-.units-control:disabled label,
 .region-actions button:disabled,
 .delete-variant button:disabled {
   cursor: default;

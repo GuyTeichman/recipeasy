@@ -59,7 +59,7 @@ def test_ticking_a_list_across_a_reload_aisles_and_a_scale_change(page: Page, se
     left = page.get_by_text(re.compile('left to buy'))
     for recipe in recipes:
         page.goto(f'{server.url}/recipes/{recipe}')
-        page.get_by_role('link', name='Add to shopping list').click()
+        page.get_by_role('link', name='Add to list').click()
         expect(left).to_be_visible()  # on the list, and remembered
     expect(left).to_have_text('For 2 recipes · 3 left to buy')
     expect(row('Test lemon').locator('.amount')).to_have_text('2')
