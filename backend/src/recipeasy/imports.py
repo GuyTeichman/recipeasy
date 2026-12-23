@@ -20,19 +20,15 @@ page, an uploaded PDF or photo, or typed text. All of it is untrusted.
 
 import hashlib
 import logging
-import os
 import re
-import tempfile
 import time
 import unicodedata
-import uuid
-from collections.abc import Callable, Collection
-from contextlib import suppress
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 
-from recipeasy import locks, photos
+from recipeasy import locks, photos, stored_files
 
 IMPORTS_DIR = 'imports'
 # A scanned cookbook's PDF can be ~50 MB. 64 MiB is all `import_job.size_bytes` allows (migration 0021's CHECK):
@@ -53,8 +49,6 @@ MAX_NAME_CHARS = 255
 
 PAGE_MEDIA_TYPES = ('text/html', 'application/xhtml+xml')
 _STORED_NAME = re.compile(rf'{IMPORTS_DIR}/[0-9a-f]{{32}}\.(html|pdf|jpg|png|webp|txt)')
-# What `tempfile.mkstemp(prefix='.tmp-', suffix='.part')` in `save` names a file while it is written.
-_TEMP_NAME = re.compile(r'\.tmp-[a-z0-9_]+\.part')
 # A charset is echoed in a response header, so only a plain token is ever kept (no spaces, quotes or CR/LF).
 _CHARSET = re.compile(r'[A-Za-z0-9._:+-]{1,40}')
 # Controls (including CR, LF and tab) and the bidi overrides, which could make a name read as another.
@@ -148,7 +142,7 @@ def display_name(name: str | None) -> str | None:
 
 def save(data_dir: Path, original: PreparedOriginal) -> str:
     """Write the original atomically under data_dir/imports with a random name; return its stored path."""
-    return _write(data_dir, original.extension, lambda file: file.write(original.data))
+    return stored_files.write(data_dir, IMPORTS_DIR, original.extension, lambda file: file.write(original.data))
 
 
 @dataclass(frozen=True)
@@ -185,28 +179,8 @@ def save_upload(data_dir: Path, upload: BinaryIO) -> SavedOriginal:
             digest.update(chunk)
             file.write(chunk)
 
-    stored = _write(data_dir, 'pdf', copy)
+    stored = stored_files.write(data_dir, IMPORTS_DIR, 'pdf', copy)
     return SavedOriginal(stored, 'application/pdf', size, digest.hexdigest())
-
-
-def _write(data_dir: Path, extension: str, write: Callable[[BinaryIO], object]) -> str:
-    """Write a new file under data_dir/imports with `write`, atomically, with a random name; return its path."""
-    folder = Path(data_dir) / IMPORTS_DIR
-    folder.mkdir(parents=True, exist_ok=True)
-    name = f'{uuid.uuid4().hex}.{extension}'
-    # Write a temp file in the same folder, then rename: the final name never holds a partial file.
-    descriptor, temp = tempfile.mkstemp(dir=folder, prefix='.tmp-', suffix='.part')
-    try:
-        with os.fdopen(descriptor, 'wb') as file:
-            write(file)
-            file.flush()
-            os.fsync(file.fileno())
-        os.replace(temp, folder / name)
-    except BaseException:
-        with suppress(OSError):
-            os.unlink(temp)
-        raise
-    return f'{IMPORTS_DIR}/{name}'
 
 
 def is_stored_path(stored: str) -> bool:
@@ -260,7 +234,7 @@ def sweep(data_dir: Path, referenced: Collection[str], *, grace_s: float = SWEEP
         for path in folder.iterdir():
             stored = f'{IMPORTS_DIR}/{path.name}'
             orphan = is_stored_path(stored) and stored not in referenced
-            if not (orphan or _TEMP_NAME.fullmatch(path.name)):
+            if not (orphan or stored_files.TEMP_NAME.fullmatch(path.name)):
                 continue
             try:
                 if not path.is_file() or path.stat().st_mtime > cutoff:
