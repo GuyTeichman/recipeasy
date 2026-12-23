@@ -64,7 +64,8 @@ export function ShoppingListPage() {
   // A variant goes by its own name, as its page does (#283).
   const titleOf = (shown: ShoppingListView) => shown.variant?.name ?? shown.title;
   const marks = useMarks(variantId === undefined ? recipeId : `${recipeId}_${variantId}`, [
-    recipeId,
+    // The one recipe there is, whatever its scale: the list is its own, and its variant has another.
+    { id: recipeId, factor: 1 },
   ]);
   // What is still to buy: not what is ticked, or at home.
   const [copy, copyText] = useCopy(() => {
@@ -143,7 +144,7 @@ export function ShoppingListPage() {
           lead={summary(list)}
           about="Every sub-recipe's ingredients are added up. Optional amounts are given apart, not added in."
           sourcesOf={(item) => ({ heading: null, lines: unsummedLines(item) })}
-          recipesOf={() => [recipeId]}
+          neededOf={(item) => [item.needs]}
         />
       )}
     </article>

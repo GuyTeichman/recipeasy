@@ -438,11 +438,14 @@ class SourcedAmountsView(BaseModel):
 
 
 class ShareView(BaseModel):
-    """One chosen recipe's share of an ingredient: its totals alone, summed by the same rules."""
+    """One chosen recipe's share of an ingredient: its totals and needs alone, summed by the same rules."""
 
     source: int = Field(description='The chosen recipe: an index into `sources`')
     required: list[ShoppingTotalView]
     optional: list[ShoppingTotalView]
+    needs: list[NeedView] = Field(
+        description="Everything this recipe needs of it, as the item's `needs`, which the shares' add up to"
+    )
 
     @classmethod
     def from_domain(cls, share: ShownShare) -> 'ShareView':
@@ -451,6 +454,7 @@ class ShareView(BaseModel):
             source=share.source,
             required=[ShoppingTotalView.from_domain(total) for total in share.required],
             optional=[ShoppingTotalView.from_domain(total) for total in share.optional],
+            needs=[NeedView.from_domain(need) for need in share.needs],
         )
 
 

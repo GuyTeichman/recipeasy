@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import type { NeedView } from '../api/generated/recipeasy.schemas';
 import {
   carried,
   cleared,
   EMPTY,
+  type Entry,
   loadMarks,
   type Markable,
   type Marks,
@@ -16,8 +18,8 @@ import {
 /** One list's marks, and what the cook can do to them. */
 export interface ListMarks {
   sort: <T extends Markable>(items: readonly T[]) => ReturnType<typeof sortOut<T>>;
-  /** Tick an item, for the `recipes` on the list that need it, or untick it. */
-  toggle: (item: Markable, recipes: string[]) => void;
+  /** Tick an item, with what each recipe on the list needs of it, in their order, or untick it. */
+  toggle: (item: Markable, needed: NeedView[][]) => void;
   clear: () => void;
   setHome: (item: Markable, atHome: boolean) => void;
 }
@@ -26,7 +28,7 @@ export interface ListMarks {
  * The marks of the list called `list`, for the recipes of the list on screen (null while there is none:
  * nothing is then ticked, or forgotten). Kept in this browser, and followed from its other tabs.
  */
-export function useMarks(list: string, recipes: string[] | null): ListMarks {
+export function useMarks(list: string, recipes: Entry[] | null): ListMarks {
   const [marks, setMarks] = useState<Marks>(() => loadMarks() ?? EMPTY);
   // What this visit has, for when the browser keeps nothing.
   const unsaved = useRef<Marks | null>(null);
@@ -40,9 +42,9 @@ export function useMarks(list: string, recipes: string[] | null): ListMarks {
     setMarks(next);
   };
 
-  const key = recipes?.join() ?? null;
+  const key = recipes === null ? null : JSON.stringify(recipes);
   useEffect(() => {
-    if (key !== null) change((before) => carried(before, list, key === '' ? [] : key.split(',')));
+    if (key !== null) change((before) => carried(before, list, JSON.parse(key) as Entry[]));
     // Only when the recipes change: `change` is new on every draw.
     // eslint-disable-next-line react/exhaustive-deps
   }, [list, key]);
@@ -58,7 +60,7 @@ export function useMarks(list: string, recipes: string[] | null): ListMarks {
   const chosen = recipes ?? [];
   return {
     sort: (items) => sortOut(items, marks, list, chosen),
-    toggle: (item, needing) => change((before) => toggled(before, list, chosen, item, needing)),
+    toggle: (item, needed) => change((before) => toggled(before, list, chosen, item, needed)),
     clear: () => change((before) => cleared(before, list)),
     setHome: (item, atHome) => change((before) => withHome(before, list, item, atHome)),
   };

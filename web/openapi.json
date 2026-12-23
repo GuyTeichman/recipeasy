@@ -14885,16 +14885,25 @@
             },
             "type": "array",
             "title": "Optional"
+          },
+          "needs": {
+            "items": {
+              "$ref": "#/components/schemas/NeedView"
+            },
+            "type": "array",
+            "title": "Needs",
+            "description": "Everything this recipe needs of it, as the item's `needs`, which the shares' add up to"
           }
         },
         "type": "object",
         "required": [
           "source",
           "required",
-          "optional"
+          "optional",
+          "needs"
         ],
         "title": "ShareView",
-        "description": "One chosen recipe's share of an ingredient: its totals alone, summed by the same rules."
+        "description": "One chosen recipe's share of an ingredient: its totals and needs alone, summed by the same rules."
       },
       "ShelfLayoutSetting": {
         "properties": {
