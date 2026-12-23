@@ -376,6 +376,21 @@ export function SaveAsVariant({
       {proposal.error !== null && (
         <p role="alert" className="inline-error">
           Could not work out its changes: {failureText(proposal.error)}
+          {proposal.pairsRefused && (
+            <>
+              {' '}
+              <button
+                type="button"
+                className="link-button"
+                onClick={() => {
+                  update({ pairs: [], accepted: null });
+                  document.getElementById(VARIANT_SAVE_ID)?.querySelector('summary')?.focus();
+                }}
+              >
+                Forget its pairings and try again
+              </button>
+            </>
+          )}
         </p>
       )}
       {proposal.unread && !proposal.working && (

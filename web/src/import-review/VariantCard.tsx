@@ -48,6 +48,7 @@ export function VariantCard({
   job,
   proposal,
   pairs,
+  pairsRefused,
   stored,
   base,
   names,
@@ -68,6 +69,8 @@ export function VariantCard({
   /** Its proposal, of its draft as it is now; undefined while that is worked out. */
   proposal: VariantProposalOut | undefined;
   pairs: Pairs;
+  /** The server refuses them: letting them go is the way out. */
+  pairsRefused: boolean;
   /** The cook's pairings, as kept. */
   stored: readonly StoredPair[];
   /** The base in its form, to start a change of one of its lines from. */
@@ -171,6 +174,21 @@ export function VariantCard({
       {item.failed !== null && need && (
         <p role="alert" className="inline-error">
           {need[0]!.toUpperCase() + need.slice(1)}.
+          {pairsRefused && (
+            <>
+              {' '}
+              <button
+                type="button"
+                className="link-button"
+                onClick={() => {
+                  updateChoices(item.id, { base: null, pairs: [], accepted: null });
+                  document.getElementById(variantCardId(item.id))?.focus();
+                }}
+              >
+                Forget its pairings and try again
+              </button>
+            </>
+          )}
         </p>
       )}
       {!editing && tooLong !== null && <p className="inline-error">Its name: {tooLong}</p>}

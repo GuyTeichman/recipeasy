@@ -325,9 +325,15 @@ export function pairedWith(
   kind: 'line' | 'step',
   draftIndex: number,
 ): string | null | undefined {
-  const from = draftIdentities(draft, kind)[draftIndex];
+  const drafts = draftIdentities(draft, kind);
+  const from = drafts[draftIndex];
   const pair = stored.find((other) => other.kind === kind && other.draft === from);
   if (pair === undefined || pair.base === null) return pair?.base;
+  // Its base line went to one paired later (`restoredPairs`).
+  const last = stored.findLast(
+    (other) => other.kind === kind && other.base === pair.base && drafts.includes(other.draft),
+  );
+  if (last !== pair) return undefined;
   const items = kind === 'line' ? proposal.base_lines : proposal.base_steps;
   return items[baseIdentities(proposal, kind).indexOf(pair.base)]?.id;
 }
@@ -385,7 +391,8 @@ export function movedPairs(
 
 /**
  * The kept pairings, for the draft and base as they are now. One whose line or step is gone from
- * either, or is no longer read, is left out: it is never given to another line.
+ * either, or is no longer read, is left out: it is never given to another line. So is one whose base
+ * line or step was paired with another since: each goes to one, and the pairings are kept oldest first.
  */
 export function restoredPairs(
   stored: readonly StoredPair[],
@@ -401,14 +408,17 @@ export function restoredPairs(
         ? proposal.lines.map((row) => row.draft_line)
         : proposal.steps.map((row) => row.draft_step),
     );
-    const found = new Map<number, string | null>();
-    for (const pair of stored) {
+    const found: [number, string | null][] = [];
+    for (const pair of stored.toReversed()) {
       if (pair.kind !== kind) continue;
       const index = drafts.indexOf(pair.draft);
       const baseId = pair.base === null ? null : items[bases.indexOf(pair.base)]?.id;
-      if (index >= 0 && read.has(index) && baseId !== undefined) found.set(index, baseId);
+      if (index < 0 || !read.has(index) || baseId === undefined) continue;
+      if (found.some(([line, base]) => line === index || (base !== null && base === baseId)))
+        continue;
+      found.push([index, baseId]);
     }
-    return found;
+    return new Map(found.reverse());
   };
   return { lines: restore('line'), steps: restore('step') };
 }

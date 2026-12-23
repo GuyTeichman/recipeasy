@@ -1,4 +1,5 @@
 import { keepPreviousData, useQueries } from '@tanstack/react-query';
+import { apiError } from '../api/errors';
 import { proposeImportVariant } from '../api/generated/recipeasy';
 import type {
   Draft,
@@ -45,6 +46,8 @@ const NOT_ASKED = {
   /** The proposal without the cook's pairings: what the server guessed by itself. */
   plain: undefined,
   error: null,
+  /** The server refuses the cook's pairings, and not the draft without them. */
+  pairsRefused: false,
   pairs: NO_PAIRS,
   working: false,
   /** The cook's pairings could not be looked up: the draft is missing, or not the one compared. */
@@ -93,6 +96,8 @@ export function useProposals(asked: readonly Asked[]) {
       data: last.data,
       plain: first.data,
       error: first.error ?? last.error,
+      pairsRefused:
+        first.error === null && last.error !== null && apiError(last.error).status === 422,
       pairs: pairs[i]!,
       working:
         first.isFetching ||

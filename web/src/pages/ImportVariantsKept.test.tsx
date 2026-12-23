@@ -340,6 +340,111 @@ describe('a draft changed on another device', () => {
   });
 });
 
+describe('an autosave whose answer is lost', () => {
+  /** Stores the first draft sent and loses the answer; a draft that is the stored one is no conflict. */
+  function losing() {
+    const made = server();
+    const { puts, store, now } = made;
+    const answers: Routes = {
+      ...made.answers,
+      [PUT]: (body, query) => {
+        const updatedAt = query.get('updated_at');
+        puts.push({ body: body as Draft, updatedAt });
+        const again = JSON.stringify(body) === JSON.stringify(now().draft);
+        if (updatedAt !== now().updated_at)
+          return again ? [200, now()] : [409, { detail: 'changed', code: 'import_changed' }];
+        store(body as Draft);
+        if (puts.length === 1) throw new TypeError('Failed to fetch');
+        return [200, now()];
+      },
+    };
+    return { ...made, answers };
+  }
+
+  it('is known for this page’s own: saving goes on, with the pairing of a line opened in it', async () => {
+    const { answers, puts, now } = losing();
+    fakeApi(answers);
+    const card = await open();
+    await edit(card);
+    const amount = await openButter(card);
+    fireEvent.change(amount, { target: { value: '90 g' } });
+    await waitFor(() => expect(puts).toHaveLength(1), { timeout: 3000 });
+    expect(await screen.findByText(/^Progress not saved/)).toBeVisible();
+    fireEvent.change(amount, { target: { value: '80 g' } });
+    await waitFor(() => expect(now().draft?.lines?.at(-1)?.quantity_text).toBe('80 g'), {
+      timeout: 3000,
+    });
+    expect(await screen.findByText('Your changes are kept.')).toBeInTheDocument();
+    expect(screen.queryByText(CHANGED)).toBeNull();
+    expect(storedChoices()['j-cocoa']!.pairs).toMatchObject([
+      { kind: 'line', base: JSON.stringify(['i-butter']) },
+    ]);
+  });
+
+  it('is not taken for another’s when the import is fetched again, with nothing typed since', async () => {
+    const { answers, puts } = losing();
+    fakeApi(answers);
+    const client = new QueryClient();
+    const card = await open(client);
+    fireEvent.change(await edit(card), { target: { value: 'Mine' } });
+    await waitFor(() => expect(puts).toHaveLength(1), { timeout: 3000 });
+    await screen.findByText(/^Progress not saved/);
+    act(() => void client.invalidateQueries());
+    expect(await screen.findByText('Your changes are kept.', {}, { timeout: 3000 })).toBeVisible();
+    expect(screen.queryByText(CHANGED)).toBeNull();
+  });
+
+  it('is put right when the change is undone before the answer is known', async () => {
+    const { answers, puts, now } = losing();
+    fakeApi(answers);
+    const card = await open();
+    const name = await edit(card);
+    const before = (name as HTMLInputElement).value;
+    fireEvent.change(name, { target: { value: 'Mine' } });
+    await waitFor(() => expect(puts).toHaveLength(1), { timeout: 3000 });
+    await screen.findByText(/^Progress not saved/);
+    expect(now().draft?.title).toBe('Mine');
+    fireEvent.change(name, { target: { value: before } });
+    await waitFor(() => expect(now().draft?.title).toBe(before), { timeout: 3000 });
+    expect(await screen.findByText('Your changes are kept.')).toBeVisible();
+    expect(screen.queryByText(CHANGED)).toBeNull();
+  });
+
+  it('is still told from another device’s change made after it', async () => {
+    const { answers, puts, store } = losing();
+    fakeApi(answers);
+    const card = await open();
+    const name = await edit(card);
+    fireEvent.change(name, { target: { value: 'Mine' } });
+    await waitFor(() => expect(puts).toHaveLength(1), { timeout: 3000 });
+    await screen.findByText(/^Progress not saved/);
+    store({ ...cocoaDraft(), title: 'Theirs' });
+    fireEvent.change(name, { target: { value: 'Mine too' } });
+    expect(await screen.findByText(CHANGED, {}, { timeout: 3000 })).toBeVisible();
+    expect(name).toHaveValue('Mine too');
+  });
+});
+
+it('offers to forget the pairings the server refuses, when a variant’s changes cannot be worked out', async () => {
+  const { answers } = server();
+  const POST = 'POST /api/imports/j-cocoa/variant-proposal';
+  updateChoices('j-cocoa', { pairs: cocoaIsNew() });
+  fakeApi({
+    ...answers,
+    [POST]: (body, query) =>
+      (body as { line_pairs: unknown[] }).line_pairs.length > 0
+        ? [422, { detail: [{ loc: ['body', 'line_pairs', 0], msg: 'paired twice', type: 'x' }] }]
+        : answers[POST]!(body, query),
+  });
+  const card = await open();
+  fireEvent.click(
+    await within(card).findByRole('button', { name: 'Forget its pairings and try again' }),
+  );
+  await waitFor(() => expect(save()).toBeEnabled());
+  expect(storedChoices()['j-cocoa']!.pairs).toEqual([]);
+  expect(card).toHaveFocus();
+});
+
 describe('a save whose answer is lost', () => {
   const BATCH = 'POST /api/imports/j-base/save-with-variations';
   const butter = { id: 'i-butter', name: 'Butter', aliases: [] as string[] };

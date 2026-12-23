@@ -11,6 +11,7 @@ import {
   batchBody,
   batchNeeds,
   detailRows,
+  pairedWith,
   pairQuestions,
   NO_PAIRS,
   notExpressedText,
@@ -394,6 +395,31 @@ describe('fixing a pairing', () => {
     expect(pair(0, 'b-butter')).toHaveLength(3);
     expect(pair(1, 'none')).toEqual([lost, { ...gone, base: null }]);
     expect(pair(1, '')).toEqual([lost]);
+  });
+
+  it('gives a base line to one draft line only, the one paired last', () => {
+    const [flour] = storedPairs(
+      { lines: new Map([[0, 'b-butter']]), steps: new Map() },
+      cocoaDraft(),
+      cocoaProposal(),
+    );
+    const [cocoa] = storedPairs(cocoaIs('b-butter'), cocoaDraft(), cocoaProposal());
+    const lines = (stored: StoredPair[]) =>
+      restoredPairs(stored, cocoaDraft(), cocoaProposal()).lines;
+    // The cocoa's was lost while the flour was paired, and is back.
+    expect(lines([cocoa!, flour!])).toEqual(new Map([[0, 'b-butter']]));
+    expect(lines([flour!, cocoa!])).toEqual(new Map([[1, 'b-butter']]));
+    // The editor says the same of the two.
+    const picked = (index: number) =>
+      pairedWith([cocoa!, flour!], cocoaDraft(), cocoaProposal(), 'line', index);
+    expect([picked(0), picked(1)]).toEqual(['b-butter', undefined]);
+    // Two that are nothing of the base's do not collide.
+    expect(
+      lines([
+        { ...cocoa!, base: null },
+        { ...flour!, base: null },
+      ]).size,
+    ).toBe(2);
   });
 
   it('follows its line as an edit moves or rewords it, and goes with a line taken off', () => {

@@ -121,7 +121,7 @@ export function ImportWithVariants({
   const shown = variants.map((variant, i) => {
     const kept = choices[variant.id] ?? FRESH;
     const variantJob = drafts[i]?.data;
-    const { data, plain, pairs, working, error, dropped } = proposals[i]!;
+    const { data, plain, pairs, pairsRefused, working, error, dropped } = proposals[i]!;
     // Compared as the draft is now: an edit just stored is not in the proposal yet.
     const current = data !== undefined && data.draft_updated_at === variantJob?.updated_at;
     const loading = working || (drafts[i]?.isFetching ?? false);
@@ -155,6 +155,7 @@ export function ImportWithVariants({
       job: variantJob,
       proposal: current ? data : undefined,
       pairs,
+      pairsRefused,
       stored: kept.base === null ? kept.pairs : [],
     };
   });
@@ -347,30 +348,33 @@ export function ImportWithVariants({
 
       <h2>Variants found with it ({variants.length})</h2>
       <ul className="bundle-variants">
-        {shown.map(({ item, questions, job: variantJob, proposal, pairs, stored }) => (
-          <VariantCard
-            key={item.id}
-            item={item}
-            need={needs[item.id]}
-            questions={questions}
-            job={variantJob}
-            proposal={proposal}
-            pairs={pairs}
-            stored={stored}
-            base={base.draft}
-            names={names}
-            recipeTitles={recipeTitles}
-            known={known}
-            units={units}
-            editing={editing === item.id}
-            onEdit={(on) => edit(on ? item.id : null)}
-            onEditorState={setEdits}
-            flushRef={flushRef}
-            onOpenReview={() => {
-              leftAt = { importId: job.id, card: variantCardId(item.id) };
-            }}
-          />
-        ))}
+        {shown.map(
+          ({ item, questions, job: variantJob, proposal, pairs, pairsRefused, stored }) => (
+            <VariantCard
+              key={item.id}
+              item={item}
+              need={needs[item.id]}
+              questions={questions}
+              job={variantJob}
+              proposal={proposal}
+              pairs={pairs}
+              pairsRefused={pairsRefused}
+              stored={stored}
+              base={base.draft}
+              names={names}
+              recipeTitles={recipeTitles}
+              known={known}
+              units={units}
+              editing={editing === item.id}
+              onEdit={(on) => edit(on ? item.id : null)}
+              onEditorState={setEdits}
+              flushRef={flushRef}
+              onOpenReview={() => {
+                leftAt = { importId: job.id, card: variantCardId(item.id) };
+              }}
+            />
+          ),
+        )}
       </ul>
       <p className="muted small">
         Untick a variant to leave it out: it stays in review. Your progress is kept as you go.
