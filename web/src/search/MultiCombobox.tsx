@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { matchedAlias, matchOptions, type ComboOption } from './combo';
 
 interface MultiComboboxProps {
@@ -58,7 +58,8 @@ export function MultiCombobox({
 
   // A chip removed by its own button hands focus to the next chip's button (or the last one), so
   // removing several in a row stays put; only with no chips left does focus go to the input.
-  useEffect(() => {
+  // A layout effect, so one left over from the render before cannot run with the chip still there.
+  useLayoutEffect(() => {
     const at = focusChipAt.current;
     if (at === null) return;
     focusChipAt.current = null;

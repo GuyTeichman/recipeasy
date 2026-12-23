@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
+import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from 'react';
 import { addStepPhoto, deleteStepPhoto, updateStepPhoto } from '../api/generated/recipeasy';
 import type { RecipeOut, StepPhotoOut } from '../api/generated/recipeasy.schemas';
 import { StepThumbnail } from '../recipe/StepPhotos';
@@ -52,7 +52,7 @@ export function StepPhotoEditor({
   // A moved photo whose button should get focus once the step shows it in its new place.
   const moved = useRef<{ id: string; to: number; direction: Direction } | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const target = moved.current;
     // Wait until the buttons are enabled again and the cached recipe shows the new order.
     if (target === null || busy !== null || photos[target.to]?.id !== target.id) return;

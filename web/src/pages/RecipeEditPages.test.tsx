@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RecipeOut, RecipeView } from '../api/generated/recipeasy.schemas';
 import { DISCARD_QUESTION } from '../recipe-form/useUnsavedChangesWarning';
 import { type Answer, fakeApi, type Routes } from '../test/fakeApi';
+import { justAfter } from '../test/justAfter';
 import { renderApp } from '../test/render';
 import { settled } from '../test/settled';
 import { UNITS } from '../test/units';
@@ -204,18 +205,26 @@ describe('edit recipe page', () => {
       'PUT /api/recipes/r-soda': () => [200, saved],
       'GET /api/recipes/r-soda/view': () => [200, view],
     });
-    const { router } = renderApp('/recipes/r-soda/edit');
+    // From the recipe's page, as a cook comes: it is remembered, so it shows as soon as the save is through.
+    const { router } = renderApp('/recipes/r-soda');
+    fireEvent.click((await openMenu('More actions')).getByRole('menuitem', { name: 'Edit' }));
 
     fireEvent.click(await screen.findByRole('button', { name: 'Save changes' }));
 
     // Named as the view names them: an ingredient, a sub-recipe by its title, a step by its number.
-    const notice = await screen.findByText(/^Saved, but the method uses more than all of/);
+    // Focused as it shows, so a screen reader reads it out as the page opens, and not the heading before it.
+    const shown = () => screen.queryByText(/^Saved, but the method uses more than all of/);
+    const focused = await justAfter(
+      () => shown() !== null,
+      () => document.activeElement,
+    );
+    const notice = shown()!;
+    expect(focused).toBe(notice);
     expect(notice).toHaveTextContent(
       'Saved, but the method uses more than all of the wholemeal flour, the Test crumble and step 1. ' +
         'Check the portions of its steps.',
     );
-    // Focused, so a screen reader reads it out as the page opens.
-    await waitFor(() => expect(notice).toHaveFocus());
+    expect(notice).toHaveFocus();
     // Said once: the history entry no longer carries it, so a reload or coming back shows none.
     await waitFor(() => expect(router.state.location.state).toBeNull());
     expect(router.state.location.pathname).toBe('/recipes/r-soda');
@@ -735,6 +744,38 @@ describe('step photos on the edit page', () => {
         within(group).getByRole('button', { name: 'Move photo 1 of step 1 later' }),
       ).toHaveFocus(),
     );
+  });
+
+  it('keeps focus with a moved photo as its buttons come back, its place already read', async () => {
+    let photos = [photo(1, 'a'), photo(2, 'b')];
+    let finish = () => {};
+    editPage(withStepPhotos(photos), {
+      'GET /api/recipes/r-soda': () => [200, withStepPhotos(photos)],
+      'PATCH /api/recipes/r-soda/steps/s-mix/photos/p2': () => {
+        photos = [photo(2, 'b'), photo(1, 'a')];
+        return new Promise((resolve) => {
+          finish = () => resolve([200, withStepPhotos(photos)]);
+        });
+      },
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderApp('/recipes/r-soda/edit', client);
+    const group = await stepPhotos();
+    fireEvent.click(within(group).getByRole('button', { name: 'Move photo 2 of step 1 earlier' }));
+    // Back on the tab, say: the recipe is read again before the move is answered.
+    await act(() => client.invalidateQueries());
+    await waitFor(() =>
+      expect(within(group).getByLabelText('Caption for photo 1 of step 1')).toHaveValue('b'),
+    );
+
+    const later = within(group).getByRole('button', { name: 'Move photo 1 of step 1 later' });
+    expect(later).toBeDisabled();
+    setTimeout(finish);
+    const focused = await justAfter(
+      () => !later.matches(':disabled'),
+      () => document.activeElement,
+    );
+    expect(focused).toBe(later);
   });
 
   it('removes a photo after asking, and moves focus to the step photos', async () => {

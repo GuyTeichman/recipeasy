@@ -7,6 +7,7 @@ import { encodeChosen, loadChosen, MAX_CHOSEN, saveChosen } from '../shopping/se
 import { MARKS_KEY } from '../shopping/marks';
 import { VIEW_KEY } from '../shopping/useListView';
 import { type Answer, fakeApi } from '../test/fakeApi';
+import { justAfter } from '../test/justAfter';
 import { renderApp } from '../test/render';
 
 const CAKE = '00000000-0000-4000-8000-000000000001';
@@ -450,6 +451,30 @@ describe('shopping with the list (#380)', () => {
     tick('Sample butter').focus();
     fireEvent.click(tick('Sample butter'));
     expect(tick('Sample tomatoes')).toHaveFocus();
+  });
+
+  it('leaves the keyboard on the list when the last thing at home is put back as another tab ticks', async () => {
+    const shown = list();
+    shown.items = [shown.items[0]!, { ...shown.items[1]!, staple: true }];
+    api(() => [200, shown]);
+    renderApp(THREE);
+    await screen.findByText('475 g');
+    fireEvent.click(tick('Sample butter'));
+    const ticked = localStorage.getItem(MARKS_KEY)!;
+    fireEvent.click(tick('Sample butter'));
+    const home = within(screen.getByRole('region', { name: 'Probably at home' }));
+    fireEvent.click(home.getByRole('button', { name: 'Show' }));
+    const back = home.getByRole('button', { name: /^Put .* on the list$/ });
+    back.focus();
+
+    localStorage.setItem(MARKS_KEY, ticked);
+    setTimeout(() => window.dispatchEvent(new StorageEvent('storage', { key: MARKS_KEY })));
+    await justAfter(
+      () => (tick('Sample butter') as HTMLInputElement).checked,
+      () => back.click(),
+    );
+    await waitFor(() => expect(back).not.toBeInTheDocument());
+    expect(screen.getByText(/left to buy/).parentElement).toHaveFocus();
   });
 
   it('brings a ticked row back when a change needs more of it, and not when it needs less', async () => {

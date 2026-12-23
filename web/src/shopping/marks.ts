@@ -14,7 +14,7 @@ import { type Amounted, toBuy } from './format';
  * leaves it ticked, and what that spares can cover another recipe, as all it was bought for is there.
  *
  * A recipe and its variant are two entries of a list, and so are two copies of one of them, which are
- * told apart by their scale (`follow`).
+ * told apart by their place and their scale (`follow`).
  *
  * Each recipe's own list has its ticks, and so does the list across chosen recipes. What is at home is
  * the kitchen's, whatever the list: the staples the server names, but for what the cook moved.
@@ -83,17 +83,23 @@ function ticksOf(marks: Marks, list: string, chosen: readonly Entry[]): Ticks {
 /**
  * What was bought for each chosen recipe that a tick is about, its other copies included.
  *
- * Copies of one recipe are told apart by their scale: one at the same scale is the same one, and any
- * other has been rescaled, or is new. When it cannot be told which of them left, the least bought is
- * taken to be what stayed. (Two at one scale are the same to the cook: the one bought for stays.)
+ * A list keeps its order, so while the same recipes are on it, but for one's scale at most, each is the
+ * one that was in its place. Once one has left or come, copies of one recipe are told apart by their
+ * scale: one at the same scale is the same one, and any other has been rescaled, or is new. When it
+ * cannot be told which of them left, the least bought is taken to be what stayed. (Two at one scale are
+ * the same to the cook: the one bought for stays.)
  */
 function follow(before: readonly Bought[], chosen: readonly Entry[]): Bought[] {
+  const copies = chosen.filter(({ id }) => before.some((one) => one.id === id));
+  const inPlace =
+    copies.length === before.length && copies.every(({ id }, at) => id === before[at]!.id);
+  if (inPlace && copies.filter(({ factor }, at) => factor !== before[at]!.factor).length <= 1)
+    return copies.map(({ id, factor }, at) => ({ id, factor, needs: before[at]!.needs }));
   const rest = [...before].sort((a, b) => amountOf(a) - amountOf(b));
   const take = (is: (one: Bought) => boolean) => {
     const found = rest.findIndex(is);
     return found < 0 ? undefined : rest.splice(found, 1)[0];
   };
-  const copies = chosen.filter(({ id }) => before.some((one) => one.id === id));
   const same = copies.map(({ id, factor }) => {
     const unchanged = (one: Bought) => one.id === id && one.factor === factor;
     return take((one) => unchanged(one) && isBought(one)) ?? take(unchanged);

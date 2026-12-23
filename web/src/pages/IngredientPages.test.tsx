@@ -9,6 +9,7 @@ import type {
 } from '../api/generated/recipeasy.schemas';
 import { getGetIngredientQueryKey } from '../api/generated/recipeasy';
 import { type Call, fakeApi, type Routes } from '../test/fakeApi';
+import { justAfter } from '../test/justAfter';
 import { renderApp } from '../test/render';
 import { settled } from '../test/settled';
 
@@ -430,6 +431,21 @@ describe('edit ingredient page', () => {
     expect(body.regional_item_weights).toEqual({
       eu: { m: { weight_g: 11.5, source: '' }, l: { weight_g: 13, source: null } },
     });
+  });
+
+  it('focuses what the server refused as it says so, not a moment after', async () => {
+    editApi(quailEgg(), {
+      'PUT /api/ingredients/i-quail': () => [503, { detail: 'busy, try again' }],
+    });
+    renderApp('/ingredients/i-quail');
+    await screen.findAllByLabelText('Grams');
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Test quail egg' } });
+    fireEvent.click(saveButton());
+    const focused = await justAfter(
+      () => screen.queryByRole('alert') !== null,
+      () => document.activeElement,
+    );
+    expect(focused).toBe(screen.getByRole('alert'));
   });
 
   it('checks the form before sending', async () => {

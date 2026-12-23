@@ -1,5 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { Link } from 'react-router';
 import { apiError } from '../api/errors';
 import { LoadError } from '../api/LoadError';
@@ -104,7 +111,7 @@ export function SuggestTagsPage() {
     on: () => readonly (HTMLElement | null | undefined)[];
     still?: boolean;
   } | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (focus === null || !focusLost()) return;
     const target = focus.on().find((element) => element && !element.matches(':disabled'));
     (target ?? heading.current)?.focus({ preventScroll: focus.still ?? false });

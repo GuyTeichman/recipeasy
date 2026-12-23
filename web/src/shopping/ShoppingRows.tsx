@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
 import type {
   NeedView,
   ShoppingCategoryView,
@@ -58,7 +58,8 @@ export function ShoppingRows<T extends RowItem>({
   // Where focus goes once a row or button that had it is drawn elsewhere, or not at all: the element
   // found by a selector, else the list itself.
   const focusNext = useRef<{ on: string | null } | null>(null);
-  useEffect(() => {
+  // A layout effect, so one left over from the render before cannot use it up while the button is still there.
+  useLayoutEffect(() => {
     if (focusNext.current === null) return;
     const { on } = focusNext.current;
     const next = on === null ? null : body.current?.querySelector<HTMLElement>(on);

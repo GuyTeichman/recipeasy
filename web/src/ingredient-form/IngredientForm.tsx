@@ -1,4 +1,12 @@
-import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type FormEvent,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type {
   CategoryOut,
   FlagOut,
@@ -84,7 +92,8 @@ export function IngredientForm({
   useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
 
   // After a failed save the first error gets focus; after adding or removing a row, the right input.
-  useEffect(() => {
+  // A layout effect, as the recipe form's is (useRecipeForm).
+  useLayoutEffect(() => {
     if (focusTarget.current === null) return;
     const target =
       focusTarget.current === 'first-error'

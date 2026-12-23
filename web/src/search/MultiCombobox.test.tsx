@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import type { ComboOption } from './combo';
+import { justAfter } from '../test/justAfter';
 import { MultiCombobox } from './MultiCombobox';
 
 const TAGS: ComboOption[] = [
@@ -132,6 +133,34 @@ describe('MultiCombobox', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove Cake from Has tags' }));
     expect(chips()).toEqual([]);
     expect(box).toHaveFocus();
+  });
+
+  it('hands focus on from a chip removed the moment the box shows', async () => {
+    let show = () => {};
+    function Later() {
+      const [selected, setSelected] = useState<string[] | null>(null);
+      show = () => setSelected(['bread', 'cake']);
+      if (selected === null) return null;
+      return (
+        <MultiCombobox
+          label="Has tags"
+          options={TAGS}
+          selected={selected}
+          nameOf={(id) => TAGS.find((tag) => tag.id === id)!.label}
+          onChange={setSelected}
+        />
+      );
+    }
+    render(<Later />);
+    setTimeout(show);
+    const button = (name: string) =>
+      screen.queryByRole('button', { name: `Remove ${name} from Has tags` });
+    await justAfter(
+      () => button('Bread') !== null,
+      () => button('Bread')!.click(),
+    );
+    await waitFor(() => expect(chips()).toEqual(['Cake']));
+    expect(button('Cake')).toHaveFocus();
   });
 
   it('closes with Escape, then clears the text with a second Escape', () => {

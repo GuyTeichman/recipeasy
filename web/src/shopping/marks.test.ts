@@ -219,6 +219,65 @@ describe('ticks', () => {
     expect(where(first, [butter(201)], ['cake x0.5', 'stew'])).toMatchObject({ todo: ['butter'] });
   });
 
+  describe('with the same recipe twice at one scale', () => {
+    /** Butter ticked for these copies of the cake, 200 g each at its own scale. */
+    const tickCopies = (...copies: string[]) => {
+      const needed = on(...copies).map(({ factor }) => butter(200 * factor).needs);
+      const all = needed.reduce((sum, [need]) => sum + need!.amount, 0);
+      return toggled(EMPTY, 'list', on(...copies), butter(all), needed);
+    };
+    const ticked = { todo: [], done: ['butter'], more: [] };
+    const short = { todo: ['butter'], done: [], more: ['butter'] };
+
+    it('keeps one bought for both ticked when either goes, for its own amount alone', () => {
+      const both = tickCopies('cake', 'cake');
+      expect(where(both, [butter(400)], ['cake', 'cake'])).toMatchObject(ticked);
+      const one = now(both, 'cake');
+      expect(where(one, [butter(200)], ['cake'])).toMatchObject(ticked);
+      // The other's 200 g left with it: not there for a stew, nor for the copy added again.
+      expect(where(now(one, 'cake', 'stew'), [butter(201)], ['cake', 'stew'])).toMatchObject(short);
+      expect(where(now(one, 'cake', 'cake'), [butter(400)], ['cake', 'cake'])).toMatchObject(short);
+    });
+
+    it('asks for what a copy added after the tick needs, and no more once either goes', () => {
+      const added = now(tickCopies('cake'), 'cake', 'cake');
+      expect(where(added, [butter(400)], ['cake', 'cake'])).toMatchObject(short);
+      const one = now(added, 'cake');
+      expect(where(one, [butter(200)], ['cake'])).toMatchObject(ticked);
+      expect(where(now(one, 'cake', 'stew'), [butter(201)], ['cake', 'stew'])).toMatchObject(short);
+    });
+
+    it('covers both once ticked again for both', () => {
+      const added = now(tickCopies('cake'), 'cake', 'cake');
+      const again = toggled(added, 'list', on('cake', 'cake'), butter(400), [
+        butter(200).needs,
+        butter(200).needs,
+      ]);
+      expect(where(again, [butter(400)], ['cake', 'cake'])).toMatchObject(ticked);
+      expect(where(now(again, 'cake'), [butter(200)], ['cake'])).toMatchObject(ticked);
+    });
+
+    it('knows the copy that was bought for from the other through a change of its scale', () => {
+      // 200 g bought for the first, a second added, the first halved: 100 g of it are for that one.
+      const halved = now(now(tickCopies('cake'), 'cake', 'cake'), 'cake x0.5', 'cake');
+      expect(where(halved, [butter(300)], ['cake x0.5', 'cake'])).toMatchObject(short);
+      // The second goes: the first was bought for.
+      const first = now(halved, 'cake x0.5');
+      expect(where(first, [butter(100)], ['cake x0.5'])).toMatchObject(ticked);
+      // The first goes: nothing was bought for the second.
+      expect(now(halved, 'cake').lists).toEqual({});
+    });
+
+    it('knows it through the scales passed on the way, the other copy’s included', () => {
+      // Bought at 2 (400 g), the other at 1 added since; the first typed over 1 on its way to 1.5.
+      const added = now(tickCopies('cake x2'), 'cake x2', 'cake');
+      const typed = now(now(added, 'cake', 'cake'), 'cake x1.5', 'cake');
+      const first = now(typed, 'cake x1.5');
+      expect(where(first, [butter(300)], ['cake x1.5'])).toMatchObject(ticked);
+      expect(now(typed, 'cake').lists).toEqual({});
+    });
+  });
+
   it('clears the ticks of one list, not what is at home', () => {
     let marks = tick(butter(170));
     marks = tick(butter(50), marks, 'tart', 'other');
