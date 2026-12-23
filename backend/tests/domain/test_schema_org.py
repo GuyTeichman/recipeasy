@@ -547,6 +547,16 @@ def test_a_page_is_decoded_by_its_declared_charset_then_meta_then_utf8():
     assert decode_page(b'<p>x</p>', 'no-such-charset') == '<p>x</p>'
 
 
+@pytest.mark.parametrize('codec', ['base64', 'bz2', 'hex', 'quopri', 'rot13', 'uu', 'zlib'])
+def test_a_codec_that_is_no_charset_is_read_as_if_undeclared(codec):
+    assert decode_page(b'<p>caf\xe9</p>', codec) == '<p>café</p>'
+
+
+@pytest.mark.parametrize('charset', ['utf-16', 'shift_jis'])
+def test_a_charset_of_more_than_one_byte_a_character_is_one(charset):
+    assert decode_page('<p>粉</p>'.encode(charset), charset) == '<p>粉</p>'
+
+
 @pytest.mark.parametrize(
     ('body', 'charset'),
     [

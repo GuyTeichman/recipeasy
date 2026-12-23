@@ -207,8 +207,12 @@ def _charset_name(name: str | None) -> str | None:
         info = codecs.lookup(name)
     except (LookupError, ValueError):
         return None
-    if not info._is_text_encoding:  # base64, zlib, rot13: codecs, but not charsets
+    try:
+        b' '.decode(info.name)
+    except LookupError:  # base64, zlib, rot13: codecs, but not charsets, which `decode` refuses by this error alone
         return None
+    except UnicodeError:
+        pass  # a charset one byte is not a whole character of (UTF-16)
     return 'cp1252' if info.name in ('iso8859-1', 'latin-1', 'ascii') else info.name
 
 
