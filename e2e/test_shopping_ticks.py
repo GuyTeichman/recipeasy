@@ -142,6 +142,56 @@ def test_what_was_bought_for_last_weeks_cake_is_not_ticked_for_a_new_recipe(page
     expect(butter).not_to_be_checked()
 
 
+def test_the_same_recipe_twice_at_one_scale(page: Page, server, recipes):
+    """The brownies' 70 g of butter ticked, the brownies added again (140 g), and one of the two removed, both ways.
+
+    Then the first copy, the one bought for, is halved (35 + 70 = 105 g) and the second removed: its 35 g were bought.
+    """
+    _, brownies = recipes
+    left = page.get_by_text(re.compile('left to buy'))
+    butter = page.get_by_role('checkbox', name=re.compile('^Test butter'))
+    row = page.locator('.shopping-row label', has_text='Test butter')
+    copies = page.locator('.chosen-recipe')
+
+    def add():
+        page.goto(f'{server.url}/recipes/{brownies}')
+        page.get_by_role('link', name='Add to list').click()
+
+    add()
+    expect(left).to_have_text('For 1 recipe · 1 left to buy')
+    butter.click()
+    expect(left).to_have_text('For 1 recipe · 0 left to buy')
+
+    # A second copy after the tick: its 70 g are still to buy.
+    add()
+    expect(left).to_have_text('For 2 recipes · 1 left to buy')
+    expect(row).to_contain_text('140 g')
+    expect(row).to_contain_text('more than when you ticked it')
+    expect(butter).not_to_be_checked()
+
+    # Ticked for both, and one removed: nothing new to buy for the one that stays, until a copy comes again.
+    butter.click()
+    expect(left).to_have_text('For 2 recipes · 0 left to buy')
+    page.get_by_text('Recipes, scales and units').click()
+    copies.first.get_by_role('button', name='Remove').click()
+    expect(left).to_have_text('For 1 recipe · 0 left to buy')
+    expect(row).to_contain_text('70 g')
+    expect(butter).to_be_checked()
+    add()
+    expect(left).to_have_text('For 2 recipes · 1 left to buy')
+    expect(butter).not_to_be_checked()
+
+    page.get_by_text('Recipes, scales and units').click()
+    page.get_by_text('Scale: 1×').first.click()
+    copies.first.get_by_role('button', name='½×').click()
+    expect(row).to_contain_text('105 g')
+    expect(butter).not_to_be_checked()
+    copies.nth(1).get_by_role('button', name='Remove').click()
+    expect(left).to_have_text('For 1 recipe · 0 left to buy')
+    expect(row).to_contain_text('35 g')
+    expect(butter).to_be_checked()
+
+
 def test_a_new_recipe_is_not_covered_by_what_was_bought_for_one_that_left(page: Page, server, recipes):
     """Butter ticked for the cake (100 g) and the brownies (70 g), the cake then swapped for a stew needing 100 g.
 

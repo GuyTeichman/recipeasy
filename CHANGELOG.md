@@ -29,6 +29,7 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 - An import open on two devices, or in two tabs, no longer loses what the other one stored (#378): the review says that the draft was changed elsewhere, keeps what you typed on screen, and lets you reload the other or keep yours. The later save used to replace the earlier one without a word.
 - Closing an enlarged step photo puts the keyboard's focus back on its thumbnail.
+- With the same recipe on the shopping list twice, changing the scale of one no longer mixes up which of the two a ticked item was bought for (#380). Removing the other then unticked it.
 - Keyboard focus no longer drops off the page for a moment, or for good on a slow device, after moving a step's photo, a refused save of an ingredient, removing a search filter, putting something back on the shopping list, a run of tag suggestions, or a save that says a method uses more than all of something.
 - The API's own pages (`/docs`, `/redoc`, `/openapi.json`) ask for sign-in once an account exists, like the rest of the API.
 - While Recipeasy has no account, a web page from another site can no longer send changes to it through your browser. The app itself, scripts and the development server work as before.
