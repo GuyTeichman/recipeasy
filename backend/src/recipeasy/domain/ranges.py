@@ -54,6 +54,7 @@ __all__ = [
     'UNLISTED_ALIASES',
     'CompoundAmount',
     'compound_amount',
+    'in_line_system',
     'is_foreign_letter',
     'is_whole_unit_name',
     'leading_amount',
@@ -620,6 +621,22 @@ def _unit_at(text: str, pos: int) -> tuple[Unit, int] | None:
 def _in_system_of(unit: Unit, other: Unit) -> Unit:
     """`unit`'s twin in the system of `other` ("fl oz" beside a UK pint is the UK one), or `unit` when it has none."""
     return UNITS.get(f'{other.system}_{_without_system(unit.name)}', unit)
+
+
+# A word that names the system itself: "us cup", "uk_pint", "imperial pint".
+_SYSTEM_WORD = re.compile(r'(?<![a-z])(?:us|uk|il|imperial)(?![a-z])', re.IGNORECASE)
+
+
+def in_line_system(typed: str, line_unit: str | None) -> str:
+    """The unit word `typed` as the line means it: "pint" beside a line in UK pints is the UK one.
+
+    The line's own unit when `typed` is its twin in another system; `typed` when it is another measure, or names its
+    system ("us cup").
+    """
+    unit, line = _table_unit(typed), _table_unit(line_unit)
+    if unit is None or line is None or unit.dimension is Dimension.COUNT or _SYSTEM_WORD.search(typed):
+        return typed
+    return line.name if _same_measure(unit, line) else _in_system_of(unit, line).name
 
 
 def _measures(unit: Unit) -> str | None:

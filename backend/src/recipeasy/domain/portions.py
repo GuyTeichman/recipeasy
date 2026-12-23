@@ -24,6 +24,7 @@ from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.ranges import (
     QuantityTextError,
     compound_amount,
+    in_line_system,
     quantity_from_text,
     range_low_end,
     words_after_number,
@@ -76,14 +77,16 @@ def read_portion(text: str, line: IngredientLine | None, loc: tuple[str | int, .
         raise InvalidFieldError(at, f'{text!r} has an exponent; write the number out in full ("0.00001", not "1e-05")')
     if range_low_end(text) is not None:
         raise InvalidFieldError(at, f'{text!r} is a range; a portion is one fraction or amount')
+    # In the line's measures: "1 pint 5 fl oz" of a line in UK pints is 1.25, "1 cup 2 tbsp" of Israeli cups 1.125.
+    line_unit = None if line is None else line.unit
+    parts = compound_amount(text, line_unit)
     try:
-        number = quantity_from_text(text, allow_range=False)
+        number = quantity_from_text(text, allow_range=False) if parts is None else parts.quantity
     except QuantityTextError as error:
         raise InvalidFieldError(at, str(error)) from None
     if number is None or not math.isfinite(number):
         raise InvalidFieldError(at, f'{text!r} gives no amount; type a fraction ("½", "1/3") or an amount ("½ cup")')
-    parts = compound_amount(text)  # "1 cup 2 tbsp" is 1.125 cups
-    unit_text = parts.unit.name if parts is not None else words_after_number(text) or ''
+    unit_text = parts.unit.name if parts is not None else in_line_system(words_after_number(text) or '', line_unit)
     if not unit_text:
         if number > 1:
             raise InvalidFieldError(

@@ -517,3 +517,21 @@ def test_a_kitchen_fraction_reads_back_both_ways(whole, char):
 
 def char_value(char):
     return {'⅓': '1/3', '⅔': '2/3', '⅛': '1/8', '¾': '3/4'}[char]
+
+
+@pytest.mark.parametrize(
+    ('text', 'unit', 'amount'),
+    [
+        ('1 pint 5 fl oz', 'uk_pint', 1.25),  # 20 fl oz to a UK pint
+        ('1 pint 4 fl oz', 'us_pint', 1.25),  # 16 to a US one
+        ('1 cup 2 tbsp', 'il_cup', 1.125),  # 240 ml and 2 x 15
+        ('1 pint 5 fl oz (700 ml)', 'uk_pint', 1.25),
+        ('1/2 pint', 'uk_pint', 0.5),
+        ('2 cups', 'il_cup', 2),
+        ('1/2 us cup', 'uk_cup', 0.5 * 236.5882365 / 284.130625),  # named: the US one
+        ('0.5 us_cup', 'uk_cup', 0.5 * 236.5882365 / 284.130625),
+    ],
+)
+def test_a_portion_is_read_in_the_measures_of_its_line(text, unit, amount):
+    portion = read_portion(text, line(quantity=3.0, unit=unit), LOC)
+    assert (portion.kind, portion.value) == ('amount', pytest.approx(amount, rel=1e-6))
