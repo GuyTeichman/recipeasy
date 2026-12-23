@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { type RefObject, useEffect, useId, useRef, useState } from 'react';
+import { type RefObject, useId, useLayoutEffect, useRef, useState } from 'react';
 import { getGetImportQueryOptions } from '../api/generated/recipeasy';
 import type { ImportJobOut, UnitOut, VariantProposalOut } from '../api/generated/recipeasy.schemas';
 import { type RecipeDraft, titleProblem } from '../recipe-form/draft';
@@ -111,7 +111,7 @@ export function VariantCard({
   // Done editing, focus is back on the button that opened it.
   const editButton = useRef<HTMLButtonElement>(null);
   const wasEditing = useRef(editing);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (wasEditing.current && !editing) editButton.current?.focus();
     wasEditing.current = editing;
   }, [editing]);

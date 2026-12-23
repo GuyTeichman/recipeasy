@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useMemo, useRef, useState } from 'react';
+import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import type {
   Draft,
@@ -243,7 +243,8 @@ export function VariantDraftEditor({
   }, [flushRef, onState]);
 
   // Opened, the name takes focus; closed, "Edit this variant" does.
-  useEffect(() => document.getElementById(inputId('title'))?.focus(), []);
+  // In the same commit: after a paint, focus would first drop to the page as the button goes.
+  useLayoutEffect(() => document.getElementById(inputId('title'))?.focus(), []);
 
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const setRowOpen = (key: string, now: boolean) =>
