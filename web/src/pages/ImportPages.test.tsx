@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Draft, ImportJobOut, RecipeOut } from '../api/generated/recipeasy.schemas';
 import { NOT_READ_ERROR } from '../import-review/review';
-import { fakeApi, type Routes } from '../test/fakeApi';
+import { type Call, fakeApi, type Routes } from '../test/fakeApi';
 import { renderApp } from '../test/render';
 import { UNITS } from '../test/units';
 import { REPLACE_QUESTION, REPLACE_TYPED_QUESTION } from '../import-review/extract';
@@ -116,6 +116,13 @@ function reviewRoutes(extra: Routes = {}, answer: ImportJobOut = job()): Routes 
     ...extra,
   };
 }
+
+/**
+ * Every request that is not a read. The review also asks for a check of its amounts once its lines have been still for
+ * 400 ms, by POST though it changes nothing: whether that has gone out yet depends on how fast the test runs.
+ */
+const changes = (calls: Call[]) =>
+  calls.filter((c) => c.method !== 'GET' && c.path !== '/api/quantity-checks');
 
 const ingredient = (n: number) => screen.getByRole('listitem', { name: `Ingredient ${n}` });
 
@@ -1057,7 +1064,7 @@ describe('a photo the import suggests (#220)', () => {
     );
     expect(screen.getByText('No photo yet.')).toBeInTheDocument();
     expect(calls.some((c) => c.path.includes('suggested-photo'))).toBe(false);
-    expect(calls.some((c) => c.method !== 'GET')).toBe(false);
+    expect(changes(calls)).toEqual([]);
     // The original says where the picture came from, and that only the server fetched it.
     expect(
       screen.getByText(/Recipeasy fetched it once, when the page was imported/),
@@ -1084,8 +1091,8 @@ describe('a photo the import suggests (#220)', () => {
       TAKEN,
     );
     expect(screen.getByLabelText('Title')).toHaveValue('Test oat bars, chewy');
-    expect(calls.filter((c) => c.method === 'POST').map((c) => c.path)).toEqual([
-      '/api/imports/j1/suggested-photo/accept',
+    expect(changes(calls).map((c) => `${c.method} ${c.path}`)).toEqual([
+      'POST /api/imports/j1/suggested-photo/accept',
     ]);
   });
 
@@ -1794,7 +1801,7 @@ describe('reading the original with a model (#45)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Read with Claude' }));
     expect(await screen.findByText('Reading… this can take a minute or two.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Read with Claude' })).toBeDisabled();
-    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);
+    expect(changes(calls)).toHaveLength(1);
     answer([200, photoJob({ draft: honeyCake() })]);
     await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue('Invented honey cake'));
   });
@@ -1916,7 +1923,7 @@ describe('reading the original with a model: review of #215', () => {
     fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Typed' } });
     fireEvent.click(screen.getByRole('button', { name: 'Read with Claude' }));
     expect(confirm).toHaveBeenCalledWith(REPLACE_TYPED_QUESTION);
-    expect(calls.some((c) => c.method === 'POST')).toBe(false);
+    expect(changes(calls)).toEqual([]);
     expect(screen.getByLabelText('Title')).toHaveValue('Typed');
   });
 
