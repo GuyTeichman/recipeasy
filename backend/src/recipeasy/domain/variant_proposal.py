@@ -746,15 +746,8 @@ class _Builder:
             if d not in self.line_of_draft and d not in self.fixed_lines and not self._may_replace_unread(d)
         ]
         scores = {(b, d): score(b, d) for b in free_b for d in free_d}
-        for (b, d), (value, basis) in scores.items():
-            if value == 0:
-                continue
-            # Each the other's single best: a tie is a choice, never made for the cook (rule 7).
-            best_for_b = [s for (bb, _), (s, _) in scores.items() if bb == b]
-            best_for_d = [s for (_, dd), (s, _) in scores.items() if dd == d]
-            if best_for_b.count(value) == 1 and max(best_for_b) == value and best_for_d.count(value) == 1:
-                if max(best_for_d) == value:
-                    self._pair_line(d, b, False, basis)
+        for b, d in _mutual_bests({pair: value for pair, (value, _) in scores.items() if value}):
+            self._pair_line(d, b, False, scores[b, d][1])
 
     def hold_unread_lines(self) -> None:
         """Keep a base line a draft line of its name could not be read for: removing it would be a guess."""
@@ -876,18 +869,22 @@ class _Builder:
         free_b = [b for b in range(len(self.bsteps)) if b not in self.step_of_base]
         free_d = [d for d in range(len(self.dsteps)) if d not in self.step_of_draft and d not in self.fixed_steps]
         scores: dict[tuple[int, int], tuple[float, str]] = {}
+        # A matcher indexes its second text once, so each draft step keeps its own; the quick ratios are upper bounds
+        # of the real one, which is worked out only for a pair they leave in.
+        matchers = {d: difflib.SequenceMatcher(None, (), dfold[d].split()) for d in free_d}
         for b in free_b:
-            for d in free_d:
-                ratio = difflib.SequenceMatcher(None, bfold[b].split(), dfold[d].split()).ratio()
+            words = bfold[b].split()
+            for d, matcher in matchers.items():
                 in_place = self.whole and base_slots[b] == draft_slots[d]
-                if ratio >= _SIMILAR or (in_place and ratio >= _SIMILAR_IN_PLACE):
+                least = _SIMILAR_IN_PLACE if in_place else _SIMILAR
+                matcher.set_seq1(words)
+                if matcher.real_quick_ratio() < least or matcher.quick_ratio() < least:
+                    continue
+                if (ratio := matcher.ratio()) >= least:
                     scores[(b, d)] = (ratio + (1 if in_place else 0), 'place' if in_place else 'similar_text')
-        for (b, d), (value, basis) in scores.items():
-            for_b = [s for (bb, _), (s, _) in scores.items() if bb == b]
-            for_d = [s for (_, dd), (s, _) in scores.items() if dd == d]
-            if value == max(for_b) and value == max(for_d) and for_b.count(value) == 1 and for_d.count(value) == 1:
-                self.step_of_draft[d], self.step_of_base[b] = b, d
-                self.step_basis[d] = (False, basis)
+        for b, d in _mutual_bests({pair: value for pair, (value, _) in scores.items()}):
+            self.step_of_draft[d], self.step_of_base[b] = b, d
+            self.step_basis[d] = (False, scores[b, d][1])
 
     @staticmethod
     def _step_slots(count: int, paired: Mapping[int, int], base_side: bool) -> dict[int, tuple[int | None, int]]:
@@ -1000,6 +997,22 @@ class _Builder:
         if self.whole and _out_of_order([self.step_of_draft[d] for d in sorted(self.step_of_draft)]):
             found.append('step_order')
         return tuple(found)
+
+
+def _mutual_bests(scores: Mapping[tuple[int, int], float]) -> list[tuple[int, int]]:
+    """The (base, draft) pairs that are each the other's single best score, in the order of `scores`.
+
+    A tie is a choice, never made for the cook (rule 7). Each side's best is found once, in one pass: long recipes
+    have tens of thousands of pairs.
+    """
+    best: dict[
+        tuple[str, int], tuple[float, int]
+    ] = {}  # per base and draft index: its best score, and how many have it
+    for (b, d), score in scores.items():
+        for side in (('base', b), ('draft', d)):
+            top, count = best.get(side, (score, 0))
+            best[side] = (score, 1) if score > top else (top, count + (score == top))
+    return [(b, d) for (b, d), score in scores.items() if best['base', b] == best['draft', d] == (score, 1)]
 
 
 def _name_key(name: str) -> str:

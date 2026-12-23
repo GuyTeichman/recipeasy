@@ -38,6 +38,7 @@ All notable changes to this project are documented here. The format follows
 - A recipe line taking part of another recipe in the singular of its yield ("6 cookie" of a recipe making 24 cookies, "1 loaf" of 2 loaves) takes that share of it, instead of being refused or shown unscaled and left out of the shopping list. A recipe can no longer list a yield twice as singular and plural ("24 cookies" and "12 cookie").
 - The readable pages of an export write amounts as the recipe page does: a third of a sponge is "0.33×", not "0.333333×", and a yield of 1234567 is written out, not "1.23457e+06".
 - One Israeli or French tablespoon ("1 כף", "1 cuillère à soupe") shows as "1 tbsp (13 g)", as a US one does, not as grams alone.
+- Comparing an import with its base recipe no longer takes many seconds when both have hundreds of similar steps.
 - An error on a recipe's scale ("Enter a number above 0…") is red again, as other errors are.
 
 ## [0.5.0] - 2026-12-22
