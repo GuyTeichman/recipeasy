@@ -192,7 +192,7 @@ Without it, the copy on Drive can't be read by anyone, including you.
    ```
 
    On the Pi, the same with `export RESTIC_REPOSITORY=…` and `export RESTIC_PASSWORD_FILE=…`.
-5. **Tell Recipeasy.** Add to `.env` (never commit it), then restart Recipeasy:
+6. **Tell Recipeasy.** Add to `.env` (never commit it), then restart Recipeasy:
 
    ```
    RECIPEASY_OFFSITE_REPO=rclone:gdrive:recipeasy
