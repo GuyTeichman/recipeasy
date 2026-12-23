@@ -352,9 +352,33 @@ then reports the error. The web app is swapped only once both have succeeded.
 
 The data dir isn't touched. On its next start, the new version brings the database up to date.
 
-**If an update goes wrong:** an older version refuses to open a database a newer one has migrated. So
-going back means restoring the backup the update just made ([backup.md](backup.md#restoring)), then
-running `update` with the previous tag.
+### If an update goes wrong
+
+An older version refuses to open a database a newer one has migrated, so going back takes the previous
+version *and* the backup from before the update. **Install the previous version first:** restoring
+upgrades the restored database to whatever version does the restoring.
+
+1. Run `update` with the previous tag, e.g. `v0.4.0`. If the new version had migrated the database, it
+   ends by saying Recipeasy did not answer. That is expected until step 3.
+2. Pick the snapshot: the newest one whose `MANIFEST.json` has the previous version as `app_version`.
+   `latest.txt` doesn't name it, because step 1 made a newer backup.
+3. Stop Recipeasy, restore with the previous version's own command, and start it again. Anything saved
+   since that snapshot isn't in it. The replaced data folder is kept beside the restored one, as
+   `<folder>.before-restore-<time>`.
+
+```powershell
+# PC, from an elevated PowerShell
+Disable-ScheduledTask -TaskName Recipeasy; Stop-ScheduledTask -TaskName Recipeasy
+C:\Recipeasy\backend\.venv\Scripts\recipeasy-restore.exe E:\recipeasy-backups\2026-12-18T030000Z --data-dir C:\Recipeasy\data --replace
+Enable-ScheduledTask -TaskName Recipeasy; Start-ScheduledTask -TaskName Recipeasy
+```
+
+```bash
+# Pi
+sudo systemctl stop recipeasy
+~/recipeasy/backend/.venv/bin/recipeasy-restore /mnt/backup/recipeasy/2026-12-18T030000Z --data-dir ~/recipeasy/data --replace
+sudo systemctl start recipeasy
+```
 
 ## If Tailscale goes away
 

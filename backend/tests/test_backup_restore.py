@@ -534,6 +534,32 @@ def test_retention_runs_after_each_backup_and_keeps_the_newest(library, data_dir
     assert backups.status()['snapshots'] == 10
 
 
+def test_a_backup_after_an_update_keeps_the_one_from_before_it(library, data_dir, backup_dir, monkeypatch):
+    clock = Clock(datetime(2026, 12, 10, 9, tzinfo=UTC))
+    backups = service(data_dir, backup_dir, clock)
+    for version, hour in (('0.4.0', 9), ('0.4.0', 10), ('0.5.0', 11), ('0.5.0', 12)):
+        monkeypatch.setattr(backup, '_app_version', lambda version=version: version)
+        assert backups.run() is True, hour
+        clock.advance(hours=1)
+
+    # The newest by each version: 10:00 is the last before the update, 12:00 the newest of the day.
+    assert snapshot_dirs(backup_dir) == ['2026-12-10T100000Z', '2026-12-10T120000Z']
+    assert latest(backup_dir) == '2026-12-10T120000Z'
+    assert backups.status()['snapshots'] == 2
+    manifest = json.loads((backup_dir / '2026-12-10T100000Z' / 'MANIFEST.json').read_text(encoding='utf-8'))
+    assert manifest['app_version'] == '0.4.0'
+
+
+def test_retention_still_works_beside_a_snapshot_with_a_damaged_manifest(library, data_dir, backup_dir):
+    clock = Clock(datetime(2026, 12, 10, 9, tzinfo=UTC))
+    backups = service(data_dir, backup_dir, clock)
+    assert backups.run() is True
+    (backup_dir / '2026-12-10T090000Z' / 'MANIFEST.json').write_text('{', encoding='utf-8')
+    clock.advance(days=1)
+    assert backups.run() is True
+    assert snapshot_dirs(backup_dir) == ['2026-12-10T090000Z', '2026-12-11T090000Z']
+
+
 def test_retention_leaves_folders_it_did_not_make_alone(library, data_dir, backup_dir):
     (backup_dir / 'my-notes').mkdir()
     (backup_dir / '2020-01-01T000000Z').mkdir()  # named like a snapshot, but holds no manifest

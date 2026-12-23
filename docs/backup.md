@@ -75,6 +75,11 @@ E:\recipeasy-backups\
   like a full copy but costs only its new files.
 - **Retention** keeps the newest snapshot of each of the last 7 days, 4 weeks and 12 months that have
   one, and never deletes the newest snapshot. Folders Recipeasy didn't make are left alone.
+- **The last backup before an update is kept too**, even if you back up again the same day. Retention
+  keeps the newest snapshot made by each of the last 3 versions of Recipeasy, and the newest at each
+  of the last 3 database versions. Each `MANIFEST.json` names both (`app_version`,
+  `schema_version`). To go back after an update, follow
+  [If an update goes wrong](deploy.md#if-an-update-goes-wrong).
 - **Unfinished snapshots are never kept.** A snapshot that fails partway leaves nothing behind
   (`.tmp-…` folders are cleaned up on the next run).
 
@@ -128,9 +133,10 @@ backup, Recipeasy can upload that snapshot with [restic](https://restic.net/) to
 - **Encrypted:** restic encrypts everything before it leaves the machine, so Drive never holds a
   readable recipe or photo.
 - **Only changes upload:** restic deduplicates, so each night sends only what changed.
-- **Same retention:** old copies are thinned to the local rule with
+- **Daily, weekly and monthly retention:** old copies are thinned as the local ones are, with
   `restic forget --prune --keep-daily 7 --keep-weekly 4 --keep-monthly 12`, and
-  `restic check` runs once a week.
+  `restic check` runs once a week. Off-site, only the newest copy of a day is kept, even on the day
+  of an update; the backup from before the update stays in the local folder.
 - **When an upload fails,** the local backup still counts, but the banner says the off-site copy
   is failing and why.
 
