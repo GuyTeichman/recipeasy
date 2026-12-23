@@ -1210,6 +1210,26 @@ describe('new variant page', () => {
     expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0);
   });
 
+  it('takes 50 characters of name, emoji counted as one, and refuses a longer one beside it', async () => {
+    const calls = api({
+      'POST /api/recipes/r1/variants': () => [409, { detail: 'the name is taken' }],
+    });
+    const posts = () => calls.filter((c) => c.method === 'POST');
+    renderApp('/recipes/r1/variants/new');
+
+    const name = await screen.findByLabelText('Variant name');
+    fireEvent.change(name, { target: { value: 'x'.repeat(62) } });
+    fireEvent.click(screen.getByRole('button', { name: /^Save variant/ }));
+
+    await waitFor(() => expect(name).toHaveAttribute('aria-invalid', 'true'));
+    expect(name).toHaveAccessibleDescription('At most 50 characters, and this is 62: shorten it.');
+    expect(posts()).toHaveLength(0);
+
+    fireEvent.change(name, { target: { value: '🍰'.repeat(50) } });
+    fireEvent.click(screen.getByRole('button', { name: /^Save variant/ }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+  });
+
   it('puts a refused operation’s error on the line it came from', async () => {
     api({
       'POST /api/recipes/r1/variants': () => [

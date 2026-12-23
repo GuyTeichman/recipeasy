@@ -121,3 +121,134 @@ def test_a_variant_is_made_marked_and_partly_undone_in_its_editor(page: Page, se
     assert by_op['replace_line']['line']['ingredient_id'] == ids['Test oil']
     assert by_op['add_line']['line']['ingredient_id'] == ids['Test cocoa']
     assert not {oats, sugar} & {op.get('line_id') for op in stored}
+
+
+def test_a_step_under_a_rescaled_line_follows_the_base_once_undone(page: Page, server):
+    """The variant halves the oats, of which a base step takes 100 g: undoing an edit of that step stores nothing."""
+    created = server.api.post('/api/ingredients', json={'name': 'Test oats'})
+    assert created.status_code == 201, created.text
+    created = server.api.post(
+        '/api/recipes',
+        json={
+            'title': 'Invented toasted oats',
+            'lines': [{'quantity_text': '200', 'unit': 'g', 'ingredient_id': created.json()['id']}],
+            'steps': [
+                {'text': 'Heat the oven.'},
+                {'text': 'Toast some.', 'input_lines': [0], 'portions': [{'line': 0, 'text': '100 g'}]},
+                {'text': 'Stir in the rest.'},
+            ],
+        },
+    )
+    assert created.status_code == 201, created.text
+    base = created.json()
+    half = {'op': 'rescale_line', 'line_id': base['lines'][0]['id'], 'factor': 0.5}
+    created = server.api.post(f'/api/recipes/{base["id"]}/variants', json={'name': 'Half oats', 'operations': [half]})
+    assert created.status_code == 201, created.text
+    variant = f'/recipes/{base["id"]}/variants/{created.json()["id"]}'
+
+    page.goto(f'{server.url}{variant}/edit')
+    page.get_by_role('button', name='Change step 2').click()
+    toast = page.get_by_role('listitem', name='Step 2')
+    expect(toast.get_by_label('How much of')).to_have_value('50 g')
+
+    # On this phone-sized page the sticky Save bar never hides what the keyboard is on.
+    page.get_by_label('Variant name').focus()
+    seen = 0
+    while not page.evaluate("document.activeElement.closest('.form-actions') !== null"):
+        hidden = page.evaluate(
+            """() => {
+                const bar = document.querySelector('.variant-form .form-actions').getBoundingClientRect();
+                const on = document.activeElement.getBoundingClientRect();
+                return on.bottom > bar.top ? [on.top, on.bottom, bar.top, document.activeElement.outerHTML] : null;
+            }"""
+        )
+        assert hidden is None, hidden
+        page.keyboard.press('Tab')
+        seen += 1
+        assert seen < 200
+    assert seen > 20
+
+    toast.get_by_role('textbox', name='Step 2').fill('Toast some, well.')
+    expect(toast.get_by_text('Changed', exact=True)).to_be_visible()
+    page.get_by_role('button', name='Undo the change to step 2').click()
+    page.get_by_role('button', name='Save variant · 1 change', exact=True).click()
+    page.wait_for_url(VARIANT_PAGE)
+    assert server.api.get(f'/api{variant}').json()['operations'] == [half]
+    step = server.api.get(f'/api{variant}/resolved').json()['steps'][1]
+    assert step['text'] == 'Toast some.'
+    assert [portion['text'] for portion in step['portions'].values()] == ['50 g']
+
+
+def test_a_step_shows_the_amount_the_server_resolves_under_a_rescale(page: Page, server):
+    """What the open step says it takes of a rescaled line, just before saving, is what the server resolves."""
+    created = server.api.post('/api/ingredients', json={'name': 'Test oats'})
+    assert created.status_code == 201, created.text
+    created = server.api.post(
+        '/api/recipes',
+        json={
+            'title': 'Invented toasted oats',
+            'lines': [{'quantity_text': '200', 'unit': 'g', 'ingredient_id': created.json()['id']}],
+            'steps': [
+                {'text': 'Heat the oven.'},
+                {'text': 'Toast some.', 'input_lines': [0], 'portions': [{'line': 0, 'text': '101 g'}]},
+            ],
+        },
+    )
+    assert created.status_code == 201, created.text
+    base = created.json()
+    oats, toast = base['lines'][0]['id'], base['steps'][1]['id']
+    pinned = {
+        'op': 'replace_step',
+        'step_id': toast,
+        'step': {'text': 'Toast well.', 'input_line_ids': [oats], 'portions': {oats: {'text': '40 g'}}},
+    }
+    removed = {'op': 'remove_step', 'step_id': toast}
+    step = page.get_by_role('listitem', name='Step 2')
+    amount = page.get_by_role('listitem', name='Ingredient 1').get_by_label('Amount')
+
+    def undo() -> None:
+        page.get_by_role('button', name='Undo the change to step 2').click()
+        page.get_by_role('button', name='Change step 2').click()
+
+    def undo_and_edit() -> None:
+        undo()
+        step.get_by_role('textbox', name='Step 2').fill('Toast slowly.')
+
+    def restore() -> None:
+        page.get_by_role('button', name=re.compile('^Restore the step')).click()
+        page.get_by_role('button', name='Change step 2').click()
+
+    def retype() -> None:
+        page.get_by_role('button', name='Change step 2').click()
+        amount.fill('150')
+
+    def retype_and_back() -> None:
+        retype()
+        amount.fill('200')
+
+    # By hand: 101 g of the base's oats, times the factor while the line is rescaled. The digits are the server's:
+    # 101 × 0.35 is 35.349999999999994 as floats, and 101 × 0.375 is 37.875, written with a zero more.
+    cases = [
+        ('undone', 0.35, [pinned], undo, '35.349999999999994 g'),
+        ('undone, three decimals', 0.375, [pinned], undo, '37.8750 g'),
+        ('undone, a fraction', 0.5, [pinned], undo, '50½ g'),
+        ('undone and edited', 0.35, [pinned], undo_and_edit, '35.349999999999994 g'),
+        ('restored', 0.35, [removed], restore, '35.349999999999994 g'),
+        ('line retyped', 0.35, [], retype, '101 g'),
+        ('line typed back', 0.35, [], retype_and_back, '35.349999999999994 g'),
+    ]
+    for name, factor, operations, edit, taken in cases:
+        rescale = {'op': 'rescale_line', 'line_id': oats, 'factor': factor}
+        created = server.api.post(
+            f'/api/recipes/{base["id"]}/variants', json={'name': name, 'operations': [rescale, *operations]}
+        )
+        assert created.status_code == 201, created.text
+        variant = f'/recipes/{base["id"]}/variants/{created.json()["id"]}'
+        page.goto(f'{server.url}{variant}/edit')
+        expect(page.get_by_label('Variant name')).to_have_value(name)
+        edit()
+        assert step.get_by_label('How much of').input_value() == taken, name
+        page.get_by_role('button', name=re.compile('^Save variant')).click()
+        page.wait_for_url(VARIANT_PAGE)
+        resolved = server.api.get(f'/api{variant}/resolved').json()['steps'][1]
+        assert [portion['text'] for portion in resolved['portions'].values()] == [taken], name

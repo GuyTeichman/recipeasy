@@ -18,6 +18,7 @@ import {
   type DiffInput,
   type Operation,
   rescaledLines,
+  followOf,
   tagsNeedingIds,
   variantErrorsToForm,
 } from './patch';
@@ -773,6 +774,41 @@ describe('variantErrorsToForm', () => {
       { loc: ['body', 'tags'], msg: 'no tag', type: 'x' },
       { loc: ['body', 'lines', 2], msg: 'no line', type: 'x' },
       { loc: ['body', 'name'], msg: 'blank', type: 'x' },
+    ]);
+  });
+});
+
+describe('an amount stored before "1 lb 2 oz" was summed', () => {
+  /** The shortbread with its sugar "1 lb 2 oz", stored as 1 lb. */
+  const old = () => {
+    const base = shortbread();
+    return {
+      ...base,
+      lines: base.lines.map((l) =>
+        l.id === 'l-sugar' ? { ...l, quantity_text: '1 lb 2 oz', quantity: 1, unit: 'lb' } : l,
+      ),
+    };
+  };
+  const initial = () => draftFromRecipe(old(), titles);
+  const operations = (patch: Partial<RecipeDraft['lines'][number]>) =>
+    diff(editLine(initial(), 'l-sugar', patch), { base: old(), initial: initial() }).operations;
+
+  it('goes along as stored with another change to its line', () => {
+    expect(operations({ prepNote: 'caster' })).toMatchObject([
+      {
+        op: 'replace_line',
+        line: { quantity_text: '1 lb 2 oz', quantity: 1, prep_note: 'caster' },
+      },
+    ]);
+  });
+
+  it('is read again once typed again, though the text is the base’s', () => {
+    expect(operations({ known: undefined })).toEqual([
+      {
+        op: 'replace_line',
+        line_id: 'l-sugar',
+        line: { quantity_text: '1 lb 2 oz', unit: 'lb', ingredient_id: 'i-sugar' },
+      },
     ]);
   });
 });
@@ -1694,11 +1730,14 @@ describe('restoring a removed line under an edited step (review of #281)', () =>
     const opened = removeLine(full, 'l-salt');
     const back = bringBack('lines', 'l-salt', {
       draft: opened,
-      baseDraft: full,
-      initial: opened,
+      follow: followOf({
+        base: grown,
+        baseDraft: full,
+        initial: opened,
+        undone: new Set<string>(),
+        live: [],
+      }),
       order: full.lines.map((l) => l.key),
-      changedSteps: new Set(),
-      hasStored: () => false,
     });
     const draft = editStep(back, 's-dust', { text: 'Dust with the salt, lightly.' });
     const result = diff(draft, {

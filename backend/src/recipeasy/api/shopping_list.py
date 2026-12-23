@@ -95,6 +95,10 @@ class ShoppingTotalView(BaseModel):
         "'2' for '1½', '2 cloves' for '1½ cloves'. The recipes still need the fraction: say so beside it. Null for a "
         'whole count, a weight, a volume and a free-text unit, and in a share'
     )
+    needs_over: bool = Field(
+        description="The count shown is a little under the need, as rounding left it ('2' for 2.1): say so beside it. "
+        'Never with `buy_text`, for a weight or a volume, or in a share; a `translation` is approximate anyway'
+    )
 
     @classmethod
     def from_domain(cls, total: ShownTotal) -> 'ShoppingTotalView':
@@ -113,6 +117,7 @@ class ShoppingTotalView(BaseModel):
             has_range=total.has_range,
             not_scaled=total.not_scaled,
             buy_text=total.buy_text,
+            needs_over=total.needs_over,
         )
 
 

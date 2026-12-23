@@ -19,6 +19,7 @@ export function total(fields: Partial<ShoppingTotalView> & Pick<ShoppingTotalVie
     has_range: false,
     not_scaled: false,
     buy_text: null,
+    needs_over: false,
     ...fields,
   } satisfies ShoppingTotalView;
 }

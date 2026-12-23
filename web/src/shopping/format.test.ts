@@ -188,13 +188,23 @@ describe('a row: what to buy, and what goes beside it (#380)', () => {
     });
   });
 
+  it('says so where a little more is needed than the number to buy', () => {
+    const over = (parts: Parameters<typeof total>[0]) =>
+      row({ totals: [total({ needs_over: true, ...parts })], others: [] });
+    expect(over({ text: '2' })).toEqual({ amount: '2', notes: ['needs a little over 2'] });
+    expect(over({ text: '2', weight_text: '124 g', has_range: true })).toEqual({
+      amount: '2',
+      notes: ['needs a little over 2 (124 g)', 'the most needed, from a range'],
+    });
+  });
+
   it('says once for the list why some amounts are as entered, naming them', () => {
     expect(footnotes(cakeList().items)).toEqual([
       'Shown as entered, with no density recorded: Sample milk.',
       'Shown as entered, with no weight per item recorded: Sample lemon.',
     ]);
     expect(footnotes(combinedList().items)).toEqual([
-      'Whole items are rounded up to what you can buy.',
+      'Some amounts are rounded up to whole items, with what is needed beside them.',
     ]);
     expect(footnotes([])).toEqual([]);
   });
@@ -229,6 +239,17 @@ describe('partText', () => {
         }),
       ),
     ).toBe('2 large');
+  });
+});
+
+describe('what is left out of the copied text', () => {
+  it('names what is probably at home, last, and has no such line for nothing', () => {
+    const [butter, tomatoes] = combinedList().items;
+    const last = 'Not listed, probably at home: Sample butter, Sample tomatoes';
+    const all = combinedListText(combinedList(), [butter!, tomatoes!]).split('\n');
+    expect(all.slice(-2)).toEqual(['', last]);
+    expect(listText(cakeList(), 'Sample cake', [butter!, tomatoes!]).split('\n').at(-1)).toBe(last);
+    expect(combinedListText(combinedList(), [])).not.toContain('at home');
   });
 });
 
@@ -486,7 +507,7 @@ describe('a list across several recipes', () => {
         '- Sample lemon: 8 (needs 7½; Sample cake 3, Sample tart 4½)',
         '- Sample salt: 2 pinches (not scaled; Sample cake 1 pinch, Sample tart 1 pinch)',
         '',
-        'Whole items are rounded up to what you can buy.',
+        'Some amounts are rounded up to whole items, with what is needed beside them.',
         '',
         'Check:',
         '- Sample tart › Sample mystery sauce: it has no ingredients listed, so what it needs is unknown',

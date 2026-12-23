@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router';
-import { apiError, checkServer } from '../api/errors';
+import { apiError, checkServer, isRefusal } from '../api/errors';
 import {
   useGetCombinedShoppingList,
   useListRecipes,
@@ -89,11 +89,17 @@ export function CombinedShoppingListPage() {
   }
   const list = chosen.length === 0 ? undefined : (query.data ?? lastShown ?? undefined);
   const shown = redirect === null;
-  const marks = useMarks(LIST, shown ? chosen.map((one) => one.recipeId) : null);
+  // By the list on screen, which is the one before a change until that loads: ticks go by its recipes.
+  const listed = chosen.length === 0 ? [] : (list?.sources.map((one) => one.recipe_id) ?? null);
+  const marks = useMarks(LIST, shown ? listed : null);
   // What is still to buy: not what is ticked, or at home.
-  const [copy, copyText] = useCopy(() =>
-    list === undefined ? '' : combinedListText({ ...list, items: marks.sort(list.items).todo }),
-  );
+  const [copy, copyText] = useCopy(() => {
+    if (list === undefined) return '';
+    const { todo, home } = marks.sort(list.items);
+    return combinedListText({ ...list, items: todo }, home);
+  });
+  // Something the cook must put right in the settings: a refusal, or nothing to show.
+  const refused = query.isError && isRefusal(query.error);
   const [settingsOpen, setSettingsOpen] = useState(shown && chosen.length === 0);
 
   // A list opened from a bookmark or another device becomes the one remembered here.
@@ -119,8 +125,8 @@ export function CombinedShoppingListPage() {
     <article className="shopping-list combined">
       <p className="back recipe-nav">
         <Link to="/">All recipes</Link>
-        {/* Not while the list shown is the one before a failed change: it may not match the rows. */}
-        {list !== undefined && !query.isError && <CopyAndPrint onCopy={copyText} />}
+        {/* Not while the list shown is the one before a refused change: it may not match the rows. */}
+        {list !== undefined && !refused && <CopyAndPrint onCopy={copyText} />}
       </p>
       <h1>Shopping list</h1>
       {notice && <AddedMessage notice={notice} count={chosen.length} />}
@@ -135,7 +141,7 @@ export function CombinedShoppingListPage() {
       <ListSettings
         summary="Recipes, scales and units"
         open={settingsOpen}
-        needed={chosen.length === 0 || query.isError}
+        needed={chosen.length === 0 || refused || (query.isError && list === undefined)}
         onToggle={setSettingsOpen}
       >
         <section className="controls chosen-recipes" aria-label="Recipes on the list">
@@ -281,6 +287,8 @@ function failureText(error: unknown, labels: string[], shown: boolean): string {
     const which = typeof index === 'number' && labels[index] ? ` of ${labels[index]}` : '';
     return `Could not use the scale${which}${first?.msg ? `: ${first.msg}` : ''}.${last}`;
   }
+  // Nothing to put right here: it may pass, and is asked for again by itself. Reloading would lose the list.
+  if (shown) return 'Could not update the list; showing it as last loaded.';
   return checkServer('Could not make the shopping list', 'reload');
 }
 
@@ -514,6 +522,7 @@ function ListBody({
             const lines = sourceLines(item, list.sources, names);
             return { heading: forRecipes(lines.length), lines };
           }}
+          recipesOf={(item) => item.by_source.map((share) => list.sources[share.source]!.recipe_id)}
         />
       )}
     </>

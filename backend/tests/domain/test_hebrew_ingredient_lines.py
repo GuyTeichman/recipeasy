@@ -213,7 +213,6 @@ def test_confidence_of_hebrew_parts(text, field, confidence):
         'כוס או שתיים קמח',  # a cup or two
         '2 עד 3 ביצים',
         '1 כוס ועוד 2 כפות קמח',  # two amounts added
-        '1 ק"ג 200 גרם קמח',  # 1 kg 200 g
         '1 ק"ג ו-200 גרם קמח',  # and 200 g: Hebrew's "and" is a prefix
         'כוס ו-2 כפות סוכר',  # a cup and 2 tablespoons
         'כוס ושתי כפות סוכר',
@@ -230,6 +229,13 @@ def test_confidence_of_hebrew_parts(text, field, confidence):
 )
 def test_hebrew_text_that_cannot_be_read_is_unparsed(text):
     assert parse_ingredient_line(text).status is ParseStatus.UNPARSED
+
+
+def test_a_hebrew_amount_in_two_units_is_their_sum():
+    kilos = parse_ingredient_line('1 ק"ג 200 גרם קמח')
+    assert (kilos.quantity_text, kilos.quantity, kilos.unit, kilos.name) == ('1 ק"ג 200 גרם', 1.2, 'kg', 'קמח')
+    cups = parse_ingredient_line('2 כוסות 2 כפות סוכר')  # 30 ml of a 240 ml cup
+    assert (cups.quantity, cups.unit, cups.name) == (2.125, 'il_cup', 'סוכר')
 
 
 def test_a_hebrew_pinch_is_an_amount_word():

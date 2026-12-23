@@ -10,7 +10,8 @@
         "totals": [
           {
             "text": "570 g", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+            "needs_over": false
           }
         ],
         "others": []
@@ -26,7 +27,8 @@
         "totals": [
           {
             "text": "360 g", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+            "needs_over": false
           }
         ],
         "others": []
@@ -42,7 +44,8 @@
         "totals": [
           {
             "text": "3 tsp", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+            "needs_over": false
           }
         ],
         "others": []
@@ -57,7 +60,8 @@
         "totals": [
           {
             "text": "3 cans", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+            "needs_over": false
           }
         ],
         "others": []
@@ -72,7 +76,8 @@
         "totals": [
           {
             "text": "225 g", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+            "needs_over": false
           }
         ],
         "others": [
@@ -92,7 +97,8 @@
         "totals": [
           {
             "text": "240 g", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+            "needs_over": false
           }
         ],
         "others": []
@@ -107,7 +113,8 @@
         "totals": [
           {
             "text": "1½", "weight_text": null, "item_size": "each", "note": null, "region_tag": null,
-            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": "2"
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": "2",
+            "needs_over": false
           }
         ],
         "others": []
@@ -122,7 +129,8 @@
         "totals": [
           {
             "text": "300 ml", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+            "needs_over": false
           }
         ],
         "others": []
@@ -138,7 +146,8 @@
         "totals": [
           {
             "text": "45 g", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-            "translation": null, "assumed": null, "has_range": true, "not_scaled": false, "buy_text": null
+            "translation": null, "assumed": null, "has_range": true, "not_scaled": false, "buy_text": null,
+            "needs_over": false
           }
         ],
         "others": []
@@ -152,7 +161,8 @@
         "totals": [
           {
             "text": "1 pinch", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-            "translation": null, "assumed": null, "has_range": false, "not_scaled": true, "buy_text": null
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": true, "buy_text": null,
+            "needs_over": false
           }
         ],
         "others": [
@@ -180,7 +190,8 @@
         "totals": [
           {
             "text": "⅓ cup", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+            "needs_over": false
           }
         ],
         "others": [

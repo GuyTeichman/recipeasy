@@ -281,6 +281,22 @@ def test_values_past_the_bounds_are_refused_naming_the_field(fields, loc, stored
     assert error.value.loc == loc
 
 
+@pytest.mark.parametrize('title', ['a' * 50, '  ' + 'a' * 50 + ' ', 'ע' * 50])
+def test_a_title_of_50_characters_is_valid(title):
+    validate_recipe(Recipe(id='r1', title=title))  # no error
+
+
+def test_a_longer_title_is_refused_unless_it_was_stored_and_is_unchanged():
+    long = Recipe(id='r1', title='a' * 51)
+    for before in (None, Recipe(id='r1', title='Fig loaf'), Recipe(id='r1', title='b' * 51)):
+        with pytest.raises(InvalidFieldError, match='at most 50 characters, and this is 51') as error:
+            validate_recipe(long, before=before)
+        assert error.value.loc == ('title',)
+    validate_recipe(long, before=long)
+    validate_recipe(long, before=Recipe(id='r1', title=' ' + 'a' * 51 + ' '))  # the form trims
+    validate_recipe(long, stored=True)
+
+
 # ---- the quantity a line saved with text alone stores (#17), unit-aware ----
 
 

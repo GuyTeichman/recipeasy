@@ -9484,7 +9484,8 @@
         "properties": {
           "title": {
             "type": "string",
-            "title": "Title"
+            "title": "Title",
+            "description": "At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged"
           },
           "description": {
             "anyOf": [
@@ -10608,7 +10609,7 @@
               }
             ],
             "title": "Quantity",
-            "description": "For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, or a lone bracketed amount in `unit`; null when the text has none; refused when the text names another unit than `unit`, as '1/2 cup' on a line in g)"
+            "description": "For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, an amount in two units as their sum ('1 lb 2 oz' in lb is 1.125), or a lone bracketed amount in `unit`; null when the text has none; refused when the text names another unit than `unit`, as '1/2 cup' on a line in g)"
           },
           "unit": {
             "anyOf": [
@@ -11030,7 +11031,7 @@
               }
             ],
             "title": "Quantity",
-            "description": "For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, or a lone bracketed amount in `unit`; null when the text has none; refused when the text names another unit than `unit`, as '1/2 cup' on a line in g)"
+            "description": "For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, an amount in two units as their sum ('1 lb 2 oz' in lb is 1.125), or a lone bracketed amount in `unit`; null when the text has none; refused when the text names another unit than `unit`, as '1/2 cup' on a line in g)"
           },
           "unit": {
             "anyOf": [
@@ -12579,7 +12580,8 @@
         "properties": {
           "title": {
             "type": "string",
-            "title": "Title"
+            "title": "Title",
+            "description": "At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged"
           },
           "description": {
             "anyOf": [
@@ -13113,7 +13115,8 @@
         "properties": {
           "title": {
             "type": "string",
-            "title": "Title"
+            "title": "Title",
+            "description": "At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged"
           },
           "description": {
             "anyOf": [
@@ -14241,7 +14244,7 @@
           "name": {
             "type": "string",
             "title": "Name",
-            "description": "Unique among the base's variants, compared by name key"
+            "description": "Unique among the recipe's variants, compared by name key. At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged"
           },
           "operations": {
             "items": {
@@ -15454,6 +15457,11 @@
             ],
             "title": "Buy Text",
             "description": "The whole items to buy where the count shown (`translation`'s if set, else `text`) is a fraction: '2' for '1½', '2 cloves' for '1½ cloves'. The recipes still need the fraction: say so beside it. Null for a whole count, a weight, a volume and a free-text unit, and in a share"
+          },
+          "needs_over": {
+            "type": "boolean",
+            "title": "Needs Over",
+            "description": "The count shown is a little under the need, as rounding left it ('2' for 2.1): say so beside it. Never with `buy_text`, for a weight or a volume, or in a share; a `translation` is approximate anyway"
           }
         },
         "type": "object",
@@ -15467,7 +15475,8 @@
           "assumed",
           "has_range",
           "not_scaled",
-          "buy_text"
+          "buy_text",
+          "needs_over"
         ],
         "title": "ShoppingTotalView",
         "description": "Parts of one ingredient added up, ready to show as a recipe line is: '563 g', '6 large Egg (300 g)', a count\nwith no weight per item ('7.5'), a free-text unit ('6 cans'), or an amount word ('2 pinches')."
@@ -17519,7 +17528,7 @@
           "name": {
             "type": "string",
             "title": "Name",
-            "description": "Unique among the recipe's variants, compared by name key"
+            "description": "Unique among the recipe's variants, compared by name key. At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged"
           },
           "operations": {
             "items": {
@@ -18148,7 +18157,7 @@
           "name": {
             "type": "string",
             "title": "Name",
-            "description": "Unique among the recipe's variants, compared by name key"
+            "description": "Unique among the recipe's variants, compared by name key. At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged"
           },
           "operations": {
             "items": {

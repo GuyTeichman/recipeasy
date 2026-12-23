@@ -43,7 +43,8 @@ def proxy(server) -> Iterator[Proxy]:
             if state.down:
                 response = httpx.Response(502)
             else:
-                sent = {k: v for k, v in self.headers.items() if k.lower() not in ('host', 'connection')}
+                # Without the page's origin, which is the proxy's: the server refuses a POST from any but its own.
+                sent = {k: v for k, v in self.headers.items() if k.lower() not in ('host', 'connection', 'origin')}
                 response = httpx.request(self.command, server.url + self.path, content=body, headers=sent)
             try:
                 self.send_response(response.status_code)
@@ -112,3 +113,33 @@ def test_a_502_from_the_proxy_shows_the_saved_recipe_and_the_fresh_one_once_back
     page.goto(f'{proxy.url}{path}/variants/new')
     expect(page.get_by_label('Variant name')).to_be_visible()
     expect(page.get_by_text('Bake until deep brown.')).to_be_visible()
+
+
+def test_a_shopping_list_stays_usable_when_reading_it_again_gets_no_answer(page: Page, proxy: Proxy):
+    """A phone woken in the shop, the server out of reach (#380): the list is not in the offline copy."""
+    api = proxy.server.api
+    sugar = api.post('/api/ingredients', json={'name': 'Test sugar'}).json()['id']
+    lines = [{'ingredient_id': sugar, 'quantity_text': '150', 'unit': 'g'}]
+    recipe = api.post('/api/recipes', json={'title': 'Invented oat squares', 'lines': lines}).json()['id']
+    page.goto(proxy.url)
+    wait_until_answered_offline(page, '/api/units')
+    page.goto(f'{proxy.url}/shopping-list?r={recipe}')
+    tick = page.get_by_role('checkbox', name='Test sugar')
+    expect(tick).to_be_visible()
+
+    proxy.down = True
+    page.evaluate("window.dispatchEvent(new Event('visibilitychange'))")  # the app is looked at again
+    alert = page.get_by_role('alert').filter(has_text='the list')
+    expect(alert).to_have_text('Could not update the list; showing it as last loaded.')
+    settings = page.locator('.list-settings')
+    expect(settings).not_to_have_attribute('open', '')
+    expect(page.get_by_role('button', name='Copy as text')).to_be_visible()
+    expect(page.get_by_role('button', name='Print')).to_be_visible()
+    tick.click()
+    expect(page.get_by_text('0 left to buy')).to_be_visible()
+
+    proxy.down = False
+    page.evaluate("window.dispatchEvent(new Event('online'))")
+    expect(alert).to_have_count(0)
+    expect(settings).not_to_have_attribute('open', '')
+    expect(tick).to_be_checked()

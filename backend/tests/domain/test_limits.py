@@ -14,6 +14,7 @@ SOURCE = Path(recipeasy.__file__).parent
 @pytest.mark.parametrize(
     ('name', 'value'),
     [
+        ('MAX_TITLE', 50),
         ('MAX_DURATION_S', 31_622_400),  # 366 days of 86 400 s
         ('MIN_COMPLEXITY', 1),
         ('MAX_COMPLEXITY', 10),

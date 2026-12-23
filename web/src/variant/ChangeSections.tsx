@@ -19,22 +19,31 @@ import { InsertStep, StepFields } from '../recipe-form/StepsSection';
 import { TagRow } from '../recipe-form/TagsSection';
 import { TextField } from '../recipe-form/TextField';
 import type { KnownTags } from '../recipe-form/useKnownTags';
-import { ChangeCard, LeftOutRow, ReadRow, RowBadge, WasLine } from './ChangeRows';
+import { ChangeCard, LeftOutRow, ReadRow, RowBadge, type RowMark, WasLine } from './ChangeRows';
 import { changeButtonId, removeButtonId, restoreButtonId } from './rowIds';
-import { bringBack, followBase, lineWords, rowOrder, type RowSection, stepWords } from './rows';
+import {
+  bringBack,
+  type Follow,
+  refollow,
+  undoChange,
+  lineWords,
+  rowOrder,
+  type RowSection,
+  stepWords,
+} from './rows';
 
 /** What the variant's sections work with: its form, its base, and what its patch changes now. */
 export interface VariantForm {
   form: FormTools;
-  /** The draft the editor opened on. */
-  initial: RecipeDraft;
-  /** The base as a draft: what an undone change goes back to. */
-  baseDraft: RecipeDraft;
+  /** The base, and what still follows it. */
+  follow: Follow;
   /** The base's and the added lines and steps the patch changes, by id. */
   touched: ReadonlySet<string>;
-  /** Whether the stored patch has a change of this line or step (by id) or detail (by name). */
-  hasStored: (target: string) => boolean;
-  /** Drop the stored change of this line, step or detail, if there is one. */
+  /** Of those, steps changed only because they used something left out. */
+  dependents: ReadonlySet<string>;
+  /** Lines and steps a change under "Needs review" was pointed at, and what it does to them. */
+  pointed: ReadonlyMap<string, RowMark>;
+  /** Say that this line, step (by id) or detail (by name) follows the base again. */
   forget: (target: string) => void;
 }
 
@@ -46,13 +55,16 @@ const rowId = (section: RowSection, key: string) => `row-${section}-${key}`;
  * is typed makes them the base's again; one with an error opens, so the error is seen.
  */
 function useRows(section: RowSection, variant: VariantForm) {
-  const { form, initial, baseDraft, touched, hasStored, forget } = variant;
+  const { form, follow, touched, pointed, forget } = variant;
+  const { baseDraft } = follow;
   const { draft, errors, update, focusNext, removeItem } = form;
   const items: { key: string }[] = draft[section];
   const baseItems: { key: string }[] = baseDraft[section];
   const inBase = new Set(baseItems.map((item) => item.key));
   const inDraft = new Set(items.map((item) => item.key));
   const changed = (key: string) => inBase.has(key) && inDraft.has(key) && touched.has(key);
+
+  const pointedMark = (key: string) => (inDraft.has(key) ? pointed.get(key) : undefined);
 
   const [open, setOpen] = useState<ReadonlySet<string>>(
     () => new Set(items.map((item) => item.key).filter(changed)),
@@ -100,6 +112,9 @@ function useRows(section: RowSection, variant: VariantForm) {
     inBase,
     inDraft,
     changed,
+    /** What a change under "Needs review" does to a row, and the words for it. */
+    pointedMark,
+    pointedNote: (key: string) => pointedMark(key) && 'By the change under “Needs review”.',
     isOpen,
     openRow: (key: string) => {
       setRowOpen(key, true);
@@ -135,23 +150,12 @@ function useRows(section: RowSection, variant: VariantForm) {
     undo: (key: string) => {
       forget(key);
       setRowOpen(key, false);
-      update(followBase(draft, baseDraft, section, key), `${section}.${key}`);
+      update(undoChange(section, key, draft, follow), `${section}.${key}`);
       focusNext(changeButtonId(rowId(section, key)));
     },
     restore: (key: string) => {
       forget(key);
-      const steps = new Set(draft.steps.map((step) => step.key).filter((k) => touched.has(k)));
-      update(
-        bringBack(section, key, {
-          draft,
-          baseDraft,
-          initial,
-          order,
-          changedSteps: steps,
-          hasStored,
-          leftFrom: leftFrom.get(key),
-        }),
-      );
+      update(bringBack(section, key, { draft, follow, order, leftFrom: leftFrom.get(key) }));
       focusNext(changeButtonId(rowId(section, key)));
     },
   };
@@ -191,9 +195,18 @@ export function VariantLines({
   /** Names of sub-recipes' variants, by id. */
   variantNames: ReadonlyMap<string, string>;
 } & LineParts) {
-  const { form, baseDraft } = variant;
+  const { form } = variant;
+  const { baseDraft } = variant.follow;
   const { draft, update, focusNext, move } = form;
   const rows = useRows('lines', variant);
+  // Retyping a rescaled line's amount ends its rescale, and typing it back brings it back: the steps
+  // that take an amount of the line read accordingly.
+  const { follow } = variant;
+  const lineForm: FormTools = {
+    ...form,
+    update: (next, ...paths) =>
+      update(refollow({ draft, follow }, { draft: next, follow }), ...paths),
+  };
   const words = (line: LineDraft) => lineWords(line, parts.units, variantNames);
   const baseLines = new Map(baseDraft.lines.map((line) => [line.key, line]));
   const draftLines = new Map(draft.lines.map((line, index) => [line.key, { line, index }]));
@@ -236,6 +249,8 @@ export function VariantLines({
                   key={key}
                   {...common}
                   added={added}
+                  mark={added ? 'added' : rows.pointedMark(key)}
+                  note={rows.pointedNote(key)}
                   onChange={() => rows.openRow(key)}
                   onRemove={() => (added ? rows.removeAdded(key) : rows.leaveOut(key))}
                 >
@@ -254,13 +269,14 @@ export function VariantLines({
                 key={key}
                 label={label}
                 words={said}
-                mark={added ? 'added' : changed ? 'changed' : undefined}
+                mark={added ? 'added' : changed ? 'changed' : rows.pointedMark(key)}
                 was={changed && was ? was.filter(Boolean).join(' ') : undefined}
+                note={rows.pointedNote(key)}
                 onUndo={changed ? () => rows.undo(key) : undefined}
                 onClose={!changed && line.item !== null ? () => rows.closeRow(key) : undefined}
                 onRemove={added ? undefined : () => rows.leaveOut(key)}
               >
-                <LineFields form={form} line={line} index={at.index} {...parts} />
+                <LineFields form={lineForm} line={line} index={at.index} {...parts} />
                 {added && (
                   <ItemActions
                     idBase={inputId(`lines.${key}`)}
@@ -321,7 +337,8 @@ export function VariantSteps({
   /** Insert an empty step at this place among the variant's steps and focus it; returns its key. */
   onInsert: (index: number) => string;
 }) {
-  const { form, baseDraft } = variant;
+  const { form, dependents } = variant;
+  const { baseDraft } = variant.follow;
   const { draft, move } = form;
   const rows = useRows('steps', variant);
   const baseSteps = new Map(baseDraft.steps.map((step) => [step.key, step]));
@@ -379,6 +396,8 @@ export function VariantSteps({
                 label={label}
                 words={said}
                 added={added}
+                mark={added ? 'added' : rows.pointedMark(key)}
+                note={rows.pointedNote(key)}
                 onChange={() => rows.openRow(key)}
                 onRemove={() => (added ? rows.removeAdded(key) : rows.leaveOut(key))}
               >
@@ -393,8 +412,14 @@ export function VariantSteps({
               key={key}
               label={label}
               words={said}
-              mark={added ? 'added' : changed ? 'changed' : undefined}
+              mark={added ? 'added' : changed ? 'changed' : rows.pointedMark(key)}
               was={changed && baseStep ? wasStep(baseStep, step) : undefined}
+              note={
+                rows.pointedNote(key) ??
+                (changed &&
+                  dependents.has(key) &&
+                  'Marked because it used what you left out: the variant keeps its own version of this step. Undo makes it follow the base.')
+              }
               onUndo={changed ? () => rows.undo(key) : undefined}
               onClose={!changed && step.text.trim() ? () => rows.closeRow(key) : undefined}
               onRemove={added ? undefined : () => rows.leaveOut(key)}
@@ -488,7 +513,8 @@ export function VariantDetails({
   /** The variant's own fields, last. */
   children?: ReactNode;
 }) {
-  const { form, baseDraft, forget } = variant;
+  const { form, forget } = variant;
+  const { baseDraft } = variant.follow;
   const { draft, update, focusNext, describedBy } = form;
   const weighNudge = wantsMeasuredWeight(draft, units);
   const detail = (paths: RecipePath[], unit: string, input: ReactNode) => {
@@ -585,10 +611,13 @@ export function VariantDetails({
 export function VariantTags({
   form,
   base,
+  tagIds,
   knownTags,
 }: {
   form: FormTools;
   base: RecipeOut;
+  /** The stored id of each draft tag known to have one, by form key. */
+  tagIds: ReadonlyMap<string, string>;
   knownTags: KnownTags;
 }) {
   const { draft, update, focusNext } = form;
@@ -596,6 +625,8 @@ export function VariantTags({
   const [typed, setTyped] = useState<ReadonlySet<string>>(new Set());
   const inBase = new Set(base.tags.map((tag) => tag.id));
   const inDraft = new Set(draft.tags.map((tag) => tag.key));
+  // The base's tag left out and typed again is not left out; its input stays while it is open.
+  const typedAgain = new Set(draft.tags.map((tag) => tagIds.get(tag.key)));
   const drop = (key: string) => ({ ...draft, tags: draft.tags.filter((tag) => tag.key !== key) });
   const added = draft.tags.filter((tag) => !inBase.has(tag.key));
   const id = (key: string) => `row-tags-${key}`;
@@ -618,7 +649,7 @@ export function VariantTags({
             >
               <bdi>{tag.name}</bdi>
             </ReadRow>
-          ) : (
+          ) : typedAgain.has(tag.id) ? null : (
             <LeftOutRow
               key={tag.id}
               id={id(tag.id)}
