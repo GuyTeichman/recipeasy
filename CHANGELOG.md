@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- The backup made just before an update is no longer deleted by another backup later the same day (#282). The newest backup made by each of the last 3 versions of Recipeasy is now kept, besides the daily, weekly and monthly ones: it is the only way back if an update fails.
+
 ## [0.5.0] - 2026-12-22
 
 ### Added

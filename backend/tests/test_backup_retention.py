@@ -60,3 +60,29 @@ def test_a_same_second_suffix_still_counts_by_its_time():
 
 def test_nothing_to_keep_from_nothing():
     assert snapshots_to_keep([]) == set()
+
+
+def test_the_last_snapshot_before_an_update_outlives_a_later_one_the_same_day():
+    # 0.4.0's last snapshot at 14:00, just before the update; 0.5.0 backs up at 15:00 and 22:00.
+    versions = {
+        at('2026-12-10', 3): '0.4.0',
+        at('2026-12-10', 14): '0.4.0',
+        at('2026-12-10', 15): '0.5.0',
+        at('2026-12-10', 22): '0.5.0',
+    }
+    assert snapshots_to_keep(versions, versions) == {at('2026-12-10', 14), at('2026-12-10', 22)}
+
+
+def test_only_the_last_three_versions_keep_theirs():
+    versions = {
+        at('2026-12-10', 1): '0.2.0',
+        at('2026-12-10', 2): '0.3.0',
+        at('2026-12-10', 3): '0.4.0',
+        at('2026-12-10', 4): '0.5.0',
+    }
+    assert snapshots_to_keep(versions, versions) == {at('2026-12-10', hour) for hour in (2, 3, 4)}
+
+
+def test_a_snapshot_whose_version_is_not_known_takes_no_versions_place():
+    names = [at('2026-12-10', hour) for hour in (1, 2, 3)]
+    assert snapshots_to_keep(names, {names[0]: '0.4.0'}) == {names[0], names[2]}

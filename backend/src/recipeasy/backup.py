@@ -26,8 +26,10 @@ or by the next run if the process died. The backup folder itself is never create
 cannot turn into a folder on the wrong disk.
 
 Retention keeps the newest snapshot of each of the last 7 days, 4 ISO weeks and 12 months that have one (UTC),
-as restic's `forget` counts them, and never the newest snapshot. Only folders named and filled as snapshots
-are ever deleted.
+as restic's `forget` counts them, and the newest snapshot made by each of the last 3 app versions (#282): the last
+one before an update is the only way back from it, as the older version cannot open a migrated database, so a later
+backup the same day must not replace it. The newest snapshot is never deleted. Only folders named and filled as
+snapshots are ever deleted.
 
 Status lives in `<data dir>/backup-status.json`, a file rather than a table so it can be read when the
 database cannot. `BackupService` runs backups and reads the status; `BackupScheduler` checks every hour and
@@ -47,7 +49,7 @@ import sqlite3
 import sys
 import tempfile
 import threading
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from importlib import metadata
@@ -72,6 +74,8 @@ CHECK_INTERVAL_S = 60 * 60
 # The status turns stale when the last success is older than this: two nights missed.
 STALE_AFTER = timedelta(hours=48)
 KEEP_DAILY, KEEP_WEEKLY, KEEP_MONTHLY = 7, 4, 12
+KEEP_VERSIONS = 3
+_UNKNOWN_VERSION = 'unknown'
 # How long shutting down waits for a backup in progress before leaving it to die with the process.
 STOP_TIMEOUT_S = 120
 
@@ -184,8 +188,11 @@ def _snapshot_key(name: str) -> tuple[datetime, int] | None:
     return moment, int(match.group(2) or 1)
 
 
-def snapshots_to_keep(names: Iterable[str]) -> set[str]:
+def snapshots_to_keep(names: Iterable[str], versions: Mapping[str, str] | None = None) -> set[str]:
     """The snapshots retention keeps: the newest of each of the last 7 days, 4 ISO weeks, 12 months with one.
+
+    Also the newest by each of the last 3 app versions, from `versions` (snapshot name to the version that made it;
+    one whose version is not known is left out): the last backup before each update.
 
     Buckets are counted only where a snapshot exists, as restic's `forget` does, so a month with no backups
     (the drive was away) does not age the older ones out.
@@ -212,7 +219,26 @@ def snapshots_to_keep(names: Iterable[str]) -> set[str]:
                 break
             seen.append(bucket)
             kept.add(name)
-    return kept
+    by_version: dict[str, str] = {}
+    for _, name in dated:
+        version = (versions or {}).get(name)
+        if version is not None and len(by_version) < KEEP_VERSIONS:
+            by_version.setdefault(version, name)
+    return kept | set(by_version.values())
+
+
+def _snapshot_versions(backup_dir: Path, names: Iterable[str]) -> dict[str, str]:
+    """The app version that made each snapshot, by its manifest; one that cannot be read or does not say is left out."""
+    versions = {}
+    for name in names:
+        try:
+            version = read_manifest(backup_dir / name).get('app_version')
+        except BackupError:
+            log.warning('backup retention: the manifest of %s cannot be read, so its version is not known', name)
+            continue
+        if isinstance(version, str) and version and version != _UNKNOWN_VERSION:
+            versions[name] = version
+    return versions
 
 
 def list_snapshots(backup_dir: Path) -> list[str]:
@@ -232,7 +258,7 @@ def list_snapshots(backup_dir: Path) -> list[str]:
 def apply_retention(backup_dir: Path, *, protect: str) -> int:
     """Delete the snapshots retention does not keep (never `protect`); return how many are left."""
     names = list_snapshots(backup_dir)
-    keep = snapshots_to_keep(names) | {protect}
+    keep = snapshots_to_keep(names, _snapshot_versions(Path(backup_dir), names)) | {protect}
     left = len(names)
     for name in names:
         if name in keep:
@@ -493,7 +519,7 @@ def _app_version() -> str:
     try:
         return metadata.version('recipeasy')
     except metadata.PackageNotFoundError:
-        return 'unknown'
+        return _UNKNOWN_VERSION
 
 
 # ---- restoring ----
