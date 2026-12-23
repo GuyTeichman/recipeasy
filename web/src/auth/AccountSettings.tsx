@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useId, useState } from 'react';
+import { apiError } from '../api/errors';
 import { useChangePassword } from '../api/generated/recipeasy';
 import { useDrafts } from '../drafts/start';
 import { deleteVisibleDrafts } from '../drafts/store';
@@ -94,10 +95,7 @@ function SignOut() {
 }
 
 function fieldError(error: unknown, field: 'current' | 'new'): string | null {
-  const detail = (error as { info?: { detail?: unknown } } | null)?.info?.detail;
-  if (!Array.isArray(detail)) return null;
-  const found = detail.find((d: { loc?: unknown[] }) => d.loc?.[1] === field) as
-    { msg?: string } | undefined;
+  const found = apiError(error).problems?.find((problem) => problem.loc[1] === field);
   return found?.msg ?? null;
 }
 

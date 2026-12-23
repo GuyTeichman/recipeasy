@@ -21,16 +21,3 @@ export const stopped = (message: string): string => {
   const trimmed = message.trim();
   return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
 };
-
-/** Why the server refused a request, in its own words (a 422's first message); null if it gave none. */
-export function serverMessage(error: unknown): string | null {
-  const { info } = (error ?? {}) as { info?: { detail?: unknown } };
-  const detail = info?.detail;
-  const message =
-    typeof detail === 'string'
-      ? detail
-      : Array.isArray(detail) && typeof detail[0]?.msg === 'string'
-        ? (detail[0].msg as string)
-        : null;
-  return message !== null && message.trim() !== '' ? message : null;
-}
