@@ -11,6 +11,7 @@ All notable changes to this project are documented here. The format follows
 - Recipeasy keeps a log file, `logs/recipeasy.log` in the data dir: requests, imports, model calls, backups and errors, without any recipe's text. It used to drop most of these lines, and under the Windows task all of them (`docs/deploy.md`, *The log*).
 
 ### Changed
+- The ingredients moved from the top bar to Settings ("Open the ingredients"), as you go there to set one up, not every day. The bar now fits one line on a phone.
 - The "Pin offline" button is gone. Every recipe already opens offline, and the 10 you looked at last keep their photos and scale, as before; a device that has pins stored forgets them.
 - A recipe's diet tags name only the strictest of those that include one another (#409): a vegan recipe says "Vegan", not also "Vegetarian" and "Pescatarian", and one that is kosher for Passover not also "Kosher". A stricter tag that is unknown or no hides nothing, allergen tags are all still listed, and a search for vegetarian still finds vegan recipes.
 - The variant editor shows what a variant changes, in place (#377): the base's ingredients and steps are rows to read, each with Change and Leave out; a changed one says what it was and can be undone, a left-out one is struck through and can be restored, an added one is marked, and the Save button counts the changes. Undoing a change makes the line follow the base again. The base's title, description, notes and other details a variant cannot change are no longer on the page, and it says why the yield cannot be changed.

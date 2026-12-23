@@ -129,7 +129,7 @@ h3 {
   text-underline-offset: 0.3em;
 }
 
-/* On a phone the four links don't fit beside the name: the sections take a row of their own under
+/* On a phone the sections don't fit beside the name: the sections take a row of their own under
    the name and Settings, rather than Settings wrapping alone. */
 @media (max-width: 30rem) {
   .app-nav {

@@ -20,7 +20,8 @@ def test_a_tag_put_under_others_moves_its_recipe_to_their_shelves(page: Page, se
     expect(shelves.locator('h2')).to_have_text(['Possets 1'])
 
     # To the page through the app's own links, so what it read before is still cached.
-    page.get_by_role('link', name='Ingredients').click()
+    page.get_by_role('link', name='Settings').click()
+    page.get_by_role('link', name='Open the ingredients').click()
     page.get_by_role('link', name='Categories and tags').click()
     page.get_by_label('Find a tag').fill('posset')
     page.get_by_role('button', name='Edit Possets').click()
