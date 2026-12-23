@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
+import { apiError, checkServer, describeError } from '../api/errors';
 import { deleteVariant, useListVariants } from '../api/generated/recipeasy';
 import type { StaleOperationOut } from '../api/generated/recipeasy.schemas';
 import { EditLink } from '../offline/OfflineParts';
@@ -138,12 +139,11 @@ export function DeleteVariant({
       await queryClient.invalidateQueries();
       navigate(`/recipes/${recipeId}`);
     } catch (caught) {
-      const { status, info } = (caught ?? {}) as { status?: number; info?: { detail?: unknown } };
-      const detail = info?.detail;
+      // Used by another recipe: the server names it.
       setError(
-        status === 409 && typeof detail === 'string'
-          ? `Could not delete it: ${detail.replace(/\.$/, '')}.`
-          : 'Could not delete the variant. Check that the server is running, then try again.',
+        apiError(caught).status === 409
+          ? describeError(caught, { action: 'delete the variant', refused: 'delete it' })
+          : checkServer('Could not delete the variant'),
       );
       setDeleting(false);
     }
