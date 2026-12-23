@@ -6,6 +6,11 @@ tag that is gone: a merge points the operations at the kept tag, a delete drops 
 no longer exists means nothing). A variant whose operations this version cannot read is never rewritten, so while
 one may name the tag, the merge or delete is refused.
 
+A recipe's save names its tags by name, so one sent from before a merge, delete or rename would store the old tag
+again and put the recipe back on it. Each of them therefore raises the revision (#106) of the recipes that had the
+tag, so that save is refused; `updated_at` stays, as nothing else of the recipe changed. A patch names a tag by id,
+and one that is gone is refused.
+
 Every change rebuilds the resolved rows in the same transaction (`resolved.rebuild_all`): they hold each row's final
 tag set and its tag names as search text.
 
@@ -151,7 +156,7 @@ def update_tag(conn: sqlite3.Connection, tag: Tag, parents: Sequence[str] | None
     hierarchy rule the change would break (`domain.tag_hierarchy`).
     """
     with db.transaction(conn):
-        get_tag(conn, tag.id)
+        stored = get_tag(conn, tag.id)
         key = name_key(tag.name)
         if not key:
             raise InvalidFieldError(('name',), 'name must not be blank')
@@ -165,6 +170,8 @@ def update_tag(conn: sqlite3.Connection, tag: Tag, parents: Sequence[str] | None
             check_parents(tag, parents, current, _all_tags(conn) | {tag.id: tag})
         check_kind(tag, current.get(tag.id, ()) if parents is None else parents, current)
         conn.execute('UPDATE tag SET name = ?, name_key = ?, kind = ? WHERE id = ?', (tag.name, key, tag.kind, tag.id))
+        if key != name_key(stored.name):  # else the old name still finds this tag
+            _raise_revisions(conn, tag.id)
         if parents is not None:
             conn.execute('DELETE FROM tag_parent WHERE tag_id = ?', (tag.id,))
             restore_links(conn, {tag.id: parents})
@@ -195,6 +202,7 @@ def merge_tag(conn: sqlite3.Connection, tag_id: str, into_id: str) -> tuple[Tag,
                 for r in conn.execute('SELECT tag_id FROM recipe_tag WHERE recipe_id = ?', (row['base_recipe_id'],))
             }
             _store_operations(conn, variant, _merged_operations(variant.operations, base_tags, tag_id, into_id))
+        _raise_revisions(conn, tag_id)
         # A recipe that already has both keeps the one row it has of the kept tag.
         conn.execute(
             'INSERT OR IGNORE INTO recipe_tag (recipe_id, tag_id) SELECT recipe_id, ? FROM recipe_tag WHERE tag_id = ?',
@@ -215,6 +223,7 @@ def delete_tag(conn: sqlite3.Connection, tag_id: str) -> None:
         _refuse_unreadable_users(conn, get_tag(conn, tag_id))
         reattached = reattach_children(links(conn), tag_id, _all_tags(conn))
         _drop_from_patches(conn, tag_id)
+        _raise_revisions(conn, tag_id)
         conn.execute('DELETE FROM tag WHERE id = ?', (tag_id,))
         _replace_links(conn, reattached)
         resolved.rebuild_all(conn)
@@ -246,6 +255,14 @@ def seed_starter_tags(conn: sqlite3.Connection) -> None:
                 if entry.key in added
             },
         )
+
+
+def _raise_revisions(conn: sqlite3.Connection, tag_id: str) -> None:
+    """Raise the revision of every recipe that has the tag; call it before the tag goes."""
+    conn.execute(
+        'UPDATE recipe SET revision = revision + 1 WHERE id IN (SELECT recipe_id FROM recipe_tag WHERE tag_id = ?)',
+        (tag_id,),
+    )
 
 
 def _drop_from_patches(conn: sqlite3.Connection, tag_id: str) -> None:
