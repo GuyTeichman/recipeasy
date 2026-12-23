@@ -170,7 +170,7 @@
 .line.mark-removed,
 .step.mark-removed {
   color: var(--muted);
-  box-shadow: inset 3px 0 0 #b5482f;
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 .line.mark-changed,
