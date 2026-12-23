@@ -18,6 +18,7 @@ import {
   type DiffInput,
   type Operation,
   rescaledLines,
+  followOf,
   tagsNeedingIds,
   variantErrorsToForm,
 } from './patch';
@@ -1729,7 +1730,13 @@ describe('restoring a removed line under an edited step (review of #281)', () =>
     const opened = removeLine(full, 'l-salt');
     const back = bringBack('lines', 'l-salt', {
       draft: opened,
-      follow: { baseDraft: full, initial: opened, undone: new Set(), hasStored: () => false },
+      follow: followOf({
+        base: grown,
+        baseDraft: full,
+        initial: opened,
+        undone: new Set<string>(),
+        live: [],
+      }),
       order: full.lines.map((l) => l.key),
     });
     const draft = editStep(back, 's-dust', { text: 'Dust with the salt, lightly.' });

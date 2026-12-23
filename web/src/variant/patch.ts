@@ -28,7 +28,7 @@ import {
   toRequest,
 } from '../recipe-form/draft';
 import { RECIPE_FIELDS, RECIPE_PATHS } from '../recipe-form/fields';
-import { recipeNameKey } from '../recipe-form/names';
+import { nameKey } from '../recipe-form/names';
 import { type Follow, follows, stepState, usedPortions } from './rows';
 
 /** One patch operation, as the variant API takes and returns it. */
@@ -65,6 +65,8 @@ export interface DiffInput {
    * change only rescales a line (#377).
    */
   undone?: ReadonlySet<string>;
+  /** The operations of `keep` pointed at another line or step: a rescale among them moves what steps take. */
+  pointed?: readonly Operation[];
 }
 
 export interface Diff {
@@ -228,6 +230,34 @@ export const sameOps = (a: readonly Operation[], b: readonly Operation[]) =>
   JSON.stringify(a.map((op) => JSON.stringify(op)).sort()) ===
   JSON.stringify(b.map((op) => JSON.stringify(op)).sort());
 
+/** What a base step's text and amounts follow, from the operations that apply (`live`) and what was undone. */
+export function followOf({
+  live,
+  pointed = [],
+  ...from
+}: Pick<Follow, 'base' | 'baseDraft' | 'initial' | 'undone'> & {
+  live: readonly Operation[];
+  /** The operations under "Needs review" pointed at another line or step. */
+  pointed?: readonly Operation[];
+}): Follow {
+  return {
+    ...from,
+    hasStored: (id) => live.some((op) => targetOf(op) === id),
+    rescales: factorsOf(live),
+    pointed: factorsOf(pointed),
+  };
+}
+
+/** The factors of each line's rescales, in order. */
+function factorsOf(operations: readonly Operation[]): Map<string, number[]> {
+  const factors = new Map<string, number[]>();
+  for (const op of operations) {
+    if (op.op !== 'rescale_line') continue;
+    factors.set(op.line_id, [...(factors.get(op.line_id) ?? []), op.factor]);
+  }
+  return factors;
+}
+
 /** The patch that turns `base` into `draft`; see the module comment for what it can express. */
 export function diffToOperations(input: DiffInput): Diff {
   const { base, initial, draft, previous, stale, keep, tagIds, mintId } = input;
@@ -352,12 +382,7 @@ export function diffToOperations(input: DiffInput): Diff {
   if (!baseOrderKept(baseStepIds, [...draftStepKeys])) inexpressible.push('step_order');
 
   const initialSteps = byKey(initial.steps);
-  const follow: Follow = {
-    baseDraft,
-    initial,
-    undone,
-    hasStored: (id) => live.some((op) => targetOf(op) === id),
-  };
+  const follow = followOf({ base, baseDraft, initial, live, undone, pointed: input.pointed });
   // A base step as it is once this patch's removals have dropped their inputs from it.
   // Read as the form would send it (trimmed text, minutes back to seconds), so only edits differ.
   const baseSteps = new Map<string, StepFields>(
@@ -647,13 +672,12 @@ export function tagsNeedingIds(
   for (const tag of tags) {
     const kept = stored.get(tag.key);
     const same = (other: TagOut) => other.name === tag.name.trim() && other.kind === tag.kind;
-    // One typed that is a known one, by the name key the server finds it by, is that one.
+    // One typed that is a known one, by the name key the server finds a tag by (accents count), is that one.
     const match =
       kept !== undefined && same(kept)
         ? kept
         : known.find(
-            (other) =>
-              recipeNameKey(other.name) === recipeNameKey(tag.name) && other.kind === tag.kind,
+            (other) => nameKey(other.name) === nameKey(tag.name) && other.kind === tag.kind,
           );
     if (match !== undefined) {
       ids.set(tag.key, match.id);

@@ -24,6 +24,7 @@ import { changeButtonId, removeButtonId, restoreButtonId } from './rowIds';
 import {
   bringBack,
   type Follow,
+  refollow,
   undoChange,
   lineWords,
   rowOrder,
@@ -198,6 +199,14 @@ export function VariantLines({
   const { baseDraft } = variant.follow;
   const { draft, update, focusNext, move } = form;
   const rows = useRows('lines', variant);
+  // Retyping a rescaled line's amount ends its rescale, and typing it back brings it back: the steps
+  // that take an amount of the line read accordingly.
+  const { follow } = variant;
+  const lineForm: FormTools = {
+    ...form,
+    update: (next, ...paths) =>
+      update(refollow({ draft, follow }, { draft: next, follow }), ...paths),
+  };
   const words = (line: LineDraft) => lineWords(line, parts.units, variantNames);
   const baseLines = new Map(baseDraft.lines.map((line) => [line.key, line]));
   const draftLines = new Map(draft.lines.map((line, index) => [line.key, { line, index }]));
@@ -267,7 +276,7 @@ export function VariantLines({
                 onClose={!changed && line.item !== null ? () => rows.closeRow(key) : undefined}
                 onRemove={added ? undefined : () => rows.leaveOut(key)}
               >
-                <LineFields form={form} line={line} index={at.index} {...parts} />
+                <LineFields form={lineForm} line={line} index={at.index} {...parts} />
                 {added && (
                   <ItemActions
                     idBase={inputId(`lines.${key}`)}

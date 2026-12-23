@@ -54,12 +54,13 @@ import {
   type Inexpressible,
   type Operation,
   rescaledLines,
+  followOf,
   sameOps,
   tagsNeedingIds,
   targetOf,
   variantErrorsToForm,
 } from '../variant/patch';
-import { countChanges, metaChanges } from '../variant/rows';
+import { countChanges, metaChanges, refollow } from '../variant/rows';
 import { SubRecipeVariantSelect } from '../variant/SubRecipeVariantSelect';
 import { useNames } from '../variant/useNames';
 import { NewVariantPhoto, type PhotoNotSaved, VariantPhotoEditor } from '../variant/VariantPhoto';
@@ -235,6 +236,12 @@ interface BrokenOp {
   removed: boolean;
 }
 
+/** The operations under "Needs review" the cook pointed at another line or step: the save applies them. */
+const pointedOf = (broken: readonly BrokenOp[]): Operation[] =>
+  broken.flatMap(({ stale, operation, removed }) =>
+    removed || operation === stale.operation ? [] : [operation],
+  );
+
 function VariantEditor({
   variant,
   resolvedTags,
@@ -306,6 +313,7 @@ function VariantEditor({
       tagIds,
       mintId: () => crypto.randomUUID(),
       undone,
+      pointed: pointedOf(broken),
     });
   const knownTags = useMemo(() => [...base.tags, ...resolvedTags], [base.tags, resolvedTags]);
   const backTo = variant ? `/recipes/${base.id}/variants/${variant.id}` : `/recipes/${base.id}`;
@@ -432,6 +440,10 @@ function VariantEditor({
     () => tagsNeedingIds(draft.tags, knownTags),
     [draft.tags, knownTags],
   );
+  const pointedOps = useMemo(() => pointedOf(broken), [broken]);
+  const followWith = (pointed: readonly Operation[]) =>
+    followOf({ base, baseDraft, initial, live, undone, pointed });
+  const follow = followWith(pointedOps);
   // What the edits change now, to mark and count; a broken change cannot be pointed at any of it either.
   const changes = useMemo(
     () =>
@@ -445,8 +457,9 @@ function VariantEditor({
         tagIds,
         mintId: () => crypto.randomUUID(),
         undone,
+        pointed: pointedOps,
       }),
-    [base, initial, draft, previous, staleIndexes, tagIds, undone],
+    [base, initial, draft, previous, staleIndexes, tagIds, undone, pointedOps],
   );
   // Unsaved is what a save would store otherwise than it is, or would refuse: not a form that only
   // reads differently (an undone edit can leave a step's inputs in another order).
@@ -477,20 +490,15 @@ function VariantEditor({
 
   // Changes under "Needs review" pointed at another line or step: the save applies them there.
   const pointed = new Map<string, RowMark>(
-    broken.flatMap(({ stale: { operation: lost }, operation, removed }) => {
-      const target = removed || operation === lost ? null : targetOf(operation);
+    pointedOps.flatMap((operation) => {
+      const target = targetOf(operation);
       const mark = operation.op.startsWith('remove_') ? 'left-out' : 'changed';
       return target === null ? [] : [[target, mark]];
     }),
   );
   const rows: VariantForm = {
     form,
-    follow: {
-      baseDraft,
-      initial,
-      undone,
-      hasStored: (id) => live.some((op) => targetOf(op) === id),
-    },
+    follow,
     touched: changes.touched,
     dependents: changes.dependents,
     pointed,
@@ -516,7 +524,12 @@ function VariantEditor({
           broken={broken}
           touched={changes.touched}
           describe={(b) => describeStale(b.stale, names)}
-          onChange={setBroken}
+          onChange={(next) => {
+            setBroken(next);
+            // A rescale pointed at a line moves the amounts steps take of it, and back.
+            const after = { draft, follow: followWith(pointedOf(next)) };
+            form.update(refollow({ draft, follow }, after));
+          }}
         />
       )}
       {units.isError && (
