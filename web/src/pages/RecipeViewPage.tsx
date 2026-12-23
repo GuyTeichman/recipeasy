@@ -1,6 +1,6 @@
 import { apiError, checkServer } from '../api/errors';
 import { useCanWrite } from '../auth/session';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useGetVariant, useViewRecipe, useViewVariant } from '../api/generated/recipeasy';
 import {
@@ -890,7 +890,8 @@ function useSaveNotice(): SavedState | null {
 /** The notice a save with over-use warnings opens the recipe with, focused so a screen reader reads it. */
 function SaveNotice({ names }: { names: string[] }) {
   const notice = useRef<HTMLParagraphElement>(null);
-  useEffect(() => notice.current?.focus(), []);
+  // In the step that shows it: after a paint, the page's heading would have taken focus first.
+  useLayoutEffect(() => notice.current?.focus(), []);
   return (
     <p className="save-notice" role="status" tabIndex={-1} ref={notice}>
       Saved, but the method uses more than all of {listed(names)}. Check the portions of its steps.

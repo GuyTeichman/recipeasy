@@ -9,6 +9,7 @@ import { setSession } from '../auth/session';
 import { reportReachable } from '../offline/connection';
 import { createQueryClient } from '../queryClient';
 import { type Answer, fakeApi, type Routes } from '../test/fakeApi';
+import { justAfter } from '../test/justAfter';
 import { renderApp } from '../test/render';
 
 // Suggesting type tags for untagged recipes (#288), with invented recipes and a small hierarchy.
@@ -435,6 +436,19 @@ describe('suggest type tags', () => {
     // The last one: nothing is left to review, so to the top of the page.
     press(within(curd).getByRole('button', { name: 'Dismiss' }));
     expect(screen.getByRole('heading', { name: 'Suggest type tags' })).toHaveFocus();
+  });
+
+  it('is on the review the moment a run ends, not on the page', async () => {
+    serve();
+    renderApp('/suggest-tags');
+    await start();
+    expect(screen.getByText(/^Asking about/)).toHaveFocus();
+    const review = () => screen.queryByRole('heading', { name: 'To review (3)' });
+    const focused = await justAfter(
+      () => review() !== null && screen.queryByText(/^Asking about/) === null,
+      () => document.activeElement,
+    );
+    expect(focused).toBe(review());
   });
 
   it('leaves the focus where the cook moved it while tags were added', async () => {
