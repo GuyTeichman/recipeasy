@@ -298,6 +298,8 @@ def test_a_parsed_amount_saves_as_it_is_read(text, expected):
         '1 cup plus 2 tbsp flour',  # two amounts added: neither alone is the quantity
         '1 cup + 2 tbsp sugar',
         '1 lb 2-oz beef',
+        '1 cup 240 ml (100 ml) milk',  # the third amount is not the first
+        '1 cup 240 ml / 2 fl oz milk',
         '1 lb two oz beef',
         '1 lb half an oz beef',
         '1 cup minus 2 tbsp flour',
@@ -365,6 +367,16 @@ def test_a_second_number_that_is_no_further_amount_leaves_the_first_as_read(text
         # 1 US cup = 236.6 ml, 200 g = 7.05 oz, 1 oz = 28.3 g: each second amount says the first again.
         ('1 cup 240 ml milk', '1 cup 240 ml', 1, 'us_cup', 'milk', ParsedAmount('240 ml', 240, 'ml')),
         ('200 g 7 oz butter', '200 g 7 oz', 200, 'g', 'butter', ParsedAmount('7 oz', 7, 'oz')),
+        # 8 US fl oz are the cup again; 8 oz of weight cannot be compared with it, as in "1 cup (8 oz)".
+        (
+            '1 cup 240 ml (8 fl oz) milk',
+            '1 cup 240 ml (8 fl oz)',
+            1,
+            'us_cup',
+            'milk',
+            ParsedAmount('240 ml', 240, 'ml'),
+        ),
+        ('1 cup 240 ml / 8 oz milk', '1 cup 240 ml / 8 oz', 1, 'us_cup', 'milk', ParsedAmount('240 ml', 240, 'ml')),
         ('1 oz 28 g butter', '1 oz 28 g', 1, 'oz', 'butter', ParsedAmount('28 g', 28, 'g')),
     ],
 )

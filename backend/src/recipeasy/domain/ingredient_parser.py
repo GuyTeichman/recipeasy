@@ -417,7 +417,9 @@ class _Parser:
             lead.dual, dual_end, lead.dual_in_brackets = self._dual(pos)
             pos = dual_end
             if lead.dual is None:
-                lead.dual, pos = self._said_again(lead.first, pos)
+                if (again := self._said_again(lead.first, pos)) is None:
+                    return None
+                lead.dual, pos = again
         if _COMPOUND.match(line, pos) or self._amount_continues(lead.unit, pos):
             return None  # "1 cup plus 2 tbsp", "1 lb 2 oz": neither amount alone is the quantity
         lead.quantity_text = line[:pos].strip()
@@ -553,7 +555,9 @@ class _Parser:
             lead.first = _Amount(text.strip(), unit, implied, is_range=False)
             lead.dual, end, lead.dual_in_brackets = self._dual(end)
             if lead.dual is None:
-                lead.dual, end = self._said_again(lead.first, end)
+                if (again := self._said_again(lead.first, end)) is None:
+                    return None
+                lead.dual, end = again
         if _COMPOUND.match(self.line, end) or self._amount_continues(unit, end):
             return None  # "כוס או שתיים": a cup or two, neither alone the quantity
         lead.quantity_text = self.line[:end].strip()
@@ -719,13 +723,24 @@ class _Parser:
         number = _SPELLED_NUMBER.match(self.line, pos)
         return None if number is None else self._unit(number.end())
 
-    def _said_again(self, first: _Amount, pos: int) -> tuple[_Amount | None, int]:
-        """The amount right after the first that gives it in another unit ("1 cup 240 ml"), and where it ends."""
+    def _said_again(self, first: _Amount, pos: int) -> tuple[_Amount | None, int] | None:
+        """The amount right after the first that gives it in another unit ("1 cup 240 ml"), and where it ends.
+
+        Then any more in brackets or after a slash ("(8 fl oz)", "/ 8 fl oz"); None if one of those is not the first.
+        """
         read = self._amount_at(pos)
-        if read is None or read[0].unit.stored == first.unit.stored:
+        if read is None or read[0].unit.stored == first.unit.stored or not _may_agree(first, read[0], sure=True):
             return None, pos
-        again = any(_agrees(a, b) for a in _readings(first) for b in _readings(read[0]))
-        return read if again else (None, pos)
+        again, pos = read
+        while True:
+            more = self._bracketed_amount(pos)
+            if more is None and (slash := _SPACED_SLASH.match(self.line, pos)) is not None:
+                more = self._amount_at(slash.end())
+            if more is None:
+                return again, pos
+            if not _may_agree(first, more[0]):
+                return None
+            pos = more[1]
 
     def _amount_of(self, text: str, unit: _UnitRead, *, is_range: bool) -> _Amount:
         return _Amount(text.strip(), unit, _quantity(text.strip(), unit.stored), is_range)
@@ -846,6 +861,12 @@ def _agrees(a: _Amount, b: _Amount) -> bool | None:
         return None
     converted = convert(Quantity(a.quantity, unit_a), unit_b).amount
     return math.isclose(converted, b.quantity, rel_tol=_CONVERSION_TOLERANCE)
+
+
+def _may_agree(a: _Amount, b: _Amount, *, sure: bool = False) -> bool:
+    """Whether some reading of two amounts agrees; also, unless `sure`, whether they cannot be compared."""
+    results = [_agrees(x, y) for x in _readings(a) for y in _readings(b)]
+    return any(results) or (not sure and all(result is None for result in results))
 
 
 def _same_kind(a: _UnitRead, b: _UnitRead) -> bool:
