@@ -1,5 +1,6 @@
 import { QueryClient } from '@tanstack/react-query';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { type IDBPDatabase, openDB } from 'idb';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { RecipeOut } from '../api/generated/recipeasy.schemas';
 import { reportReachable } from '../offline/connection';
@@ -230,6 +231,35 @@ describe('the Drafts page', () => {
       }),
     ]);
     expect(await listDrafts()).toEqual([]);
+  });
+
+  it('names a draft a newer version made, and neither opens, uploads nor discards it (#363)', async () => {
+    const calls = api();
+    await stored({ form: { ...emptyDraft(), title: 'Oat biscuits' } });
+    // As a later version might store it: another shape, with none of the fields this one reads.
+    const newer = { id: 'd-newer', format: 2, userId: null, recipe: { name: 'Rye crackers' } };
+    // Closed at once: an open connection would block the next test's fresh database.
+    const raw = async <T,>(work: (db: IDBPDatabase) => Promise<T>) => {
+      const db = await openDB('recipeasy-drafts', 1);
+      return work(db).finally(() => db.close());
+    };
+    await raw((db) => db.put('drafts', newer));
+    renderApp('/drafts');
+
+    const item = (await screen.findByText(/Kept by a newer version of the app/)).closest('li')!;
+    expect(within(item).getByRole('heading')).toHaveTextContent('Untitled recipe');
+    expect(item).not.toHaveTextContent('Invalid Date');
+    expect(within(item).queryAllByRole('button')).toEqual([]);
+    expect(within(item).queryAllByRole('link')).toEqual([]);
+    // The one this version can read is still there to upload.
+    expect(screen.getByRole('button', { name: 'Upload Oat biscuits' })).toBeEnabled();
+
+    cleanup();
+    renderApp('/drafts/d-newer');
+    expect(await screen.findByText(/A newer version of the app kept this draft/)).toBeVisible();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(await raw((db) => db.get('drafts', 'd-newer'))).toEqual(newer);
+    expect(writes(calls)).toEqual([]);
   });
 
   it('shows a refused draft’s errors on the inputs, once opened', async () => {

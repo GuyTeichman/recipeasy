@@ -36,7 +36,8 @@ const FORGET_PHOTOS_QUESTION =
 
 const DISCARD_QUESTION = 'Discard this draft? It is deleted from this device, and not uploaded.';
 
-const titleOf = (draft: LocalDraft) => draft.form.title.trim() || 'Untitled recipe';
+// A newer version's draft may hold its form otherwise, or not at all.
+const titleOf = (draft: LocalDraft) => draft.form?.title?.trim() || 'Untitled recipe';
 
 /** What a draft is and where it stands, in words. */
 function stateText(draft: LocalDraft): string {
@@ -196,12 +197,15 @@ function DraftItem({
   return (
     <li className={`draft-item draft-${draft.state}`}>
       <h2 dir="auto">{readable ? <Link to={`/drafts/${draft.id}`}>{title}</Link> : title}</h2>
-      <p className="muted">
-        {draft.kind === 'new'
-          ? 'New recipe'
-          : `Edit of ${isolated(draft.base?.title ?? 'a recipe')}`}{' '}
-        · changed {when(draft.updatedAt)}
-      </p>
+      {/* Missing from a newer version's draft, perhaps. */}
+      {draft.kind && draft.updatedAt && (
+        <p className="muted">
+          {draft.kind === 'new'
+            ? 'New recipe'
+            : `Edit of ${isolated(draft.base?.title ?? 'a recipe')}`}{' '}
+          · changed {when(draft.updatedAt)}
+        </p>
+      )}
       <p className="draft-state">
         {readable
           ? stateText(draft)

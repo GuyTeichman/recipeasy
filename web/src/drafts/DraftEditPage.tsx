@@ -67,7 +67,7 @@ export function DraftEditPage() {
       (draft) => {
         if (!current) return;
         // Keys of lines added in an earlier visit must not be minted again.
-        if (draft) reserveKeys(draft.form);
+        if (draft?.format === DRAFT_FORMAT) reserveKeys(draft.form);
         setFound(draft ?? null);
       },
       () => current && setFound(null),
@@ -91,7 +91,7 @@ export function DraftEditPage() {
   if (found.format !== DRAFT_FORMAT) {
     return (
       <>
-        <h1 dir="auto">{found.form.title || 'Draft'}</h1>
+        <h1 dir="auto">{found.form?.title || 'Draft'}</h1>
         <p>
           A newer version of the app kept this draft: update the app to open it. It is left as it
           is.

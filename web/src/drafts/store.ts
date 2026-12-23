@@ -11,7 +11,12 @@ import type { FieldChange } from '../recipe-form/conflict';
 import type { RecipeDraft } from '../recipe-form/draft';
 
 export const DRAFTS_DB = 'recipeasy-drafts';
-/** The shape this code writes. A draft of any other format is shown read-only, never written over. */
+/**
+ * The version of the stored shape (`LocalDraft` and the form in it), kept in every draft. Raise it
+ * when a change would make this code misread a draft already on a device, with a step in
+ * `upgradeDraft`; a new field that may be missing needs neither. A draft of a newer version is shown
+ * as that, and never opened or written over.
+ */
 export const DRAFT_FORMAT = 1;
 
 /**
@@ -141,6 +146,15 @@ export function usePhotosVersion(): number {
 
 // ---- reading and writing ----
 
+/**
+ * A stored draft in the shape this code reads: the one place an older one is brought up to date. One
+ * with no version is version 1. A newer version's is given as it is, to be shown and not used. What
+ * is stored changes only when the draft is next kept.
+ */
+export function upgradeDraft(stored: Omit<LocalDraft, 'format'> & { format?: number }): LocalDraft {
+  return { ...stored, format: stored.format ?? 1 };
+}
+
 /** A new draft id: a lowercase uuid4, as the server takes for a new recipe. */
 export function newDraftId(): string {
   return crypto.randomUUID();
@@ -148,7 +162,7 @@ export function newDraftId(): string {
 
 /** A draft on this device, if the account signed in may see it (#47). */
 export async function getDraft(id: string): Promise<LocalDraft | undefined> {
-  const draft = await (await database()).get('drafts', id);
+  const draft = await getOpenedDraft(id);
   return draft !== undefined && draftVisible(draft) ? draft : undefined;
 }
 
@@ -157,15 +171,19 @@ export async function getDraft(id: string): Promise<LocalDraft | undefined> {
  * write its last typing after a session ended meanwhile (it stays the account's, hidden).
  */
 export async function getOpenedDraft(id: string): Promise<LocalDraft | undefined> {
-  return (await database()).get('drafts', id);
+  const stored = await (await database()).get('drafts', id);
+  return stored && upgradeDraft(stored);
 }
 
 /** Every draft on this device the account signed in may see, the most recently changed first. */
 export async function listDrafts(): Promise<LocalDraft[]> {
   const all = await (await database()).getAll('drafts');
+  // A newer version's draft may lack the date; it is listed last.
+  const changedAt = (draft: LocalDraft) => draft.updatedAt ?? '';
   return all
+    .map(upgradeDraft)
     .filter((draft) => draftVisible(draft))
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    .sort((a, b) => changedAt(b).localeCompare(changedAt(a)));
 }
 
 /** Delete every draft the account signed in may see, with their photos: signing out (#47). */

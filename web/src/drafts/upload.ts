@@ -69,7 +69,8 @@ export function needsFixing(draft: LocalDraft): boolean {
 
 /** The server's refusal a draft was kept with, to read as any other. */
 export function draftRefusal({ problem }: LocalDraft): ApiError | null {
-  return problem === null ? null : new ApiError({ status: problem.status, info: problem.detail });
+  // Absent, perhaps, from a newer version's draft.
+  return problem == null ? null : new ApiError({ status: problem.status, info: problem.detail });
 }
 
 /** Whether the form would refuse to save this. Its request would send a number it cannot read as none. */
