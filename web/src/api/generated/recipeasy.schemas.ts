@@ -515,6 +515,10 @@ export interface ShoppingTotalView {
   has_range: boolean;
   /** Amount words ('a pinch') added up by word: counted as written, as scaling leaves them */
   not_scaled: boolean;
+  /** The whole items to buy where the count shown (`translation`'s if set, else `text`) is a fraction: '2' for '1½', '2 cloves' for '1½ cloves'. The recipes still need the fraction: say so beside it. Null for a whole count, a weight, a volume and a free-text unit, and in a share */
+  buy_text: string | null;
+  /** The count shown is a little under the need, as rounding left it ('2' for 2.1): say so beside it. Never with `buy_text`, for a weight or a volume, or in a share; a `translation` is approximate anyway */
+  needs_over: boolean;
 }
 
 export type SourcedPartViewItemSize =
@@ -569,13 +573,24 @@ export interface SourcedAmountsView {
 }
 
 /**
- * One chosen recipe's share of an ingredient: its totals alone, summed by the same rules.
+ * One thing an item needs, unrounded and the same in any units: for telling whether an amount has grown.
+ */
+export interface NeedView {
+  /** What `amount` counts ('g', 'count piece each', 'optional g'): to compare, not show */
+  what: string;
+  amount: number;
+}
+
+/**
+ * One chosen recipe's share of an ingredient: its totals and needs alone, summed by the same rules.
  */
 export interface ShareView {
   /** The chosen recipe: an index into `sources` */
   source: number;
   required: ShoppingTotalView[];
   optional: ShoppingTotalView[];
+  /** Everything this recipe needs of it, as the item's `needs`, which the shares' add up to */
+  needs: NeedView[];
 }
 
 /**
@@ -592,6 +607,10 @@ export interface CombinedShoppingItemView {
   optional: SourcedAmountsView;
   /** Each chosen recipe with a part of it, in the order chosen: where the totals come from. A share with no totals has only lines that could not be summed (in `others`) */
   by_source: ShareView[];
+  /** What most kitchens have (water and salt, by their catalogue ids, whatever they are called now) */
+  staple: boolean;
+  /** Everything it needs, each `what` once: totals and optional totals, and a count of each unsummed line */
+  needs: NeedView[];
 }
 
 /**
@@ -3285,6 +3304,10 @@ export interface ShoppingItemView {
   required: ShoppingAmountsView;
   /** Optional lines, and every line under an optional sub-recipe: summed apart, never in `required` */
   optional: ShoppingAmountsView;
+  /** What most kitchens have (water and salt, by their catalogue ids, whatever they are called now) */
+  staple: boolean;
+  /** Everything it needs, each `what` once: totals and optional totals, and a count of each unsummed line */
+  needs: NeedView[];
 }
 
 /**

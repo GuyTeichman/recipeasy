@@ -18,6 +18,8 @@ export function total(fields: Partial<ShoppingTotalView> & Pick<ShoppingTotalVie
     assumed: null,
     has_range: false,
     not_scaled: false,
+    buy_text: null,
+    needs_over: false,
     ...fields,
   } satisfies ShoppingTotalView;
 }
@@ -54,6 +56,8 @@ export function cakeList(): ShoppingListView {
     items: [
       {
         ingredient_id: 'egg',
+        staple: false,
+        needs: [{ what: 'g', amount: 1 }],
         name: 'Egg',
         category: null,
         required: {
@@ -64,6 +68,8 @@ export function cakeList(): ShoppingListView {
       },
       {
         ingredient_id: 'butter',
+        staple: false,
+        needs: [{ what: 'g', amount: 1 }],
         name: 'Sample butter',
         category: null,
         required: { totals: [total({ text: '563 g' })], others: [] },
@@ -71,6 +77,8 @@ export function cakeList(): ShoppingListView {
       },
       {
         ingredient_id: 'nuts',
+        staple: false,
+        needs: [{ what: 'g', amount: 1 }],
         name: 'Sample hazelnuts',
         category: null,
         required: { totals: [total({ text: '40 g' })], others: [] },
@@ -87,6 +95,8 @@ export function cakeList(): ShoppingListView {
       },
       {
         ingredient_id: 'lemon',
+        staple: false,
+        needs: [{ what: 'g', amount: 1 }],
         name: 'Sample lemon',
         category: null,
         required: {
@@ -97,6 +107,8 @@ export function cakeList(): ShoppingListView {
       },
       {
         ingredient_id: 'milk',
+        staple: false,
+        needs: [{ what: 'g', amount: 1 }],
         name: 'Sample milk',
         category: null,
         required: {
@@ -107,6 +119,8 @@ export function cakeList(): ShoppingListView {
       },
       {
         ingredient_id: 'salt',
+        staple: false,
+        needs: [{ what: 'g', amount: 1 }],
         name: 'Sample salt',
         category: null,
         required: {
@@ -126,6 +140,8 @@ export function cakeList(): ShoppingListView {
       },
       {
         ingredient_id: 'vanilla',
+        staple: false,
+        needs: [{ what: 'g', amount: 1 }],
         name: 'Sample vanilla',
         category: null,
         required: {
@@ -181,17 +197,35 @@ export function combinedList(): CombinedShoppingListView {
     items: [
       {
         ingredient_id: 'butter',
+        staple: false,
+        needs: [{ what: 'g', amount: 475 }],
         name: 'Sample butter',
         category: null,
         required: { totals: [total({ text: '475 g' })], others: [] },
         optional: { totals: [], others: [] },
         by_source: [
-          { source: 0, required: [total({ text: '375 g' })], optional: [] },
-          { source: 1, required: [total({ text: '100 g' })], optional: [] },
+          {
+            source: 0,
+            required: [total({ text: '375 g' })],
+            optional: [],
+            needs: [{ what: 'g', amount: 375 }],
+          },
+          {
+            source: 1,
+            required: [total({ text: '100 g' })],
+            optional: [],
+            needs: [{ what: 'g', amount: 100 }],
+          },
         ],
       },
       {
         ingredient_id: 'tomatoes',
+        staple: false,
+        needs: [
+          { what: 'g', amount: 400 },
+          { what: 'unit can', amount: 2 },
+          { what: 'line Sample sauce: to taste', amount: 1 },
+        ],
         name: 'Sample tomatoes',
         category: null,
         required: {
@@ -210,39 +244,85 @@ export function combinedList(): CombinedShoppingListView {
         },
         optional: { totals: [], others: [] },
         by_source: [
-          { source: 0, required: [total({ text: '400 g' })], optional: [] },
-          { source: 2, required: [total({ text: '2 cans' })], optional: [] },
+          {
+            source: 0,
+            required: [total({ text: '400 g' })],
+            optional: [],
+            needs: [
+              { what: 'g', amount: 400 },
+              { what: 'line Sample sauce: to taste', amount: 1 },
+            ],
+          },
+          {
+            source: 2,
+            required: [total({ text: '2 cans' })],
+            optional: [],
+            needs: [{ what: 'unit can', amount: 2 }],
+          },
         ],
       },
       {
         ingredient_id: 'nuts',
+        staple: false,
+        needs: [{ what: 'optional g', amount: 50 }],
         name: 'Sample hazelnuts',
         category: null,
         required: { totals: [], others: [] },
         optional: { totals: [total({ text: '50 g' })], others: [] },
-        by_source: [{ source: 2, required: [], optional: [total({ text: '50 g' })] }],
+        by_source: [
+          {
+            source: 2,
+            required: [],
+            optional: [total({ text: '50 g' })],
+            needs: [{ what: 'optional g', amount: 50 }],
+          },
+        ],
       },
       {
         // 3 lemons in the cake + 4½ in the tart, with no weight per item: a count, as is each share.
         ingredient_id: 'lemon',
+        staple: false,
+        needs: [{ what: 'count piece each', amount: 7.5 }],
         name: 'Sample lemon',
         category: null,
-        required: { totals: [total({ text: '7½', item_size: 'each' })], others: [] },
+        required: { totals: [total({ text: '7½', item_size: 'each', buy_text: '8' })], others: [] },
         optional: { totals: [], others: [] },
         by_source: [
-          { source: 0, required: [total({ text: '3', item_size: 'each' })], optional: [] },
-          { source: 2, required: [total({ text: '4½', item_size: 'each' })], optional: [] },
+          {
+            source: 0,
+            required: [total({ text: '3', item_size: 'each' })],
+            optional: [],
+            needs: [{ what: 'count piece each', amount: 3 }],
+          },
+          {
+            source: 2,
+            required: [total({ text: '4½', item_size: 'each' })],
+            optional: [],
+            needs: [{ what: 'count piece each', amount: 4.5 }],
+          },
         ],
       },
       {
         ingredient_id: 'salt',
+        staple: false,
+        needs: [{ what: 'word pinch', amount: 2 }],
         name: 'Sample salt',
         category: null,
         required: { totals: [total({ text: '2 pinches', not_scaled: true })], others: [] },
         optional: { totals: [], others: [] },
         by_source: [
-          { source: 0, required: [total({ text: '1 pinch', not_scaled: true })], optional: [] },
-          { source: 2, required: [total({ text: '1 pinch', not_scaled: true })], optional: [] },
+          {
+            source: 0,
+            required: [total({ text: '1 pinch', not_scaled: true })],
+            optional: [],
+            needs: [{ what: 'word pinch', amount: 1 }],
+          },
+          {
+            source: 2,
+            required: [total({ text: '1 pinch', not_scaled: true })],
+            optional: [],
+            needs: [{ what: 'word pinch', amount: 1 }],
+          },
         ],
       },
     ],

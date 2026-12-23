@@ -1,13 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router';
-import { apiError, checkServer } from '../api/errors';
+import { apiError, checkServer, isRefusal } from '../api/errors';
 import {
   useGetCombinedShoppingList,
   useListRecipes,
   useListVariants,
 } from '../api/generated/recipeasy';
 import type {
-  CombinedShoppingItemView,
   CombinedShoppingListView,
   RecipeSummaryOut,
   ShoppingSourceView,
@@ -17,21 +16,24 @@ import { formatFactor } from '../recipe/format';
 import { useUnitPreference } from '../recipe/useUnitPreference';
 import {
   combinedListText,
-  partSource,
+  forRecipes,
   PROBLEM_LABELS,
   scaledSourceLabel,
-  sharesText,
   sourceLabels,
+  sourceLines,
+  unsummedLines,
 } from '../shopping/format';
 import {
   CopyAndPrint,
   CopyStatus,
+  ListSettings,
   NeedsReviewAlert,
-  ShoppingAmounts,
-  ShoppingItems,
   UnitsControl,
 } from '../shopping/parts';
+import type { Entry } from '../shopping/marks';
+import { ShoppingRows } from '../shopping/ShoppingRows';
 import { useCopy } from '../shopping/useCopy';
+import { type ListMarks, useMarks } from '../shopping/useMarks';
 import {
   addChosen,
   type Chosen,
@@ -57,6 +59,9 @@ export type AddedNotice = {
 export type AddState = { title: string };
 
 const STALE_MS = 30_000;
+
+/** What this list's ticks are kept under, whichever recipes are chosen; a recipe's own list has its id. */
+const LIST = 'chosen';
 
 /**
  * One shopping list across several recipes and variants, each with its own scale (/shopping-list).
@@ -84,10 +89,21 @@ export function CombinedShoppingListPage() {
     setLastShown(query.data);
   }
   const list = chosen.length === 0 ? undefined : (query.data ?? lastShown ?? undefined);
-  const [copy, copyText] = useCopy(() => (list === undefined ? '' : combinedListText(list)));
+  const shown = redirect === null;
+  // By the list on screen, which is the one before a change until that loads: ticks go by its recipes.
+  const listed = chosen.length === 0 ? [] : (list?.sources.map(entryOf) ?? null);
+  const marks = useMarks(LIST, shown ? listed : null);
+  // What is still to buy: not what is ticked, or at home.
+  const [copy, copyText] = useCopy(() => {
+    if (list === undefined) return '';
+    const { todo, home } = marks.sort(list.items);
+    return combinedListText({ ...list, items: todo }, home);
+  });
+  // Something the cook must put right in the settings: a refusal, or nothing to show.
+  const refused = query.isError && isRefusal(query.error);
+  const [settingsOpen, setSettingsOpen] = useState(shown && chosen.length === 0);
 
   // A list opened from a bookmark or another device becomes the one remembered here.
-  const shown = redirect === null;
   useEffect(() => {
     if (shown) saveChosen(chosenFromKey(key));
   }, [key, shown]);
@@ -110,8 +126,8 @@ export function CombinedShoppingListPage() {
     <article className="shopping-list combined">
       <p className="back recipe-nav">
         <Link to="/">All recipes</Link>
-        {/* Not while the list shown is the one before a failed change: it may not match the rows. */}
-        {list !== undefined && !query.isError && <CopyAndPrint onCopy={copyText} />}
+        {/* Not while the list shown is the one before a refused change: it may not match the rows. */}
+        {list !== undefined && !refused && <CopyAndPrint onCopy={copyText} />}
       </p>
       <h1>Shopping list</h1>
       {notice && <AddedMessage notice={notice} count={chosen.length} />}
@@ -123,44 +139,52 @@ export function CombinedShoppingListPage() {
         </p>
       )}
       <CopyStatus copy={copy} />
-      <section className="controls chosen-recipes" aria-label="Recipes on the list">
-        {chosen.length === 0 ? (
-          <p className="muted">
-            No recipes on the list yet. Add one here, or with &ldquo;Add to shopping list&rdquo; on
-            a recipe&apos;s page.
-          </p>
-        ) : (
-          <ul className="chosen-list">
-            {chosen.map((one, index) => (
-              <ChosenRow
-                // A new state for its scale control when the recipe or variant changes, or rows move.
-                key={`${index}-${encodeChosen({ ...one, scale: null })}`}
-                chosen={one}
-                label={labels?.[index] ?? titles.get(one.recipeId) ?? null}
-                recipeTitle={titles.get(one.recipeId) ?? null}
-                missing={recipes.data !== undefined && !titles.has(one.recipeId)}
-                source={sources?.[index] ?? null}
-                failed={query.isError}
-                onChange={(next) =>
-                  change(
-                    chosen.map((c, i) => (i === index ? next : c)),
-                    true,
-                  )
-                }
-                onRemove={() => change(chosen.filter((_, i) => i !== index))}
-              />
-            ))}
-          </ul>
-        )}
-        <AddRecipe
-          recipes={recipes.data}
-          full={chosen.length >= MAX_CHOSEN}
-          onAdd={(recipeId) =>
-            change(addChosen(chosen, { recipeId, variantId: null, scale: null }))
-          }
-        />
-        {chosen.length > 0 && <UnitsControl units={units} onChange={setUnits} />}
-      </section>
+      <ListSettings
+        summary="Recipes, scales and units"
+        open={settingsOpen}
+        needed={chosen.length === 0 || refused || (query.isError && list === undefined)}
+        onToggle={setSettingsOpen}
+      >
+        <section className="controls chosen-recipes" aria-label="Recipes on the list">
+          {chosen.length === 0 ? (
+            <p className="muted">
+              No recipes on the list yet. Add one here, or with &ldquo;Add to shopping list&rdquo;
+              on a recipe&apos;s page.
+            </p>
+          ) : (
+            <ul className="chosen-list">
+              {chosen.map((one, index) => (
+                <ChosenRow
+                  // A new state for its scale control when the recipe or variant changes, or rows move.
+                  key={`${index}-${encodeChosen({ ...one, scale: null })}`}
+                  chosen={one}
+                  label={labels?.[index] ?? titles.get(one.recipeId) ?? null}
+                  recipeTitle={titles.get(one.recipeId) ?? null}
+                  missing={recipes.data !== undefined && !titles.has(one.recipeId)}
+                  source={sources?.[index] ?? null}
+                  failed={query.isError}
+                  onChange={(next) =>
+                    change(
+                      chosen.map((c, i) => (i === index ? next : c)),
+                      true,
+                    )
+                  }
+                  onRemove={() => change(chosen.filter((_, i) => i !== index))}
+                />
+              ))}
+            </ul>
+          )}
+          <AddRecipe
+            recipes={recipes.data}
+            full={chosen.length >= MAX_CHOSEN}
+            onAdd={(recipeId) => {
+              setSettingsOpen(true); // more are likely to follow the first
+              change(addChosen(chosen, { recipeId, variantId: null, scale: null }));
+            }}
+          />
+          {chosen.length > 0 && <UnitsControl units={units} onChange={setUnits} />}
+        </section>
+      </ListSettings>
       {query.isError && (
         <p role="alert" className="inline-error no-print">
           {failureText(
@@ -170,7 +194,7 @@ export function CombinedShoppingListPage() {
           )}
         </p>
       )}
-      {list !== undefined && <ListBody list={list} labels={labels} />}
+      {list !== undefined && <ListBody list={list} labels={labels} marks={marks} />}
       {list === undefined && chosen.length > 0 && !query.isError && (
         <p role="status">Loading shopping list…</p>
       )}
@@ -207,6 +231,11 @@ function redirectTo(
     if (stored.length > 0) return { to: listPath(stored), notice: null };
   }
   return null;
+}
+
+/** A recipe on the list as ticks know it: its variant is another, and so is a copy at another scale. */
+function entryOf({ recipe_id, variant, factor }: ShoppingSourceView): Entry {
+  return { id: variant === null ? recipe_id : `${recipe_id}_${variant.id}`, factor };
 }
 
 /** The list's sources, if they are this selection's (a placeholder may be the one before a change). */
@@ -264,6 +293,8 @@ function failureText(error: unknown, labels: string[], shown: boolean): string {
     const which = typeof index === 'number' && labels[index] ? ` of ${labels[index]}` : '';
     return `Could not use the scale${which}${first?.msg ? `: ${first.msg}` : ''}.${last}`;
   }
+  // Nothing to put right here: it may pass, and is asked for again by itself. Reloading would lose the list.
+  if (shown) return 'Could not update the list; showing it as last loaded.';
   return checkServer('Could not make the shopping list', 'reload');
 }
 
@@ -452,7 +483,15 @@ function AddRecipe({
   );
 }
 
-function ListBody({ list, labels }: { list: CombinedShoppingListView; labels: string[] | null }) {
+function ListBody({
+  list,
+  labels,
+  marks,
+}: {
+  list: CombinedShoppingListView;
+  labels: string[] | null;
+  marks: ListMarks;
+}) {
   // While a change loads, the list shown may be the one before it: name its recipes from itself.
   const names = labels ?? sourceLabels(list.sources);
   const several = list.sources.length > 1;
@@ -462,10 +501,6 @@ function ListBody({ list, labels }: { list: CombinedShoppingListView; labels: st
         For: {list.sources.map((s, i) => scaledSourceLabel(s, isolated(names[i]!))).join(', ')}
       </p>
       <NeedsReviewAlert stale={list.needs_review} />
-      <p className="muted">
-        Every recipe&apos;s ingredients are added up, sub-recipes included; optional ones are listed
-        apart.
-      </p>
       {list.flagged.length > 0 && (
         <section className="shopping-flagged" aria-label="Needs checking">
           <ul className="flags">
@@ -482,49 +517,22 @@ function ListBody({ list, labels }: { list: CombinedShoppingListView; labels: st
       {list.items.length === 0 && list.flagged.length === 0 ? (
         <p className="muted">Nothing to buy: these recipes have no ingredients.</p>
       ) : list.items.length === 0 ? null : (
-        <ShoppingItems
+        <ShoppingRows
           items={list.items}
-          render={(item) => (
-            <CombinedItem item={item} list={list} labels={names.map(isolated)} several={several} />
-          )}
-        />
-      )}
-    </>
-  );
-}
-
-function CombinedItem({
-  item,
-  list,
-  labels,
-  several,
-}: {
-  item: CombinedShoppingItemView;
-  list: CombinedShoppingListView;
-  labels: string[];
-  several: boolean;
-}) {
-  const where = (part: { recipe_title: string; source?: number }) =>
-    partSource({ recipe_title: part.recipe_title, source: part.source ?? 0 }, list.sources, labels);
-  // With one recipe on the list, every total is its own: no need to say so.
-  const shares = (which: 'required' | 'optional') =>
-    several ? sharesText(item.by_source, labels, which) : '';
-  const hasRequired = item.required.totals.length > 0 || item.required.others.length > 0;
-  const hasOptional = item.optional.totals.length > 0 || item.optional.others.length > 0;
-  return (
-    <>
-      <span className="shopping-name" dir="auto">
-        {item.name}
-      </span>
-      {hasRequired && (
-        <ShoppingAmounts amounts={item.required} where={where} shares={shares('required')} />
-      )}
-      {hasOptional && (
-        <ShoppingAmounts
-          amounts={item.optional}
-          optional
-          where={where}
-          shares={shares('optional')}
+          marks={marks}
+          lead={forRecipes(list.sources.length)}
+          about="Every recipe's ingredients are added up, sub-recipes included. Optional amounts are given apart, not added in."
+          sourcesOf={(item) => {
+            // With one recipe on the list, every total is its own: no need to say so.
+            if (!several) return { heading: null, lines: unsummedLines(item) };
+            const lines = sourceLines(item, list.sources, names);
+            return { heading: forRecipes(lines.length), lines };
+          }}
+          neededOf={(item) =>
+            list.sources.map(
+              (_, index) => item.by_source.find((share) => share.source === index)?.needs ?? [],
+            )
+          }
         />
       )}
     </>

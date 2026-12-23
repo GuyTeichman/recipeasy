@@ -6,13 +6,26 @@ half or tenth where no whole count fits (the domain's `Total.kitchen`), with any
 kitchen's said. A count with no grams is shown as a count with the view's note on why, a free-text unit as a count in
 it ("6 cans"), and amount words by word ("2 pinches"), marked not scaled. A part that cannot be summed is shown beside
 the totals as the view would show its line.
+
+A total that reads as a fraction of a whole item also says how many whole ones to buy (`ShownTotal.buy_text`, #380): "2"
+beside "1½" lemons, "4" beside "3½" eggs. Only for a unit the unit table knows as a count (a bare number, a clove, an
+egg, a stick), and from the number shown, so a list never asks for a third lemon where the recipe says "2" for 2.1. A
+weight, a volume or a free-text unit ("1½ cans": it could as well be handfuls) is never rounded up, and nothing is said
+about packs. A count shown as a little less than is needed ("2" for 2.1) says that too (`needs_over`). A recipe's
+share is what it needs, so it has neither.
+
+Each item also says what it needs as plain numbers (`Need`), the same in any units, for a client to tell whether an
+amount has grown, and whether it is a staple (`STAPLES`), which most kitchens have. So does each recipe's share, and
+the shares' needs add up to the item's, for a client to tell what is still needed once a recipe leaves the list.
 """
 
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+import math
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, replace
 
 from recipeasy.domain.catalogue import Ingredient, IngredientCategory, ItemSize, Region, top_category
-from recipeasy.domain.display import DisplayNote, DisplayPreference, display_free_text, display_line
+from recipeasy.domain.display import DisplayNote, DisplayPreference, DisplayQuantity, display_free_text, display_line
+from recipeasy.domain.inflection import fold_unit
 from recipeasy.domain.recipe import IngredientLine
 from recipeasy.domain.recipe_display import BAKER_UNITS, ShownTranslation, line_amount, shown_translation
 from recipeasy.domain.resolution import ResolvedTree
@@ -27,10 +40,14 @@ from recipeasy.domain.shopping import (
     Total,
     WordTotal,
     by_category,
+    weighed_by_region,
 )
 from recipeasy.domain.translation import count_text, region_tag
+from recipeasy.domain.units import Dimension
 
 __all__ = [
+    'STAPLES',
+    'Need',
     'ShownAmounts',
     'ShownAssumed',
     'ShownItem',
@@ -41,6 +58,24 @@ __all__ = [
     'shown_items',
     'stale_variants',
 ]
+
+
+STAPLES = frozenset(
+    {
+        '68240a52-bc2b-42e9-83c8-fc5e202c614a',  # Water
+        'be21422c-776d-4669-9c6b-7eebef36f62b',  # Salt
+    }
+)
+"""The seeded catalogue's water and salt, by id: it stays theirs when they are renamed or translated. Not the kosher and
+sea salts, which a cook may well go out for."""
+
+
+@dataclass(frozen=True)
+class Need:
+    """One thing an item needs, before rounding and whatever the units shown: 'g', 'count piece each', 'word pinch'."""
+
+    what: str
+    amount: float
 
 
 @dataclass(frozen=True)
@@ -65,6 +100,8 @@ class ShownTotal:
     assumed: ShownAssumed | None = None
     has_range: bool = False  # a part is a typed range, counted at its high end
     not_scaled: bool = False  # amount words, counted as written
+    buy_text: str | None = None  # whole items to buy where `text` (or `translation`) is a fraction of one: '2 cloves'
+    needs_over: bool = False  # a count shown, and so bought, as a little less than is needed: '2' for 2.1
 
 
 @dataclass(frozen=True)
@@ -88,11 +125,12 @@ class ShownAmounts:
 
 @dataclass(frozen=True)
 class ShownShare:
-    """One chosen recipe's share of an ingredient: its totals alone."""
+    """One chosen recipe's share of an ingredient: its totals, and what it needs (its unsummed lines too)."""
 
     source: int
     required: tuple[ShownTotal, ...]
     optional: tuple[ShownTotal, ...]
+    needs: tuple[Need, ...]
 
 
 @dataclass(frozen=True)
@@ -105,6 +143,8 @@ class ShownItem:
     required: ShownAmounts
     optional: ShownAmounts
     by_source: tuple[ShownShare, ...]
+    staple: bool
+    needs: tuple[Need, ...]
 
 
 @dataclass(frozen=True)
@@ -171,7 +211,7 @@ def _shown_item(
 ) -> ShownItem:
     def amounts(of: Amounts) -> ShownAmounts:
         return ShownAmounts(
-            totals=tuple(_shown_total(total, units, food, kitchen) for total in of.totals),
+            totals=tuple(_to_buy(_shown_total(total, units, food, kitchen), total, food) for total in of.totals),
             others=tuple(
                 _shown_part(part, part.excluded, units, food) for part in of.parts if part.excluded is not None
             ),
@@ -185,6 +225,7 @@ def _shown_item(
             source=of.source,
             required=tuple(_shown_total(t, units, food, kitchen, spoons=required_spoons) for t in of.required.totals),
             optional=tuple(_shown_total(t, units, food, kitchen, spoons=optional_spoons) for t in of.optional.totals),
+            needs=tuple(_needs(of, food)),
         )
 
     return ShownItem(
@@ -194,7 +235,50 @@ def _shown_item(
         required=amounts(item.required),
         optional=amounts(item.optional),
         by_source=tuple(share(s) for s in item.by_source),
+        staple=item.ingredient_id in STAPLES,
+        needs=tuple(_needs(item, food)),
     )
+
+
+def _needs(item: ShoppingItem | Share, food: Ingredient | None) -> Iterator[Need]:
+    """What an item, or a recipe's share of it, needs, each kind once: its totals, and its unsummed lines, which have no
+    amount but their number."""
+    for kind, of in (('', item.required), ('optional ', item.optional)):
+        for total in of.totals:
+            yield _need(kind, total, food)
+        lines: dict[str, int] = {}
+        for part in of.parts:
+            if part.excluded is not None:
+                what = f'{kind}line {part.recipe_title}: {_as_typed(part.line)}'
+                lines[what] = lines.get(what, 0) + 1
+        for what, count in lines.items():
+            yield Need(what, count)
+
+
+def _need(kind: str, total: Total | CountTotal | FreeTextTotal | WordTotal, food: Ingredient | None) -> Need:
+    if isinstance(total, WordTotal):
+        return Need(f'{kind}word {total.word}', total.count)
+    if isinstance(total, Total):
+        density = None if food is None else food.density_g_per_ml
+        if total.unit == 'ml' and density is not None:
+            # In grams, as it is once any other part is in grams: one kind of need, whichever recipes are listed.
+            return Need(f'{kind}g', total.amount * density)
+        return Need(f'{kind}{total.unit}', total.amount)
+    if isinstance(total, FreeTextTotal):
+        unit = f'unit {fold_unit(total.unit)}'
+        size = total.item_size
+    else:
+        unit = f'count {total.unit or "piece"}'
+        size = total.item_size
+    # Eggs of another region are other eggs; for anything else the region says nothing, and may come and go.
+    region = total.region if isinstance(total, CountTotal) and weighed_by_region(food) else None
+    return Need(' '.join(filter(None, (f'{kind}{unit}', size, region))), total.amount)
+
+
+def _as_typed(line: IngredientLine) -> str:
+    """A line's own amount as typed, whatever the units shown: '150 g', 'to taste', '' for none."""
+    amount = line.quantity_text or (None if line.quantity is None else f'{line.quantity:g}')
+    return ' '.join(filter(None, (amount, line.unit, line.item_size)))
 
 
 def _small(of: Amounts, units: DisplayPreference, ingredient: Ingredient | None) -> bool:
@@ -272,11 +356,42 @@ def _shown_total(
     )
 
 
-def _shown_count(
-    total: CountTotal, units: DisplayPreference, ingredient: Ingredient | None, kitchen: Region | None
+def _to_buy(
+    shown: ShownTotal, total: Total | CountTotal | FreeTextTotal | WordTotal, ingredient: Ingredient | None
 ) -> ShownTotal:
-    """A count with no grams, shown as the recipe view shows a count with no weight: as entered, with why."""
-    line = IngredientLine(
+    """`shown` with the whole items to buy, where it reads as a fraction of one, else whether it falls a little
+    short of the need (module docstring)."""
+    if isinstance(total, WordTotal):
+        return shown
+    if isinstance(total, FreeTextTotal):
+        return replace(shown, needs_over=_over(total.amount, display_free_text(total.amount, total.unit).amount))
+    if shown.translation is not None:
+        count = shown.translation.count
+        return shown if count == int(count) else replace(shown, buy_text=str(math.ceil(count)))
+    line = _count_line(total, ingredient) if isinstance(total, CountTotal) else _total_line(total, None)
+    counted = display_line(line, DisplayPreference.AS_ENTERED)
+    assert isinstance(counted, DisplayQuantity)  # a total is never a range: it has no typed text
+    number = counted.text.split(' ', 1)[0]
+    # Not a count, or one shown as what it weighs.
+    if counted.unit.dimension is not Dimension.COUNT or shown.text not in (counted.text, number):
+        return shown
+    whole = math.ceil(counted.amount)
+    if whole == counted.amount:
+        assert line.quantity is not None
+        return replace(shown, needs_over=_over(line.quantity, counted.amount))
+    to_buy = display_line(replace(line, quantity=whole), DisplayPreference.AS_ENTERED)
+    assert to_buy is not None
+    return replace(shown, buy_text=to_buy.text if shown.text == counted.text else str(whole))
+
+
+def _over(needed: float, shown: float) -> bool:
+    """Whether more is needed than the number shown, past the noise of adding floats up."""
+    return needed > shown * (1 + 1e-9)
+
+
+def _count_line(total: CountTotal, ingredient: Ingredient | None) -> IngredientLine:
+    """A count with no grams as a line, to show by the recipe view's rules."""
+    return IngredientLine(
         id='total',
         position=0,
         quantity=total.amount,
@@ -284,6 +399,13 @@ def _shown_count(
         item_size=total.item_size.value,
         ingredient_id=None if ingredient is None else ingredient.id,
     )
+
+
+def _shown_count(
+    total: CountTotal, units: DisplayPreference, ingredient: Ingredient | None, kitchen: Region | None
+) -> ShownTotal:
+    """A count with no grams, shown as the recipe view shows a count with no weight: as entered, with why."""
+    line = _count_line(total, ingredient)
     # No weight per item is passed: some part has none, so any grams would be only part of the count.
     # In Metric or Imperial a count with no weight is as Metric shows it: as entered, with the note saying why.
     preference = DisplayPreference.METRIC_WEIGHT if units in BAKER_UNITS else units

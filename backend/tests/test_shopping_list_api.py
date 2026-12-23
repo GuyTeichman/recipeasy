@@ -813,3 +813,185 @@ def test_items_are_grouped_by_top_level_category_with_uncategorised_last(client)
     assert combined.status_code == 200, combined.text
     assert [i['name'] for i in combined.json()['items']] == [i['name'] for i in body['items']]
     assert combined.json()['items'][1]['category'] == {'id': dairy, 'name': 'Sample dairy'}
+
+
+# --- whole items to buy, staples, and what a tick is compared by (#380) ---------------------------------
+
+
+def bought(body, name, which='required'):
+    return [(t['text'], t['buy_text']) for t in item(body, name)[which]['totals']]
+
+
+def needs(body, name):
+    return {need['what']: need['amount'] for need in item(body, name)['needs']}
+
+
+@pytest.fixture
+def curd(client):
+    """Sample curd: 3 lemons, 3 cloves, 201 g sugar, 3 jars, 3 eggs of no region, and an optional lemon."""
+    client.put('/api/settings/kitchen-region', json={'region': 'eu'}).raise_for_status()
+    lemon = ingredient(client, 'Sample lemon')  # no weight per item
+    lines = [
+        {'ingredient_id': lemon, 'quantity': 3},
+        {'ingredient_id': ingredient(client, 'Sample garlic'), 'quantity': 3, 'unit': 'cloves'},
+        {'ingredient_id': ingredient(client, 'Sample sugar'), 'quantity': 201, 'unit': 'g'},
+        {'ingredient_id': ingredient(client, 'Sample chutney'), 'quantity': 3, 'unit': 'jars'},
+        {'ingredient_id': seeded(client, 'Egg'), 'quantity': 3},
+        {'ingredient_id': lemon, 'quantity': 1, 'optional': True},
+    ]
+    return post(client, '/api/recipes', {'title': 'Sample curd', 'lines': lines})
+
+
+def test_a_fraction_of_a_whole_item_says_how_many_to_buy(client, curd):
+    body = shopping(client, f'/api/recipes/{curd["id"]}', factor=0.5)
+    assert bought(body, 'Sample lemon') == [('1½', '2')]
+    assert bought(body, 'Sample lemon', 'optional') == [('½', '1')]
+    assert bought(body, 'Sample garlic') == [('1½ cloves', '2 cloves')]
+    # 1.5 EU large eggs (90 g): counted, so 2 to buy, the need and its grams still said.
+    (eggs,) = item(body, 'Egg')['required']['totals']
+    assert (eggs['text'], eggs['weight_text'], eggs['buy_text']) == ('1½', '90 g', '2')
+    # Never a weight (100.5 g), nor a unit the catalogue does not know to be whole items ("jars" could be "handfuls").
+    assert bought(body, 'Sample sugar') == [('101 g', None)]
+    assert bought(body, 'Sample chutney') == [('1½ jars', None)]
+
+
+def test_whole_counts_and_small_parts_of_one(client, curd):
+    path = f'/api/recipes/{curd["id"]}'
+    assert bought(shopping(client, path), 'Sample lemon') == [('3', None)]
+    # 0.6 of a lemon reads ½, and 0.15 of one reads "<½": one to buy, either way.
+    assert bought(shopping(client, path, factor=0.2), 'Sample lemon') == [('½', '1')]
+    assert bought(shopping(client, path, factor=0.05), 'Sample lemon') == [('<½', '1')]
+    # 2.1 lemons read "2", as on the recipe page: rounding up starts from the number the cook is shown.
+    assert bought(shopping(client, path, factor=0.7), 'Sample lemon') == [('2', None)]
+
+
+def test_a_count_shown_as_a_weight_is_not_rounded_up(client):
+    onion = ingredient(client, 'Sample onion', item_weights={'each': {'weight_g': 150}})
+    lines = [{'ingredient_id': onion, 'quantity': 1.5}]
+    path = f'/api/recipes/{post(client, "/api/recipes", {"title": "Sample soup", "lines": lines})["id"]}'
+    assert bought(shopping(client, path), 'Sample onion') == [('225 g', None)]
+    assert bought(shopping(client, path, units='as_entered'), 'Sample onion') == [('1½', '2')]
+
+
+def test_eggs_given_in_the_kitchens_own_are_rounded_up_in_its_size(client):
+    # 1 US large + 1 EU large = 110 g: 1.8 EU large, so 2 to buy. 2 US large (100 g) are 2 medium: whole already.
+    client.put('/api/settings/kitchen-region', json={'region': 'eu'}).raise_for_status()
+    egg = seeded(client, 'Egg')
+    us, eu, two = [
+        post(
+            client,
+            '/api/recipes',
+            {'title': title, 'region': region, 'lines': [{'ingredient_id': egg, 'quantity': quantity}]},
+        )['id']
+        for title, region, quantity in [('Sample us bun', 'us', 1), ('Sample eu bun', 'eu', 1), ('Sample pie', 'us', 2)]
+    ]
+    body = combined(client, {'recipe_id': us}, {'recipe_id': eu})
+    (eggs,) = item(body, 'Egg')['required']['totals']
+    assert (eggs['translation']['count_text'], eggs['translation']['item_size'], eggs['buy_text']) == ('1.8', 'l', '2')
+    # A recipe's share is what it needs, not what to buy: rounded each, they would not add up.
+    assert [share['required'][0]['buy_text'] for share in item(body, 'Egg')['by_source']] == [None, None]
+    (eggs,) = item(combined(client, {'recipe_id': two}), 'Egg')['required']['totals']
+    assert (eggs['translation']['count_text'], eggs['buy_text']) == ('2', None)
+
+
+def test_water_and_salt_are_staples_whatever_they_are_called(client):
+    water, salt, sea_salt = (seeded(client, name) for name in ('Water', 'Salt', 'Sea salt'))
+    stored = client.get(f'/api/ingredients/{salt}').json()
+    renamed = {key: value for key, value in stored.items() if key not in ('id', 'display_as_count')}
+    response = client.put(f'/api/ingredients/{salt}', json=renamed | {'name': 'Invented house salt'})
+    assert response.status_code == 200, response.text
+    lines = [{'ingredient_id': found, 'quantity': 5, 'unit': 'g'} for found in (water, salt, sea_salt)]
+    lines.append({'ingredient_id': ingredient(client, 'Sample water biscuit'), 'quantity': 5, 'unit': 'g'})
+    recipe = post(client, '/api/recipes', {'title': 'Sample brine', 'lines': lines})
+    body = shopping(client, f'/api/recipes/{recipe["id"]}')
+    assert {i['name']: i['staple'] for i in body['items']} == {
+        'Water': True,
+        'Invented house salt': True,
+        'Sea salt': False,
+        'Sample water biscuit': False,
+    }
+
+
+def test_needs_are_the_same_in_any_units_and_grow_with_the_scale(client, curd):
+    path = f'/api/recipes/{curd["id"]}'
+    body = shopping(client, path)
+    assert needs(body, 'Sample sugar') == {'g': 201}
+    assert needs(body, 'Sample lemon') == {'count piece each': 3, 'optional count piece each': 1}
+    assert needs(body, 'Sample garlic') == {'count clove each': 3}
+    assert needs(body, 'Sample chutney') == {'unit jar': 3}
+    assert needs(body, 'Egg') == {'g': 180}  # 3 large of no region, taken as the EU kitchen's: 60 g each
+    for units in ('as_entered', 'metric_volume', 'imperial'):
+        assert [i['needs'] for i in shopping(client, path, units=units)['items']] == [i['needs'] for i in body['items']]
+    # Exact, not as rounded to show: 100.5 g.
+    assert needs(shopping(client, path, factor=0.5), 'Sample sugar') == {'g': 100.5}
+
+
+def share_needs(body, name):
+    return [{need['what']: need['amount'] for need in share['needs']} for share in item(body, name)['by_source']]
+
+
+def test_each_recipes_needs_add_up_to_the_items(client, curd):
+    # The curd at 1 and at 0.5: 3 + 1.5 lemons, 1 + 0.5 optional; 201 + 100.5 g of sugar.
+    body = combined(client, {'recipe_id': curd['id']}, {'recipe_id': curd['id'], 'factor': 0.5})
+    assert needs(body, 'Sample lemon') == {'count piece each': 4.5, 'optional count piece each': 1.5}
+    assert share_needs(body, 'Sample lemon') == [
+        {'count piece each': 3, 'optional count piece each': 1},
+        {'count piece each': 1.5, 'optional count piece each': 0.5},
+    ]
+    assert share_needs(body, 'Sample sugar') == [{'g': 201}, {'g': 100.5}]
+    assert share_needs(body, 'Egg') == [{'g': 180}, {'g': 90}]
+
+
+def test_needs_are_in_grams_wherever_a_density_gives_them(client):
+    # 100 g, and 200 ml at 0.5 g/ml = 100 g: one kind of need, whichever of the two is on the list.
+    syrup = ingredient(client, 'Sample syrup', density_g_per_ml=0.5)
+    weighed, poured = [
+        post(
+            client,
+            '/api/recipes',
+            {'title': title, 'lines': [{'ingredient_id': syrup, 'quantity': quantity, 'unit': unit}]},
+        )['id']
+        for title, quantity, unit in [('Sample weighed bun', 100, 'g'), ('Sample poured bun', 200, 'ml')]
+    ]
+    body = combined(client, {'recipe_id': weighed}, {'recipe_id': poured})
+    assert needs(body, 'Sample syrup') == {'g': 200}
+    assert share_needs(body, 'Sample syrup') == [{'g': 100}, {'g': 100}]
+    assert needs(shopping(client, f'/api/recipes/{poured}'), 'Sample syrup') == {'g': 100}
+
+
+def test_a_line_that_cannot_be_summed_is_a_need_too(client, pantry):
+    body = shopping(client, f'/api/recipes/{pantry["id"]}')
+    assert needs(body, 'Sample vanilla') == {'line Sample tart: to taste': 1}
+    # 20 g needed, 50 g optional, and the praline's 150 g, whose share is unknown: never counted as 150 g.
+    assert needs(body, 'Sample hazelnuts') == {'g': 20, 'optional g': 50, 'optional line Sample praline: 150 g': 1}
+    # And its recipe's: chosen alone, its share is all of it.
+    body = combined(client, {'recipe_id': pantry['id']})
+    assert share_needs(body, 'Sample vanilla') == [{'line Sample tart: to taste': 1}]
+    assert share_needs(body, 'Sample hazelnuts') == [needs(body, 'Sample hazelnuts')]
+
+
+def test_amount_words_are_needs_by_word(client):
+    salt = ingredient(client, 'Sample salt')
+    lines = [{'ingredient_id': salt, 'quantity_text': text} for text in ('a pinch', 'a pinch', 'a dash')]
+    recipe = post(client, '/api/recipes', {'title': 'Sample broth', 'lines': lines})
+    assert needs(shopping(client, f'/api/recipes/{recipe["id"]}'), 'Sample salt') == {'word pinch': 2, 'word dash': 1}
+
+
+def test_a_need_a_little_over_what_is_shown_says_so(client, curd):
+    path = f'/api/recipes/{curd["id"]}'
+
+    def over(name, **params):
+        (total,) = item(shopping(client, path, **params), name)['required']['totals']
+        return total['text'], total['buy_text'], total['needs_over']
+
+    # 3 x 0.7 = 2.1 lemons read "2": bought as 2, so the row must say that is a little short.
+    assert over('Sample lemon', factor=0.7) == ('2', None, True)
+    assert over('Sample garlic', factor=0.7) == ('2 cloves', None, True)
+    assert over('Sample chutney', factor=0.7) == ('2 jars', None, True)
+    # 1.8 read "2" and 1.5 bought as 2 cover the need; 3 is exact.
+    assert over('Sample lemon', factor=0.6) == ('2', None, False)
+    assert over('Sample lemon', factor=0.5) == ('1½', '2', False)
+    assert over('Sample lemon') == ('3', None, False)
+    # 1.62 lemons read "1½" but 2 are bought. 201 x 0.7 = 140.7 g: a weight is rounded as every page does.
+    assert over('Sample lemon', factor=0.54) == ('1½', '2', False)
+    assert over('Sample sugar', factor=0.7) == ('141 g', None, False)

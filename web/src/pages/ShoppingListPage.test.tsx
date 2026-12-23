@@ -1,4 +1,5 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient } from '@tanstack/react-query';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cakeList, total } from '../shopping/fixtures';
 import { renderApp, requestedUrls, stubApi } from '../test/render';
@@ -10,6 +11,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
 });
+
+const settings = () => screen.getByText('Scale and units').closest('details')!;
 
 describe('shopping list', () => {
   it('asks for the list at the scale in the URL and the remembered units', async () => {
@@ -51,58 +54,53 @@ describe('shopping list', () => {
     );
   });
 
-  it('lists every item with its totals, and what was not added up beside them', async () => {
+  it('gives each item a row: what to buy, and its notes beside it', async () => {
     stubApi(() => [200, cakeList()]);
-    renderApp('/recipes/r1/shopping-list');
+    renderApp('/recipes/r1/shopping-list?factor=1.5');
 
-    const items = await screen.findAllByRole('listitem');
-    const egg = items.find((li) => li.textContent?.startsWith('Egg'))!;
-    expect(egg).toHaveTextContent('up to 6 large (300 g)');
-    const milk = items.find((li) => li.textContent?.startsWith('Sample milk'))!;
-    expect(milk).toHaveTextContent('100 g + 3 tbsp No density recorded: shown as entered');
-    const lemon = items.find((li) => li.textContent?.startsWith('Sample lemon'))!;
-    expect(lemon).toHaveTextContent('2 No weight per item recorded: shown as entered');
-    expect(within(lemon).queryByRole('list', { name: 'Not added up' })).toBeNull();
-    const salt = items.find((li) => li.textContent?.startsWith('Sample salt'))!;
-    expect(salt).toHaveTextContent('2 pinches (not scaled) + 1 dash (not scaled)');
-    expect(within(salt).getByRole('list', { name: 'Not added up' })).toHaveTextContent(
-      '+ to taste (Sample tart: no amount given)',
-    );
-    const nuts = items.find((li) => li.textContent?.startsWith('Sample hazelnuts'))!;
-    expect(nuts).toHaveTextContent('40 g');
-    expect(nuts).toHaveTextContent('Optional: 100 g+ 150 g (Sample praline');
+    expect(await screen.findByText(/left to buy/)).toHaveTextContent('Scaled 1.5× · 7 left to buy');
+    const rows = screen.getAllByRole('checkbox').map((box) => box.closest('label')!.textContent);
+    expect(rows).toEqual([
+      'Egg 6 large 300 g · the most needed, from a range',
+      'Sample butter 563 g',
+      'Sample hazelnuts 40 g optional: 100 g (+ an unknown amount; 150 g as written)',
+      'Sample lemon 2',
+      'Sample milk 100 g + 3 tbsp',
+      'Sample salt 2 pinches + 1 dash not scaled · + to taste',
+      'Sample vanilla to taste',
+    ]);
+    // Why some amounts are as entered: once, naming them.
+    expect(
+      screen.getByText('Shown as entered, with no density recorded: Sample milk.'),
+    ).toBeInTheDocument();
+    // Where what could not be added up is, and why: in the row's details.
+    fireEvent.click(screen.getByRole('button', { name: 'More: Sample salt' }));
+    const salt = screen.getByRole('checkbox', { name: /^Sample salt/ }).closest('li')!;
+    expect(within(salt).getByText('Sample tart: to taste (no amount given)')).toBeVisible();
     expect(screen.getByRole('region', { name: 'Needs checking' })).toHaveTextContent(
       'Sample mystery sauce: it has no ingredients listed, so what it needs is unknown',
     );
   });
 
-  it('groups the items under their category headings, the uncategorised last under Other (#178)', async () => {
+  it('groups the items by aisle when asked, the uncategorised last under Other (#178)', async () => {
     const list = cakeList();
     const dairy = { id: 'c-dairy', name: 'Dairy' };
     const butter = { ...list.items.find((i) => i.name === 'Sample butter')!, category: dairy };
     const rest = list.items.filter((i) => i.name !== 'Sample butter');
     stubApi(() => [200, { ...list, items: [butter, ...rest] }]);
     renderApp('/recipes/r1/shopping-list');
+    await screen.findByRole('checkbox', { name: /^Sample butter/ });
+    expect(screen.queryByRole('heading', { name: /Dairy/ })).toBeNull(); // one list to start with
 
-    const group = await screen.findByRole('region', { name: 'Dairy' });
-    expect(within(group).getByRole('heading', { name: 'Dairy' })).toBeInTheDocument();
-    expect(
-      within(group)
-        .getAllByRole('listitem')
-        .map((li) => li.textContent),
-    ).toEqual(['Sample butter563 g']);
+    fireEvent.click(screen.getByRole('radio', { name: 'By aisle' }));
+    const group = screen.getByRole('region', { name: 'Dairy' });
+    expect(within(group).getByRole('heading')).toHaveTextContent('Dairy1 left');
+    expect(within(group).getAllByRole('checkbox')).toHaveLength(1);
     const other = screen.getByRole('region', { name: 'Other' });
-    expect(within(other).getAllByRole('listitem')[0]).toHaveTextContent(/^Egg/);
+    expect(within(other).getAllByRole('checkbox')[0]).toHaveAccessibleName(/^Egg/);
   });
 
-  it('shows a list with no categories as one list, with no headings', async () => {
-    stubApi(() => [200, cakeList()]);
-    renderApp('/recipes/r1/shopping-list');
-    await screen.findAllByRole('listitem');
-    expect(screen.queryByRole('heading', { name: 'Other' })).toBeNull();
-  });
-
-  it("shows eggs merged into the kitchen's own as a fraction, saying which were assumed", async () => {
+  it("shows eggs merged into the kitchen's own as whole ones to buy, saying which were assumed", async () => {
     const list = cakeList();
     list.items[0] = {
       ...list.items[0]!,
@@ -110,6 +108,7 @@ describe('shopping list', () => {
         totals: [
           total({
             text: '220 g',
+            buy_text: '4',
             translation: {
               count: 3.5,
               count_text: '3½',
@@ -126,13 +125,17 @@ describe('shopping list', () => {
     stubApi(() => [200, list]);
     renderApp('/recipes/r1/shopping-list');
 
-    const items = await screen.findAllByRole('listitem');
-    const egg = items.find((li) => li.textContent?.startsWith('Egg'))!;
-    expect(egg).toHaveTextContent('≈ 3½ large (220 g) (2 assumed to be EU/UK sizes)');
-    expect(within(egg).getByText('≈ 3½ large (220 g)')).toHaveAttribute(
-      'title',
-      'Recipe says: 220 g',
+    const egg = await screen.findByRole('checkbox', { name: /^Egg/ });
+    expect(egg.closest('label')).toHaveTextContent(
+      'Egg 4 large needs ≈ 3½ large (220 g) · 2 assumed to be EU/UK sizes',
     );
+    fireEvent.click(screen.getByRole('button', { name: 'More: Egg' }));
+    expect(screen.getByText('Added up as the recipes have it: 220 g')).toBeVisible();
+    expect(
+      screen.getByText(
+        'Some amounts are rounded up to whole items, with what is needed beside them.',
+      ),
+    ).toBeInTheDocument();
   });
 
   it("lists a variant's own list, titled with its name", async () => {
@@ -193,10 +196,30 @@ describe('shopping list', () => {
     fireEvent.click(screen.getByRole('button', { name: '3×' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Could not update the list. Showing it as last loaded.',
+      'Could not update the list; showing it as last loaded.',
     );
     expect(screen.getByText('563 g')).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Scale' })).toBeInTheDocument();
+    expect(settings()).toHaveAttribute('open'); // to choose another
+  });
+
+  it('stays as it is, ticks and all, when reading it again gets no answer', async () => {
+    let down = false;
+    stubApi(() => (down ? [502, null] : [200, cakeList()]));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderApp('/recipes/r1/shopping-list', client);
+    await screen.findByText('563 g');
+    down = true;
+    await act(() => client.invalidateQueries());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not update the list; showing it as last loaded.',
+    );
+    expect(settings()).not.toHaveAttribute('open');
+    expect(screen.getByRole('button', { name: 'Copy as text' })).toBeInTheDocument();
+    const butter = () => screen.getByRole('checkbox', { name: /^Sample butter/ });
+    fireEvent.click(butter());
+    expect(butter()).toBeChecked();
   });
 
   it('never says there is nothing to buy when a sub-recipe is unknown', async () => {
@@ -228,7 +251,7 @@ describe('shopping list', () => {
     expect(text.split('\n').slice(0, 4)).toEqual([
       'Shopping list: Sample layer cake (1.5×)',
       '',
-      '- Egg: up to 6 large (300 g)',
+      '- Egg: 6 large (300 g; the most needed, from a range)',
       '- Sample butter: 563 g',
     ]);
 

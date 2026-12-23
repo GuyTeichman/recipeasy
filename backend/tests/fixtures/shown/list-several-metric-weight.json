@@ -29,7 +29,7 @@
               "weight_text": "510 g"
             },
             "assumed": {"count": 2.0, "text": "2", "region": "eu"},
-            "has_range": false, "not_scaled": false
+            "has_range": false, "not_scaled": false, "buy_text": null, "needs_over": false
           }
         ],
         "others": []
@@ -45,10 +45,11 @@
                 "count": 4.0, "count_text": "4", "item_size": "m", "display_name": "sample eggs",
                 "weight_text": "190 g"
               },
-              "assumed": null, "has_range": false, "not_scaled": false
+              "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null, "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "g", "amount": 190.0}]
         },
         {
           "source": 1,
@@ -59,10 +60,11 @@
                 "count": 4.0, "count_text": "4", "item_size": "m", "display_name": "sample eggs",
                 "weight_text": "200 g"
               },
-              "assumed": null, "has_range": false, "not_scaled": false
+              "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null, "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "g", "amount": 200.0}]
         },
         {
           "source": 2,
@@ -74,12 +76,15 @@
                 "weight_text": "120 g"
               },
               "assumed": {"count": 2.0, "text": "2", "region": "eu"},
-              "has_range": false, "not_scaled": false
+              "has_range": false, "not_scaled": false, "buy_text": null, "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "g", "amount": 120.0}]
         }
-      ]
+      ],
+      "staple": false,
+      "needs": [{"what": "g", "amount": 510.0}]
     },
     {
       "ingredient_id": "flour", "name": "Sample flour",
@@ -88,7 +93,8 @@
         "totals": [
           {
             "text": "360 g", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-            "translation": null, "assumed": null, "has_range": false, "not_scaled": false
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+            "needs_over": false
           }
         ],
         "others": []
@@ -100,22 +106,28 @@
           "required": [
             {
               "text": "120 g", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-              "translation": null, "assumed": null, "has_range": false, "not_scaled": false
+              "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+              "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "g", "amount": 120.0}]
         },
         {
           "source": 1,
           "required": [
             {
               "text": "240 g", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-              "translation": null, "assumed": null, "has_range": false, "not_scaled": false
+              "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+              "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "g", "amount": 240.0}]
         }
-      ]
+      ],
+      "staple": false,
+      "needs": [{"what": "g", "amount": 360.0}]
     },
     {
       "ingredient_id": "rising powder", "name": "Sample rising powder",
@@ -124,7 +136,8 @@
         "totals": [
           {
             "text": "16 g", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-            "translation": null, "assumed": null, "has_range": false, "not_scaled": false
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+            "needs_over": false
           }
         ],
         "others": []
@@ -136,32 +149,40 @@
           "required": [
             {
               "text": "4.5 g", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-              "translation": null, "assumed": null, "has_range": false, "not_scaled": false
+              "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+              "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "g", "amount": 4.436029434375}]
         },
         {
           "source": 1,
           "required": [
             {
               "text": "9 g", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-              "translation": null, "assumed": null, "has_range": false, "not_scaled": false
+              "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+              "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "g", "amount": 8.87205886875}]
         },
         {
           "source": 2,
           "required": [
             {
               "text": "2 g", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-              "translation": null, "assumed": null, "has_range": false, "not_scaled": false
+              "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+              "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "g", "amount": 2.2180147171875}]
         }
-      ]
+      ],
+      "staple": false,
+      "needs": [{"what": "g", "amount": 15.5261030203125}]
     },
     {
       "ingredient_id": "beans", "name": "Sample beans", "category": null,
@@ -169,7 +190,8 @@
         "totals": [
           {
             "text": "3 cans", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-            "translation": null, "assumed": null, "has_range": false, "not_scaled": false
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+            "needs_over": false
           }
         ],
         "others": []
@@ -181,22 +203,28 @@
           "required": [
             {
               "text": "1 cans", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-              "translation": null, "assumed": null, "has_range": false, "not_scaled": false
+              "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+              "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "unit can", "amount": 1.0}]
         },
         {
           "source": 2,
           "required": [
             {
               "text": "2 cans", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-              "translation": null, "assumed": null, "has_range": false, "not_scaled": false
+              "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+              "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "unit can", "amount": 2.0}]
         }
-      ]
+      ],
+      "staple": false,
+      "needs": [{"what": "unit can", "amount": 3.0}]
     },
     {
       "ingredient_id": "berry", "name": "Sample berry", "category": null,
@@ -204,7 +232,8 @@
         "totals": [
           {
             "text": "75 g", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-            "translation": null, "assumed": null, "has_range": false, "not_scaled": false
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+            "needs_over": false
           }
         ],
         "others": [
@@ -221,12 +250,16 @@
           "required": [
             {
               "text": "75 g", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-              "translation": null, "assumed": null, "has_range": false, "not_scaled": false
+              "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+              "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "g", "amount": 75.0}, {"what": "line Sample jam: 300 g", "amount": 1.0}]
         }
-      ]
+      ],
+      "staple": false,
+      "needs": [{"what": "g", "amount": 75.0}, {"what": "line Sample jam: 300 g", "amount": 1.0}]
     },
     {
       "ingredient_id": "butter", "name": "Sample butter", "category": null,
@@ -234,7 +267,8 @@
         "totals": [
           {
             "text": "80 g", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-            "translation": null, "assumed": null, "has_range": false, "not_scaled": false
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+            "needs_over": false
           }
         ],
         "others": []
@@ -246,12 +280,16 @@
           "required": [
             {
               "text": "80 g", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-              "translation": null, "assumed": null, "has_range": false, "not_scaled": false
+              "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+              "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "g", "amount": 80.0}]
         }
-      ]
+      ],
+      "staple": false,
+      "needs": [{"what": "g", "amount": 80.0}]
     },
     {
       "ingredient_id": "lemon", "name": "Sample lemon", "category": null,
@@ -259,7 +297,8 @@
         "totals": [
           {
             "text": "1½", "weight_text": null, "item_size": "each", "note": "missing_weight_per_item",
-            "region_tag": null, "translation": null, "assumed": null, "has_range": false, "not_scaled": false
+            "region_tag": null, "translation": null, "assumed": null, "has_range": false, "not_scaled": false,
+            "buy_text": "2", "needs_over": false
           }
         ],
         "others": []
@@ -271,22 +310,28 @@
           "required": [
             {
               "text": "½", "weight_text": null, "item_size": "each", "note": "missing_weight_per_item",
-              "region_tag": null, "translation": null, "assumed": null, "has_range": false, "not_scaled": false
+              "region_tag": null, "translation": null, "assumed": null, "has_range": false, "not_scaled": false,
+              "buy_text": null, "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "count piece each", "amount": 0.5}]
         },
         {
           "source": 2,
           "required": [
             {
               "text": "1", "weight_text": null, "item_size": "each", "note": "missing_weight_per_item",
-              "region_tag": null, "translation": null, "assumed": null, "has_range": false, "not_scaled": false
+              "region_tag": null, "translation": null, "assumed": null, "has_range": false, "not_scaled": false,
+              "buy_text": null, "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "count piece each", "amount": 1.0}]
         }
-      ]
+      ],
+      "staple": false,
+      "needs": [{"what": "count piece each", "amount": 1.5}]
     },
     {
       "ingredient_id": "milk", "name": "Sample milk", "category": null,
@@ -294,7 +339,8 @@
         "totals": [
           {
             "text": "300 ml", "weight_text": null, "item_size": null, "note": "missing_density", "region_tag": null,
-            "translation": null, "assumed": null, "has_range": false, "not_scaled": false
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+            "needs_over": false
           }
         ],
         "others": []
@@ -306,22 +352,28 @@
           "required": [
             {
               "text": "100 ml", "weight_text": null, "item_size": null, "note": "missing_density",
-              "region_tag": null, "translation": null, "assumed": null, "has_range": false, "not_scaled": false
+              "region_tag": null, "translation": null, "assumed": null, "has_range": false, "not_scaled": false,
+              "buy_text": null, "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "ml", "amount": 100.0}]
         },
         {
           "source": 1,
           "required": [
             {
               "text": "200 ml", "weight_text": null, "item_size": null, "note": "missing_density",
-              "region_tag": null, "translation": null, "assumed": null, "has_range": false, "not_scaled": false
+              "region_tag": null, "translation": null, "assumed": null, "has_range": false, "not_scaled": false,
+              "buy_text": null, "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "ml", "amount": 200.0}]
         }
-      ]
+      ],
+      "staple": false,
+      "needs": [{"what": "ml", "amount": 300.0}]
     },
     {
       "ingredient_id": "nuts", "name": "Sample nuts", "category": null,
@@ -329,7 +381,8 @@
         "totals": [
           {
             "text": "20 g", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-            "translation": null, "assumed": null, "has_range": false, "not_scaled": false
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+            "needs_over": false
           }
         ],
         "others": []
@@ -338,7 +391,8 @@
         "totals": [
           {
             "text": "15 g", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-            "translation": null, "assumed": null, "has_range": true, "not_scaled": false
+            "translation": null, "assumed": null, "has_range": true, "not_scaled": false, "buy_text": null,
+            "needs_over": false
           }
         ],
         "others": []
@@ -349,21 +403,27 @@
           "optional": [
             {
               "text": "15 g", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-              "translation": null, "assumed": null, "has_range": true, "not_scaled": false
+              "translation": null, "assumed": null, "has_range": true, "not_scaled": false, "buy_text": null,
+              "needs_over": false
             }
-          ]
+          ],
+          "needs": [{"what": "optional g", "amount": 15.0}]
         },
         {
           "source": 1,
           "required": [
             {
               "text": "20 g", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-              "translation": null, "assumed": null, "has_range": false, "not_scaled": false
+              "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+              "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "g", "amount": 20.0}]
         }
-      ]
+      ],
+      "staple": false,
+      "needs": [{"what": "g", "amount": 20.0}, {"what": "optional g", "amount": 15.0}]
     },
     {
       "ingredient_id": "oil", "name": "Sample oil", "category": null,
@@ -371,7 +431,8 @@
         "totals": [
           {
             "text": "100 ml", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-            "translation": null, "assumed": null, "has_range": false, "not_scaled": false
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+            "needs_over": false
           }
         ],
         "others": []
@@ -383,12 +444,16 @@
           "required": [
             {
               "text": "100 ml", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-              "translation": null, "assumed": null, "has_range": false, "not_scaled": false
+              "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+              "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "g", "amount": 92.0}]
         }
-      ]
+      ],
+      "staple": false,
+      "needs": [{"what": "g", "amount": 92.0}]
     },
     {
       "ingredient_id": "salt", "name": "Sample salt", "category": null,
@@ -396,7 +461,8 @@
         "totals": [
           {
             "text": "2 pinches", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-            "translation": null, "assumed": null, "has_range": false, "not_scaled": true
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": true, "buy_text": null,
+            "needs_over": false
           }
         ],
         "others": [
@@ -417,21 +483,35 @@
           "required": [
             {
               "text": "1 pinch", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-              "translation": null, "assumed": null, "has_range": false, "not_scaled": true
+              "translation": null, "assumed": null, "has_range": false, "not_scaled": true, "buy_text": null,
+              "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [
+            {"what": "word pinch", "amount": 1.0},
+            {"what": "line Sample layer cake: to taste", "amount": 1.0},
+            {"what": "line Sample jam: a pinch", "amount": 1.0}
+          ]
         },
         {
           "source": 2,
           "required": [
             {
               "text": "1 pinch", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-              "translation": null, "assumed": null, "has_range": false, "not_scaled": true
+              "translation": null, "assumed": null, "has_range": false, "not_scaled": true, "buy_text": null,
+              "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "word pinch", "amount": 1.0}]
         }
+      ],
+      "staple": false,
+      "needs": [
+        {"what": "word pinch", "amount": 2.0},
+        {"what": "line Sample layer cake: to taste", "amount": 1.0},
+        {"what": "line Sample jam: a pinch", "amount": 1.0}
       ]
     },
     {
@@ -440,7 +520,8 @@
         "totals": [
           {
             "text": "25 g", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-            "translation": null, "assumed": null, "has_range": false, "not_scaled": false
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+            "needs_over": false
           }
         ],
         "others": [
@@ -457,12 +538,16 @@
           "required": [
             {
               "text": "25 g", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-              "translation": null, "assumed": null, "has_range": false, "not_scaled": false
+              "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+              "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "g", "amount": 25.137500128124998}, {"what": "line Sample jam: ½ cup", "amount": 1.0}]
         }
-      ]
+      ],
+      "staple": false,
+      "needs": [{"what": "g", "amount": 25.137500128124998}, {"what": "line Sample jam: ½ cup", "amount": 1.0}]
     }
   ],
   "flagged": [{"line_id": "layers/lines/7", "title": "Sample jam", "problem": "amount_unknown", "source": 0}],
