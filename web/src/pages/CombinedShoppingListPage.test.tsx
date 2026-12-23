@@ -44,6 +44,9 @@ function listFor(body: CombinedShoppingListIn) {
       source({
         recipe_id: r.recipe_id,
         title: titles.get(r.recipe_id) ?? '?',
+        variant: r.variant_id
+          ? { id: r.variant_id, name: 'Vegan sample cookies', status: 'ok' }
+          : null,
         // The cake weighs 1200 g: a target weight in kg is that many 1.2 kg cakes.
         factor: r.factor ?? (r.yield_unit === 'kg' ? r.yield_amount! / 1.2 : 1),
         measured_weight_g:
@@ -86,19 +89,25 @@ const left = () => screen.getByText(/left to buy/).textContent;
 function butterAt(factor: number) {
   const shown = list();
   const butter = shown.items[0]!;
+  const [cake, other] = butter.by_source;
   shown.items[0] = {
     ...butter,
+    by_source: [
+      { ...cake!, needs: [{ what: 'g', amount: 475 * factor - 100 }] },
+      { ...other!, needs: [{ what: 'g', amount: 100 }] },
+    ],
     required: { ...butter.required, totals: [total({ text: `${475 * factor} g` })] },
     needs: [{ what: 'g', amount: 475 * factor }],
   };
   return shown;
 }
 
-/** A list of butter alone, needed by every recipe asked for. */
+/** A list of 475 g of butter alone, needed by every recipe asked for, in equal parts. */
 function butterFor(body: CombinedShoppingListIn) {
   const shown = listFor(body);
   const butter = shown.items[0]!;
-  const share = butter.by_source[0]!;
+  const needs = [{ what: 'g', amount: 475 / shown.sources.length }];
+  const share = { ...butter.by_source[0]!, needs };
   return {
     ...shown,
     items: [{ ...butter, by_source: shown.sources.map((_, i) => ({ ...share, source: i })) }],
@@ -475,6 +484,17 @@ describe('shopping with the list (#380)', () => {
     await waitFor(() => expect(left()).toBe('For 1 recipe · 1 left to buy'));
   });
 
+  it('unticks what was ticked for a recipe when its variant takes its place', async () => {
+    api((body) => [200, butterFor(body)]);
+    const { router } = renderApp(`/shopping-list?r=${COOKIES}`);
+    await screen.findByText('475 g');
+    fireEvent.click(tick('Sample butter'));
+    expect(left()).toBe('For 1 recipe · 0 left to buy');
+    await act(() => router.navigate(`/shopping-list?r=${COOKIES}_${VEGAN}`));
+    await waitFor(() => expect(left()).toBe('For 1 recipe · 1 left to buy'));
+    expect(tick('Sample butter')).not.toBeChecked();
+  });
+
   it('stays as it is when reading it again gets no answer, and says so', async () => {
     let down = false;
     api((body) => (down ? [502, null] : [200, listFor(body)]));
@@ -608,8 +628,9 @@ describe('shopping with the list (#380)', () => {
     await screen.findByText('475 g');
     const butter = list().items[0]!;
     const needs = Object.fromEntries(butter.needs.map((need) => [need.what, need.amount]));
+    const bought = [{ id: CAKE, factor: 1.5, needs }];
     const other = {
-      lists: { chosen: { [butter.ingredient_id]: { recipes: [CAKE], needs, buy: '' } } },
+      lists: { chosen: { [butter.ingredient_id]: { bought, buy: '' } } },
       home: {},
     };
     localStorage.setItem(MARKS_KEY, JSON.stringify(other));

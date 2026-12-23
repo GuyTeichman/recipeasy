@@ -48,7 +48,8 @@
               "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null, "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "g", "amount": 190.0}]
         },
         {
           "source": 1,
@@ -62,7 +63,8 @@
               "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null, "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "g", "amount": 200.0}]
         },
         {
           "source": 2,
@@ -77,7 +79,8 @@
               "has_range": false, "not_scaled": false, "buy_text": null, "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "g", "amount": 120.0}]
         }
       ],
       "staple": false,
@@ -107,7 +110,8 @@
               "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "g", "amount": 120.0}]
         },
         {
           "source": 1,
@@ -118,7 +122,8 @@
               "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "g", "amount": 240.0}]
         }
       ],
       "staple": false,
@@ -148,7 +153,8 @@
               "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "g", "amount": 4.436029434375}]
         },
         {
           "source": 1,
@@ -159,7 +165,8 @@
               "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "g", "amount": 8.87205886875}]
         },
         {
           "source": 2,
@@ -170,11 +177,12 @@
               "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "g", "amount": 2.2180147171875}]
         }
       ],
       "staple": false,
-      "needs": [{"what": "ml", "amount": 17.251225578125}]
+      "needs": [{"what": "g", "amount": 15.5261030203125}]
     },
     {
       "ingredient_id": "beans", "name": "Sample beans", "category": null,
@@ -199,7 +207,8 @@
               "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "unit can", "amount": 1.0}]
         },
         {
           "source": 2,
@@ -210,7 +219,8 @@
               "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "unit can", "amount": 2.0}]
         }
       ],
       "staple": false,
@@ -244,7 +254,8 @@
               "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "g", "amount": 75.0}, {"what": "line Sample jam: 300 g", "amount": 1.0}]
         }
       ],
       "staple": false,
@@ -273,7 +284,8 @@
               "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "g", "amount": 80.0}]
         }
       ],
       "staple": false,
@@ -302,7 +314,8 @@
               "buy_text": null, "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "count piece each", "amount": 0.5}]
         },
         {
           "source": 2,
@@ -313,7 +326,8 @@
               "buy_text": null, "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "count piece each", "amount": 1.0}]
         }
       ],
       "staple": false,
@@ -342,7 +356,8 @@
               "buy_text": null, "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "ml", "amount": 100.0}]
         },
         {
           "source": 1,
@@ -353,7 +368,8 @@
               "buy_text": null, "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "ml", "amount": 200.0}]
         }
       ],
       "staple": false,
@@ -390,7 +406,8 @@
               "translation": null, "assumed": null, "has_range": true, "not_scaled": false, "buy_text": null,
               "needs_over": false
             }
-          ]
+          ],
+          "needs": [{"what": "optional g", "amount": 15.0}]
         },
         {
           "source": 1,
@@ -401,7 +418,8 @@
               "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "g", "amount": 20.0}]
         }
       ],
       "staple": false,
@@ -430,11 +448,12 @@
               "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "g", "amount": 92.0}]
         }
       ],
       "staple": false,
-      "needs": [{"what": "ml", "amount": 100.0}]
+      "needs": [{"what": "g", "amount": 92.0}]
     },
     {
       "ingredient_id": "salt", "name": "Sample salt", "category": null,
@@ -468,7 +487,12 @@
               "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [
+            {"what": "word pinch", "amount": 1.0},
+            {"what": "line Sample layer cake: to taste", "amount": 1.0},
+            {"what": "line Sample jam: a pinch", "amount": 1.0}
+          ]
         },
         {
           "source": 2,
@@ -479,7 +503,8 @@
               "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "word pinch", "amount": 1.0}]
         }
       ],
       "staple": false,
@@ -517,11 +542,12 @@
               "needs_over": false
             }
           ],
-          "optional": []
+          "optional": [],
+          "needs": [{"what": "g", "amount": 25.137500128124998}, {"what": "line Sample jam: ½ cup", "amount": 1.0}]
         }
       ],
       "staple": false,
-      "needs": [{"what": "ml", "amount": 29.5735295625}, {"what": "line Sample jam: ½ cup", "amount": 1.0}]
+      "needs": [{"what": "g", "amount": 25.137500128124998}, {"what": "line Sample jam: ½ cup", "amount": 1.0}]
     }
   ],
   "flagged": [{"line_id": "layers/lines/7", "title": "Sample jam", "problem": "amount_unknown", "source": 0}],
