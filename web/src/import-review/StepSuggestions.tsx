@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import type { StepSuggestion } from './review';
 
 /**
@@ -25,7 +25,7 @@ export function StepSuggestions({
   // confirmed line now is), never to the page. The wrapper stays, empty, to find the step by.
   const wrapper = useRef<HTMLDivElement>(null);
   const acted = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!acted.current) return;
     acted.current = false;
     const next =
@@ -101,7 +101,7 @@ export function StepSuggestions({
  */
 export function SuggestionsNote({ skipped, skip }: { skipped: boolean; skip: () => void }) {
   const status = useRef<HTMLParagraphElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (skipped) status.current?.focus();
   }, [skipped]);
   return skipped ? (

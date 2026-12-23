@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { ApiError, apiError } from '../api/errors';
 import { getGetImportQueryKey, saveImport, useGetImport } from '../api/generated/recipeasy';
@@ -18,6 +18,7 @@ import { useCatalogue } from '../recipe-form/useCatalogue';
 import { useKnownTags } from '../recipe-form/useKnownTags';
 import { useUnsavedChangesWarning } from '../recipe-form/useUnsavedChangesWarning';
 import { ChangedElsewhere } from './ChangedElsewhere';
+import { useFocusAfter } from './focusInput';
 import { forgetChoices } from './choices';
 import { ImportPhoto } from './ImportPhoto';
 import { LineReview } from './LineReview';
@@ -80,6 +81,7 @@ export function ImportReview({
   unitsFailed,
   onRead,
   onReload,
+  reloaded = false,
   isBase = false,
   variantsFound = false,
   onUnsavedChange,
@@ -94,6 +96,8 @@ export function ImportReview({
   onRead: (importId: string) => void;
   /** Start afresh from the draft as it is now; false if it could not be fetched. */
   onReload: () => Promise<boolean>;
+  /** It did: focus starts at the top, as the button pressed is gone. */
+  reloaded?: boolean;
   names: ReadonlyMap<string, string>;
   recipeTitles: ReadonlyMap<string, string>;
   recipes: readonly RecipeSummaryOut[];
@@ -177,19 +181,20 @@ export function ImportReview({
   const heading = useRef<HTMLHeadingElement>(null);
   const { hash, key: visit } = useLocation();
   // The router scrolls to no hash by itself, and leaves a page opened from far down another as far down.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const section =
       hash === `#${VARIANT_SAVE_ID}` ? document.getElementById(VARIANT_SAVE_ID) : null;
     // A base opened to be fixed starts at what needs the cook.
     const toFix = isBase ? page.current?.querySelector<HTMLElement>(FIRST_ERROR) : null;
-    if (section === null && !isBase && !isVariant) return;
+    if (section === null && !isBase && !isVariant && !reloaded) return;
     const target =
       section === null
         ? (toFix ?? heading.current)
         : (section.querySelector<HTMLElement>(':scope > summary') ?? section);
     target?.scrollIntoView?.(toFix ? { block: 'center' } : undefined);
     target?.focus({ preventScroll: true });
-  }, [hash, visit, isBase, isVariant]);
+  }, [hash, visit, isBase, isVariant, reloaded]);
+  useFocusAfter(progress.changed, () => heading.current);
   /** After a save as a variant: the base recipe, with its variants. */
   const onVariantSaved = (recipeId: string) => {
     allowLeaving();
@@ -312,7 +317,7 @@ export function ImportReview({
           </Link>
         )}
       </p>
-      <h1 ref={heading} tabIndex={isVariant || isBase ? -1 : undefined}>
+      <h1 ref={heading} tabIndex={-1}>
         {isBase ? 'Review the recipe' : 'Review the import'}
       </h1>
       {progress.changed && (

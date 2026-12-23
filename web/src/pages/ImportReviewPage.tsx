@@ -35,6 +35,8 @@ export function ImportReviewPage({ recipeOnly = false }: { recipeOnly?: boolean 
   });
   // One more each time a model reads the import: its review starts afresh from the new draft.
   const [readings, setReadings] = useState(0);
+  /** The import whose review the cook had start afresh from a draft changed elsewhere. */
+  const [reloaded, setReloaded] = useState<string | null>(null);
   // The import on screen now: a reading that ends after the cook moved on must not reset another one.
   const shown = useRef(importId);
   useEffect(() => {
@@ -135,9 +137,13 @@ export function ImportReviewPage({ recipeOnly = false }: { recipeOnly?: boolean 
       onRead={onRead}
       onReload={async () => {
         const { isSuccess } = await job.refetch();
-        if (isSuccess) onRead(importId);
+        if (isSuccess) {
+          setReloaded(importId);
+          onRead(importId);
+        }
         return isSuccess;
       }}
+      reloaded={reloaded === importId}
       recipes={recipes.data ?? NO_RECIPES}
       unitsFailed={units.isError}
       isBase={recipeOnly && variants.length > 0}

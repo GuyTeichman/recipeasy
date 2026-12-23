@@ -378,8 +378,9 @@ describe('the recipe’s own review', () => {
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Plain sponge' } });
     // Straight away: what was just typed is stored on the way out.
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    await waitFor(() => expect(router.state.location.pathname).toBe('/imports/j-base'));
-    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Plain sponge');
+    // The address changes before the page does.
+    expect(await screen.findByRole('heading', { level: 1, name: 'Plain sponge' })).toBeVisible();
+    expect(router.state.location.pathname).toBe('/imports/j-base');
     expect(screen.getByRole('link', { name: 'Review the recipe' })).toHaveFocus();
     expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1);
   });

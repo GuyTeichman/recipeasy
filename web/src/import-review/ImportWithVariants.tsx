@@ -1,5 +1,5 @@
 import { useQueries, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { apiError, checkServer } from '../api/errors';
 import {
@@ -95,7 +95,7 @@ export function ImportWithVariants({
 
   // Back at the card the cook left from, or the one a link names.
   const { hash } = useLocation();
-  useEffect(() => {
+  useLayoutEffect(() => {
     const card = hash.slice(1) || (leftAt?.importId === job.id ? leftAt.card : '');
     leftAt = null;
     goTo(card);

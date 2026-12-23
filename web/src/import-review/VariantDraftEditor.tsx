@@ -28,6 +28,7 @@ import { ChangeCard, LeftOutRow, ReadRow, type RowMark } from '../variant/Change
 import { changeButtonId } from '../variant/rowIds';
 import { lineWords } from '../variant/rows';
 import { ChangedElsewhere } from './ChangedElsewhere';
+import { useFocusAfter } from './focusInput';
 import { FRESH, storedChoices, updateChoices } from './choices';
 import { LineReview } from './LineReview';
 import { reviewFromImport } from './review';
@@ -245,6 +246,7 @@ export function VariantDraftEditor({
   // Opened, the name takes focus; closed, "Edit this variant" does.
   // In the same commit: after a paint, focus would first drop to the page as the button goes.
   useLayoutEffect(() => document.getElementById(inputId('title'))?.focus(), []);
+  useFocusAfter(progress.changed, () => document.getElementById(inputId('title')));
 
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const setRowOpen = (key: string, now: boolean) =>

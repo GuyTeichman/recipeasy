@@ -200,6 +200,13 @@ describe('the cook’s pairings, while a variant is edited in place', () => {
 });
 
 describe('a draft changed on another device', () => {
+  /** As a cook does: the button pressed has focus, and goes with the notice. */
+  const press = (notice: HTMLElement, name: string) => {
+    const button = within(notice).getByRole('button', { name });
+    button.focus();
+    fireEvent.click(button);
+  };
+
   const theirs = (): Draft => {
     const draft = cocoaDraft();
     return { ...draft, lines: [...draft.lines!, { ...draft.lines![1]!, text: '5 g salt' }] };
@@ -222,10 +229,11 @@ describe('a draft changed on another device', () => {
     await pause(1000);
     expect(puts).toHaveLength(1);
 
-    fireEvent.click(within(notice).getByRole('button', { name: 'Keep what is here' }));
+    press(notice, 'Keep what is here');
     await waitFor(() => expect(now().draft).toMatchObject({ title: 'Mine too' }));
     expect(now().draft?.lines).toHaveLength(2);
     await waitFor(() => expect(screen.queryByText(CHANGED)).toBeNull());
+    expect(name).toHaveFocus();
     expect(await screen.findByText('Your changes are kept.')).toBeInTheDocument();
   });
 
@@ -241,8 +249,9 @@ describe('a draft changed on another device', () => {
     expect(within(notice).queryByRole('button', { name: 'Keep what is here' })).toBeNull();
     // Its lines are still the form's own: the cocoa alone is added.
     expect(within(card).getAllByText('Added')).toHaveLength(1);
-    fireEvent.click(within(notice).getByRole('button', { name: 'Reload' }));
+    press(notice, 'Reload');
     await waitFor(() => expect(screen.getByLabelText('Variant name')).toHaveValue('Theirs'));
+    expect(screen.getByLabelText('Variant name')).toHaveFocus();
     expect(screen.queryByText(CHANGED)).toBeNull();
     expect(puts).toHaveLength(0);
   });
@@ -295,8 +304,9 @@ describe('a draft changed on another device', () => {
     const notice = (await screen.findByText(CHANGED)).closest<HTMLElement>('[role="alert"]')!;
     expect(sent).toEqual([BASE_JOB.updated_at]);
     expect(title).toHaveValue('Mine');
-    fireEvent.click(within(notice).getByRole('button', { name: 'Reload' }));
+    press(notice, 'Reload');
     await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue('Theirs'));
+    expect(screen.getByRole('heading', { name: 'Review the recipe' })).toHaveFocus();
   });
 
   it('keeps an ordinary review from being saved over it, too', async () => {
@@ -323,6 +333,37 @@ describe('a draft changed on another device', () => {
     expect(await screen.findByText(CHANGED)).toBeVisible();
     expect(saves).toMatchObject([{ updated_at: BASE_JOB.updated_at }]);
   });
+
+  it.each(['Reload', 'Keep what is here'])(
+    'leaves focus on an ordinary review’s heading after “%s”',
+    async (choice) => {
+      let stored: ImportJobOut = BASE_JOB;
+      fakeApi(
+        routes({
+          'GET /api/imports': () => [200, []],
+          'GET /api/imports/j-base': () => [200, stored],
+          'PUT /api/imports/j-base/draft': (body, query) => {
+            if (query.get('updated_at') !== stored.updated_at)
+              return [409, { detail: 'x', code: 'import_changed' }];
+            stored = { ...stored, draft: body as Draft, updated_at: '2026-12-02T10:00:10Z' };
+            return [200, stored];
+          },
+        }),
+      );
+      renderApp('/imports/j-base');
+      fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Mine' } });
+      stored = {
+        ...BASE_JOB,
+        draft: { ...spongeDraft(), title: 'Theirs' },
+        updated_at: '2026-12-02T10:00:09Z',
+      };
+      fireEvent.click(screen.getByRole('button', { name: 'Save progress' }));
+      press((await screen.findByText(CHANGED)).closest<HTMLElement>('[role="alert"]')!, choice);
+      await waitFor(() => expect(screen.queryByText(CHANGED)).toBeNull());
+      expect(screen.getByRole('heading', { name: 'Review the import' })).toHaveFocus();
+      expect(screen.getByLabelText('Title')).toHaveValue(choice === 'Reload' ? 'Theirs' : 'Mine');
+    },
+  );
 
   it('is named to the server with the recipe saved alone', async () => {
     const calls = fakeApi({

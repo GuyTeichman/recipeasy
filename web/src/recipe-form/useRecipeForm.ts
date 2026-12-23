@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { apiError, describeError } from '../api/errors';
 import {
   type FieldErrors,
@@ -93,8 +93,10 @@ export function useRecipeForm({
     );
   }, [noteKeys]);
 
-  // After a move the moved item's button keeps focus; after a failed save the first error gets it.
-  useEffect(() => {
+  // After a move the moved item's button keeps focus; after a failed save the first error gets it. A layout
+  // effect, so it runs with the render that shows the target: a plain effect left over from the render before
+  // could run after `focusNext` and clear it while the target is not there yet.
+  useLayoutEffect(() => {
     if (focusTarget.current === null) return;
     const target =
       focusTarget.current === 'first-error'
