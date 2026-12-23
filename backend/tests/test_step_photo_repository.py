@@ -4,19 +4,15 @@ State is built through the repository's own operations (create a recipe, add pho
 really migrated database, using invented recipes. The repository stores paths only; files are the API's.
 """
 
-import uuid
 from dataclasses import replace
 
 import pytest
+from helpers import new_id
 
 from recipeasy.domain.errors import ConflictError, InvalidFieldError, NotFoundError
 from recipeasy.domain.recipe import Recipe, Step, StepPhoto
 from recipeasy.repositories import recipe_photos as photos_repo
 from recipeasy.repositories import recipes as repo
-
-
-def new_id() -> str:
-    return str(uuid.uuid4())
 
 
 def path(n: int) -> str:

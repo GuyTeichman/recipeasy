@@ -5,10 +5,10 @@ edit a step, delete a variant) on a really migrated database, with invented reci
 worked out by hand from what each recipe contains.
 """
 
-import uuid
 from dataclasses import replace
 
 import pytest
+from helpers import new_id
 
 from recipeasy.domain.catalogue import Ingredient, IngredientCategory, Tag
 from recipeasy.domain.derived_tags import FLAG_KEYS, TAG_KEYS
@@ -19,10 +19,6 @@ from recipeasy.repositories import catalogue, resolved, search
 from recipeasy.repositories import recipes as recipe_repo
 from recipeasy.repositories import tags as tags_repo
 from recipeasy.repositories import variants as variant_repo
-
-
-def new_id() -> str:
-    return str(uuid.uuid4())
 
 
 def ingredient(conn, name, *, aliases=(), flags=None) -> Ingredient:

@@ -3,13 +3,13 @@
 Version 16's data is written in plain SQL, as version 16 stored it, with invented sample recipes and ingredients.
 """
 
-import shutil
 import sqlite3
 import uuid
 
 import pytest
 from before_curated import migrations_before_curated
 from fastapi.testclient import TestClient
+from helpers import migrated_to
 
 from recipeasy import db
 from recipeasy.main import create_app
@@ -27,17 +27,6 @@ SOUR_CREAM = '5e37f7b9-42d1-4e02-8476-78ce1957e289'
 LEMON_JUICE = '287dc08e-c0e5-42c6-959b-03d2092b38b9'  # 0004
 ALMOND_EXTRACT = '70f99781-f451-4a05-9707-337cdc8a4b13'
 CORN_SYRUP = '0249589e-f34f-43be-a88f-b5c52bfeeca7'
-
-
-def migrated_to_version_16(path) -> sqlite3.Connection:
-    """A database at `path`/recipeasy.db migrated with only the migrations that had shipped by version 16."""
-    shipped = path / 'migrations-v16'
-    shipped.mkdir(parents=True)
-    for found in sorted(p for p in db.MIGRATIONS_DIR.glob('*.sql') if int(p.name[:4]) <= 16):
-        shutil.copy(found, shipped / found.name)
-    conn = db.connect(path / db.DATABASE_FILENAME)
-    assert db.migrate(conn, shipped) == list(range(1, 17))
-    return conn
 
 
 def measured(conn) -> dict[str, str]:
@@ -67,7 +56,7 @@ def test_the_column_takes_only_weigh_pour_or_count(conn):
 
 
 def test_0017_upgrades_a_version_16_database_and_yields_to_the_users_edits(tmp_path):
-    conn = migrated_to_version_16(tmp_path)
+    conn = migrated_to(tmp_path, 16)
     ids = {name: str(uuid.uuid4()) for name in ('quail', 'cake', 'milk_line', 'vanilla_line', 'egg_line', 'oat')}
     # As version 16 wrote it: the user counts their own quail eggs, renamed the seeded heavy cream into something
     # weighed, deleted the seeded olive oil, and added an oat drink of their own.

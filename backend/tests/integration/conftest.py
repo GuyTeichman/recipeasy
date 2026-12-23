@@ -36,11 +36,6 @@ def no_real_network(monkeypatch):
 
 
 @pytest.fixture
-def data_dir(tmp_path):
-    return tmp_path / 'data'
-
-
-@pytest.fixture
 def app(data_dir):
     return create_app(data_dir=data_dir)
 

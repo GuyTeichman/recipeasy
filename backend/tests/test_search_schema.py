@@ -3,34 +3,14 @@
 Version 11's data is written in plain SQL, as version 11 stored it, with invented sample recipes.
 """
 
-import shutil
-import sqlite3
-import uuid
-
 from fastapi.testclient import TestClient
+from helpers import migrated_to, new_id
 
 from recipeasy import db, rebuild
 from recipeasy.main import create_app
 from recipeasy.repositories import resolved, search
 
-
-def new_id() -> str:
-    return str(uuid.uuid4())
-
-
 SUGAR = '62172916-e38a-4e56-a9a8-ed8184544131'  # seeded by 0003
-
-
-def migrated_to_version_11(path) -> sqlite3.Connection:
-    """A database at `path`/recipeasy.db migrated with only the migrations that had shipped by version 11."""
-    shipped = path / 'migrations-v11'
-    shipped.mkdir(parents=True)
-    for path_ in sorted(db.MIGRATIONS_DIR.glob('*.sql')):
-        if int(path_.name[:4]) <= 11:
-            shutil.copy(path_, shipped / path_.name)
-    conn = db.connect(path / db.DATABASE_FILENAME)
-    assert db.migrate(conn, shipped) == list(range(1, 12))
-    return conn
 
 
 def insert_version_11_data(conn) -> dict[str, str]:
@@ -77,7 +57,7 @@ def insert_version_11_data(conn) -> dict[str, str]:
 
 
 def test_0012_upgrades_a_version_11_database_and_keeps_its_data(tmp_path):
-    conn = migrated_to_version_11(tmp_path)
+    conn = migrated_to(tmp_path, 11)
     ids = insert_version_11_data(conn)
 
     assert db.migrate(conn)[0] == 12  # later migrations may follow

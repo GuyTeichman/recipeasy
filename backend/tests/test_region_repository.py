@@ -5,10 +5,10 @@ with invented recipes. Expected grams are worked out by hand from the plan's tab
 EU egg M/L 51/60 g, no EU S or XL; Egg's default size is L.
 """
 
-import uuid
 from dataclasses import replace
 
 import pytest
+from helpers import new_id
 
 from recipeasy.domain.catalogue import Ingredient, ItemSize, ItemWeight
 from recipeasy.domain.errors import InvalidFieldError
@@ -20,10 +20,6 @@ from recipeasy.repositories import recipes as repo
 
 EGG = 'a3a6b963-6907-4629-95a0-320bde2fd067'
 L, M = ItemSize.L, ItemSize.M
-
-
-def new_id() -> str:
-    return str(uuid.uuid4())
 
 
 def egg_line(quantity, item_size=None, unit=None) -> IngredientLine:

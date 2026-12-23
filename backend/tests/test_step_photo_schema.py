@@ -4,32 +4,16 @@ State is built with plain INSERTs of invented sample data, on a fully migrated d
 on one migrated with only the migrations shipped by version 4.
 """
 
-import shutil
 import sqlite3
-import uuid
 
 import pytest
+from helpers import migrated_to, new_id
 
 from recipeasy import db
 from recipeasy.repositories import recipes as repo
 
 PHOTO_A = 'photos/' + 'a' * 32 + '.jpg'
 PHOTO_B = 'photos/' + 'b' * 32 + '.png'
-
-
-def new_id() -> str:
-    return str(uuid.uuid4())
-
-
-def migrated_to_version_4(tmp_path) -> sqlite3.Connection:
-    """A database migrated with only the migrations that had shipped by version 4."""
-    shipped = tmp_path / 'migrations-v4'
-    shipped.mkdir()
-    for path in sorted(db.MIGRATIONS_DIR.glob('000[1234]_*.sql')):
-        shutil.copy(path, shipped / path.name)
-    conn = db.connect(tmp_path / 'v4.db')
-    assert db.migrate(conn, shipped) == [1, 2, 3, 4]
-    return conn
 
 
 def insert_recipe_with_step(conn) -> tuple[str, str]:
@@ -56,7 +40,7 @@ def insert_photo(conn, step_id, position, path, caption=None) -> str:
 
 def test_0006_upgrades_a_version_4_database_and_keeps_its_recipes(tmp_path):
     # Plain SQL, as version 4 wrote it: today's repository already reads the version-6 table.
-    conn = migrated_to_version_4(tmp_path)
+    conn = migrated_to(tmp_path, 4)
     tart, whisk, fold = new_id(), new_id(), new_id()
     conn.execute('INSERT INTO recipe (id, title, photo) VALUES (?, ?, ?)', (tart, 'Quince tart', PHOTO_A))
     conn.executemany(

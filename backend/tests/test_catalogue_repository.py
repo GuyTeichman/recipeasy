@@ -5,9 +5,9 @@ fixture, which includes the seed catalogue), using invented names the seed does 
 """
 
 import sqlite3
-import uuid
 
 import pytest
+from helpers import new_id
 
 from recipeasy import db
 from recipeasy.domain.catalogue import Ingredient, IngredientCategory, ItemSize, ItemWeight
@@ -20,10 +20,6 @@ from recipeasy.domain.errors import (
     NotFoundError,
 )
 from recipeasy.repositories import catalogue as repo
-
-
-def new_id() -> str:
-    return str(uuid.uuid4())
 
 
 def add_flag(conn: sqlite3.Connection, key: str) -> None:

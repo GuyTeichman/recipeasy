@@ -14,13 +14,6 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel, ConfigDict
 
 from recipeasy.api.errors import install_error_handlers
-from recipeasy.main import create_app
-
-
-@pytest.fixture
-def client(tmp_path):
-    with TestClient(create_app(data_dir=tmp_path)) as test_client:
-        yield test_client
 
 
 def send_raw(client, method, url, body):

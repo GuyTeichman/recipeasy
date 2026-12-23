@@ -6,26 +6,12 @@ expected value is worked out by hand in a comment next to it.
 """
 
 import pytest
-from fastapi.testclient import TestClient
-
-from recipeasy.main import create_app
+from helpers import post
 
 CREAM_YIELDS = [
     {'quantity': 6, 'unit': 'cups', 'note': None, 'tin': None},
     {'quantity': 30, 'unit': 'cupcakes', 'note': 'to frost', 'tin': None},
 ]
-
-
-@pytest.fixture
-def client(tmp_path):
-    with TestClient(create_app(data_dir=tmp_path)) as test_client:
-        yield test_client
-
-
-def post(client, path, body):
-    response = client.post(path, json=body)
-    assert response.status_code == 201, response.text
-    return response.json()
 
 
 def put_body(recipe, **changes):

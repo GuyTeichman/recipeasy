@@ -1,16 +1,5 @@
 """GET /api/units: the unit table for the web app's unit picker, so it never hard-codes the list."""
 
-import pytest
-from fastapi.testclient import TestClient
-
-from recipeasy.main import create_app
-
-
-@pytest.fixture
-def client(tmp_path):
-    with TestClient(create_app(data_dir=tmp_path)) as test_client:
-        yield test_client
-
 
 def units_by_name(client):
     response = client.get('/api/units')

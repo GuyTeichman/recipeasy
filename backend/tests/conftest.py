@@ -1,5 +1,6 @@
 import sqlite3
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from settings_isolation import isolate_settings
@@ -43,6 +44,23 @@ def conn(tmp_path) -> Iterator[sqlite3.Connection]:
     connection = db.open_database(tmp_path / 'db')
     yield connection
     connection.close()
+
+
+@pytest.fixture
+def data_dir(tmp_path) -> Path:
+    """Where a test's app keeps its data; nothing is there yet."""
+    return tmp_path / 'data'
+
+
+@pytest.fixture
+def client(tmp_path):
+    """A client of the real app on its own database, straight in `tmp_path`. A file whose app differs has its own."""
+    from fastapi.testclient import TestClient  # here, so that the domain tests alone never load the web app
+
+    from recipeasy.main import create_app
+
+    with TestClient(create_app(data_dir=tmp_path)) as test_client:
+        yield test_client
 
 
 @pytest.fixture(autouse=True)

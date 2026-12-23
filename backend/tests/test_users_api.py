@@ -8,11 +8,6 @@ from recipeasy.main import create_app
 
 
 @pytest.fixture
-def data_dir(tmp_path):
-    return tmp_path / 'data'
-
-
-@pytest.fixture
 def app(data_dir):
     add_user(data_dir, *OWNER, role='owner')
     add_user(data_dir, *READER, role='reader')

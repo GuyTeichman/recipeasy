@@ -6,11 +6,11 @@ variant, edit a base) on a really migrated database, using an invented layer cak
 """
 
 import json
-import uuid
 from dataclasses import replace
 
 import pytest
 from cpu_time import cpu_time_under
+from helpers import new_id
 
 from recipeasy.domain.catalogue import Ingredient, Tag
 from recipeasy.domain.errors import InvalidFieldError
@@ -21,10 +21,6 @@ from recipeasy.repositories import catalogue, resolved
 from recipeasy.repositories import recipes as recipe_repo
 from recipeasy.repositories import tags as tags_repo
 from recipeasy.repositories import variants as variant_repo
-
-
-def new_id() -> str:
-    return str(uuid.uuid4())
 
 
 def add_ingredient(conn, name) -> Ingredient:

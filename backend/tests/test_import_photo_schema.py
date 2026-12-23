@@ -3,11 +3,11 @@
 Version 23's data is written in plain SQL, as version 23 stored it, with invented sample content.
 """
 
-import shutil
 import sqlite3
 import uuid
 
 import pytest
+from helpers import migrated_to
 
 from recipeasy import db
 
@@ -15,17 +15,6 @@ HASH = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
 ORIGINAL = 'imports/0123456789abcdef0123456789abcdef.txt'
 DRAFT = '{"title": "Invented lemon loaf", "lines": [{"text": "200 g flour"}]}'
 PHOTO = 'photos/0123456789abcdef0123456789abcdef.jpg'
-
-
-def migrated_to(path, version) -> sqlite3.Connection:
-    """A database at `path`/recipeasy.db migrated with only the migrations that had shipped by `version`."""
-    shipped = path / f'migrations-v{version}'
-    shipped.mkdir(parents=True)
-    for found in sorted(p for p in db.MIGRATIONS_DIR.glob('*.sql') if int(p.name[:4]) <= version):
-        shutil.copy(found, shipped / found.name)
-    conn = db.connect(path / db.DATABASE_FILENAME)
-    assert db.migrate(conn, shipped) == list(range(1, version + 1))
-    return conn
 
 
 def insert(conn, **overrides) -> str:

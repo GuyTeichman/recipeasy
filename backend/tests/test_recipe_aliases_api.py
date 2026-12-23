@@ -6,15 +6,6 @@ State is built through the API with invented recipes: a vegan chocolate cake als
 """
 
 import pytest
-from fastapi.testclient import TestClient
-
-from recipeasy.main import create_app
-
-
-@pytest.fixture
-def client(tmp_path):
-    with TestClient(create_app(data_dir=tmp_path)) as test_client:
-        yield test_client
 
 
 def post(client, body):

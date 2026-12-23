@@ -3,12 +3,12 @@
 Version 20's data is written in plain SQL, as version 20 stored it, with invented sample content.
 """
 
-import shutil
 import sqlite3
 import uuid
 
 import pytest
 from fastapi.testclient import TestClient
+from helpers import migrated_to
 
 from recipeasy import db
 from recipeasy.main import create_app
@@ -16,17 +16,6 @@ from recipeasy.main import create_app
 HASH = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
 PATH = 'imports/0123456789abcdef0123456789abcdef.txt'
 DRAFT = '{"title": "Invented lemon loaf", "lines": [{"text": "200 g flour"}]}'
-
-
-def migrated_to_version_20(path) -> sqlite3.Connection:
-    """A database at `path`/recipeasy.db migrated with only the migrations that had shipped by version 20."""
-    shipped = path / 'migrations-v20'
-    shipped.mkdir(parents=True)
-    for found in sorted(p for p in db.MIGRATIONS_DIR.glob('*.sql') if int(p.name[:4]) <= 20):
-        shutil.copy(found, shipped / found.name)
-    conn = db.connect(path / db.DATABASE_FILENAME)
-    assert db.migrate(conn, shipped) == list(range(1, 21))
-    return conn
 
 
 def insert(conn, **overrides):
@@ -44,7 +33,7 @@ def insert(conn, **overrides):
 
 
 def test_0021_keeps_every_job_of_a_version_20_database_unchanged(tmp_path):
-    conn = migrated_to_version_20(tmp_path)
+    conn = migrated_to(tmp_path, 20)
     (tmp_path / 'imports').mkdir()
     (tmp_path / PATH).write_text('abc', encoding='utf-8')
     in_review = insert(conn, draft=DRAFT, draft_version=1, created_at='2026-01-02T03:04:05.678Z')

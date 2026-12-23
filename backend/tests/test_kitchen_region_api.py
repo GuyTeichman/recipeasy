@@ -8,22 +8,9 @@ EU egg M/L 51/60 g, white M/L 34/40 g. Tolerance 5 %. Every expected string is w
 import sqlite3
 
 import pytest
-from fastapi.testclient import TestClient
+from helpers import post
 
 from recipeasy import db
-from recipeasy.main import create_app
-
-
-@pytest.fixture
-def client(tmp_path):
-    with TestClient(create_app(data_dir=tmp_path)) as test_client:
-        yield test_client
-
-
-def post(client, path, body):
-    response = client.post(path, json=body)
-    assert response.status_code == 201, response.text
-    return response.json()
 
 
 def seeded(client, name):

@@ -5,17 +5,6 @@ Each test drives a real app over a migrated database, with invented tags.
 
 import uuid
 
-import pytest
-from fastapi.testclient import TestClient
-
-from recipeasy.main import create_app
-
-
-@pytest.fixture
-def client(tmp_path):
-    with TestClient(create_app(data_dir=tmp_path)) as test_client:
-        yield test_client
-
 
 def test_a_new_tag_is_stored_and_returned_with_its_id(client):
     response = client.post('/api/tags', json={'name': '  Picnic ', 'kind': 'occasion'})

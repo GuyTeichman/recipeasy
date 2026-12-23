@@ -3,30 +3,19 @@
 Version 17's data is written in plain SQL, as version 17 stored it, with invented sample recipes.
 """
 
-import shutil
 import sqlite3
 import uuid
 
 import pytest
 from fastapi.testclient import TestClient
+from helpers import migrated_to
 
 from recipeasy import db
 from recipeasy.main import create_app
 
 
-def migrated_to_version_17(path) -> sqlite3.Connection:
-    """A database at `path`/recipeasy.db migrated with only the migrations that had shipped by version 17."""
-    shipped = path / 'migrations-v17'
-    shipped.mkdir(parents=True)
-    for found in sorted(p for p in db.MIGRATIONS_DIR.glob('*.sql') if int(p.name[:4]) <= 17):
-        shutil.copy(found, shipped / found.name)
-    conn = db.connect(path / db.DATABASE_FILENAME)
-    assert db.migrate(conn, shipped) == list(range(1, 18))
-    return conn
-
-
 def test_0018_upgrades_a_version_17_database_with_every_recipe_at_revision_1(tmp_path):
-    conn = migrated_to_version_17(tmp_path)
+    conn = migrated_to(tmp_path, 17)
     drizzle, step = str(uuid.uuid4()), str(uuid.uuid4())
     conn.execute(
         'INSERT INTO recipe (id, title, notes, region, created_at, updated_at) VALUES '

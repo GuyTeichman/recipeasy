@@ -20,11 +20,6 @@ HERE = 'http://127.0.0.1:8000'
 
 
 @pytest.fixture
-def data_dir(tmp_path):
-    return tmp_path / 'data'
-
-
-@pytest.fixture
 def app(data_dir):
     return create_app(data_dir=data_dir)
 

@@ -28,11 +28,6 @@ UNKNOWN_BODY = {'detail': 'Wrong username or password.', 'code': 'signed_out'}
 
 
 @pytest.fixture
-def data_dir(tmp_path):
-    return tmp_path / 'data'
-
-
-@pytest.fixture
 def clock():
     return Clock()
 

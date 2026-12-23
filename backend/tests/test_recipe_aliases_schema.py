@@ -4,29 +4,13 @@ State is built with plain INSERTs of invented sample data, on a fully migrated d
 migrated with only the migrations shipped by version 27.
 """
 
-import shutil
 import sqlite3
-import uuid
 
 import pytest
+from helpers import migrated_to, new_id
 
 from recipeasy import db
 from recipeasy.repositories import recipes as repo
-
-
-def new_id() -> str:
-    return str(uuid.uuid4())
-
-
-def migrated_to_version_27(tmp_path) -> sqlite3.Connection:
-    shipped = tmp_path / 'migrations-v27'
-    shipped.mkdir()
-    for path in sorted(db.MIGRATIONS_DIR.glob('*.sql')):
-        if int(path.name[:4]) <= 27:
-            shutil.copy(path, shipped / path.name)
-    conn = db.connect(tmp_path / 'v27.db')
-    assert db.migrate(conn, shipped)[-1] == 27
-    return conn
 
 
 def insert_recipe(conn, title) -> str:
@@ -36,7 +20,7 @@ def insert_recipe(conn, title) -> str:
 
 
 def test_0028_upgrades_a_version_27_database_and_its_recipes_have_no_aliases(tmp_path):
-    conn = migrated_to_version_27(tmp_path)
+    conn = migrated_to(tmp_path, 27)
     # Two recipes of one title: allowed before aliases, and kept.
     first = insert_recipe(conn, 'Vegan chocolate cake')
     second = insert_recipe(conn, 'Vegan chocolate cake')

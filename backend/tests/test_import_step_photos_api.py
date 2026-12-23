@@ -39,11 +39,6 @@ TYPED = (
 
 
 @pytest.fixture
-def data_dir(tmp_path):
-    return tmp_path / 'data'
-
-
-@pytest.fixture
 def extractor():
     return FakeExtractor(replies=[ok(recipes(TWO))])
 

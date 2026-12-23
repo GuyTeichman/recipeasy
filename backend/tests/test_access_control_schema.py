@@ -3,12 +3,12 @@
 Version 19's data is written in plain SQL, as version 19 stored it, with an invented sample recipe.
 """
 
-import shutil
 import sqlite3
 import uuid
 
 import pytest
 from fastapi.testclient import TestClient
+from helpers import migrated_to
 
 from recipeasy import db
 from recipeasy.main import create_app
@@ -16,19 +16,8 @@ from recipeasy.main import create_app
 HASH = '$argon2id$v=19$m=65536,t=3,p=4$c2FsdHNhbHQ$aGFzaGhhc2hoYXNoaGFzaA'
 
 
-def migrated_to_version_19(path) -> sqlite3.Connection:
-    """A database at `path`/recipeasy.db migrated with only the migrations that had shipped by version 19."""
-    shipped = path / 'migrations-v19'
-    shipped.mkdir(parents=True)
-    for found in sorted(p for p in db.MIGRATIONS_DIR.glob('*.sql') if int(p.name[:4]) <= 19):
-        shutil.copy(found, shipped / found.name)
-    conn = db.connect(path / db.DATABASE_FILENAME)
-    assert db.migrate(conn, shipped) == list(range(1, 20))
-    return conn
-
-
 def test_0020_upgrades_a_version_19_database_with_no_accounts_and_no_sign_in(tmp_path):
-    conn = migrated_to_version_19(tmp_path)
+    conn = migrated_to(tmp_path, 19)
     recipe = str(uuid.uuid4())
     conn.execute(
         "INSERT INTO recipe (id, title, notes, created_at, updated_at) VALUES (?, 'Seed loaf', 'Proof overnight.', "

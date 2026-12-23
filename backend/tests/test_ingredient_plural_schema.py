@@ -3,13 +3,13 @@
 Version 15's data is written in plain SQL, as version 15 stored it, with an invented sample recipe.
 """
 
-import shutil
 import sqlite3
 import uuid
 
 import pytest
 from before_curated import migrations_before_curated
 from fastapi.testclient import TestClient
+from helpers import migrated_to
 
 from recipeasy import db
 from recipeasy.main import create_app
@@ -18,19 +18,8 @@ from recipeasy.services.library_import import HEBREW_INGREDIENTS_0019
 EGG = 'a3a6b963-6907-4629-95a0-320bde2fd067'  # seeded by 0003, shown as a count by 0010
 
 
-def migrated_to_version_15(path) -> sqlite3.Connection:
-    """A database at `path`/recipeasy.db migrated with only the migrations that had shipped by version 15."""
-    shipped = path / 'migrations-v15'
-    shipped.mkdir(parents=True)
-    for path_ in sorted(p for p in db.MIGRATIONS_DIR.glob('*.sql') if int(p.name[:4]) <= 15):
-        shutil.copy(path_, shipped / path_.name)
-    conn = db.connect(path / db.DATABASE_FILENAME)
-    assert db.migrate(conn, shipped) == list(range(1, 16))
-    return conn
-
-
 def test_0016_upgrades_a_version_15_database_and_its_lines_read_by_rule(tmp_path):
-    conn = migrated_to_version_15(tmp_path)
+    conn = migrated_to(tmp_path, 15)
     ids = {name: str(uuid.uuid4()) for name in ('quiche', 'line', 'chive')}
     conn.execute("INSERT INTO ingredient (id, name, name_key) VALUES (?, 'Chive', 'chive')", (ids['chive'],))
     conn.execute("INSERT INTO recipe (id, title, region) VALUES (?, 'Sample quiche', 'us')", (ids['quiche'],))
