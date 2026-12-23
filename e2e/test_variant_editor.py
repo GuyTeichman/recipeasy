@@ -119,3 +119,59 @@ def test_a_variant_is_made_marked_and_partly_undone_in_its_editor(page: Page, se
     assert by_op['replace_line']['line']['ingredient_id'] == ids['Test oil']
     assert by_op['add_line']['line']['ingredient_id'] == ids['Test cocoa']
     assert not {oats, sugar} & {op.get('line_id') for op in stored}
+
+
+def test_a_step_under_a_rescaled_line_follows_the_base_once_undone(page: Page, server):
+    """The variant halves the oats, of which a base step takes 100 g: undoing an edit of that step stores nothing."""
+    created = server.api.post('/api/ingredients', json={'name': 'Test oats'})
+    assert created.status_code == 201, created.text
+    created = server.api.post(
+        '/api/recipes',
+        json={
+            'title': 'Invented toasted oats',
+            'lines': [{'quantity_text': '200', 'unit': 'g', 'ingredient_id': created.json()['id']}],
+            'steps': [
+                {'text': 'Heat the oven.'},
+                {'text': 'Toast some.', 'input_lines': [0], 'portions': [{'line': 0, 'text': '100 g'}]},
+                {'text': 'Stir in the rest.'},
+            ],
+        },
+    )
+    assert created.status_code == 201, created.text
+    base = created.json()
+    half = {'op': 'rescale_line', 'line_id': base['lines'][0]['id'], 'factor': 0.5}
+    created = server.api.post(f'/api/recipes/{base["id"]}/variants', json={'name': 'Half oats', 'operations': [half]})
+    assert created.status_code == 201, created.text
+    variant = f'/recipes/{base["id"]}/variants/{created.json()["id"]}'
+
+    page.goto(f'{server.url}{variant}/edit')
+    page.get_by_role('button', name='Change step 2').click()
+    toast = page.get_by_role('listitem', name='Step 2')
+    expect(toast.get_by_label('How much of')).to_have_value('50 g')
+
+    # On this phone-sized page the sticky Save bar never hides what the keyboard is on.
+    page.get_by_label('Variant name').focus()
+    seen = 0
+    while not page.evaluate("document.activeElement.closest('.form-actions') !== null"):
+        hidden = page.evaluate(
+            """() => {
+                const bar = document.querySelector('.variant-form .form-actions').getBoundingClientRect();
+                const on = document.activeElement.getBoundingClientRect();
+                return on.bottom > bar.top ? [on.top, on.bottom, bar.top, document.activeElement.outerHTML] : null;
+            }"""
+        )
+        assert hidden is None, hidden
+        page.keyboard.press('Tab')
+        seen += 1
+        assert seen < 200
+    assert seen > 20
+
+    toast.get_by_role('textbox', name='Step 2').fill('Toast some, well.')
+    expect(toast.get_by_text('Changed', exact=True)).to_be_visible()
+    page.get_by_role('button', name='Undo the change to step 2').click()
+    page.get_by_role('button', name='Save variant · 1 change', exact=True).click()
+    page.wait_for_url(VARIANT_PAGE)
+    assert server.api.get(f'/api{variant}').json()['operations'] == [half]
+    step = server.api.get(f'/api{variant}/resolved').json()['steps'][1]
+    assert step['text'] == 'Toast some.'
+    assert [portion['text'] for portion in step['portions'].values()] == ['50 g']
