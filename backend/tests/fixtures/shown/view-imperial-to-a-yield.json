@@ -57,11 +57,12 @@
           },
           {
             "id": "sponge/lines/1", "group_label": null, "text": "8", "weight_text": "14.1 oz",
-            "quantity_text": "2 large", "name": "Egg", "display_name": "eggs", "ingredient_id": "egg",
+            "quantity_text": "2 large", "name": "Sample egg", "display_name": "sample eggs", "ingredient_id": "egg",
             "sub_recipe_id": null, "item_size": "l", "optional": false, "prep_note": null, "note": null,
             "region_tag": "us",
             "translation": {
-              "count": 7.0, "count_text": "7", "item_size": "l", "display_name": "eggs", "weight_text": "14.1 oz"
+              "count": 7.0, "count_text": "7", "item_size": "l", "display_name": "sample eggs",
+              "weight_text": "14.1 oz"
             },
             "flags": [], "sub_recipe": null
           },
@@ -99,7 +100,7 @@
                 "amount_text": "8.5 oz", "weight_text": null
               },
               "sponge/lines/1": {
-                "kind": "amount", "value": 4.0, "text": "7.1 oz", "display_name": "egg", "amount_text": null,
+                "kind": "amount", "value": 4.0, "text": "7.1 oz", "display_name": "sample egg", "amount_text": null,
                 "weight_text": null
               }
             },
@@ -160,7 +161,7 @@
     },
     {
       "id": "layers/lines/2", "group_label": null, "text": "6", "weight_text": "12.7 oz",
-      "quantity_text": "3 large", "name": "Egg", "display_name": "eggs", "ingredient_id": "egg",
+      "quantity_text": "3 large", "name": "Sample egg", "display_name": "sample eggs", "ingredient_id": "egg",
       "sub_recipe_id": null, "item_size": "l", "optional": false, "prep_note": null, "note": null,
       "region_tag": null, "translation": null, "flags": [], "sub_recipe": null
     },

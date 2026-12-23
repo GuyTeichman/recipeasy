@@ -12,7 +12,9 @@ When a reply is meant to change (a new field, say), rewrite the files, from the 
 then fails on purpose, so a rewrite never passes for a check. Read the whole `git diff` of `fixtures/shown/` before
 committing it: the files are only worth what that reading is, and anything in it you did not mean to change is a bug.
 
-The kitchen region is EU (medium egg 51 g, large 60 g). The arithmetic behind the numbers, by hand:
+Every ingredient is the test's own, the egg included, so a change to the seeded catalogue moves none of this. The egg is
+counted, with weights by region: US small 38 g, medium 44 g, large 50 g, extra large 56 g; EU medium 51 g, large 60 g.
+The kitchen region is EU. The arithmetic behind the numbers, by hand:
 
 - **Sponge** (US region, 1 layer, weighs 400 g): 120 g flour (0.5 g/ml), 2 large eggs (US: 50 g each), 1 tsp rising
   powder (4.93 ml x 0.9 g/ml = 4.44 g), 100 ml milk (no density), 80 g butter. Its Oily variant takes 50 ml oil
@@ -43,6 +45,8 @@ REWRITE = bool(os.environ.get('REWRITE_SHOWN_PAGES'))
 UUID = re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 VERSION = re.compile(r'\?v=[0-9a-f]{32}')
 READ_ONLY = ('ingredient_name', 'normalised_quantity', 'normalised_unit', 'scaled_by', 'sub_recipe_factor')
+NOT_IN_EGG = ('alcohol', 'chametz', 'dairy', 'fish', 'gluten', 'kitniyot', 'meat', 'not_halal', 'not_kosher', 'peanut')
+NOT_IN_EGG += ('sesame', 'shellfish', 'slaughter_byproduct', 'soy', 'tree_nut')
 
 
 class Library:
@@ -88,9 +92,20 @@ def library(client):
     """The invented library of the module's docstring."""
     made = Library(client)
     baking = made.named('baking', post(client, '/api/ingredient-categories', {'name': 'Sample baking'}))['id']
-    egg = client.get('/api/ingredients/lookup', params={'name': 'Egg'}).json()
-    made.names |= {egg['id']: 'egg', egg['category_id']: 'egg-category'}
-    egg = egg['id']
+    eggs = made.named('egg-category', post(client, '/api/ingredient-categories', {'name': 'Invented eggs'}))['id']
+    weights = {'us': {'s': 38, 'm': 44, 'l': 50, 'xl': 56}, 'eu': {'m': 51, 'l': 60}}
+    egg = made.ingredient(
+        'egg',
+        plural_name='sample eggs',
+        category_id=eggs,
+        density_g_per_ml=1.027,
+        measured_as='count',
+        default_item_size='l',
+        regional_item_weights={
+            region: {size: {'weight_g': grams} for size, grams in sizes.items()} for region, sizes in weights.items()
+        },
+        flags=dict.fromkeys(NOT_IN_EGG, False) | {'egg': True, 'animal_derived': True},
+    )
     flour = made.ingredient('flour', density_g_per_ml=0.5, category_id=baking, flags={'gluten': True})
     powder = made.ingredient('rising powder', density_g_per_ml=0.9, leavening=True, category_id=baking)
     milk = made.ingredient('milk')

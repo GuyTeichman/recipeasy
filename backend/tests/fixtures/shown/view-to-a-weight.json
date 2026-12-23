@@ -52,10 +52,10 @@
     },
     {
       "id": "sponge/lines/1", "group_label": null, "text": "5", "weight_text": "250 g", "quantity_text": "2 large",
-      "name": "Egg", "display_name": "eggs", "ingredient_id": "egg", "sub_recipe_id": null, "item_size": "l",
-      "optional": false, "prep_note": null, "note": null, "region_tag": "us",
+      "name": "Sample egg", "display_name": "sample eggs", "ingredient_id": "egg", "sub_recipe_id": null,
+      "item_size": "l", "optional": false, "prep_note": null, "note": null, "region_tag": "us",
       "translation": {
-        "count": 4.0, "count_text": "4", "item_size": "l", "display_name": "eggs", "weight_text": "250 g"
+        "count": 4.0, "count_text": "4", "item_size": "l", "display_name": "sample eggs", "weight_text": "250 g"
       },
       "flags": [], "sub_recipe": null
     },
@@ -92,7 +92,7 @@
           "weight_text": null
         },
         "sponge/lines/1": {
-          "kind": "amount", "value": 2.5, "text": "125 g", "display_name": "egg", "amount_text": null,
+          "kind": "amount", "value": 2.5, "text": "125 g", "display_name": "sample egg", "amount_text": null,
           "weight_text": null
         }
       },

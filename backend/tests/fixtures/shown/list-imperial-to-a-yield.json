@@ -4,14 +4,14 @@
   "targets_measured_weight": false,
   "items": [
     {
-      "ingredient_id": "egg", "name": "Egg",
-      "category": {"id": "egg-category", "name": "Eggs"},
+      "ingredient_id": "egg", "name": "Sample egg",
+      "category": {"id": "egg-category", "name": "Invented eggs"},
       "required": {
         "totals": [
           {
             "text": "1 lb 10.8 oz", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
             "translation": {
-              "count": 13.0, "count_text": "13", "item_size": "l", "display_name": "eggs",
+              "count": 13.0, "count_text": "13", "item_size": "l", "display_name": "sample eggs",
               "weight_text": "1 lb 10.8 oz"
             },
             "assumed": null, "has_range": false, "not_scaled": false

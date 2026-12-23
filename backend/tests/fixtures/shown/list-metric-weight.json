@@ -4,14 +4,15 @@
   "targets_measured_weight": false,
   "items": [
     {
-      "ingredient_id": "egg", "name": "Egg",
-      "category": {"id": "egg-category", "name": "Eggs"},
+      "ingredient_id": "egg", "name": "Sample egg",
+      "category": {"id": "egg-category", "name": "Invented eggs"},
       "required": {
         "totals": [
           {
             "text": "380 g", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
             "translation": {
-              "count": 6.5, "count_text": "6½", "item_size": "l", "display_name": "eggs", "weight_text": "380 g"
+              "count": 6.5, "count_text": "6½", "item_size": "l", "display_name": "sample eggs",
+              "weight_text": "380 g"
             },
             "assumed": null, "has_range": false, "not_scaled": false
           }

@@ -57,7 +57,7 @@
           },
           {
             "id": "sponge/lines/1", "group_label": null, "text": "6", "weight_text": null,
-            "quantity_text": "2 large", "name": "Egg", "display_name": "eggs", "ingredient_id": "egg",
+            "quantity_text": "2 large", "name": "Sample egg", "display_name": "sample eggs", "ingredient_id": "egg",
             "sub_recipe_id": null, "item_size": "l", "optional": false, "prep_note": null, "note": null,
             "region_tag": "us", "translation": null, "flags": [], "sub_recipe": null
           },
@@ -95,7 +95,7 @@
                 "amount_text": "180 g", "weight_text": null
               },
               "sponge/lines/1": {
-                "kind": "amount", "value": 3.0, "text": "3", "display_name": "eggs", "amount_text": null,
+                "kind": "amount", "value": 3.0, "text": "3", "display_name": "sample eggs", "amount_text": null,
                 "weight_text": null
               }
             },
@@ -156,8 +156,8 @@
     },
     {
       "id": "layers/lines/2", "group_label": null, "text": "4½", "weight_text": null, "quantity_text": "3 large",
-      "name": "Egg", "display_name": "eggs", "ingredient_id": "egg", "sub_recipe_id": null, "item_size": "l",
-      "optional": false, "prep_note": null, "note": null, "region_tag": null, "translation": null,
+      "name": "Sample egg", "display_name": "sample eggs", "ingredient_id": "egg", "sub_recipe_id": null,
+      "item_size": "l", "optional": false, "prep_note": null, "note": null, "region_tag": null, "translation": null,
       "flags": ["fractional_count"],
       "sub_recipe": null
     },

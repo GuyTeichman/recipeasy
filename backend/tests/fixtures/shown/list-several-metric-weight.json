@@ -18,14 +18,15 @@
   ],
   "items": [
     {
-      "ingredient_id": "egg", "name": "Egg",
-      "category": {"id": "egg-category", "name": "Eggs"},
+      "ingredient_id": "egg", "name": "Sample egg",
+      "category": {"id": "egg-category", "name": "Invented eggs"},
       "required": {
         "totals": [
           {
             "text": "510 g", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
             "translation": {
-              "count": 10.0, "count_text": "10", "item_size": "m", "display_name": "eggs", "weight_text": "510 g"
+              "count": 10.0, "count_text": "10", "item_size": "m", "display_name": "sample eggs",
+              "weight_text": "510 g"
             },
             "assumed": {"count": 2.0, "text": "2", "region": "eu"},
             "has_range": false, "not_scaled": false
@@ -41,7 +42,8 @@
             {
               "text": "190 g", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
               "translation": {
-                "count": 4.0, "count_text": "4", "item_size": "m", "display_name": "eggs", "weight_text": "190 g"
+                "count": 4.0, "count_text": "4", "item_size": "m", "display_name": "sample eggs",
+                "weight_text": "190 g"
               },
               "assumed": null, "has_range": false, "not_scaled": false
             }
@@ -54,7 +56,8 @@
             {
               "text": "4", "weight_text": "200 g", "item_size": "l", "note": null, "region_tag": "us",
               "translation": {
-                "count": 4.0, "count_text": "4", "item_size": "m", "display_name": "eggs", "weight_text": "200 g"
+                "count": 4.0, "count_text": "4", "item_size": "m", "display_name": "sample eggs",
+                "weight_text": "200 g"
               },
               "assumed": null, "has_range": false, "not_scaled": false
             }
@@ -67,7 +70,8 @@
             {
               "text": "2", "weight_text": "120 g", "item_size": "l", "note": null, "region_tag": null,
               "translation": {
-                "count": 2.0, "count_text": "2", "item_size": "m", "display_name": "eggs", "weight_text": "120 g"
+                "count": 2.0, "count_text": "2", "item_size": "m", "display_name": "sample eggs",
+                "weight_text": "120 g"
               },
               "assumed": {"count": 2.0, "text": "2", "region": "eu"},
               "has_range": false, "not_scaled": false

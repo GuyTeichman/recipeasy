@@ -4,8 +4,8 @@
   "targets_measured_weight": false,
   "items": [
     {
-      "ingredient_id": "egg", "name": "Egg",
-      "category": {"id": "egg-category", "name": "Eggs"},
+      "ingredient_id": "egg", "name": "Sample egg",
+      "category": {"id": "egg-category", "name": "Invented eggs"},
       "required": {
         "totals": [
           {

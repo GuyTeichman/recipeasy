@@ -57,11 +57,12 @@
           },
           {
             "id": "sponge/lines/1", "group_label": null, "text": "4", "weight_text": "200 g",
-            "quantity_text": "2 large", "name": "Egg", "display_name": "eggs", "ingredient_id": "egg",
+            "quantity_text": "2 large", "name": "Sample egg", "display_name": "sample eggs", "ingredient_id": "egg",
             "sub_recipe_id": null, "item_size": "l", "optional": false, "prep_note": null, "note": null,
             "region_tag": "us",
             "translation": {
-              "count": 4.0, "count_text": "4", "item_size": "m", "display_name": "eggs", "weight_text": "200 g"
+              "count": 4.0, "count_text": "4", "item_size": "m", "display_name": "sample eggs",
+              "weight_text": "200 g"
             },
             "flags": [], "sub_recipe": null
           },
@@ -99,7 +100,7 @@
                 "amount_text": "120 g", "weight_text": null
               },
               "sponge/lines/1": {
-                "kind": "amount", "value": 2.0, "text": "100 g", "display_name": "egg", "amount_text": null,
+                "kind": "amount", "value": 2.0, "text": "100 g", "display_name": "sample egg", "amount_text": null,
                 "weight_text": null
               }
             },
@@ -160,9 +161,9 @@
     },
     {
       "id": "layers/lines/2", "group_label": null, "text": "3", "weight_text": "180 g", "quantity_text": "3 large",
-      "name": "Egg", "display_name": "eggs", "ingredient_id": "egg", "sub_recipe_id": null, "item_size": "l",
-      "optional": false, "prep_note": null, "note": null, "region_tag": null, "translation": null, "flags": [],
-      "sub_recipe": null
+      "name": "Sample egg", "display_name": "sample eggs", "ingredient_id": "egg", "sub_recipe_id": null,
+      "item_size": "l", "optional": false, "prep_note": null, "note": null, "region_tag": null, "translation": null,
+      "flags": [], "sub_recipe": null
     },
     {
       "id": "layers/lines/3", "group_label": null, "text": "2 cans", "weight_text": null, "quantity_text": "2 cans",
