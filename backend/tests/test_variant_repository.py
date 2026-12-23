@@ -817,3 +817,41 @@ def test_a_yield_change_refusal_suggests_a_measured_weight_for_a_stranded_weight
     create_with_line(conn, 'Layer cake', amount_line(cream.id))
     with pytest.raises(InUseError, match='measured weight'):
         recipe_repo.update_recipe(conn, replace(cream, yield_quantity=24, yield_unit='rosettes'), minted_ids=())
+
+
+def test_a_yield_change_that_turns_a_share_into_a_multiple_is_refused_for_patches_and_lines_choosing_a_variant(conn):
+    # A batch of the dough, which makes 2, is half of it: in a line choosing its variant, and in a patch adding a
+    # line. As "24 cookies" each would be one whole dough.
+    dough = recipe_repo.create_recipe(
+        conn, Recipe(id=new_id(), title='Dough', yield_quantity=2, yield_unit='batches'), minted_ids=()
+    )
+    rye = create_variant(conn, dough, 'Rye', operations=(SetMeta(op='set_meta', complexity=3),))
+
+    def batch(variant_id=None):
+        return replace(amount_line(dough.id, variant_id, 1.0), quantity_text='1 batch', unit='batch')
+
+    create_with_line(conn, 'Jam rounds', batch(rye.id))
+    pie = create_with_line(conn, 'Pie', replace(batch(), quantity_text='1', unit='x'))
+    body = {'id': new_id(), 'quantity': 1, 'quantity_text': '1 batch', 'unit': 'batch', 'sub_recipe_id': dough.id}
+    create_variant(conn, pie, 'Lidded', operations=ops({'op': 'add_line', 'after_line_id': None, 'line': body}))
+
+    with pytest.raises(InUseError) as error:
+        recipe_repo.update_recipe(conn, replace(dough, yield_quantity=24, yield_unit='cookies'), minted_ids=())
+    assert str(error.value).startswith("'Jam rounds', variant 'Lidded' of 'Pie' take an amount of 'Dough'")
+    assert recipe_repo.get_recipe(conn, dough.id) == dough
+
+    saved = recipe_repo.update_recipe(conn, replace(dough, yield_quantity=3), minted_ids=()).recipe
+    assert (saved.yield_quantity, saved.yield_unit) == (3, 'batches')
+
+
+def test_a_yield_change_that_turns_a_switched_line_s_share_into_a_multiple_names_its_variant(conn):
+    dough = recipe_repo.create_recipe(
+        conn, Recipe(id=new_id(), title='Dough', yield_quantity=2, yield_unit='batches'), minted_ids=()
+    )
+    rye = create_variant(conn, dough, 'Rye', operations=(SetMeta(op='set_meta', complexity=3),))
+    line = replace(amount_line(dough.id, None, 1.0), quantity_text='1 batch', unit='batch')
+    pie = create_with_line(conn, 'Pie', line)
+    switch = {'op': 'switch_sub_variant', 'line_id': line.id, 'variant_id': rye.id}
+    create_variant(conn, pie, 'Dark', operations=ops(switch))
+    with pytest.raises(InUseError, match="'Pie', variant 'Dark' of 'Pie' take an amount"):
+        recipe_repo.update_recipe(conn, replace(dough, yield_quantity=24, yield_unit='cookies'), minted_ids=())

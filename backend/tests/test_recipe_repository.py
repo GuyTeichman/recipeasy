@@ -13,7 +13,7 @@ import pytest
 from recipeasy import db
 from recipeasy.domain.catalogue import Ingredient, ItemSize, ItemWeight, Tag
 from recipeasy.domain.errors import CycleError, InUseError, InvalidFieldError, NotFoundError
-from recipeasy.domain.recipe import IngredientLine, Recipe, Step
+from recipeasy.domain.recipe import ExtraYield, IngredientLine, Recipe, Step
 from recipeasy.repositories import catalogue
 from recipeasy.repositories import recipe_photos as photos_repo
 from recipeasy.repositories import recipes as repo
@@ -632,6 +632,80 @@ def test_changing_a_yield_that_amount_lines_still_convert_to_is_saved(conn):
     update(conn, replace(cream, yield_quantity=800, yield_unit='g'))
     (stored,) = repo.get_recipe(conn, cake.id).lines
     assert (stored.sub_recipe_yield_quantity, stored.sub_recipe_yield_unit) == (800, 'g')
+
+
+# "1 batch" of a recipe making 2 batches is half of it; of one making anything else, one whole recipe.
+
+
+@pytest.mark.parametrize(
+    'new_yield',
+    [
+        {'yield_quantity': 24, 'yield_unit': 'cookies'},
+        {'yield_quantity': 2, 'yield_unit': 'recipes'},  # another multiple's word, not this line's
+        {'yield_quantity': 1, 'yield_unit': 'kg'},
+        {'yield_quantity': None, 'yield_unit': None},
+    ],
+)
+def test_a_yield_change_that_turns_a_share_of_the_yield_into_a_multiple_is_refused(conn, new_yield):
+    dough = create(conn, 'Dough', yield_quantity=2, yield_unit='batches')
+    create(conn, 'Jam rounds', lines=(new_line(1, 'batch', sub_recipe_id=dough.id),))
+    with pytest.raises(InUseError, match="'Jam rounds' takes an amount of 'Dough' that would not mean the same"):
+        update(conn, replace(dough, **new_yield))
+    assert repo.get_recipe(conn, dough.id) == dough
+
+
+def test_a_yield_change_that_turns_a_multiple_into_a_share_of_the_yield_is_refused(conn):
+    dough = create(conn, 'Dough', yield_quantity=2, yield_unit='batches')
+    create(conn, 'Jam rounds', lines=(new_line(1, 'batch', sub_recipe_id=dough.id),))
+    strand(conn, dough.id, 24, 'cookies')  # so "1 batch" is now a multiple, as an edit before this rule left it
+    with pytest.raises(InUseError, match="'Jam rounds'"):
+        update(conn, replace(repo.get_recipe(conn, dough.id), yield_quantity=3, yield_unit='batches'))
+    # An edit under which it stays a multiple is no flip.
+    assert update(conn, replace(repo.get_recipe(conn, dough.id), yield_quantity=30)).yield_quantity == 30
+
+
+def test_a_refusal_names_the_lines_read_differently_with_those_that_no_longer_convert(conn):
+    dough = create(
+        conn, 'Dough', yield_quantity=2, yield_unit='batches', extra_yields=(ExtraYield(quantity=900, unit='g'),)
+    )
+    create(conn, 'Jam rounds', lines=(new_line(1, 'batch', sub_recipe_id=dough.id),))
+    create(conn, 'Pie', lines=(new_line(300, 'g', sub_recipe_id=dough.id),))
+    with pytest.raises(InUseError) as error:
+        update(conn, replace(dough, yield_quantity=24, yield_unit='cookies', extra_yields=()))
+    assert "'Jam rounds', 'Pie' take an amount of 'Dough' that would not mean the same" in str(error.value)
+
+
+def test_yield_changes_that_change_no_line_s_reading_are_saved(conn):
+    dough = create(conn, 'Dough', yield_quantity=2, yield_unit='batches')
+    share = new_line(1, 'batch', sub_recipe_id=dough.id)
+    rounds = create(conn, 'Jam rounds', lines=(share,))
+    dough = update(conn, replace(dough, yield_quantity=3))
+    dough = update(conn, replace(dough, yield_quantity=1, yield_unit='Batch'))  # the same word
+    assert repo.get_recipe(conn, rounds.id).lines[0].unit == 'batch'
+
+    # Multiples and lines with no amount ("as needed") read the same with any yield.
+    plain = create(conn, 'Plain dough', yield_quantity=24, yield_unit='cookies')
+    create(
+        conn,
+        'Biscuits',
+        lines=(
+            new_line(1, 'batch', sub_recipe_id=plain.id),  # stored as 'x'
+            new_line(6, 'cookies', sub_recipe_id=plain.id),
+        ),
+    )
+    plain = update(conn, replace(plain, yield_quantity=30))
+    assert (plain.yield_quantity, plain.yield_unit) == (30, 'cookies')
+
+    loose = create(conn, 'Loose dough', yield_quantity=2, yield_unit='batches')
+    create(
+        conn,
+        'Scraps',
+        lines=(
+            new_line(None, 'batch', quantity_text='as needed', sub_recipe_id=loose.id),
+            new_line(2, 'x', sub_recipe_id=loose.id),
+        ),
+    )
+    assert update(conn, replace(loose, yield_quantity=24, yield_unit='cookies')).yield_unit == 'cookies'
 
 
 def test_delete_recipe_removes_it_with_its_lines_steps_and_tag_links(conn, quince):
