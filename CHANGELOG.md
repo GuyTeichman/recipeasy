@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-23
+
 ### Added
 - A recipe's page, and a variant's, sums up its diet and allergens (#338): what it contains, what it can be with suitable products, and what is not known. "Details" lists every tag and names what is not recorded about which ingredient.
 - A model can suggest type tags for the recipes on the Untagged shelf (#288): "Suggest tags" on that shelf, or on the Categories and tags page. The page first says what is sent (recipe titles, the names of their ingredients and sub-recipes, and your type tags' names, nothing else), to which model, and the likely cost, and asks only when you press the button. It suggests only tags you already have, and none when it cannot tell. You tick, change or skip each recipe, and nothing is saved until you press "Add tags"; a recipe changed meanwhile is left as it is, and said so. The cost caps apply as for imports, and a model on this PC works too, for free.
