@@ -113,6 +113,20 @@
   border-left-color: var(--accent);
 }
 
+.proposal .review-note p {
+  margin: 0;
+}
+
+/* A base ingredient not compared yet: its outline alone, since nothing is known to happen to it. */
+.proposal-row.change-unread {
+  border-left-style: dashed;
+  border-left-color: var(--flag-border);
+}
+
+.proposal-row.change-unread .change-label {
+  color: var(--flag-ink);
+}
+
 .proposal-row .was {
   color: var(--muted);
   text-decoration: line-through;

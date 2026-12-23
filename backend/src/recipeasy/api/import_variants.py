@@ -93,6 +93,17 @@ class ProposalProblemOut(BaseModel):
     field: str | None
 
 
+class BaseUnreadLineOut(BaseModel):
+    """A line of a base still in review that the comparison is without, until it is fixed in the base's review."""
+
+    index: int = Field(description="Its index in the base draft's `lines`")
+    text: str
+    reason: ProblemReason = Field(
+        description="'no_ingredient' when it is not matched to your catalogue yet: it may be there under another name"
+    )
+    after_line_id: Id | None = Field(description='The `base_lines` line just before it; null when it comes first')
+
+
 class ProposalBaseOut(BaseModel):
     """What the proposal was made against."""
 
@@ -108,6 +119,10 @@ class ProposalBaseOut(BaseModel):
     problems: list[ProposalProblemOut] = Field(
         description="What a save of this base would be refused for now (#323), to fix in its own review; a part's "
         "index is in the base's draft. Empty for a saved recipe"
+    )
+    unread_lines: list[BaseUnreadLineOut] = Field(
+        description="The base draft's lines that `problems` keeps out of `base_lines` (#318), in order: a line the "
+        'proposal adds may replace one. Empty for a saved recipe'
     )
 
 
@@ -293,6 +308,10 @@ def propose_import_variant(conn: Connection, job_id: str, body: VariantProposalI
             import_id=result.base.import_id,
             import_updated_at=result.base.import_updated_at,
             problems=_problems_out(result.base.problems),
+            unread_lines=[
+                BaseUnreadLineOut(index=u.index, text=u.text, reason=u.reason, after_line_id=u.after_line_id)
+                for u in result.base.unread_lines
+            ],
         ),
         draft_updated_at=result.draft_updated_at,
         base_lines=[

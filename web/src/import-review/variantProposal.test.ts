@@ -26,6 +26,8 @@ import {
   withPair,
 } from './variantProposal';
 
+type Unread = VariantProposalOut['base']['unread_lines'][number];
+
 const NAMES = new Map([
   ['i-flour', 'Plain flour'],
   ['i-butter', 'Butter'],
@@ -74,6 +76,7 @@ function cocoaProposal(overrides: Partial<VariantProposalOut> = {}): VariantProp
       import_id: 'j-base',
       import_updated_at: '2026-12-01T10:00:00Z',
       problems: [],
+      unread_lines: [],
     },
     base_lines: [
       {
@@ -279,6 +282,70 @@ describe('a proposal as the review shows it', () => {
   });
 });
 
+describe('base ingredients that could not be compared yet (#318)', () => {
+  const unread = (index: number, text: string, reason: string, after: string | null) =>
+    ({ index, text, reason, after_line_id: after }) as Unread;
+  const base = {
+    ...cocoaProposal().base,
+    unread_lines: [
+      unread(0, '1 jar of something', 'unparsed', null),
+      unread(2, '120 g plum puree', 'no_ingredient', 'b-flour'),
+      unread(3, '80 g fig paste', 'no_ingredient', 'b-flour'),
+      unread(5, '9 g dust', 'no_ingredient', 'b-butter'),
+    ],
+  };
+  const proposal = cocoaProposal({ base });
+
+  it('lists each in its place in the base, with why, as no change of any kind', () => {
+    const rows = proposalRows(proposal, cocoaDraft(), NAMES, TITLES).lines;
+    expect(rows.map((row) => [row.label, row.before ?? row.after])).toEqual([
+      ['Still to check in the base', '1 jar of something'],
+      ['Amount changed (×1.25)', '200 g Plain flour'],
+      ['Not matched to your catalogue yet', '120 g plum puree'],
+      ['Not matched to your catalogue yet', '80 g fig paste'],
+      ['Added', '30 g Cocoa powder, sifted'],
+      ['Kept from the base', '100 g Butter'],
+      ['Not matched to your catalogue yet', '9 g dust'],
+      ['Kept from the base', '150 g Caster sugar'],
+    ]);
+    expect(rows[2]).toMatchObject({
+      status: 'unread',
+      after: null,
+      guess: false,
+      draftIndex: null,
+    });
+    expect(new Set(rows.map((row) => row.key)).size).toBe(8);
+  });
+
+  it('shows them among the lines to pair with, but none can be picked', () => {
+    const choices = pairChoices(proposal, 'line');
+    expect(choices.map((choice) => [choice.label, choice.disabled ?? false])).toEqual([
+      ['As proposed', false],
+      ['Nothing in the base: a new one', false],
+      ['1 jar of something (still to check in the base)', true],
+      ['200 g Plain flour', false],
+      ['120 g plum puree (not matched to your catalogue yet)', true],
+      ['80 g fig paste (not matched to your catalogue yet)', true],
+      ['100 g Butter', false],
+      ['9 g dust (not matched to your catalogue yet)', true],
+      ['150 g Caster sugar', false],
+    ]);
+    expect(pairChoices(proposal, 'step').some((choice) => choice.disabled)).toBe(false);
+  });
+
+  it('never calls the variation ready while there are any', () => {
+    const one = cocoaProposal({
+      base: { ...base, unread_lines: base.unread_lines.slice(1, 2) },
+      steps: [],
+      problems: [],
+      not_expressed: [],
+    });
+    expect(readyText(one, true)).toBe(
+      'Changes 2 ingredients. Not compared yet with 1 ingredient of the base.',
+    );
+  });
+});
+
 describe('fixing a pairing', () => {
   it('offers each base line, nothing, or the proposal as it was', () => {
     expect(pairChoices(cocoaProposal(), 'line')).toEqual([
@@ -367,6 +434,7 @@ describe('saving one variation', () => {
         import_id: null,
         import_updated_at: null,
         problems: [],
+        unread_lines: [],
       },
     });
     expect(singleSave(saved, 'Cocoa sponge')).toEqual({

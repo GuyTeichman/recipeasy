@@ -239,6 +239,42 @@ export interface BaseStepOut {
   text: string;
 }
 
+/**
+ * Why part of a draft is not in the proposal: what the cook must fix before it can be.
+ */
+export type ProblemReason = (typeof ProblemReason)[keyof typeof ProblemReason];
+
+export const ProblemReason = {
+  unparsed: 'unparsed',
+  no_ingredient: 'no_ingredient',
+  unsure: 'unsure',
+  amount: 'amount',
+  no_text: 'no_text',
+  portion: 'portion',
+  no_name: 'no_name',
+  new_tag: 'new_tag',
+  meta: 'meta',
+  changes_text: 'changes_text',
+  cut_off: 'cut_off',
+  mostly_removed: 'mostly_removed',
+  kept_unsaid: 'kept_unsaid',
+  refused: 'refused',
+  does_not_apply: 'does_not_apply',
+} as const;
+
+/**
+ * A line of a base still in review that the comparison is without, until it is fixed in the base's review.
+ */
+export interface BaseUnreadLineOut {
+  /** Its index in the base draft's `lines` */
+  index: number;
+  text: string;
+  /** 'no_ingredient' when it is not matched to your catalogue yet: it may be there under another name */
+  reason: ProblemReason;
+  /** The `base_lines` line just before it; null when it comes first */
+  after_line_id: string | null;
+}
+
 export interface BodyAddStepPhoto {
   /** A JPEG, PNG or WebP image: at most 10 MiB, and 120 megapixels (JPEG) or 40 (PNG, WebP) */
   file: Blob | File;
@@ -2112,29 +2148,6 @@ export interface PortionTextIn {
   text: string;
 }
 
-/**
- * Why part of a draft is not in the proposal: what the cook must fix before it can be.
- */
-export type ProblemReason = (typeof ProblemReason)[keyof typeof ProblemReason];
-
-export const ProblemReason = {
-  unparsed: 'unparsed',
-  no_ingredient: 'no_ingredient',
-  unsure: 'unsure',
-  amount: 'amount',
-  no_text: 'no_text',
-  portion: 'portion',
-  no_name: 'no_name',
-  new_tag: 'new_tag',
-  meta: 'meta',
-  changes_text: 'changes_text',
-  cut_off: 'cut_off',
-  mostly_removed: 'mostly_removed',
-  kept_unsaid: 'kept_unsaid',
-  refused: 'refused',
-  does_not_apply: 'does_not_apply',
-} as const;
-
 export type ProposalBaseOutKind = (typeof ProposalBaseOutKind)[keyof typeof ProposalBaseOutKind];
 
 export const ProposalBaseOutKind = {
@@ -2178,6 +2191,8 @@ export interface ProposalBaseOut {
   import_updated_at: string | null;
   /** What a save of this base would be refused for now (#323), to fix in its own review; a part's index is in the base's draft. Empty for a saved recipe */
   problems: ProposalProblemOut[];
+  /** The base draft's lines that `problems` keeps out of `base_lines` (#318), in order: a line the proposal adds may replace one. Empty for a saved recipe */
+  unread_lines: BaseUnreadLineOut[];
 }
 
 export type QuantityCheckInRegion =
