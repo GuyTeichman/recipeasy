@@ -21,6 +21,7 @@ from typing import Literal
 
 __all__ = [
     'FLAG_KEYS',
+    'STRICTNESS_CHAINS',
     'TAG_KEYS',
     'DerivedTags',
     'FlaggedIngredient',
@@ -52,6 +53,14 @@ FLAG_KEYS = (
     'kitniyot',
 )
 """Every diet/allergen flag an ingredient can record, in the design doc's order (seeded by migration 0011)."""
+
+STRICTNESS_CHAINS = (('vegan', 'vegetarian', 'pescatarian'), ('kosher_for_passover', 'kosher'))
+"""Tags nested by definition, strictest first (#409): each reads every flag the next reads and fails whenever it does,
+so when it reads yes the next does too, and a list of a recipe's tags need not say both.
+
+An allergen fact that follows from another tag (vegan: dairy free; halal: alcohol free) is in no chain: people look for
+those by name.
+"""
 
 Value = Literal['yes', 'no', 'unknown']
 KosherLabel = Literal['meat', 'dairy', 'parve', 'meat_and_dairy', 'unknown']
@@ -87,6 +96,17 @@ class DerivedTags:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, 'tags', MappingProxyType(dict(self.tags)))
+
+    @property
+    def implied(self) -> frozenset[str]:
+        """The tags a list of these leaves out: a stricter tag of their chain reads yes (unknown or no: nothing)."""
+        yes = {key for key, found in self.tags.items() if found.value == 'yes'}
+        return frozenset(
+            looser
+            for chain in STRICTNESS_CHAINS
+            for place, looser in enumerate(chain)
+            if looser in self.tags and not yes.isdisjoint(chain[:place])
+        )
 
 
 @dataclass(frozen=True)

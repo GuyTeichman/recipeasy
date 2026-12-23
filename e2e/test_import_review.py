@@ -9,6 +9,8 @@ import re
 
 from playwright.sync_api import Page, expect
 
+from recipe_page import set_units
+
 ID = '[0-9a-f-]{36}'
 
 
@@ -29,7 +31,7 @@ def test_an_amount_edited_in_review_is_the_amount_the_recipe_page_shows(page: Pa
     # The recipe page: 240 g butter, the eggs and flour as read.
     page.wait_for_url(re.compile(rf'/recipes/{ID}(\?.*)?$'))
     expect(page.get_by_role('heading', level=1)).to_have_text('Invented almond shortcake')
-    page.get_by_label('As entered').check()
+    set_units(page, 'As entered')
     lines = page.locator('section.ingredients li.line')
     expect(lines).to_have_count(3)
     expect(lines.nth(0)).to_contain_text('240 g')

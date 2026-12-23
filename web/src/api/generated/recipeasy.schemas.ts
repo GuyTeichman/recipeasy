@@ -777,6 +777,8 @@ export interface DerivedTagOut {
   value: DerivedTagOutValue;
   /** No only because of optional ingredients ("contains optional tree nuts") */
   optional_only: boolean;
+  /** A stricter tag of the same chain reads yes (vegan, for vegetarian), so a list of the recipe's tags leaves this one out. Its value holds all the same */
+  implied: boolean;
 }
 
 /**
@@ -1544,7 +1546,7 @@ export interface LineIn {
   group_label?: string | null;
   /** As typed ("2-3", "a pinch"). A number or range in it must agree with `quantity` (a range ends at it), or a bracketed amount in `unit` must ("1 stick (113 g)" saved as 113 g) */
   quantity_text?: string | null;
-  /** For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, or a lone bracketed amount in `unit`; null when the text has none; refused when the text names another unit than `unit`, as '1/2 cup' on a line in g) */
+  /** For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, an amount in two units as their sum ('1 lb 2 oz' in lb is 1.125), or a lone bracketed amount in `unit`; null when the text has none; refused when the text names another unit than `unit`, as '1/2 cup' on a line in g) */
   quantity?: number | null;
   /** A unit name or alias, or free text; null is a bare count. On a sub-recipe line a multiple: 'x', '×', 'times', 'recipe(s)', 'batch(es)' or null, all stored as 'x' */
   unit?: string | null;
@@ -1633,6 +1635,7 @@ export interface TagIn {
  * A reviewed import to save: a new recipe, its steps naming the import's photos on them.
  */
 export interface ImportSaveIn {
+  /** At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged */
   title: string;
   description?: string | null;
   yield_quantity?: number | null;
@@ -1980,7 +1983,7 @@ export interface LinePairingOut {
 export interface LineReplace {
   group_label: string | null;
   quantity_text: string | null;
-  /** For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, or a lone bracketed amount in `unit`; null when the text has none; refused when the text names another unit than `unit`, as '1/2 cup' on a line in g) */
+  /** For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, an amount in two units as their sum ('1 lb 2 oz' in lb is 1.125), or a lone bracketed amount in `unit`; null when the text has none; refused when the text names another unit than `unit`, as '1/2 cup' on a line in g) */
   quantity?: number | null;
   unit: string | null;
   item_size: ItemSize | null;
@@ -2413,6 +2416,7 @@ export interface StepIn {
  * A new recipe (POST), optionally under an id the client minted.
  */
 export interface RecipeCreate {
+  /** At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged */
   title: string;
   description?: string | null;
   yield_quantity?: number | null;
@@ -2625,6 +2629,7 @@ export interface StepReplace {
  * it (edited and reordered freely); ones without an id are new; stored ones left out are deleted.
  */
 export interface RecipeReplace {
+  /** At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged */
   title: string;
   description: string | null;
   yield_quantity: number | null;
@@ -2759,6 +2764,16 @@ export interface RegionSuggestionOut {
 }
 
 /**
+ * An ingredient, and the diet and allergen flags it has no record of (`GET /api/derived-tags` names them).
+ */
+export interface UnrecordedFlagsOut {
+  /** A lowercase uuid */
+  ingredient_id: string;
+  name: string;
+  flags: string[];
+}
+
+/**
  * A recipe scaled by `factor`, its lines shown in `units`, every scaling flag beside what it is about.
  */
 export interface RecipeView {
@@ -2808,6 +2823,8 @@ export interface RecipeView {
   tags: TagOut[];
   /** Diet and allergen tags of the recipe (or variant) as resolved, unscaled; null when hidden because a patch in its tree needs review or the tree cannot be resolved */
   derived_tags: DerivedTagsOut | null;
+  /** Why a derived tag is unknown (#338): each ingredient, sub-recipes included, with a flag not recorded, by name. Empty when `derived_tags` is null */
+  unrecorded_flags: UnrecordedFlagsOut[];
   /** Flags on the recipe itself, such as 'tin_size' */
   flags: FlagReason[];
   lines: LineView[];
@@ -3006,7 +3023,7 @@ export interface SetMeta {
 export interface SaveAsVariantIn {
   /** A lowercase uuid */
   base_recipe_id: string;
-  /** Unique among the base's variants, compared by name key */
+  /** Unique among the recipe's variants, compared by name key. At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged */
   name: string;
   /** The patch, applied in order: each operation targets a line, step or tag of the base by its id. Lines and steps an operation adds carry a new lowercase uuid the client mints. A step body's portion may be sent as typed text ({"text": "½ cup"}): it is read against the line as the operations before it leave it, and stored as {kind, value, unit} */
   operations: (
@@ -3719,7 +3736,7 @@ export interface UserCreate {
  * A new variant of the recipe.
  */
 export interface VariantIn {
-  /** Unique among the recipe's variants, compared by name key */
+  /** Unique among the recipe's variants, compared by name key. At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged */
   name: string;
   /** The patch, applied in order: each operation targets a line, step or tag of the base by its id. Lines and steps an operation adds carry a new lowercase uuid the client mints. A step body's portion may be sent as typed text ({"text": "½ cup"}): it is read against the line as the operations before it leave it, and stored as {kind, value, unit} */
   operations?: (
@@ -3895,7 +3912,7 @@ export interface VariantRef {
  * The full replacement for a variant (PUT): the name and the operations are required.
  */
 export interface VariantReplace {
-  /** Unique among the recipe's variants, compared by name key */
+  /** Unique among the recipe's variants, compared by name key. At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged */
   name: string;
   /** The patch, applied in order: each operation targets a line, step or tag of the base by its id. Lines and steps an operation adds carry a new lowercase uuid the client mints. A step body's portion may be sent as typed text ({"text": "½ cup"}): it is read against the line as the operations before it leave it, and stored as {kind, value, unit} */
   operations: (
@@ -3926,6 +3943,10 @@ export interface VariantSummaryOut {
   status: 'ok' | 'needs_review' | 'unreadable';
   /** How many of its operations do not apply to the base as it is now; null when unreadable */
   stale_operation_count: number | null;
+  /** How many of its operations apply to the base as it is now; null when unreadable */
+  change_count: number | null;
+  /** The variant's own diet and allergen tags, as on its view; null when hidden or unreadable */
+  derived_tags: DerivedTagsOut | null;
   /** Why its patch cannot be read; null when it can */
   unreadable_reason: string | null;
   /** Where to GET the variant's own photo, null when it has none (its view then shows the base's); the query changes with each upload, so a cached copy is never shown for a new photo */
@@ -3996,6 +4017,8 @@ export interface VariantView {
   tags: TagOut[];
   /** Diet and allergen tags of the recipe (or variant) as resolved, unscaled; null when hidden because a patch in its tree needs review or the tree cannot be resolved */
   derived_tags: DerivedTagsOut | null;
+  /** Why a derived tag is unknown (#338): each ingredient, sub-recipes included, with a flag not recorded, by name. Empty when `derived_tags` is null */
+  unrecorded_flags: UnrecordedFlagsOut[];
   /** Flags on the recipe itself, such as 'tin_size' */
   flags: FlagReason[];
   lines: LineView[];

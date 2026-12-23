@@ -1,3 +1,4 @@
+import { openMenu, pick } from '../test/menus';
 import { QueryClient } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -221,7 +222,7 @@ describe('edit recipe page', () => {
     expect(screen.getByText(/^Saved, but/)).toBeInTheDocument();
 
     // Another scale is still the same visit; going to a variant and coming back is not.
-    fireEvent.click(screen.getByRole('button', { name: '2×' }));
+    await pick('Scale', '2×');
     await waitFor(() => expect(router.state.location.search).toBe('?factor=2'));
     expect(screen.getByText(/^Saved, but/)).toBeInTheDocument();
     await act(() => router.navigate('/recipes/r-soda/variants/v-none'));
@@ -343,7 +344,8 @@ describe('photo on the edit page', () => {
   /** Leave the editor for the recipe view, then open the editor again. */
   async function leaveAndComeBack() {
     fireEvent.click(screen.getByRole('link', { name: 'Back to the recipe' }));
-    fireEvent.click(await screen.findByRole('link', { name: 'Edit' }));
+    const menu = await openMenu('More actions');
+    fireEvent.click(menu.getByRole('menuitem', { name: 'Edit' }));
     await screen.findByRole('heading', { name: 'Edit Test soda bread' });
   }
 
@@ -390,7 +392,7 @@ describe('photo on the edit page', () => {
       'src',
       '/api/recipes/r-soda/photo?v=new',
     );
-    fireEvent.click(screen.getByRole('link', { name: 'All recipes' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Recipes' }));
     const [card] = await screen.findAllByRole('listitem');
     await waitFor(() =>
       expect(card!.querySelector('img')).toHaveAttribute('src', '/api/recipes/r-soda/photo?v=new'),

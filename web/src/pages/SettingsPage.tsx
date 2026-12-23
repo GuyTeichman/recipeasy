@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { type ChangeEvent, useId, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import { checkServer, describeUpload } from '../api/errors';
 import { LoadError } from '../api/LoadError';
 import {
@@ -34,14 +35,25 @@ const CHOICES: { value: Choice; label: string; hint: string }[] = [
   { value: 'eu', label: REGION_LABELS.eu, hint: 'A large egg is about 60 g, a medium one 51 g.' },
 ];
 
-/** App-wide settings: the kitchen region (the eggs the cook buys), export and import, and backups. */
+/** App-wide settings: the ingredients, the kitchen region (the eggs the cook buys), export and import, and backups. */
 export function SettingsPage() {
-  // A reader (#47) sees their account only: the rest changes the library, or exports it.
+  // A reader (#47) sees their account and the ingredients only: the rest changes the library, or exports it.
   const owner = useCanWrite();
   return (
     <>
       <h1>Settings</h1>
       <AccountSettings />
+      <section aria-labelledby="ingredients-heading" className="settings-section">
+        <h2 id="ingredients-heading">Ingredients</h2>
+        <p className="muted">
+          The ingredients your recipes use: their weights, diet and allergen facts, and other names.
+        </p>
+        <p>
+          <Link to="/ingredients" className="button-link">
+            Open the ingredients
+          </Link>
+        </p>
+      </section>
       {owner && <OwnerSettings />}
     </>
   );

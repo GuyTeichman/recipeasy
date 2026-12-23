@@ -93,11 +93,17 @@ const saveButton = () => screen.getByRole('button', { name: 'Save changes' });
 afterEach(() => vi.restoreAllMocks());
 
 describe('navigation', () => {
-  it('reaches the ingredient list from the header', async () => {
+  it('reaches the ingredient list from Settings, not from the header', async () => {
     fakeApi({ 'GET /api/recipes': () => [200, []], 'GET /api/ingredients': () => [200, []] });
     const { router } = renderApp('/');
     const nav = await screen.findByRole('navigation', { name: 'Main' });
-    fireEvent.click(within(nav).getByRole('link', { name: 'Ingredients' }));
+    expect(
+      within(nav)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['Recipes', 'Search', 'Import', 'Shopping']);
+    fireEvent.click(screen.getByRole('link', { name: 'Settings' }));
+    fireEvent.click(await screen.findByRole('link', { name: 'Open the ingredients' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Ingredients' })).toBeVisible();
     expect(router.state.location.pathname).toBe('/ingredients');
   });

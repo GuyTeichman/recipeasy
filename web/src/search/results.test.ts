@@ -38,9 +38,9 @@ describe('derivedBadges', () => {
     const badges = derivedBadges(
       derived(
         [
-          { key: 'vegan', value: 'yes', optional_only: false },
-          { key: 'gluten_free', value: 'no', optional_only: false },
-          { key: 'kosher', value: 'unknown', optional_only: false },
+          { key: 'vegan', value: 'yes', optional_only: false, implied: false },
+          { key: 'gluten_free', value: 'no', optional_only: false, implied: false },
+          { key: 'kosher', value: 'unknown', optional_only: false, implied: false },
         ],
         'parve',
       ),
@@ -67,7 +67,10 @@ describe('derivedBadges', () => {
 
   it('marks a no that comes only from optional lines', () => {
     const [badge] = derivedBadges(
-      derived([{ key: 'tree_nut_free', value: 'no', optional_only: true }], 'unknown'),
+      derived(
+        [{ key: 'tree_nut_free', value: 'no', optional_only: true, implied: false }],
+        'unknown',
+      ),
       GUIDE,
     )!;
     expect(badge).toMatchObject({ value: 'no', optionalOnly: true });
@@ -77,8 +80,8 @@ describe('derivedBadges', () => {
     const badges = derivedBadges(
       derived(
         [
-          { key: 'vegan', value: 'yes', optional_only: true },
-          { key: 'kosher', value: 'unknown', optional_only: true },
+          { key: 'vegan', value: 'yes', optional_only: true, implied: false },
+          { key: 'kosher', value: 'unknown', optional_only: true, implied: false },
         ],
         'unknown',
       ),
@@ -89,7 +92,10 @@ describe('derivedBadges', () => {
 
   it('reads a value it does not recognise as unknown, never as yes', () => {
     const badges = derivedBadges(
-      derived([{ key: 'vegan', value: 'maybe' as 'yes', optional_only: false }], 'unknown'),
+      derived(
+        [{ key: 'vegan', value: 'maybe' as 'yes', optional_only: false, implied: false }],
+        'unknown',
+      ),
       GUIDE,
     )!;
     expect(badges[0]!.value).toBe('unknown');
@@ -98,10 +104,28 @@ describe('derivedBadges', () => {
   it('shows a tag the guide lacks as unknown, by its key, since its caveat is not known', () => {
     // A guide older than the result can't say whether a yes needs the sourcing caveat.
     const badges = derivedBadges(
-      derived([{ key: 'halal', value: 'yes', optional_only: false }], 'unknown'),
+      derived([{ key: 'halal', value: 'yes', optional_only: false, implied: false }], 'unknown'),
       GUIDE,
     )!;
     expect(badges[0]).toMatchObject({ label: 'halal', value: 'unknown', assumesSourcing: false });
+  });
+});
+
+describe('an implied tag', () => {
+  it('is left out of the badges and of the counts', () => {
+    const badges = derivedBadges(
+      derived(
+        [
+          { key: 'vegetarian', value: 'yes', optional_only: false, implied: true },
+          { key: 'vegan', value: 'yes', optional_only: false, implied: false },
+          { key: 'gluten_free', value: 'no', optional_only: false, implied: false },
+        ],
+        'parve',
+      ),
+      GUIDE,
+    )!;
+    expect(badges.map((badge) => badge.key)).toEqual(['vegan', 'gluten_free']);
+    expect(summarizeBadges(badges)).toEqual({ yes: ['Vegan'], no: 1, unknown: 0 });
   });
 });
 
@@ -110,10 +134,10 @@ describe('summarizeBadges', () => {
     const badges = derivedBadges(
       derived(
         [
-          { key: 'vegan', value: 'yes', optional_only: false },
-          { key: 'tree_nut_free', value: 'no', optional_only: true },
-          { key: 'gluten_free', value: 'unknown', optional_only: false },
-          { key: 'kosher', value: 'unknown', optional_only: false },
+          { key: 'vegan', value: 'yes', optional_only: false, implied: false },
+          { key: 'tree_nut_free', value: 'no', optional_only: true, implied: false },
+          { key: 'gluten_free', value: 'unknown', optional_only: false, implied: false },
+          { key: 'kosher', value: 'unknown', optional_only: false, implied: false },
         ],
         'unknown',
       ),
@@ -124,7 +148,7 @@ describe('summarizeBadges', () => {
 
   it('marks a yes that assumes suitably sourced ingredients, even closed', () => {
     const badges = derivedBadges(
-      derived([{ key: 'kosher', value: 'yes', optional_only: false }], 'parve'),
+      derived([{ key: 'kosher', value: 'yes', optional_only: false, implied: false }], 'parve'),
       GUIDE,
     )!;
     expect(summarizeBadges(badges).yes).toEqual(['Kosher*']);
@@ -217,10 +241,10 @@ describe('valueWords', () => {
     const badges = derivedBadges(
       derived(
         [
-          { key: 'vegan', value: 'yes', optional_only: false },
-          { key: 'tree_nut_free', value: 'no', optional_only: true },
-          { key: 'gluten_free', value: 'no', optional_only: false },
-          { key: 'kosher', value: 'unknown', optional_only: false },
+          { key: 'vegan', value: 'yes', optional_only: false, implied: false },
+          { key: 'tree_nut_free', value: 'no', optional_only: true, implied: false },
+          { key: 'gluten_free', value: 'no', optional_only: false, implied: false },
+          { key: 'kosher', value: 'unknown', optional_only: false, implied: false },
         ],
         'unknown',
       ),

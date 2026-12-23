@@ -26,7 +26,7 @@ def test_a_new_variant_is_listed_beside_its_base_and_its_page_goes_by_its_own_na
     page.wait_for_url(VARIANT_PAGE)
     variant_path = page.url.removeprefix(server.url).split('?')[0]
 
-    page.get_by_role('link', name='All recipes').click()
+    page.get_by_role('link', name='Recipes', exact=True).click()
     # The List view (Shelves is the default since #285).
     page.get_by_role('navigation', name='View').get_by_role('link', name='List').click()
     entries = page.locator('.recipe-list > li')
@@ -41,8 +41,11 @@ def test_a_new_variant_is_listed_beside_its_base_and_its_page_goes_by_its_own_na
     page.wait_for_url(VARIANT_PAGE)
     assert page.url.removeprefix(server.url).split('?')[0] == variant_path
     expect(page.get_by_role('heading', level=1)).to_have_text('Invented pandan ice cream')
-    variant_of = page.locator('.variant-of')
-    expect(variant_of).to_have_text('Variant of Invented vanilla ice cream')
+    variant_of = page.get_by_role('navigation', name='Base recipe and variants')
+    expect(variant_of).to_contain_text('a variant of Invented vanilla ice cream')
     variant_of.get_by_role('link', name='Invented vanilla ice cream').click()
     page.wait_for_url(f'{server.url}/recipes/{base["id"]}')
+    # A title and a step alone: no card about it, empty but for its heading.
+    expect(page.get_by_role('region', name='Method')).to_be_visible()
+    expect(page.get_by_role('heading', name='About this recipe')).to_have_count(0)
     expect(page.get_by_role('heading', level=1)).to_have_text('Invented vanilla ice cream')

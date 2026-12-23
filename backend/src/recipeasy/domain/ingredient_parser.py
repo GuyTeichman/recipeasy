@@ -14,8 +14,10 @@ Design choices (see docs/design/design-doc.md, "Import pipeline" and "Units and 
   model the unit table was chosen over; the others are unmaintained. Every imported line is reviewed
   beside its original anyway.
 - Never a guess. A part that could be read two ways is left unset with low confidence, and a line
-  with nothing certain to read (two amounts added, "1 lb 2 oz" included, an unreadable range, no ingredient) comes back
+  with nothing certain to read ("1 cup plus 2 tbsp", "1 lb 200 g", an unreadable range, no ingredient) comes back
   unparsed with its text kept, never as an exception. Matching the name to the catalogue is #43's.
+- "1 lb 2 oz beef" is 1.125 lb: an amount in two units of one measure is their sum, where saving reads it as one
+  (`ranges.compound_amount`).
 - The text is untrusted data: read, never run or rendered here. Lines past MAX_LINE_LENGTH are not
   read at all; that cap is what bounds a parse's time, since the readers it shares with saving are
   not all linear in every shape of input. The patterns here are anchored or linear.
@@ -50,8 +52,11 @@ from recipeasy.domain.catalogue import ItemSize
 from recipeasy.domain.limits import CONVERSION_TOLERANCE
 from recipeasy.domain.ranges import (
     FOREIGN_OF,
+    SHORTHAND_UNITS,
     UNIT_NAME_WORD,
+    UNLISTED_ALIASES,
     QuantityTextError,
+    compound_amount,
     is_foreign_letter,
     is_whole_unit_name,
     leading_amount,
@@ -212,15 +217,12 @@ _MULTIPLE_WORDS = frozenset({'recipe', 'recipes', 'batch', 'batches'})
 # count of the ingredient, and "6 whole cloves" the spice.
 _NOT_UNITS = frozenset({'egg', 'eggs', 'whole', 'item', 'items'})
 # A one-letter T or t is the cook's shorthand for a tablespoon or a teaspoon, told apart only by case,
-# so it is matched by case and read at medium confidence: the two differ threefold.
-_SHORTHAND = {'T': 'us_tbsp', 't': 'us_tsp'}
+# so it is matched by case (`SHORTHAND_UNITS`) and read at medium confidence: the two differ threefold.
 # Table units a recipe may mean something else by: a bare "oz" before a liquid is often fluid ounces,
 # "cl" is shorthand for a clove as well as a centilitre, and "cs" for a case. Read, but at medium confidence.
 _AMBIGUOUS_ALIASES = frozenset({'oz', 'ounce', 'ounces', 'cl', 'gr', 'cs', 'cas', 'cac'})
 # "gr" is a gram from this many up; "2 gr. onions" are as likely green.
 _LEAST_GR = 5
-# Common spellings the unit table does not list.
-_EXTRA_ALIASES = {'tbs': 'us_tbsp', 'tbsps': 'us_tbsp', 'tbl': 'us_tbsp', 'tsps': 'us_tsp'}
 _QUALIFIERS = frozenset({'us', 'uk', 'imperial'})
 
 _SIZE = re.compile(r'\s*(extra[- ]large|x-large|xl|small|medium|large)(?![\w-])', re.IGNORECASE)
@@ -410,16 +412,21 @@ class _Parser:
         if number.low_unit is not None and not self._same_unit(number.low_unit, lead.unit):
             return None  # "1 cup to 2 tbsp": the ends are in different units
         if lead.unit is not None and lead.unit.unit is not None:
+            compound = compound_amount(line, lead.unit.stored)
+            if compound is not None and compound.unit == lead.unit.unit:
+                pos = compound.end  # "1 lb 2 oz": one amount
+            else:
+                compound = None
             text = line[:pos]
             lead.first = self._amount_of(text, lead.unit, is_range=range_low_end(text) is not None)
             lead.dual, dual_end, lead.dual_in_brackets = self._dual(pos)
             pos = dual_end
-            if lead.dual is None:
+            if lead.dual is None and compound is None:
                 if (again := self._said_again(lead.first, pos)) is None:
                     return None
                 lead.dual, pos = again
         if _COMPOUND.match(line, pos) or self._amount_continues(lead.unit, pos):
-            return None  # "1 cup plus 2 tbsp", "1 lb 2 oz": neither amount alone is the quantity
+            return None  # "1 cup plus 2 tbsp", "1 lb 200 g": neither amount alone is the quantity
         lead.quantity_text = line[:pos].strip()
         if lead.unit is None and lead.package is None and (size := self._size_at(pos)) is not None:
             lead.size = _SIZES.get(size.group(1).lower(), ItemSize.XL)
@@ -648,13 +655,13 @@ class _Parser:
 
     def _table_unit(self, typed: str, end: int) -> _UnitRead | None:
         """The unit table's unit for `typed`, US or UK as the source says; None if it names none."""
-        if (shorthand := typed.removesuffix('.')) in _SHORTHAND:
-            return _UnitRead(_SHORTHAND[shorthand], UNITS[_SHORTHAND[shorthand]], end, assumed=True)
+        if (shorthand := typed.removesuffix('.')) in SHORTHAND_UNITS:
+            return _UnitRead(SHORTHAND_UNITS[shorthand], UNITS[SHORTHAND_UNITS[shorthand]], end, assumed=True)
         key = ' '.join(typed.lower().replace('.', ' ').split())
         if key in _NOT_UNITS:
             return None
         try:
-            unit = UNITS[_EXTRA_ALIASES[key]] if key in _EXTRA_ALIASES else get_unit(typed)
+            unit = UNITS[UNLISTED_ALIASES[key]] if key in UNLISTED_ALIASES else get_unit(typed)
         except UnitError:
             return None
         twin = UNITS.get('uk_' + unit.name.removeprefix('us_')) if unit.name.startswith('us_') else None
@@ -689,7 +696,7 @@ class _Parser:
         return self._amount_of(amount_text, unit, is_range=range_low_end(amount_text) is not None), unit.end
 
     def _amount_continues(self, unit: _UnitRead | None, pos: int) -> bool:
-        """Whether more of the amount in `unit` follows it: "1 lb" then "2 oz", "2 כוסות" then "ורבע" (and a quarter).
+        """Whether more of the amount in `unit` follows it: "1 lb" then "200 g", "2 כוסות" then "ורבע" (and a quarter).
 
         Only a weight or volume of the same kind is more of it: not "1 tsp 5 g salt", nor a count ("1 clove 2 garlic").
         """
@@ -718,6 +725,9 @@ class _Parser:
         """The unit of an amount at `pos`, its number in figures or words ("2 oz", "2-oz", "two oz"); None if none."""
         if (read := self._amount_at(pos)) is not None:
             return read[0].unit
+        lead = leading_amount(self.line[pos:])
+        if lead is not None and lead.low_unit is not None:
+            return self._table_unit(lead.low_unit, pos)  # "1 lb 2 oz to 1 lb 4 oz": a range that starts in ounces
         number = _SPELLED_NUMBER.match(self.line, pos)
         return None if number is None else self._unit(number.end())
 
@@ -843,7 +853,12 @@ def _readings(amount: _Amount) -> list[_Amount]:
     if twin is None or amount.unit.unit is None:
         return [amount]
     return [
-        _Amount(amount.text, _UnitRead(unit.name, unit, amount.unit.end), amount.quantity, amount.is_range)
+        _Amount(
+            amount.text,
+            _UnitRead(unit.name, unit, amount.unit.end),
+            _quantity(amount.text, unit.name),  # "1 pint 5 fl oz" is another number of UK pints than of US ones
+            amount.is_range,
+        )
         for unit in (amount.unit.unit, twin)
     ]
 

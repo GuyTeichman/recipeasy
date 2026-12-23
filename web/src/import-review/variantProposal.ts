@@ -10,7 +10,7 @@ import type {
   StepPairIn,
   VariantProposalOut,
 } from '../api/generated/recipeasy.schemas';
-import { minutes, sentence } from '../recipe-form/draft';
+import { MAX_TITLE, minutes, sentence, titleProblem } from '../recipe-form/draft';
 import { nameKey } from '../recipe-form/names';
 
 /**
@@ -600,9 +600,11 @@ export function batchNeeds(items: readonly BatchItem[]): Record<string, string> 
             ? 'give it a name'
             : seen.has(key)
               ? 'another variant has this name'
-              : mustCheck(item)
-                ? `check ${counted(item.proposal.problems.length || item.dropped, 'point')}`
-                : null;
+              : titleProblem(item.name) !== null
+                ? `shorten its name (at most ${MAX_TITLE} characters)`
+                : mustCheck(item)
+                  ? `check ${counted(item.proposal.problems.length || item.dropped, 'point')}`
+                  : null;
     if (key !== '') seen.add(key);
     if (need !== null) needs[item.id] = need;
   }

@@ -11,25 +11,90 @@
   "tags": [{"name": "Sample cake", "kind": "type", "id": "layers/tags/0"}],
   "derived_tags": {
     "tags": [
-      {"key": "vegetarian", "value": "unknown", "optional_only": false},
-      {"key": "pescatarian", "value": "unknown", "optional_only": false},
-      {"key": "vegan", "value": "no", "optional_only": false},
-      {"key": "gluten_free", "value": "no", "optional_only": false},
-      {"key": "dairy_free", "value": "unknown", "optional_only": false},
-      {"key": "egg_free", "value": "no", "optional_only": false},
-      {"key": "peanut_free", "value": "unknown", "optional_only": false},
-      {"key": "tree_nut_free", "value": "unknown", "optional_only": false},
-      {"key": "soy_free", "value": "unknown", "optional_only": false},
-      {"key": "sesame_free", "value": "unknown", "optional_only": false},
-      {"key": "fish_free", "value": "unknown", "optional_only": false},
-      {"key": "shellfish_free", "value": "unknown", "optional_only": false},
-      {"key": "alcohol_free", "value": "unknown", "optional_only": false},
-      {"key": "kosher", "value": "unknown", "optional_only": false},
-      {"key": "kosher_for_passover", "value": "unknown", "optional_only": false},
-      {"key": "halal", "value": "unknown", "optional_only": false}
+      {"key": "vegetarian", "value": "unknown", "optional_only": false, "implied": false},
+      {"key": "pescatarian", "value": "unknown", "optional_only": false, "implied": false},
+      {"key": "vegan", "value": "no", "optional_only": false, "implied": false},
+      {"key": "gluten_free", "value": "no", "optional_only": false, "implied": false},
+      {"key": "dairy_free", "value": "unknown", "optional_only": false, "implied": false},
+      {"key": "egg_free", "value": "no", "optional_only": false, "implied": false},
+      {"key": "peanut_free", "value": "unknown", "optional_only": false, "implied": false},
+      {"key": "tree_nut_free", "value": "unknown", "optional_only": false, "implied": false},
+      {"key": "soy_free", "value": "unknown", "optional_only": false, "implied": false},
+      {"key": "sesame_free", "value": "unknown", "optional_only": false, "implied": false},
+      {"key": "fish_free", "value": "unknown", "optional_only": false, "implied": false},
+      {"key": "shellfish_free", "value": "unknown", "optional_only": false, "implied": false},
+      {"key": "alcohol_free", "value": "unknown", "optional_only": false, "implied": false},
+      {"key": "kosher", "value": "unknown", "optional_only": false, "implied": false},
+      {"key": "kosher_for_passover", "value": "unknown", "optional_only": false, "implied": false},
+      {"key": "halal", "value": "unknown", "optional_only": false, "implied": false}
     ],
     "kosher_label": "unknown"
   },
+  "unrecorded_flags": [
+    {
+      "ingredient_id": "berry", "name": "Sample berry",
+      "flags": [
+        "meat", "fish", "shellfish", "slaughter_byproduct", "animal_derived", "dairy", "egg", "gluten", "peanut",
+        "tree_nut", "soy", "sesame", "alcohol", "not_kosher", "not_halal", "chametz", "kitniyot"
+      ]
+    },
+    {
+      "ingredient_id": "flour", "name": "Sample flour",
+      "flags": [
+        "meat", "fish", "shellfish", "slaughter_byproduct", "animal_derived", "dairy", "egg", "peanut", "tree_nut",
+        "soy", "sesame", "alcohol", "not_kosher", "not_halal", "chametz", "kitniyot"
+      ]
+    },
+    {
+      "ingredient_id": "lemon", "name": "Sample lemon",
+      "flags": [
+        "meat", "fish", "shellfish", "slaughter_byproduct", "animal_derived", "dairy", "egg", "gluten", "peanut",
+        "tree_nut", "soy", "sesame", "alcohol", "not_kosher", "not_halal", "chametz", "kitniyot"
+      ]
+    },
+    {
+      "ingredient_id": "milk", "name": "Sample milk",
+      "flags": [
+        "meat", "fish", "shellfish", "slaughter_byproduct", "animal_derived", "dairy", "egg", "gluten", "peanut",
+        "tree_nut", "soy", "sesame", "alcohol", "not_kosher", "not_halal", "chametz", "kitniyot"
+      ]
+    },
+    {
+      "ingredient_id": "nuts", "name": "Sample nuts",
+      "flags": [
+        "meat", "fish", "shellfish", "slaughter_byproduct", "animal_derived", "dairy", "egg", "gluten", "peanut",
+        "tree_nut", "soy", "sesame", "alcohol", "not_kosher", "not_halal", "chametz", "kitniyot"
+      ]
+    },
+    {
+      "ingredient_id": "oil", "name": "Sample oil",
+      "flags": [
+        "meat", "fish", "shellfish", "slaughter_byproduct", "animal_derived", "dairy", "egg", "gluten", "peanut",
+        "tree_nut", "soy", "sesame", "alcohol", "not_kosher", "not_halal", "chametz", "kitniyot"
+      ]
+    },
+    {
+      "ingredient_id": "rising powder", "name": "Sample rising powder",
+      "flags": [
+        "meat", "fish", "shellfish", "slaughter_byproduct", "animal_derived", "dairy", "egg", "gluten", "peanut",
+        "tree_nut", "soy", "sesame", "alcohol", "not_kosher", "not_halal", "chametz", "kitniyot"
+      ]
+    },
+    {
+      "ingredient_id": "salt", "name": "Sample salt",
+      "flags": [
+        "meat", "fish", "shellfish", "slaughter_byproduct", "animal_derived", "dairy", "egg", "gluten", "peanut",
+        "tree_nut", "soy", "sesame", "alcohol", "not_kosher", "not_halal", "chametz", "kitniyot"
+      ]
+    },
+    {
+      "ingredient_id": "sugar", "name": "Sample sugar",
+      "flags": [
+        "meat", "fish", "shellfish", "slaughter_byproduct", "animal_derived", "dairy", "egg", "gluten", "peanut",
+        "tree_nut", "soy", "sesame", "alcohol", "not_kosher", "not_halal", "chametz", "kitniyot"
+      ]
+    }
+  ],
   "flags": [],
   "lines": [
     {

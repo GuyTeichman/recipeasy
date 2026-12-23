@@ -11,6 +11,8 @@ import re
 
 from playwright.sync_api import Locator, Page, expect
 
+from recipe_page import open_version, set_units
+
 ID = '[0-9a-f-]{36}'
 
 # In the shape `model_draft.OUTPUT_SCHEMA` asks for.
@@ -146,9 +148,10 @@ def test_a_base_and_its_variants_are_reviewed_and_saved_on_one_page(page: Page, 
     page.wait_for_url(re.compile(rf'/recipes/{ID}(\?.*)?$'))
     expect(page.get_by_role('heading', level=1)).to_have_text('Invented sponge')
     switcher = page.get_by_role('navigation', name='Base recipe and variants')
+    switcher.get_by_role('button', name='2 variants').click()
     expect(switcher.get_by_role('link', name='Lemon zest sponge')).to_be_visible()
     expect(switcher.get_by_role('link', name='Invented cocoa sponge')).to_be_visible()
-    page.get_by_label('As entered').check()
+    set_units(page, 'As entered')
     lines = page.locator('section.ingredients li.line')
     expect(lines).to_have_count(3)
     expect(lines.nth(0)).to_contain_text('200 g')
@@ -170,9 +173,7 @@ def test_a_base_and_its_variants_are_reviewed_and_saved_on_one_page(page: Page, 
     expect(lines.nth(3)).to_contain_text('sugar', ignore_case=True)
 
     # The lemon sponge: the base's lines with the lemon last, and the zest step in place of the base's first.
-    page.get_by_role('navigation', name='Base recipe and variants').get_by_role(
-        'link', name='Lemon zest sponge'
-    ).click()
+    open_version(page, 'Lemon zest sponge')
     expect(page.get_by_role('heading', level=1)).to_have_text('Lemon zest sponge')
     lines = page.locator('section.ingredients li.line')
     expect(lines).to_have_count(4)
@@ -245,7 +246,7 @@ def test_a_base_ingredient_not_matched_to_the_catalogue_is_shown_then_resolved_a
     [variant] = server.api.get(f'/api/recipes/{recipe["id"]}/variants').json()
     assert (recipe['title'], variant['name']) == ('Invented plum cake', 'Invented plain cake')
     page.goto(f'{server.url}/recipes/{recipe["id"]}/variants/{variant["id"]}')
-    page.get_by_label('As entered').check()
+    set_units(page, 'As entered')
     lines = page.locator('section.ingredients li.line')
     expect(lines).to_have_count(3)
     expect(lines.nth(0)).to_contain_text('200 g')
@@ -253,7 +254,7 @@ def test_a_base_ingredient_not_matched_to_the_catalogue_is_shown_then_resolved_a
     expect(lines.nth(1)).to_contain_text('water', ignore_case=True)
     expect(lines.nth(2)).to_contain_text('150 g')
     page.goto(f'{server.url}/recipes/{recipe["id"]}')
-    page.get_by_label('As entered').check()
+    set_units(page, 'As entered')
     expect(lines).to_have_count(3)
     expect(lines.nth(1)).to_contain_text('120 g')
     expect(lines.nth(1)).to_contain_text('invented plum puree', ignore_case=True)
@@ -294,11 +295,11 @@ def test_later_keeps_everything_and_a_variant_left_out_stays_in_review(page: Pag
 
     page.wait_for_url(re.compile(rf'/recipes/{ID}(\?.*)?$'))
     switcher = page.get_by_role('navigation', name='Base recipe and variants')
-    switcher.get_by_role('link', name='Invented cocoa sponge').click()
+    expect(switcher.get_by_role('button', name='1 variant')).to_be_visible()
+    open_version(page, 'Invented cocoa sponge')
     page.wait_for_url(re.compile(rf'/recipes/{ID}/variants/{ID}(\?.*)?$'))
-    page.get_by_label('As entered').check()
+    set_units(page, 'As entered')
     expect(page.locator('section.ingredients li.line').nth(1)).to_contain_text('45 g')
-    expect(switcher.get_by_role('link', name='Invented almond sponge')).to_have_count(0)
 
     # Only the variant left out still waits; its base is a recipe now, and it is saved on that from its own page.
     page.goto(f'{server.url}/imports')
@@ -314,3 +315,62 @@ def test_later_keeps_everything_and_a_variant_left_out_stays_in_review(page: Pag
     names = [variant['name'] for variant in server.api.get(f'/api/recipes/{recipe["id"]}/variants').json()]
     assert sorted(names) == ['Invented almond sponge', 'Invented cocoa sponge']
     assert server.api.get('/api/imports').json() == []
+
+
+def test_an_older_amount_can_be_read_again_and_a_long_name_must_be_shortened(page: Page, start, tmp_path):
+    server = import_and_read(page, start, tmp_path, SPONGE, COCOA)
+    # The recipe's butter and the variant's flour, as drafts stored before "1 lb 2 oz" was summed have them: the first
+    # number alone.
+    waiting = {job['title']: job['id'] for job in server.api.get('/api/imports').json()}
+    for title, index in (('Invented sponge', 1), ('Invented cocoa sponge', 0)):
+        path = f'/api/imports/{waiting[title]}'
+        draft = server.api.get(path).json()['draft']
+        draft['lines'][index] |= {'quantity_text': '1 lb 2 oz', 'quantity': 1, 'unit': 'lb'}
+        assert server.api.put(f'{path}/draft', json=draft).status_code == 200
+    page.reload()
+
+    # The recipe cannot be saved so: its card says why, and its review offers to read the amount again.
+    expect(page.get_by_text("'1 lb 2 oz' reads 1.125, but the quantity is 1.0.").first).to_be_visible()
+    page.get_by_role('link', name='Review the recipe').click()
+    row = page.get_by_role('listitem', name='Ingredient 2')
+    expect(row.get_by_text('Read as 1 lb when it was saved.')).to_be_visible()
+    row.get_by_role('button', name='Read as 1 lb 2 oz (1.125 lb)').click()
+    page.get_by_role('button', name='Done').click()
+
+    # So does the variant's, edited in place.
+    cocoa = card(page, 'Invented cocoa sponge')
+    cocoa.get_by_role('button', name='Edit this variant').click()
+    cocoa.get_by_role('button', name='Change 1 lb 2 oz All-purpose flour').click()
+    expect(cocoa.get_by_text('Read as 1 lb when it was saved.')).to_be_visible()
+    cocoa.get_by_role('button', name='Read as 1 lb 2 oz (1.125 lb)').click()
+    expect(cocoa.get_by_text('= 1.125 lb')).to_be_visible()
+
+    # Its name is too long: said beside it as it is typed, on its card, and by the button it holds.
+    name = cocoa.get_by_label('Variant name')
+    long = 'Invented sponge with rather too much sifted cocoa in it'  # 55
+    name.fill(long)
+    too_long = 'At most 50 characters, and this is 55: shorten it.'
+    expect(name).to_have_accessible_description(too_long)
+    cocoa = card(page, long)
+    cocoa.get_by_role('button', name='Done editing').click()
+    expect(cocoa).to_contain_text(too_long)
+    save = page.get_by_role('button', name='Save recipe and 1 variant')
+    expect(save).to_be_disabled()
+    page.get_by_role('button', name='shorten its name (at most 50 characters)').click()
+    expect(cocoa).to_be_focused()
+    cocoa.get_by_role('button', name='Edit this variant').click()
+    cocoa.get_by_label('Variant name').fill('Cocoa sponge')
+    cocoa = card(page, 'Cocoa sponge')
+    cocoa.get_by_role('button', name='Done editing').click()
+    cocoa.get_by_label(WORDS_CHECKED).check()
+    save.click()
+
+    page.wait_for_url(re.compile(rf'/recipes/{ID}(\?.*)?$'))
+    [recipe] = server.api.get('/api/recipes').json()
+    path = f'/api/recipes/{recipe["id"]}'
+    butter = server.api.get(path).json()['lines'][1]
+    [variant] = server.api.get(f'{path}/variants').json()
+    flour = server.api.get(f'{path}/variants/{variant["id"]}/resolved').json()['lines'][0]
+    assert variant['name'] == 'Cocoa sponge'
+    for line in (butter, flour):
+        assert (line['quantity_text'], line['quantity'], line['unit']) == ('1 lb 2 oz', 1.125, 'lb')

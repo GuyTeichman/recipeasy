@@ -21,7 +21,7 @@ afterEach(async () => {
     request.onsuccess = request.onerror = request.onblocked = done;
   });
   vi.unstubAllGlobals();
-  // Each test starts online, with no pins or recent pages.
+  // Each test starts online, with no recent pages.
   resetConnection();
   localStorage.removeItem('recipeasy.offline');
   // Each test starts in the default view, with no recent lucky picks (#285).

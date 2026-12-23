@@ -15,12 +15,12 @@ import {
   removeLine,
   removeStep,
   type StepDraft,
+  titleProblem,
 } from '../recipe-form/draft';
 import { inputId } from '../recipe-form/formTools';
 import { LineFields } from '../recipe-form/LinesSection';
 import { readQuantity } from '../recipe-form/readQuantity';
 import { StepFields } from '../recipe-form/StepsSection';
-import { TextField } from '../recipe-form/TextField';
 import { useCatalogue } from '../recipe-form/useCatalogue';
 import { useKnownTags } from '../recipe-form/useKnownTags';
 import { useRecipeForm } from '../recipe-form/useRecipeForm';
@@ -120,6 +120,8 @@ export function VariantDraftEditor({
     knownTags,
   });
   const { draft, update, focusNext } = form;
+  const tooLong = titleProblem(draft.title);
+  const nameErrorId = `${inputId('title')}-error`;
   const aliases = useAliasOffers(review, known, { importId: job.id, draft: current, kept: true });
   const amounts = useQuantityChecks(current);
 
@@ -405,7 +407,23 @@ export function VariantDraftEditor({
 
   return (
     <div className="recipe-form bundle-editor" role="group" aria-label="Edit this variant">
-      <TextField form={form} path="title" label="Variant name" />
+      <div className="field">
+        <label htmlFor={inputId('title')}>Variant name</label>
+        <input
+          type="text"
+          id={inputId('title')}
+          dir="auto"
+          value={draft.title}
+          aria-invalid={tooLong !== null || undefined}
+          aria-describedby={tooLong !== null ? nameErrorId : undefined}
+          onChange={(event) => update({ ...draft, title: event.target.value })}
+        />
+        {tooLong !== null && (
+          <span id={nameErrorId} className="field-error">
+            {tooLong}
+          </span>
+        )}
+      </div>
       <h3>Ingredients</h3>
       {list('lines')}
       <button type="button" id={addId('lines')} className="add" onClick={() => add('lines')}>

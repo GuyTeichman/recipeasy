@@ -214,6 +214,17 @@ describe('an import with its variants', () => {
     expect(screen.getByRole('button', { name: 'Save recipe and 1 variant' })).toBeDisabled();
   });
 
+  it('holds the save for a title over 50 characters, said in the recipe’s review', async () => {
+    const draft = { ...spongeDraft(), title: 'Invented sponge '.repeat(4) }; // 63
+    fakeApi(routes({ 'GET /api/imports/j-base': () => [200, { ...BASE_JOB, draft }] }));
+    renderApp('/imports/j-base');
+    expect(await screen.findByText('1 thing needs you')).toBeVisible();
+    fireEvent.click(screen.getByRole('link', { name: 'Review the recipe' }));
+    expect(await screen.findByLabelText('Title')).toHaveAccessibleDescription(
+      'At most 50 characters, and this is 63: shorten it.',
+    );
+  });
+
   it('counts what could not be read, never what is only of medium confidence', async () => {
     const draft = spongeDraft();
     draft.lines![0] = { ...draft.lines![0]!, confidence: { quantity: 'medium', unit: 'medium' } };
@@ -263,6 +274,25 @@ describe('editing a variant in place', () => {
         variations: [{ name: 'Dark sponge', updated_at: '2026-12-02T10:00:01Z' }],
       }),
     );
+  });
+
+  it('refuses a name over 50 characters, beside its field, on its card and by the button', async () => {
+    fakeApi(keeping());
+    renderApp('/imports/j-base');
+    fireEvent.click(await screen.findByRole('checkbox', { name: LEMON }));
+    await edit();
+    const name = await screen.findByLabelText('Variant name');
+    const long = 'Dark sponge '.repeat(5); // 59 without its last space
+    fireEvent.change(name, { target: { value: long } });
+    const problem = 'At most 50 characters, and this is 59: shorten it.';
+    expect(name).toHaveAccessibleDescription(problem);
+    expect(await screen.findByText('Your changes are kept.')).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: /: shorten its name \(at most 50 characters\)$/ }),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Done editing' }));
+    expect(await screen.findByText(`Its name: ${problem}`)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Save recipe and 1 variant' })).toBeDisabled();
   });
 
   it('puts a line of the recipe in the variant to change it, before the next the variant lists', async () => {

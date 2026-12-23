@@ -2841,7 +2841,7 @@
           "variants"
         ],
         "summary": "List Variants",
-        "description": "List a recipe's variants, ordered by name, each with its status and how many operations are stale now.",
+        "description": "List a recipe's variants, ordered by name, each with its status, its own derived tags and its change counts.",
         "operationId": "list_variants",
         "parameters": [
           {
@@ -7598,13 +7598,19 @@
             "type": "boolean",
             "title": "Optional Only",
             "description": "No only because of optional ingredients (\"contains optional tree nuts\")"
+          },
+          "implied": {
+            "type": "boolean",
+            "title": "Implied",
+            "description": "A stricter tag of the same chain reads yes (vegan, for vegetarian), so a list of the recipe's tags leaves this one out. Its value holds all the same"
           }
         },
         "type": "object",
         "required": [
           "key",
           "value",
-          "optional_only"
+          "optional_only",
+          "implied"
         ],
         "title": "DerivedTagOut",
         "description": "One derived tag of a recipe: yes, no or unknown."
@@ -9478,7 +9484,8 @@
         "properties": {
           "title": {
             "type": "string",
-            "title": "Title"
+            "title": "Title",
+            "description": "At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged"
           },
           "description": {
             "anyOf": [
@@ -10602,7 +10609,7 @@
               }
             ],
             "title": "Quantity",
-            "description": "For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, or a lone bracketed amount in `unit`; null when the text has none; refused when the text names another unit than `unit`, as '1/2 cup' on a line in g)"
+            "description": "For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, an amount in two units as their sum ('1 lb 2 oz' in lb is 1.125), or a lone bracketed amount in `unit`; null when the text has none; refused when the text names another unit than `unit`, as '1/2 cup' on a line in g)"
           },
           "unit": {
             "anyOf": [
@@ -11024,7 +11031,7 @@
               }
             ],
             "title": "Quantity",
-            "description": "For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, or a lone bracketed amount in `unit`; null when the text has none; refused when the text names another unit than `unit`, as '1/2 cup' on a line in g)"
+            "description": "For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, an amount in two units as their sum ('1 lb 2 oz' in lb is 1.125), or a lone bracketed amount in `unit`; null when the text has none; refused when the text names another unit than `unit`, as '1/2 cup' on a line in g)"
           },
           "unit": {
             "anyOf": [
@@ -12573,7 +12580,8 @@
         "properties": {
           "title": {
             "type": "string",
-            "title": "Title"
+            "title": "Title",
+            "description": "At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged"
           },
           "description": {
             "anyOf": [
@@ -13107,7 +13115,8 @@
         "properties": {
           "title": {
             "type": "string",
-            "title": "Title"
+            "title": "Title",
+            "description": "At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged"
           },
           "description": {
             "anyOf": [
@@ -13872,6 +13881,14 @@
             ],
             "description": "Diet and allergen tags of the recipe (or variant) as resolved, unscaled; null when hidden because a patch in its tree needs review or the tree cannot be resolved"
           },
+          "unrecorded_flags": {
+            "items": {
+              "$ref": "#/components/schemas/UnrecordedFlagsOut"
+            },
+            "type": "array",
+            "title": "Unrecorded Flags",
+            "description": "Why a derived tag is unknown (#338): each ingredient, sub-recipes included, with a flag not recorded, by name. Empty when `derived_tags` is null"
+          },
           "flags": {
             "items": {
               "$ref": "#/components/schemas/FlagReason"
@@ -13926,6 +13943,7 @@
           "region_suggestion",
           "tags",
           "derived_tags",
+          "unrecorded_flags",
           "flags",
           "lines",
           "steps"
@@ -14226,7 +14244,7 @@
           "name": {
             "type": "string",
             "title": "Name",
-            "description": "Unique among the base's variants, compared by name key"
+            "description": "Unique among the recipe's variants, compared by name key. At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged"
           },
           "operations": {
             "items": {
@@ -17248,6 +17266,34 @@
         "title": "UnitOut",
         "description": "A known unit: its canonical name (what a line stores), a display label and its aliases."
       },
+      "UnrecordedFlagsOut": {
+        "properties": {
+          "ingredient_id": {
+            "type": "string",
+            "title": "Ingredient Id",
+            "description": "A lowercase uuid"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "flags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Flags"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ingredient_id",
+          "name",
+          "flags"
+        ],
+        "title": "UnrecordedFlagsOut",
+        "description": "An ingredient, and the diet and allergen flags it has no record of (`GET /api/derived-tags` names them)."
+      },
       "UrlImportIn": {
         "properties": {
           "url": {
@@ -17482,7 +17528,7 @@
           "name": {
             "type": "string",
             "title": "Name",
-            "description": "Unique among the recipe's variants, compared by name key"
+            "description": "Unique among the recipe's variants, compared by name key. At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged"
           },
           "operations": {
             "items": {
@@ -18111,7 +18157,7 @@
           "name": {
             "type": "string",
             "title": "Name",
-            "description": "Unique among the recipe's variants, compared by name key"
+            "description": "Unique among the recipe's variants, compared by name key. At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged"
           },
           "operations": {
             "items": {
@@ -18233,6 +18279,29 @@
             "title": "Stale Operation Count",
             "description": "How many of its operations do not apply to the base as it is now; null when unreadable"
           },
+          "change_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Count",
+            "description": "How many of its operations apply to the base as it is now; null when unreadable"
+          },
+          "derived_tags": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DerivedTagsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The variant's own diet and allergen tags, as on its view; null when hidden or unreadable"
+          },
           "unreadable_reason": {
             "anyOf": [
               {
@@ -18272,6 +18341,8 @@
           "name",
           "status",
           "stale_operation_count",
+          "change_count",
+          "derived_tags",
           "unreadable_reason",
           "photo_url",
           "created_at",
@@ -18558,6 +18629,14 @@
             ],
             "description": "Diet and allergen tags of the recipe (or variant) as resolved, unscaled; null when hidden because a patch in its tree needs review or the tree cannot be resolved"
           },
+          "unrecorded_flags": {
+            "items": {
+              "$ref": "#/components/schemas/UnrecordedFlagsOut"
+            },
+            "type": "array",
+            "title": "Unrecorded Flags",
+            "description": "Why a derived tag is unknown (#338): each ingredient, sub-recipes included, with a flag not recorded, by name. Empty when `derived_tags` is null"
+          },
           "flags": {
             "items": {
               "$ref": "#/components/schemas/FlagReason"
@@ -18628,6 +18707,7 @@
           "region_suggestion",
           "tags",
           "derived_tags",
+          "unrecorded_flags",
           "flags",
           "lines",
           "steps",

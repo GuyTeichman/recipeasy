@@ -495,6 +495,7 @@ describe('a base with its variants', () => {
       ready('h', 'Eight', { dropped: 1 }),
       ready('i', 'Nine', { failed: 'draft' }),
       ready('j', 'Ten', { open: 1, proposal: cocoaProposal() }),
+      ready('k', 'Invented layer cake, '.repeat(3)),
     ];
 
     expect(batchNeeds(items)).toEqual({
@@ -506,6 +507,7 @@ describe('a base with its variants', () => {
       h: 'check 1 point',
       i: 'its draft could not be loaded: untick it, or reload',
       j: 'answer 1 question',
+      k: 'shorten its name (at most 50 characters)',
     });
   });
 

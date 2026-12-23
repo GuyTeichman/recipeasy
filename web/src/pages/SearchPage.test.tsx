@@ -28,10 +28,10 @@ const GUIDE: DerivedTagGuideOut = {
 
 const DERIVED: DerivedTagsOut = {
   tags: [
-    { key: 'vegan', value: 'yes', optional_only: false },
-    { key: 'tree_nut_free', value: 'no', optional_only: true },
-    { key: 'gluten_free', value: 'no', optional_only: false },
-    { key: 'kosher', value: 'unknown', optional_only: false },
+    { key: 'vegan', value: 'yes', optional_only: false, implied: false },
+    { key: 'tree_nut_free', value: 'no', optional_only: true, implied: false },
+    { key: 'gluten_free', value: 'no', optional_only: false, implied: false },
+    { key: 'kosher', value: 'unknown', optional_only: false, implied: false },
   ],
   kosher_label: 'parve',
 };
@@ -277,7 +277,12 @@ describe('search page', () => {
 
     it('never names an unknown tag as confirmed', async () => {
       const allUnknown: DerivedTagsOut = {
-        tags: GUIDE.tags.map((tag) => ({ key: tag.key, value: 'unknown', optional_only: false })),
+        tags: GUIDE.tags.map((tag) => ({
+          key: tag.key,
+          value: 'unknown',
+          optional_only: false,
+          implied: false,
+        })),
         kosher_label: 'unknown',
       };
       stubSearch([{ ...POUND, derived_tags: allUnknown }]);
@@ -336,7 +341,7 @@ describe('search page', () => {
 
     it('marks a yes that assumes sourcing on the closed card, with the note above the results', async () => {
       const kosher: DerivedTagsOut = {
-        tags: [{ key: 'kosher', value: 'yes', optional_only: false }],
+        tags: [{ key: 'kosher', value: 'yes', optional_only: false, implied: false }],
         kosher_label: 'parve',
       };
       stubSearch([{ ...POUND, derived_tags: kosher }]);

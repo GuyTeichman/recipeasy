@@ -8,6 +8,7 @@ import type {
   StepViewTemperatureUnit,
 } from '../api/generated/recipeasy.schemas';
 import { isolated } from '../text';
+import type { Scale } from './scale';
 
 // Quantities, scaling and units arrive from the backend already formatted (the view endpoint);
 // this module only words things that are not quantities: durations, labels, grouping.
@@ -121,6 +122,14 @@ export function groupLines(lines: LineView[]): LineGroup[] {
 /** "2×", "1.5×", "0.33×": a factor as a cook reads it, to at most two decimals. */
 export function formatFactor(factor: number): string {
   return `${Number(factor.toFixed(2))}×`;
+}
+
+/** A scale as its closed picker shows it: "1×", "½×", "0.75×", "to 18 cookies", "to 1.5 kg". */
+export function scaleLabel(scale: Scale | null, yieldUnit: string | null): string {
+  if (scale === null) return '1×';
+  if (scale.kind === 'factor') return scale.value === 0.5 ? '½×' : formatFactor(scale.value);
+  const unit = scale.unit ?? yieldUnit;
+  return `to ${scale.value}${unit ? ` ${isolated(unit)}` : ''}`;
 }
 
 /** Only http(s) sources become links; anything else ("Grandma's notebook") stays text. */

@@ -1,3 +1,5 @@
+import { useRef, useState } from 'react';
+import { Lightbox } from './Lightbox';
 import { PhotoPlaceholder } from './PhotoPlaceholder';
 import { useLoadable } from './useLoadable';
 
@@ -44,5 +46,48 @@ export function RecipePhoto({
       <img src={shown} alt={`Photo of ${title}`} width={800} height={600} onError={fail} />
       {caption !== undefined && <figcaption className="muted">{caption}</figcaption>}
     </figure>
+  );
+}
+
+/**
+ * A recipe's photo as a small square beside its title; a tap shows it large. Nothing without one, or
+ * when it fails to load. `caption` says whose photo it is when that is not the page's own (#176).
+ */
+export function RecipePhotoButton({
+  url,
+  title,
+  caption = null,
+}: {
+  url: string | null;
+  title: string;
+  caption?: string | null;
+}) {
+  const [shown, fail] = useLoadable(url);
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  if (shown === null) return null;
+  const name = `Photo of ${title}`;
+  return (
+    <>
+      <button
+        ref={button}
+        type="button"
+        className="recipe-photo-button"
+        aria-label={`Enlarge: ${name}${caption === null ? '' : ` (${caption})`}`}
+        onClick={() => setOpen(true)}
+      >
+        <img src={shown} alt={name} width={76} height={76} onError={fail} />
+      </button>
+      {open && (
+        <Lightbox
+          url={shown}
+          label={name}
+          alt={name}
+          caption={caption}
+          opener={button}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </>
   );
 }

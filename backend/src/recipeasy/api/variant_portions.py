@@ -186,7 +186,13 @@ def _quantities_read(operations: list[Operation], library: Library) -> list[Oper
                     read.append(op)
                     continue
             yield_unit = sub_recipe.yield_unit if sub_recipe is not None else None
-            body = prepare_line_body(op.line, sub_recipe_yield_unit=yield_unit, loc=('operations', index, 'line'))
+            # A number sent is only carried here: the repository, which knows the stored patch, checks it on save.
+            body = prepare_line_body(
+                op.line,
+                sub_recipe_yield_unit=yield_unit,
+                loc=('operations', index, 'line'),
+                stored='quantity' in op.line.model_fields_set,
+            )
             op = op.model_copy(update={'line': body})
         read.append(op)
     return read

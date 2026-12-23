@@ -33,6 +33,7 @@ import {
   text,
   textUnchanged,
   typedFields,
+  titleProblem,
   validateDraft,
 } from '../recipe-form/draft';
 import { RECIPE_FIELDS, RECIPE_PATHS, type RecipePath } from '../recipe-form/fields';
@@ -564,6 +565,12 @@ export function reviewErrors(active: Record<string, Level>): FieldErrors {
   );
 }
 
+/** The title's error when it is longer than a title may be, for the cook to shorten. */
+export function titleErrors(title: string): FieldErrors {
+  const problem = titleProblem(title);
+  return problem === null ? {} : { title: problem };
+}
+
 /**
  * What stands in the way of saving a draft as a recipe, by form path: the form's own checks, what the
  * import could not read, and photos chosen that are on no step.
@@ -577,6 +584,7 @@ export function savingErrors(
 ): FieldErrors {
   const unplaced = unplacedText(onNoStep(photos.placement, photos.suggested, draft.steps));
   return {
+    ...titleErrors(draft.title),
     ...reviewErrors(activeMarks(marks, initial, draft, new Set())),
     ...(unplaced !== null && { step_photos: PLACE_BEFORE_SAVING }),
     ...validateDraft(draft, taken),

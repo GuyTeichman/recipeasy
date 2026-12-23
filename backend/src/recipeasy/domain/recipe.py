@@ -15,6 +15,7 @@ from recipeasy.domain.limits import (
     MAX_COMPLEXITY,
     MAX_DURATION_S,
     MAX_SERVINGS,
+    MAX_TITLE,
     MIN_COMPLEXITY,
 )
 from recipeasy.domain.names import fold, name_key
@@ -44,6 +45,7 @@ __all__ = [
     'Step',
     'StepPhoto',
     'asks_for_multiple',
+    'check_name_length',
     'derive_line',
     'is_multiple_unit',
     'names_yield_unit',
@@ -415,10 +417,11 @@ def validate_recipe(recipe: Recipe, *, stored: bool = False, before: Recipe | No
     `stored`: the recipe was saved before, as an export's was. The rules that depend on which names the unit table
     knows, or on which words are one unit, are then left out, since either may have changed since ("pièces" was free
     text until #296, "cookie" and "cookies" two words): two yields in one measure, and a bracketed amount beside the
-    line's.
+    line's. So are those tightened since: the title's length, and "1 lb 2 oz" read as 1.125 lb, not 1.
 
     `before`: the recipe as it is stored, when this is an edit of it. Two of its yields in one measure stay valid while
-    the edit leaves both as they were, so a new title can be saved; a new or changed one is checked.
+    the edit leaves both as they were, so a new title can be saved; a new or changed one is checked. Likewise a title
+    longer than `MAX_TITLE`, and a line's amount, are left alone while they are as stored.
 
     Numbers are bounded here as the API's bodies bound them (`domain.limits`), so a caller that is not the API gets
     this error too, never the database's.
@@ -428,6 +431,8 @@ def validate_recipe(recipe: Recipe, *, stored: bool = False, before: Recipe | No
     """
     if _blank(recipe.title):
         raise InvalidFieldError(('title',), 'title must not be blank')
+    if not stored and (before is None or recipe.title.strip() != before.title.strip()):
+        check_name_length(recipe.title, ('title',))
     for name in ('yield_unit', 'yield_label', 'tin_size'):
         if _blank(getattr(recipe, name)):
             raise InvalidFieldError((name,), f'{name} must not be blank; leave it out instead')
@@ -445,7 +450,7 @@ def validate_recipe(recipe: Recipe, *, stored: bool = False, before: Recipe | No
     _check_time(recipe.total_time_s, ('total_time_s',))
     if recipe.work_time_s is not None and recipe.total_time_s is not None and recipe.total_time_s < recipe.work_time_s:
         raise InvalidFieldError(('total_time_s',), 'total time must not be shorter than work time')
-    _validate_lines(recipe.lines, stored=stored)
+    _validate_lines(recipe.lines, stored=stored, before=before)
     _validate_steps(recipe.steps, {line.id: line for line in recipe.lines})
     seen: set[str] = set()
     for index, tag in enumerate(recipe.tags):
@@ -455,6 +460,12 @@ def validate_recipe(recipe: Recipe, *, stored: bool = False, before: Recipe | No
         if key in seen:
             raise InvalidFieldError(('tags', index, 'name'), f'tag {tag.name!r} is listed twice')
         seen.add(key)
+
+
+def check_name_length(name: str, loc: tuple[str | int, ...]) -> None:
+    """Refuse a recipe's title or a variant's name of more than `MAX_TITLE` characters, the spaces around it aside."""
+    if (length := len(name.strip())) > MAX_TITLE:
+        raise InvalidFieldError(loc, f'at most {MAX_TITLE} characters, and this is {length}: shorten it')
 
 
 def _check_positive(value: float | None, loc: tuple[str | int, ...]) -> None:
@@ -603,13 +614,18 @@ def _validate_servings_and_weight(recipe: Recipe) -> None:
         raise InvalidFieldError(('measured_weight_g',), 'measured_weight_g must be a positive number of grams')
 
 
-def _validate_lines(lines: tuple[IngredientLine, ...], *, stored: bool) -> None:
+def _validate_lines(lines: tuple[IngredientLine, ...], *, stored: bool, before: Recipe | None) -> None:
+    kept = {line.id: _amount_as_entered(line) for line in before.lines} if before is not None else {}
     seen: set[str] = set()
     for index, line in enumerate(lines):
         if line.id in seen:
             raise InvalidFieldError(('lines', index, 'id'), f'line {line.id} is listed twice')
         seen.add(line.id)
-        validate_line(line, ('lines', index), stored=stored)
+        validate_line(line, ('lines', index), stored=stored or kept.get(line.id) == _amount_as_entered(line))
+
+
+def _amount_as_entered(line: IngredientLine) -> tuple[str | None, float | None, str | None]:
+    return line.quantity_text, line.quantity, line.unit
 
 
 def validate_line(line: IngredientLine, loc: tuple[str | int, ...], *, stored: bool = False) -> None:
@@ -676,11 +692,11 @@ def quantity_given_by_text(
     on a sub-recipe line) is refused with InvalidFieldError at `loc` + 'quantity_text'. So is text naming
     a unit other than the line's ("1/2 cup" on a line in g, which would store 0.5 g; "200 g" on a line with no
     unit, 200 pieces; `text_unit_problem`),
-    unless `check_unit` is False: a line read back from an export is read as it always was.
+    unless `check_unit` is False: a line read back from an export is read as it always was, "1 lb 2 oz" as 1 too.
     """
     try:
         # A sub-recipe line is a multiple of that recipe, so it must be one number, not a range.
-        quantity = quantity_from_text(quantity_text, unit=unit, allow_range=not sub_recipe)
+        quantity = quantity_from_text(quantity_text, unit=unit, allow_range=not sub_recipe, sum_parts=check_unit)
     except QuantityTextError as error:
         raise InvalidFieldError((*loc, 'quantity_text'), str(error)) from None
     # A sub-recipe line with no unit is a multiple, and text naming a unit there has its own refusal (`validate_line`).

@@ -99,6 +99,13 @@ describe('a variant whose base is saved already', () => {
       target: { value: ' Lemon sponge ' },
     });
     fireEvent.click(screen.getByLabelText(CHECKED));
+    expect(saveButton()).toBeEnabled();
+    // A name as long as an imported title may be is said to be too long, not cut.
+    const name = screen.getByLabelText('Variant name');
+    fireEvent.change(name, { target: { value: 'Lemon sponge '.repeat(5) } }); // 64 without its last space
+    expect(name).toHaveAccessibleDescription('At most 50 characters, and this is 64: shorten it.');
+    expect(saveButton()).toBeDisabled();
+    fireEvent.change(name, { target: { value: ' Lemon sponge ' } });
     fireEvent.click(saveButton());
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-sponge'));

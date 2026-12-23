@@ -54,7 +54,7 @@ def library(client):
 def test_a_hit_carries_its_ids_names_times_tags_and_derived_tags(client, library):
     hits = search(client, 'toffee')
     apples, sticky = library['apples'], library['sticky']
-    unknown = [{'key': key, 'value': 'unknown', 'optional_only': False} for key in TAG_KEYS]
+    unknown = [{'key': key, 'value': 'unknown', 'optional_only': False, 'implied': False} for key in TAG_KEYS]
     tag = apples['tags'][0]
     assert hits == [
         {

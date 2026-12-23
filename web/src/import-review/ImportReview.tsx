@@ -31,6 +31,7 @@ import {
   reviewErrors,
   reviewFromImport,
   savingErrors,
+  titleErrors,
 } from './review';
 import { reviewNotes } from './reviewNotes';
 import { importSaveBody, onNoStep, PLACE_BEFORE_SAVING, unplacedText } from './stepPhotos';
@@ -164,7 +165,8 @@ export function ImportReview({
           { placement: review.photos, suggested: job.step_photos ?? [] },
           taken,
         )
-      : undefined,
+      : // Said at once, not only on saving: an imported title is never cut to fit.
+        titleErrors(initial.title),
   );
 
   const page = useRef<HTMLDivElement>(null);
@@ -414,6 +416,7 @@ export function ImportReview({
               takenNames={taken}
               aliasSuggestions={review.imported?.alias_suggestions}
               validate={(draft) => ({
+                ...titleErrors(draft.title),
                 ...reviewErrors(activeMarks(review.marks, initial, draft, checked)),
                 ...(unplaced !== null && { step_photos: PLACE_BEFORE_SAVING }),
               })}

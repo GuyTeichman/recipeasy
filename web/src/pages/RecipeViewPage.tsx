@@ -2,34 +2,28 @@ import { apiError, checkServer } from '../api/errors';
 import { useCanWrite } from '../auth/session';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
-import { useQueryClient } from '@tanstack/react-query';
+import { useGetVariant, useViewRecipe, useViewVariant } from '../api/generated/recipeasy';
 import {
-  useGetVariant,
-  useListTags,
-  useSetRecipeRegion,
-  useViewRecipe,
-  useViewVariant,
-} from '../api/generated/recipeasy';
-import {
-  DisplayPreference,
-  type ExtraYieldView,
-  type FlagReason,
   type LineView,
   type RecipeView,
-  type RegionClueOut,
   type ScalingFlagOut,
   type StepView,
   type SubRecipeView,
-  type TagOut,
   type TranslationView,
   type VariantView,
 } from '../api/generated/recipeasy.schemas';
 import { type Mark, type MetaField, variantChanges, withRemoved } from '../variant/changes';
-import { DeleteVariant, NeedsReview, VariantSwitcher } from '../variant/VariantParts';
+import { MarkBadge } from '../variant/MarkBadge';
+import { DeleteVariant, NeedsReview } from '../variant/VariantParts';
+import { VariantLine } from '../variant/VariantLine';
 import { type PhotoNotSaved, VariantPhotoNotSaved } from '../variant/VariantPhoto';
-import { RecipePhoto } from '../recipe/RecipePhoto';
+import { AboutRecipe, SourceText } from '../recipe/AboutRecipe';
+import { regionWaiting } from '../recipe/region';
+import { DietCard } from '../diet/DietCard';
+import { MenuButton, type MenuItem } from '../recipe/Menu';
+import { ScalePicker, UnitsPicker } from '../recipe/Pickers';
+import { RecipePhotoButton } from '../recipe/RecipePhoto';
 import { StepPhotos } from '../recipe/StepPhotos';
-import { ScaleControl } from '../recipe/ScaleControl';
 import { Flags } from '../recipe/Flags';
 import { FlowChart } from '../recipe/FlowChart';
 import {
@@ -42,8 +36,6 @@ import {
   portionText,
   REGION_LABELS,
   creditedSource,
-  sourceUrl,
-  UNIT_LABELS,
   yieldWithAside,
 } from '../recipe/format';
 import { baseScale, type Scale, scaleFromParams, scaleToParams, viewParams } from '../recipe/scale';
@@ -52,12 +44,9 @@ import { useUnitPreference } from '../recipe/useUnitPreference';
 import { useWakeLock } from '../recipe/useWakeLock';
 import { useOffline } from '../offline/connection';
 import { noteViewed } from '../offline/controller';
-import { EditLink, PinControl } from '../offline/OfflineParts';
+import { EditLink } from '../offline/OfflineParts';
 import { pageKey } from '../offline/policy';
 import { useOfflineState } from '../offline/store';
-import { tagParents } from '../matrix/matrix';
-import { placeUnder } from '../recipe-form/tagChoices';
-import { topTags } from '../shelves/shelves';
 import { isolated, listed, stopped } from '../text';
 
 /** What a save hands the recipe view through the router: what the method uses more than all of. */
@@ -132,6 +121,7 @@ export function RecipeViewPage() {
     view.data ??
     (lastShown?.id === recipeId && shownVariant(lastShown) === variantId ? lastShown : undefined);
   const offline = useOffline();
+  const writable = useCanWrite();
   const page = pageKey(recipeId, variantId);
   const { scales } = useOfflineState();
   // Each loaded page is offered to the offline copy at its scale (the copy skips it when offline).
@@ -218,27 +208,89 @@ export function RecipeViewPage() {
   const editPath = asVariant
     ? `/recipes/${recipe.id}/variants/${asVariant.variant.id}/edit`
     : `/recipes/${recipe.id}/edit`;
-  const body = (
-    <div className="recipe-body">
-      <Ingredients lines={lines} marks={marks.lines} />
-      <Steps steps={steps} lines={lines} marks={marks.steps} />
-    </div>
-  );
   const scaleQuery = scaleToParams(scale, new URLSearchParams()).toString();
   const extraTarget = scale?.kind === 'yield' && scale.unit !== undefined;
   const showsScale = loaded && !view.isError;
   const shoppingPath = `${pagePath(recipe.id, asVariant?.variant.id)}/shopping-list${scaleQuery ? `?${scaleQuery}` : ''}`;
 
+  const showChart = (view: View) =>
+    setSearchParams(viewToParams(view, searchParams), { replace: true });
+  const needsConnection = { disabled: offline, hint: offline ? 'Needs a connection' : undefined };
+  const more: MenuItem[] = [
+    ...(writable
+      ? [
+          {
+            key: 'edit',
+            label: asVariant ? 'Edit variant' : 'Edit',
+            to: editPath,
+            // Offline, a recipe is edited as a draft on this device (#106); a variant is not.
+            ...(asVariant ? needsConnection : {}),
+          },
+          {
+            key: 'new-variant',
+            label: 'New variant',
+            to: `/recipes/${recipe.id}/variants/new`,
+            ...needsConnection,
+          },
+        ]
+      : []),
+    // This recipe's own list, at the scale shown: the list reads the same ?factor or ?yield.
+    { key: 'shopping-list', label: 'Shopping list for this recipe', to: shoppingPath },
+    asChart
+      ? { key: 'view', label: 'Show as a list', onSelect: () => showChart('list') }
+      : { key: 'view', label: 'Show as a flow chart', onSelect: () => showChart('chart') },
+  ];
+  // What to know before reading the amounts, under the pickers.
+  const notices = (
+    <>
+      {offline && (
+        <p className="muted offline-note">{offlineScales(scales[page], recipe.yield_unit)}</p>
+      )}
+      {view.isError && (
+        <p role="alert" className="inline-error">
+          {failureText(view.error, offline)} Showing the recipe as last loaded.
+        </p>
+      )}
+      {recipe.factor !== 1 && (
+        <div className="scaled-banner" role="status">
+          Scaled {formatFactor(recipe.factor)}. Check the flagged lines and steps.
+          <Flags
+            flags={[
+              ...new Set([...recipe.flags, ...recipe.extra_yields.flatMap((extra) => extra.flags)]),
+            ]}
+          />
+        </div>
+      )}
+      {regionWaiting(recipe) > 0 && <RegionNotice />}
+    </>
+  );
+  const pickers = (
+    <>
+      <ScalePicker
+        // Another recipe or variant starts its own.
+        key={page}
+        scale={scale}
+        factor={recipe.factor}
+        yieldQuantity={recipe.yield_quantity}
+        yieldUnit={recipe.yield_unit}
+        extraYields={recipe.extra_yields}
+        initialYieldUnit={scale?.kind === 'yield' ? scale.unit : undefined}
+        measuredWeightG={recipe.measured_weight_g}
+        targetsMeasuredWeight={recipe.targets_measured_weight}
+        initialKind={scale?.kind}
+        initialWeightUnit={scale?.kind === 'weight' ? scale.unit : undefined}
+        onChange={(next) => setSearchParams(scaleToParams(next, searchParams), { replace: true })}
+      />
+      {/* Offline, the copy holds each recipe in the units it was saved in only. */}
+      <UnitsPicker units={units} disabled={offline} onChange={setUnits} />
+    </>
+  );
+  const method = <Steps steps={steps} lines={lines} marks={marks.steps} />;
+
   return (
     <article className="recipe">
-      <p className="back recipe-nav">
-        <Link to="/">All recipes</Link>
-        <span className="recipe-actions">
-          <PinControl page={page} />
-          {/* At the scale shown: the list reads the same ?factor or ?yield. */}
-          <Link to={shoppingPath} className="button-link">
-            Shopping list
-          </Link>
+      <header className="recipe-header">
+        <div className="recipe-actions">
           {/* Onto the list across several recipes, at the scale shown, keeping what is on it already.
               The list keeps a target in the main yield only: one in an extra yield goes as the factor
               shown, so only once the page shows that target (not while it loads, nor once refused). */}
@@ -252,55 +304,30 @@ export function RecipeViewPage() {
               state={{ title }}
               className="button-link"
             >
-              Add to shopping list
+              Add to list
             </Link>
           )}
-          <EditLink to={editPath} className="button-link" draftable={!asVariant}>
-            {asVariant ? 'Edit variant' : 'Edit'}
-          </EditLink>
-        </span>
-      </p>
-      <h1 dir="auto">{title}</h1>
-      {!asVariant && recipe.aliases.length > 0 && (
-        <p className="also-known">Also known as: {recipe.aliases.map(isolated).join(', ')}</p>
-      )}
-      {asVariant && (
-        <p className="variant-of">
-          {variantBy === null ? (
-            <>
-              Variant of{' '}
-              <Link to={`/recipes/${recipe.id}`} dir="auto">
-                {recipe.title}
-              </Link>
-            </>
-          ) : (
-            <>
-              Variant by: <SourceText source={variantBy} /> · based on{' '}
-              <Link to={`/recipes/${recipe.id}`} dir="auto">
-                {recipe.title}
-              </Link>
-              {recipe.source?.trim() && (
-                <>
-                  {' '}
-                  (source: <SourceText source={recipe.source} />)
-                </>
-              )}
-            </>
-          )}
-        </p>
-      )}
+          <MenuButton label="More actions" items={more}>
+            <span aria-hidden="true">⋯</span>
+          </MenuButton>
+        </div>
+        <RecipePhotoButton
+          url={recipe.photo_url}
+          title={asVariant?.photo_is_base ? recipe.title : title}
+          // The variant has no photo of its own: the base's stands in, and says so (#176).
+          caption={asVariant?.photo_is_base ? 'Photo of the base recipe' : null}
+        />
+        <div className="recipe-title">
+          <h1 dir="auto">{title}</h1>
+          <MetaLine recipe={recipe} />
+        </div>
+      </header>
       {/* A base save's notice: the variant view shares the base's id, so it is kept off there. */}
       {!asVariant && saved?.recipeId === recipe.id && saved.overused.length > 0 && (
         <SaveNotice names={saved.overused.map((flag) => overusedName(flag, recipe))} />
       )}
-      <VariantSwitcher recipeId={recipe.id} currentVariantId={asVariant?.variant.id} />
       {asVariant && asVariant.stale_operations.length > 0 && (
         <NeedsReview stale={asVariant.stale_operations} editPath={editPath} />
-      )}
-      {recipe.description && (
-        <p className="description" dir="auto">
-          {recipe.description}
-        </p>
       )}
       {asVariant &&
         saved?.photoNotSaved?.variantId === asVariant.variant.id &&
@@ -311,90 +338,43 @@ export function RecipeViewPage() {
             onDone={() => setPhotoNoticeDone(true)}
           />
         )}
-      {asVariant?.photo_is_base ? (
-        // The variant has no photo of its own: the base's stands in, and says so (#176).
-        <RecipePhoto
-          url={recipe.photo_url}
-          title={recipe.title}
-          caption="Photo of the base recipe"
-        />
-      ) : (
-        <RecipePhoto url={recipe.photo_url} title={title} />
-      )}
-      <Metadata
-        recipe={recipe}
-        showSource={variantBy === null}
-        changedMeta={marks.meta}
-        base={changes ? base : undefined}
-        addedTags={changes?.tagsAdded}
-        removedTags={removedTags}
+      <VariantLine
+        // Closed again on the variant it led to.
+        key={page}
+        recipeId={recipe.id}
+        baseTitle={recipe.title}
+        baseTags={base?.derived_tags ?? null}
+        current={asVariant?.variant}
       />
-      <RegionUnknown recipe={recipe} />
-      <section className="controls" aria-label="Scale, units and view">
-        <ScaleControl
-          // A new recipe starts its own control state.
-          key={recipe.id}
-          factor={recipe.factor}
-          yieldQuantity={recipe.yield_quantity}
-          yieldUnit={recipe.yield_unit}
-          extraYields={recipe.extra_yields}
-          initialYieldUnit={scale?.kind === 'yield' ? scale.unit : undefined}
-          measuredWeightG={recipe.measured_weight_g}
-          targetsMeasuredWeight={recipe.targets_measured_weight}
-          initialKind={scale?.kind}
-          initialWeightUnit={scale?.kind === 'weight' ? scale.unit : undefined}
-          onChange={(next) => setSearchParams(scaleToParams(next, searchParams), { replace: true })}
-        />
-        {/* Offline, the copy holds each recipe in the units it was saved in only. */}
-        <fieldset className="units-control" disabled={offline}>
-          <legend>Units</legend>
-          <div className="segmented">
-            {Object.values(DisplayPreference).map((preference) => (
-              <label key={preference}>
-                <input
-                  type="radio"
-                  name="units"
-                  value={preference}
-                  checked={units === preference}
-                  onChange={() => setUnits(preference)}
-                />
-                {UNIT_LABELS[preference]}
-              </label>
-            ))}
+      <DietCard
+        key={`diet ${page}`}
+        recipe={recipe}
+        needsReview={asVariant !== null && asVariant.stale_operations.length > 0}
+      />
+      {asChart ? (
+        <>
+          <div className="ingredients-head" role="group" aria-label="Scale and units">
+            {pickers}
           </div>
-        </fieldset>
-        <fieldset className="view-control">
-          <legend>View</legend>
-          <div className="segmented">
-            {VIEWS.map(({ value, label }) => (
-              <label key={value}>
-                <input
-                  type="radio"
-                  name="view"
-                  value={value}
-                  checked={(asChart ? 'chart' : 'list') === value}
-                  onChange={() =>
-                    setSearchParams(viewToParams(value, searchParams), { replace: true })
-                  }
-                />
-                {label}
-              </label>
-            ))}
-          </div>
-        </fieldset>
-      </section>
-      {offline && (
-        <p className="muted offline-note">{offlineScales(scales[page], recipe.yield_unit)}</p>
-      )}
-      {view.isError && (
-        <p role="alert" className="inline-error">
-          {failureText(view.error, offline)} Showing the recipe as last loaded.
-        </p>
-      )}
-      {recipe.factor !== 1 && (
-        <p className="scaled-banner" role="status">
-          Scaled {formatFactor(recipe.factor)}. Check the flagged lines and steps.
-        </p>
+          {notices}
+          {/* The resolved recipe only: a variant's removed lines and steps are not part of its flow.
+              A new recipe or variant starts with its sub-recipes closed. */}
+          <FlowChart
+            key={pagePath(recipe.id, asVariant?.variant.id)}
+            lines={recipe.lines}
+            steps={recipe.steps}
+          >
+            <div className="recipe-body">
+              <Ingredients lines={lines} marks={marks.lines} />
+              {method}
+            </div>
+          </FlowChart>
+        </>
+      ) : (
+        <div className="recipe-body">
+          <Ingredients lines={lines} marks={marks.lines} pickers={pickers} notices={notices} />
+          {method}
+        </div>
       )}
       {changes && (
         <p className="muted variant-legend">
@@ -403,27 +383,29 @@ export function RecipeViewPage() {
             ' To bring back a removed one, edit the variant and restore it.'}
         </p>
       )}
-      {asChart ? (
-        // The resolved recipe only: a variant's removed lines and steps are not part of its flow.
-        // A new recipe or variant starts with its sub-recipes closed.
-        <FlowChart
-          key={pagePath(recipe.id, asVariant?.variant.id)}
-          lines={recipe.lines}
-          steps={recipe.steps}
-        >
-          {body}
-        </FlowChart>
-      ) : (
-        body
-      )}
-      {recipe.notes && (
-        <section>
-          <h2>Notes</h2>
-          <p className="notes" dir="auto">
-            {recipe.notes}
-          </p>
-        </section>
-      )}
+      <AboutRecipe
+        recipe={recipe}
+        credit={
+          variantBy === null ? null : (
+            <p className="variant-of">
+              Variant by: <SourceText source={variantBy} /> · based on{' '}
+              <Link to={`/recipes/${recipe.id}`} dir="auto">
+                {recipe.title}
+              </Link>
+              {recipe.source?.trim() && (
+                <>
+                  {' '}
+                  (source: <SourceText source={recipe.source} />)
+                </>
+              )}
+            </p>
+          )
+        }
+        changedMeta={marks.meta}
+        base={changes ? base : undefined}
+        addedTags={changes?.tagsAdded}
+        removedTags={removedTags}
+      />
       {asVariant && (
         <DeleteVariant
           recipeId={recipe.id}
@@ -435,12 +417,33 @@ export function RecipeViewPage() {
   );
 }
 
-type View = 'list' | 'chart';
+/** What it makes, how long it takes and whom it serves, whichever are known, under the title. */
+function MetaLine({ recipe }: { recipe: RecipeView }) {
+  const facts = [
+    recipe.yield_text && isolated(recipe.yield_text),
+    recipe.total_time_s !== null && formatDuration(recipe.total_time_s),
+    recipe.servings_text && `serves ${recipe.servings_text}`,
+  ].filter(Boolean);
+  return facts.length === 0 ? null : <p className="muted recipe-meta">{facts.join(' · ')}</p>;
+}
 
-const VIEWS: { value: View; label: string }[] = [
-  { value: 'list', label: 'List' },
-  { value: 'chart', label: 'Flow chart' },
-];
+/** That the egg weights wait for the region, by the ingredients, leading to where it is set. */
+function RegionNotice() {
+  return (
+    <p className="region-notice">
+      Some egg weights are left out until the recipe’s region is known.{' '}
+      <button
+        type="button"
+        className="text-button"
+        onClick={() => document.getElementById('region-flag-heading')?.focus()}
+      >
+        See why
+      </button>
+    </p>
+  );
+}
+
+type View = 'list' | 'chart';
 
 /** Search params showing a view, keeping the others (the scale); the list is the default, so none. */
 function viewToParams(view: View, current: URLSearchParams): URLSearchParams {
@@ -461,292 +464,32 @@ function pagePath(recipeId: string, variantId: string | undefined): string {
     : `/recipes/${recipeId}/variants/${variantId}`;
 }
 
-const MARK_LABELS: Record<Mark, string> = {
-  changed: 'Changed',
-  added: 'Added',
-  removed: 'Removed',
-};
-
-/** A word saying how an item differs from the base: the colour is a second cue, never the only one. */
-function MarkBadge({ mark }: { mark: Mark | undefined }) {
-  if (mark === undefined) return null;
-  return <span className={`mark-badge mark-badge-${mark}`}>{MARK_LABELS[mark]}</span>;
-}
-
-/** A source as the cook wrote it: a link only when it is a web address (rule 8), else text. */
-function SourceText({ source }: { source: string }) {
-  const url = sourceUrl(source);
-  return url === null ? (
-    <bdi>{source}</bdi>
-  ) : (
-    <a href={url} dir="auto" rel="noopener noreferrer" target="_blank">
-      {source}
-    </a>
-  );
-}
-
-function Metadata({
-  recipe,
-  showSource,
-  changedMeta = new Set(),
-  base,
-  addedTags = new Set(),
-  removedTags = [],
+function Ingredients({
+  lines,
+  marks,
+  pickers,
+  notices,
 }: {
-  recipe: RecipeView;
-  /** False when the line under a variant's heading gives the source already. */
-  showSource: boolean;
-  changedMeta?: ReadonlySet<MetaField>;
-  /** The base, for a variant: a time or complexity it clears shows the base's, struck through. */
-  base?: RecipeView;
-  addedTags?: ReadonlySet<string>;
-  removedTags?: readonly TagOut[];
+  lines: LineView[];
+  marks: Map<string, Mark>;
+  /** The scale and units, beside the heading. */
+  pickers?: ReactNode;
+  notices?: ReactNode;
 }) {
-  /**
-   * A time, complexity, servings or weight (`show` gives its text, or null when unset), marked when
-   * the variant changes it; one it clears shows the base's struck through.
-   */
-  const metaFact = (term: string, field: MetaField, show: (view: RecipeView) => string | null) => {
-    const value = show(recipe);
-    if (value !== null) {
-      return (
-        <Fact term={term}>
-          {value}
-          {changedMeta.has(field) && <MarkBadge mark="changed" />}
-        </Fact>
-      );
-    }
-    const was = base === undefined ? null : show(base);
-    if (!changedMeta.has(field) || was === null) return null;
-    return (
-      <Fact term={term}>
-        <del>{was}</del>
-        <MarkBadge mark="removed" />
-      </Fact>
-    );
-  };
-  const formatted =
-    (field: 'work_time_s' | 'total_time_s' | 'complexity', format: (value: number) => string) =>
-    (view: RecipeView) => {
-      const value = view[field];
-      return value === null ? null : format(value);
-    };
-  return (
-    <>
-      <dl className="metadata">
-        {recipe.yield_text && (
-          <Fact term="Makes">
-            <Yields
-              yieldText={recipe.yield_text}
-              tinSize={recipe.tin_size}
-              flags={recipe.flags}
-              extraYields={recipe.extra_yields}
-            />
-          </Fact>
-        )}
-        {metaFact('Serves', 'servings', (view) => view.servings_text || null)}
-        {metaFact('Weighs', 'measured_weight_g', (view) => view.measured_weight_text || null)}
-        {metaFact('Work time', 'work_time_s', formatted('work_time_s', formatDuration))}
-        {metaFact('Total time', 'total_time_s', formatted('total_time_s', formatDuration))}
-        {metaFact(
-          'Complexity',
-          'complexity',
-          formatted('complexity', (value) => `${value} / 10`),
-        )}
-        {recipe.tin_size && !(recipe.yield_text && recipe.extra_yields.length > 0) && (
-          <Fact term="Tin">
-            <bdi>{recipe.tin_size}</bdi>
-            <Flags flags={recipe.flags} />
-          </Fact>
-        )}
-        {recipe.region !== null && (
-          <Fact term="Region">
-            {recipe.region_inferred ? (
-              <InferredRegion recipe={recipe} region={recipe.region} />
-            ) : (
-              REGION_LABELS[recipe.region]
-            )}
-          </Fact>
-        )}
-        {showSource && recipe.source && (
-          <Fact term="Source">
-            <SourceText source={recipe.source} />
-          </Fact>
-        )}
-      </dl>
-      {(recipe.tags.length > 0 || removedTags.length > 0) && (
-        <ul className="tags" aria-label="Tags">
-          {recipe.tags.map((tag) => (
-            <li key={tag.id} className={addedTags.has(tag.id) ? 'mark-added' : undefined}>
-              <bdi>{tag.name}</bdi>
-              <TagPlace id={tag.id} />
-              {addedTags.has(tag.id) && <MarkBadge mark="added" />}
-            </li>
-          ))}
-          {removedTags.map((tag) => (
-            <li key={tag.id} className="mark-removed">
-              <del dir="auto">{tag.name}</del>
-              <MarkBadge mark="removed" />
-            </li>
-          ))}
-        </ul>
-      )}
-    </>
-  );
-}
-
-/** The shelves a type tag is on through the hierarchy (#317); nothing for a top tag, or with no list. */
-function TagPlace({ id }: { id: string }) {
-  const { data } = useListTags();
-  if (!Array.isArray(data)) return null;
-  const place = placeUnder(id, topTags(data), tagParents(data));
-  return place === '' ? null : <span className="muted tag-place"> {place}</span>;
-}
-
-type Region = keyof typeof REGION_LABELS;
-const REGIONS = Object.keys(REGION_LABELS) as Region[];
-
-/** "cups, °F" */
-const clueList = (clues: RegionClueOut[]) => clues.map((clue) => clue.text).join(', ');
-
-/** Sets the recipe's region by hand, then reloads everything: its lines' grams change with it. */
-function useSetRegion(recipeId: string) {
-  const queryClient = useQueryClient();
-  const mutation = useSetRecipeRegion({
-    mutation: { onSuccess: () => queryClient.invalidateQueries() },
-  });
-  const error = mutation.isError ? (
-    <p role="alert" className="inline-error">
-      {checkServer('Could not set the region')}
-    </p>
-  ) : null;
-  const set = (region: Region) => mutation.mutate({ recipeId, data: { region } });
-  // Offline it could not be saved: the buttons stay, disabled, with the banner saying why.
-  const offline = useOffline();
-  // A reader (#47) can't set it: the buttons are left out, the explanation stays.
-  const writable = useCanWrite();
-  return { set, pending: mutation.isPending || offline, error, writable };
-}
-
-/**
- * Shown while the region is unknown and a line's weight depends on it (a counted egg): what the
- * recipe's text suggests, and both regions to set in one tap, the suggested one first. A variant
- * has its base's region, so this sets the base's.
- */
-function RegionUnknown({ recipe }: { recipe: RecipeView }) {
-  const { set, pending, error, writable } = useSetRegion(recipe.id);
-  const waiting = recipe.lines.filter((line) => line.note === 'region_unknown').length;
-  if (recipe.region !== null || waiting === 0) return null;
-  const { region: suggested, clues } = recipe.region_suggestion;
-  const why =
-    suggested !== null
-      ? `Looks ${REGION_LABELS[suggested]}: ${clueList(clues)}.`
-      : clues.length > 0
-        ? `Its clues disagree: ${clues.map((c) => `${c.text} (${REGION_LABELS[c.region]})`).join(', ')}.`
-        : 'Nothing in it says where it is from.';
-  const order =
-    suggested === null ? REGIONS : [suggested, ...REGIONS.filter((r) => r !== suggested)];
-  return (
-    <section className="region-flag" aria-labelledby="region-flag-heading">
-      <h2 id="region-flag-heading">Region unknown</h2>
-      <p>
-        Egg sizes weigh differently in US and EU/UK recipes, so {waiting}{' '}
-        {waiting === 1 ? 'line is' : 'lines are'} shown as typed. {why}
-      </p>
-      <p className="region-actions" hidden={!writable}>
-        {order.map((region) => (
-          <button
-            key={region}
-            type="button"
-            className={region === suggested ? 'primary' : undefined}
-            disabled={pending}
-            onClick={() => set(region)}
-          >
-            Set {REGION_LABELS[region]}
-          </button>
-        ))}
-      </p>
-      {error}
-    </section>
-  );
-}
-
-/** A region the app inferred, said as such, to confirm or change in one tap. */
-function InferredRegion({ recipe, region }: { recipe: RecipeView; region: Region }) {
-  const { set, pending, error, writable } = useSetRegion(recipe.id);
-  const { region: suggested, clues } = recipe.region_suggestion;
-  const other = REGIONS.find((r) => r !== region)!;
-  return (
-    <>
-      {REGION_LABELS[region]}, inferred
-      {suggested === region && clues.length > 0 && ` from ${clueList(clues)}`}{' '}
-      <span className="region-actions" hidden={!writable}>
-        <button type="button" disabled={pending} onClick={() => set(region)}>
-          Confirm {REGION_LABELS[region]}
-        </button>
-        <button type="button" disabled={pending} onClick={() => set(other)}>
-          Change to {REGION_LABELS[other]}
-        </button>
-      </span>
-      {error}
-    </>
-  );
-}
-
-/**
- * What the recipe makes: its yield, and with extra yields (#257) each of them after it, every one with
- * its tin and its flags: "2 layers (8″ round) · or 18 cupcakes (muffin tin)". Without extra yields
- * this is the yield alone, its tin shown on its own line as before.
- */
-function Yields({
-  yieldText,
-  tinSize,
-  flags,
-  extraYields,
-}: {
-  yieldText: string;
-  tinSize: string | null;
-  flags: FlagReason[];
-  extraYields: ExtraYieldView[];
-}) {
-  if (extraYields.length === 0) return <bdi>{yieldText}</bdi>;
-  // A flag sits under its yield, so once one is flagged each yield takes its own line, read "or …".
-  const stacked = flags.length > 0 || extraYields.some((extra) => extra.flags.length > 0);
-  return (
-    <span className={stacked ? 'yields stacked' : 'yields'}>
-      <span className="yield">
-        <bdi>{yieldWithAside(yieldText, tinSize)}</bdi>
-        <Flags flags={flags} />
-      </span>
-      {extraYields.map((extra, index) => (
-        <span key={index} className="yield">
-          {stacked ? 'or ' : ' · or '}
-          <bdi>{yieldWithAside(extra.text, extra.note, extra.tin)}</bdi>
-          <Flags flags={extra.flags} />
-        </span>
-      ))}
-    </span>
-  );
-}
-
-function Fact({ term, children }: { term: string; children: ReactNode }) {
-  return (
-    <div>
-      <dt>{term}</dt>
-      <dd>{children}</dd>
-    </div>
-  );
-}
-
-function Ingredients({ lines, marks }: { lines: LineView[]; marks: Map<string, Mark> }) {
   return (
     <section className="ingredients" aria-labelledby="ingredients-heading">
-      <h2 id="ingredients-heading">Ingredients</h2>
-      {lines.length === 0 ? (
-        <p className="muted">No ingredients.</p>
-      ) : (
-        <LineGroups lines={lines} marks={marks} />
-      )}
+      <div className="ingredients-head">
+        <h2 id="ingredients-heading">Ingredients</h2>
+        {pickers}
+      </div>
+      {notices}
+      <div className="ingredients-lines">
+        {lines.length === 0 ? (
+          <p className="muted">No ingredients.</p>
+        ) : (
+          <LineGroups lines={lines} marks={marks} />
+        )}
+      </div>
     </section>
   );
 }
@@ -1083,8 +826,8 @@ function Portions({
 }
 
 /**
- * What scales open offline: the unscaled view is saved for every recipe, and a pinned or recent
- * page's last scale too. Scaling is worked out by the server, so nothing else can be shown.
+ * What scales open offline: the unscaled view is saved for every recipe, and a recently
+ * viewed page's last scale too. Scaling is worked out by the server, so nothing else can be shown.
  */
 function offlineScales(saved: Scale | undefined, yieldUnit: string | null): string {
   const also =

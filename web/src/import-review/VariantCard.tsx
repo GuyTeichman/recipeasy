@@ -1,6 +1,6 @@
 import { type RefObject, useEffect, useId, useRef, useState } from 'react';
 import type { ImportJobOut, UnitOut, VariantProposalOut } from '../api/generated/recipeasy.schemas';
-import type { RecipeDraft } from '../recipe-form/draft';
+import { type RecipeDraft, titleProblem } from '../recipe-form/draft';
 import { isolated } from '../text';
 import { RowBadge, type RowMark, WasLine } from '../variant/ChangeRows';
 import { updateChoices } from './choices';
@@ -96,6 +96,7 @@ export function VariantCard({
   }, [editing]);
 
   const name = item.name || item.title;
+  const tooLong = titleProblem(item.name);
   const rows = shown && proposalRows(shown.proposal, shown.draft, names, recipeTitles);
   const changes = rows
     ? [...rows.lines, ...rows.steps].flatMap((row) => {
@@ -151,6 +152,7 @@ export function VariantCard({
           {need[0]!.toUpperCase() + need.slice(1)}.
         </p>
       )}
+      {!editing && tooLong !== null && <p className="inline-error">Its name: {tooLong}</p>}
       {shown === null && item.failed === null && <p role="status">Working out its changes…</p>}
       {shown !== null && !editing && count === 0 && (
         <p className="muted">It changes nothing in the recipe yet.</p>

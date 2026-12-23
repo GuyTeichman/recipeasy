@@ -9,6 +9,8 @@ import re
 
 from playwright.sync_api import Page, expect
 
+from recipe_page import choose, set_units
+
 ID = '[0-9a-f-]{36}'
 RECIPE_PAGE = re.compile(rf'/recipes/{ID}(\?.*)?$')
 VARIANT_PAGE = re.compile(rf'/recipes/{ID}/variants/{ID}(\?.*)?$')
@@ -44,13 +46,13 @@ def test_a_variant_made_in_its_editor_follows_a_later_base_edit(page: Page, serv
     page.get_by_role('button', name='Create recipe').click()
     page.wait_for_url(RECIPE_PAGE)
     base_url = page.url.split('?')[0]
-    page.get_by_label('As entered').check()
+    set_units(page, 'As entered')
     expect(lines_of(page)).to_have_count(2)
     expect(lines_of(page).nth(0)).to_contain_text('200 g')
     expect(lines_of(page).nth(1)).to_contain_text('150 g')
 
     # The variant: half the sugar, 150 g → 75 g, typed into the base's line.
-    page.get_by_role('link', name='New variant').click()
+    choose(page, 'New variant')
     page.get_by_label('Variant name').fill('Less sweet')
     page.get_by_role('button', name=re.compile('^Change 150 g')).click()
     page.get_by_role('listitem', name='Ingredient 2').get_by_label('Amount').fill('75')
@@ -73,4 +75,4 @@ def test_a_variant_made_in_its_editor_follows_a_later_base_edit(page: Page, serv
     expect(lines_of(page)).to_have_count(2)
     expect(lines_of(page).nth(0)).to_contain_text('250 g')
     expect(lines_of(page).nth(1)).to_contain_text('75 g')
-    expect(page.get_by_text('needs review')).to_have_count(0)
+    expect(page.get_by_role('region', name='Needs review')).to_have_count(0)

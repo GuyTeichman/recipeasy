@@ -1,12 +1,24 @@
 import { useSyncExternalStore } from 'react';
 import { EMPTY_STATE, type OfflineState, parseState } from './policy';
 
-/** The offline copy's bookkeeping (pins, recent pages, last refresh), kept on this device only. */
+/** The offline copy's bookkeeping (recent pages, last refresh), kept on this device only. */
 export const OFFLINE_STATE_KEY = 'recipeasy.offline';
+
+function save(state: OfflineState) {
+  try {
+    localStorage.setItem(OFFLINE_STATE_KEY, JSON.stringify(state));
+  } catch {
+    // Not remembered across visits, but still applied for this one.
+  }
+}
 
 function load(): OfflineState {
   try {
-    return parseState(localStorage.getItem(OFFLINE_STATE_KEY));
+    const raw = localStorage.getItem(OFFLINE_STATE_KEY);
+    const state = parseState(raw);
+    // Written back as read, so what an older version stored and this one ignores (its pins) goes.
+    if (raw !== null) save(state);
+    return state;
   } catch {
     // Storage can throw (disabled, private mode): start empty.
     return EMPTY_STATE;
@@ -25,11 +37,7 @@ export function updateOfflineState(change: (state: OfflineState) => OfflineState
   const next = change(current);
   if (next === current) return;
   current = next;
-  try {
-    localStorage.setItem(OFFLINE_STATE_KEY, JSON.stringify(next));
-  } catch {
-    // Not remembered across visits, but still applied for this one.
-  }
+  save(next);
   for (const listener of listeners) listener();
 }
 

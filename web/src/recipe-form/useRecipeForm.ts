@@ -7,6 +7,7 @@ import {
   mapServerErrors,
   moveItem,
   type RecipeDraft,
+  titleProblem,
   toRequest,
   validateDraft,
 } from './draft';
@@ -184,10 +185,14 @@ export function useRecipeForm({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    const title = titleProblem(draft.title, initial.title);
     // The form's own message wins on an input both check.
     const found = unchecked
       ? {}
-      : { ...validate?.(draft), ...own(validateDraft(draft, takenNames)) };
+      : {
+          ...validate?.(draft),
+          ...own({ ...(title !== null && { title }), ...validateDraft(draft, takenNames) }),
+        };
     setErrors(found);
     if (Object.keys(found).length > 0) {
       focusTarget.current = 'first-error';
