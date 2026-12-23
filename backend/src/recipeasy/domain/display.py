@@ -27,7 +27,8 @@ Rounding rules (rounding is half-up, not half-to-even, so 2.25 g shows as 2.5 g)
 4. Cups (US and UK) snap to the nearest of ⅛ ¼ ⅓ ½ ⅔ ¾: measuring cups plus the common
    two-thirds and three-quarters. Quarts and gallons use the same grid: a quarter quart is a whole
    cup, too coarse a step (⅓ quart would show as ¼, 25 % low).
-5. Other imperial units (oz, lb, fl oz, pints) snap to the nearest quarter: ¼ ½ ¾.
+5. Other imperial units (oz, lb, fl oz, pints) snap to the nearest quarter: ¼ ½ ¾. Under a pound, only exact
+   quarters stay in pounds; any other weight is in ounces: 0.125 lb is "2 oz", where "¼ lb" would be twice as much.
 6. Counted items (eggs, cloves, pieces, sticks) are whole or ½.
 7. Fractions are Unicode vulgar fractions, joined to the whole part: "1½ cups". A tie between two
    fractions goes to the larger one.
@@ -63,8 +64,11 @@ must be the typed form of `quantity` and `unit` (see `ranges`): its numbers are 
   supplies the noun. Converted to grams it gets its unit ("300 g"). So does a count whose unit is
   `piece`, or the name's own noun ("2 eggs" of Egg, which would otherwise read "2 eggs Egg"), once
   `name_follows_count` strips its unit's word (#124); the name is then inflected for the count.
-- An amount typed in two units ("1 lb 2 oz", 1.125 lb) is shown in both when shown as entered, scaled too: "2 lb 4
-  oz", never "1¼ lb". Each is whole but the smaller, which takes the rounding of its unit.
+- An amount typed in two units ("1 lb 2 oz", 1.125 lb) is shown as typed when shown as entered: "1/2 cup 2 tbsp".
+  Scaled it is in both units, "2 lb 4 oz", never "1¼ lb", the larger one whole. The smaller is rounded as its unit
+  is where that is finer than a cook measures (ounces, grams); a volume in cups or spoons must be exact, and under 16
+  of the smaller, or it is shown as if typed in the larger alone: "1/3 cup 1 tbsp" x 3 is "1 cup 3 tbsp", but x 2
+  (12⅔ tbsp) "¾ cup".
 - A sub-recipe multiple (unit "x", any other spelling of it, or a bare number on a sub-recipe line)
   is shown as times the batch, "3×", to 0.01 with trailing zeros
   dropped ("2.5×", "0.75×", "<0.01×"), and never converted: a batch is not a count, so 0.75× must
@@ -218,6 +222,9 @@ _EXPONENT_FROM = 1e15
 """Amounts from here up are shown with an exponent ("1e+308 g"), not rounded to a step: a float holds 15 digits, so the
 300 more it would take to write one out are not the cook's. No kitchen has one, but saving accepts it (#327)."""
 
+_MOST_OF_SMALLER = 16
+"""How many of the smaller unit an amount in two may have: 15 tbsp or 15 oz, but no cook counts out 25 teaspoons."""
+
 _KILOGRAM = get_unit('kg')
 _PIECE = get_unit('piece')
 _LITRE = get_unit('l')
@@ -285,6 +292,7 @@ _FRACTIONS_BY_UNIT: dict[str, tuple[Fraction, ...]] = {
 _TSP = get_unit('us_tsp')
 _TBSP = get_unit('us_tbsp')
 _OUNCE = get_unit('oz')
+_POUND = get_unit('lb')
 _CUP = get_unit('us_cup')
 _FL_OZ = get_unit('us_fl_oz')
 # The units that are spoons, whose 1 tbsp is a small amount whether it holds 14.8 or 15 ml.
@@ -355,17 +363,22 @@ def display_line(
         # As for a known unit: a range shown by its high end alone says so.
         return replace(shown, note=DisplayNote.UNREADABLE_RANGE) if low_end is not None else shown
     converted, note = _convert(Quantity(line.quantity, unit), preference, density, weight_per_item, weight_unknown)
+    low_end = scaled_low_end(line.quantity_text, line.quantity, line.scaled_by)
+    ranged = low_end is not None and not math.isnan(low_end)
     if converted.unit == unit and _preferred_unit(unit.dimension, preference) != unit:  # as entered
         if (in_parts := _in_parts(line, unit, note)) is not None:
             return in_parts
+    if ranged and converted.unit == _POUND and converted.amount < 1:  # both ends in ounces, unless both suit pounds
+        ends = (_in_ounces(converted), _in_ounces(Quantity(low_end, _POUND)))
+        if any(end.unit == _OUNCE for end in ends):
+            unit, low_end, converted = _OUNCE, low_end * 16, Quantity(converted.amount * 16, _OUNCE)
     high = _format(converted, note)
-    low_end = scaled_low_end(line.quantity_text, line.quantity, line.scaled_by)
     if low_end is not None and math.isnan(low_end):
         high = replace(high, note=DisplayNote.UNREADABLE_RANGE)
     if low_end is None or math.isnan(low_end):
         return _unlabelled(high) if bare else high
     low_quantity, note = _convert(Quantity(low_end, unit), preference, density, weight_per_item, weight_unknown)
-    low = _format(low_quantity, note, force_large=high.unit in (_KILOGRAM, _LITRE))
+    low = _format(low_quantity, note, force_large=high.unit in (_KILOGRAM, _LITRE), keep_pounds=True)
     if bare:
         low, high = _unlabelled(low), _unlabelled(high)
     if low.unit != high.unit:  # a low end too small for the high end's kg or l keeps its own unit
@@ -379,20 +392,29 @@ def display_line(
 
 
 def _in_parts(line: IngredientLine, unit: Unit, note: DisplayNote | None) -> DisplayQuantity | None:
-    """A line typed in two units in both of them, "1 lb 2 oz" (x 2: "2 lb 4 oz"); None for any other line.
+    """A line typed in two units, "1 lb 2 oz": as typed, or scaled in both of them ("2 lb 4 oz").
 
-    Nor for one whose number is not the text's sum: saved before the two were summed, it is what its number says.
+    None for any other line, for a scaled amount the two do not show well (module docstring), and for a line whose
+    number is not the text's sum: saved before the two were summed, it is what its number says.
     """
     parts = None if line.quantity_text is None else compound_amount(line.quantity_text, line.unit)
     if parts is None or parts.unit != unit or line.quantity is None or line.quantity >= _EXPONENT_FROM:
         return None
     if not math.isclose(parts.quantity * line.scaled_by, line.quantity, rel_tol=1e-6):
         return None
+    if math.isclose(line.scaled_by, 1):
+        text = line.quantity_text[: parts.end].strip()
+        return DisplayQuantity(amount=line.quantity, unit=unit, text=text, note=note)
     ratio = unit.factor / parts.smaller.factor
     whole = math.floor(line.quantity)
-    rest = _format(Quantity((line.quantity - whole) * ratio, parts.smaller))
+    left = (line.quantity - whole) * ratio
+    rest = _format(Quantity(left, parts.smaller))
     if math.isclose(rest.amount * rest.unit.factor, unit.factor):  # 15.9 oz rounds to 16: another pound
-        whole, rest = whole + 1, _format(Quantity(0.0, parts.smaller))
+        whole, left, rest = whole + 1, left - ratio, _format(Quantity(0.0, parts.smaller))
+    if unit.dimension is Dimension.VOLUME and unit.system != 'metric':
+        exact = math.isclose(rest.amount, left, rel_tol=1e-6, abs_tol=1e-6 * ratio) and not rest.less_than
+        if not exact or rest.amount >= _MOST_OF_SMALLER:
+            return None
     if whole == 0:
         return replace(rest, note=note)
     larger = _make(float(whole), unit, number_text, note)
@@ -857,8 +879,21 @@ def _preferred_unit(dimension: Dimension, preference: DisplayPreference) -> Unit
             return None
 
 
-def _format(quantity: Quantity, note: DisplayNote | None = None, *, force_large: bool = False) -> DisplayQuantity:
-    # `force_large` puts a metric quantity in kg/l whatever its size, unless it would read "<0.01".
+def _in_ounces(quantity: Quantity) -> Quantity:
+    """Pounds under one that are no exact quarter, in ounces (rule 5); any other quantity as it is."""
+    quarters = quantity.amount * 4
+    if quantity.unit != _POUND or quantity.amount >= 1 or math.isclose(quarters, round(quarters), rel_tol=1e-9):
+        return quantity
+    return Quantity(quantity.amount * _POUND.factor / _OUNCE.factor, _OUNCE)
+
+
+def _format(
+    quantity: Quantity, note: DisplayNote | None = None, *, force_large: bool = False, keep_pounds: bool = False
+) -> DisplayQuantity:
+    # `force_large` puts a metric quantity in kg/l whatever its size, unless it would read "<0.01". `keep_pounds`
+    # leaves a range's low end in the pounds of its high end.
+    if not keep_pounds:
+        quantity = _in_ounces(quantity)
     unit = quantity.unit
     if unit.dimension is not Dimension.COUNT and unit.name not in _FRACTIONS_BY_UNIT:
         return _format_metric(quantity, note, force_large)

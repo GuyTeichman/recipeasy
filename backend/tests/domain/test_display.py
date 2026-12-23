@@ -1011,6 +1011,35 @@ def test_a_count_whose_weight_is_too_large_is_not_shown_count_first():
     assert (shown.count.text, shown.weight.text) == ('1e+300 eggs', '5e+298 kg')
 
 
+@pytest.mark.parametrize(
+    ('pounds', 'shown'),
+    [
+        (0.125, '2 oz'),  # not ¼ lb, twice as much
+        (1 / 3, '5¼ oz'),  # 5.33
+        (0.9, '14½ oz'),  # 14.4
+        (0.01, '¼ oz'),  # 0.16
+        (0.005, '<¼ oz'),  # 0.08
+        (0.25, '¼ lb'),
+        (0.5, '½ lb'),
+        (0.75, '¾ lb'),
+        (1.0, '1 lb'),
+    ],
+)
+def test_under_a_pound_only_a_quarter_a_half_and_three_quarters_are_in_pounds(pounds, shown):
+    assert text(pounds, 'lb', AS_ENTERED) == shown
+
+
+def test_a_range_under_a_pound_has_both_ends_in_one_unit():
+    def shown(typed, high):
+        return display_line(
+            IngredientLine(id='l', position=0, quantity_text=typed, quantity=high, unit='lb'), AS_ENTERED
+        )
+
+    assert shown('1/8-1/4', 0.25).text == '2\u20134 oz'
+    assert shown('1/4-1/2', 0.5).text == '¼\u2013½ lb'
+    assert shown('1/2-1', 1).text == '½\u20131 lb'
+
+
 # ---- an amount typed in two units ----
 
 
@@ -1024,6 +1053,21 @@ def test_a_count_whose_weight_is_too_large_is_not_shown_count_first():
         ('1 lb 2 oz', 'lb', 1.125, 1 / 3, '6 oz'),
         ('1 lb 2 oz', 'lb', 1.125, 8 / 9, '1 lb'),  # 16 oz, a float error short of the pound
         ('1 cup 2 tbsp', 'us_cup', 1.125, 3, '3 cups 6 tbsp'),
+        # As typed until it is scaled: never the first number's fraction in the smaller unit.
+        ('1/2 cup 2 tbsp', 'us_cup', 0.625, 1, '1/2 cup 2 tbsp'),
+        ('1/3 cup 1 tbsp', 'us_cup', 1 / 3 + 1 / 16, 1, '1/3 cup 1 tbsp'),
+        ('1½ lb 3 oz (765 g)', 'lb', 1.6875, 1, '1½ lb 3 oz'),
+        ('0 lb 2 oz', 'lb', 0.125, 1, '0 lb 2 oz'),
+        # Scaled, in both only where both are exact and the smaller is under 16 of its unit.
+        ('1 1/2 cups 1 tbsp', 'us_cup', 1.5625, 2, '3 cups 2 tbsp'),
+        ('1/3 cup 1 tbsp', 'us_cup', 1 / 3 + 1 / 16, 3, '1 cup 3 tbsp'),
+        ('1/2 cup 2 tbsp', 'us_cup', 0.625, 0.5, '5 tbsp'),
+        ('1/3 cup 1 tbsp', 'us_cup', 1 / 3 + 1 / 16, 2, '¾ cup'),  # 12⅔ tbsp is no spoon: 0.79 cup, as one unit shows
+        ('1 cup 1/2 tsp', 'us_cup', 1 + 0.5 / 48, 0.75, '¾ cup'),  # 36.375 tsp
+        ('1 cup 1 tsp', 'us_cup', 1 + 1 / 48, 1.5, '1½ cups'),  # 1 cup and 25.5 tsp
+        ('1½ lb 3 oz', 'lb', 1.6875, 2, '3 lb 6 oz'),
+        ('1 lb 2 oz', 'lb', 1.125, 0.33, '6 oz'),  # 5.94 oz, to the quarter ounce; not ¼ lb
+        ('2 kg 300 g', 'kg', 2.3, 2, '4 kg 600 g'),
         ('2 kg 300 g', 'kg', 2.3, 1, '2 kg 300 g'),
         ('1 lb 2 oz', 'lb', 1, 1, '1 lb'),  # stored before the two were summed: its number, not its text
     ],
