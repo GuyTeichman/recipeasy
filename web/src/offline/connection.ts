@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { OFFLINE_HEADER } from './swFetch';
+import { isGatewayError, OFFLINE_HEADER } from './swFetch';
 
 /**
  * Whether the app can reach its server. The browser's online flag is not enough: a phone away from
@@ -95,8 +95,9 @@ const isApi = (url: URL) => url.origin === location.origin && /^\/api(\/|$)/.tes
 
 /**
  * Wrap `fetch` so every API request tells the connection state how it went: an answer from the
- * offline copy (marked by the service worker) or a network error means offline, any other answer
- * means the server was reached. A saved change is reported too, so the offline copy can follow it.
+ * offline copy (marked by the service worker), a network error or a proxy's word that the server is
+ * down means offline, any other answer means the server was reached. A saved change is reported too,
+ * so the offline copy can follow it.
  */
 export function observeFetch(target: { fetch: typeof fetch }, hooks: FetchHooks) {
   const original = target.fetch.bind(target);
@@ -110,7 +111,7 @@ export function observeFetch(target: { fetch: typeof fetch }, hooks: FetchHooks)
     try {
       const response = await original(input, init);
       const fromCopy = response.headers.has(OFFLINE_HEADER);
-      reportReachable(!fromCopy);
+      reportReachable(!fromCopy && !isGatewayError(response));
       if (!fromCopy && response.ok && method !== 'GET' && method !== 'HEAD') {
         hooks.onChange();
       }

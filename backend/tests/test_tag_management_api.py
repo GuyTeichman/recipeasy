@@ -229,6 +229,97 @@ def test_merge_refuses_while_a_variant_it_cannot_read_may_use_the_tag_and_change
     assert tag_names(client, ids['tart']) == [('Pinic', 'occasion')]
 
 
+# ---- a save made from before the change (#106) ----
+
+
+def stale_save(client, loaded):
+    """The save another device sends for a recipe it loaded earlier, with new notes: its tags by name, as loaded."""
+    not_sent = {'id', 'tags', 'photo_url', 'created_at', 'updated_at', 'revision', 'warnings'}
+    body = {key: value for key, value in loaded.items() if key not in not_sent} | {
+        'tags': [{'name': tag['name'], 'kind': tag['kind']} for tag in loaded['tags']],
+        'notes': 'Edited elsewhere.',
+        'expected_revision': loaded['revision'],
+    }
+    return client.put(f'/api/recipes/{loaded["id"]}', json=body)
+
+
+@pytest.mark.parametrize(
+    ('change', 'left'),
+    [
+        (lambda client, pinic, picnic: client.post(f'/api/tags/{pinic}/merge', json={'into': picnic}), ['Picnic']),
+        (lambda client, pinic, picnic: client.delete(f'/api/tags/{pinic}'), []),
+        (
+            lambda client, pinic, picnic: client.put(f'/api/tags/{pinic}', json={'name': 'Outing', 'kind': 'occasion'}),
+            ['Outing'],
+        ),
+    ],
+    ids=['merge', 'delete', 'rename'],
+)
+def test_a_save_from_before_a_tag_change_is_refused_and_does_not_bring_the_old_tag_back(client, change, left):
+    loaded = recipe(client, 'Fig tart', ('Pinic', 'occasion'))
+    other = recipe(client, 'Pear loaf', ('Picnic', 'occasion'))
+    assert (loaded['revision'], other['revision']) == (1, 1)
+
+    response = change(client, tag_id(client, 'Pinic'), tag_id(client, 'Picnic'))
+    assert response.status_code in (200, 204), response.text
+
+    refused = stale_save(client, loaded)
+    assert refused.status_code == 409, refused.text
+    current = refused.json()['current']
+    assert refused.json()['code'] == 'revision_changed'
+    assert (current['revision'], [tag['name'] for tag in current['tags']], current['notes']) == (2, left, None)
+    # Not put first on the newest-first shelves by it.
+    assert current['updated_at'] == loaded['updated_at']
+    assert 'Pinic' not in {tag['name'] for tag in own_tags(client)}
+    # A recipe the change did not touch still saves from what was loaded.
+    assert stale_save(client, other).status_code == 200
+
+
+def test_a_merge_raises_the_revision_once_of_the_recipes_that_had_the_merged_tag_only(client, merge_lib):
+    ids = merge_lib
+    client.post(f'/api/tags/{ids["pinic"]}/merge', json={'into': ids['picnic']})
+    # Fig tart had Pinic and Plum cake both; Pear loaf only Picnic, and its variant's patch is not its own data.
+    revisions = {name: client.get(f'/api/recipes/{ids[name]}').json()['revision'] for name in ('tart', 'cake', 'loaf')}
+    assert revisions == {'tart': 2, 'cake': 2, 'loaf': 1}
+
+
+def test_a_refused_merge_or_rename_leaves_the_revision(client, merge_lib):
+    ids = merge_lib
+    assert client.post(f'/api/tags/{ids["pinic"]}/merge', json={'into': ids['pinic']}).status_code == 422
+    assert client.put(f'/api/tags/{ids["pinic"]}', json={'name': 'Picnic', 'kind': 'occasion'}).status_code == 409
+    assert client.get(f'/api/recipes/{ids["tart"]}').json()['revision'] == 1
+
+
+@pytest.mark.parametrize('body', [{'name': 'PINIC', 'kind': 'occasion'}, {'name': 'Pinic', 'kind': 'other'}])
+def test_a_tag_change_that_keeps_the_name_leaves_the_revision_and_no_save_undoes_it(client, body):
+    # The name still finds the tag, so a save from before cannot bring back another: a changed case is kept, and
+    # a changed kind is refused on the tag's field.
+    loaded = recipe(client, 'Fig tart', ('Pinic', 'occasion'))
+    pinic = tag_id(client, 'Pinic')
+    assert client.put(f'/api/tags/{pinic}', json=body).status_code == 200
+    assert client.get(f'/api/recipes/{loaded["id"]}').json()['revision'] == 1
+    assert stale_save(client, loaded).status_code == (200 if body['kind'] == 'occasion' else 422)
+    assert [(tag['id'], tag['name'], tag['kind']) for tag in own_tags(client)] == [(pinic, body['name'], body['kind'])]
+
+
+@pytest.mark.parametrize('operation', ['add_tag', 'remove_tag'])
+def test_a_variant_save_naming_a_merged_tag_is_refused(client, operation):
+    # A patch names a tag by id, so one sent from before a merge cannot bring the merged tag back.
+    base_tags = [('Pinic', 'occasion')] if operation == 'remove_tag' else []
+    tart = recipe(client, 'Fig tart', *base_tags)
+    recipe(client, 'Pear loaf', ('Pinic', 'occasion'), ('Picnic', 'occasion'))
+    pinic, picnic = tag_id(client, 'Pinic'), tag_id(client, 'Picnic')
+    before = [{'op': operation, 'tag_id': pinic}]
+    indoor = variant(client, tart['id'], 'Indoor', before)
+    assert client.post(f'/api/tags/{pinic}/merge', json={'into': picnic}).status_code == 200
+
+    path = f'/api/recipes/{tart["id"]}/variants/{indoor["id"]}'
+    refused = client.put(path, json={'name': 'Indoor', 'operations': before})
+    assert refused.status_code == 422, refused.text
+    assert refused.json()['detail'][0]['loc'] == ['body', 'operations', 0, 'tag_id']
+    assert operations(client, tart['id'], indoor['id']) == [{'op': operation, 'tag_id': picnic}]
+
+
 # ---- delete and usage ----
 
 

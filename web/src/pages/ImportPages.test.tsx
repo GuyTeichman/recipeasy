@@ -1,9 +1,10 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient } from '@tanstack/react-query';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Draft, ImportJobOut, RecipeOut } from '../api/generated/recipeasy.schemas';
 import { NOT_READ_ERROR } from '../import-review/review';
 import { type Call, fakeApi, type Routes } from '../test/fakeApi';
-import { renderApp } from '../test/render';
+import { renderApp, stubFetch } from '../test/render';
 import { UNITS } from '../test/units';
 import { REPLACE_QUESTION, REPLACE_TYPED_QUESTION } from '../import-review/extract';
 import { REMOVE_IMPORT_PHOTO_QUESTION } from '../import-review/ImportPhoto';
@@ -125,6 +126,46 @@ const changes = (calls: Call[]) =>
   calls.filter((c) => c.method !== 'GET' && c.path !== '/api/quantity-checks');
 
 const ingredient = (n: number) => screen.getByRole('listitem', { name: `Ingredient ${n}` });
+
+describe('a review whose lists or import fail to load again', () => {
+  it('keeps what was typed when every background reload fails', async () => {
+    fakeApi(reviewRoutes());
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderApp('/imports/j1', queryClient);
+    fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Half-typed' } });
+
+    stubFetch(500, { detail: 'down' });
+    await act(() => queryClient.refetchQueries());
+
+    expect(queryClient.getQueryState(['/api/imports/j1'])?.status).toBe('error');
+    expect(queryClient.getQueryState(['/api/ingredients'])?.status).toBe('error');
+    expect(screen.getByLabelText('Title')).toHaveValue('Half-typed');
+    expect(screen.queryByText(/Could not load the (import|ingredients)/)).toBeNull();
+  });
+
+  it('keeps what was typed while units and recipes that never loaded are asked for again', async () => {
+    const down = vi
+      .fn<() => [number, unknown] | Promise<[number, unknown]>>()
+      .mockReturnValueOnce([500, {}])
+      .mockReturnValueOnce([500, {}])
+      .mockReturnValue(new Promise(() => {}));
+    fakeApi(reviewRoutes({ 'GET /api/units': down, 'GET /api/recipes': down }));
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderApp('/imports/j1', queryClient);
+    fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Half-typed' } });
+
+    // As coming back to the tab does.
+    act(() => void queryClient.refetchQueries({ queryKey: ['/api/units'] }));
+    await waitFor(() => expect(down).toHaveBeenCalledTimes(3));
+    expect(screen.getByLabelText('Title')).toHaveValue('Half-typed');
+  });
+
+  it('says so when the import never loaded', async () => {
+    fakeApi(reviewRoutes({ 'GET /api/imports/j1': () => [500, { detail: 'down' }] }));
+    renderApp('/imports/j1');
+    expect(await screen.findByText(/Could not load the import/)).toBeInTheDocument();
+  });
+});
 
 describe('tags in the import review (#316)', () => {
   it('gives a tag the import read the kind it is stored with, and suggests the others', async () => {

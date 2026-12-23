@@ -102,6 +102,51 @@ def test_a_sub_recipes_new_yield_changes_the_share_the_cake_takes(client, cake):
     )
 
 
+def test_a_yield_edit_that_would_change_what_a_batch_means_is_refused_until_the_line_is_fixed(client):
+    # The curd makes 2 batches from 100 g of juice, so the tart's "1 batch" is half of it: 50 g.
+    juice = ingredient(client, 'Test yuzu juice')
+    curd = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Invented yuzu curd',
+            'yield_quantity': 2,
+            'yield_unit': 'batches',
+            'lines': [{'ingredient_id': juice['id'], 'quantity_text': '100 g', 'unit': 'g'}],
+        },
+    )
+    tart = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Invented yuzu tart',
+            'lines': [{'sub_recipe_id': curd['id'], 'quantity_text': '1 batch', 'unit': 'batch'}],
+        },
+    )
+    half = [(pytest.approx(0.5), [pytest.approx(50)])]
+    assert sub_lines(client, tart['id'], 1) == half
+
+    # As "24 cookies" the same line would read as one whole curd, 100 g: refused, naming the tart, nothing saved.
+    in_cookies = replace_body(curd, yield_quantity=24, yield_unit='cookies')
+    refused = put(client, f'/api/recipes/{curd["id"]}', in_cookies, status=409)
+    assert refused == {
+        'detail': "'Invented yuzu tart' takes an amount of 'Invented yuzu curd' that would not mean the same with its "
+        'new yield; change that recipe first (a multiple, unit "x", works with any yield)'
+    }
+    unchanged = get(client, f'/api/recipes/{curd["id"]}')
+    assert (unchanged['yield_quantity'], unchanged['yield_unit'], unchanged['revision']) == (2, 'batches', 1)
+    assert sub_lines(client, tart['id'], 1) == half
+
+    # The cook says half a curd as a multiple; the yield edit then goes through and the tart takes the same 50 g.
+    put(
+        client,
+        f'/api/recipes/{tart["id"]}',
+        edit_line(tart, tart['lines'][0]['id'], quantity_text='0.5', unit='x'),
+    )
+    put(client, f'/api/recipes/{curd["id"]}', in_cookies)
+    assert sub_lines(client, tart['id'], 1) == half
+
+
 def test_search_follows_a_renamed_sub_recipe_and_a_new_alias(client, cake):
     # The cake is found by an ingredient in its sub-recipe, and by its alias.
     # Both match in the ingredients column; their order is search's ranking, not what this flow checks.

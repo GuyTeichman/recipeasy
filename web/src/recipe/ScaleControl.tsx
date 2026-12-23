@@ -271,7 +271,7 @@ export function ScaleControl({
         )}
       </div>
       {!valid && (
-        <p id={hintId} className="field-hint">
+        <p id={hintId} className="field-error">
           {hint}
         </p>
       )}
