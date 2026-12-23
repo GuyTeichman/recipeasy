@@ -82,10 +82,11 @@ must be the typed form of `quantity` and `unit` (see `ranges`): its numbers are 
   is not shown count first: the caller shows it as `display_line` does.
 - As a baker measures (`display_measured`, #169): the default display, metric weight, shows each line as its
   ingredient is measured: weighed in grams, poured in millilitres (a weight with no density stays in grams), or
-  counted (eggs, `display_count_first`). A weight or volume under 1 tbsp (`SMALL_BELOW_ML`) is shown as the nearest
-  US spoon, ⅛ tsp to 1 tbsp on the spoon grid of rule 3, with its real grams beside it ("¾ tsp (3 g)"), if that spoon
-  is within `SPOON_TOLERANCE` (20 %) of the real amount; else as grams alone. 20 % is the widest gap in the grid from
-  ½ tsp up (⅝ tsp is 20 % from ½ and from ¾), so only amounts under ½ tsp, where spoon sizes double, can miss one.
+  counted (eggs, `display_count_first`). A weight or volume under 15 ml (`SMALL_BELOW_ML`), or 1 tbsp of
+  exactly that, is shown as the nearest US spoon, ⅛ tsp to 1 tbsp on the spoon grid of rule 3, with its real grams
+  beside it ("¾ tsp (3 g)"), if that spoon is within `SPOON_TOLERANCE` (20 %) of the real amount; else as grams
+  alone. 20 % is the widest gap in the grid from ½ tsp up (⅝ tsp is 20 % from ½ and from ¾), so only amounts under
+  ½ tsp, where spoon sizes double, can miss one.
   With no density a small volume stays as typed, with the missing-density note: its grams are unknown.
 - Servings are whole people, so each end is rounded *down* (``display_servings``), and shown as
   what follows "Serves": 12.5 servings is "12", never 13, since the batch does not make the
@@ -197,11 +198,13 @@ class Measured:
 
     shown: DisplayQuantity | DisplayRange  # "¾ tsp", "250 ml", "287 g", or as typed with a note
     weight: DisplayQuantity | DisplayRange | None = None  # the real grams beside a spoon: "3 g"; None otherwise
-    small: bool = False  # under 1 tbsp (15 ml), whether or not a spoon fits
+    small: bool = False  # under 15 ml, or 1 tbsp of it, whether or not a spoon fits
 
 
 SMALL_BELOW_ML = 15.0
-"""A volume under this is a small amount, shown in spoons: 1 tbsp (14.8 ml) is one, 15 ml is not."""
+"""A volume under this is a small amount, shown in spoons: 1 US tbsp (14.8 ml) is one, 15 ml is not.
+
+An amount measured in spoons counts at exactly 15 ml too: a metric tablespoon (Israeli, French) is that much."""
 
 SPOON_TOLERANCE = 0.2
 """How far from the real amount the nearest spoon may be, as a share of it, to be shown beside the grams."""
@@ -282,6 +285,8 @@ _TBSP = get_unit('us_tbsp')
 _OUNCE = get_unit('oz')
 _CUP = get_unit('us_cup')
 _FL_OZ = get_unit('us_fl_oz')
+# The units that are spoons, whose 1 tbsp is a small amount whether it holds 14.8 or 15 ml.
+_SPOON_UNITS = frozenset({'us_tsp', 'us_tbsp', 'il_tsp', 'il_tbsp'})
 _CUP_STEPS = (Fraction(1, 4), Fraction(1, 3), Fraction(1, 2), Fraction(2, 3), Fraction(3, 4))
 # Every spoon amount from ⅛ tsp to 3 tsp (1 tbsp), in teaspoons: whole ones plus a spoon-set fraction.
 _SPOONS = tuple(whole + part for whole in range(3) for part in (Fraction(0), *_SPOON_FRACTIONS) if whole + part > 0) + (
@@ -379,7 +384,7 @@ def display_measured(
 ) -> Measured | None:
     """Show a line as a baker measures it, in Metric or Imperial (`preference`); None for an unmeasured line.
 
-    A weight or volume under 1 tbsp (`SMALL_BELOW_ML`) is shown as the nearest spoon, when the density gives one
+    A small amount (`_is_small`: up to 1 tbsp) is shown as the nearest spoon, when the density gives one
     within `SPOON_TOLERANCE` of the real amount: in Metric with its grams beside it, "¾ tsp (3 g)", in Imperial alone
     (a tenth of an ounce means nothing to a cook). With no spoon close enough it is shown by its weight alone. Without
     a density a small volume stays as typed, with the note that its weight is unknown. Anything else is poured
@@ -404,7 +409,7 @@ def display_measured(
                 return Measured(in_ounces)
         return Measured(_shown(line, weigh, density, weight_per_item, weight_unknown))
     millilitres = _millilitres(line.quantity * unit.factor, unit, density)
-    if spoons and millilitres is not None and millilitres < SMALL_BELOW_ML:
+    if spoons and millilitres is not None and _is_small(millilitres, unit):
         if density is None:  # a volume with no weight: as typed, never converted (rule 7)
             typed = _shown(line, DisplayPreference.AS_ENTERED)
             return Measured(replace(typed, note=typed.note or DisplayNote.MISSING_DENSITY), small=True)
@@ -434,6 +439,13 @@ def display_measured(
         if weighed is not None:
             return Measured(weighed)
     return Measured(_shown(line, weigh, density, weight_per_item, weight_unknown))
+
+
+def _is_small(millilitres: float, unit: Unit) -> bool:
+    """Whether an amount typed in `unit` is a small one: under `SMALL_BELOW_ML`, or a tablespoon of exactly that."""
+    if millilitres < SMALL_BELOW_ML:
+        return True
+    return unit.name in _SPOON_UNITS and math.isclose(millilitres, SMALL_BELOW_ML)
 
 
 def _shown(

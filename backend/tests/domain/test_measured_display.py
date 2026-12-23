@@ -51,6 +51,27 @@ def test_a_tablespoon_is_under_the_threshold_and_shows_as_one():
     assert shown(line(1, 'tbsp', '1'), POUR, VANILLA) == ('1 tbsp', '13 g', None)
 
 
+@pytest.mark.parametrize(
+    ('quantity', 'unit'),
+    [(1, 'כף'), (1, 'cuillère à soupe'), (3, 'כפיות')],  # 15 ml each, where 1 US tbsp is 14.787 ml
+)
+def test_a_tablespoon_of_15_ml_shows_as_one_too(quantity, unit):
+    # Sugar at 0.845 g/ml: 15 ml is 12.675 g -> 13 g; 15 / 4.929 = 3.04 tsp, so the nearest spoon is 3 tsp = 1 tbsp.
+    assert shown(line(quantity, unit), WEIGH, 0.845) == ('1 tbsp', '13 g', None)
+    assert shown(line(quantity, unit), WEIGH, 0.845, preference=DisplayPreference.IMPERIAL) == ('1 tbsp', None, None)
+
+
+def test_a_sixth_of_six_15_ml_tablespoons_shows_as_one():
+    recipe = Recipe(id='r-1', title='Sample', lines=(line(6, 'כף', '6'),))
+    scaled = scale(recipe, 1 / 6, leavening_ingredient_ids=frozenset()).recipe.lines[0]
+    assert shown(scaled, WEIGH, 0.845) == ('1 tbsp', '13 g', None)
+
+
+def test_more_than_a_tablespoon_of_15_ml_is_not_a_small_amount():
+    # 1.25 x 15 = 18.75 ml x 0.845 = 15.84 g -> 16 g.
+    assert shown(line(1.25, 'כף'), WEIGH, 0.845) == ('16 g', None, None)
+
+
 def test_15_ml_is_not_a_small_amount():
     assert shown(line(15, 'ml', '15'), POUR, VANILLA) == ('15 ml', None, None)
 
