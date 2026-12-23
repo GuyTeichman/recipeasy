@@ -17,6 +17,7 @@ from pathlib import Path
 import httpx
 import uvicorn
 from PIL import Image, ImageDraw
+from recipeasy.config import Settings
 from recipeasy.domain.extractor import ModelDocument, ModelReply
 from recipeasy.fetcher import fetch_image, fetch_page
 from recipeasy.main import create_app
@@ -63,6 +64,7 @@ def main() -> None:
     parser.add_argument('--port', type=int, required=True)
     parser.add_argument('--model-reply', type=Path, help="a file holding the model's reply to every reading")
     args = parser.parse_args()
+    Settings.model_config['env_file'] = None  # never the developer's .env: see conftest.start_server
     app = create_app(data_dir=args.data_dir, schedule_backups=False)
     site = {'resolve': lambda host, port: [PUBLIC], 'transport': httpx.MockTransport(invented_site)}
     app.state.fetch_page = partial(fetch_page, **site)

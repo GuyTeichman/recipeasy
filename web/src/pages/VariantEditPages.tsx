@@ -27,6 +27,7 @@ import { photoErrorText } from '../recipe-form/photoChanges';
 import { RecipeForm } from '../recipe-form/RecipeForm';
 import { useCatalogue } from '../recipe-form/useCatalogue';
 import { useKnownTags } from '../recipe-form/useKnownTags';
+import { useOpenedOnce } from '../recipe-form/useOpenedOnce';
 import { useUnsavedChangesWarning } from '../recipe-form/useUnsavedChangesWarning';
 import { describeStale, retarget, retargetKind } from '../variant/changes';
 import {
@@ -87,24 +88,11 @@ function NotFound({ what }: { what: string }) {
 /** Sub-recipe titles by id, for the lines' pickers; null while the list loads. */
 function useRecipeTitles(): ReadonlyMap<string, string> | null {
   const recipes = useListRecipes();
+  const loading = !useOpenedOnce('titles', !recipes.isPending);
   return useMemo(
-    () => (recipes.isPending ? null : new Map((recipes.data ?? []).map((r) => [r.id, r.title]))),
-    [recipes.isPending, recipes.data],
+    () => (loading ? null : new Map((recipes.data ?? []).map((r) => [r.id, r.title]))),
+    [loading, recipes.data],
   );
-}
-
-/**
- * Whether the editor for `key` has opened: once `ready` (every query answered, none refetching), it
- * stays open. A cached answer from before a base edit would fill the form with the variant as it
- * was, while a refetch replaced the base the patch is worked out against: a field the cook never
- * touched would read as changed, and a base line the form never showed as removed (#281). So the
- * form waits for the server's answers, then keeps them (VariantEditor) whatever a later refetch says.
- */
-function useOpenedOnce(key: string, ready: boolean): boolean {
-  const [openedFor, setOpenedFor] = useState<string | null>(null);
-  // Set while rendering, as React allows for state derived from props: no frame shows the old form.
-  if (ready && openedFor !== key) setOpenedFor(key);
-  return openedFor === key || ready;
 }
 
 /** /recipes/:recipeId/variants/new: the base in the form; saving creates the variant's patch. */
@@ -116,8 +104,9 @@ export function NewVariantPage() {
     () => (base.data && titles ? draftFromRecipe(base.data, titles) : null),
     [base.data, titles],
   );
-  const opened = useOpenedOnce(recipeId, initial !== null && !base.isFetching);
-  if (base.isError) {
+  // Not from a cached base: an older one would make the patch claim changes the cook never made (#281).
+  const opened = useOpenedOnce(recipeId, initial !== null && !base.isFetching && !base.isError);
+  if (base.isError && !opened) {
     return base.error.status === 404 ? (
       <NotFound what="Recipe" />
     ) : (
@@ -152,12 +141,17 @@ export function EditVariantPage() {
         : null,
     [resolved.data, titles, base.data, variant.data, view.data],
   );
+  // Cached answers from before a base edit would fill the form with the variant as it was, while a
+  // refetch replaced the base the patch is worked out against: a field the cook never touched would
+  // read as changed, and a base line the form never showed as removed (#281). So the form waits for
+  // the server's answers, then keeps them (VariantEditor) whatever a later refetch says.
   const opened = useOpenedOnce(
     variantId,
-    initial !== null && [base, variant, resolved, view].every((query) => !query.isFetching),
+    initial !== null &&
+      [base, variant, resolved, view].every((query) => !query.isFetching && !query.isError),
   );
   const failed = [base, variant, resolved, view].find((query) => query.isError);
-  if (failed?.error) {
+  if (failed?.error && !opened) {
     const { status, info } = failed.error as { status?: number; info?: { detail?: unknown } };
     if (status === 404) return <NotFound what="Variant" />;
     return (
@@ -228,6 +222,7 @@ function VariantEditor({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const units = useListUnits({ query: { staleTime: Infinity } });
+  const unitsReady = useOpenedOnce('units', !units.isPending);
   const catalogue = useCatalogue(base.id);
   const storedTags = useKnownTags();
   const names = useNames();
@@ -299,7 +294,7 @@ function VariantEditor({
     [base, initial, liveDraft, previous, staleIndexes, restored],
   );
 
-  if (units.isPending) return <p role="status">Loading…</p>;
+  if (!unitsReady) return <p role="status">Loading…</p>;
 
   const backTo = variant ? `/recipes/${base.id}/variants/${variant.id}` : `/recipes/${base.id}`;
 

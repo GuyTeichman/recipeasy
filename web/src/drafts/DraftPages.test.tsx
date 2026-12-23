@@ -1,3 +1,4 @@
+import { QueryClient } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { RecipeOut } from '../api/generated/recipeasy.schemas';
@@ -258,6 +259,42 @@ describe('the Drafts page', () => {
     expect(await screen.findByText(/cannot read "lots"/i)).toBeVisible();
   });
 
+  it('keeps a draft with a number it cannot read, unsent, and shows the field once opened', async () => {
+    const calls = api({
+      'POST /api/recipes': (body) => [201, { ...soda(1), ...(body as object) } as RecipeOut],
+    });
+    await stored({ form: { ...emptyDraft(), title: 'Oat biscuits', workTime: 'abt 20' } });
+    renderApp('/drafts');
+    fireEvent.click(await screen.findByRole('button', { name: 'Upload Oat biscuits' }));
+    expect(
+      await screen.findByText('Not uploaded: open it to see what to fix, then upload it again.'),
+    ).toBeVisible();
+    expect(writes(calls)).toEqual([]);
+
+    fireEvent.click(screen.getByRole('link', { name: 'Open Oat biscuits' }));
+    const field = await screen.findByLabelText('Work time (min)');
+    expect(field).toHaveValue('abt 20');
+    expect(field).toHaveAccessibleDescription('Enter minutes, 0 or more.');
+
+    // Fixed, it uploads as typed: 20 minutes is 1200 s.
+    fireEvent.change(field, { target: { value: '20' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Upload Oat biscuits' }));
+    await waitFor(async () => expect(await listDrafts()).toEqual([]));
+    expect(writes(calls)).toEqual([
+      expect.objectContaining({ body: expect.objectContaining({ work_time_s: 1200 }) }),
+    ]);
+  });
+
+  it('keeps a draft to upload later when a proxy answers for a server that is down', async () => {
+    api({ 'POST /api/recipes': () => [502, 'Bad Gateway'] });
+    await stored({ form: { ...emptyDraft(), title: 'Oat biscuits' } });
+    renderApp('/drafts');
+    fireEvent.click(await screen.findByRole('button', { name: 'Upload Oat biscuits' }));
+    expect(await screen.findByText(/Could not reach the server: the draft is kept/)).toBeVisible();
+    expect(await getDraft(ID)).toMatchObject({ state: 'unsent', problem: null });
+  });
+
   it('discards a draft only once asked', async () => {
     api();
     await stored({ form: { ...emptyDraft(), title: 'Oat biscuits' } });
@@ -360,6 +397,22 @@ describe('a draft that meets a newer version', () => {
     expect(writes(calls)).toEqual([]);
   });
 
+  it('never saves over it a draft changed since to a number it cannot read', async () => {
+    const calls = api({ 'PUT /api/recipes/r-soda': () => [200, soda(6)] });
+    const draft = await conflicted();
+    await putDraft({ ...draft, form: { ...draft.form, totalTime: '1 hr' } });
+    renderApp(`/drafts/${ID}/conflict`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Save mine over it' }));
+    expect(await screen.findByText(/Your draft has something to fix first/)).toBeVisible();
+    expect(writes(calls)).toEqual([]);
+    expect((await getDraft(ID))?.form.totalTime).toBe('1 hr');
+
+    fireEvent.click(screen.getByRole('link', { name: 'Open the draft' }));
+    expect(await screen.findByLabelText('Total time (min)')).toHaveAccessibleDescription(
+      'Enter minutes, 0 or more.',
+    );
+  });
+
   it('saving the draft over it expects the server’s revision', async () => {
     const calls = api({
       'PUT /api/recipes/r-soda': () => [200, soda(6)],
@@ -379,6 +432,22 @@ describe('a draft that meets a newer version', () => {
 });
 
 describe('never losing what was typed', () => {
+  it('keeps the form while units that never loaded are asked for again', async () => {
+    const units = vi
+      .fn<() => [number, unknown] | Promise<[number, unknown]>>()
+      .mockReturnValueOnce([500, {}])
+      .mockReturnValue(new Promise(() => {}));
+    api({ 'GET /api/units': units });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await stored({ form: { ...emptyDraft(), title: 'Oat biscuits' } });
+    renderApp(`/drafts/${ID}`, queryClient);
+    fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Rye biscuits' } });
+
+    act(() => void queryClient.refetchQueries({ queryKey: ['/api/units'] }));
+    await waitFor(() => expect(units).toHaveBeenCalledTimes(2));
+    expect(screen.getByLabelText('Title')).toHaveValue('Rye biscuits');
+  });
+
   it('keeping an edit as a draft beside an older draft of the recipe makes a second one', async () => {
     api();
     await stored({

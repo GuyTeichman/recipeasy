@@ -27,7 +27,8 @@ the server picks, and the rows that referred to it are rewritten to that name.
   export.
 - **Over the API:** `GET /api/export` downloads one; `POST /api/export/import` restores one (a multipart `file`).
 - **From a shell:** `uv run recipeasy-export <out.zip>` and `uv run recipeasy-import <in.zip>`, in `backend/`, each
-  with `--data-dir` to name a data dir other than the configured one.
+  with `--data-dir` to name a data dir other than the configured one. Give `<out.zip>` as a path outside the
+  repository (`"D:/Recipe exports/library.zip"`): a bare name would put your whole library in the public checkout.
 
 An import is a **restore, not a merge**: the target must hold no recipe, variant, import job or tag of its own (409
 otherwise, before the file is read); a starter tag (#272) counts as the cook's once renamed, retyped or relinked. A

@@ -8,10 +8,12 @@ import {
   mapServerErrors,
   type RecipeDraft,
   reserveKeys,
+  validateDraft,
 } from '../recipe-form/draft';
 import { RecipeForm } from '../recipe-form/RecipeForm';
 import { useCatalogue } from '../recipe-form/useCatalogue';
 import { useKnownTags } from '../recipe-form/useKnownTags';
+import { useOpenedOnce } from '../recipe-form/useOpenedOnce';
 import { editorOpened } from '../offline/update';
 import { SubRecipeVariantSelect } from '../variant/SubRecipeVariantSelect';
 import { DraftRecipePhoto, DraftStepPhotos } from './DraftPhotos';
@@ -26,6 +28,7 @@ import {
   type LocalDraft,
   putDraft,
 } from './store';
+import { needsFixing } from './upload';
 
 const NO_UNITS: UnitOut[] = [];
 const NO_PHOTOS: DraftPhoto[] = [];
@@ -37,8 +40,12 @@ const removeStepQuestion = (stepNumber: number, photos: number) =>
 /** How long typing pauses before the draft is written to the device. */
 export const DRAFT_SAVE_DELAY_MS = 500;
 
-/** The server's 422 on an uploaded draft, on the inputs it names. */
+/**
+ * What stops the draft's upload, on the inputs it concerns: the form's own checks for one held back
+ * by them (or in conflict, where saving it over the server's makes them too), else the server's 422.
+ */
 function refusedErrors(draft: LocalDraft): FieldErrors | undefined {
+  if (needsFixing(draft) || draft.state === 'conflict') return validateDraft(draft.form);
   const detail = (draft.problem?.detail as { detail?: unknown } | null)?.detail;
   if (draft.problem?.status !== 422 || !Array.isArray(detail)) return undefined;
   return mapServerErrors(detail as ValidationError[], draft.form);
@@ -110,6 +117,7 @@ export function DraftEditPage() {
 function DraftEditor({ draft }: { draft: LocalDraft }) {
   const navigate = useNavigate();
   const units = useListUnits({ query: { staleTime: Infinity } });
+  const unitsReady = useOpenedOnce('units', !units.isPending);
   const catalogue = useCatalogue(draft.recipeId ?? undefined);
   const knownTags = useKnownTags();
   const initialErrors = useMemo(() => refusedErrors(draft), [draft]);
@@ -188,7 +196,7 @@ function DraftEditor({ draft }: { draft: LocalDraft }) {
     navigate('/drafts');
   };
 
-  if (units.isPending) return <p role="status">Loading…</p>;
+  if (!unitsReady) return <p role="status">Loading…</p>;
   const heading = draft.kind === 'new' ? 'New recipe' : `Edit ${draft.base?.title ?? 'recipe'}`;
   return (
     <>

@@ -3,9 +3,11 @@
  * CSRF token on every write, fetches a fresh one and retries once when the server says the token
  * was refused, and ends the session on this device when the server answers 401 (#47). Answers are
  * read by their type: JSON, text (as a string, even an empty one) or a file, and an error carrying
- * `status` and `info` (the parsed body) for anything but 2xx.
+ * `status` and `info` (the parsed body) for anything but 2xx. A proxy's word that the server is down
+ * is an error without either, as a lost connection is: the server never answered.
  */
 import { getSession, sessionEnded, setSession } from '../auth/session';
+import { isGatewayError } from '../offline/swFetch';
 import type { SessionOut } from './generated/recipeasy.schemas';
 
 export const CSRF_HEADER = 'X-CSRF-Token';
@@ -93,6 +95,7 @@ export const apiFetch = async <T>(url: string, options: RequestInit): Promise<T>
   // A wrong password is a 401 too, but it ends nothing: nobody was signed in on that request.
   const signingIn = method === 'POST' && new URL(url, location.href).pathname === SESSION_URL;
   if (res.status === 401 && !signingIn) sessionEnded();
+  if (isGatewayError(res)) throw new Error(`No answer from the server (HTTP ${res.status})`);
   if (!res.ok) throw await errorOf(res);
   return dataOf<T>(res);
 };

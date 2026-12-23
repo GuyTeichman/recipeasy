@@ -43,6 +43,7 @@ def test_a_recipe_typed_offline_is_kept_on_the_device_and_uploaded_when_back(pag
     page.wait_for_url(re.compile(r'/drafts/[^/]+$'))
     expect(page.get_by_text('On this device only: not saved to the server.')).to_be_visible()
     page.get_by_label('Title').fill('Invented rye crackers')
+    page.get_by_label('Work time (min)').fill('abt 20')
     page.get_by_role('button', name='Add ingredient').click()
     line = page.get_by_role('listitem', name='Ingredient 1')
     line.get_by_label('Amount').fill('180')
@@ -55,7 +56,18 @@ def test_a_recipe_typed_offline_is_kept_on_the_device_and_uploaded_when_back(pag
     assert server.api.get('/api/recipes').json() == []  # nothing reached the server
 
     page.context.set_offline(False)
-    page.get_by_role('button', name='Upload Invented rye crackers').click()
+    upload = page.get_by_role('button', name='Upload Invented rye crackers')
+    upload.click()
+    # A number the form cannot read is never sent as none: the draft stays, and says what to fix once opened.
+    expect(page.get_by_text('Not uploaded: open it to see what to fix')).to_be_visible()
+    assert server.api.get('/api/recipes').json() == []
+    page.get_by_role('link', name='Open Invented rye crackers').click()
+    work_time = page.get_by_label('Work time (min)')
+    expect(work_time).to_have_value('abt 20')
+    expect(work_time).to_have_accessible_description('Enter minutes, 0 or more.')
+    work_time.fill('20')
+    page.get_by_role('button', name='Done').click()
+    upload.click()
     # "Uploaded: Invented rye crackers", linking to the recipe it became.
     uploaded = page.locator('p', has_text='Uploaded:').get_by_role('link', name='Invented rye crackers')
     expect(uploaded).to_be_visible()
@@ -64,6 +76,7 @@ def test_a_recipe_typed_offline_is_kept_on_the_device_and_uploaded_when_back(pag
     [summary] = server.api.get('/api/recipes').json()
     stored = server.api.get(f'/api/recipes/{summary["id"]}').json()
     assert stored['title'] == 'Invented rye crackers'
+    assert stored['work_time_s'] == 1200  # 20 minutes
     assert [
         (line['quantity_text'], line['quantity'], line['unit'], line['ingredient_name']) for line in stored['lines']
     ] == [('180', 180, 'g', 'Test rye flour')]

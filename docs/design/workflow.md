@@ -2,7 +2,9 @@
 
 Work is tracked as GitHub issues and reaches `main` only through pull requests. `main` is
 protected by a ruleset: no direct or force pushes, no deletion, and the `test` and `secrets` CI
-checks must pass before a PR can merge. No approving review is required (solo maintainer); a
+checks must pass before a PR can merge. Two more jobs run on every PR,
+`web` and `e2e`; the author is to add them to the ruleset, and until then GitHub does not block a
+merge on them, so look at all four. No approving review is required (solo maintainer); a
 clean-context agent review stands in for a second pair of eyes. Only the author merges.
 
 ## How the backlog is organised
@@ -29,7 +31,8 @@ clean-context agent review stands in for a second pair of eyes. Only the author 
    (`chore-bump-deps`).
 3. **Build it TDD.** Failing test → implementation → refactor. Run `uv run pytest` (in `backend/`), ruff,
    the `web/` checks if the front end or an endpoint changed (`npm test`, `npm run lint`, `npm run
-   typecheck`, `npm run api`), and
+   typecheck`, `npm run format:check`, `npm run build`, `npm run api`), the browser tests if a flow through the
+   screen may have changed (`e2e/`, see *Commands* in [`CLAUDE.md`](../../CLAUDE.md)), and
    `uvx pre-commit run --all-files` before pushing (CI fails on formatting diffs).
 4. **Changelog.** Add a line under `## [Unreleased]` in `CHANGELOG.md` for any user-visible change
    (Added / Changed / Fixed / Removed). Internal-only changes may skip it — label the PR
@@ -42,7 +45,7 @@ clean-context agent review stands in for a second pair of eyes. Only the author 
 7. **Review.** Immediately after opening the PR, run `/code-review` in a clean-context subagent,
    steered toward correctness, data safety/privacy, security and YAGNI. Report findings in chat
    (nothing is posted to GitHub), fix the real ones, and push.
-8. **Merge.** When CI is green the author merges (usually as a merge commit). The branch is deleted
+8. **Merge.** When all four CI jobs (`test`, `secrets`, `web`, `e2e`) are green the author merges (usually as a merge commit). The branch is deleted
    automatically and the issue closes.
 
 ## Stacked PRs

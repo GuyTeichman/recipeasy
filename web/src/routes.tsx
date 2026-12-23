@@ -4,6 +4,7 @@ import { AuthGate, OwnerOnly } from './auth/AuthParts';
 import { DraftConflictPage } from './drafts/DraftConflictPage';
 import { DraftEditPage } from './drafts/DraftEditPage';
 import { DraftsPage } from './drafts/DraftsPage';
+import { ErrorPage } from './ErrorPage';
 import { Layout } from './Layout';
 import { OfflineLock } from './offline/OfflineParts';
 import { CategoriesTagsPage } from './pages/CategoriesTagsPage';
@@ -44,44 +45,59 @@ export const routes: RouteObject[] = [
         <Layout />
       </AuthGate>
     ),
+    // The frame itself failed: the message stands alone.
+    errorElement: (
+      <main className="page">
+        <ErrorPage />
+      </main>
+    ),
     children: [
-      { index: true, element: <RecipeListPage /> },
-      { path: 'matrix', element: <RecipeMatrixPage /> },
-      { path: 'shelves/:tagId', element: <ShelfPage /> },
-      { path: 'search', element: <SearchPage /> },
       {
-        path: 'settings',
-        element: (
-          <OfflineLock>
-            <SettingsPage />
-          </OfflineLock>
-        ),
+        // A page that fails to draw leaves the header and its links standing.
+        errorElement: <ErrorPage />,
+        children: [
+          { index: true, element: <RecipeListPage /> },
+          { path: 'matrix', element: <RecipeMatrixPage /> },
+          { path: 'shelves/:tagId', element: <ShelfPage /> },
+          { path: 'search', element: <SearchPage /> },
+          {
+            path: 'settings',
+            element: (
+              <OfflineLock>
+                <SettingsPage />
+              </OfflineLock>
+            ),
+          },
+          { path: 'shopping-list', element: <CombinedShoppingListPage /> },
+          // Offline, these two start a draft on the device instead of locking (#106).
+          { path: 'recipes/new', element: owners(<NewRecipePage />) },
+          { path: 'recipes/:recipeId', element: <RecipeViewPage /> },
+          { path: 'recipes/:recipeId/edit', element: owners(<EditRecipePage />) },
+          { path: 'recipes/:recipeId/shopping-list', element: <ShoppingListPage /> },
+          { path: 'recipes/:recipeId/variants/new', element: editor(<NewVariantPage />) },
+          { path: 'recipes/:recipeId/variants/:variantId', element: <RecipeViewPage /> },
+          {
+            path: 'recipes/:recipeId/variants/:variantId/edit',
+            element: editor(<EditVariantPage />),
+          },
+          {
+            path: 'recipes/:recipeId/variants/:variantId/shopping-list',
+            element: <ShoppingListPage />,
+          },
+          { path: 'ingredients', element: <IngredientListPage /> },
+          { path: 'ingredients/new', element: editor(<NewIngredientPage />) },
+          { path: 'ingredients/:ingredientId', element: editor(<EditIngredientPage />) },
+          { path: 'categories-and-tags', element: editor(<CategoriesTagsPage />) },
+          { path: 'suggest-tags', element: editor(<SuggestTagsPage />) },
+          { path: 'imports', element: editor(<ImportStartPage />) },
+          { path: 'imports/:importId', element: editor(<ImportReviewPage />) },
+          { path: 'users', element: editor(<UsersPage />) },
+          { path: 'drafts', element: owners(<DraftsPage />) },
+          { path: 'drafts/:draftId', element: owners(<DraftEditPage />) },
+          { path: 'drafts/:draftId/conflict', element: owners(<DraftConflictPage />) },
+          { path: '*', element: <NotFoundPage /> },
+        ],
       },
-      { path: 'shopping-list', element: <CombinedShoppingListPage /> },
-      // Offline, these two start a draft on the device instead of locking (#106).
-      { path: 'recipes/new', element: owners(<NewRecipePage />) },
-      { path: 'recipes/:recipeId', element: <RecipeViewPage /> },
-      { path: 'recipes/:recipeId/edit', element: owners(<EditRecipePage />) },
-      { path: 'recipes/:recipeId/shopping-list', element: <ShoppingListPage /> },
-      { path: 'recipes/:recipeId/variants/new', element: editor(<NewVariantPage />) },
-      { path: 'recipes/:recipeId/variants/:variantId', element: <RecipeViewPage /> },
-      { path: 'recipes/:recipeId/variants/:variantId/edit', element: editor(<EditVariantPage />) },
-      {
-        path: 'recipes/:recipeId/variants/:variantId/shopping-list',
-        element: <ShoppingListPage />,
-      },
-      { path: 'ingredients', element: <IngredientListPage /> },
-      { path: 'ingredients/new', element: editor(<NewIngredientPage />) },
-      { path: 'ingredients/:ingredientId', element: editor(<EditIngredientPage />) },
-      { path: 'categories-and-tags', element: editor(<CategoriesTagsPage />) },
-      { path: 'suggest-tags', element: editor(<SuggestTagsPage />) },
-      { path: 'imports', element: editor(<ImportStartPage />) },
-      { path: 'imports/:importId', element: editor(<ImportReviewPage />) },
-      { path: 'users', element: editor(<UsersPage />) },
-      { path: 'drafts', element: owners(<DraftsPage />) },
-      { path: 'drafts/:draftId', element: owners(<DraftEditPage />) },
-      { path: 'drafts/:draftId/conflict', element: owners(<DraftConflictPage />) },
-      { path: '*', element: <NotFoundPage /> },
     ],
   },
 ];

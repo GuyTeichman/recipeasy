@@ -79,8 +79,9 @@ def update_recipe(conn: Connection, data_dir: DataDir, recipe_id: str, body: Rec
     """Replace a recipe with the full body. A step kept by its id keeps its photos; a step left out loses them.
 
     409 if a sub-recipe would make it contain itself, or if another recipe takes an amount of it that
-    its new yield cannot be converted to. With `expected_revision`, 409 `revision_changed` if the recipe was
-    saved since: checked once the body has its schema's shape (types, fields), before any other check of it.
+    its new yield cannot be converted to, or would read differently ("1 batch" of 2 batches, now of 24 cookies).
+    With `expected_revision`, 409 `revision_changed` if the recipe was changed since: checked once the body has its
+    schema's shape (types, fields), before any other check of it.
     """
     # A stale edit hears that first: fixing the body of an edit that would then conflict is wasted work.
     repo.check_revision(conn, recipe_id, body.expected_revision)
