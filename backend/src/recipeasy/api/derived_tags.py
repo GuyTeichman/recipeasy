@@ -25,7 +25,7 @@ class DerivedTagOut(BaseModel):
     value: Value
     optional_only: bool = Field(description='No only because of optional ingredients ("contains optional tree nuts")')
     implied: bool = Field(
-        description='A stricter tag of the same chain reads yes (vegan, for vegetarian), so a list of the '
+        description='A stricter tag that implies this one reads yes (vegan, for vegetarian), so a list of the '
         "recipe's tags leaves this one out. Its value holds all the same"
     )
 
