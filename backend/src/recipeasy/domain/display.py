@@ -671,6 +671,19 @@ def display_multiple(amount: float) -> DisplayQuantity:
     return _format_multiple(amount)
 
 
+def display_yield(amount: float, unit_name: str) -> str:
+    """What a recipe makes: a known unit is rounded like any quantity ("1.2 kg"), a free-text one to 0.01.
+
+    As entered: a yield has no single ingredient whose density could convert it.
+    """
+    try:
+        unit = get_unit(unit_name)
+    except UnknownUnitError:
+        # "31.25 biscuits" says what the arithmetic gives; rounding it to 31 would hide that.
+        return f'{number_text(amount)} {unit_name}'
+    return display_quantity(Quantity(amount, unit), DisplayPreference.AS_ENTERED).text
+
+
 def _format_multiple(amount: float) -> DisplayQuantity:
     """A batch multiple to 0.01: "3×", "0.75×"; a nonzero one below that is "<0.01×"."""
     _require_amount(amount)

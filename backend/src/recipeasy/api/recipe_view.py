@@ -33,6 +33,7 @@ from recipeasy.domain.display import (
     display_multiple,
     display_quantity,
     display_servings,
+    display_yield,
     name_follows_count,
     number_text,
     typed_amount,
@@ -425,7 +426,7 @@ def extra_yield_views(tree: ScaledTree) -> list[ExtraYieldView]:
             unit=extra.unit,
             note=extra.note,
             tin=extra.tin,
-            text=_amount_text(extra.quantity, extra.unit),
+            text=display_yield(extra.quantity, extra.unit),
             flags=reasons.get(index, []),
         )
         for index, extra in enumerate(tree.recipe.extra_yields)
@@ -689,17 +690,7 @@ def yield_text_of(recipe: Recipe) -> str | None:
     """The yield to show: a known unit is rounded like any quantity, a free-text one to 0.01."""
     if recipe.yield_quantity is None or recipe.yield_unit is None:
         return recipe.yield_label
-    return _amount_text(recipe.yield_quantity, recipe.yield_unit)
-
-
-def _amount_text(quantity: float, unit_name: str) -> str:
-    try:
-        unit = get_unit(unit_name)
-    except UnknownUnitError:
-        # "31.25 biscuits" says what the arithmetic gives; rounding it to 31 would hide that.
-        return f'{_number(quantity)} {unit_name}'
-    # As entered: a yield has no single ingredient whose density could convert it.
-    return display_quantity(Quantity(quantity, unit), DisplayPreference.AS_ENTERED).text
+    return display_yield(recipe.yield_quantity, recipe.yield_unit)
 
 
 def _weight_text(grams: float | None) -> str | None:

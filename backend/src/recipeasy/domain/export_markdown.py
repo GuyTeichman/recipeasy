@@ -25,8 +25,10 @@ from dataclasses import dataclass, replace
 from recipeasy.domain.display import (
     DisplayPreference,
     display_line,
+    display_multiple,
     display_quantity,
     display_servings,
+    display_yield,
     name_follows_count,
     number_text,
     typed_amount,
@@ -216,12 +218,12 @@ def _facts(recipe: Recipe) -> list[str]:
     facts = []
     if recipe.yield_label:
         facts.append(f'Makes: {_inline(recipe.yield_label)}')
-    elif recipe.yield_quantity is not None:
-        facts.append(f'Makes: {_number(recipe.yield_quantity)} {_inline(recipe.yield_unit or "")}'.rstrip())
+    elif recipe.yield_quantity is not None and recipe.yield_unit is not None:
+        facts.append(f'Makes: {_inline(display_yield(recipe.yield_quantity, recipe.yield_unit))}')
     for extra in recipe.extra_yields:  # the same batch in other terms (#257)
         besides = '; '.join(_inline(text) for text in (extra.note, extra.tin) if text)
         facts.append(
-            f'Or makes: {_number(extra.quantity)} {_inline(extra.unit)}' + (f' ({besides})' if besides else '')
+            f'Or makes: {_inline(display_yield(extra.quantity, extra.unit))}' + (f' ({besides})' if besides else '')
         )
     servings = display_servings(recipe.servings_low, recipe.servings_high)
     if servings is not None:
@@ -264,7 +266,7 @@ def _line(
             plural = plurals.get(line.ingredient_id) if line.ingredient_id is not None else None
             name = _inline(counted_name(stored, plural, counted[1]))
     if asks_for_multiple(line) and line.quantity is not None:
-        text = f'{_number(line.quantity)}× {name}'
+        text = f'{_inline(display_multiple(line.quantity).text)} {name}'
     else:
         size = _SIZES.get(line.item_size or 'each', '')
         shown = _inline(counted[0]) if counted is not None else _amount(line)
@@ -319,22 +321,21 @@ def _names(word: str, unit: Unit) -> bool:
 
 
 def _amount(line: IngredientLine) -> str:
-    """The amount as typed ("1½ cups", "a pinch"); for a line a patch rescaled, its new amount.
+    """The amount as typed ("1½ cups", "a pinch"); for a line a patch rescaled, its new amount, and for one with
+    no typed text, its number.
 
-    The typed text is the base's once a line is rescaled (`display`: it is stale), so a rescaled line is shown from
-    its quantity and unit, rounded as the app shows them ("2 cups", "1½–3 eggs").
+    The typed text is the base's once a line is rescaled (`display`: it is stale), so a rescaled line, like
+    one never typed, is shown from its quantity and unit, rounded as the app shows them ("2 cups", "1½–3 eggs").
     """
-    if line.scaled_by != 1 and line.quantity is not None:
+    typed = line.quantity_text
+    if (line.scaled_by != 1 or typed is None) and line.quantity is not None:
         try:
             shown = display_line(line, DisplayPreference.AS_ENTERED)
         except (UnknownUnitError, ValueError):
             shown = None
         if shown is not None:
             return _inline(shown.text)
-        return _inline(' '.join(part for part in (_number(line.quantity), line.unit) if part and part.strip()))
-    typed = line.quantity_text
-    if typed is None and line.quantity is not None:
-        typed = _number(line.quantity)
+        typed = number_text(line.quantity)
     if typed is None or not typed.strip():
         return _inline(line.unit.strip() if line.unit else '')
     # Text that already names its unit ("2 sprigs", "1 cup" of us_cup) is not followed by it again (#148).
@@ -362,7 +363,7 @@ def _step(number: int, step: Step) -> str:
     if step.duration_s is not None:
         extras.append(_duration(step.duration_s))
     if step.temperature is not None and step.temperature_unit is not None:
-        extras.append(f'{_number(step.temperature)} °{step.temperature_unit}')
+        extras.append(f'{number_text(step.temperature)} °{step.temperature_unit}')
     marker = f'{number}. '
     lines = _block(step.text).split('\n')
     text = '\n'.join([lines[0], *(' ' * len(marker) + rest if rest else rest for rest in lines[1:])])
@@ -402,10 +403,6 @@ def _duration(seconds: int) -> str:
 
 def _grams(grams: float) -> str:
     return display_quantity(Quantity(grams, GRAM), DisplayPreference.METRIC_WEIGHT).text
-
-
-def _number(value: float) -> str:
-    return f'{value:g}' if value != int(value) else number_text(value)
 
 
 def _slug(title: str) -> str:

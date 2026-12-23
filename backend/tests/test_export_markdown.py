@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 
 from recipeasy import db
 from recipeasy.domain.export_markdown import RecipeFile, file_names, recipe_markdown
-from recipeasy.domain.recipe import ExtraYield, IngredientLine, Recipe
+from recipeasy.domain.recipe import ExtraYield, IngredientLine, Recipe, Step
 from recipeasy.main import create_app
 
 GOLDEN = Path(__file__).parent / 'fixtures' / 'markdown'
@@ -497,3 +497,42 @@ def test_a_recipes_file_names_its_aliases_under_its_title_and_a_variants_does_no
     assert page.startswith('# Vegan chocolate cake\n\nAlso known as: Depression cake, \\*Wacky\\* cake\n')
     variant = recipe_markdown(RecipeFile(recipe, variant_name='Gluten-free'), links={}, densities={})
     assert 'Also known as' not in variant
+
+
+def test_amounts_are_written_as_the_recipe_page_shows_them():
+    # Invented. A third of a sponge read "0.333333×", and a large yield "1.23457e+06".
+    def line(position, **fields):
+        return IngredientLine(id=f'l{position}', position=position, **fields)
+
+    recipe = Recipe(
+        id='r',
+        title='Sample trifle',
+        yield_quantity=1234567,
+        yield_unit='crumbs',
+        extra_yields=(ExtraYield(quantity=1234.5678, unit='g'), ExtraYield(quantity=1 / 3, unit='trays')),
+        lines=(
+            line(0, sub_recipe_id='s', quantity=1 / 3, unit='x'),
+            line(1, sub_recipe_id='s', quantity=0.001, unit='x'),  # below what is written: "<0.01×", escaped
+            line(2, sub_recipe_id='s', quantity=2.0, unit='x'),
+            # With no typed text the number is all there is: a third of a cup, and 1 234 567.891 of a free-text unit.
+            line(3, ingredient_id='i', ingredient_name='Sample milk', quantity=1 / 3, unit='us_cup'),
+            line(4, ingredient_id='i', ingredient_name='Sample sugar', quantity=1234567.891, unit='grains'),
+            # Typed text stays as typed.
+            line(
+                5, ingredient_id='i', ingredient_name='Sample cream', quantity=1 / 3, unit='us_cup', quantity_text='1/3'
+            ),
+        ),
+        steps=(Step(id='st', position=0, text='Bake.', temperature=176.6666667, temperature_unit='C'),),
+    )
+    page = recipe_markdown(RecipeFile(recipe), links={('s', None): ('Sponge', 'sponge.md')}, densities={})
+    # 1234.5678 g is 1.23 kg to 0.01, as the page shows a yield.
+    assert '- Makes: 1234567 crumbs\n- Or makes: 1.23 kg\n- Or makes: 0.33 trays\n' in page
+    assert (
+        '- 0.33× [Sponge](sponge.md)\n'
+        '- \\<0.01× [Sponge](sponge.md)\n'
+        '- 2× [Sponge](sponge.md)\n'
+        '- ⅓ cup sample milk\n'
+        '- 1234567.89 grains sample sugar\n'
+        '- 1/3 cup sample cream\n'
+    ) in page
+    assert '1. Bake. (176.67 °C)' in page

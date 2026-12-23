@@ -98,7 +98,7 @@ def test_an_amount_its_density_takes_out_of_range_is_shown_as_entered(client):
     with zipfile.ZipFile(io.BytesIO(client.get('/api/export').content)) as archive:
         [name] = [name for name in archive.namelist() if 'invented-star-tart' in name]
         [entry] = [text for text in archive.read(name).decode().splitlines() if 'star syrup' in text]
-    assert entry == '- 1.5e+308 ml test star syrup'
+    assert entry == '- 1.5e+305 l test star syrup'  # as the page above shows it
 
 
 def test_a_total_too_large_to_add_up_names_its_ingredient(client, salt):

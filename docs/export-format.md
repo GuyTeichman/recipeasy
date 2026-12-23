@@ -208,6 +208,7 @@ file listed is referred to by exactly one recipe, variant or step photo.
 
 For people, never read back. A file shows a recipe as the cook wrote it, a variant with its patch applied: the title,
 its other names ("Also known as", a recipe's file only), what it makes (each extra yield on an "Or makes" line, with its note and tin), servings, times, complexity, tin, region, measured weight, source and manual tags; the lines as typed,
+(numbers with no typed text, multiples of a recipe and yields as the recipe page shows them: "0.33×", "⅓ cup"),
 with their grams in brackets when they are known and the line is not typed in a weight; a sub-recipe line linking to
 that recipe's (or variant's) file; numbered steps, with their duration, temperature and photos (relative links into
 `photos/`); then the description and notes.
