@@ -147,7 +147,10 @@ function StartImport() {
               value={url}
               aria-invalid={invalid}
               aria-describedby={[describedBy, 'import-url-hint'].filter(Boolean).join(' ')}
-              onChange={(event) => setUrl(event.target.value)}
+              onChange={(event) => {
+                setUrl(event.target.value);
+                setError(null);
+              }}
             />
             <p id="import-url-hint" className="muted small">
               Only the page itself is fetched, never what it links to.
@@ -179,7 +182,10 @@ function StartImport() {
               value={text}
               aria-invalid={invalid}
               aria-describedby={describedBy}
-              onChange={(event) => setText(event.target.value)}
+              onChange={(event) => {
+                setText(event.target.value);
+                setError(null);
+              }}
             />
           </div>
         )}
