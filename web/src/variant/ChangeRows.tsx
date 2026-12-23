@@ -62,11 +62,16 @@ export function ReadRow({
   label,
   words,
   added = false,
+  mark = added ? 'added' : undefined,
+  note,
   children,
   onChange,
   onRemove,
 }: RowProps & {
   added?: boolean;
+  mark?: RowMark;
+  /** Why it is marked, where the row alone does not say. */
+  note?: ReactNode;
   /** The row's text. */
   children: ReactNode;
   /** Open it to edit; omitted, it can only be taken off. */
@@ -75,8 +80,11 @@ export function ReadRow({
 }) {
   return (
     <li className="change-row" aria-label={label}>
-      <div className="change-row-text">{children}</div>
-      {added && <RowBadge mark="added" />}
+      <div className="change-row-text">
+        {children}
+        {note && <p className="was-line">{note}</p>}
+      </div>
+      {mark && <RowBadge mark={mark} />}
       {onChange && (
         <button
           type="button"
@@ -105,14 +113,17 @@ export function ChangeCard({
   words,
   mark,
   was,
+  note,
   children,
   onUndo,
   onClose,
   onRemove,
 }: Omit<RowProps, 'id'> & {
-  mark?: 'changed' | 'added';
+  mark?: RowMark;
   /** The base's line or step in words, once it differs. */
   was?: ReactNode;
+  /** Why it is marked, where its inputs do not say. */
+  note?: ReactNode;
   /** The inputs. */
   children: ReactNode;
   /** Back to the base's; for a changed one. */
@@ -151,6 +162,7 @@ export function ChangeCard({
       </div>
       {children}
       {was !== undefined && <WasLine>{was}</WasLine>}
+      {note && <p className="was-line">{note}</p>}
     </li>
   );
 }

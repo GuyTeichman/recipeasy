@@ -1,6 +1,11 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { LineOut, RecipeOut, VariantOut } from '../api/generated/recipeasy.schemas';
+import type {
+  LineOut,
+  RecipeOut,
+  StaleOperationOut,
+  VariantOut,
+} from '../api/generated/recipeasy.schemas';
 import { lineOut, recipeOut, recipeView, stepOut, tagOut } from '../test/builders';
 import { fakeApi } from '../test/fakeApi';
 import { renderApp } from '../test/render';
@@ -64,6 +69,7 @@ const sent = (body: unknown) => body as { name: string; operations: Record<strin
 async function open(
   stored?: { operations: VariantOut['operations']; resolved: RecipeOut },
   base = biscuits(),
+  stale: StaleOperationOut[] = [],
 ) {
   const at = '2026-12-02T00:00:00Z';
   const variant: VariantOut = {
@@ -96,7 +102,7 @@ async function open(
         ...recipeView({ id: 'r1', title: 'Plain oat biscuits' }),
         photo_is_base: false,
         variant: { id: 'v1', name: 'With oil', status: 'ok', source: null },
-        stale_operations: [],
+        stale_operations: stale,
       },
     ],
     'POST /api/recipes/r1/variants': () => [201, variant],
@@ -340,6 +346,64 @@ describe('what a stored variant sends', () => {
   });
 });
 
+/** The variant halves the oats, and the stirring step takes 100 g of them: 50 g in the variant. */
+const HALF = { op: 'rescale_line' as const, line_id: 'oats', factor: 0.5 };
+
+function withAmount(): RecipeOut {
+  const base = biscuits();
+  base.steps[1] = {
+    ...base.steps[1]!,
+    portions: { oats: { kind: 'amount', value: 100, text: '100 g' } },
+  };
+  return base;
+}
+
+function halved(): RecipeOut {
+  const base = withAmount();
+  base.lines[0] = { ...base.lines[0]!, quantity: 100, scaled_by: 0.5 };
+  base.steps[1]!.portions = { oats: { kind: 'amount', value: 50, text: '50 g' } };
+  return base;
+}
+
+const openHalved = () => open({ operations: [HALF], resolved: halved() }, withAmount());
+
+const stirring = (text: string, inputs: string[], oats: string) => ({
+  op: 'replace_step',
+  step_id: 's-stir',
+  step: { text, input_line_ids: inputs, portions: { oats: { text: oats } } },
+});
+
+describe('what a variant that rescales a line sends, with a step taking an amount of it', () => {
+  it('unedited, and with another step edited: the rescale as stored', async () => {
+    const save = await openHalved();
+    type(row('Step', 1).getByRole('textbox', { name: 'Step 1' }), 'Heat it.');
+    expect(await save()).toEqual([
+      HALF,
+      {
+        op: 'replace_step',
+        step_id: 's-heat',
+        step: { text: 'Heat it.', temperature: 180, temperature_unit: 'C' },
+      },
+    ]);
+  });
+
+  it('with that step edited: its amount as shown, not the base’s', async () => {
+    const save = await openHalved();
+    type(row('Step', 2).getByRole('textbox', { name: 'Step 2' }), 'Stir.');
+    expect(await save()).toEqual([HALF, stirring('Stir.', ['oats', 'butter', 'sugar'], '50 g')]);
+  });
+
+  it('with another line of that step left out: the step too, its amount as shown', async () => {
+    const save = await openHalved();
+    leaveOut('Ingredient', 2);
+    expect(await save()).toEqual([
+      { op: 'remove_line', line_id: 'butter' },
+      HALF,
+      stirring('Stir it all together.', ['oats', 'sugar'], '50 g'),
+    ]);
+  });
+});
+
 describe('the marks on the page (#377)', () => {
   const rowOf = (name: string | RegExp) => screen.getByRole('listitem', { name });
   const button = (name: string | RegExp) => screen.getByRole('button', { name });
@@ -486,4 +550,208 @@ describe('the marks on the page (#377)', () => {
     fireEvent.click(screen.getByRole('link', { name: 'Cancel' }));
     await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
   });
+});
+
+describe('undoing under a rescaled line (review of #411)', () => {
+  const button = (name: string | RegExp) => screen.getByRole('button', { name });
+  const step2 = () => screen.getByRole('listitem', { name: 'Step 2' });
+
+  it('undoes an edit of the step that takes an amount of it: the step follows the base again', async () => {
+    const save = await openHalved();
+    type(row('Step', 2).getByRole('textbox', { name: 'Step 2' }), 'Stir.');
+    fireEvent.click(button('Undo the change to step 2'));
+    expect(within(step2()).queryByText('Changed')).toBeNull();
+    expect(button('Save variant · 1 change')).toBeInTheDocument();
+    // Opened again it shows what it takes in the variant.
+    expect(row('Step', 2).getByLabelText('How much of 200 g Rolled oats')).toHaveValue('50 g');
+    expect(await save()).toEqual([HALF]);
+  });
+
+  it('restores that step, left out: it follows the base again', async () => {
+    const save = await openHalved();
+    leaveOut('Step', 2);
+    fireEvent.click(button(/^Restore the step/));
+    expect(await save()).toEqual([HALF]);
+  });
+
+  it('undoes the rescale: the step’s amount is the base’s, and is what a later edit sends', async () => {
+    const save = await openHalved();
+    fireEvent.click(button(/^Undo the change to 200 g Rolled oats/));
+    expect(button('Save variant')).toBeInTheDocument();
+    type(row('Step', 2).getByRole('textbox', { name: 'Step 2' }), 'Stir.');
+    expect(await save()).toEqual([stirring('Stir.', ['oats', 'butter', 'sugar'], '100 g')]);
+  });
+
+  it('does so too for a step edited before, whose amount the cook did not type', async () => {
+    const save = await openHalved();
+    type(row('Step', 2).getByRole('textbox', { name: 'Step 2' }), 'Stir.');
+    fireEvent.click(button(/^Undo the change to 200 g Rolled oats/));
+    expect(await save()).toEqual([stirring('Stir.', ['oats', 'butter', 'sugar'], '100 g')]);
+  });
+
+  it('keeps an amount the cook typed, though it is what the rescale made of it', async () => {
+    const save = await openHalved();
+    fireEvent.click(button(/^Undo the change to 200 g Rolled oats/));
+    type(row('Step', 2).getByLabelText('How much of 200 g Rolled oats'), '50 g');
+    expect(await save()).toEqual([
+      stirring('Stir it all together.', ['oats', 'butter', 'sugar'], '50 g'),
+    ]);
+  });
+
+  it('says why a step is marked that the cook did not edit, and lets it be undone', async () => {
+    const save = await openHalved();
+    leaveOut('Ingredient', 2);
+    expect(
+      within(step2()).getByText(/^Marked because it used what you left out/),
+    ).toBeInTheDocument();
+    fireEvent.click(button('Undo the change to step 2'));
+    expect(await save()).toEqual([{ op: 'remove_line', line_id: 'butter' }, HALF]);
+  });
+
+  it('restores a line left out under it: only the rescale is left', async () => {
+    const save = await openHalved();
+    leaveOut('Ingredient', 2);
+    fireEvent.click(button(/^Restore 110 g Butter/));
+    expect(await save()).toEqual([HALF]);
+  });
+});
+
+describe('a change under “Needs review” pointed at another line', () => {
+  const lost = {
+    op: 'replace_line' as const,
+    line_id: 'gone',
+    line: { quantity_text: '70', quantity: 70, unit: 'g', ingredient_id: 'i-oil' },
+  };
+  it('marks that line and is counted, as it will be saved', async () => {
+    const save = await open({ operations: [lost], resolved: biscuits() }, biscuits(), [
+      { index: 0, operation: lost, missing_id: 'gone', reason: 'missing' },
+    ]);
+    expect(screen.getByRole('button', { name: 'Save variant' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Apply to the line'), { target: { value: 'sugar' } });
+    const sugar = within(screen.getByRole('listitem', { name: 'Ingredient 3' }));
+    expect(sugar.getByText('Changed')).toBeInTheDocument();
+    expect(sugar.getByText('By the change under “Needs review”.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save variant · 1 change' })).toBeInTheDocument();
+    expect(await save()).toEqual([{ ...lost, line_id: 'sugar' }]);
+  });
+});
+
+describe('what counts as unsaved', () => {
+  const button = (name: string | RegExp) => screen.getByRole('button', { name });
+  const asked = async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    fireEvent.click(screen.getByRole('link', { name: 'Cancel' }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return confirm.mock.calls.length;
+  };
+
+  it('is the rescale that restoring its line undid, though every input reads as it did', async () => {
+    await openHalved();
+    leaveOut('Ingredient', 1);
+    leaveOut('Ingredient', 1);
+    fireEvent.click(button(/^Restore 110 g Butter/));
+    type(row('Step', 1).getByRole('textbox', { name: 'Step 1' }), 'x');
+    fireEvent.click(button('Undo the change to step 1'));
+    // The oats' rescale is gone with their restoring, so that is still to save; the rest is not.
+    fireEvent.click(button(/^Restore 200 g Rolled oats/));
+    expect(await asked()).toBe(1);
+  });
+
+  it('asks nothing after an edit is undone, a tag included', async () => {
+    await openHalved();
+    leaveOut('Ingredient', 2);
+    fireEvent.click(button(/^Restore 110 g Butter/));
+    type(row('Step', 2).getByRole('textbox', { name: 'Step 2' }), 'x');
+    fireEvent.click(button('Undo the change to step 2'));
+    fireEvent.click(button('Leave out the tag Biscuit'));
+    fireEvent.click(button('Restore the tag Biscuit'));
+    expect(await asked()).toBe(0);
+  });
+
+  it('is a time that cannot be read, and a tag typed, though no patch has them yet', async () => {
+    await openHalved();
+    type(screen.getByLabelText('Work time (min)'), 'soon');
+    expect(await asked()).toBe(1);
+    type(screen.getByLabelText('Work time (min)'), '');
+    fireEvent.click(button('Add a tag'));
+    expect(await asked()).toBe(2);
+  });
+
+  it('takes a base tag typed again as the base’s: no change', async () => {
+    await open();
+    fireEvent.click(button('Leave out the tag Biscuit'));
+    fireEvent.click(button('Add a tag'));
+    type(screen.getByRole('textbox', { name: 'Tag 1' }), 'biscuit');
+    expect(button('Save variant')).toBeInTheDocument();
+    expect(screen.queryByText('Left out')).toBeNull();
+  });
+
+  it.each(['Variant name', 'Variant source'])('does not save on Enter in the %s', async (label) => {
+    await open();
+    expect(fireEvent.keyDown(screen.getByLabelText(label), { key: 'Enter' })).toBe(false);
+  });
+});
+
+describe('any run of edits, undone', () => {
+  /** A repeatable stream of numbers below `n` (mulberry32). */
+  function random(seed: number) {
+    let state = seed;
+    return (n: number) => {
+      state = (state + 0x6d2b79f5) | 0;
+      let t = Math.imul(state ^ (state >>> 15), 1 | state);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) % n;
+    };
+  }
+  const EDITS =
+    /^(Change (?!the ingredient)|Leave out|Restore|Undo|Close|Remove|Insert step|Add an? (ingredient|step|tag)$|Move )/;
+  /** The halved oats' row stays as stored: what is on it is left alone. */
+  const elsewhere = (element: Element) =>
+    !element.closest('li')?.textContent?.includes('scales the amount ×0.5');
+  const editButtons = (which: RegExp) =>
+    screen
+      .getAllByRole<HTMLButtonElement>('button')
+      .filter(
+        (b) =>
+          !b.disabled &&
+          elsewhere(b) &&
+          which.test(b.getAttribute('aria-label') ?? b.textContent ?? ''),
+      );
+
+  it.each([1, 2, 3, 4])(
+    'of a variant that rescales a line leaves only the rescale (seed %i)',
+    async (seed) => {
+      const pick = random(seed);
+      const save = await openHalved();
+      for (let n = 0; n < 80; n++) {
+        const inputs = [
+          ...document.querySelectorAll<HTMLInputElement>(
+            '.change-card input[type=text], .change-card textarea, .change-details input',
+          ),
+        ].filter(elsewhere);
+        const ticks = [
+          ...document.querySelectorAll<HTMLElement>('.change-card .check input'),
+        ].filter(elsewhere);
+        const kind = pick(5);
+        if (kind < 2 && inputs.length > 0) {
+          type(inputs[pick(inputs.length)]!, ['7', '50 g', '100 g', '1/2', ''][pick(5)]!);
+        } else if (kind === 2 && ticks.length > 0) fireEvent.click(ticks[pick(ticks.length)]!);
+        else {
+          const buttons = editButtons(EDITS);
+          fireEvent.click(buttons[pick(buttons.length)]!);
+        }
+      }
+      for (let left = 200; left > 0; left--) {
+        const back = editButtons(/^(Restore|Undo|Remove)/)[0];
+        if (back === undefined) break;
+        fireEvent.click(back);
+      }
+      expect(screen.getByRole('button', { name: 'Save variant · 1 change' })).toBeInTheDocument();
+      // Nor is anything unsaved.
+      const leaving = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(leaving);
+      expect(leaving.defaultPrevented).toBe(false);
+      expect(await save()).toEqual([HALF]);
+    },
+  );
 });

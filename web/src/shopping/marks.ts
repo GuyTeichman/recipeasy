@@ -1,30 +1,41 @@
 import type { NeedView } from '../api/generated/recipeasy.schemas';
+import { type Amounted, toBuy } from './format';
 
 /**
  * What the cook marks on a shopping list, remembered on this device (#380): the ticks of each list,
  * and what is at home.
  *
  * A tick is kept with everything the item needed when it was ticked (`needs`: unrounded, the same in
- * any units). It holds for as long as that covers what is needed now, so a list scaled up, or a recipe
- * added, brings the item back instead of hiding the larger amount; needing less leaves it ticked.
+ * any units), what its row said to buy, and the recipes that needed it. It holds while one of those
+ * recipes is still on the list, and while what is needed now is covered, or reads the same to buy (2
+ * lemons for 2 and for 2.2). So a list scaled up, or a recipe added, brings the item back instead of
+ * hiding the larger amount, and a new recipe's flour is never taken for the flour bought for one
+ * that has left the list. Needing less leaves it ticked.
  *
- * Ticks belong to a list: one recipe's own, or the list across chosen recipes. The chosen recipes may
- * change while shopping, so their ticks stay as long as the selection keeps one of its recipes; a
- * selection of other recipes is another list, and starts with none. What is at home is the kitchen's,
- * whatever the list: the staples the server names, but for what the cook moved.
+ * Each recipe's own list has its ticks, and so does the list across chosen recipes. What is at home is
+ * the kitchen's, whatever the list: the staples the server names, but for what the cook moved.
  */
 export interface Marks {
   /** By list, the one ticked last at the end. */
-  lists: Record<string, { recipes: string[]; ticks: Ticks }>;
+  lists: Record<string, Ticks>;
   /** Where the cook moved an ingredient: true at home, false to buy. Only where it is not so already. */
   home: Record<string, boolean>;
 }
 
-/** By ingredient, what it needed when it was ticked. */
-export type Ticks = Record<string, Record<string, number>>;
+/** By ingredient. */
+export type Ticks = Record<string, Tick>;
+
+/** An item as it was when it was ticked. */
+export interface Tick {
+  /** The recipes on the list that needed it, less any taken off since. */
+  recipes: string[];
+  needs: Record<string, number>;
+  /** What its row said to buy (`toBuy`). */
+  buy: string;
+}
 
 /** The parts of a list's item that marks are about. */
-export interface Markable {
+export interface Markable extends Amounted {
   ingredient_id: string;
   staple: boolean;
   needs: NeedView[];
@@ -40,25 +51,29 @@ export const EMPTY: Marks = { lists: {}, home: {} };
 /** Well under what a shown amount rounds to, and well over the noise of adding floats up. */
 const NOISE = 1e-6;
 
-/** The ticks of a list for this selection of recipes: none when the list was for other recipes. */
-export function ticksOf(marks: Marks, list: string, recipes: string[]): Ticks {
-  const found = marks.lists[list];
-  return found?.recipes.some((id) => recipes.includes(id)) ? found.ticks : {};
+/** The ticks of a list that hold for these chosen recipes, each for those of its recipes among them. */
+function ticksOf(marks: Marks, list: string, chosen: string[]): Ticks {
+  const ticks: Ticks = {};
+  for (const [id, tick] of Object.entries(marks.lists[list] ?? {})) {
+    const recipes = tick.recipes.filter((recipe) => chosen.includes(recipe));
+    if (recipes.length > 0) ticks[id] = { ...tick, recipes };
+  }
+  return ticks;
 }
 
-/** The items to buy, in the basket and at home, and the ids of those to buy that were ticked at less. */
+/** The items to buy, in the basket and at home, and the ids of those to buy that were ticked for less. */
 export function sortOut<T extends Markable>(
   items: readonly T[],
   marks: Marks,
   list: string,
-  recipes: string[],
+  chosen: string[],
 ): { todo: T[]; done: T[]; home: T[]; more: Set<string> } {
-  const ticks = ticksOf(marks, list, recipes);
+  const ticks = ticksOf(marks, list, chosen);
   const sorted = { todo: [] as T[], done: [] as T[], home: [] as T[], more: new Set<string>() };
   for (const item of items) {
     const ticked = ticks[item.ingredient_id];
     if (marks.home[item.ingredient_id] ?? item.staple) sorted.home.push(item);
-    else if (ticked !== undefined && covers(ticked, item.needs)) sorted.done.push(item);
+    else if (ticked !== undefined && covers(ticked, item)) sorted.done.push(item);
     else {
       sorted.todo.push(item);
       if (ticked !== undefined) sorted.more.add(item.ingredient_id);
@@ -67,53 +82,58 @@ export function sortOut<T extends Markable>(
   return sorted;
 }
 
-function covers(ticked: Record<string, number>, needs: NeedView[]): boolean {
-  return needs.every(({ what, amount }) => amount <= (ticked[what] ?? 0) * (1 + NOISE));
+function covers(tick: Tick, item: Markable): boolean {
+  // An amount of a new kind, or one more unsummed line, is never the same to buy.
+  const same = tick.buy === toBuy(item);
+  return item.needs.every(({ what, amount }) => {
+    const ticked = tick.needs[what];
+    return ticked !== undefined && (same || amount <= ticked * (1 + NOISE));
+  });
 }
 
-/** The marks with an item ticked at what it needs now, or unticked. */
-export function toggled(marks: Marks, list: string, recipes: string[], item: Markable): Marks {
-  const { [item.ingredient_id]: ticked, ...others } = ticksOf(marks, list, recipes);
-  if (ticked !== undefined && covers(ticked, item.needs)) {
-    return withTicks(marks, list, recipes, others);
-  }
+/** The marks with an item ticked as it is now, for the recipes on the list that need it, or unticked. */
+export function toggled(
+  marks: Marks,
+  list: string,
+  chosen: string[],
+  item: Markable,
+  recipes: string[],
+): Marks {
+  const { [item.ingredient_id]: ticked, ...others } = ticksOf(marks, list, chosen);
+  if (ticked !== undefined && covers(ticked, item)) return withTicks(marks, list, others);
   const needs = Object.fromEntries(item.needs.map(({ what, amount }) => [what, amount]));
-  return withTicks(marks, list, recipes, { ...others, [item.ingredient_id]: needs });
+  const tick = { recipes, needs, buy: toBuy(item) };
+  return withTicks(marks, list, { ...others, [item.ingredient_id]: tick });
 }
 
-/** The marks with a list's ticks carried to its selection as it is now; the same marks if it did not change. */
-export function carried(marks: Marks, list: string, recipes: string[]): Marks {
-  const found = marks.lists[list];
-  if (found === undefined || found.recipes.join() === recipes.join()) return marks;
-  return withTicks(marks, list, recipes, ticksOf(marks, list, recipes));
+/** The marks without what a list's ticks were for and is no longer chosen; the same marks if nothing went. */
+export function carried(marks: Marks, list: string, chosen: string[]): Marks {
+  const gone = Object.values(marks.lists[list] ?? {}).some((tick) =>
+    tick.recipes.some((recipe) => !chosen.includes(recipe)),
+  );
+  return gone ? withTicks(marks, list, ticksOf(marks, list, chosen)) : marks;
 }
 
 /** The marks with nothing on a list ticked. */
 export function cleared(marks: Marks, list: string): Marks {
-  return withTicks(marks, list, [], {});
+  return withTicks(marks, list, {});
 }
 
 /** The marks with an item moved to what is at home, or back to buy, where it is not ticked. */
-export function withHome(
-  marks: Marks,
-  list: string,
-  recipes: string[],
-  item: Markable,
-  atHome: boolean,
-): Marks {
+export function withHome(marks: Marks, list: string, item: Markable, atHome: boolean): Marks {
   const { [item.ingredient_id]: _moved, ...home } = marks.home;
-  const { [item.ingredient_id]: _ticked, ...ticks } = ticksOf(marks, list, recipes);
+  const { [item.ingredient_id]: _ticked, ...ticks } = marks.lists[list] ?? {};
   return {
-    ...withTicks(marks, list, recipes, ticks),
+    ...withTicks(marks, list, ticks),
     home: atHome === item.staple ? home : { ...home, [item.ingredient_id]: atHome },
   };
 }
 
-function withTicks(marks: Marks, list: string, recipes: string[], ticks: Ticks): Marks {
+function withTicks(marks: Marks, list: string, ticks: Ticks): Marks {
   const { [list]: _before, ...others } = marks.lists;
   if (Object.keys(ticks).length === 0) return { ...marks, lists: others };
   const kept = Object.entries(others).slice(-(MAX_LISTS - 1));
-  return { ...marks, lists: { ...Object.fromEntries(kept), [list]: { recipes, ticks } } };
+  return { ...marks, lists: { ...Object.fromEntries(kept), [list]: ticks } };
 }
 
 /** The marks this device remembers, without anything it cannot read; null when storage is off. */
@@ -144,13 +164,16 @@ export function saveMarks(marks: Marks): boolean {
 
 function readLists(value: unknown): Marks['lists'] {
   const lists: Marks['lists'] = {};
-  for (const [key, stored] of Object.entries(record(value))) {
-    const { recipes, ticks } = record(stored);
-    if (!Array.isArray(recipes) || !recipes.every((id) => typeof id === 'string')) continue;
-    const read = Object.entries(record(ticks))
-      .map(([id, needs]) => [id, only(needs, isNumber)] as const)
-      .filter(([, needs]) => Object.keys(needs).length > 0);
-    if (read.length > 0) lists[key] = { recipes, ticks: Object.fromEntries(read) };
+  for (const [list, stored] of Object.entries(record(value))) {
+    const ticks: Ticks = {};
+    for (const [id, tick] of Object.entries(record(stored))) {
+      const { recipes, needs, buy } = record(tick);
+      const read = only(needs, isNumber);
+      if (typeof buy !== 'string' || Object.keys(read).length === 0) continue;
+      if (!Array.isArray(recipes) || !recipes.every((one) => typeof one === 'string')) continue;
+      ticks[id] = { recipes, needs: read, buy };
+    }
+    if (Object.keys(ticks).length > 0) lists[list] = ticks;
   }
   return lists;
 }

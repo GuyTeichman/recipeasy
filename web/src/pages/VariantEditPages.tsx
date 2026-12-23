@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ApiError, apiError, checkServer } from '../api/errors';
 import { LoadError } from '../api/LoadError';
@@ -25,7 +25,7 @@ import type {
 } from '../api/generated/recipeasy.schemas';
 import { useOffline } from '../offline/connection';
 import { SYNC_HEADER } from '../offline/swFetch';
-import { draftFromRecipe, type RecipeDraft } from '../recipe-form/draft';
+import { draftFromRecipe, type RecipeDraft, validateDraft } from '../recipe-form/draft';
 import { RECIPE_FIELDS, RECIPE_PATHS } from '../recipe-form/fields';
 import { photoErrorText } from '../recipe-form/photoChanges';
 import { FormErrors } from '../recipe-form/RecipeForm';
@@ -41,6 +41,7 @@ import {
   VariantSteps,
   VariantTags,
 } from '../variant/ChangeSections';
+import type { RowMark } from '../variant/ChangeRows';
 import { describeStale, retarget, retargetKind } from '../variant/changes';
 import {
   diffToOperations,
@@ -48,6 +49,7 @@ import {
   type Inexpressible,
   type Operation,
   rescaledLines,
+  sameOps,
   tagsNeedingIds,
   targetOf,
   variantErrorsToForm,
@@ -111,6 +113,8 @@ function useRecipeTitles(): ReadonlyMap<string, string> | null {
  */
 const FROM_SERVER = { request: { headers: { [SYNC_HEADER]: '1' } } };
 
+const NO_TAGS: readonly TagOut[] = [];
+
 /** /recipes/:recipeId/variants/new: the base, unchanged so far; saving creates the variant's patch. */
 export function NewVariantPage() {
   const { recipeId = '' } = useParams();
@@ -138,7 +142,7 @@ export function NewVariantPage() {
       base={base.data}
       baseDraft={initial}
       initial={initial}
-      resolvedTags={[]}
+      resolvedTags={NO_TAGS}
     />
   );
 }
@@ -274,22 +278,13 @@ function VariantEditor({
   useEffect(() => {
     photoNow.current = photo;
   }, [photo]);
-  // Stored changes the cook undid: lines, steps (by id) and details (by name) that follow the base again.
+  // What the cook undid or restored: lines, steps (by id) and details (by name) that follow the base again.
   const [undone, setUndone] = useState<ReadonlySet<string>>(() => new Set());
   const staleIndexes = useMemo(() => new Set(stale.map((s) => s.index)), [stale]);
   const rescaled = useMemo(() => rescaledLines(previous, staleIndexes), [previous, staleIndexes]);
-  /** What the stored patch changes, as `undone` names it. */
-  const stored = useMemo(
-    () =>
-      new Set(
-        previous.flatMap((op, index) =>
-          staleIndexes.has(index)
-            ? []
-            : op.op === 'set_meta'
-              ? Object.keys(op)
-              : (targetOf(op) ?? []),
-        ),
-      ),
+  /** The stored operations that apply. */
+  const live = useMemo(
+    () => previous.filter((_, index) => !staleIndexes.has(index)),
     [previous, staleIndexes],
   );
   const keep = broken.filter((b) => !b.removed).map((b) => b.operation);
@@ -307,14 +302,14 @@ function VariantEditor({
       mintId: () => crypto.randomUUID(),
       undone,
     });
-  const knownTags = [...base.tags, ...resolvedTags];
+  const knownTags = useMemo(() => [...base.tags, ...resolvedTags], [base.tags, resolvedTags]);
   const backTo = variant ? `/recipes/${base.id}/variants/${variant.id}` : `/recipes/${base.id}`;
 
   const onSubmit = async (_body: unknown, draft: RecipeDraft) => {
     const trimmed = name.trim();
     if (trimmed === '') {
       setNameError('Give the variant a name: a short label such as “vegan” is enough.');
-      throw saveError('give the variant a name, above the form');
+      throw saveError('give the variant a name');
     }
     setNameError(null);
     // The patch is worked out from the one the editor opened on; saving over one stored since (in
@@ -423,13 +418,9 @@ function VariantEditor({
     topFields: VARIANT_FIELDS,
   });
   const { draft } = form;
-  const allowLeaving = useUnsavedChangesWarning(
-    dirty ||
-      undone.size > 0 ||
-      name !== (variant?.name ?? '') ||
-      source !== openedSource ||
-      photo !== null ||
-      broken.some((b) => b.removed || b.operation !== b.stale.operation),
+  const { ids: tagIds, missing: newTags } = useMemo(
+    () => tagsNeedingIds(draft.tags, knownTags),
+    [draft.tags, knownTags],
   );
   // What the edits change now, to mark and count; a broken change cannot be pointed at any of it either.
   const changes = useMemo(
@@ -441,11 +432,27 @@ function VariantEditor({
         previous,
         stale: staleIndexes,
         keep: [],
-        tagIds: new Map(),
+        tagIds,
         mintId: () => crypto.randomUUID(),
         undone,
       }),
-    [base, initial, draft, previous, staleIndexes, undone],
+    [base, initial, draft, previous, staleIndexes, tagIds, undone],
+  );
+  // Unsaved is what a save would store otherwise than it is, or would refuse: not a form that only
+  // reads differently (an undone edit can leave a step's inputs in another order).
+  const problems = (of: RecipeDraft) => Object.keys(validateDraft(of));
+  const unsavedPatch =
+    (dirty || undone.size > 0) &&
+    (!sameOps(changes.operations, live) ||
+      newTags.length > 0 ||
+      changes.inexpressible.length > 0 ||
+      problems(draft).some((path) => !problems(initial).includes(path)));
+  const allowLeaving = useUnsavedChangesWarning(
+    unsavedPatch ||
+      name !== (variant?.name ?? '') ||
+      source !== openedSource ||
+      photo !== null ||
+      broken.some((b) => b.removed || b.operation !== b.stale.operation),
   );
   const usesVariants =
     base.lines.some((line) => line.sub_recipe_variant_id !== null) ||
@@ -458,17 +465,28 @@ function VariantEditor({
 
   if (!unitsReady) return <p role="status">Loading…</p>;
 
+  // Changes under "Needs review" pointed at another line or step: the save applies them there.
+  const pointed = new Map<string, RowMark>(
+    broken.flatMap(({ stale: { operation: lost }, operation, removed }) => {
+      const target = removed || operation === lost ? null : targetOf(operation);
+      const mark = operation.op.startsWith('remove_') ? 'left-out' : 'changed';
+      return target === null ? [] : [[target, mark]];
+    }),
+  );
   const rows: VariantForm = {
     form,
-    initial,
-    baseDraft,
-    touched: changes.touched,
-    hasStored: (target) => stored.has(target) && !undone.has(target),
-    forget: (target) => {
-      if (stored.has(target)) setUndone((current) => new Set(current).add(target));
+    follow: {
+      baseDraft,
+      initial,
+      undone,
+      hasStored: (id) => live.some((op) => targetOf(op) === id),
     },
+    touched: changes.touched,
+    dependents: changes.dependents,
+    pointed,
+    forget: (target) => setUndone((current) => new Set(current).add(target)),
   };
-  const count = countChanges(changes, base, draft);
+  const count = countChanges(changes, base, draft, tagIds, pointed.keys());
 
   return (
     <>
@@ -506,6 +524,7 @@ function VariantEditor({
             dir="auto"
             value={name}
             placeholder="e.g. Vegan shortbread"
+            onKeyDown={notSaving}
             aria-invalid={nameError !== null || undefined}
             aria-describedby={nameError !== null ? 'variant-name-error' : undefined}
             onChange={(event) => {
@@ -552,6 +571,7 @@ function VariantEditor({
               dir="auto"
               value={source}
               placeholder="A book, a person or a web address"
+              onKeyDown={notSaving}
               aria-describedby="variant-source-hint"
               onChange={(event) => setSource(event.target.value)}
             />
@@ -560,7 +580,7 @@ function VariantEditor({
             </span>
           </div>
         </VariantDetails>
-        <VariantTags form={form} base={base} knownTags={storedTags} />
+        <VariantTags form={form} base={base} tagIds={tagIds} knownTags={storedTags} />
         {variant ? (
           <VariantPhotoEditor
             recipeId={base.id}
@@ -583,6 +603,11 @@ function VariantEditor({
     </>
   );
 }
+
+/** Enter in the variant's name or source does not save the variant. */
+const notSaving = (event: KeyboardEvent) => {
+  if (event.key === 'Enter') event.preventDefault();
+};
 
 /** "Step 2: Fold in the flour…" for a base step, by its place in the base. */
 function stepLabel(step: RecipeOut['steps'][number], index: number) {

@@ -1694,11 +1694,8 @@ describe('restoring a removed line under an edited step (review of #281)', () =>
     const opened = removeLine(full, 'l-salt');
     const back = bringBack('lines', 'l-salt', {
       draft: opened,
-      baseDraft: full,
-      initial: opened,
+      follow: { baseDraft: full, initial: opened, undone: new Set(), hasStored: () => false },
       order: full.lines.map((l) => l.key),
-      changedSteps: new Set(),
-      hasStored: () => false,
     });
     const draft = editStep(back, 's-dust', { text: 'Dust with the salt, lightly.' });
     const result = diff(draft, {
