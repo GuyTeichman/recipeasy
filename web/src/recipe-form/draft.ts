@@ -23,7 +23,7 @@ export interface LineItem {
   id: string;
   name: string;
   /**
-   * The recipe's variant a stored sub-recipe line uses. It belongs to this item, so picking another
+   * The recipe's variant a sub-recipe line uses. It belongs to this item, so picking another
    * one drops it, and saving sends it back unchanged (a PUT without it would switch the line back).
    */
   variantId?: string;
@@ -188,12 +188,13 @@ export function reserveKeys(draft: RecipeDraft): void {
 }
 
 /**
- * The item a line has once `picked` is chosen in its picker. Picking the recipe it already has keeps
- * that recipe's variant; any other choice starts without one, since a variant belongs to one recipe.
+ * The item a line has once `picked` is chosen in its picker. A variant picked with its recipe is the
+ * one it has. Picking only the recipe it already has keeps that recipe's variant; any other choice
+ * starts without one, since a variant belongs to one recipe.
  */
 export function pickedItem(previous: LineItem | null, picked: LineItem): LineItem {
   const same = previous?.kind === 'recipe' && picked.kind === 'recipe' && previous.id === picked.id;
-  return same && previous.variantId !== undefined
+  return same && picked.variantId === undefined && previous.variantId !== undefined
     ? { ...picked, variantId: previous.variantId }
     : picked;
 }

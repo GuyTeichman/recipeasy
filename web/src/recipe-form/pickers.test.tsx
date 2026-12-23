@@ -163,6 +163,39 @@ describe('IngredientPicker', () => {
     expect(screen.getByText('oat flakes')).toBeInTheDocument();
   });
 
+  it('offers a recipe’s variant beside the recipe, and picks the recipe with that variant', async () => {
+    const ganache = { kind: 'recipe' as const, id: 'r-ganache', name: 'Ganache' };
+    const search = vi.fn<Catalogue['search']>(async () => [
+      ganache,
+      { ...ganache, variantId: 'v-vegan', variantName: 'Vegan ganache' },
+      { ...ganache, variantId: 'v-rum', variantName: 'With rum' },
+    ]);
+    const onChange = vi.fn<(item: LineItem) => void>();
+    render(
+      <ControlledPicker
+        catalogue={{ search, createIngredient: vi.fn<Catalogue['createIngredient']>() }}
+        onChange={onChange}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText('Ingredient'), { target: { value: 'ganache' } });
+    const matches = await screen.findByRole('list', { name: 'Matches for line 1' });
+    expect(
+      within(matches)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual([
+      'Ganache (recipe)',
+      'Ganache (Vegan ganache)',
+      'Ganache (With rum)',
+      'Create “ganache” as a new ingredient',
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: 'Ganache (Vegan ganache)' }));
+
+    // The line item only: what the match said of itself is the search's, not the draft's.
+    expect(onChange).toHaveBeenCalledWith({ ...ganache, variantId: 'v-vegan' });
+  });
+
   it('creates the typed name as a new ingredient and picks it', async () => {
     const createIngredient = vi.fn<Catalogue['createIngredient']>(async (name) => ({
       kind: 'ingredient',

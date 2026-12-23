@@ -390,6 +390,13 @@ describe('toRequest', () => {
     });
   });
 
+  it('takes the variant picked with a recipe over the one the line had', () => {
+    const curd = { kind: 'recipe' as const, id: 'r-curd', name: 'Lemon curd', variantId: 'v-lime' };
+    const yuzu = { ...curd, variantId: 'v-yuzu' };
+    expect(pickedItem(curd, yuzu)).toEqual(yuzu);
+    expect(pickedItem(null, yuzu)).toEqual(yuzu);
+  });
+
   it("sends a stored line's quantity while its text is unchanged, and only the text once edited", () => {
     const recipe = shortbread();
     recipe.lines = [

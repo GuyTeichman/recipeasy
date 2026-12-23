@@ -4,14 +4,16 @@ import { createFailure } from './createFailure';
 import { nameKey } from './names';
 import { isolated } from '../text';
 
-/** A search match: what a line can use, with an ingredient's other names. */
+/** A search match: what a line can use, with an ingredient's other names or a recipe's variant's name. */
 export interface SearchResult extends LineItem {
   aliases?: string[];
+  /** The name of the variant `variantId` is: `name` is its base recipe's. */
+  variantName?: string;
 }
 
 /** How the form searches the catalogue and adds to it; the page supplies these, the form never fetches. */
 export interface Catalogue {
-  /** Ingredients (and recipes, for sub-recipe lines) matching what was typed, by name or alias. */
+  /** Ingredients (and recipes and their variants, for sub-recipe lines) matching what was typed, by name or alias. */
   search: (query: string) => Promise<SearchResult[]>;
   /** Add an ingredient by name; rejects with the server's error (409 when the name is taken). */
   createIngredient: (name: string) => Promise<LineItem>;
@@ -114,6 +116,10 @@ export function IngredientPicker({
     stopEditing();
   };
 
+  /** Choose a match: the line's item only, without what the search said of it. */
+  const chooseMatch = ({ aliases: _aliases, variantName: _variantName, ...item }: SearchResult) =>
+    choose(item);
+
   const create = async () => {
     setCreating(true);
     setCreateError(null);
@@ -192,10 +198,20 @@ export function IngredientPicker({
       {showList && (
         <ul id={listId} className="picker-results" aria-label={`Matches for ${lineLabel}`}>
           {items.map((item) => (
-            <li key={`${item.kind}-${item.id}`}>
-              <button type="button" onClick={() => choose(item)}>
-                <bdi>{item.name}</bdi>
-                {item.kind === 'recipe' && <span className="muted"> (recipe)</span>}
+            <li key={`${item.kind}-${item.id}-${item.variantId ?? ''}`}>
+              <button type="button" onClick={() => chooseMatch(item)}>
+                {/* One child: the button is a flex box, which drops the spaces between its children. */}
+                <span>
+                  <bdi>{item.name}</bdi>
+                  {item.variantName !== undefined ? (
+                    <>
+                      {' '}
+                      (<bdi>{item.variantName}</bdi>)
+                    </>
+                  ) : (
+                    item.kind === 'recipe' && <span className="muted"> (recipe)</span>
+                  )}
+                </span>
               </button>
             </li>
           ))}

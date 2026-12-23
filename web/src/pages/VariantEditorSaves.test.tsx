@@ -101,6 +101,7 @@ async function open(
   const calls = fakeApi({
     'GET /api/units': () => [200, UNITS],
     'GET /api/recipes': () => [200, [biscuits()]],
+    'GET /api/variants': () => [200, []],
     'GET /api/ingredients': () => [
       200,
       [

@@ -119,7 +119,7 @@ function DraftEditor({ draft }: { draft: LocalDraft }) {
   const navigate = useNavigate();
   const units = useListUnits({ query: { staleTime: Infinity } });
   const unitsReady = useOpenedOnce('units', !units.isPending);
-  const catalogue = useCatalogue(draft.recipeId ?? undefined);
+  const catalogue = useCatalogue(draft.recipeId ?? undefined, { variants: true });
   const knownTags = useKnownTags();
   const initialErrors = useMemo(() => refusedErrors(draft), [draft]);
   const photos = useDraftPhotos(draft.id) ?? NO_PHOTOS;

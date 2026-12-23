@@ -272,7 +272,7 @@ function VariantEditor({
   const queryClient = useQueryClient();
   const units = useListUnits({ query: { staleTime: Infinity } });
   const unitsReady = useOpenedOnce('units', !units.isPending);
-  const catalogue = useCatalogue(base.id);
+  const catalogue = useCatalogue(base.id, { variants: true });
   const storedTags = useKnownTags();
   const names = useNames();
   const [name, setName] = useState(variant?.name ?? '');
