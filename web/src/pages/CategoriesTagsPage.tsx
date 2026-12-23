@@ -291,6 +291,8 @@ function MoveContents({
     subcategories > 0 && plural(subcategories, 'subcategory', 'subcategories'),
   ].filter(Boolean);
 
+  const one = ingredients + subcategories === 1;
+
   const confirm = async () => {
     setBusy(true);
     const message = await write('delete the category', () =>
@@ -308,12 +310,12 @@ function MoveContents({
     <div className="manage-edit" role="group" aria-label={`Delete ${category.name}`}>
       <p>
         {category.name}{' '}
-        {held.length > 0 ? `holds ${held.join(' and ')}` : 'still holds ingredients'}. Choose where
-        they go before it is deleted. With no category, its ingredients drop out of every category
-        search filter.
+        {held.length > 0 ? `holds ${held.join(' and ')}` : 'still holds ingredients'}. Choose where{' '}
+        {one ? 'it goes' : 'they go'} before {category.name} is deleted. With no category, its
+        ingredients drop out of every category search filter.
       </p>
       <div className="field">
-        <label htmlFor={`${id}-target`}>Move them to</label>
+        <label htmlFor={`${id}-target`}>{one ? 'Move it to' : 'Move them to'}</label>
         <select
           id={`${id}-target`}
           value={target}

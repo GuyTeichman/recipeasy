@@ -40,6 +40,7 @@ All notable changes to this project are documented here. The format follows
 - An imported "1/2 tsp (3g)" still says so beside its 3 g after "Save progress": it came back as "From the original: 3" (#369).
 - On the Import page, the message about a missing or refused address or text goes away once you change it (#369).
 - "Saved, but the method uses more than all of…" is said once: it came back each time you went to a variant and returned (#369).
+- Deleting a tag one recipe uses asks "1 recipe uses it", not "use it", and deleting a category with one thing in it asks where "it" goes (#388).
 
 ## [0.5.0] - 2026-12-22
 

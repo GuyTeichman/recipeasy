@@ -244,7 +244,9 @@ function TagRow({ place, tools }: { place: TagPlace; tools: TagTools }) {
         ? ''
         : use.recipes === 0 && use.variants === 0
           ? ' Nothing uses it.'
-          : ` ${listed(usedBy(use))} use it; it comes off all of them.`;
+          : use.recipes + use.variants === 1
+            ? ` ${listed(usedBy(use))} uses it; it comes off that one.`
+            : ` ${listed(usedBy(use))} use it; it comes off all of them.`;
     const question = `Delete the tag ${tag.name}?${users}${deleteEffect(tag, all)} This cannot be undone.`;
     if (!window.confirm(question)) return;
     const next = tools.neighbour(spot);
