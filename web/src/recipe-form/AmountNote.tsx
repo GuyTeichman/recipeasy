@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { QuantityReadingOut } from '../api/generated/recipeasy.schemas';
+import { maybeTwoAmounts } from './draft';
 
 /** Asks the server what a line with this typed amount, in this unit, and no quantity would store. */
 export type ReadQuantity = (
@@ -20,6 +21,9 @@ const formatAmount = (quantity: number) => String(Number(quantity.toPrecision(6)
  * line will not scale; or why the server would refuse the text. An unchanged amount's number is
  * the one already known (stored, or the import's). An edited one is the server's own reading
  * (domain/ranges.py), in the line's unit, so the form never guesses how the backend reads numbers.
+ *
+ * "1 lb 2 oz" saved when only its first number was read is stored as 1 lb. The note says so, and offers
+ * to read it again; nothing changes unless the cook does.
  */
 export function AmountNote({
   text,
@@ -29,6 +33,8 @@ export function AmountNote({
   known,
   readQuantity,
   chooseUnit,
+  readAgain,
+  onRead,
   quiet = false,
 }: {
   text: string;
@@ -42,6 +48,10 @@ export function AmountNote({
   readQuantity: ReadQuantity;
   /** Sets the line's unit: offered when the text names another unit than the line's ("200 g", no unit). */
   chooseUnit: (unit: string) => void;
+  /** Lets the known number go, for the server to read the text: offered when it would read another. */
+  readAgain: () => void;
+  /** Told the number typed text that may hold two amounts gives. */
+  onRead: (quantity: number) => void;
   /** Says nothing, while an error on the amount says it; a unit fix is still offered. */
   quiet?: boolean;
 }) {
@@ -53,7 +63,8 @@ export function AmountNote({
     reading: QuantityReadingOut;
   } | null>(null);
   const trimmed = text.trim();
-  const read = known === undefined && trimmed !== '';
+  const read =
+    trimmed !== '' && (known === undefined || (known !== null && maybeTwoAmounts(trimmed)));
 
   useEffect(() => {
     if (!read) return;
@@ -73,20 +84,31 @@ export function AmountNote({
   }, [read, trimmed, subRecipe, unit, readQuantity]);
 
   const unitLabel = labelFor(unit);
-  const stores = (quantity: number) =>
-    `= ${formatAmount(quantity)}${unitLabel === null ? '' : ` ${unitLabel}`}`;
+  const amount = (quantity: number) =>
+    `${formatAmount(quantity)}${unitLabel === null ? '' : ` ${unitLabel}`}`;
+  const stores = (quantity: number) => `= ${amount(quantity)}`;
   let message: string | null = null;
   let offered: string | null = null;
+  let another: string | null = null; // what the text gives now, where that is not the known number
+  // A note about text, or a unit, the user has since changed is out of date.
+  const reading =
+    read && note?.text === trimmed && note.subRecipe === subRecipe && note.unit === unit
+      ? note.reading
+      : null;
+  const twoRead =
+    known === undefined && maybeTwoAmounts(trimmed) ? (reading?.quantity ?? null) : null;
+  // After the render that shows it, so it is added to the draft as it is then, not as it was asked.
+  useEffect(() => {
+    if (twoRead !== null) onRead(twoRead);
+  }, [twoRead, onRead]);
   if (known !== undefined) {
     message = known === null ? null : stores(known);
-  } else if (
-    // A note about text, or a unit, the user has since changed is out of date.
-    read &&
-    note?.text === trimmed &&
-    note.subRecipe === subRecipe &&
-    note.unit === unit
-  ) {
-    const { reading } = note;
+    const now = reading?.quantity ?? null;
+    if (known !== null && now !== null && formatAmount(now) !== formatAmount(known)) {
+      message = `Read as ${amount(known)} when it was saved.`;
+      another = amount(now);
+    }
+  } else if (reading !== null) {
     offered = reading.text_unit ?? null;
     message =
       reading.problem !== null
@@ -100,6 +122,11 @@ export function AmountNote({
       <span role="status" className="field-note">
         {quiet ? null : message}
       </span>
+      {another !== null && (
+        <button type="button" className="link-button" onClick={readAgain}>
+          Read as {trimmed} ({another})
+        </button>
+      )}
       {offered !== null && <UseUnit unit={offered} label={labelFor(offered)} choose={chooseUnit} />}
     </>
   );

@@ -509,6 +509,22 @@ describe('every field a save sends (#304)', () => {
     expect([change.mine, change.current]).toEqual(['2 cups sugar', '2 cups sugar']);
   });
 
+  it('takes two amounts typed again for a change, but the same new ones on both sides for one edit', () => {
+    // "1 lb 2 oz" saved as 1 lb, then typed again to be read as the sum.
+    const base = withLine({ quantity_text: '1 lb 2 oz', quantity: 1, unit: 'lb' });
+    expect(changedFields(base, typed(base, { known: undefined }), base)).toHaveLength(1);
+    expect(changedFields(base, base, base)).toEqual([]);
+
+    const other = withLine({ quantity_text: '1 lb', quantity: 1, unit: 'lb' });
+    const mine = typed(other, { quantityText: '1 lb 2 oz' });
+    const change = onlyChange(
+      other,
+      mine,
+      withLine({ quantity_text: '1 lb 2 oz', quantity: 1.125, unit: 'lb' }),
+    );
+    expect(change.mine).toBe(change.current);
+  });
+
   it('does not say what number the server will read from a text', () => {
     const base = withLine({ quantity_text: '2 cups', quantity: 2, unit: 'cup' });
     const change = onlyChange(base, typed(base, { unit: null }), base);

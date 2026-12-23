@@ -545,11 +545,13 @@ describe('a base with its variations', () => {
       ready('h', 'Eight', { dropped: 1 }),
       ready('i', 'Nine', { dropped: 2, proposal: cocoaProposal() }),
       ready('j', 'Ten', { failed: 'draft' }),
+      ready('k', 'Invented layer cake, '.repeat(3)),
     ];
     expect(batchCheck(more).notes).toEqual({
       h: 'A pairing you chose no longer applies: check “Its changes”. Or untick it.',
       i: '2 pairings you chose no longer apply: check “Its changes”. Still to do: check 2 points in “Its changes”. Or untick it.',
       j: 'Its draft could not be loaded: untick it, or reload to try again.',
+      k: 'Its name is too long (at most 50 characters): shorten it under “Its changes”.',
     });
     expect(batchCheck([ready('a', 'One', { ticked: false })])).toEqual({
       ready: false,

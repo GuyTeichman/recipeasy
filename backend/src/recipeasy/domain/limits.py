@@ -4,6 +4,10 @@ The API's bodies, the patch format, the export format, the import readers and th
 from here, so a value one of them accepts is never refused by another. A bound only one module uses stays there.
 """
 
+MAX_TITLE = 50
+"""The longest recipe title or variant name, the spaces around it aside: what a list, a heading and a phone show whole.
+Checked on what is typed or changed; a longer one saved before still loads, imports and restores."""
+
 MAX_DURATION_S = 366 * 24 * 60 * 60
 """The longest time of a recipe or a step: a year-long cure. Keeps a huge number out of SQLite's 64-bit INTEGER."""
 

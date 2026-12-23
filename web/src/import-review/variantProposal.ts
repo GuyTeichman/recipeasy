@@ -10,7 +10,7 @@ import type {
   StepPairIn,
   VariantProposalOut,
 } from '../api/generated/recipeasy.schemas';
-import { sentence } from '../recipe-form/draft';
+import { MAX_TITLE, sentence, titleProblem } from '../recipe-form/draft';
 import { nameKey } from '../recipe-form/names';
 
 /**
@@ -614,7 +614,9 @@ export function batchCheck(items: readonly BatchItem[]): {
             ? 'Give it a name.'
             : seen.has(key)
               ? 'Another variation has this name.'
-              : null;
+              : titleProblem(item.name) !== null
+                ? `Its name is too long (at most ${MAX_TITLE} characters): shorten it under “Its changes”.`
+                : null;
     if (key !== '') seen.add(key);
     if (note !== null) notes[item.id] = note;
   }

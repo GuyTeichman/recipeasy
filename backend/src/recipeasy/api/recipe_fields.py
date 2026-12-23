@@ -11,6 +11,7 @@ from recipeasy.domain.limits import (
     MAX_QUANTITY_TEXT,
     MAX_REVISION,
     MAX_SERVINGS,
+    MAX_TITLE,
     MIN_COMPLEXITY,
 )
 from recipeasy.domain.names import name_key
@@ -26,6 +27,12 @@ def _not_blank(value: str) -> str:
 
 
 Name = Annotated[str, AfterValidator(_not_blank)]
+_LENGTH = (
+    f'At most {MAX_TITLE} characters, the spaces around it aside; a longer one stored before may be sent back unchanged'
+)
+# Checked by the domain, which knows the stored one, so not a `max_length` here.
+Title = Annotated[Name, Field(description=_LENGTH)]
+VariantName = Annotated[Name, Field(description=f"Unique among the recipe's variants, compared by name key. {_LENGTH}")]
 Id = Annotated[str, Field(description='A lowercase uuid')]
 Index = Annotated[int, Field(ge=0)]
 Amount = Annotated[float, Field(gt=0, allow_inf_nan=False)]

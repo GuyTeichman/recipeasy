@@ -778,6 +778,68 @@ describe('variantErrorsToForm', () => {
   });
 });
 
+describe('an amount stored before "1 lb 2 oz" was summed', () => {
+  /** The shortbread with its sugar "1 lb 2 oz", stored as 1 lb. */
+  const old = () => {
+    const base = shortbread();
+    return {
+      ...base,
+      lines: base.lines.map((l) =>
+        l.id === 'l-sugar' ? { ...l, quantity_text: '1 lb 2 oz', quantity: 1, unit: 'lb' } : l,
+      ),
+    };
+  };
+  const initial = () => draftFromRecipe(old(), titles);
+  const operations = (patch: Partial<RecipeDraft['lines'][number]>) =>
+    diff(editLine(initial(), 'l-sugar', patch), { base: old(), initial: initial() }).operations;
+
+  it('goes along as stored with another change to its line', () => {
+    expect(operations({ prepNote: 'caster' })).toMatchObject([
+      {
+        op: 'replace_line',
+        line: { quantity_text: '1 lb 2 oz', quantity: 1, prep_note: 'caster' },
+      },
+    ]);
+  });
+
+  it('is read again once typed again, though the text is the base’s', () => {
+    expect(operations({ known: undefined })).toEqual([
+      {
+        op: 'replace_line',
+        line_id: 'l-sugar',
+        line: { quantity_text: '1 lb 2 oz', unit: 'lb', ingredient_id: 'i-sugar' },
+      },
+    ]);
+    // Nor once the server has said what it reads: 1 2/16, not the 1 stored.
+    const reading = { quantityText: '1 lb 2 oz', quantity: 1.125, unit: 'lb' };
+    expect(operations({ known: undefined, reading })).toHaveLength(1);
+  });
+
+  it('is no change typed again where the base holds what the text reads to', () => {
+    const summed = () => {
+      const base = old();
+      return {
+        ...base,
+        lines: base.lines.map((l) => (l.id === 'l-sugar' ? { ...l, quantity: 1.125 } : l)),
+      };
+    };
+    const start = draftFromRecipe(summed(), titles);
+    const typed = (patch: Partial<RecipeDraft['lines'][number]>) =>
+      diff(editLine(start, 'l-sugar', { known: undefined, ...patch }), {
+        base: summed(),
+        initial: start,
+      }).operations;
+    const reading = { quantityText: '1 lb 2 oz', quantity: 1.125, unit: 'lb' };
+    expect(typed({ reading })).toEqual([]);
+    // A reading of other text, or in another unit, says nothing of this one.
+    expect(typed({ reading: { ...reading, quantityText: '1 lb 3 oz' } })).toHaveLength(1);
+    expect(typed({ reading: { ...reading, unit: 'kg' } })).toHaveLength(1);
+    expect(typed({ reading, prepNote: 'caster' })).toMatchObject([
+      { op: 'replace_line', line: { quantity: 1.125, prep_note: 'caster' } },
+    ]);
+  });
+});
+
 describe('review fixes', () => {
   it('makes no replacement for an amount typed back to the base’s text', () => {
     // The variant replaced the sugar with 30 g; the cook types the base's "50 g" back.

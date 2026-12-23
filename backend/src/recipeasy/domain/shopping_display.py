@@ -308,6 +308,8 @@ def _total_line(total: Total, ingredient_id: str | None) -> IngredientLine:
         id='total',
         position=0,
         quantity=entered.amount,
+        quantity_text=None if entered.typed is None else entered.typed[0],
+        scaled_by=1.0 if entered.typed is None else entered.typed[1],
         unit=entered.unit,
         item_size=None if entered.item_size is None else entered.item_size.value,
         ingredient_id=ingredient_id,

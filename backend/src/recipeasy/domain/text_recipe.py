@@ -61,7 +61,7 @@ MAX_TEXT_LINES = 3_000  # lines of it read
 MAX_CANDIDATE_LENGTH = 200  # longer lines are prose, never an ingredient or a heading: not parsed
 MAX_UNHEADED_STEPS = 30  # steps read after the ingredients when no heading names the method
 MIN_UNHEADED_RUN = 3  # lines in a row with an amount that make a block with no heading: fewer could be stray counts
-MAX_TITLE = 100
+_MAX_TITLE_LINE = 100  # a longer line of the text is no title
 _MIN_SENTENCE_WORDS = 4  # a step with no closing stop still has a few words
 MAX_PAGE_NAMES = 3  # lines in a row with no amount kept in a page's list: more is a menu or a footer
 _MAX_NAMES_BEFORE_STEPS = 8  # lines of a typed paragraph with no amount, before the method, still taken for ingredients
@@ -783,7 +783,8 @@ def _clean_title(title: str | None) -> str | None:
     if title is None:
         return None
     title = ' '.join(draft_schema.clean_text(title).split())
-    return title[:MAX_TITLE].rstrip() or None
+    # What a draft holds: a title longer than a recipe's may be is the cook's to shorten in the review, never cut here.
+    return title[: draft_schema.MAX_NAME].rstrip() or None
 
 
 def _title_before(lines: list[_Line], first_ingredient: int) -> str | None:
@@ -791,7 +792,7 @@ def _title_before(lines: list[_Line], first_ingredient: int) -> str | None:
     for line in reversed(lines[max(0, first_ingredient - _TITLE_LOOKBACK) : first_ingredient]):
         text = line.text
         if (
-            len(text) <= MAX_TITLE
+            len(text) <= _MAX_TITLE_LINE
             and not _is_heading(text)
             and not any(ch.isdigit() for ch in text)
             and not _SENTENCE_END.search(text)

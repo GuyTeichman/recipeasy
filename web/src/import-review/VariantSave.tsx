@@ -18,7 +18,7 @@ import type {
   VariantProposalIn,
   VariantProposalOut,
 } from '../api/generated/recipeasy.schemas';
-import { sentence } from '../recipe-form/draft';
+import { sentence, titleProblem } from '../recipe-form/draft';
 import { type Choices, FRESH, forgetChoices, updateChoices, useChoices } from './choices';
 import { notKeptText } from './stepPhotos';
 import {
@@ -481,6 +481,7 @@ export function SaveAsVariant({
   const acknowledged =
     shown !== undefined && proposal.dropped === 0 && choices.accepted === proposalSignature(shown);
   const baseProblems = shown?.base.problems ?? [];
+  const nameTooLong = titleProblem(shownName);
   const save = async () => {
     if (shown === undefined) return;
     setSaving(true);
@@ -509,6 +510,7 @@ export function SaveAsVariant({
     proposal.error !== null ||
     baseProblems.length > 0 ||
     shownName.trim() === '' ||
+    nameTooLong !== null ||
     proposal.unread ||
     ((shown.problems.length > 0 || proposal.dropped > 0) && !acknowledged);
   return (
@@ -593,8 +595,15 @@ export function SaveAsVariant({
               dir="auto"
               type="text"
               value={shownName}
+              aria-invalid={nameTooLong !== null || undefined}
+              aria-describedby={nameTooLong !== null ? `${id}-name-error` : undefined}
               onChange={(event) => update({ name: event.target.value })}
             />
+            {nameTooLong !== null && (
+              <span id={`${id}-name-error`} className="field-error">
+                {nameTooLong}
+              </span>
+            )}
           </div>
           {shown.base.kind === 'import' && (
             <p className="field-hint">

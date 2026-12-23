@@ -18,7 +18,7 @@ from recipeasy import photos
 from recipeasy.api.auth import Owner
 from recipeasy.api.deps import Connection, DataDir
 from recipeasy.api.errors import CONFLICT, NOT_FOUND
-from recipeasy.api.recipe_fields import Id, Name
+from recipeasy.api.recipe_fields import Id, Name, VariantName
 from recipeasy.api.recipe_responses import RecipeOut
 from recipeasy.api.variant_portions import OperationIn, stored_operations
 from recipeasy.api.variants import OPERATIONS_DESCRIPTION, VariantOut
@@ -205,7 +205,7 @@ class SaveAsVariantIn(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
     base_recipe_id: Id
-    name: Name = Field(description="Unique among the base's variants, compared by name key")
+    name: VariantName
     operations: list[OperationIn] = Field(description=OPERATIONS_DESCRIPTION)
     updated_at: str | None = Field(
         default=None, description="The proposal's `draft_updated_at`: a draft edited since is a 409 (#290)"

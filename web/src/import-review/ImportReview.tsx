@@ -15,7 +15,7 @@ import type {
   UnitOut,
 } from '../api/generated/recipeasy.schemas';
 import type { SavedState } from '../pages/RecipeViewPage';
-import { type RecipeDraft, sentence } from '../recipe-form/draft';
+import { type FieldErrors, type RecipeDraft, sentence, titleProblem } from '../recipe-form/draft';
 import type { TakenNames } from '../recipe-form/names';
 import { readQuantity } from '../recipe-form/readQuantity';
 import { RecipeForm } from '../recipe-form/RecipeForm';
@@ -61,6 +61,12 @@ function baseOf(
       (job.recipe_id && recipeTitles.get(job.recipe_id)) || job.draft?.title || 'its base recipe',
     saved,
   };
+}
+
+/** The title's error when it is longer than a title may be, for the cook to shorten. */
+function titleErrors(title: string): FieldErrors {
+  const problem = titleProblem(title);
+  return problem === null ? {} : { title: problem };
 }
 
 /**
@@ -371,11 +377,14 @@ export function ImportReview({
               beforeActions={saveRecipeNote !== null && <p>{saveRecipeNote}</p>}
               actionsNote={saveRecipeNote !== null && progressNote}
               onDirtyChange={setDirty}
+              // Said at once, not only on saving: an imported title is never cut to fit.
+              initialErrors={titleErrors(initial.title)}
               onDraftChange={setCurrent}
               fieldNotes={unplaced === null ? notes : { ...notes, step_photos: { text: unplaced } }}
               takenNames={taken}
               aliasSuggestions={review.imported?.alias_suggestions}
               validate={(draft) => ({
+                ...titleErrors(draft.title),
                 ...reviewErrors(activeMarks(review.marks, initial, draft, checked)),
                 ...(unplaced !== null && { step_photos: PLACE_BEFORE_SAVING }),
               })}

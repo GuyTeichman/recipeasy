@@ -67,7 +67,7 @@ from recipeasy.domain.catalogue import Ingredient, IngredientCategory, ItemSize,
 from recipeasy.domain.inflection import IRREGULAR_PLURALS, fold_unit
 from recipeasy.domain.ingredient_parser import amount_word
 from recipeasy.domain.names import name_key
-from recipeasy.domain.ranges import scaled_low_end
+from recipeasy.domain.ranges import compound_amount, scaled_low_end
 from recipeasy.domain.recipe import IngredientLine
 from recipeasy.domain.scaling import ScaledTree, ScalingError
 from recipeasy.domain.translation import Translation, kitchen_weights, translate_total
@@ -129,6 +129,9 @@ class Entered:
     item_size: ItemSize | None
     region: Region | None
     amount: float
+    # A part's text giving two units ("1 lb 2 oz"), and what it is multiplied by to give the total: so the total is
+    # shown in both, as that line is. None when no part was typed so.
+    typed: tuple[str, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -687,7 +690,17 @@ def _entered(parts: list[ShoppingPart], ingredient: Ingredient | None) -> Entere
     (key,) = keys
     assert key is not None
     unit, size, region = key
-    return Entered(unit, size, region, sum(part.line.quantity or 0.0 for part in parts))
+    amount = sum(part.line.quantity or 0.0 for part in parts)
+    return Entered(unit, size, region, amount, _typed_in_two_units(parts, amount))
+
+
+def _typed_in_two_units(parts: list[ShoppingPart], amount: float) -> tuple[str, float] | None:
+    for line in (part.line for part in parts):
+        compound = None if line.quantity_text is None else compound_amount(line.quantity_text, line.unit)
+        # A line stored when only its first number was read is what its number says, not its text.
+        if compound is not None and math.isclose(compound.quantity * line.scaled_by, line.quantity or 0, rel_tol=1e-6):
+            return line.quantity_text, amount / compound.quantity
+    return None
 
 
 def _entered_key(

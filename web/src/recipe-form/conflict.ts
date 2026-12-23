@@ -11,6 +11,7 @@ import {
   type LineItem,
   type RecipeDraft,
   type StepDraft,
+  maybeTwoAmounts,
   textUnchanged,
   toRequest,
 } from './draft';
@@ -230,7 +231,9 @@ const comparable = (value: unknown) =>
  * id. A step's inputs are named by id, not by position, and in no order (they are a set).
  *
  * The number of an amount just typed is not sent: the server reads it from the text. It counts as
- * the one `stored` has for the same line, text and unit, so the same edit made twice is the same.
+ * the one `stored` has for the same line, text and unit, so the same edit made twice is the same. Not
+ * for the text the line had all along, where it may hold two amounts: typed again, it can be read as
+ * another number than the one stored with it (`typedAmount`).
  */
 function sentBody(draft: RecipeDraft, stored: RecipeDraft[] = []) {
   const storedLines = stored.flatMap((other) => other.lines);
@@ -249,7 +252,12 @@ function sentBody(draft: RecipeDraft, stored: RecipeDraft[] = []) {
           other.quantityText === line.quantityText &&
           other.unit === line.unit,
       );
-      return same === undefined ? line : { ...line, known: same.known };
+      const readAgain =
+        maybeTwoAmounts(line.quantityText) &&
+        stored
+          .at(-1)
+          ?.lines.some((o) => idOf(o) === idOf(line) && o.quantityText === line.quantityText);
+      return same === undefined || readAgain ? line : { ...line, known: same.known };
     }),
   });
   const lineIds = draft.lines.map(idOf);

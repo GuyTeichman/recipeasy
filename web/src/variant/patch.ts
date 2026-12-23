@@ -21,6 +21,7 @@ import type {
 import {
   draftFromRecipe,
   type LineDraft,
+  maybeTwoAmounts,
   portionedInputs,
   type RecipeDraft,
   type TagDraft,
@@ -128,10 +129,21 @@ function lineBody(request: LineRequest): Record<string, unknown> {
 /**
  * A line as `base` would read it: when its amount text is the base line's own, it means the base's
  * quantity, so typing the base's text back is no change (the form only knows quantities it loaded).
+ * But for text that may hold two amounts, typed again: the base may hold only the first (`typedAmount`),
+ * so it is no change only once the server's `reading` of it is the base's number.
  */
-function againstBase(request: LineRequest, base: LineRequest): LineRequest {
+function againstBase(
+  request: LineRequest,
+  base: LineRequest,
+  reading: LineDraft['reading'],
+): LineRequest {
   const text = request.quantity_text;
   if (text === null || text !== base.quantity_text || !('quantity' in base)) return request;
+  const readAsBase =
+    reading?.quantityText.trim() === text &&
+    reading.unit === request.unit &&
+    reading.quantity === base.quantity;
+  if (!('quantity' in request) && maybeTwoAmounts(text) && !readAsBase) return request;
   return { ...request, quantity: base.quantity };
 }
 
@@ -150,6 +162,11 @@ export function targetOf(op: Operation): string | null {
 
 /** The variant id a line ends up with, or null for the sub-recipe itself. */
 const variantOf = (request: LineRequest) => request.sub_recipe_variant_id ?? null;
+
+/** Whether the cook typed in a line's amount since `before`, if only to have it read again. */
+const amountTyped = (before: LineDraft, line: LineDraft) =>
+  before.quantityText !== line.quantityText ||
+  (before.known !== undefined && line.known === undefined && maybeTwoAmounts(line.quantityText));
 
 /** A draft line's fields that the form edits, for "did the cook touch it?". */
 const lineState = (line: LineDraft) =>
@@ -318,7 +335,7 @@ export function diffToOperations(input: DiffInput): Diff {
         // Not edited: sent back exactly as stored, so the server sees nothing new.
         previousFor(id).forEach((op) => add(op, origin));
       } else {
-        const asBase = againstBase(request, baseLine);
+        const asBase = againstBase(request, baseLine, line.reading);
         const replaced = !sameBody(asBase, baseLine);
         if (replaced) {
           add({ op: 'replace_line', line_id: id, line: lineBody(asBase) }, origin);
@@ -330,7 +347,7 @@ export function diffToOperations(input: DiffInput): Diff {
           add({ op: 'switch_sub_variant', line_id: id, variant_id: variantOf(request) }, origin);
         }
         // A rescale applies to the amount as typed; once the cook retypes the amount, it goes.
-        if (before !== undefined && before.quantityText === line.quantityText) {
+        if (before !== undefined && !amountTyped(before, line)) {
           previousFor(id)
             .filter((op) => op.op === 'rescale_line')
             .forEach((op) => add(op, origin));
@@ -352,7 +369,7 @@ export function diffToOperations(input: DiffInput): Diff {
         if (variantOf(request) !== null) {
           add({ op: 'switch_sub_variant', line_id: id, variant_id: variantOf(request) }, origin);
         }
-        if (before !== undefined && before.quantityText === line.quantityText) {
+        if (before !== undefined && !amountTyped(before, line)) {
           stored.filter((op) => op.op === 'rescale_line').forEach((op) => add(op, origin));
         }
       }

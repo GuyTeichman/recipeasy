@@ -1548,7 +1548,7 @@ export interface LineIn {
   group_label?: string | null;
   /** As typed ("2-3", "a pinch"). A number or range in it must agree with `quantity` (a range ends at it), or a bracketed amount in `unit` must ("1 stick (113 g)" saved as 113 g) */
   quantity_text?: string | null;
-  /** For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, or a lone bracketed amount in `unit`; null when the text has none; refused when the text names another unit than `unit`, as '1/2 cup' on a line in g) */
+  /** For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, an amount in two units as their sum ('1 lb 2 oz' in lb is 1.125), or a lone bracketed amount in `unit`; null when the text has none; refused when the text names another unit than `unit`, as '1/2 cup' on a line in g) */
   quantity?: number | null;
   /** A unit name or alias, or free text; null is a bare count. On a sub-recipe line a multiple: 'x', '×', 'times', 'recipe(s)', 'batch(es)' or null, all stored as 'x' */
   unit?: string | null;
@@ -1637,6 +1637,7 @@ export interface TagIn {
  * A reviewed import to save: a new recipe, its steps naming the import's photos on them.
  */
 export interface ImportSaveIn {
+  /** At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged */
   title: string;
   description?: string | null;
   yield_quantity?: number | null;
@@ -1984,7 +1985,7 @@ export interface LinePairingOut {
 export interface LineReplace {
   group_label: string | null;
   quantity_text: string | null;
-  /** For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, or a lone bracketed amount in `unit`; null when the text has none; refused when the text names another unit than `unit`, as '1/2 cup' on a line in g) */
+  /** For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, an amount in two units as their sum ('1 lb 2 oz' in lb is 1.125), or a lone bracketed amount in `unit`; null when the text has none; refused when the text names another unit than `unit`, as '1/2 cup' on a line in g) */
   quantity?: number | null;
   unit: string | null;
   item_size: ItemSize | null;
@@ -2417,6 +2418,7 @@ export interface StepIn {
  * A new recipe (POST), optionally under an id the client minted.
  */
 export interface RecipeCreate {
+  /** At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged */
   title: string;
   description?: string | null;
   yield_quantity?: number | null;
@@ -2629,6 +2631,7 @@ export interface StepReplace {
  * it (edited and reordered freely); ones without an id are new; stored ones left out are deleted.
  */
 export interface RecipeReplace {
+  /** At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged */
   title: string;
   description: string | null;
   yield_quantity: number | null;
@@ -3010,7 +3013,7 @@ export interface SetMeta {
 export interface SaveAsVariantIn {
   /** A lowercase uuid */
   base_recipe_id: string;
-  /** Unique among the base's variants, compared by name key */
+  /** Unique among the recipe's variants, compared by name key. At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged */
   name: string;
   /** The patch, applied in order: each operation targets a line, step or tag of the base by its id. Lines and steps an operation adds carry a new lowercase uuid the client mints. A step body's portion may be sent as typed text ({"text": "½ cup"}): it is read against the line as the operations before it leave it, and stored as {kind, value, unit} */
   operations: (
@@ -3723,7 +3726,7 @@ export interface UserCreate {
  * A new variant of the recipe.
  */
 export interface VariantIn {
-  /** Unique among the recipe's variants, compared by name key */
+  /** Unique among the recipe's variants, compared by name key. At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged */
   name: string;
   /** The patch, applied in order: each operation targets a line, step or tag of the base by its id. Lines and steps an operation adds carry a new lowercase uuid the client mints. A step body's portion may be sent as typed text ({"text": "½ cup"}): it is read against the line as the operations before it leave it, and stored as {kind, value, unit} */
   operations?: (
@@ -3899,7 +3902,7 @@ export interface VariantRef {
  * The full replacement for a variant (PUT): the name and the operations are required.
  */
 export interface VariantReplace {
-  /** Unique among the recipe's variants, compared by name key */
+  /** Unique among the recipe's variants, compared by name key. At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged */
   name: string;
   /** The patch, applied in order: each operation targets a line, step or tag of the base by its id. Lines and steps an operation adds carry a new lowercase uuid the client mints. A step body's portion may be sent as typed text ({"text": "½ cup"}): it is read against the line as the operations before it leave it, and stored as {kind, value, unit} */
   operations: (

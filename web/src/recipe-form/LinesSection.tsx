@@ -9,6 +9,7 @@ import {
   pickedItem,
   removeLine,
   textUnchanged,
+  typedAmount,
 } from './draft';
 import { type FormTools, inputId } from './formTools';
 import { IngredientPicker } from './IngredientPicker';
@@ -137,7 +138,7 @@ export function LineFields({
             {...field(`${path}.quantity_text`)}
             placeholder="e.g. 1 1/2"
             value={line.quantityText}
-            onChange={(event) => change({ quantityText: event.target.value }, 'quantity_text')}
+            onChange={(event) => change(typedAmount(line, event.target.value), 'quantity_text')}
           />
         </div>
         <div className="field unit">
@@ -181,6 +182,16 @@ export function LineFields({
           known={textUnchanged(line) ? line.known?.quantity : undefined}
           readQuantity={readQuantity}
           chooseUnit={(unit) => change({ unit }, 'unit', 'quantity_text')}
+          readAgain={() => change({ known: undefined }, 'quantity_text')}
+          onRead={(quantity) => {
+            const { quantityText, unit, reading } = line;
+            if (
+              reading?.quantityText !== quantityText ||
+              reading.unit !== unit ||
+              reading.quantity !== quantity
+            )
+              change({ reading: { quantityText, quantity, unit } });
+          }}
         />
       )}
       {errorFor(`${path}.unit`)}

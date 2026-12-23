@@ -305,17 +305,14 @@ def test_a_parsed_amount_saves_as_it_is_read(text, expected):
         '1 cup less 2 tbsp flour',
         '1 cup flour plus 2 tbsp',  # added after the name
         '1 cup flour minus 1 tbsp',
-        '1 lb 2 oz beef',  # two amounts of one kind, added with no word between: 510 g, never 1 lb
-        '1 lb. 2 oz. beef',
-        '1lb2oz beef',
-        '2 pounds 4 ounces beef',
         '1 to 2 lb 4 oz beef',
-        '1 kg 200 g flour',
-        '1 cup 2 tbsp flour',
-        '1 pint 3 fl oz milk',
+        '1 lb 200 g beef',  # one kind, in two systems
+        '1 lb 2 oz 3 g beef',  # three parts
+        '1 lb 2-3 oz beef',
+        '1 lb 2 oz to 1 lb 4 oz beef',
+        '1 lb 2 oz plus 1 tbsp beef',
+        '2 oz 1 lb beef',
         '1 cup (240 ml) 2 tbsp milk',
-        '1 lb 2 oz/510 g beef',
-        '1 lb 2 oz (510 g) beef',  # as "1 cup plus 2 tbsp (150 g) flour" is
         '2 and 1/2 cups flour',
         '2 and a half cups flour',
         '2 or 3 eggs',  # a range the save-time reader cannot read
@@ -675,3 +672,55 @@ def test_an_assembly_line_is_a_portion_of_the_recipe_it_names(text, quantity_tex
 
 def test_a_multiple_word_alone_is_no_ingredient():
     assert parse_ingredient_line('1 batch').status is ParseStatus.UNPARSED
+
+
+# ---- one amount in two units ----
+
+
+@pytest.mark.parametrize(
+    ('text', 'quantity_text', 'quantity', 'unit', 'name'),
+    [
+        ('1 lb 2 oz beef', '1 lb 2 oz', 1.125, 'lb', 'beef'),  # 2/16
+        ('1 lb 15 oz beef', '1 lb 15 oz', 1.9375, 'lb', 'beef'),  # never "1 lb, said again"
+        ('1 lb. 2 oz. beef', '1 lb. 2 oz.', 1.125, 'lb', 'beef'),
+        ('1lb2oz beef', '1lb2oz', 1.125, 'lb', 'beef'),
+        ('2 pounds 4 ounces beef', '2 pounds 4 ounces', 2.25, 'lb', 'beef'),
+        ('1 kg 200 g flour', '1 kg 200 g', 1.2, 'kg', 'flour'),
+        ('1 cup 2 tbsp of flour', '1 cup 2 tbsp', 1.125, 'us_cup', 'flour'),
+        ('1 cup 2 T butter', '1 cup 2 T', 1.125, 'us_cup', 'butter'),
+        ('1 pint 4 fl oz milk', '1 pint 4 fl oz', 1.25, 'us_pint', 'milk'),
+        ('1 lb 2 oz/510 g beef', '1 lb 2 oz/510 g', 1.125, 'lb', 'beef'),
+        # A dual unit: 18 oz are 510.3 g, so the metric amount is the line's, as "18 oz (510 g)" would be.
+        ('1 lb 2 oz (510 g) beef', '1 lb 2 oz (510 g)', 510, 'g', 'beef'),
+        ('1 lb 2 oz beef (510 g)', '1 lb 2 oz (510 g)', 510, 'g', 'beef'),
+        ('Beef 1 lb 2 oz', '1 lb 2 oz', 1.125, 'lb', 'Beef'),
+    ],
+)
+def test_an_amount_in_two_units_is_read_as_their_sum(text, quantity_text, quantity, unit, name):
+    parsed = parse_ingredient_line(text)
+    assert (parsed.status, parsed.quantity_text, parsed.unit, parsed.name) == (
+        ParseStatus.PARSED,
+        quantity_text,
+        unit,
+        name,
+    )
+    assert parsed.quantity == pytest.approx(quantity, rel=1e-12)
+    # What saving the line reads from its text alone.
+    assert quantity_from_text(quantity_text, unit=unit) == parsed.quantity
+
+
+def test_a_volume_after_a_weight_is_left_in_the_name_to_check():
+    # Not one kind, so not a sum; the text stays in sight, in a name marked as assumed.
+    parsed = parse_ingredient_line('1 lb 2 cups beef')
+    assert (parsed.quantity, parsed.unit, parsed.name) == (1, 'lb', '2 cups beef')
+    assert parsed.confidence['name'] is Confidence.MEDIUM
+
+
+def test_a_uk_pint_and_fluid_ounces_are_summed_as_uk_measures():
+    parsed = parse_ingredient_line('1 pint 5 fl oz milk', customary='uk')
+    assert (parsed.quantity, parsed.unit) == (1.25, 'uk_pint')  # 20 fl oz in the pint
+
+
+def test_an_amount_in_two_units_that_its_bracket_contradicts_is_not_claimed():
+    parsed = parse_ingredient_line('1 lb 2 oz (900 g) beef')
+    assert (parsed.quantity, parsed.unit, parsed.confidence['quantity']) == (None, None, Confidence.LOW)

@@ -25,7 +25,12 @@ import type {
 } from '../api/generated/recipeasy.schemas';
 import { useOffline } from '../offline/connection';
 import { SYNC_HEADER } from '../offline/swFetch';
-import { draftFromRecipe, type RecipeDraft, validateDraft } from '../recipe-form/draft';
+import {
+  draftFromRecipe,
+  type RecipeDraft,
+  titleProblem,
+  validateDraft,
+} from '../recipe-form/draft';
 import { RECIPE_FIELDS, RECIPE_PATHS } from '../recipe-form/fields';
 import { photoErrorText } from '../recipe-form/photoChanges';
 import { FormErrors } from '../recipe-form/RecipeForm';
@@ -318,6 +323,11 @@ function VariantEditor({
     if (trimmed === '') {
       setNameError('Give the variant a name: a short label such as “vegan” is enough.');
       throw saveError('give the variant a name');
+    }
+    const tooLong = titleProblem(trimmed, variant?.name);
+    if (tooLong !== null) {
+      setNameError(tooLong);
+      throw saveError('the variant’s name is too long');
     }
     setNameError(null);
     // The patch is worked out from the one the editor opened on; saving over one stored since (in

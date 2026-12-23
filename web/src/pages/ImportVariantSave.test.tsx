@@ -438,6 +438,12 @@ describe('a variation’s review page', () => {
     });
     fireEvent.click(screen.getByLabelText('I have checked these: save the variant as proposed'));
     expect(save).toBeEnabled();
+    // A name as long as an imported title may be is said to be too long, not cut.
+    const name = within(proposalSection()).getByLabelText('Variant name');
+    fireEvent.change(name, { target: { value: 'Lemon sponge '.repeat(5) } }); // 64 without its last space
+    expect(name).toHaveAccessibleDescription('At most 50 characters, and this is 64: shorten it.');
+    expect(save).toBeDisabled();
+    fireEvent.change(name, { target: { value: ' Lemon sponge ' } });
     fireEvent.click(save);
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-sponge'));
