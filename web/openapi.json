@@ -6793,7 +6793,7 @@
           },
           "reason": {
             "$ref": "#/components/schemas/ProblemReason",
-            "description": "'no_ingredient' when it is not matched to the catalogue yet"
+            "description": "'no_ingredient' when it is not matched to your catalogue yet: it may be there under another name"
           },
           "after_line_id": {
             "anyOf": [

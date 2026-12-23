@@ -269,7 +269,7 @@ export interface BaseUnreadLineOut {
   /** Its index in the base draft's `lines` */
   index: number;
   text: string;
-  /** 'no_ingredient' when it is not matched to the catalogue yet */
+  /** 'no_ingredient' when it is not matched to your catalogue yet: it may be there under another name */
   reason: ProblemReason;
   /** The `base_lines` line just before it; null when it comes first */
   after_line_id: string | null;

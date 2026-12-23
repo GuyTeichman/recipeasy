@@ -202,7 +202,7 @@ PLAIN = PLUM | {
 }
 
 
-def test_a_base_ingredient_not_in_the_catalogue_is_shown_then_resolved_and_paired(page: Page, start, tmp_path):
+def test_a_base_ingredient_not_matched_to_the_catalogue_is_shown_then_resolved_and_paired(page: Page, start, tmp_path):
     """The variation replaces the one base ingredient no catalogue has (#318): seen at once, paired once created."""
     reply = tmp_path / 'reply.json'
     reply.write_text(json.dumps({'recipes': [PLUM, PLAIN]}), encoding='utf-8')
@@ -217,7 +217,7 @@ def test_a_base_ingredient_not_in_the_catalogue_is_shown_then_resolved_and_paire
     base_url = page.url
     variations = page.get_by_role('region', name='Its variations')
     variations.get_by_text('Its changes', exact=True).click()
-    expect(variations.locator('.change-unread')).to_contain_text('Not in your catalogue yet')
+    expect(variations.locator('.change-unread')).to_contain_text('Not matched to your catalogue yet')
     expect(variations.get_by_role('button', name='Save base + all variations')).to_be_disabled()
 
     # The variation's page shows the puree in its place, and won't save; its link leads to the base.
@@ -226,7 +226,7 @@ def test_a_base_ingredient_not_in_the_catalogue_is_shown_then_resolved_and_paire
     save_as = page.locator('#variant-save')
     rows = save_as.locator('.proposal-row')
     unmatched = save_as.locator('.change-unread')
-    expect(unmatched).to_have_text('Not in your catalogue yet120 g invented plum puree')
+    expect(unmatched).to_have_text('Not matched to your catalogue yet120 g invented plum puree')
     expect(rows.filter(has_text='110 ml Water')).to_contain_text('Added')
     checked = save_as.get_by_label('I have checked these: save the variant as proposed')
     checked.check()

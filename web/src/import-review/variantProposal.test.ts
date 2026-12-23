@@ -301,11 +301,11 @@ describe('base ingredients that could not be compared yet (#318)', () => {
     expect(rows.map((row) => [row.label, row.before ?? row.after])).toEqual([
       ['Still to check in the base', '1 jar of something'],
       ['Amount changed (×1.25)', '200 g Plain flour'],
-      ['Not in your catalogue yet', '120 g plum puree'],
-      ['Not in your catalogue yet', '80 g fig paste'],
+      ['Not matched to your catalogue yet', '120 g plum puree'],
+      ['Not matched to your catalogue yet', '80 g fig paste'],
       ['Added', '30 g Cocoa powder, sifted'],
       ['Kept from the base', '100 g Butter'],
-      ['Not in your catalogue yet', '9 g dust'],
+      ['Not matched to your catalogue yet', '9 g dust'],
       ['Kept from the base', '150 g Caster sugar'],
     ]);
     expect(rows[2]).toMatchObject({
@@ -324,10 +324,10 @@ describe('base ingredients that could not be compared yet (#318)', () => {
       ['Nothing in the base: a new one', false],
       ['1 jar of something (still to check in the base)', true],
       ['200 g Plain flour', false],
-      ['120 g plum puree (not in your catalogue yet)', true],
-      ['80 g fig paste (not in your catalogue yet)', true],
+      ['120 g plum puree (not matched to your catalogue yet)', true],
+      ['80 g fig paste (not matched to your catalogue yet)', true],
       ['100 g Butter', false],
-      ['9 g dust (not in your catalogue yet)', true],
+      ['9 g dust (not matched to your catalogue yet)', true],
       ['150 g Caster sugar', false],
     ]);
     expect(pairChoices(proposal, 'step').some((choice) => choice.disabled)).toBe(false);

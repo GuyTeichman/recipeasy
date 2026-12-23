@@ -297,6 +297,52 @@ def test_a_proposal_says_what_would_refuse_its_base_and_the_save_agrees(client, 
     assert saved.status_code == (422 if expected else 201), saved.text
 
 
+CREAM_CHEESE = '0c5a3c41-f678-4307-abc6-422b00cad81b'  # Cream cheese (dairy, as butter is)
+RICOTTA = '4005b596-c40a-41fd-a0d7-d0c0bd977f92'  # Ricotta (dairy)
+
+
+@pytest.mark.parametrize(
+    ('resolved', 'base_line', 'change', 'basis'),
+    [
+        (RICOTTA, None, 'add', None),  # butter and ricotta are both dairy: a tie, never chosen for the cook
+        (EGG, 1, 'swap', 'category'),  # the butter is then the one dairy line: a guess again
+    ],
+)
+def test_a_swap_is_guessed_only_once_every_base_line_is_resolved(client, resolved, base_line, change, basis):
+    unresolved = {'text': '120 g invented ricotta', 'quantity_text': '120 g', 'quantity': 120, 'unit': 'g'}
+    base_draft = sponge_draft(lines=[*SPONGE_LINES[:2], unresolved, SPONGE_LINES[2]])
+    base = new_import(client, base_draft)
+    job = new_import(
+        client, {'title': 'Invented cheese sponge', 'lines': [line('100 g cheese', 100, 'g', CREAM_CHEESE)]}
+    )
+    body = {'base_import_id': base['id'], 'draft_holds': 'changes_only'}
+
+    held = propose(client, job['id'], body)
+
+    assert [line['text'] for line in held['base']['unread_lines']] == ['120 g invented ricotta']
+    assert held['lines'][0] == {
+        'base_line_id': None,
+        'draft_line': 0,
+        'change': 'add',
+        'certain': False,  # where it goes, with no line before it
+        'basis': None,
+    }
+    assert [p['change'] for p in held['lines'][1:]] == ['kept'] * 3  # flour, butter, sugar
+
+    base_draft['lines'][2] = unresolved | {'ingredient_id': resolved}
+    answer(client.put(f'/api/imports/{base["id"]}/draft', json=base_draft))
+    proposal = propose(client, job['id'], body)
+
+    assert (proposal['base']['unread_lines'], proposal['base']['problems']) == ([], [])
+    assert proposal['lines'][0] == {
+        'base_line_id': None if base_line is None else proposal['base_lines'][base_line]['id'],
+        'draft_line': 0,
+        'change': change,
+        'certain': False,
+        'basis': basis,
+    }
+
+
 def test_a_draft_a_model_read_as_a_variant_defaults_to_its_base_and_to_changes_only(client, sponge, data_dir):
     # The base import, saved as the sponge: a sibling's `variant_of_import` names it. Its draft lists only the
     # changes (more flour, cocoa), so nothing it leaves out is removed.

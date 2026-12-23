@@ -294,17 +294,11 @@ def test_a_draft_says_which_lines_it_was_read_without_and_where_they_sit():
     )
 
 
-@pytest.mark.parametrize(
-    ('after', 'group', 'paired'),
-    [
-        (L_FLOUR, None, False),  # between the flour and the butter: the oil may be in its place
-        (L_BUTTER, None, False),  # between the butter and the sugar: the same gap
-        (L_SUGAR, None, True),  # after the sugar: another gap
-        (L_FLOUR, 'For the icing', True),  # in another group
-    ],
-)
-def test_no_swap_is_guessed_by_place_where_a_base_line_could_not_be_read(after, group, paired):
-    # Oil between the flour and the sugar, where the base has butter and, maybe, a line not read yet.
+@pytest.mark.parametrize('after', [None, L_FLOUR, L_BUTTER, L_SUGAR])
+@pytest.mark.parametrize(('group', 'paired'), [(None, False), ('For the icing', True)])
+def test_no_swap_is_guessed_by_place_while_a_base_line_of_its_group_is_not_read(after, group, paired):
+    # Oil between the flour and the sugar, where the base has butter; the line not read may be the one it replaces,
+    # wherever that sits in the group, but not from another group.
     lines = base_lines()
     lines[1] = line('90 g oil', 90, 'g', OIL)
     unread = UnreadLine(1, '120 g plum puree', ProblemReason.NO_INGREDIENT, after, group)
@@ -316,6 +310,31 @@ def test_no_swap_is_guessed_by_place_where_a_base_line_could_not_be_read(after, 
     else:
         assert LinePairing(None, 1, 'add', True, None) in proposal.lines
         assert LinePairing(L_BUTTER, None, 'remove', True, None) in proposal.lines
+
+
+@pytest.mark.parametrize(
+    ('whole', 'unread_group', 'paired'),
+    [
+        (True, None, False),
+        (True, 'For the icing', True),  # the margarine is in no group: in a whole draft, not the icing's
+        (False, None, False),
+        (False, 'For the icing', False),  # a changes-only line with no group may be any group's
+    ],
+)
+def test_no_swap_is_guessed_by_category_while_a_base_line_it_may_replace_is_not_read(whole, unread_group, paired):
+    # 250 g flour is the base's flour, x1.25, for certain. Margarine is dairy like the butter, but the line not read
+    # may be dairy too. It comes last, so its place says nothing.
+    lines = [line('250 g flour', 250, 'g', FLOUR), line('100 g margarine', 100, 'g', MARGARINE)]
+    unread = UnreadLine(4, '120 g invented ricotta', ProblemReason.NO_INGREDIENT, L_EGGS, unread_group)
+
+    proposal = propose(
+        BASE, reading(draft(lines)), whole=whole, category_of=CATEGORIES.get, new_id=ids(), base_unread=[unread]
+    )
+
+    assert proposal.lines[0] == LinePairing(L_FLOUR, 0, 'rescale', True, 'ingredient')
+    assert proposal.lines[1] == (
+        LinePairing(L_BUTTER, 1, 'swap', False, 'category') if paired else LinePairing(None, 1, 'add', True, None)
+    )
 
 
 def test_a_swap_in_the_same_category_pairs_even_out_of_place():

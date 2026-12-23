@@ -52,7 +52,9 @@ const LABELS: Record<Pairing['change'], [RowStatus, string]> = {
 type UnreadLine = VariantProposalOut['base']['unread_lines'][number];
 
 const unreadLabel = (line: UnreadLine) =>
-  line.reason === 'no_ingredient' ? 'Not in your catalogue yet' : 'Still to check in the base';
+  line.reason === 'no_ingredient'
+    ? 'Not matched to your catalogue yet'
+    : 'Still to check in the base';
 
 /** A draft line in a few words: its amount and what it names, as the cook has picked it. */
 export function draftLineText(

@@ -293,7 +293,7 @@ describe('a variation’s review page', () => {
     expect(section).toHaveTextContent('Saves Invented sponge as a recipe too');
   });
 
-  it('shows a base ingredient not in the catalogue, where to add it, and holds the save (#318)', async () => {
+  it('shows a base ingredient not matched to the catalogue, where to fix it, and holds the save (#318)', async () => {
     // The base's puree, after its flour, has no ingredient picked; the lemon may replace it.
     const base = {
       ...STAND_IN,
@@ -324,8 +324,8 @@ describe('a variation’s review page', () => {
     );
     const { unmount } = renderApp('/imports/j-lemon');
 
-    const row = (await screen.findByText('Not in your catalogue yet')).closest('li')!;
-    expect(row).toHaveTextContent('Not in your catalogue yet120 g plum puree');
+    const row = (await screen.findByText('Not matched to your catalogue yet')).closest('li')!;
+    expect(row).toHaveTextContent('Not matched to your catalogue yet120 g plum puree');
     expect(row.previousElementSibling).toHaveTextContent('200 g Plain flour');
     const section = proposalSection();
     expect(section).toHaveTextContent(
@@ -337,7 +337,7 @@ describe('a variation’s review page', () => {
     // Seen where the cook would pair the lemon with it, but not to be picked yet.
     expect(
       within(section).getByRole('option', {
-        name: '120 g plum puree (not in your catalogue yet)',
+        name: '120 g plum puree (not matched to your catalogue yet)',
       }),
     ).toBeDisabled();
     expect(section).toHaveTextContent(
@@ -351,7 +351,7 @@ describe('a variation’s review page', () => {
     proposal = lemonProposal({ problems: [] });
     renderApp('/imports/j-lemon');
     await waitFor(() => expect(save()).toBeEnabled());
-    expect(screen.queryByText('Not in your catalogue yet')).toBeNull();
+    expect(screen.queryByText('Not matched to your catalogue yet')).toBeNull();
   });
 
   it('says before saving that the step photos chosen are not kept (#310)', async () => {

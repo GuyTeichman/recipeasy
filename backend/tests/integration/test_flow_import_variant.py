@@ -335,7 +335,7 @@ PLAIN = PLUM | {
 }
 
 
-def test_a_base_ingredient_not_in_the_catalogue_is_shown_until_resolved_then_replaced(client, extractor):
+def test_a_base_ingredient_not_matched_to_the_catalogue_is_shown_until_resolved_then_replaced(client, extractor):
     """The base's puree is in no catalogue: shown, not compared, and nothing saves until it is resolved (#318)."""
     extractor.replies = [ok(recipes(PLUM, PLAIN))]
     base = client.post('/api/imports/file', files={'file': ('card.pdf', PDF, 'application/pdf')}).json()['id']
