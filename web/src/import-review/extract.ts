@@ -61,7 +61,7 @@ export function whereText(extraction: ExtractionOut): string {
 }
 
 /** Dollars, rounded up to the cent. */
-function dollars(usd: number): string {
+export function dollars(usd: number): string {
   const cents = Math.ceil(Math.round(usd * 1_000_000) / 10_000);
   return `$${(cents / 100).toFixed(2)}`;
 }

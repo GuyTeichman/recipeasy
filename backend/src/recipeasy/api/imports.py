@@ -21,6 +21,7 @@ from recipeasy import imports, photos
 from recipeasy.api.auth import Owner
 from recipeasy.api.deps import Connection, DataDir
 from recipeasy.api.errors import CONFLICT, NOT_FOUND, TOO_LARGE, UNSUPPORTED, CodedError, CodedMessage, ErrorMessage
+from recipeasy.api.model_errors import model_call_errors
 from recipeasy.api.recipe_fields import Id
 from recipeasy.api.recipe_photos import (
     PHOTO_MULTIPART_OVERHEAD,
@@ -36,7 +37,6 @@ from recipeasy.domain import draft as draft_schema
 from recipeasy.domain import model_draft, schema_org
 from recipeasy.domain.draft import MAX_IMPORT_STEP_PHOTOS, NOT_STORED, Draft, DraftLine
 from recipeasy.domain.errors import InvalidFieldError, NotFoundError
-from recipeasy.domain.extractor import DocumentRefusedError, ExtractionFailedError
 from recipeasy.domain.html_text import page_text
 from recipeasy.domain.ranges import QuantityTextError, quantity_from_text
 from recipeasy.domain.recipe import MAX_STEP_PHOTOS
@@ -435,7 +435,6 @@ _EXTRACT_ERRORS = {
     502: {'model': CodedMessage, 'description': '`model_unreachable`, `model_auth` or `model_failed`; nothing changed'},
     503: {'model': CodedMessage, 'description': '`extraction_off`, or `model_busy` (with Retry-After)'},
 }
-_FAILURES = {'unreachable': 'model_unreachable', 'auth': 'model_auth', 'failed': 'model_failed', 'busy': 'model_busy'}
 
 
 class ExtractionEstimate(BaseModel):
@@ -490,28 +489,17 @@ def extract_import(
     if extractor is None:
         raise CodedError(503, 'extraction_off', 'Model extraction is off: set RECIPEASY_EXTRACT_PROVIDER to turn it on')
     try:
-        model_extraction.extract_job(
-            conn, data_dir, job_id, extractor, slot=request.app.state.extraction, replace=replace,
-            budget=request.app.state.budget,
-        )  # fmt: skip
-    except model_budget.BudgetExceededError as exc:
-        raise CodedError(402, 'over_budget', str(exc)) from exc
-    except model_budget.OverLimitError as exc:
-        raise CodedError(422, 'over_import_cap', str(exc)) from exc
-    except model_extraction.ExtractionRunningError as exc:
-        raise CodedError(409, 'extraction_running', str(exc)) from exc
+        with model_call_errors():
+            model_extraction.extract_job(
+                conn, data_dir, job_id, extractor, slot=request.app.state.extraction, replace=replace,
+                budget=request.app.state.budget,
+            )  # fmt: skip
     except model_extraction.HasDraftError as exc:
         raise CodedError(409, 'has_draft', str(exc)) from exc
     except model_extraction.SiblingError as exc:
         raise CodedError(409, 'is_sibling', str(exc)) from exc
     except model_extraction.ChangedError as exc:
         raise CodedError(409, 'changed', str(exc)) from exc
-    except DocumentRefusedError as exc:
-        raise CodedError(422, 'document_refused', str(exc)) from exc
-    except ExtractionFailedError as exc:
-        status = 503 if exc.kind == 'busy' else 502
-        headers = {'Retry-After': str(exc.retry_after_s)} if exc.retry_after_s is not None else None
-        raise CodedError(status, _FAILURES[exc.kind], str(exc), headers=headers) from exc
     return _job_out(request, conn, job_id)
 
 

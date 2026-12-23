@@ -9,12 +9,13 @@ Stored as one JSON value in the `setting` table and exported as `settings.shelve
 
 import json
 import re
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 
+from recipeasy.domain.catalogue import Tag
 from recipeasy.domain.errors import InvalidFieldError
 
-__all__ = ['MAX_SHELVES', 'SHELF_ID', 'UNTAGGED', 'ShelfLayout', 'check_layout', 'decode', 'encode']
+__all__ = ['MAX_SHELVES', 'SHELF_ID', 'UNTAGGED', 'ShelfLayout', 'check_layout', 'decode', 'encode', 'is_untagged']
 
 UNTAGGED = 'untagged'
 """The shelf of recipes with no type tag, which no tag id names."""
@@ -26,6 +27,14 @@ MAX_SHELVES = 1000
 """The most entries either list holds: far more than any library's top tags, so it only bounds a bad request."""
 
 _SHELF_ID = re.compile(SHELF_ID)
+
+
+def is_untagged(tags: Iterable[Tag]) -> bool:
+    """Whether a recipe with these tags sits on the Untagged shelf: none is a type tag, whatever others it has.
+
+    The rule the page shelves by (web/src/shelves/shelves.ts `buildShelves`), for the pass that suggests tags (#288).
+    """
+    return not any(tag.kind == 'type' for tag in tags)
 
 
 @dataclass(frozen=True)

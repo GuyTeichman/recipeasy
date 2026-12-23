@@ -11,6 +11,7 @@ from decimal import Decimal
 import pytest
 
 from recipeasy import db
+from recipeasy.domain.extractor import ModelTask
 from recipeasy.providers.anthropic import PRICES
 from recipeasy.services import model_budget
 from recipeasy.services.model_budget import Budget, BudgetExceededError, OverLimitError
@@ -84,10 +85,17 @@ def test_last_months_spend_does_not_count(conn):
 
 
 def test_the_per_import_cap_refuses_before_anything_is_reserved(conn):
-    with pytest.raises(OverLimitError):
+    # In micro-dollars: 10 000 x $4 + 16 000 x $20 = 360 000, and the fallback's 10 000 x $5 + 16 000 x $25 = 450 000.
+    with pytest.raises(OverLimitError) as cost:
         model_budget.reserve(conn, budget(per_import='0.50'), OPUS, 'anthropic', 'claude-opus-5-5', 10_000, None)
-    with pytest.raises(OverLimitError):
+    assert str(cost.value) == (
+        'reading it could cost up to $0.81; one import may cost at most $0.50 (RECIPEASY_MODEL_IMPORT_CAP_USD)'
+    )
+    with pytest.raises(OverLimitError) as size:
         model_budget.reserve(conn, budget(max_input=5_000), OPUS, 'anthropic', 'claude-opus-5-5', 10_000, None)
+    assert str(size.value) == (
+        'the document is 10,000 tokens; one import may send at most 5,000 (RECIPEASY_MODEL_MAX_INPUT_TOKENS)'
+    )
     assert conn.execute('SELECT count(*) FROM model_usage').fetchone()[0] == 0
 
 
@@ -151,3 +159,10 @@ def test_a_split_left_by_a_crash_is_swept_at_start_only_while_nothing_extracts(c
     assert left.exists()  # another process may be splitting it now
     model_extraction.settle_abandoned(conn, data_dir)
     assert not left.exists()
+
+
+def test_a_call_with_a_task_reserves_only_its_reply_limit(conn):
+    # In micro-dollars: 1 000 x $4 + 4 000 x $20 = 84 000, and the fallback's 1 000 x $5 + 4 000 x $25 = 105 000.
+    task = ModelTask(system='', instruction='', schema={}, max_tokens=4_000)
+    model_budget.reserve(conn, budget(), OPUS, 'anthropic', 'invented', 1_000, None, task)
+    assert model_budget.month_spent_usd(conn) == Decimal('0.189')

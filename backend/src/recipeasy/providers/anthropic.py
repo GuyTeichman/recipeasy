@@ -3,8 +3,9 @@
 What is sent is the document and nothing else: a photo as an image block, a PDF as a document block (it is never
 opened here), or text as `document_for` cleaned and wrapped it in `<document>` delimiters; with
 `model_draft.system_prompt` as the system prompt and `model_draft.output_schema` as the required output format
-(structured outputs), each translating into English or not as the document says (#294). No tools of any kind. The
-SDK's HTTP client is injected, so tests drive this over a mock transport and never reach the network.
+(structured outputs), each translating into English or not as the document says (#294); or, for a document with a
+`ModelTask` (#288), that task's prompt, schema and shorter reply limit. No tools of any kind. The SDK's
+HTTP client is injected, so tests drive this over a mock transport and never reach the network.
 
 Thinking is adaptive (Claude Opus 5.5 cannot turn it off) at low effort: transcription needs little reasoning. A
 refusal is answered once more by a named fallback model on the server (`fallbacks`), whose price is known, so the
@@ -120,14 +121,18 @@ class AnthropicExtractor:
             raise DocumentRefusedError(f'the text is over {MAX_TEXT_CHARS:,} characters long')
 
     def _request(self, document: ModelDocument) -> dict[str, Any]:
-        """Everything but the document: fixed for every call, but for translating into English or not (#294)."""
+        """Everything but the document: fixed for every call, but for translating into English or not (#294), or for a
+        document with a task of its own (#288)."""
+        task = document.task
+        system = task.system if task else model_draft.system_prompt(translate=document.translate)
+        schema = task.schema if task else model_draft.output_schema(translate=document.translate)
         return {
             'model': self.model,
-            'system': model_draft.system_prompt(translate=document.translate),
+            'system': system,
             'thinking': {'type': 'adaptive'},
             'output_config': {
                 'effort': 'low',
-                'format': {'type': 'json_schema', 'schema': model_draft.output_schema(translate=document.translate)},
+                'format': {'type': 'json_schema', 'schema': schema},
             },
         }
 
@@ -141,12 +146,14 @@ class AnthropicExtractor:
                 'data': base64.standard_b64encode(document.data).decode('ascii'),
             }
             block = {'type': 'image' if document.kind == 'image' else 'document', 'source': source}
+        task = document.task
+        instruction = task.instruction if task else model_draft.user_instruction(translate=document.translate)
         return [
             {
                 'role': 'user',
                 'content': [
                     block,
-                    {'type': 'text', 'text': model_draft.user_instruction(translate=document.translate)},
+                    {'type': 'text', 'text': instruction},
                 ],
             }
         ]
@@ -162,12 +169,13 @@ class AnthropicExtractor:
         return counted.input_tokens
 
     def extract(self, document: ModelDocument) -> ModelReply:
-        """Send the document for transcription; the reply's text is untrusted until parsed."""
+        """Send the document for transcription, or its own task; the reply's text is untrusted until parsed."""
+        max_tokens = document.task.max_tokens if document.task else MAX_TOKENS
         fallback: dict[str, Any] = {}
         if self.fallback_model is not None:
             fallback = {
                 'betas': [FALLBACK_BETA],
-                'fallbacks': [{'model': self.fallback_model, 'max_tokens': MAX_TOKENS}],
+                'fallbacks': [{'model': self.fallback_model, 'max_tokens': max_tokens}],
             }
         try:
             # Never retried by the SDK: a retried call could be charged twice under one reservation. Pressing Extract
@@ -176,7 +184,7 @@ class AnthropicExtractor:
                 self._client()
                 .with_options(max_retries=0)
                 .beta.messages.create(
-                    max_tokens=MAX_TOKENS, messages=self._messages(document), **self._request(document), **fallback
+                    max_tokens=max_tokens, messages=self._messages(document), **self._request(document), **fallback
                 )
             )
         except anthropic.CredentialsError as exc:  # a sign-in that ran out mid-way

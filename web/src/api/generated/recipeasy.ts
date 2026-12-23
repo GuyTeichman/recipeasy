@@ -21,6 +21,8 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AcceptTagsIn,
+  AcceptTagsOut,
   AddStepPhotoParams,
   BackupStatusOut,
   BodyAddStepPhoto,
@@ -100,6 +102,9 @@ import type {
   TagMergedOut,
   TagNodeOut,
   TagOut,
+  TagSuggestionEstimate,
+  TagSuggestionsIn,
+  TagSuggestionsOut,
   TagUpdateIn,
   TagUsageOut,
   TextImportIn,
@@ -12059,6 +12064,350 @@ export function useGetModelUsage<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getEstimateTagSuggestionsUrl = () => {
+  return `/api/tag-suggestions/estimate`;
+};
+
+/**
+ * How many recipes have no type tag, and what asking the model about them is likely to cost. Nothing is sent.
+ * @summary Estimate Tag Suggestions
+ */
+export const estimateTagSuggestions = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<TagSuggestionEstimate> => {
+  return apiFetch<TagSuggestionEstimate>(getEstimateTagSuggestionsUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getEstimateTagSuggestionsQueryKey = () => {
+  const queryKey = [`/api/tag-suggestions/estimate`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof estimateTagSuggestions>>,
+    ErrorType<unknown>
+  >;
+};
+
+export const getEstimateTagSuggestionsQueryOptions = <
+  TData = Awaited<ReturnType<typeof estimateTagSuggestions>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<Awaited<ReturnType<typeof estimateTagSuggestions>>, TError, TData>
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getEstimateTagSuggestionsQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof estimateTagSuggestions>>> = ({ signal }) =>
+    estimateTagSuggestions({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof estimateTagSuggestions>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof estimateTagSuggestions>>, TError> };
+};
+
+export type EstimateTagSuggestionsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof estimateTagSuggestions>>
+>;
+export type EstimateTagSuggestionsQueryError = ErrorType<unknown>;
+
+/**
+ * How many recipes have no type tag, and what asking the model about them is likely to cost. Nothing is sent.
+ * @summary Estimate Tag Suggestions
+ */
+export function useEstimateTagSuggestions<
+  TData = Awaited<ReturnType<typeof estimateTagSuggestions>>,
+  TError = ErrorType<unknown>,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof estimateTagSuggestions>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof estimateTagSuggestions>>,
+          TError,
+          Awaited<ReturnType<typeof estimateTagSuggestions>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof estimateTagSuggestions>>, TError>;
+};
+/**
+ * How many recipes have no type tag, and what asking the model about them is likely to cost. Nothing is sent.
+ * @summary Estimate Tag Suggestions
+ */
+export function useEstimateTagSuggestions<
+  TData = Awaited<ReturnType<typeof estimateTagSuggestions>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof estimateTagSuggestions>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof estimateTagSuggestions>>,
+          TError,
+          Awaited<ReturnType<typeof estimateTagSuggestions>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof estimateTagSuggestions>>, TError>;
+};
+/**
+ * How many recipes have no type tag, and what asking the model about them is likely to cost. Nothing is sent.
+ * @summary Estimate Tag Suggestions
+ */
+export function useEstimateTagSuggestions<
+  TData = Awaited<ReturnType<typeof estimateTagSuggestions>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof estimateTagSuggestions>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof estimateTagSuggestions>>, TError>;
+};
+/**
+ * How many recipes have no type tag, and what asking the model about them is likely to cost. Nothing is sent.
+ * @summary Estimate Tag Suggestions
+ */
+export function useEstimateTagSuggestions<
+  TData = Awaited<ReturnType<typeof estimateTagSuggestions>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof estimateTagSuggestions>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof estimateTagSuggestions>>, TError>;
+} {
+  const queryOptions = getEstimateTagSuggestionsQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof estimateTagSuggestions>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getSuggestTypeTagsUrl = () => {
+  return `/api/tag-suggestions`;
+};
+
+/**
+ * Have the configured model suggest type tags for one batch of untagged recipes. Stores nothing.
+ *
+ * What is sent is each recipe's title and the names of its ingredients and sub-recipes, and the names of the type tags
+ * and how they are arranged; nothing else. Runs only when asked, one at a time with the reading of imports, under the
+ * same cost caps. A refusal of the document or the per-call cap is a 422 with the code `document_refused` or
+ * `over_import_cap`.
+ * @summary Suggest Type Tags
+ */
+export const suggestTypeTags = async (
+  tagSuggestionsIn: TagSuggestionsIn,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<TagSuggestionsOut> => {
+  return apiFetch<TagSuggestionsOut>(getSuggestTypeTagsUrl(), {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(tagSuggestionsIn),
+  });
+};
+
+export const getSuggestTypeTagsMutationKey = () => ['suggestTypeTags'] as const;
+
+export const getSuggestTypeTagsMutationOptions = <
+  TError = ErrorType<CodedMessage | HTTPValidationError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof suggestTypeTags>>,
+    TError,
+    SuggestTypeTagsMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof suggestTypeTags>>,
+  TError,
+  SuggestTypeTagsMutationVariables,
+  TContext
+> => {
+  const mutationKey = getSuggestTypeTagsMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof suggestTypeTags>>,
+    SuggestTypeTagsMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return suggestTypeTags(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SuggestTypeTagsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof suggestTypeTags>>
+>;
+export type SuggestTypeTagsMutationBody = TagSuggestionsIn;
+export type SuggestTypeTagsMutationError = ErrorType<CodedMessage | HTTPValidationError>;
+export type SuggestTypeTagsMutationVariables = { data: TagSuggestionsIn };
+
+/**
+ * Have the configured model suggest type tags for one batch of untagged recipes. Stores nothing.
+ *
+ * What is sent is each recipe's title and the names of its ingredients and sub-recipes, and the names of the type tags
+ * and how they are arranged; nothing else. Runs only when asked, one at a time with the reading of imports, under the
+ * same cost caps. A refusal of the document or the per-call cap is a 422 with the code `document_refused` or
+ * `over_import_cap`.
+ * @summary Suggest Type Tags
+ */
+export const useSuggestTypeTags = <
+  TError = ErrorType<CodedMessage | HTTPValidationError>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof suggestTypeTags>>,
+      TError,
+      SuggestTypeTagsMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof suggestTypeTags>>,
+  TError,
+  SuggestTypeTagsMutationVariables,
+  TContext
+> => {
+  return useMutation(getSuggestTypeTagsMutationOptions(options), queryClient);
+};
+
+export const getAcceptTypeTagsUrl = () => {
+  return `/api/tag-suggestions/accept`;
+};
+
+/**
+ * Add existing type tags to recipes, changing nothing else of them but their revision (not `updated_at`).
+ *
+ * Each recipe is on its own: one saved since its suggestion is left as it is and said so, the others get their tags.
+ * @summary Accept Type Tags
+ */
+export const acceptTypeTags = async (
+  acceptTagsIn: AcceptTagsIn,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AcceptTagsOut> => {
+  return apiFetch<AcceptTagsOut>(getAcceptTypeTagsUrl(), {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(acceptTagsIn),
+  });
+};
+
+export const getAcceptTypeTagsMutationKey = () => ['acceptTypeTags'] as const;
+
+export const getAcceptTypeTagsMutationOptions = <
+  TError = ErrorType<HTTPValidationError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof acceptTypeTags>>,
+    TError,
+    AcceptTypeTagsMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof acceptTypeTags>>,
+  TError,
+  AcceptTypeTagsMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAcceptTypeTagsMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof acceptTypeTags>>,
+    AcceptTypeTagsMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return acceptTypeTags(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AcceptTypeTagsMutationResult = NonNullable<Awaited<ReturnType<typeof acceptTypeTags>>>;
+export type AcceptTypeTagsMutationBody = AcceptTagsIn;
+export type AcceptTypeTagsMutationError = ErrorType<HTTPValidationError>;
+export type AcceptTypeTagsMutationVariables = { data: AcceptTagsIn };
+
+/**
+ * Add existing type tags to recipes, changing nothing else of them but their revision (not `updated_at`).
+ *
+ * Each recipe is on its own: one saved since its suggestion is left as it is and said so, the others get their tags.
+ * @summary Accept Type Tags
+ */
+export const useAcceptTypeTags = <TError = ErrorType<HTTPValidationError>, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof acceptTypeTags>>,
+      TError,
+      AcceptTypeTagsMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof acceptTypeTags>>,
+  TError,
+  AcceptTypeTagsMutationVariables,
+  TContext
+> => {
+  return useMutation(getAcceptTypeTagsMutationOptions(options), queryClient);
+};
 
 export const getGetBackupStatusUrl = () => {
   return `/api/backup/status`;

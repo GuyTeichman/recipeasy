@@ -79,10 +79,11 @@ HTTPS (Tailscale, or the mkcert fallback) and update it to a release, see [`docs
 
 Off by default. With `RECIPEASY_EXTRACT_PROVIDER=anthropic`, plus `ant auth login` or a key, an import's
 **Read with Claude** button has Claude transcribe a PDF, a photo, or a page with no recipe data into a draft to review.
-It sends only that import's original or text to Anthropic's API, and only when you press it. Or, with
-`RECIPEASY_EXTRACT_PROVIDER=ollama`, a model on this PC reads photos and text for free, and nothing leaves the
-machine. Monthly and
-per-import cost caps apply: raise the monthly one with `RECIPEASY_MODEL_MONTHLY_CAP_USD`. See
+It sends only that import's original or text to Anthropic's API, and only when you press it. **Suggest tags**, on the
+Untagged shelf, asks the model which of your type tags fit the recipes there: pressing its button sends those recipes'
+titles, the names of their ingredients and sub-recipes, and your type tags' names, and nothing is saved until you accept it. Or, with
+`RECIPEASY_EXTRACT_PROVIDER=ollama`, a model on this PC does both for free (photos and text, not PDFs), and nothing
+leaves the machine. Monthly and per-import cost caps apply: raise the monthly one with `RECIPEASY_MODEL_MONTHLY_CAP_USD`. See
 [`docs/model-extraction.md`](docs/model-extraction.md) for exactly what is sent, the caps, and how to turn it on.
 
 ## Bulk import

@@ -13,6 +13,7 @@ from model_fakes import card
 
 from recipeasy.domain import model_draft
 from recipeasy.domain.extractor import DocumentRefusedError, ExtractionFailedError, ModelDocument, cost_microusd
+from recipeasy.domain.tag_suggestion import TASK
 from recipeasy.providers import anthropic as provider
 from recipeasy.providers.anthropic import PRICES, AnthropicExtractor
 
@@ -377,3 +378,29 @@ def test_a_translating_reading_is_sent_and_counted_under_the_translating_prompt_
         assert body['output_config']['format']['schema'] == model_draft.TRANSLATING_OUTPUT_SCHEMA
         assert body['messages'][0]['content'][1] == {'type': 'text', 'text': model_draft.TRANSLATING_USER_INSTRUCTION}
         assert 'tools' not in body
+
+
+# ---- a document with a task of its own (#288) ----
+
+
+def test_a_task_goes_with_its_own_prompt_schema_and_reply_limit_and_is_counted_the_same():
+    document = ModelDocument('text', 'text/plain', text='<document>\n{}\n</document>', task=TASK)
+    recorder = Recorder(httpx2.Response(200, json={'input_tokens': 900}), ok('{"suggestions": []}'))
+    model = extractor(recorder)
+    assert model.count_input_tokens(document) == 900
+    assert model.extract(document).text == '{"suggestions": []}'
+    counted, sent = recorder.body(0), recorder.body(1)
+    assert sent['system'] == TASK.system
+    assert sent['output_config'] == {'effort': 'low', 'format': {'type': 'json_schema', 'schema': TASK.schema}}
+    assert sent['messages'] == [
+        {
+            'role': 'user',
+            'content': [{'type': 'text', 'text': document.text}, {'type': 'text', 'text': TASK.instruction}],
+        }
+    ]
+    # The limit the cost caps reserve is the one sent, to the fallback model too.
+    assert (sent['max_tokens'], sent['fallbacks'][0]['max_tokens']) == (4_000, 4_000)
+    assert 'tools' not in sent
+    assert {key: counted[key] for key in ('system', 'output_config', 'messages')} == {
+        key: sent[key] for key in ('system', 'output_config', 'messages')
+    }

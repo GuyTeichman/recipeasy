@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import {
   getGetShelfLayoutSettingQueryKey,
@@ -114,10 +114,13 @@ export function ShelfRow({
   shelf,
   chosen,
   onLucky,
+  action,
 }: {
   shelf: Shelf;
   chosen: readonly string[];
   onLucky: () => void;
+  /** Something to do about the shelf's recipes, beside its 🎲. */
+  action?: ReactNode;
 }) {
   const headingId = `shelf-${shelf.id}`;
   return (
@@ -131,15 +134,18 @@ export function ShelfRow({
           )}{' '}
           <span className="muted shelf-count">{shelf.entries.length}</span>
         </h2>
-        <button
-          type="button"
-          className="lucky-button"
-          aria-label={`Lucky pick from ${shelf.name}`}
-          title={`Lucky pick from ${shelf.name}`}
-          onClick={onLucky}
-        >
-          <span aria-hidden="true">🎲</span>
-        </button>
+        <span className="shelf-actions">
+          {action}
+          <button
+            type="button"
+            className="lucky-button"
+            aria-label={`Lucky pick from ${shelf.name}`}
+            title={`Lucky pick from ${shelf.name}`}
+            onClick={onLucky}
+          >
+            <span aria-hidden="true">🎲</span>
+          </button>
+        </span>
       </div>
       <ul className="shelf-row">
         {shelf.entries.map((entry) => (

@@ -11,7 +11,7 @@ import json
 import sqlite3
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 from recipeasy import db
 from recipeasy.domain.catalogue import Region, Tag
@@ -71,7 +71,8 @@ _LINE_COLUMNS = (
 )
 _STEP_COLUMNS = ('text', 'duration_s', 'temperature', 'temperature_unit')
 _NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
-# What every write to a recipe's own data sets, in the same statement (#106).
+# What every write to a recipe's own data sets, in the same statement (#106); tags added in bulk (`add_type_tags`)
+# raise only the revision.
 STAMP = f'updated_at = {_NOW}, revision = revision + 1'
 
 
@@ -177,6 +178,61 @@ def update_recipe(
         variant_review.recheck_variants(conn, recipe.id)
         resolved.rebuild_all(conn)  # its parents' rows read it too
         return SavedRecipe(get_recipe(conn, recipe.id), [row['path'] for row in dropped])
+
+
+class TagAddition(NamedTuple):
+    """Type tags to add to a recipe, if it is still at the revision they were chosen for."""
+
+    recipe_id: str
+    revision: int
+    tag_ids: tuple[str, ...]
+
+
+AdditionStatus = Literal['added', 'changed', 'gone', 'tag_gone']
+"""Added (or there already); or not, as the recipe changed since, or was deleted, or a tag is no longer a type tag."""
+
+
+def add_type_tags(conn: sqlite3.Connection, additions: Sequence[TagAddition]) -> list[AdditionStatus]:
+    """Add type tags to many recipes (#288), each only if it is at its expected revision; what became of each, in order.
+
+    Nothing else of a recipe changes but its revision; the tags it has stay. Its `updated_at` stays too, as when a tag
+    is merged or deleted: tagging many old recipes at once must not put them first on the newest-first shelves. A recipe
+    gets all of its tags or none, and one refused holds up no other. One that has them all is 'added' whatever its
+    revision, with nothing written: the answer to an earlier try may have been lost. One transaction, its derived rows
+    rebuilt once at the end.
+    """
+    written = False
+    done: list[AdditionStatus] = []
+    with db.transaction(conn):
+        for recipe_id, revision, tag_ids in additions:
+            row = conn.execute('SELECT revision FROM recipe WHERE id = ?', (recipe_id,)).fetchone()
+            wanted = set(tag_ids)
+            known, had = conn.execute(
+                'SELECT count(*), count(rt.tag_id) FROM tag t '
+                'LEFT JOIN recipe_tag rt ON rt.tag_id = t.id AND rt.recipe_id = ? '
+                "WHERE t.kind = 'type' AND t.id IN (SELECT value FROM json_each(?))",
+                (recipe_id, json.dumps(sorted(wanted))),
+            ).fetchone()
+            if row is None:
+                done.append('gone')
+            elif had == len(wanted):
+                done.append('added')
+            elif row['revision'] != revision:
+                done.append('changed')
+            elif known != len(wanted):
+                done.append('tag_gone')
+            else:
+                conn.executemany(
+                    'INSERT OR IGNORE INTO recipe_tag (recipe_id, tag_id) VALUES (?, ?)',
+                    [(recipe_id, tag_id) for tag_id in sorted(wanted)],
+                )
+                conn.execute('UPDATE recipe SET revision = revision + 1 WHERE id = ?', (recipe_id,))
+                variant_review.recheck_variants(conn, recipe_id)  # as any save of a base does
+                done.append('added')
+                written = True
+        if written:
+            resolved.rebuild_all(conn)
+    return done
 
 
 def delete_recipe(conn: sqlite3.Connection, recipe_id: str) -> list[str]:
