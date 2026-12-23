@@ -208,6 +208,19 @@ def test_list_gives_each_variant_with_its_status_and_stale_count_ordered_by_name
     ]
 
 
+def test_list_counts_each_detail_and_each_line_once_as_the_editor_does(client, cake):
+    flour, butter, _ = line_ids(cake)
+    operations = [
+        {'op': 'set_meta', 'work_time_s': 900, 'total_time_s': 1800, 'complexity': 3},  # 3
+        rescale(flour, 0.9),  # 4
+        rescale(flour, 0.8),
+        {'op': 'remove_line', 'line_id': butter},  # 5
+    ]
+    post(client, variants_path(cake), {'name': 'Quick', 'operations': operations})
+    [listed] = client.get(variants_path(cake)).json()
+    assert listed['change_count'] == 5
+
+
 def test_list_of_a_recipe_without_variants_is_empty(client, cake):
     assert client.get(variants_path(cake)).json() == []
 

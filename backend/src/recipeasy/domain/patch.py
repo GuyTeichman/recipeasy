@@ -21,7 +21,7 @@ repository adds).
 
 import copy
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Annotated, Any, Literal
@@ -466,6 +466,34 @@ def meta_overrides(operations: Sequence[Operation]) -> dict[str, Any]:
         if isinstance(operation, SetMeta):
             meta |= _set_fields(operation)
     return meta
+
+
+def count_changes(operations: Sequence[Operation], base_tag_ids: Collection[str]) -> int:
+    """How many things these operations change, counted as the variant editor does (`countChanges` in rows.ts).
+
+    Each line or step once however many operations target it, each tag the base does not have or no longer
+    keeps, and each detail set, the servings as one. Pass only operations that apply. The two counts share a
+    table of cases, `tests/fixtures/variant/change-counts.json`.
+    """
+    targets, details = set(), set()
+    tags = set(base_tag_ids)
+    for operation in operations:
+        match operation:
+            case AddTag():
+                tags.add(operation.tag_id)
+            case RemoveTag():
+                tags.discard(operation.tag_id)
+            case SetMeta():
+                details |= {'servings' if name.startswith('servings_') else name for name in _set_fields(operation)}
+            case AddLine():
+                targets.add(operation.line.id)
+            case AddStep():
+                targets.add(operation.step.id)
+            case ReplaceStep() | RemoveStep():
+                targets.add(operation.step_id)
+            case _:
+                targets.add(operation.line_id)
+    return len(targets) + len(tags ^ set(base_tag_ids)) + len(details)
 
 
 def _set_fields(op: 'SetMeta') -> dict[str, Any]:

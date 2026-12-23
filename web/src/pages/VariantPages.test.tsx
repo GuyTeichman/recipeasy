@@ -298,6 +298,12 @@ describe('switching between the base and its variants', () => {
       tags: [
         { key: 'dairy_free', label: 'Dairy free', reads: ['dairy'], assumes_sourcing: false },
         { key: 'soy_free', label: 'Soy free', reads: ['soy'], assumes_sourcing: false },
+        {
+          key: 'tree_nut_free',
+          label: 'Tree-nut free',
+          reads: ['tree_nut'],
+          assumes_sourcing: false,
+        },
       ],
       flags: [],
       disclaimer: 'Check.',
@@ -310,7 +316,11 @@ describe('switching between the base and its variants', () => {
         {
           ...baseView(),
           derived_tags: {
-            tags: [tag('dairy_free', 'no'), tag('soy_free', 'unknown')],
+            tags: [
+              tag('dairy_free', 'no'),
+              tag('soy_free', 'unknown'),
+              tag('tree_nut_free', 'yes'),
+            ],
             kosher_label: 'dairy',
           },
         },
@@ -323,7 +333,7 @@ describe('switching between the base and its variants', () => {
             name: 'vegan',
             change_count: 2,
             derived_tags: {
-              tags: [tag('dairy_free', 'yes'), tag('soy_free', 'yes')],
+              tags: [tag('dairy_free', 'yes'), tag('soy_free', 'yes'), tag('tree_nut_free', 'no')],
               kosher_label: 'parve',
             },
           }),
@@ -338,8 +348,8 @@ describe('switching between the base and its variants', () => {
     });
     renderApp('/recipes/r1');
     fireEvent.click(await screen.findByRole('button', { name: '2 variants' }));
-    expect(await screen.findByText('Dairy free · 2 changes')).toBeVisible();
-    expect(screen.getByText('Diet differences are with suitable products.')).toBeVisible();
+    expect(await screen.findByText('Dairy free · contains tree nuts · 2 changes')).toBeVisible();
+    expect(screen.getByText('Diet tags are with suitable products.')).toBeVisible();
     expect(screen.getByRole('link', { name: 'old' })).not.toHaveAccessibleDescription();
   });
 });

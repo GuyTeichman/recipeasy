@@ -85,6 +85,42 @@ describe('ScalePicker', () => {
     expect(screen.getByRole('menuitemradio', { name: 'Other…' })).toBeChecked();
   });
 
+  it('keeps the panel open on what it cannot use, until it is right or Escape gives it up', () => {
+    const sent = setup();
+    choose('Other…');
+    const field = screen.getByRole('textbox', { name: 'Factor' });
+    fireEvent.change(field, { target: { value: '1/3' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(field).toBeVisible();
+    expect(field).toHaveFocus();
+    expect(screen.getByText('Enter a number above 0, up to 1000.')).toBeVisible();
+    const done = screen.getByRole('button', { name: 'Done' });
+    done.focus();
+    fireEvent.click(done);
+    expect(field).toBeVisible();
+    expect(field).toHaveFocus();
+
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(screen.queryByRole('group')).toBeNull();
+    expect(button()).toHaveFocus();
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it('drops a number just typed when Escape closes the panel', () => {
+    vi.useFakeTimers();
+    try {
+      const sent = setup();
+      choose('Other…');
+      const field = screen.getByRole('textbox', { name: 'Factor' });
+      fireEvent.change(field, { target: { value: '5' } });
+      fireEvent.keyDown(field, { key: 'Escape' });
+      vi.advanceTimersByTime(1000);
+      expect(sent).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('scales to a target in any of the yields, starting from what is shown', () => {
     const sent = setup();
     choose('To a yield…');

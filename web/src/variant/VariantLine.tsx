@@ -2,7 +2,7 @@ import { type ReactNode, useId, useState } from 'react';
 import { Link } from 'react-router';
 import { useGetDerivedTagGuide, useListVariants } from '../api/generated/recipeasy';
 import type { DerivedTagsOut, VariantSummaryOut } from '../api/generated/recipeasy.schemas';
-import { dietGained } from '../diet/diet';
+import { dietDifference } from '../diet/diet';
 import { EditLink } from '../offline/OfflineParts';
 
 const STATUS_LABELS = { ok: null, needs_review: 'needs review', unreadable: 'cannot be read' };
@@ -90,16 +90,19 @@ function VariantRows({
   variants: readonly VariantSummaryOut[];
 }) {
   const guide = useGetDerivedTagGuide({ query: { staleTime: 5 * 60_000 } }).data;
-  const gained = (variant: VariantSummaryOut) =>
-    Array.isArray(guide?.tags) ? dietGained(variant.derived_tags, baseTags, guide) : [];
-  const rows = variants.map((variant) => ({ variant, diet: gained(variant) }));
+  const rows = variants.map((variant) => ({
+    variant,
+    ...(Array.isArray(guide?.tags)
+      ? dietDifference(variant.derived_tags, baseTags, guide)
+      : { gained: [], lost: [] }),
+  }));
   return (
     <div id={id} className="variant-rows">
       <ul>
         <Row to={`/recipes/${recipeId}`} showing={currentId === undefined}>
           Base recipe
         </Row>
-        {rows.map(({ variant, diet }) => (
+        {rows.map(({ variant, gained, lost }) => (
           <Row
             key={variant.id}
             to={
@@ -110,15 +113,17 @@ function VariantRows({
             detail={
               variant.status === 'unreadable'
                 ? variant.unreadable_reason
-                : [...diet, changeCount(variant.change_count)].filter(Boolean).join(' · ')
+                : [...gained, ...lost, changeCount(variant.change_count)]
+                    .filter(Boolean)
+                    .join(' · ')
             }
           >
             <bdi>{variant.name}</bdi>
           </Row>
         ))}
       </ul>
-      {rows.some(({ diet }) => diet.length > 0) && (
-        <p className="muted derived-note">Diet differences are with suitable products.</p>
+      {rows.some(({ gained }) => gained.length > 0) && (
+        <p className="muted derived-note">Diet tags are with suitable products.</p>
       )}
       <EditLink to={`/recipes/${recipeId}/variants/new`} className="new-variant">
         New variant

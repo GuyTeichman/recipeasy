@@ -3943,7 +3943,7 @@ export interface VariantSummaryOut {
   status: 'ok' | 'needs_review' | 'unreadable';
   /** How many of its operations do not apply to the base as it is now; null when unreadable */
   stale_operation_count: number | null;
-  /** How many of its operations apply to the base as it is now; null when unreadable */
+  /** How many things it changes in the base as it is now, as its editor counts them: lines and steps, tags, and details; null when unreadable */
   change_count: number | null;
   /** The variant's own diet and allergen tags, as on its view; null when hidden or unreadable */
   derived_tags: DerivedTagsOut | null;

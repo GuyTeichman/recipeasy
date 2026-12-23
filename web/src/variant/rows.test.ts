@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import table from '../../../backend/tests/fixtures/variant/change-counts.json';
 import type { RecipeOut } from '../api/generated/recipeasy.schemas';
 import { draftFromRecipe, emptyLine, type RecipeDraft, removeLine } from '../recipe-form/draft';
 import { lineOut, recipeOut, stepOut, tagOut } from '../test/builders';
@@ -286,6 +287,33 @@ describe('countChanges', () => {
     // A row a change was pointed at counts once, whether edited too or not.
     expect(countChanges(result, base(), edited, new Map(), ['oats', 'bake'])).toBe(10);
     expect(metaChanges(result.operations)).toEqual(new Set(['work_time_s', 'servings_low']));
+  });
+
+  // The backend counts a variant's changes for its row on the recipe page: the same table there
+  // (backend/tests/domain/test_patch.py) keeps the two numbers the same.
+  it.each(table.cases)('agrees with the variant list: $name', (row) => {
+    const recipe = recipeOut({
+      tags: table.base.tags.map((id) => tagOut({ id, name: id })),
+      lines: table.base.lines.map((id) => lineOut({ id, quantity_text: '100', quantity: 100 })),
+      steps: table.base.steps.map((id) => stepOut({ id, text: 'Stir.' })),
+    });
+    // The variant as its editor opens it: its tags are the ones the patch leaves it with.
+    const opened = draftFromRecipe({
+      ...recipe,
+      tags: row.tags.map((id) => tagOut({ id, name: id })),
+    });
+    const tagIds = new Map(row.tags.map((id) => [id, id]));
+    const result = diffToOperations({
+      base: recipe,
+      initial: opened,
+      draft: opened,
+      previous: row.operations as Operation[],
+      stale: new Set(row.stale),
+      keep: [],
+      tagIds,
+      mintId: () => 'minted',
+    });
+    expect(countChanges(result, recipe, opened, tagIds)).toBe(row.count);
   });
 
   it('counts nothing for the base as it is', () => {

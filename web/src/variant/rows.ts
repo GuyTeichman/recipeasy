@@ -324,6 +324,8 @@ export function metaChanges(operations: readonly Operation[]): Set<RecipePath> {
 /**
  * How many things the variant changes: rows changed, left out and added, and details. `tagIds` has the
  * stored id of each draft tag known to have one: a base tag taken off and typed again is no change.
+ * The backend's `count_changes` counts a stored variant the same way, for its row on the recipe page:
+ * a table of cases, `backend/tests/fixtures/variant/change-counts.json`, holds both to it.
  * `pointed` has the lines and steps a change under "Needs review" was pointed at.
  */
 export function countChanges(

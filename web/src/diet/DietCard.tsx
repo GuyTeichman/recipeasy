@@ -73,13 +73,20 @@ function Known({
             </p>
           ) : (
             <>
-              {summary.contains.length > 0 && (
+              {(summary.contains.length > 0 || summary.not.length > 0) && (
                 <p>
-                  <strong>Contains:</strong> {summary.contains.join(', ')}
+                  {summary.contains.length > 0 && (
+                    <>
+                      <strong>Contains:</strong> {summary.contains.join(', ')}
+                      {summary.not.length > 0 && ' · '}
+                    </>
+                  )}
+                  {summary.not.join(' · ')}
                 </p>
               )}
               {summary.unknown.length > 0 && (
-                <p className="muted">Not known: {fewOf(summary.unknown, 3)}</p>
+                // All of them: a reader with an allergy must not have to look for one.
+                <p className="muted">Not known: {summary.unknown.join(', ')}</p>
               )}
               {summary.canBe.length > 0 && (
                 <p className="muted">{fewOf(summary.canBe, 4, ' · ')} with suitable products</p>
@@ -111,6 +118,10 @@ function Known({
             guide={guide}
           />
           {gaps.length > 0 && <Gaps gaps={gaps} />}
+          {/* As a sub-recipe with no lines leaves it: no ingredient to name. */}
+          {gaps.length === 0 && derived.tags.some((tag) => tag.value === 'unknown') && (
+            <p className="derived-label">Unknown because its ingredients are not all listed.</p>
+          )}
           <p className="muted derived-note">{guide.disclaimer}</p>
         </div>
       )}

@@ -36,16 +36,28 @@ export function ScalePicker({ scale, ...props }: ScaleControlProps & { scale: Sc
     setOpened((count) => count + 1);
   };
   const closePanel = () => {
-    input.flush();
     setOpen(false);
     root.current?.querySelector<HTMLElement>('.menu-button')?.focus();
   };
+  /** Puts the number typed to use. One that cannot be used stays, with what it needs, to be put right. */
+  const finish = () => {
+    if (field.current !== null && !input.valid) {
+      field.current.focus();
+      return;
+    }
+    input.flush();
+    closePanel();
+  };
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== 'Escape' && !(event.key === 'Enter' && event.target === field.current)) {
+    if (event.key === 'Escape') {
+      input.drop();
+      closePanel();
+    } else if (event.key === 'Enter' && event.target === field.current) {
+      finish();
+    } else {
       return;
     }
     event.preventDefault();
-    closePanel();
   };
 
   const factor = scale === null ? 1 : scale.kind === 'factor' ? scale.value : null;
@@ -101,7 +113,7 @@ export function ScalePicker({ scale, ...props }: ScaleControlProps & { scale: Sc
           ) : (
             <ScaleAmount input={input} inputRef={field} />
           )}
-          <button ref={done} type="button" className="button-link" onClick={closePanel}>
+          <button ref={done} type="button" className="button-link" onClick={finish}>
             Done
           </button>
         </div>

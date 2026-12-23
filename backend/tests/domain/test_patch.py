@@ -4,7 +4,9 @@ The base is an invented cardamom bun. Expected values are worked out by hand in 
 plan on #27 (and ADR-0003), not read from the code.
 """
 
+import json
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -25,6 +27,7 @@ from recipeasy.domain.patch import (
     StaleReason,
     SwitchSubVariant,
     apply,
+    count_changes,
     dump_operations,
     meta_overrides,
     parse_operations,
@@ -814,3 +817,22 @@ def test_meta_overrides_fold_set_meta_in_order_as_apply_does():
     applied = apply(replace(BASE, measured_weight_g=1200), operations, tags=TAGS, variant_bases={}).recipe
     assert (applied.measured_weight_g, applied.complexity) == (None, 2)
     assert meta_overrides(parse_operations([{'op': 'remove_line', 'line_id': FLOUR}], FORMAT_VERSION)) == {}
+
+
+# ---- counting changes ----
+
+# Shared with the web app's test of the variant editor's own count (web/src/variant/rows.test.ts), so that a variant's
+# row and its editor say the same number.
+CHANGE_COUNTS = json.loads((Path(__file__).parents[1] / 'fixtures/variant/change-counts.json').read_text('utf-8'))
+
+
+@pytest.mark.parametrize('case', CHANGE_COUNTS['cases'], ids=lambda case: case['name'])
+def test_changes_are_counted_as_the_editor_counts_them(case):
+    base = replace(BASE, tags=(TAGS[SWEET],))
+    operations = parse_operations(case['operations'], FORMAT_VERSION)
+    result = apply(base, operations, tags=TAGS, variant_bases=VARIANT_BASES)
+    # The table's own claims about each patch, which the web test takes as given.
+    assert [stale.index for stale in result.stale] == case['stale']
+    assert sorted(tag.id for tag in result.recipe.tags) == sorted(case['tags'])
+    applied = [operation for index, operation in enumerate(operations) if index not in case['stale']]
+    assert count_changes(applied, {tag.id for tag in base.tags}) == case['count']

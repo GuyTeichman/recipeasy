@@ -9,7 +9,7 @@ import type {
   UnrecordedFlagsOut,
 } from '../api/generated/recipeasy.schemas';
 import { fakeApi } from '../test/fakeApi';
-import { dietGained, dietSummary, fewOf } from './diet';
+import { dietDifference, dietSummary, fewOf } from './diet';
 import { DietCard } from './DietCard';
 
 // The backend's tags in its order (domain/derived_tags.py), the kosher ones assuming sourcing.
@@ -66,7 +66,7 @@ function derived(
   };
 }
 
-const NOTHING = { contains: [], unknown: [], canBe: [], sourced: [] };
+const NOTHING = { contains: [], not: [], unknown: [], canBe: [], sourced: [] };
 
 describe('dietSummary', () => {
   it('names what it contains, and what it can be', () => {
@@ -77,7 +77,8 @@ describe('dietSummary', () => {
       ['pescatarian'],
     );
     expect(dietSummary({ ...cake }, GUIDE)).toEqual({
-      contains: ['gluten', 'dairy', 'egg'],
+      contains: ['gluten', 'dairy', 'egg', 'alcohol'],
+      not: [], // that it is vegetarian says enough of vegan
       unknown: [],
       canBe: ['Vegetarian', 'Nut free', 'Soy free', 'Sesame free', 'Fish free', 'Shellfish free'],
       sourced: ['Kosher', 'Halal'],
@@ -92,9 +93,55 @@ describe('dietSummary', () => {
     expect(dietSummary(derived('unknown', { gluten_free: 'no', egg_free: 'yes' }), GUIDE)).toEqual({
       ...NOTHING,
       contains: ['gluten'],
-      unknown: ['dairy', 'tree nuts', 'peanuts', 'soy', 'sesame', 'fish', 'shellfish'],
+      unknown: [
+        'dairy',
+        'tree nuts',
+        'peanuts',
+        'soy',
+        'sesame',
+        'fish',
+        'shellfish',
+        'whether vegetarian',
+        'whether alcohol free',
+      ],
       canBe: ['Egg free'],
     });
+  });
+
+  // Diets by hand. V vegan, G vegetarian, P pescatarian; y yes, n no, ? unknown, o no for optional
+  // lines only. Whoever fails a looser diet fails the stricter ones, so no other mix can come up.
+  it.each([
+    // V, G, P: what it is not, and what is not known
+    ['y', 'y', 'y', [], []],
+    ['n', 'y', 'y', [], []], // Vegetarian is among what it can be
+    ['?', 'y', 'y', [], ['whether vegan']],
+    ['n', '?', '?', ['Not vegan'], ['whether vegetarian']],
+    ['?', '?', '?', [], ['whether vegetarian']],
+    ['?', '?', 'y', [], ['whether vegetarian']],
+    ['n', '?', 'y', ['Not vegan'], ['whether vegetarian']],
+    ['n', 'n', 'n', ['Not vegetarian'], []], // lard
+    ['n', 'n', 'y', ['Not vegetarian'], []], // fish
+    ['n', 'n', '?', ['Not vegetarian'], ['whether pescatarian']],
+    ['o', 'y', 'y', [], []],
+    ['o', 'o', 'o', ['Not vegetarian with its optional ingredients'], []], // bacon bits on top
+    ['n', 'o', 'o', ['Not vegan', 'Not vegetarian with its optional ingredients'], []],
+  ] as const)(
+    'of vegan %s, vegetarian %s, pescatarian %s says %j and %j',
+    (v, g, p, not, unknown) => {
+      const VALUES = { y: 'yes', n: 'no', '?': 'unknown', o: 'no*' } as const;
+      const tags = { vegan: VALUES[v], vegetarian: VALUES[g], pescatarian: VALUES[p] };
+      const summary = dietSummary(derived('yes', tags), GUIDE)!;
+      expect(summary.not).toEqual(not);
+      expect(summary.unknown).toEqual(unknown);
+    },
+  );
+
+  it('names alcohol as what it contains, for optional lines too, or as not known', () => {
+    const of = (value: 'no' | 'no*' | 'unknown') =>
+      dietSummary(derived('yes', { alcohol_free: value }), GUIDE)!;
+    expect(of('no').contains).toEqual(['alcohol']);
+    expect(of('no*').contains).toEqual(['optional alcohol']);
+    expect(of('unknown').unknown).toEqual(['whether alcohol free']);
   });
 
   it('says when only optional ingredients make it contain something', () => {
@@ -118,14 +165,39 @@ describe('fewOf', () => {
   });
 });
 
-describe('dietGained', () => {
-  it('is what reads yes for the variant and no for the base', () => {
+describe('dietDifference', () => {
+  const between = (base: DerivedTagsOut | null, variant: DerivedTagsOut | null) =>
+    dietDifference(variant, base, GUIDE);
+
+  it('gains what reads yes for the variant and no for the base', () => {
     const base = derived('unknown', { dairy_free: 'no', vegan: 'no', egg_free: 'no', halal: 'no' });
     const variant = derived('unknown', { dairy_free: 'yes', soy_free: 'yes', halal: 'yes' });
     // Soy free: the base's was not known, so it is no difference. Halal needs its sourcing note.
-    expect(dietGained(variant, base, GUIDE)).toEqual(['Dairy free']);
-    expect(dietGained(null, base, GUIDE)).toEqual([]);
-    expect(dietGained(variant, null, GUIDE)).toEqual([]);
+    expect(between(base, variant)).toEqual({ gained: ['Dairy free'], lost: [] });
+    expect(between(base, null)).toEqual({ gained: [], lost: [] });
+    expect(between(null, variant)).toEqual({ gained: [], lost: [] });
+  });
+
+  it('loses what reads yes for the base and no for the variant, as the fact it is', () => {
+    const lost = (but: Parameters<typeof derived>[1]) =>
+      between(derived('yes', {}, ['vegetarian', 'pescatarian']), derived('yes', but)).lost;
+    expect(lost({ tree_nut_free: 'no' })).toEqual(['contains tree nuts']);
+    expect(lost({ tree_nut_free: 'no*' })).toEqual(['contains optional tree nuts']);
+    expect(lost({ vegan: 'no', dairy_free: 'no' })).toEqual(['contains dairy', 'not vegan']);
+    expect(
+      lost({ vegan: 'no', vegetarian: 'no', pescatarian: 'no', kosher: 'no', halal: 'no' }),
+    ).toEqual(['not vegetarian', 'not kosher', 'not halal']);
+    expect(lost({ alcohol_free: 'no' })).toEqual(['contains alcohol']);
+    // Bacon in a dish of fish: neither was vegetarian.
+    const fish = { vegan: 'no', vegetarian: 'no' } as const;
+    expect(
+      between(derived('yes', fish), derived('yes', { ...fish, pescatarian: 'no' })).lost,
+    ).toEqual(['not pescatarian']);
+  });
+
+  it('is no difference where either is not known', () => {
+    expect(between(derived('yes'), derived('unknown'))).toEqual({ gained: [], lost: [] });
+    expect(between(derived('unknown'), derived('no')).lost).toEqual([]);
   });
 });
 
@@ -165,6 +237,32 @@ describe('DietCard', () => {
       'Vegetarian · Nut free · Soy free · Sesame free and 3 more with suitable products',
       'Kosher · Halal: assumes suitably sourced ingredients.',
     ]);
+  });
+
+  it('says what it is not beside what it contains, and names everything not known', async () => {
+    // Lard and flour, nothing else recorded.
+    const card = await show(
+      derived('unknown', { vegan: 'no', vegetarian: 'no', pescatarian: 'no', gluten_free: 'no' }),
+    );
+    expect(lines(card)).toEqual([
+      'Contains: gluten · Not vegetarian',
+      'Not known: dairy, egg, tree nuts, peanuts, soy, sesame, fish, shellfish, whether alcohol free',
+    ]);
+  });
+
+  it('says what it is not when it contains no allergen', async () => {
+    const no = { vegan: 'no', vegetarian: 'no', pescatarian: 'no' } as const;
+    const card = await show(derived('yes', no));
+    expect(lines(card)[0]).toBe('Not vegetarian');
+  });
+
+  it('explains in the details an unknown that no ingredient accounts for', async () => {
+    // A classified flour, and a sub-recipe with no lines.
+    const card = await show(derived('unknown', { gluten_free: 'no' }));
+    fireEvent.click(within(card).getByRole('button', { name: /^Details/ }));
+    expect(
+      within(card).getByText('Unknown because its ingredients are not all listed.'),
+    ).toBeVisible();
   });
 
   it('says plainly when nothing is known', async () => {

@@ -1,0 +1,270 @@
+{
+  "base": {
+    "lines": [
+      "00000000-0000-4000-8000-000000000021",
+      "00000000-0000-4000-8000-000000000022"
+    ],
+    "steps": [
+      "00000000-0000-4000-8000-000000000031",
+      "00000000-0000-4000-8000-000000000033"
+    ],
+    "tags": [
+      "00000000-0000-4000-8000-000000000041"
+    ]
+  },
+  "cases": [
+    {
+      "name": "nothing changed",
+      "operations": [],
+      "stale": [],
+      "tags": [
+        "00000000-0000-4000-8000-000000000041"
+      ],
+      "count": 0
+    },
+    {
+      "name": "three details in one set_meta",
+      "operations": [
+        {
+          "op": "set_meta",
+          "work_time_s": 900,
+          "total_time_s": 1800,
+          "complexity": 3
+        }
+      ],
+      "stale": [],
+      "tags": [
+        "00000000-0000-4000-8000-000000000041"
+      ],
+      "count": 3
+    },
+    {
+      "name": "both ends of the servings are one detail",
+      "operations": [
+        {
+          "op": "set_meta",
+          "servings_low": 4,
+          "servings_high": 6
+        }
+      ],
+      "stale": [],
+      "tags": [
+        "00000000-0000-4000-8000-000000000041"
+      ],
+      "count": 1
+    },
+    {
+      "name": "servings with only one end given",
+      "operations": [
+        {
+          "op": "set_meta",
+          "servings_low": 4,
+          "servings_high": null,
+          "complexity": null
+        }
+      ],
+      "stale": [],
+      "tags": [
+        "00000000-0000-4000-8000-000000000041"
+      ],
+      "count": 2
+    },
+    {
+      "name": "the same detail set twice",
+      "operations": [
+        {
+          "op": "set_meta",
+          "complexity": 3
+        },
+        {
+          "op": "set_meta",
+          "complexity": 4
+        }
+      ],
+      "stale": [],
+      "tags": [
+        "00000000-0000-4000-8000-000000000041"
+      ],
+      "count": 1
+    },
+    {
+      "name": "two operations on one line",
+      "operations": [
+        {
+          "op": "replace_line",
+          "line_id": "00000000-0000-4000-8000-000000000021",
+          "line": {
+            "quantity_text": "80 g",
+            "quantity": 80,
+            "unit": "g",
+            "ingredient_id": "00000000-0000-4000-8000-000000000012"
+          }
+        },
+        {
+          "op": "rescale_line",
+          "line_id": "00000000-0000-4000-8000-000000000021",
+          "factor": 0.5
+        }
+      ],
+      "stale": [],
+      "tags": [
+        "00000000-0000-4000-8000-000000000041"
+      ],
+      "count": 1
+    },
+    {
+      "name": "lines and steps, each its own",
+      "operations": [
+        {
+          "op": "remove_line",
+          "line_id": "00000000-0000-4000-8000-000000000022"
+        },
+        {
+          "op": "replace_step",
+          "step_id": "00000000-0000-4000-8000-000000000031",
+          "step": {
+            "text": "Stir well."
+          }
+        },
+        {
+          "op": "rescale_line",
+          "line_id": "00000000-0000-4000-8000-000000000021",
+          "factor": 2
+        }
+      ],
+      "stale": [],
+      "tags": [
+        "00000000-0000-4000-8000-000000000041"
+      ],
+      "count": 3
+    },
+    {
+      "name": "an added line, then rescaled",
+      "operations": [
+        {
+          "op": "add_line",
+          "after_line_id": "00000000-0000-4000-8000-000000000021",
+          "line": {
+            "id": "00000000-0000-4000-8000-000000000061",
+            "quantity_text": "20 g",
+            "quantity": 20,
+            "unit": "g",
+            "ingredient_id": "00000000-0000-4000-8000-000000000012"
+          }
+        },
+        {
+          "op": "rescale_line",
+          "line_id": "00000000-0000-4000-8000-000000000061",
+          "factor": 2
+        }
+      ],
+      "stale": [],
+      "tags": [
+        "00000000-0000-4000-8000-000000000041"
+      ],
+      "count": 1
+    },
+    {
+      "name": "an added step and a removed one",
+      "operations": [
+        {
+          "op": "add_step",
+          "after_step_id": null,
+          "step": {
+            "id": "00000000-0000-4000-8000-000000000062",
+            "text": "Stir well."
+          }
+        },
+        {
+          "op": "remove_step",
+          "step_id": "00000000-0000-4000-8000-000000000033"
+        }
+      ],
+      "stale": [],
+      "tags": [
+        "00000000-0000-4000-8000-000000000041"
+      ],
+      "count": 2
+    },
+    {
+      "name": "one tag off, one on",
+      "operations": [
+        {
+          "op": "remove_tag",
+          "tag_id": "00000000-0000-4000-8000-000000000041"
+        },
+        {
+          "op": "add_tag",
+          "tag_id": "00000000-0000-4000-8000-000000000043"
+        }
+      ],
+      "stale": [],
+      "tags": [
+        "00000000-0000-4000-8000-000000000043"
+      ],
+      "count": 2
+    },
+    {
+      "name": "a tag the base has by now changes nothing",
+      "operations": [
+        {
+          "op": "add_tag",
+          "tag_id": "00000000-0000-4000-8000-000000000041"
+        },
+        {
+          "op": "set_meta",
+          "complexity": 3
+        }
+      ],
+      "stale": [],
+      "tags": [
+        "00000000-0000-4000-8000-000000000041"
+      ],
+      "count": 1
+    },
+    {
+      "name": "a tag taken off and put back changes nothing",
+      "operations": [
+        {
+          "op": "remove_tag",
+          "tag_id": "00000000-0000-4000-8000-000000000041"
+        },
+        {
+          "op": "add_tag",
+          "tag_id": "00000000-0000-4000-8000-000000000041"
+        }
+      ],
+      "stale": [],
+      "tags": [
+        "00000000-0000-4000-8000-000000000041"
+      ],
+      "count": 0
+    },
+    {
+      "name": "one that needs review: the change to a gone line is not counted",
+      "operations": [
+        {
+          "op": "remove_line",
+          "line_id": "00000000-0000-4000-8000-000000000099"
+        },
+        {
+          "op": "rescale_line",
+          "line_id": "00000000-0000-4000-8000-000000000021",
+          "factor": 2
+        },
+        {
+          "op": "set_meta",
+          "work_time_s": 900,
+          "complexity": 3
+        }
+      ],
+      "stale": [
+        0
+      ],
+      "tags": [
+        "00000000-0000-4000-8000-000000000041"
+      ],
+      "count": 3
+    }
+  ]
+}
