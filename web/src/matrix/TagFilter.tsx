@@ -37,7 +37,7 @@ export function TagFilter({
                   checked={chosen.includes(tag.id)}
                   onChange={(event) => onToggle(tag.id, event.target.checked)}
                 />
-                {tag.name}
+                <bdi>{tag.name}</bdi>
               </label>
             ))}
           </div>

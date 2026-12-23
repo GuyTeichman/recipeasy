@@ -12,7 +12,7 @@ import { TagSection } from '../catalogue/TagSection';
 import { categoryTree, insideOf } from '../catalogue/tree';
 import { useWrite } from '../catalogue/useWrite';
 import { EditLink } from '../offline/OfflineParts';
-import { plural } from '../text';
+import { isolated, plural } from '../text';
 
 /**
  * /categories-and-tags: the ingredient categories (a small hierarchy) and the manual recipe tags,
@@ -159,7 +159,9 @@ function CategoryRow({
         />
       ) : (
         <div className="manage-row">
-          <span className="manage-name">{category.name}</span>
+          <span className="manage-name" dir="auto">
+            {category.name}
+          </span>
           <span className="muted">
             {ingredients === 0 ? 'No ingredients' : plural(ingredients, 'ingredient')}
           </span>
@@ -231,6 +233,7 @@ function CategoryEditor({
         <label htmlFor={`${id}-name`}>Name</label>
         <input
           id={`${id}-name`}
+          dir="auto"
           value={name}
           required
           onChange={(event) => setName(event.target.value)}
@@ -291,6 +294,8 @@ function MoveContents({
     subcategories > 0 && plural(subcategories, 'subcategory', 'subcategories'),
   ].filter(Boolean);
 
+  const one = ingredients + subcategories === 1;
+
   const confirm = async () => {
     setBusy(true);
     const message = await write('delete the category', () =>
@@ -307,13 +312,13 @@ function MoveContents({
   return (
     <div className="manage-edit" role="group" aria-label={`Delete ${category.name}`}>
       <p>
-        {category.name}{' '}
-        {held.length > 0 ? `holds ${held.join(' and ')}` : 'still holds ingredients'}. Choose where
-        they go before it is deleted. With no category, its ingredients drop out of every category
-        search filter.
+        <bdi>{category.name}</bdi>{' '}
+        {held.length > 0 ? `holds ${held.join(' and ')}` : 'still holds ingredients'}. Choose where{' '}
+        {one ? 'it goes' : 'they go'} before {isolated(category.name)} is deleted. With no category,
+        its ingredients drop out of every category search filter.
       </p>
       <div className="field">
-        <label htmlFor={`${id}-target`}>Move them to</label>
+        <label htmlFor={`${id}-target`}>{one ? 'Move it to' : 'Move them to'}</label>
         <select
           id={`${id}-target`}
           value={target}
@@ -374,6 +379,7 @@ function NewCategory({ all, onError }: { all: CategoryOut[]; onError: (message: 
           <label htmlFor={`${id}-name`}>Name</label>
           <input
             id={`${id}-name`}
+            dir="auto"
             value={name}
             required
             onChange={(event) => setName(event.target.value)}

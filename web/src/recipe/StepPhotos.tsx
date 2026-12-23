@@ -71,7 +71,11 @@ export function StepPhotos({ photos, stepNumber }: { photos: StepPhotoOut[]; ste
             >
               <StepThumbnail url={photo.url} />
             </button>
-            {photo.caption !== null && <span className="step-photo-caption">{photo.caption}</span>}
+            {photo.caption !== null && (
+              <span className="step-photo-caption" dir="auto">
+                {photo.caption}
+              </span>
+            )}
           </li>
         ))}
       </ul>
@@ -177,7 +181,7 @@ function Lightbox({
         </button>
         <img src={url} alt={alt} />
         {caption !== null && (
-          <p id={captionId} className="lightbox-caption">
+          <p id={captionId} className="lightbox-caption" dir="auto">
             {caption}
           </p>
         )}

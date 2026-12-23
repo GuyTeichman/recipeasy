@@ -1564,3 +1564,72 @@ describe('extra yields (#257)', () => {
     );
   });
 });
+
+describe('a recipe in Hebrew (#386)', () => {
+  /** An invented cake: "250 g flour, sifted", under "for the dough", with one step. */
+  const hebrew = (): RecipeView =>
+    recipeView({
+      id: 'r1',
+      title: 'עוגת דבש',
+      description: 'עוגה רכה.',
+      notes: 'להגיש חם.',
+      aliases: ['עוגת הבית', 'Honey cake'],
+      tags: [tagOut({ id: 't1', name: 'חגים', kind: 'occasion' })],
+      lines: [
+        line({
+          id: 'flour',
+          name: 'קמח',
+          text: '250 g',
+          prep_note: 'מנופה',
+          group_label: 'לבצק',
+        }),
+      ],
+      steps: [
+        stepView({
+          id: 's1',
+          text: 'לערבב 250 g קמח.',
+          duration_s: 300,
+          input_line_ids: ['flour'],
+          portions: {
+            flour: {
+              kind: 'amount',
+              value: 100,
+              text: '100 g',
+              amount_text: null,
+              weight_text: null,
+              display_name: null,
+            },
+          },
+        }),
+      ],
+    });
+
+  it('lets each piece of the cook’s text say which way it reads', async () => {
+    stubView(hebrew);
+    renderApp('/recipes/r1');
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveAttribute('dir', 'auto');
+    for (const text of ['עוגה רכה.', 'להגיש חם.', 'לבצק'])
+      expect(screen.getByText(text)).toHaveAttribute('dir', 'auto');
+    expect(screen.getByText('לערבב 250 g קמח.').closest('li')).toHaveAttribute('dir', 'auto');
+    expect(screen.getByText('חגים').tagName).toBe('BDI');
+  });
+
+  it('keeps an amount apart from the name, so the name alone sets the line’s direction', async () => {
+    stubView(hebrew);
+    renderApp('/recipes/r1');
+    const amount = await screen.findByText('250 g');
+    expect(amount.tagName).toBe('BDI');
+    expect(amount.closest('.line-main')).toHaveAttribute('dir', 'auto');
+    expect(amount.closest('.line-main')).toHaveTextContent('250 g קמח, מנופה');
+    expect(screen.getByText('5 min').tagName).toBe('BDI');
+  });
+
+  it('sets names apart in the English around them', async () => {
+    stubView(hebrew);
+    renderApp('/recipes/r1');
+    expect(
+      await screen.findByText('Also known as: \u2068עוגת הבית\u2069, Honey cake'),
+    ).toBeVisible();
+    expect(screen.getByText('100 g \u2068קמח\u2069')).toHaveAttribute('dir', 'ltr');
+  });
+});

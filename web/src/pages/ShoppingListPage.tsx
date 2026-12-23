@@ -16,6 +16,7 @@ import {
   UnitsControl,
 } from '../shopping/parts';
 import { useCopy } from '../shopping/useCopy';
+import { isolated } from '../text';
 
 /**
  * Everything to buy for a recipe or one of its variants (/recipes/:id[/variants/:vid]/shopping-list):
@@ -86,7 +87,9 @@ export function ShoppingListPage() {
         <Link to={back}>Back to the recipe</Link>
         <CopyAndPrint onCopy={copyText} />
       </p>
-      <h1>Shopping list: {title}</h1>
+      <h1>
+        Shopping list: <bdi>{title}</bdi>
+      </h1>
       <CopyStatus copy={copy} />
       <section className="controls" aria-label="Scale and units">
         <ScaleControl
@@ -124,7 +127,7 @@ export function ShoppingListPage() {
 function Summary({ list }: { list: ShoppingListView }) {
   const parts = [
     list.factor !== 1 && `Scaled ${formatFactor(list.factor)}`,
-    list.yield_text && `makes ${list.yield_text}`,
+    list.yield_text && `makes ${isolated(list.yield_text)}`,
   ].filter(Boolean);
   return (
     <p className="muted">
@@ -142,7 +145,7 @@ function Flagged({ list }: { list: ShoppingListView }) {
         {list.flagged.map((flag) => (
           <li key={`${flag.line_id}-${flag.problem}`} className="flag">
             <span aria-hidden="true">⚠ </span>
-            {flag.title}: {PROBLEM_LABELS[flag.problem]}
+            {isolated(flag.title)}: {PROBLEM_LABELS[flag.problem]}
           </li>
         ))}
       </ul>
@@ -155,7 +158,9 @@ function Item({ item }: { item: ShoppingItemView }) {
   const hasOptional = item.optional.totals.length > 0 || item.optional.others.length > 0;
   return (
     <>
-      <span className="shopping-name">{item.name}</span>
+      <span className="shopping-name" dir="auto">
+        {item.name}
+      </span>
       {hasRequired && <ShoppingAmounts amounts={item.required} />}
       {hasOptional && <ShoppingAmounts amounts={item.optional} optional />}
     </>

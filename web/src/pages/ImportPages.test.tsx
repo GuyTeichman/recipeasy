@@ -303,6 +303,24 @@ describe('import start page', () => {
     );
   });
 
+  it('drops the message once the address or the text it was about is changed', async () => {
+    fakeApi({ 'GET /api/imports': () => [200, []] });
+    renderApp('/imports');
+
+    const address = await screen.findByLabelText('Address of the page');
+    fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter the address of the page.');
+    fireEvent.change(address, { target: { value: 'https://example.com/' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(address).not.toHaveAttribute('aria-invalid');
+
+    fireEvent.click(screen.getByLabelText('Typed text'));
+    fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Type or paste the recipe.');
+    fireEvent.change(screen.getByLabelText('The recipe'), { target: { value: '100 g oats' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('imports typed text, and asks for some first', async () => {
     const calls = fakeApi(
       reviewRoutes({

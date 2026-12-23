@@ -6,6 +6,7 @@ import type { StaleOperationOut } from '../api/generated/recipeasy.schemas';
 import { EditLink } from '../offline/OfflineParts';
 import { useOffline } from '../offline/connection';
 import { describeStale } from './changes';
+import { isolated } from '../text';
 import { useNames } from './useNames';
 
 const STATUS_LABELS = { ok: null, needs_review: 'needs review', unreadable: 'cannot be read' };
@@ -40,7 +41,7 @@ export function VariantSwitcher({
             return (
               <li key={variant.id}>
                 <span className="variant-disabled" aria-disabled="true">
-                  {variant.name} <span className="variant-status">({status})</span>
+                  {isolated(variant.name)} <span className="variant-status">({status})</span>
                 </span>
                 <span className="muted variant-reason">{variant.unreadable_reason}</span>
               </li>
@@ -52,7 +53,7 @@ export function VariantSwitcher({
                 to={`/recipes/${recipeId}/variants/${variant.id}`}
                 aria-current={variant.id === currentVariantId ? 'page' : undefined}
               >
-                {variant.name}
+                <bdi>{variant.name}</bdi>
                 {status && (
                   <>
                     {' '}

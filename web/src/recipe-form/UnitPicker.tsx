@@ -79,6 +79,7 @@ export function UnitPicker({
       {typing && (
         <input
           type="text"
+          dir="auto"
           aria-label={`Unit of ${lineLabel}, typed`}
           value={value ?? ''}
           placeholder="e.g. handful"

@@ -110,6 +110,7 @@ export function IngredientForm({
     const describedBy = [path in errors && `${inputId(path)}-error`, hint].filter(Boolean);
     return {
       id: inputId(path),
+      dir: 'auto', // a name typed in Hebrew is laid out from the right
       'aria-invalid': path in errors || undefined,
       'aria-describedby': describedBy.length > 0 ? describedBy.join(' ') : undefined,
     };

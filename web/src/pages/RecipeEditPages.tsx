@@ -23,6 +23,7 @@ import {
   overwriteRequest,
   revisionConflict,
 } from '../recipe-form/conflict';
+import { isolated } from '../text';
 import { ConflictView, YourChangesNote } from '../recipe-form/ConflictView';
 import { PhotoAfterSaving, PhotoEditor } from '../recipe-form/PhotoEditor';
 import { PhotoWriteContext } from '../recipe-form/photoChanges';
@@ -248,7 +249,7 @@ function OnlineEditRecipe({ recipeId }: { recipeId: string }) {
     <PhotoWriteContext.Provider value={countPhotoWrite}>
       <RecipeEditor
         key={start.round}
-        heading={`Edit ${stored.title}`}
+        heading={`Edit ${isolated(stored.title)}`}
         initial={start.initial}
         submitLabel="Save changes"
         cancelTo={`/recipes/${recipeId}`}

@@ -36,6 +36,16 @@ All notable changes to this project are documented here. The format follows
 - When the server answers again after being out of reach, the page you are on shows the recipes as they are now, not the saved copy until you reload. What you are typing stays.
 - A variant is never started or edited from the offline copy of its base, which may be out of date: the page waits for the server.
 - An error on a recipe's scale ("Enter a number above 0…") is red again, as other errors are.
+- A stored time that is not a whole number of tenths of a minute, such as 100 seconds, shows as 1.67 minutes in the recipe form, not 1.6666666666666667 (#369).
+- An imported "1/2 tsp (3g)" still says so beside its 3 g after "Save progress": it came back as "From the original: 3" (#369).
+- On the Import page, the message about a missing or refused address or text goes away once you change it (#369).
+- "Saved, but the method uses more than all of…" is said once: it came back each time you went to a variant and returned (#369).
+- Deleting a tag one recipe uses asks "1 recipe uses it", not "use it", and deleting a category with one thing in it asks where "it" goes (#388).
+- While the app is offline, Search says "Search needs a connection." instead of telling you to check the server.
+- A long recipe or variant name no longer makes the shopping list scroll sideways on a phone, nor stretches every card on its shelf: a card shows two lines of the name, and all of it on hover.
+- Links in an error, in the offline note and on a chip have enough contrast to read (4.5:1): the accent red is a little darker everywhere (#391).
+- The browser tab is named after the page ("Lemon curd · Recipeasy"), and going to another page moves keyboard focus to its heading, so a screen reader says where you are and Tab starts there (#391).
+- Text in Hebrew (or Arabic) is laid out from the right wherever it shows or is typed: titles, descriptions, ingredient lines, steps, notes, names, tags, search results, imports and the boxes of every form. Amounts keep their order in a mixed line: "250 g" beside a Hebrew name still reads 250 g (#386).
 
 ## [0.5.0] - 2026-12-22
 

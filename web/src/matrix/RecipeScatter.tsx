@@ -332,7 +332,7 @@ export function RecipeScatter({
               {formatDuration(activePoint.seconds)} {words.short} · complexity{' '}
               {activePoint.complexity}
             </strong>
-            <span>{activePoint.recipe.title}</span>
+            <span dir="auto">{activePoint.recipe.title}</span>
           </div>
         )}
       </div>
@@ -359,7 +359,7 @@ export function RecipeScatter({
                       href={`/recipes/${p.recipe.id}`}
                       onClick={(event) => follow(event, p.recipe.id)}
                     >
-                      {p.recipe.title}
+                      <bdi>{p.recipe.title}</bdi>
                     </a>
                   </td>
                   <td>{p.complexity}</td>

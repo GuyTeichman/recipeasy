@@ -173,7 +173,9 @@ function UnplacedList({ unplaced, timeLabel }: { unplaced: Unplaced[]; timeLabel
       <ul>
         {unplaced.map(({ recipe, missingComplexity, missingTime }) => (
           <li key={recipe.id}>
-            <Link to={`/recipes/${recipe.id}`}>{recipe.title}</Link>{' '}
+            <Link to={`/recipes/${recipe.id}`} dir="auto">
+              {recipe.title}
+            </Link>{' '}
             <span className="muted">
               {[
                 missingComplexity && 'No complexity',
