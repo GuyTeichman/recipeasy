@@ -136,8 +136,10 @@ describe('suggested type tags', () => {
       goOn: true,
     });
     expect(callFailure(error('over_budget', 'this month is spent')).goOn).toBe(false);
+    // The server may have asked the model, and paid, before the answer was lost.
     expect(callFailure(new TypeError('failed'))).toEqual({
-      message: 'Could not ask: check that the server is running, then try again.',
+      message:
+        'No answer from the server, though it may have asked the model. Check that it is running before you ask again.',
       goOn: false,
     });
   });

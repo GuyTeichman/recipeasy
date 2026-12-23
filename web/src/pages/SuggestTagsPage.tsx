@@ -100,13 +100,15 @@ export function SuggestTagsPage() {
   const list = useRef<HTMLUListElement>(null);
   const [focus, setFocus] = useState<{
     on: () => readonly (HTMLElement | null | undefined)[];
+    still?: boolean;
   } | null>(null);
   useEffect(() => {
     if (focus === null || !focusLost()) return;
     const target = focus.on().find((element) => element && !element.matches(':disabled'));
-    (target ?? heading.current)?.focus();
+    (target ?? heading.current)?.focus({ preventScroll: focus.still ?? false });
   }, [focus]);
-  const focusReview = () => setFocus({ on: () => [reviewHeading.current] });
+  // At the end of a run, without scrolling: the cook may be reading an earlier batch's rows.
+  const focusReview = () => setFocus({ on: () => [reviewHeading.current], still: true });
   const focusProgress = () => setFocus({ on: () => [progress.current] });
   const inRow = (recipeId: string | undefined, selector: string) => [
     ...(list.current?.querySelectorAll<HTMLElement>(
@@ -441,7 +443,7 @@ function Progress({
         : waiting > 0 && (
             <>
               <p>
-                {plural(waiting, 'recipe was', 'recipes were')} not read.{leftCost(left)}
+                {plural(waiting, 'recipe')} left to ask about.{leftCost(left)}
               </p>
               <button type="button" onClick={onAsk}>
                 Ask about the {waiting} left

@@ -198,7 +198,7 @@ describe('suggest type tags', () => {
     await start();
     await row('Invented toast');
     expect(await screen.findByText("The model's answer could not be read.")).toBeInTheDocument();
-    expect(screen.getByText('2 recipes were not read. About $0.02.')).toBeInTheDocument();
+    expect(screen.getByText('2 recipes left to ask about. About $0.02.')).toBeInTheDocument();
     bad = false;
     fireEvent.click(screen.getByRole('button', { name: 'Ask about the 2 left' }));
     await row('Invented curd');
@@ -401,12 +401,16 @@ describe('suggest type tags', () => {
     );
     press(await screen.findByRole('button', { name: 'Ask about the 1 left' }));
     expect(status()).toHaveFocus();
+    const focused = vi.spyOn(HTMLElement.prototype, 'focus');
     act(() => answer(suggest({ recipe_ids: ['toast'] })));
     const toast = await row('Invented toast');
     // The run is over and its status gone: on to the review.
     await waitFor(() =>
       expect(screen.getByRole('heading', { name: 'To review (3)' })).toHaveFocus(),
     );
+    // Without scrolling: the cook may be reading an earlier batch's rows further down.
+    expect(focused).toHaveBeenLastCalledWith({ preventScroll: true });
+    focused.mockRestore();
 
     // × goes to the next tag, then to the list of others.
     const curd = await row('Invented curd');
@@ -481,7 +485,7 @@ describe('suggest type tags', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Stop after these' }));
     act(() => answer(suggest({ recipe_ids: ['curd', 'mystery'] })));
     await row('Invented curd');
-    expect(await screen.findByText(/1 recipe was not read/)).toBeInTheDocument();
+    expect(await screen.findByText(/1 recipe left to ask about/)).toBeInTheDocument();
     expect(posts(calls, '/api/tag-suggestions')).toHaveLength(1);
   });
 

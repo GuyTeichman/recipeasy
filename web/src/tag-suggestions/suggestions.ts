@@ -135,7 +135,7 @@ export function callFailure(error: unknown): { message: string; goOn: boolean } 
         ? 'The model is reading something else. Try again when it is done.'
         : message !== null
           ? sentence(message)
-          : 'Could not ask: check that the server is running, then try again.',
+          : 'No answer from the server, though it may have asked the model. Check that it is running before you ask again.',
     goOn: code === 'unusable_reply',
   };
 }
