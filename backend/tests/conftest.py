@@ -3,6 +3,7 @@ from collections.abc import Iterator
 
 import pytest
 from settings_isolation import isolate_settings
+from template_database import copy_a_template, migrate_from_scratch
 
 from recipeasy import db
 
@@ -14,6 +15,20 @@ def _isolated_session(tmp_path_factory):
     with pytest.MonkeyPatch.context() as monkeypatch:
         isolate_settings(monkeypatch, tmp_path_factory.mktemp('session') / 'data')
         yield
+
+
+@pytest.fixture(scope='session', autouse=True)
+def _template_database(_isolated_session, tmp_path_factory):
+    """A database a test creates starts as a copy of one migrated once per process (see template_database.py)."""
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        copy_a_template(monkeypatch, tmp_path_factory.mktemp('template'))
+        yield
+
+
+@pytest.fixture
+def every_database_migrated(monkeypatch):
+    """For a test of the migrations themselves: `db.open_database` runs all of them on a new database, as in the app."""
+    monkeypatch.setattr(db, 'open_database', migrate_from_scratch)
 
 
 @pytest.fixture(autouse=True)

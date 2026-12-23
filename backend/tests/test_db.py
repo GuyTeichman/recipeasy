@@ -443,7 +443,7 @@ def test_migration_may_define_triggers_and_semicolons_in_strings(tmp_path):
 # ---- opening the app database ----
 
 
-def test_open_database_creates_and_migrates_file_in_data_dir(tmp_path):
+def test_open_database_creates_and_migrates_file_in_data_dir(tmp_path, every_database_migrated):
     conn = db.open_database(tmp_path)
     assert (tmp_path / db.DATABASE_FILENAME).is_file()
     assert schema_version(conn) == len(load_migrations())
