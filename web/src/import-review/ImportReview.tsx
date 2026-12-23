@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
-import { apiError } from '../api/errors';
+import { ApiError, apiError } from '../api/errors';
 import { getGetImportQueryKey, saveImport, useGetImport } from '../api/generated/recipeasy';
 import type {
   ImportJobOut,
@@ -17,6 +17,7 @@ import { RecipeForm } from '../recipe-form/RecipeForm';
 import { useCatalogue } from '../recipe-form/useCatalogue';
 import { useKnownTags } from '../recipe-form/useKnownTags';
 import { useUnsavedChangesWarning } from '../recipe-form/useUnsavedChangesWarning';
+import { ChangedElsewhere } from './ChangedElsewhere';
 import { forgetChoices } from './choices';
 import { ImportPhoto } from './ImportPhoto';
 import { LineReview } from './LineReview';
@@ -40,7 +41,7 @@ import { StepSuggestions, SuggestionsNote } from './StepSuggestions';
 import { type KnownNames, useAliasOffers } from './useAliasOffers';
 import { useDiscardImport } from './useDiscardImport';
 import { useQuantityChecks } from './useQuantityChecks';
-import { useSaveProgress } from './useSaveProgress';
+import { IMPORT_CHANGED, useSaveProgress } from './useSaveProgress';
 import { useStepPhotos } from './useStepPhotos';
 import { SaveAsVariant, VARIANT_SAVE_ID } from './VariantSave';
 import { isolated } from '../text';
@@ -78,6 +79,7 @@ export function ImportReview({
   units,
   unitsFailed,
   onRead,
+  onReload,
   isBase = false,
   variantsFound = false,
   onUnsavedChange,
@@ -90,6 +92,8 @@ export function ImportReview({
   /** Told whenever there starts or stops being something unsaved. */
   onUnsavedChange?: (unsaved: boolean) => void;
   onRead: (importId: string) => void;
+  /** Start afresh from the draft as it is now; false if it could not be fetched. */
+  onReload: () => Promise<boolean>;
   names: ReadonlyMap<string, string>;
   recipeTitles: ReadonlyMap<string, string>;
   recipes: readonly RecipeSummaryOut[];
@@ -141,7 +145,7 @@ export function ImportReview({
   const stepPhotos = useStepPhotos(job, review.photos);
   const photoBusy = dishPhotoBusy || stepPhotos.busy !== null;
   const progress = useSaveProgress(
-    job.id,
+    job,
     { review, initial, current, checked, suggestions, photos: stepPhotos.placement },
     knownTags,
     { auto: grouped, held: busy || photoBusy },
@@ -214,10 +218,19 @@ export function ImportReview({
     const putBack = await aliases.save(draft);
     let saved;
     try {
-      saved = await saveImport(
-        job.id,
-        importSaveBody(body, draft.steps, stepPhotos.placement, stepPhotos.photos),
-      );
+      const send = async () =>
+        saveImport(job.id, {
+          ...importSaveBody(body, draft.steps, stepPhotos.placement, stepPhotos.photos),
+          updated_at: await progress.settled(),
+        });
+      saved = await send().catch(async (error: unknown) => {
+        if (apiError(error).code !== IMPORT_CHANGED) throw error;
+        if (await progress.recheck()) return send();
+        throw new ApiError({
+          status: 409,
+          info: { detail: 'Not saved: this draft was changed elsewhere since it was opened here.' },
+        });
+      });
     } catch (error) {
       await putBack();
       // Saved already (another tab): show that, rather than a form that can no longer save. Refused
@@ -247,8 +260,12 @@ export function ImportReview({
       ? withVariantsPath(baseId, job.id)
       : null;
   // "Saved" stands only until the next edit; a failure stays until the next try.
-  const progressNote = progress.note && (failed || !unsaved) && (
-    <p role={failed ? 'alert' : 'status'} className={failed ? 'inline-error' : 'save-notice'}>
+  const progressNote = progress.note && (failed || !unsaved) && !progress.changed && (
+    // One stored by itself is not announced: there is one after every change.
+    <p
+      role={failed ? 'alert' : grouped ? undefined : 'status'}
+      className={failed ? 'inline-error' : 'save-notice'}
+    >
       {failed ? (
         <>
           {progress.note.text}
@@ -298,6 +315,9 @@ export function ImportReview({
       <h1 ref={heading} tabIndex={isVariant || isBase ? -1 : undefined}>
         {isBase ? 'Review the recipe' : 'Review the import'}
       </h1>
+      {progress.changed && (
+        <ChangedElsewhere typed={unsaved} onReload={onReload} onKeep={progress.keep} />
+      )}
       {variantsFound && (
         <p className="save-notice">
           Variants were found with this recipe. Save progress to go on to them, or save this recipe

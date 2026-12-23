@@ -3,7 +3,6 @@ import { Link, useParams } from 'react-router';
 import { LoadError } from '../api/LoadError';
 import {
   useGetImport,
-  useListImports,
   useListIngredients,
   useListRecipes,
   useListUnits,
@@ -11,6 +10,7 @@ import {
 import type { RecipeSummaryOut, UnitOut } from '../api/generated/recipeasy.schemas';
 import { ImportReview } from '../import-review/ImportReview';
 import { ImportWithVariants } from '../import-review/ImportWithVariants';
+import { useWaitingImports } from '../import-review/useWaitingImports';
 import { variantsOf } from '../import-review/variantProposal';
 import { takenNames } from '../recipe-form/names';
 import { useOpenedOnce } from '../recipe-form/useOpenedOnce';
@@ -56,7 +56,7 @@ export function ImportReviewPage({ recipeOnly = false }: { recipeOnly?: boolean 
   // Names a sub-recipe the cook picked before saving progress (#220); without the list, "Recipe".
   const recipes = useListRecipes();
   // Without the list, as for an import with no variants.
-  const imports = useListImports();
+  const imports = useWaitingImports();
   const variants = variantsOf(imports.data ?? [], importId);
   // The ordinary review holds what is typed: found while it does, the variants wait for it to be saved.
   const [typed, setTyped] = useState<string | null>(null);
@@ -133,6 +133,11 @@ export function ImportReviewPage({ recipeOnly = false }: { recipeOnly?: boolean 
       key={`${visit}:${recipeOnly}`}
       {...shared}
       onRead={onRead}
+      onReload={async () => {
+        const { isSuccess } = await job.refetch();
+        if (isSuccess) onRead(importId);
+        return isSuccess;
+      }}
       recipes={recipes.data ?? NO_RECIPES}
       unitsFailed={units.isError}
       isBase={recipeOnly && variants.length > 0}

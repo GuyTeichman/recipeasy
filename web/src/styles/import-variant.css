@@ -280,6 +280,22 @@
   flex: none; /* a field's basis is a width, and the form is a column */
 }
 
+.changed-elsewhere {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: 0 0 1rem;
+  padding: 0.5rem 0.75rem;
+  border-left: 4px solid var(--flag-border);
+  border-radius: 0.25rem;
+  color: var(--flag-ink);
+  background: var(--flag-bg);
+}
+
+.changed-elsewhere p {
+  margin: 0 0 0.5rem;
+}
+
 .bundle-actions {
   position: sticky;
   bottom: 0;

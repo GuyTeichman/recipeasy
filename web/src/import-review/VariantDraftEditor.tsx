@@ -27,7 +27,8 @@ import { useRecipeForm } from '../recipe-form/useRecipeForm';
 import { ChangeCard, LeftOutRow, ReadRow, type RowMark } from '../variant/ChangeRows';
 import { changeButtonId } from '../variant/rowIds';
 import { lineWords } from '../variant/rows';
-import { updateChoices } from './choices';
+import { ChangedElsewhere } from './ChangedElsewhere';
+import { FRESH, storedChoices, updateChoices } from './choices';
 import { LineReview } from './LineReview';
 import { reviewFromImport } from './review';
 import { reviewNotes } from './reviewNotes';
@@ -35,16 +36,23 @@ import { type KnownNames, useAliasOffers } from './useAliasOffers';
 import { useQuantityChecks } from './useQuantityChecks';
 import { useSaveProgress } from './useSaveProgress';
 import {
-  type Pairs,
+  baseIdentity,
+  type KeyedDraft,
+  movedPairs,
+  pairedWith,
   type ProposalRow,
   proposalRows,
-  storedPairs,
+  rePaired,
   type RowStatus,
+  type StoredPair,
 } from './variantProposal';
 import { PairSelect } from './VariantSave';
 
-/** Whether all that was typed is stored: being stored, or refused. */
-export type EditorState = 'kept' | 'saving' | 'refused';
+/** Whether all that was typed is stored: being stored, refused, or held as the draft changed elsewhere. */
+export type EditorState = 'kept' | 'saving' | 'refused' | 'changed';
+
+/** Pairs one of a proposal's draft lines or steps, by its place, as `PairSelect` words the choice. */
+export type PairChoice = (kind: 'line' | 'step', draftIndex: number, choice: string) => void;
 
 type Section = 'lines' | 'steps';
 const FIRST_FIELD = { lines: 'quantity_text', steps: 'text' } as const;
@@ -71,33 +79,38 @@ interface EditorRow {
  */
 export function VariantDraftEditor({
   job,
-  shown,
-  pairs,
+  shown: latest,
+  stored,
   base,
   names,
   recipeTitles,
   known,
   units,
-  onPair,
+  pairRef,
   onState,
   flushRef,
   onDone,
+  onReload,
   onOpenReview,
 }: {
   job: ImportJobOut;
   /** The last proposal, the draft it was made from, and that draft's version. */
   shown: { proposal: VariantProposalOut; draft: Draft; version: string };
-  pairs: Pairs;
+  /** The cook's pairings, as kept (choices.ts). */
+  stored: readonly StoredPair[];
   base: RecipeDraft;
   names: ReadonlyMap<string, string>;
   recipeTitles: ReadonlyMap<string, string>;
   known: KnownNames;
   units: readonly UnitOut[];
-  onPair: (kind: 'line' | 'step', draftIndex: number, choice: string) => void;
+  /** Set to what pairs one of the lines or steps of the proposal shown, as its draft is by now. */
+  pairRef: RefObject<PairChoice | null>;
   onState: (state: EditorState) => void;
   /** Set to what stores the last change, for a page that is left. */
   flushRef: RefObject<() => Promise<boolean>>;
   onDone: () => Promise<void>;
+  /** Start afresh from the draft as it is now; false if it could not be fetched. */
+  onReload: () => Promise<boolean>;
   onOpenReview: () => void;
 }) {
   const catalogue = useCatalogue();
@@ -129,40 +142,35 @@ export function VariantDraftEditor({
   const [places, setPlaces] = useState<ReadonlyMap<string, Record<Section, string[]>>>(
     () => new Map([[job.updated_at, keysOf(initial)]]),
   );
-  const at = places.get(shown.version);
-  // The cook's pairings by key, with those of base lines opened here: an edit moves or rewords what they
-  // are kept by, so they are kept anew with each version stored.
+  // The draft as last stored, by key. The cook's pairings are kept by what their lines are, which an edit
+  // changes: each time it is stored they follow their keys (`movedPairs`), whatever proposal is on its way.
+  const [kept, setKept] = useState<KeyedDraft>(() => ({
+    draft: job.draft!,
+    keys: keysOf(initial),
+  }));
+  const keptRef = useRef(kept); // for saves that follow one another between two renders
+  // Base lines opened here, by key: `opened` for as long as the editor is, `added` until they are stored.
   const [opened, setOpened] = useState<ReadonlyMap<string, string>>(new Map());
-  const paired = useRef<Map<string, string | null>>(new Map());
-  useEffect(() => {
-    paired.current = new Map([
-      ...opened,
-      ...[...pairs.lines].flatMap(([i, id]) => (at?.lines[i] ? [[at.lines[i], id] as const] : [])),
-      ...[...pairs.steps].flatMap(([i, id]) => (at?.steps[i] ? [[at.steps[i], id] as const] : [])),
-    ]);
-  });
+  const addedRef = useRef<Map<string, Pick<StoredPair, 'kind' | 'base'>>>(new Map());
   const keepPairs = (out: ImportJobOut, sent: RecipeDraft) => {
-    const byIndex = (section: Section) =>
-      new Map(
-        sent[section].flatMap(({ key }, i) => {
-          const id = paired.current.get(key);
-          return id === undefined ? [] : [[i, id] as const];
-        }),
-      );
-    setPlaces((was) => new Map(was).set(out.updated_at, keysOf(sent)));
-    if (paired.current.size > 0 && out.draft)
+    const now: KeyedDraft = { draft: out.draft!, keys: keysOf(sent) };
+    setPlaces((was) => new Map(was).set(out.updated_at, now.keys));
+    const choices = storedChoices()[job.id] ?? FRESH;
+    // Pairings against a saved recipe picked on its own page are not for this base.
+    const had = choices.base === null ? choices.pairs : [];
+    if (had.length > 0 || addedRef.current.size > 0)
       updateChoices(job.id, {
         base: null,
-        pairs: storedPairs(
-          { lines: byIndex('lines'), steps: byIndex('steps') },
-          out.draft,
-          shown.proposal,
-        ),
+        pairs: movedPairs(had, keptRef.current, now, addedRef.current),
       });
+    const sentKeys = new Set([...now.keys.lines, ...now.keys.steps]);
+    addedRef.current = new Map([...addedRef.current].filter(([key]) => !sentKeys.has(key)));
+    keptRef.current = now;
+    setKept(now);
   };
 
   const progress = useSaveProgress(
-    job.id,
+    job,
     {
       review,
       initial,
@@ -174,8 +182,54 @@ export function VariantDraftEditor({
     knownTags,
     { auto: true, onStored: keepPairs },
   );
-  const failed = progress.note?.failed ?? false;
-  const state: EditorState = !progress.unsaved ? 'kept' : failed ? 'refused' : 'saving';
+  // The proposal's lines are the form's only for a draft this form stored or opened on; while another is
+  // on its way, or the draft was changed elsewhere, the last such one stays.
+  const keysAt = (version: string) =>
+    places.get(version) ?? (version === progress.sameAs ? kept.keys : undefined);
+  const [last, setLast] = useState(latest);
+  const isOurs = keysAt(latest.version) !== undefined;
+  if (isOurs && (last.version !== latest.version || last.proposal !== latest.proposal))
+    setLast(latest);
+  const shown = isOurs ? latest : last;
+  const at = keysAt(shown.version);
+
+  const pair: PairChoice = (kind, draftIndex, choice) => {
+    const section = kind === 'line' ? 'lines' : 'steps';
+    const key = at?.[section][draftIndex];
+    const now = keptRef.current;
+    const index = key === undefined ? -1 : now.keys[section].indexOf(key);
+    if (index < 0) return;
+    const choices = storedChoices()[job.id] ?? FRESH;
+    updateChoices(job.id, {
+      base: null,
+      pairs: rePaired(
+        choices.base === null ? choices.pairs : [],
+        now.draft,
+        shown.proposal,
+        kind,
+        index,
+        choice,
+      ),
+    });
+  };
+  useEffect(() => {
+    pairRef.current = pair;
+  });
+  useEffect(() => {
+    const ref = pairRef;
+    return () => {
+      ref.current = null;
+    };
+  }, [pairRef]);
+
+  const failed = (progress.note?.failed ?? false) && !progress.changed;
+  const state: EditorState = progress.changed
+    ? 'changed'
+    : !progress.unsaved
+      ? 'kept'
+      : failed
+        ? 'refused'
+        : 'saving';
   useEffect(() => onState(state), [state, onState]);
   useEffect(() => {
     flushRef.current = progress.flush;
@@ -274,6 +328,9 @@ export function VariantDraftEditor({
       update({ ...draft, steps: draft.steps.toSpliced(place, 0, step) });
     }
     setOpened((was) => new Map(was).set(key, baseId));
+    const kind = section === 'lines' ? 'line' : 'step';
+    const from = baseIdentity(shown.proposal, kind, baseId);
+    if (from !== undefined) addedRef.current.set(key, { kind, base: from });
     if (focus) {
       setRowOpen(key, true);
       focusNext(inputId(`${section}.${key}.${FIRST_FIELD[section]}`));
@@ -286,6 +343,7 @@ export function VariantDraftEditor({
       section === 'lines' ? removeLine(draft, key) : removeStep(draft, key),
     );
     setOpened((was) => new Map([...was].filter(([other]) => other !== key)));
+    addedRef.current.delete(key);
     focusNext(addId(section));
   };
   const add = (section: Section) => {
@@ -393,8 +451,14 @@ export function VariantDraftEditor({
                   <PairSelect
                     kind={kind}
                     proposal={shown.proposal}
-                    picked={(section === 'lines' ? pairs.lines : pairs.steps).get(placed)}
-                    onPick={(choice) => onPair(kind, placed, choice)}
+                    picked={pairedWith(
+                      stored,
+                      kept.draft,
+                      shown.proposal,
+                      kind,
+                      kept.keys[section].indexOf(key),
+                    )}
+                    onPick={(choice) => pair(kind, placed, choice)}
                   />
                 </details>
               )}
@@ -407,6 +471,9 @@ export function VariantDraftEditor({
 
   return (
     <div className="recipe-form bundle-editor" role="group" aria-label="Edit this variant">
+      {progress.changed && (
+        <ChangedElsewhere typed={progress.unsaved} onReload={onReload} onKeep={progress.keep} />
+      )}
       <div className="field">
         <label htmlFor={inputId('title')}>Variant name</label>
         <input
@@ -441,8 +508,9 @@ export function VariantDraftEditor({
             Try again
           </button>
         </p>
-      ) : (
-        <p role="status" className="muted small">
+      ) : progress.changed ? null : (
+        // Not announced: there is one after every change.
+        <p className="muted small">
           {progress.unsaved ? 'Keeping your changes…' : 'Your changes are kept.'}
         </p>
       )}

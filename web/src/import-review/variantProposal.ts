@@ -215,31 +215,6 @@ export function pairChoices(proposal: VariantProposalOut, kind: 'line' | 'step')
   ];
 }
 
-/**
- * The pairings with one more choice: `''` leaves the draft line or step to the proposal, `'none'`
- * pairs it with nothing, else the base id. A base line or step goes to one draft line only, so the
- * one that had it is left to the proposal again (the server refuses one paired twice).
- */
-export function withPair(
-  pairs: Pairs,
-  kind: 'line' | 'step',
-  draftIndex: number,
-  choice: string,
-): Pairs {
-  const was = kind === 'line' ? pairs.lines : pairs.steps;
-  const next = new Map(was);
-  if (choice === AS_PROPOSED) {
-    next.delete(draftIndex);
-  } else {
-    const baseId = choice === PAIR_NONE ? null : choice;
-    if (baseId !== null) {
-      for (const [index, other] of was) if (other === baseId) next.delete(index);
-    }
-    next.set(draftIndex, baseId);
-  }
-  return kind === 'line' ? { ...pairs, lines: next } : { ...pairs, steps: next };
-}
-
 /** A pairing kept by what its lines or steps are, since both sides are otherwise known by place (#323). */
 export interface StoredPair {
   kind: 'line' | 'step';
@@ -317,6 +292,98 @@ export function storedPairs(
 }
 
 /**
+ * The kept pairings with one more choice: `''` leaves the draft line or step to the proposal, `'none'`
+ * pairs it with nothing, else the base id. A base line or step goes to one draft line only, so the one
+ * that had it is left to the proposal again (the server refuses one paired twice). Any other stays, one
+ * that no longer applies too: the cook has not answered for it.
+ */
+export function rePaired(
+  stored: readonly StoredPair[],
+  draft: Draft,
+  proposal: VariantProposalOut,
+  kind: 'line' | 'step',
+  draftIndex: number,
+  choice: string,
+): StoredPair[] {
+  const drafts = draftIdentities(draft, kind);
+  const from = drafts[draftIndex];
+  const base = choice === PAIR_NONE ? null : baseIdentity(proposal, kind, choice);
+  if (from === undefined) return [...stored];
+  const others = stored.filter(
+    (pair) =>
+      pair.kind !== kind ||
+      (pair.draft !== from && (base == null || pair.base !== base || !drafts.includes(pair.draft))),
+  );
+  return base === undefined ? others : [...others, { kind, draft: from, base }];
+}
+
+/** The base line or step a draft's is kept paired with: null for none, undefined with no such pairing. */
+export function pairedWith(
+  stored: readonly StoredPair[],
+  draft: Draft,
+  proposal: VariantProposalOut,
+  kind: 'line' | 'step',
+  draftIndex: number,
+): string | null | undefined {
+  const from = draftIdentities(draft, kind)[draftIndex];
+  const pair = stored.find((other) => other.kind === kind && other.draft === from);
+  if (pair === undefined || pair.base === null) return pair?.base;
+  const items = kind === 'line' ? proposal.base_lines : proposal.base_steps;
+  return items[baseIdentities(proposal, kind).indexOf(pair.base)]?.id;
+}
+
+/** What a base line or step is kept by; undefined for an id the base does not have. */
+export function baseIdentity(
+  proposal: VariantProposalOut,
+  kind: 'line' | 'step',
+  id: string,
+): string | undefined {
+  const items = kind === 'line' ? proposal.base_lines : proposal.base_steps;
+  return baseIdentities(proposal, kind)[items.findIndex((item) => item.id === id)];
+}
+
+/** A draft as stored, with the form's key of each of its lines and steps, in order. */
+export interface KeyedDraft {
+  draft: Draft;
+  keys: Record<'lines' | 'steps', string[]>;
+}
+
+/**
+ * The kept pairings once the form stored the draft again: an edit may move or reword the line one is kept
+ * by, which the form's key still names. With those of base lines put in the draft since (`added`). One of a
+ * line taken off goes with it; one the draft did not have already stays as it is, for the cook to be told.
+ */
+export function movedPairs(
+  stored: readonly StoredPair[],
+  was: KeyedDraft,
+  now: KeyedDraft,
+  added: ReadonlyMap<string, Pick<StoredPair, 'kind' | 'base'>>,
+): StoredPair[] {
+  const list = { line: 'lines', step: 'steps' } as const;
+  const before = {
+    line: draftIdentities(was.draft, 'line'),
+    step: draftIdentities(was.draft, 'step'),
+  };
+  const after = {
+    line: draftIdentities(now.draft, 'line'),
+    step: draftIdentities(now.draft, 'step'),
+  };
+  const moved = stored.flatMap((pair) => {
+    const index = before[pair.kind].indexOf(pair.draft);
+    if (index < 0) return [pair];
+    const key = was.keys[list[pair.kind]][index];
+    const draft = after[pair.kind][now.keys[list[pair.kind]].indexOf(key ?? '')];
+    return draft === undefined ? [] : [{ ...pair, draft }];
+  });
+  for (const [key, { kind, base }] of added) {
+    const draft = after[kind][now.keys[list[kind]].indexOf(key)];
+    if (draft !== undefined && !moved.some((pair) => pair.kind === kind && pair.draft === draft))
+      moved.push({ kind, draft, base });
+  }
+  return moved;
+}
+
+/**
  * The kept pairings, for the draft and base as they are now. One whose line or step is gone from
  * either, or is no longer read, is left out: it is never given to another line.
  */
@@ -348,7 +415,8 @@ export function restoredPairs(
 
 /**
  * All that a proposal would do and leave out, to tell whether it is the one the cook checked. The ids
- * minted for added lines and steps differ each time it is made, so each is replaced by its place.
+ * minted for added lines and steps differ each time it is made, so each is replaced by its place. A hash:
+ * it is kept on the device, which is no place for the recipe's text.
  */
 export function proposalSignature(proposal: VariantProposalOut): string {
   const { base_lines, base_steps, draft_holds, operations, lines, steps, problems, not_expressed } =
@@ -367,7 +435,20 @@ export function proposalSignature(proposal: VariantProposalOut): string {
     const minted = op.op === 'add_line' ? op.line.id : op.op === 'add_step' ? op.step.id : null;
     if (minted) text = text.replaceAll(JSON.stringify(minted), `"added ${i}"`);
   });
-  return text;
+  return hash(text, 0) + hash(text, 1);
+}
+
+/** 53 bits of a text (cyrb53): to tell two apart, not to keep one secret. */
+function hash(text: string, seed: number): string {
+  let [a, b] = [0xdeadbeef ^ seed, 0x41c6ce57 ^ seed];
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    a = Math.imul(a ^ code, 2654435761);
+    b = Math.imul(b ^ code, 1597334677);
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36).padStart(11, '0');
 }
 
 /** The pairings as the proposal request takes them. */
@@ -572,6 +653,8 @@ export interface BatchItem {
   acknowledged: boolean;
   /** Questions of `pairQuestions` not answered yet. */
   open: number;
+  /** Being edited in place: what is to be checked is shown once that is done. */
+  editing: boolean;
 }
 
 /** Whether the cook must say that they checked the proposal: it leaves something out, or lost a pairing. */
@@ -603,7 +686,7 @@ export function batchNeeds(items: readonly BatchItem[]): Record<string, string> 
               : titleProblem(item.name) !== null
                 ? `shorten its name (at most ${MAX_TITLE} characters)`
                 : mustCheck(item)
-                  ? `check ${counted(item.proposal.problems.length || item.dropped, 'point')}`
+                  ? `${item.editing ? 'finish editing, then ' : ''}check ${counted(item.proposal.problems.length || item.dropped, 'point')}`
                   : null;
     if (key !== '') seen.add(key);
     if (need !== null) needs[item.id] = need;

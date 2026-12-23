@@ -27,6 +27,7 @@ All notable changes to this project are documented here. The format follows
 - `recipeasy-export`'s help and the README now say to write the export outside the repo, because a bare file name put a zip of your whole library in the public checkout. Git now ignores archives, PDFs, photos and `data/` folders anywhere in it, and the commit hook refuses them.
 
 ### Fixed
+- An import open on two devices, or in two tabs, no longer loses what the other one stored (#378): the review says that the draft was changed elsewhere, keeps what you typed on screen, and lets you reload the other or keep yours. The later save used to replace the earlier one without a word.
 - Closing an enlarged step photo puts the keyboard's focus back on its thumbnail.
 - The API's own pages (`/docs`, `/redoc`, `/openapi.json`) ask for sign-in once an account exists, like the rest of the API.
 - While Recipeasy has no account, a web page from another site can no longer send changes to it through your browser. The app itself, scripts and the development server work as before.

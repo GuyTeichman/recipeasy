@@ -51,6 +51,10 @@ class IdTakenError(ConflictError):
     """A new entity was given an id that is already stored (a retried create whose first answer was lost)."""
 
 
+class ImportChangedError(ConflictError):
+    """A write named a version of an import it no longer has: its draft was stored since. Nothing was written."""
+
+
 class RevisionChangedError(ConflictError):
     """A write expected a recipe revision it no longer has: the recipe was saved since. Nothing was written."""
 

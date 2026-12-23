@@ -7,7 +7,6 @@ import {
   createImportFromText,
   createImportFromUrl,
   getListImportsQueryKey,
-  useListImports,
 } from '../api/generated/recipeasy';
 import type {
   ImportJobOut,
@@ -16,6 +15,7 @@ import type {
 } from '../api/generated/recipeasy.schemas';
 import { captureError } from '../import-review/capture';
 import { withVariantsPath } from '../import-review/paths';
+import { useWaitingImports } from '../import-review/useWaitingImports';
 
 type Source = 'url' | 'file' | 'text';
 
@@ -33,7 +33,7 @@ const KIND_LABELS: Record<ImportSummaryOutSourceKind, string> = {
 
 /** /imports: start an import from a web page, a file or typed text, and list those waiting for review. */
 export function ImportStartPage() {
-  const imports = useListImports();
+  const imports = useWaitingImports();
   return (
     <>
       <h1>Import a recipe</h1>

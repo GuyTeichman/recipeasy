@@ -16,15 +16,17 @@ import {
   notExpressedText,
   pairChoices,
   pairsBody,
+  movedPairs,
   problemText,
   restoredPairs,
   proposalRows,
+  rePaired,
   type Pairs,
   proposalSignature,
   saveAsVariantBody,
+  type StoredPair,
   storedPairs,
   variantsOf,
-  withPair,
 } from './variantProposal';
 
 type Unread = VariantProposalOut['base']['unread_lines'][number];
@@ -336,6 +338,8 @@ describe('base ingredients that could not be compared yet (#318)', () => {
 });
 
 describe('fixing a pairing', () => {
+  const cocoaIs = (id: string): Pairs => ({ lines: new Map([[1, id]]), steps: new Map() });
+
   it('offers each base line, nothing, or the proposal as it was', () => {
     expect(pairChoices(cocoaProposal(), 'line')).toEqual([
       { value: '', label: 'As proposed' },
@@ -353,10 +357,15 @@ describe('fixing a pairing', () => {
   });
 
   it('sends what the cook chose, and takes a base line from the draft line that had it', () => {
-    let pairs = withPair(NO_PAIRS, 'line', 1, 'b-butter');
-    pairs = withPair(pairs, 'line', 0, 'none');
-    pairs = withPair(pairs, 'step', 1, 'b-cream');
-    expect(pairsBody(pairs)).toEqual({
+    let stored: StoredPair[] = [];
+    const pair = (kind: 'line' | 'step', index: number, choice: string) => {
+      stored = rePaired(stored, cocoaDraft(), cocoaProposal(), kind, index, choice);
+    };
+    const body = () => pairsBody(restoredPairs(stored, cocoaDraft(), cocoaProposal()));
+    pair('line', 1, 'b-butter');
+    pair('line', 0, 'none');
+    pair('step', 1, 'b-cream');
+    expect(body()).toEqual({
       line_pairs: [
         { draft_line: 1, base_line_id: 'b-butter' },
         { draft_line: 0, base_line_id: null },
@@ -365,13 +374,53 @@ describe('fixing a pairing', () => {
     });
 
     // The butter moves to line 0; line 1 is left to the proposal. Back to "as proposed" drops line 0's.
-    pairs = withPair(pairs, 'line', 0, 'b-butter');
-    expect(pairsBody(pairs).line_pairs).toEqual([{ draft_line: 0, base_line_id: 'b-butter' }]);
-    pairs = withPair(pairs, 'line', 0, '');
-    expect(pairsBody(pairs)).toEqual({
+    pair('line', 0, 'b-butter');
+    expect(body().line_pairs).toEqual([{ draft_line: 0, base_line_id: 'b-butter' }]);
+    pair('line', 0, '');
+    expect(body()).toEqual({
       line_pairs: [],
       step_pairs: [{ draft_step: 1, base_step_id: 'b-cream' }],
     });
+  });
+  it('leaves one that no longer applies to be answered for, unless it is that very line', () => {
+    const lost: StoredPair = { kind: 'line', draft: 'a line since reworded', base: '["i-butter"]' };
+    const gone: StoredPair = {
+      ...storedPairs(cocoaIs('b-butter'), cocoaDraft(), cocoaProposal())[0]!,
+      base: '["i-gone"]',
+    };
+    const pair = (index: number, choice: string) =>
+      rePaired([lost, gone], cocoaDraft(), cocoaProposal(), 'line', index, choice);
+    expect(pair(0, 'b-butter').slice(0, 2)).toEqual([lost, gone]);
+    expect(pair(0, 'b-butter')).toHaveLength(3);
+    expect(pair(1, 'none')).toEqual([lost, { ...gone, base: null }]);
+    expect(pair(1, '')).toEqual([lost]);
+  });
+
+  it('follows its line as an edit moves or rewords it, and goes with a line taken off', () => {
+    const was = { draft: cocoaDraft(), keys: { lines: ['k0', 'k1', 'k2'], steps: ['s0', 's1'] } };
+    const [cocoa] = storedPairs(cocoaIs('b-butter'), was.draft, cocoaProposal());
+    const lost: StoredPair = { kind: 'step', draft: 'gone', base: null };
+    // The cocoa first, another ingredient now; the base's sugar put after it.
+    const [flour, line] = was.draft.lines!;
+    const draft = {
+      ...was.draft,
+      lines: [
+        { ...line!, ingredient_id: 'i-lemon' },
+        { ...flour!, text: '', ingredient_id: 'i-sugar' },
+      ],
+    };
+    const now = { draft, keys: { lines: ['k1', 'new'], steps: [] } };
+    const added = new Map([['new', { kind: 'line' as const, base: '["i-sugar"]' }]]);
+    expect(movedPairs([cocoa!, lost], was, now, added)).toEqual([
+      { ...cocoa!, draft: JSON.stringify(['30g cocoa, sifted', 'i-lemon']) },
+      lost,
+      { kind: 'line', draft: JSON.stringify(['', 'i-sugar']), base: '["i-sugar"]' },
+    ]);
+    const without = {
+      draft: { ...draft, lines: [draft.lines[1]!] },
+      keys: { lines: ['new'], steps: [] },
+    };
+    expect(movedPairs([cocoa!, lost], was, without, new Map())).toEqual([lost]);
   });
 });
 
@@ -475,6 +524,7 @@ describe('a base with its variants', () => {
     dropped: 0,
     acknowledged: false,
     open: 0,
+    editing: false,
     ...extra,
   });
 

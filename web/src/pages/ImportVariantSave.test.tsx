@@ -6,6 +6,7 @@ import { storedPairs } from '../import-review/variantProposal';
 import { fakeApi, type Routes } from '../test/fakeApi';
 import {
   BASE_JOB,
+  IMPORTS,
   job,
   LEMON_AT,
   lemonDraft,
@@ -34,7 +35,7 @@ const onSaved = (overrides: Partial<VariantProposalOut> = {}) =>
 /** As `routes`, with the sponge saved as a recipe already. */
 const savedBase = (extra: Routes = {}): Routes =>
   routes({
-    'GET /api/imports': () => [200, []],
+    'GET /api/imports': () => [200, [IMPORTS[1]]],
     'GET /api/imports/j-base': () => [200, { ...BASE_JOB, status: 'saved', recipe_id: 'r-sponge' }],
     'POST /api/imports/j-lemon/variant-proposal': () => [200, onSaved()],
     'POST /api/imports/j-lemon/save-as-variant': () => [201, { id: 'v-lemon' }],

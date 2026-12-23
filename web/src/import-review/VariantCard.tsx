@@ -1,4 +1,6 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { type RefObject, useEffect, useId, useRef, useState } from 'react';
+import { getGetImportQueryOptions } from '../api/generated/recipeasy';
 import type { ImportJobOut, UnitOut, VariantProposalOut } from '../api/generated/recipeasy.schemas';
 import { type RecipeDraft, titleProblem } from '../recipe-form/draft';
 import { isolated } from '../text';
@@ -7,8 +9,8 @@ import { updateChoices } from './choices';
 import { variantCardId } from './paths';
 import { notKeptText } from './stepPhotos';
 import type { KnownNames } from './useAliasOffers';
-import { checkedChoice, pairedChoice } from './useProposals';
-import { type EditorState, VariantDraftEditor } from './VariantDraftEditor';
+import { checkedChoice } from './useProposals';
+import { type EditorState, type PairChoice, VariantDraftEditor } from './VariantDraftEditor';
 import {
   type BatchItem,
   counted,
@@ -21,6 +23,8 @@ import {
   problemText,
   type ProposalRow,
   proposalRows,
+  rePaired,
+  type StoredPair,
 } from './variantProposal';
 
 /** What each kind of change is marked as; the base's own lines and steps are not. */
@@ -44,6 +48,7 @@ export function VariantCard({
   job,
   proposal,
   pairs,
+  stored,
   base,
   names,
   recipeTitles,
@@ -63,6 +68,8 @@ export function VariantCard({
   /** Its proposal, of its draft as it is now; undefined while that is worked out. */
   proposal: VariantProposalOut | undefined;
   pairs: Pairs;
+  /** The cook's pairings, as kept. */
+  stored: readonly StoredPair[];
   /** The base in its form, to start a change of one of its lines from. */
   base: RecipeDraft;
   names: ReadonlyMap<string, string>;
@@ -76,16 +83,27 @@ export function VariantCard({
   onOpenReview: () => void;
 }) {
   const id = useId();
+  const queryClient = useQueryClient();
+  // One more each time its editing starts afresh from a draft changed elsewhere.
+  const [edition, setEdition] = useState(0);
   const [opened, setOpen] = useState<boolean | null>(null);
   // While an edit just stored is compared, what was shown stays: no jump, and focus keeps its place.
   const now =
-    job?.draft && proposal ? { draft: job.draft, version: job.updated_at, proposal } : null;
+    job?.draft && proposal
+      ? { draft: job.draft, version: job.updated_at, proposal, questions }
+      : null;
   const [last, setLast] = useState(now);
-  if (now !== null && (last?.proposal !== now.proposal || last.version !== now.version))
+  if (
+    now !== null &&
+    (last?.proposal !== now.proposal ||
+      last.version !== now.version ||
+      JSON.stringify(last.questions) !== JSON.stringify(questions))
+  )
     setLast(now);
   const shown = now ?? last;
+  const asked = shown?.questions ?? [];
   // What the cook has to judge is in sight from the start.
-  const open = opened ?? (questions.length > 0 || (shown?.proposal.problems.length ?? 0) > 0);
+  const open = opened ?? (asked.length > 0 || (shown?.proposal.problems.length ?? 0) > 0);
 
   // Done editing, focus is back on the button that opened it.
   const editButton = useRef<HTMLButtonElement>(null);
@@ -109,12 +127,15 @@ export function VariantCard({
   const notExpressed = shown && notExpressedText(shown.proposal.not_expressed);
   const notKept = item.ticked ? notKeptText(job?.step_photos) : null;
   const unread = shown?.proposal.base.unread_lines.length ?? 0;
+  // Edited in place, the draft may be ahead of the proposal shown: the editor knows its lines.
+  const pairRef = useRef<PairChoice | null>(null);
   const onPair = (kind: 'line' | 'step', index: number, choice: string) => {
-    if (shown === null) return;
-    updateChoices(item.id, {
-      base: null,
-      ...pairedChoice(pairs, shown.proposal, shown.draft, kind, index, choice),
-    });
+    if (pairRef.current !== null) pairRef.current(kind, index, choice);
+    else if (shown !== null)
+      updateChoices(item.id, {
+        base: null,
+        pairs: rePaired(stored, shown.draft, shown.proposal, kind, index, choice),
+      });
   };
 
   return (
@@ -195,7 +216,7 @@ export function VariantCard({
         </div>
       )}
 
-      {questions.map((question) => (
+      {asked.map((question) => (
         <Question
           key={`${question.kind}-${question.draftIndex}`}
           question={question}
@@ -223,18 +244,28 @@ export function VariantCard({
 
       {editing && shown !== null ? (
         <VariantDraftEditor
+          key={edition}
           job={job!}
           shown={shown}
-          pairs={pairs}
+          stored={stored}
           base={base}
           names={names}
           recipeTitles={recipeTitles}
           known={known}
           units={units}
-          onPair={onPair}
+          pairRef={pairRef}
           onState={onEditorState}
           flushRef={flushRef}
           onDone={() => onEdit(false)}
+          onReload={async () => {
+            try {
+              await queryClient.fetchQuery({ ...getGetImportQueryOptions(item.id), staleTime: 0 });
+            } catch {
+              return false;
+            }
+            setEdition((n) => n + 1);
+            return true;
+          }}
           onOpenReview={onOpenReview}
         />
       ) : (

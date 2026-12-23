@@ -126,3 +126,9 @@ export function forgetChoices(importIds?: readonly string[]) {
       : Object.fromEntries(Object.entries(all).filter(([id]) => !importIds.includes(id))),
   );
 }
+
+/** Drop the choices of any import not in review now: discarded or saved elsewhere. `listed` is the server's list. */
+export function pruneChoices(listed: readonly string[]) {
+  const gone = Object.keys(all).filter((id) => !listed.includes(id));
+  if (gone.length > 0) forgetChoices(gone);
+}

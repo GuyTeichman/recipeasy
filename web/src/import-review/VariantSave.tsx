@@ -11,7 +11,7 @@ import type {
 import { titleProblem } from '../recipe-form/draft';
 import { type Choices, FRESH, forgetChoices, updateChoices, useChoices } from './choices';
 import { notKeptText } from './stepPhotos';
-import { checkedChoice, pairedChoice, useProposals } from './useProposals';
+import { checkedChoice, useProposals } from './useProposals';
 import {
   AS_PROPOSED,
   droppedText,
@@ -25,6 +25,7 @@ import {
   type ProposalRow,
   proposalRows,
   proposalSignature,
+  rePaired,
   saveAsVariantBody,
 } from './variantProposal';
 import { isolated } from '../text';
@@ -391,7 +392,9 @@ export function SaveAsVariant({
             names={names}
             recipeTitles={recipeTitles}
             pairs={proposal.pairs}
-            onPair={(...choice) => update(pairedChoice(proposal.pairs, shown, draft, ...choice))}
+            onPair={(...choice) =>
+              update({ pairs: rePaired(choices.pairs, draft, shown, ...choice) })
+            }
           />
           <LeftOut
             proposal={shown}

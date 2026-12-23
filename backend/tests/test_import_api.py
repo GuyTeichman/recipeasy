@@ -1173,3 +1173,50 @@ def test_saving_progress_keeps_the_other_names_the_cook_added(client):
     # Held to a recipe's caps; whether another recipe has the name is checked when the recipe is saved.
     too_many = {'aliases': [f'Cake {n}' for n in range(11)]}
     assert client.put(f'/api/imports/{job["id"]}/draft', json=too_many).status_code == 422
+
+
+# ---- a draft changed on another device or tab (#378) ----
+
+
+def test_a_draft_stored_from_an_older_version_is_refused_and_leaves_the_other_ones_edit(client):
+    job = import_text(client)
+    path = f'/api/imports/{job["id"]}'
+    mine = client.put(f'{path}/draft', params={'updated_at': job['updated_at']}, json={'title': 'Scones, first'})
+    assert mine.status_code == 200, mine.text
+    first = mine.json()
+    assert first['updated_at'] > job['updated_at']
+
+    # Another page, still on the import as it was, is refused; nothing of it is stored.
+    other = client.put(f'{path}/draft', params={'updated_at': job['updated_at']}, json={'title': 'Scones, other'})
+    assert other.status_code == 409
+    assert other.json()['code'] == 'import_changed'
+    stored = client.get(path).json()
+    assert (stored['draft']['title'], stored['updated_at']) == ('Scones, first', first['updated_at'])
+
+    # From the version it is at now it is stored; and with none named, as before there was one.
+    again = client.put(f'{path}/draft', params={'updated_at': first['updated_at']}, json={'title': 'Scones, other'})
+    assert (again.status_code, again.json()['draft']['title']) == (200, 'Scones, other')
+    assert put_draft(client, job['id'], {'title': 'Scones, unversioned'})['draft']['title'] == 'Scones, unversioned'
+
+
+def test_a_draft_sent_again_after_its_answer_was_lost_is_no_conflict(client):
+    job = import_text(client)
+    path = f'/api/imports/{job["id"]}'
+    params = {'updated_at': job['updated_at']}
+    stored = client.put(f'{path}/draft', params=params, json={'title': 'Scones'}).json()
+    again = client.put(f'{path}/draft', params=params, json={'title': 'Scones'})
+    assert again.status_code == 200, again.text
+    assert (again.json()['draft'], again.json()['updated_at']) == (stored['draft'], stored['updated_at'])
+
+
+def test_an_import_changed_since_the_page_loaded_it_is_not_saved_as_a_recipe(client):
+    job = import_text(client)
+    path = f'/api/imports/{job["id"]}'
+    now = put_draft(client, job['id'], {'title': 'Scones, as another page left them'})
+    refused = client.post(f'{path}/save', json={'title': 'Scones', 'updated_at': job['updated_at']})
+    assert (refused.status_code, refused.json()['code']) == (409, 'import_changed')
+    assert client.get('/api/recipes').json() == []
+    assert client.get(path).json()['status'] == 'review'
+
+    saved = client.post(f'{path}/save', json={'title': 'Scones', 'updated_at': now['updated_at']})
+    assert (saved.status_code, saved.json()['title']) == (201, 'Scones')

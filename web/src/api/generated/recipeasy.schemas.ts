@@ -1674,6 +1674,8 @@ export interface ImportSaveIn {
   lines?: LineIn[];
   steps?: ImportSaveStep[];
   tags?: TagIn[];
+  /** The import's `updated_at` as it was reviewed; a draft stored since is a 409 */
+  updated_at?: string | null;
 }
 
 /**
@@ -4233,6 +4235,11 @@ export const SearchRecipesDerivedItem = {
 
 export type ExtractImportParams = {
   replace?: boolean;
+};
+
+export type UpdateImportDraftParams = {
+  /** The import's `updated_at` the edit began from; a draft stored since is a 409 */
+  updated_at?: string | null;
 };
 
 export type GetImportPhotoParams = {

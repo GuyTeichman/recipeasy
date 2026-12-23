@@ -14,7 +14,14 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from recipeasy import logs
-from recipeasy.domain.errors import ConflictError, IdTakenError, InvalidFieldError, NotFoundError, RevisionChangedError
+from recipeasy.domain.errors import (
+    ConflictError,
+    IdTakenError,
+    ImportChangedError,
+    InvalidFieldError,
+    NotFoundError,
+    RevisionChangedError,
+)
 from recipeasy.imports import OriginalTooLargeError, UnsupportedOriginalError
 from recipeasy.photos import ImageTooLargeError, UnsupportedImageError
 from recipeasy.services.library_import import ImportTooLargeError
@@ -195,6 +202,10 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(IdTakenError)
     async def _id_taken(request: Request, exc: IdTakenError) -> JSONResponse:
         return JSONResponse(status_code=409, content={'detail': str(exc), 'code': 'id_taken'})
+
+    @app.exception_handler(ImportChangedError)
+    async def _import_changed(request: Request, exc: ImportChangedError) -> JSONResponse:
+        return JSONResponse(status_code=409, content={'detail': str(exc), 'code': 'import_changed'})
 
     @app.exception_handler(RevisionChangedError)
     async def _revision_changed(request: Request, exc: RevisionChangedError) -> JSONResponse:

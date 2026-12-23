@@ -1,12 +1,14 @@
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
+import { apiError, checkServer } from '../api/errors';
 import {
   getGetImportQueryOptions,
+  getImport,
   saveImport,
   saveImportWithVariations,
 } from '../api/generated/recipeasy';
-import type { ImportJobOut, UnitOut } from '../api/generated/recipeasy.schemas';
+import type { ImportJobOut, ScalingFlagOut, UnitOut } from '../api/generated/recipeasy.schemas';
 import type { SavedState } from '../pages/RecipeViewPage';
 import { toRequest } from '../recipe-form/draft';
 import type { TakenNames } from '../recipe-form/names';
@@ -20,6 +22,7 @@ import { reviewFromImport, savingErrors } from './review';
 import { importSaveBody } from './stepPhotos';
 import { type KnownNames, rememberAliases } from './useAliasOffers';
 import { useProposals } from './useProposals';
+import { IMPORT_CHANGED } from './useSaveProgress';
 import { VariantCard } from './VariantCard';
 import type { EditorState } from './VariantDraftEditor';
 import {
@@ -36,6 +39,12 @@ import {
 
 /** The import and the card the cook last went to a review from: coming back, they are where they left. */
 let leftAt: { importId: string; card: string } | null = null;
+
+const EDITS_TEXT: Record<Exclude<EditorState, 'kept'>, string> = {
+  saving: 'Keeping your changes…',
+  refused: 'Your last change is not kept yet',
+  changed: 'A variant was changed elsewhere: reload it, or keep yours',
+};
 
 function goTo(card: string) {
   const target = document.getElementById(card);
@@ -73,6 +82,8 @@ export function ImportWithVariants({
   const choices = useChoices();
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  // A save got no answer, nor did asking whether it went through: how to ask again.
+  const [unknown, setUnknown] = useState<(() => Promise<void>) | null>(null);
   // One variant is edited at a time. What it has not stored yet holds the save, and is stored on leaving.
   const [editing, setEditing] = useState<string | null>(null);
   const [edits, setEdits] = useState<EditorState>('kept');
@@ -136,8 +147,16 @@ export function ImportWithVariants({
       acknowledged:
         data !== undefined && dropped === 0 && kept.accepted === proposalSignature(data),
       open: questions.filter((question) => question.answer === null).length,
+      editing: editing === variant.id,
     };
-    return { item, questions, job: variantJob, proposal: current ? data : undefined, pairs };
+    return {
+      item,
+      questions,
+      job: variantJob,
+      proposal: current ? data : undefined,
+      pairs,
+      stored: kept.base === null ? kept.pairs : [],
+    };
   });
   const items = shown.map(({ item }) => item);
   const ticked = items.filter((item) => item.ticked);
@@ -157,7 +176,8 @@ export function ImportWithVariants({
   const reading = job.extraction.state === 'running';
 
   const needs = batchNeeds(items);
-  const reasons: { text: string; card?: string }[] = [
+  // `passing`: over by itself in a moment, after every edit; seen, but not announced.
+  const reasons: { text: string; card?: string; passing?: boolean }[] = [
     ...(reading ? [{ text: 'A model is reading this import again…' }] : []),
     ...(baseNeeds > 0
       ? [{ text: `The recipe: ${counted(baseNeeds, 'thing')} to do`, card: RECIPE_CARD_ID }]
@@ -166,8 +186,9 @@ export function ImportWithVariants({
       ? []
       : [
           {
-            text: edits === 'saving' ? 'Keeping your changes…' : 'Your last change is not kept yet',
+            text: EDITS_TEXT[edits],
             card: edits === 'saving' ? undefined : variantCardId(editing ?? ''),
+            passing: edits === 'saving',
           },
         ]),
     ...ticked.flatMap((item) => {
@@ -179,48 +200,90 @@ export function ImportWithVariants({
               text: `${isolated(item.name || item.title)}: ${need}`,
               card:
                 item.proposal === null && item.failed === null ? undefined : variantCardId(item.id),
+              passing: item.proposal === null && item.failed === null,
             },
           ];
     }),
   ];
 
+  const summary =
+    (reasons.length > 1 ? `${reasons.length} things to do first. ` : '') + (reasons[0]?.text ?? '');
+  const [announced, setAnnounced] = useState('');
+  if (!reasons.some((reason) => reason.passing) && summary !== announced) setAnnounced(summary);
+
+  /** Saved, here or by a request whose answer was lost: on to the recipe. */
+  const leave = (
+    recipeId: string,
+    warnings: readonly ScalingFlagOut[],
+    saved: readonly string[],
+  ) => {
+    allowLeaving();
+    const state: SavedState = {
+      recipeId,
+      overused: warnings.filter((flag) => flag.reason === 'portion_overused'),
+    };
+    // Leave first: refreshed now, this import would read as saved and replace the page mid-way.
+    void navigate(`/recipes/${recipeId}`, { state });
+    forgetChoices(saved);
+    void queryClient.invalidateQueries();
+  };
+
   const save = async () => {
     setSaving(true);
     setFailure(null);
+    setUnknown(null);
     const saved = [job.id, ...ticked.map((item) => item.id)];
-    let putBack: (() => Promise<void>) | undefined;
     const kept: string[] = [];
+    let putBack: (() => Promise<void>) | undefined;
+    const nothingSaved = async (why: string) => {
+      await putBack?.();
+      setFailure(['Nothing was saved.', why, ...kept].join(' '));
+      setSaving(false);
+      // A draft changed or saved in another window: show it as it is now.
+      for (const id of saved)
+        void queryClient.invalidateQueries({ queryKey: getGetImportQueryOptions(id).queryKey });
+    };
     try {
       const aliases = saved.flatMap((id) =>
         (choices[id]?.aliases ?? []).map((alias) => ({ ...alias, lineKey: id })),
       );
       putBack = await rememberAliases(aliases, (_line, text) => kept.push(text));
+    } catch (error) {
+      await nothingSaved(failureText(error));
+      return;
+    }
+    try {
       const recipe =
         ticked.length > 0
           ? (await saveImportWithVariations(job.id, batchBody(items))).recipe
-          : await saveImport(job.id, baseBody());
-      allowLeaving();
-      const state: SavedState = {
-        recipeId: recipe.id,
-        overused: recipe.warnings.filter((flag) => flag.reason === 'portion_overused'),
-      };
-      // Leave first: refreshed now, this import would read as saved and replace the page mid-way.
-      void navigate(`/recipes/${recipe.id}`, { state });
-      forgetChoices(saved);
-      void queryClient.invalidateQueries();
+          : await saveImport(job.id, { ...baseBody(), updated_at: job.updated_at });
+      leave(recipe.id, recipe.warnings, saved);
     } catch (error) {
-      await putBack?.();
-      setFailure(
-        [
-          'Nothing was saved.',
-          failureText(error, (index) => (ticked[index] ? `${ticked[index].title}: ` : '')),
-          ...kept,
-        ].join(' '),
-      );
-      setSaving(false);
-      // A draft changed or saved in another window: show it as it is now.
-      for (const id of saved)
-        void queryClient.invalidateQueries({ queryKey: getGetImportQueryOptions(id).queryKey });
+      const { status, code } = apiError(error);
+      if (status !== undefined) {
+        await nothingSaved(
+          code === IMPORT_CHANGED
+            ? 'The recipe was changed elsewhere: it is shown as it is now.'
+            : failureText(error, (index) => (ticked[index] ? `${ticked[index].title}: ` : '')),
+        );
+        return;
+      }
+      // No answer: it may have been saved all the same. The import itself says so.
+      const look = async () => {
+        setSaving(true);
+        try {
+          const now = await getImport(job.id);
+          if (now.status === 'saved' && now.recipe_id !== null) leave(now.recipe_id, [], saved);
+          else {
+            setUnknown(null);
+            await nothingSaved(checkServer('There was no answer'));
+          }
+        } catch {
+          setUnknown(() => look);
+          setSaving(false);
+        }
+      };
+      await look();
     }
   };
   /** As its review saves it: "Save recipe" there and here send the same. */
@@ -284,7 +347,7 @@ export function ImportWithVariants({
 
       <h2>Variants found with it ({variants.length})</h2>
       <ul className="bundle-variants">
-        {shown.map(({ item, questions, job: variantJob, proposal, pairs }) => (
+        {shown.map(({ item, questions, job: variantJob, proposal, pairs, stored }) => (
           <VariantCard
             key={item.id}
             item={item}
@@ -293,6 +356,7 @@ export function ImportWithVariants({
             job={variantJob}
             proposal={proposal}
             pairs={pairs}
+            stored={stored}
             base={base.draft}
             names={names}
             recipeTitles={recipeTitles}
@@ -313,7 +377,10 @@ export function ImportWithVariants({
       </p>
 
       <div className="bundle-actions">
-        <div className="bundle-reasons" role="status">
+        <p role="status" className="sr-only">
+          {announced}
+        </p>
+        <div className="bundle-reasons">
           {reasons[0] !== undefined && (
             <p>
               {reasons.length > 1 && `${reasons.length} things to do first. `}
@@ -331,6 +398,14 @@ export function ImportWithVariants({
             </p>
           )}
         </div>
+        {unknown && (
+          <p role="alert" className="inline-error">
+            The server did not answer, so it is not known whether this was saved.{' '}
+            <button type="button" className="link-button" onClick={() => void unknown()}>
+              Check again
+            </button>
+          </p>
+        )}
         {failure && (
           <p role="alert" className="inline-error">
             {failure}

@@ -15,7 +15,6 @@ import {
   restoredPairs,
   type StoredPair,
   storedPairs,
-  withPair,
 } from './variantProposal';
 
 /**
@@ -103,14 +102,6 @@ export function useProposals(asked: readonly Asked[]) {
     };
   });
 }
-
-/** The cook's choices for a variant with one more pairing, the rest kept as they now apply. */
-export const pairedChoice = (
-  pairs: Pairs,
-  proposal: VariantProposalOut,
-  draft: Draft,
-  ...choice: ['line' | 'step', number, string]
-): Partial<Choices> => ({ pairs: storedPairs(withPair(pairs, ...choice), draft, proposal) });
 
 /**
  * The cook's tick on a proposal. It is for the pairings shown: any that no longer apply are let go,

@@ -13,7 +13,7 @@ import math
 import uuid
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, File, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -331,6 +331,9 @@ class ImportSaveIn(RecipeIn):
     """A reviewed import to save: a new recipe, its steps naming the import's photos on them."""
 
     steps: list[ImportSaveStep] = Field(default_factory=list)
+    updated_at: str | None = Field(
+        default=None, description="The import's `updated_at` as it was reviewed; a draft stored since is a 409"
+    )
 
 
 class ImportStepPhotosAcceptIn(BaseModel):
@@ -340,6 +343,14 @@ class ImportStepPhotosAcceptIn(BaseModel):
 
     photo_ids: list[Id] = Field(max_length=MAX_IMPORT_STEP_PHOTOS)
 
+
+# A write that names the version of the draft it began from: its 409 is that, or one of the usual conflicts.
+IMPORT_CONFLICT = {
+    409: {
+        'model': CodedMessage | ErrorMessage,
+        'description': '`import_changed` (its draft was stored since `updated_at`), or another conflict',
+    }
+}
 
 ImportFile = Annotated[
     UploadFile,
@@ -572,11 +583,22 @@ def get_import_text(conn: Connection, data_dir: DataDir, job_id: str) -> PlainTe
     return PlainTextResponse(draft_schema.clean_text(text[:MAX_TEXT_SHOWN]), headers=headers)
 
 
-@router.put('/{job_id}/draft', dependencies=[Owner], responses=NOT_FOUND | CONFLICT, max_body_size=_MAX_DRAFT_BODY)
-def update_import_draft(request: Request, conn: Connection, job_id: str, body: Draft) -> ImportJobOut:
+@router.put(
+    '/{job_id}/draft', dependencies=[Owner], responses=NOT_FOUND | IMPORT_CONFLICT, max_body_size=_MAX_DRAFT_BODY
+)
+def update_import_draft(
+    request: Request,
+    conn: Connection,
+    job_id: str,
+    body: Draft,
+    updated_at: Annotated[
+        str | None, Query(description="The import's `updated_at` the edit began from; a draft stored since is a 409")
+    ] = None,
+) -> ImportJobOut:
     """Replace an import's draft with the reviewed one, which also drops any raw extractor output.
 
-    409 once the import is saved, or if its stored draft was written by a newer Recipeasy. Moving a step photo (#310)
+    409 once the import is saved, or if its stored draft was written by a newer Recipeasy; `import_changed` if another
+    draft was stored since `updated_at` (#378). Moving a step photo (#310)
     is an edit here, of the steps' `photos`; an id the import has no photo of (dismissed meanwhile) is dropped. A step
     sent without `photos` keeps those of the stored step at its place, as long as the number of steps is the same;
     else they are on no step, still the import's.
@@ -585,24 +607,31 @@ def update_import_draft(request: Request, conn: Connection, job_id: str, body: D
     for step, sent in zip(document['steps'], body.steps, strict=True):
         if 'photos' not in sent.model_fields_set:
             del step['photos']
-    imports_repo.update_draft(conn, job_id, document)
+    imports_repo.update_draft(conn, job_id, document, updated_at=updated_at)
     return _job_out(request, conn, job_id)
 
 
-@router.post('/{job_id}/save', dependencies=[Owner], status_code=201, responses=NOT_FOUND | CONFLICT)
+@router.post('/{job_id}/save', dependencies=[Owner], status_code=201, responses=NOT_FOUND | IMPORT_CONFLICT)
 def save_import(conn: Connection, data_dir: DataDir, job_id: str, body: ImportSaveIn) -> RecipeOut:
     """Save the reviewed import as a new recipe, the body as `POST /api/recipes` takes it, with each step's photos.
 
     In one transaction the recipe is created and the import marked saved, its draft cleared; it and its original
     are kept for as long as the recipe is. 409 if it was saved already; 422 for any recipe rule, the import then
-    left in review.
+    left in review; 409 `import_changed` if its draft was stored since the body's `updated_at`.
 
     A step's accepted photos (#310), named in its `photos`, become its own; any other suggested photo is deleted. 422 at
     `step_photos` while an accepted one is on no step sent, and at a step's `photos` for one the import does not have.
     """
     imports_repo.check_in_review(conn, job_id)  # 404 or 409 before the recipe is built (save_job checks again)
     recipe, minted = body.to_domain(str(uuid.uuid4()))
-    saved = imports_repo.save_job(conn, job_id, recipe, minted_ids=minted, step_photos=[s.photos for s in body.steps])
+    saved = imports_repo.save_job(
+        conn,
+        job_id,
+        recipe,
+        minted_ids=minted,
+        step_photos=[s.photos for s in body.steps],
+        updated_at=body.updated_at,
+    )
     for photo in saved.unused_photos:  # offered and never accepted (#220, #310): only now that the save committed
         photos.remove(data_dir, photo)
     return RecipeOut.from_domain(saved.recipe)

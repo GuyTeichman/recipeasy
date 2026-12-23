@@ -374,3 +374,51 @@ def test_an_older_amount_can_be_read_again_and_a_long_name_must_be_shortened(pag
     assert variant['name'] == 'Cocoa sponge'
     for line in (butter, flour):
         assert (line['quantity_text'], line['quantity'], line['unit']) == ('1 lb 2 oz', 1.125, 'lb')
+
+
+def test_a_draft_changed_on_another_device_is_never_written_over(page: Page, browser, start, tmp_path):
+    server = import_and_read(page, start, tmp_path, SPONGE, COCOA)
+    waiting = {job['title']: job['id'] for job in server.api.get('/api/imports').json()}
+    stored = f'/api/imports/{waiting["Invented cocoa sponge"]}'
+
+    def amounts() -> list[str]:
+        return [line['quantity_text'] for line in server.api.get(stored).json()['draft']['lines']]
+
+    def open_cocoa(on: Page) -> Locator:
+        cocoa = card(on, 'Invented cocoa sponge')
+        cocoa.get_by_role('button', name='Edit this variant').click()
+        cocoa.get_by_role('button', name='Change 30 g Cocoa powder').click()
+        return cocoa
+
+    # The same variant is open on a phone and on the PC. The PC changes the cocoa first.
+    phone = open_cocoa(page)
+    context = browser.new_context()
+    context.set_default_timeout(10_000)
+    pc_page = context.new_page()
+    pc_page.goto(page.url)
+    pc = open_cocoa(pc_page)
+    pc.get_by_role('textbox', name='Amount').fill('45 g')
+    pc.get_by_role('button', name='Done editing').click()
+    expect(pc).to_contain_text('Now: 45 g Cocoa powder')
+    context.close()
+    assert amounts() == ['250 g', '45 g']
+
+    # The phone's edit is refused, said, and still on screen; reloaded, it goes on from the PC's.
+    phone.get_by_role('textbox', name='Amount').fill('35 g')
+    notice = phone.get_by_role('alert').filter(has_text='This draft was changed elsewhere')
+    expect(notice).to_be_visible()
+    expect(phone.get_by_role('textbox', name='Amount')).to_have_value('35 g')
+    assert amounts() == ['250 g', '45 g']
+    notice.get_by_role('button', name='Reload').click()
+    expect(notice).to_have_count(0)
+    phone.get_by_role('button', name='Change 45 g Cocoa powder').click()
+    phone.get_by_role('textbox', name='Amount').fill('50 g')
+    phone.get_by_role('button', name='Done editing').click()
+    phone.get_by_label(WORDS_CHECKED).check()
+    page.get_by_role('button', name='Save recipe and 1 variant').click()
+    page.wait_for_url(re.compile(rf'/recipes/{ID}(\?.*)?$'))
+    [recipe] = server.api.get('/api/recipes').json()
+    path = f'/api/recipes/{recipe["id"]}/variants'
+    [variant] = server.api.get(path).json()
+    lines = server.api.get(f'{path}/{variant["id"]}/resolved').json()['lines']
+    assert [line['quantity'] for line in lines] == [250, 50, 100, 150]
