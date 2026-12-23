@@ -777,7 +777,7 @@ export interface DerivedTagOut {
   value: DerivedTagOutValue;
   /** No only because of optional ingredients ("contains optional tree nuts") */
   optional_only: boolean;
-  /** A stricter tag of the same chain reads yes (vegan, for vegetarian), so a list of the recipe's tags leaves this one out. Its value holds all the same */
+  /** A stricter tag that implies this one reads yes (vegan, for vegetarian), so a list of the recipe's tags leaves this one out. Its value holds all the same */
   implied: boolean;
 }
 
