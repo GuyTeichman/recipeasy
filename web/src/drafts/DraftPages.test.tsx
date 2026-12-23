@@ -432,6 +432,29 @@ describe('a draft that meets a newer version', () => {
 });
 
 describe('never losing what was typed', () => {
+  it.each([
+    ['Work time (min)', 'workTime', 'abt 20'],
+    ['Total time (min)', 'totalTime', '1,200'],
+  ])('"Done" keeps a draft holding only an unreadable %s', async (label, field, typed) => {
+    api();
+    reportReachable(false);
+    await stored({ form: emptyDraft() });
+    const { router } = renderApp(`/drafts/${ID}`);
+    fireEvent.change(await screen.findByLabelText(label), { target: { value: typed } });
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/drafts'));
+    expect((await getDraft(ID))?.form).toMatchObject({ [field]: typed });
+  });
+
+  it('"Done" forgets a new draft nothing was typed in', async () => {
+    api();
+    await stored({ form: emptyDraft() });
+    const { router } = renderApp(`/drafts/${ID}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/drafts'));
+    expect(await listDrafts()).toEqual([]);
+  });
+
   it('keeps the form while units that never loaded are asked for again', async () => {
     const units = vi
       .fn<() => [number, unknown] | Promise<[number, unknown]>>()
