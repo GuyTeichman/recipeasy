@@ -91,6 +91,7 @@ __all__ = [
     'WordTotal',
     'combined_shopping_list',
     'shopping_list',
+    'weighed_by_region',
 ]
 
 
@@ -357,7 +358,7 @@ def _item(
     _require_finite(name, required, optional)
     # A count the whole list cannot weigh is counted in every share too, so the shares read as the total does
     # ("7.5 lemons: Cake 3, Tart 4.5"), not one in grams beside another in lemons.
-    regional = _regional(ingredient)
+    regional = weighed_by_region(ingredient)
     counted = (_counted(required, regional), _counted(optional, regional))
     shares = []
     for source in dict.fromkeys(f.part.source for f in found):  # in selection order, each once
@@ -476,7 +477,7 @@ def _amounts(
     for part in summed:
         if (unit := _free_text_unit(part.line)) is not None:
             free_text.setdefault((fold_unit(unit), part.line.item_size), []).append(part)
-    regional = _regional(ingredient)
+    regional = weighed_by_region(ingredient)
     # Counts by unit, size (and region, if regional), in the order first met. A part of a regional ingredient with
     # grams is summed in grams; one of no region is weighed as the kitchen's, where the kitchen has its size.
     counts: dict[_CountKey, list[ShoppingPart]] = {}
@@ -516,7 +517,7 @@ def _amounts(
     return Amounts(tuple(totals), tuple(parts))
 
 
-def _regional(ingredient: Ingredient | None) -> bool:
+def weighed_by_region(ingredient: Ingredient | None) -> bool:
     """Whether an ingredient is weighed by region (eggs): what a size means depends on the recipe's region."""
     return ingredient is not None and any(region is not None for _, region in ingredient.item_weights)
 

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MARKS_KEY } from '../shopping/marks';
 import { CHOSEN_KEY } from '../shopping/selection';
 import { fakeApi } from '../test/fakeApi';
 import { handleSessionChanges, signOutHere } from './device';
@@ -25,6 +26,7 @@ describe('the device across sessions (#47)', () => {
     await vi.waitFor(() => expect(env.refreshOffline).toHaveBeenCalledTimes(1));
     env.refreshOffline.mockClear();
     localStorage.setItem(CHOSEN_KEY, '[]');
+    localStorage.setItem(MARKS_KEY, '{}');
     env.clearQueries.mockClear();
     clearOfflineCopy.mockClear();
 
@@ -35,11 +37,13 @@ describe('the device across sessions (#47)', () => {
     expect(env.clearQueries).not.toHaveBeenCalled();
     expect(env.refreshOffline).toHaveBeenCalledTimes(1);
     expect(localStorage.getItem(CHOSEN_KEY)).toBe('[]');
+    expect(localStorage.getItem(MARKS_KEY)).toBe('{}');
 
     sessionEnded();
     as(EZRA); // another account: nothing of Dana's
     expect(env.clearQueries).toHaveBeenCalledTimes(1);
     expect(localStorage.getItem(CHOSEN_KEY)).toBeNull();
+    expect(localStorage.getItem(MARKS_KEY)).toBeNull();
     await vi.waitFor(() => expect(env.refreshOffline).toHaveBeenCalledTimes(2));
     stop();
   });

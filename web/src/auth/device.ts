@@ -13,12 +13,13 @@
  * - The screens themselves (and the answers they show, in memory) stay mounted behind the sign-in
  *   page when a session ends on its own, so an editor half typed keeps its text for the same
  *   account; signing out here, or another account signing in, drops them.
- * - The shopping list's chosen recipes go with the account too.
+ * - The shopping list's chosen recipes, ticks and what is at home go with the account too.
  */
 import { apiError } from '../api/errors';
 import { forgetChoices } from '../import-review/choices';
 import { signOut } from '../api/generated/recipeasy';
 import { clearOfflineCopy } from '../offline/controller';
+import { MARKS_KEY } from '../shopping/marks';
 import { CHOSEN_KEY } from '../shopping/selection';
 import { onSessionChange, signedOutHere } from './session';
 
@@ -48,6 +49,7 @@ export function handleSessionChanges(env: DeviceEnv): () => void {
 function forgetShoppingList() {
   try {
     localStorage.removeItem(CHOSEN_KEY);
+    localStorage.removeItem(MARKS_KEY);
   } catch {
     // Nothing stored.
   }

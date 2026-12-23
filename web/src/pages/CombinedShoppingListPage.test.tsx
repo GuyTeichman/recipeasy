@@ -1,8 +1,10 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CombinedShoppingListIn } from '../api/generated/recipeasy.schemas';
 import { combinedList, source } from '../shopping/fixtures';
 import { encodeChosen, loadChosen, MAX_CHOSEN, saveChosen } from '../shopping/selection';
+import { MARKS_KEY } from '../shopping/marks';
+import { VIEW_KEY } from '../shopping/useListView';
 import { type Answer, fakeApi } from '../test/fakeApi';
 import { renderApp } from '../test/render';
 
@@ -74,6 +76,20 @@ function asked(calls: ReturnType<typeof fakeApi>) {
 
 const THREE = `/shopping-list?r=${CAKE}_x1.5&r=${COOKIES}_${VEGAN}_x2&r=${TART}`;
 
+const tick = (name: string) => screen.getByRole('checkbox', { name: new RegExp(`^${name}`) });
+const row = (name: string) => tick(name).closest('label')!;
+const left = () => screen.getByText(/left to buy/).textContent;
+
+/** The invented list with its butter scaled: 475 g at 1, and what is needed for it to be ticked at. */
+function butterAt(factor: number) {
+  const shown = list();
+  shown.items[0] = {
+    ...shown.items[0]!,
+    needs: [{ what: 'g', amount: 475 * factor }],
+  };
+  return shown;
+}
+
 beforeEach(() => {
   localStorage.clear();
 });
@@ -88,17 +104,34 @@ describe('shopping list across several recipes', () => {
     renderApp(THREE);
 
     await screen.findByText('475 g');
-    const items = screen.getAllByRole('listitem');
-    const butter = items.find((li) => li.textContent?.startsWith('Sample butter'))!;
-    expect(butter).toHaveTextContent('475 g');
-    expect(butter).toHaveTextContent('Sample cake 375 g, Vegan sample cookies 100 g');
+    expect(screen.getByText(/left to buy/)).toHaveTextContent('For 3 recipes · 5 left to buy');
+    expect(row('Sample lemon')).toHaveTextContent('Sample lemon 8 needs 7½');
+    const from = (name: string) => {
+      const button = screen.getByRole('button', { name });
+      expect(button).toHaveAttribute('aria-expanded', 'false');
+      fireEvent.click(button);
+      expect(button).toHaveAttribute('aria-expanded', 'true');
+      const details = document.getElementById(button.getAttribute('aria-controls')!)!;
+      return within(details)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent);
+    };
+    expect(from('For 2 recipes: Sample butter')).toEqual([
+      'Sample cake: 375 g',
+      'Vegan sample cookies: 100 g',
+    ]);
     // A summed count with no weight, and amount words, with each recipe's share.
-    const lemon = items.find((li) => li.textContent?.startsWith('Sample lemon'))!;
-    expect(lemon).toHaveTextContent('7½');
-    expect(lemon).toHaveTextContent('Sample cake 3, Sample tart 4½');
-    const salt = items.find((li) => li.textContent?.startsWith('Sample salt'))!;
-    expect(salt).toHaveTextContent('2 pinches (not scaled)');
-    expect(salt).toHaveTextContent('Sample cake 1 pinch, Sample tart 1 pinch');
+    expect(from('For 2 recipes: Sample lemon')).toEqual(['Sample cake: 3', 'Sample tart: 4½']);
+    expect(from('For 2 recipes: Sample salt')).toEqual([
+      'Sample cake: 1 pinch (not scaled)',
+      'Sample tart: 1 pinch (not scaled)',
+    ]);
+    expect(from('For 1 recipe: Sample hazelnuts')).toEqual(['Sample tart: optional 50 g']);
+    // A line not added up says which chosen recipe, and which sub-recipe of it, it is from.
+    expect(from('For 2 recipes: Sample tomatoes')).toEqual([
+      'Sample cake: 400 g + to taste (no amount given, in Sample sauce)',
+      'Sample tart: 2 cans',
+    ]);
     expect(asked(calls).at(-1)).toEqual({
       recipes: [
         { recipe_id: CAKE, variant_id: null, factor: 1.5 },
@@ -107,11 +140,6 @@ describe('shopping list across several recipes', () => {
       ],
       units: 'metric_weight',
     });
-    // A line not added up says which chosen recipe, and which sub-recipe of it, it is from.
-    const tomatoes = items.find((li) => li.textContent?.startsWith('Sample tomatoes'))!;
-    expect(within(tomatoes).getByRole('list', { name: 'Not added up' })).toHaveTextContent(
-      '+ to taste (Sample cake › Sample sauce: no amount given)',
-    );
     expect(screen.getByRole('region', { name: 'Needs checking' })).toHaveTextContent(
       'Sample tart › Sample mystery sauce',
     );
@@ -133,10 +161,12 @@ describe('shopping list across several recipes', () => {
     const lemon = { ...shown.items.find((i) => i.name === 'Sample lemon')!, category: fruit };
     const rest = shown.items.filter((i) => i.name !== 'Sample lemon');
     api(() => [200, { ...shown, items: [lemon, ...rest] }]);
+    localStorage.setItem(VIEW_KEY, 'aisles');
     renderApp(THREE);
 
     const group = await screen.findByRole('region', { name: 'Fruit' });
-    expect(within(group).getAllByRole('listitem')[0]).toHaveTextContent(/^Sample lemon7½/);
+    expect(within(group).getAllByRole('checkbox')).toHaveLength(1);
+    expect(within(group).getByRole('checkbox')).toHaveAccessibleName(/^Sample lemon/);
     expect(screen.getByRole('region', { name: 'Other' })).toHaveTextContent('Sample butter');
   });
 
@@ -360,5 +390,174 @@ describe('shopping list across several recipes', () => {
     expect(await screen.findByRole('status')).toHaveTextContent(
       'Nothing was added: the link to add a recipe could not be read.',
     );
+  });
+});
+
+describe('shopping with the list (#380)', () => {
+  it('moves a ticked row to the basket, counts what is left, and remembers it', async () => {
+    api(() => [200, list()]);
+    const { unmount } = renderApp(THREE);
+    await screen.findByText('475 g');
+    expect(screen.queryByRole('region', { name: 'In the basket' })).toBeNull();
+
+    // The whole row is the label: a tap on the amount ticks it too.
+    fireEvent.click(screen.getByText('475 g'));
+    fireEvent.click(tick('Sample lemon'));
+
+    expect(left()).toBe('For 3 recipes · 3 left to buy');
+    expect(screen.getByText(/left to buy/)).toHaveAttribute('aria-live', 'polite');
+    const basket = within(screen.getByRole('region', { name: 'In the basket' }));
+    expect(basket.getAllByRole('checkbox', { checked: true })).toHaveLength(2);
+
+    unmount();
+    renderApp(THREE);
+    await screen.findByText('475 g');
+    expect(tick('Sample butter')).toBeChecked();
+    expect(left()).toBe('For 3 recipes · 3 left to buy');
+    fireEvent.click(tick('Sample butter'));
+    expect(tick('Sample butter')).not.toBeChecked();
+    expect(left()).toBe('For 3 recipes · 4 left to buy');
+  });
+
+  it('leaves the keyboard on the next row when the ticked one moves away', async () => {
+    api(() => [200, list()]);
+    renderApp(THREE);
+    await screen.findByText('475 g');
+    tick('Sample butter').focus();
+    fireEvent.click(tick('Sample butter'));
+    expect(tick('Sample tomatoes')).toHaveFocus();
+  });
+
+  it('brings a ticked row back when a change needs more of it, and not when it needs less', async () => {
+    api((body) => [200, butterAt(body.recipes[0]!.factor ?? 1)]);
+    const { router } = renderApp(`/shopping-list?r=${CAKE}&r=${TART}`);
+    await screen.findByText('475 g');
+    fireEvent.click(tick('Sample butter'));
+
+    await act(() => router.navigate(`/shopping-list?r=${CAKE}_x2&r=${TART}`));
+    await waitFor(() => expect(tick('Sample butter')).not.toBeChecked());
+    expect(row('Sample butter')).toHaveTextContent('more needed');
+    expect(left()).toContain('5 left to buy');
+
+    await act(() => router.navigate(`/shopping-list?r=${CAKE}_x0.5&r=${TART}`));
+    await waitFor(() => expect(tick('Sample butter')).toBeChecked());
+    expect(row('Sample butter')).not.toHaveTextContent('more needed');
+  });
+
+  it('starts a list of other recipes with nothing ticked', async () => {
+    api(() => [200, list()]);
+    const { router } = renderApp(`/shopping-list?r=${CAKE}`);
+    await screen.findByText('475 g');
+    fireEvent.click(tick('Sample butter'));
+    await act(() => router.navigate(`/shopping-list?r=${TART}`));
+    await waitFor(() => expect(tick('Sample butter')).not.toBeChecked());
+    await act(() => router.navigate(`/shopping-list?r=${CAKE}`));
+    await waitFor(() => expect(tick('Sample butter')).not.toBeChecked());
+  });
+
+  it('keeps ticked rows in their aisle, folds aisles, and clears the ticks', async () => {
+    api(() => [200, list()]);
+    renderApp(THREE);
+    await screen.findByText('475 g');
+    fireEvent.click(screen.getByRole('radio', { name: 'By aisle' }));
+    fireEvent.click(tick('Sample butter'));
+
+    const aisle = screen.getByRole('button', { name: /Other/ });
+    expect(aisle).toHaveTextContent('Other4 left');
+    expect(screen.queryByRole('region', { name: 'In the basket' })).toBeNull();
+    expect(aisle).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(aisle);
+    expect(aisle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryAllByRole('checkbox')).toEqual([]);
+    fireEvent.click(aisle);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear ticks' }));
+    expect(screen.queryAllByRole('checkbox', { checked: true })).toEqual([]);
+    expect(screen.queryByRole('button', { name: 'Clear ticks' })).toBeNull();
+    expect(left()).toContain('5 left to buy');
+    expect(localStorage.getItem(VIEW_KEY)).toBe('aisles');
+  });
+
+  it('folds away what is probably at home: the staples, and what the cook puts there', async () => {
+    const shown = list();
+    shown.items = shown.items.map((i) => (i.name === 'Sample salt' ? { ...i, staple: true } : i));
+    api(() => [200, shown]);
+    renderApp(THREE);
+    await screen.findByText('475 g');
+    expect(left()).toContain('4 left to buy');
+    const home = within(screen.getByRole('region', { name: 'Probably at home' }));
+    expect(home.getByText('Sample salt', { selector: 'p' })).toBeVisible();
+
+    fireEvent.click(screen.getByRole('button', { name: 'For 2 recipes: Sample butter' }));
+    fireEvent.click(screen.getByRole('button', { name: 'I have this at home' }));
+    expect(left()).toContain('3 left to buy');
+    expect(home.getByText('Sample butter, Sample salt')).toBeVisible();
+
+    fireEvent.click(home.getByRole('button', { name: 'Show' }));
+    fireEvent.click(home.getByRole('button', { name: 'Put Sample salt on the list' }));
+    expect(left()).toContain('4 left to buy');
+    expect(tick('Sample salt')).not.toBeChecked();
+  });
+
+  it('copies what is left to buy, without what is ticked or at home', async () => {
+    const shown = list();
+    shown.items = shown.items.map((i) => (i.name === 'Sample salt' ? { ...i, staple: true } : i));
+    api(() => [200, { ...shown, flagged: [] }]);
+    const writeText = vi.fn<(text: string) => Promise<void>>(async () => {});
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    renderApp(THREE);
+    await screen.findByText('475 g');
+    fireEvent.click(tick('Sample butter'));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy as text' }));
+
+    await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+    expect(writeText.mock.calls[0]![0].split('\n').slice(2)).toEqual([
+      '- Sample tomatoes: 400 g + 2 cans (+ to taste; Sample cake 400 g, Sample tart 2 cans)',
+      '- Sample hazelnuts: 50 g (optional)',
+      '- Sample lemon: 8 (needs 7½; Sample cake 3, Sample tart 4½)',
+      '',
+      'Whole items are rounded up to what you can buy.',
+    ]);
+  });
+
+  it('works for the visit with stored marks it cannot read, or no storage at all', async () => {
+    localStorage.setItem(MARKS_KEY, '{"lists":');
+    api(() => [200, list()]);
+    const { unmount } = renderApp(THREE);
+    await screen.findByText('475 g');
+    fireEvent.click(tick('Sample butter'));
+    expect(tick('Sample butter')).toBeChecked();
+    unmount();
+
+    const off = () => {
+      throw new Error('denied');
+    };
+    vi.stubGlobal('localStorage', { getItem: off, setItem: off, removeItem: off });
+    renderApp(THREE);
+    await screen.findByText('475 g');
+    fireEvent.click(tick('Sample butter'));
+    fireEvent.click(tick('Sample lemon'));
+    expect(left()).toContain('3 left to buy');
+  });
+
+  it('follows a tick made in another tab', async () => {
+    api(() => [200, list()]);
+    renderApp(THREE);
+    await screen.findByText('475 g');
+    const other = { lists: { chosen: { recipes: [CAKE], ticks: { butter: { g: 1 } } } }, home: {} };
+    localStorage.setItem(MARKS_KEY, JSON.stringify(other));
+    act(() => void window.dispatchEvent(new StorageEvent('storage', { key: MARKS_KEY })));
+    expect(tick('Sample butter')).toBeChecked();
+  });
+
+  it('puts the list first, its recipes and scales folded above it until they are needed', async () => {
+    api((body) => (body.recipes.length > 1 ? [404, { detail: 'gone' }] : [200, listFor(body)]));
+    const { router } = renderApp(`/shopping-list?r=${CAKE}`);
+    await screen.findByText('475 g');
+    const settings = screen.getByText('Recipes, scales and units').closest('details')!;
+    expect(settings).not.toHaveAttribute('open');
+    await act(() => router.navigate(`/shopping-list?r=${CAKE}&r=${TART}`));
+    await screen.findByRole('alert');
+    expect(settings).toHaveAttribute('open'); // what is missing is taken off there
   });
 });

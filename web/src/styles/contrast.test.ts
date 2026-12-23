@@ -49,3 +49,12 @@ it.each(['changed', 'added', 'removed', 'left-out'])('the “%s” badge reads',
 it.each(['paper', 'card'])('muted text (a left-out row, “Was: …”) reads on the %s', (surface) => {
   expect(contrast(token('muted'), token(surface))).toBeGreaterThanOrEqual(4.5);
 });
+
+// Notes, and the struck-through names of ticked shopping rows (#380).
+it.each([
+  ['the page', token('paper')],
+  ['a card', token('card')],
+  ['an aisle heading', '#f3e3d1'],
+])('muted text reads against %s', (_name, other) => {
+  expect(contrast(token('muted'), other)).toBeGreaterThanOrEqual(4.5);
+});
