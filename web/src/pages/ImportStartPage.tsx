@@ -47,7 +47,9 @@ export function ImportStartPage() {
           <ul>
             {imports.data.map((job) => (
               <li key={job.id}>
-                <Link to={`/imports/${job.id}`}>{job.title ?? 'Untitled import'}</Link>
+                <Link to={`/imports/${job.id}`} dir="auto">
+                  {job.title ?? 'Untitled import'}
+                </Link>
                 <span className="muted">
                   {' '}
                   · {KIND_LABELS[job.source_kind]} · {job.created_at.slice(0, 10)}
@@ -178,6 +180,7 @@ function StartImport() {
             <label htmlFor="import-text">The recipe</label>
             <textarea
               id="import-text"
+              dir="auto"
               rows={10}
               value={text}
               aria-invalid={invalid}

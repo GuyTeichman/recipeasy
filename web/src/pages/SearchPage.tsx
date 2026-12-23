@@ -22,6 +22,7 @@ import {
   writeSearchState,
   type SearchState,
 } from '../search/searchState';
+import { isolated } from '../text';
 
 /** How long typing must pause before the words are searched. */
 export const SEARCH_DELAY_MS = 300;
@@ -92,6 +93,7 @@ export function SearchPage() {
         <input
           id={searchBoxId}
           type="search"
+          dir="auto"
           className="search-box"
           placeholder="Search recipes, ingredients, steps…"
           value={text}
@@ -250,7 +252,9 @@ function GroupedResults({ hits, guide }: { hits: SearchHitOut[]; guide?: Derived
             <ResultCard hit={group.base} guide={guide} />
           ) : (
             <p className="result-group-base">
-              <Link to={`/recipes/${group.recipeId}`}>{group.title}</Link>{' '}
+              <Link to={`/recipes/${group.recipeId}`} dir="auto">
+                {group.title}
+              </Link>{' '}
               <span className="muted">(the recipe itself doesn&rsquo;t match)</span>
             </p>
           )}
@@ -287,16 +291,19 @@ function ResultCard({ hit, guide }: { hit: SearchHitOut; guide?: DerivedTagGuide
   ].filter((fact) => fact !== null);
   return (
     <article className="result-card">
-      <h2 className="result-title">
+      <h2 className="result-title" dir="auto">
         <Link to={href}>{isVariant ? (hit.variant_name ?? 'Unnamed variant') : hit.title}</Link>
       </h2>
       {isVariant && (
         <p className="result-variant-of">
-          Variant of <Link to={`/recipes/${hit.recipe_id}`}>{hit.title}</Link>
+          Variant of{' '}
+          <Link to={`/recipes/${hit.recipe_id}`} dir="auto">
+            {hit.title}
+          </Link>
         </p>
       )}
       {hit.matched_alias !== null && (
-        <p className="muted result-alias">Also known as {hit.matched_alias}</p>
+        <p className="muted result-alias">Also known as {isolated(hit.matched_alias)}</p>
       )}
       {hit.problem !== null && PROBLEMS[hit.problem] !== undefined && (
         <p className="field-note">{PROBLEMS[hit.problem]}</p>
@@ -305,7 +312,9 @@ function ResultCard({ hit, guide }: { hit: SearchHitOut; guide?: DerivedTagGuide
       {hit.tags.length > 0 && (
         <ul className="tags result-tags" aria-label="Tags">
           {hit.tags.map((tag) => (
-            <li key={tag.id}>{tag.name}</li>
+            <li key={tag.id} dir="auto">
+              {tag.name}
+            </li>
           ))}
         </ul>
       )}

@@ -13,6 +13,7 @@ import { useOffline } from '../offline/connection';
 import { PhotoPlaceholder } from '../recipe/PhotoPlaceholder';
 import { useLoadable } from '../recipe/useLoadable';
 import { filterQuery, type useTagFilter } from './hooks';
+import { isolated } from '../text';
 import { moveShelf, type Shelf, type ShelfEntry, shelfOrder, topTags, UNTAGGED } from './shelves';
 import { type RecipesView, saveView } from './storage';
 
@@ -98,12 +99,12 @@ export function ShelfCard({ entry }: { entry: ShelfEntry }) {
   return (
     <Link to={entry.href} className="shelf-card">
       <CardPhoto url={entry.photoUrl} />
-      <span className="shelf-card-title" title={entry.name}>
+      <span className="shelf-card-title" dir="auto" title={entry.name}>
         {entry.name}
       </span>
       {entry.variantOf !== null && (
         <span className="muted shelf-card-note" title={`Variant of ${entry.variantOf}`}>
-          Variant of {entry.variantOf}
+          Variant of <bdi>{entry.variantOf}</bdi>
         </span>
       )}
     </Link>
@@ -132,7 +133,9 @@ export function ShelfRow({
       <div className="shelf-heading">
         <h2 id={headingId}>
           {shelf.tagId !== null ? (
-            <Link to={`/shelves/${shelf.tagId}${filterQuery(chosen)}`}>{shelf.name}</Link>
+            <Link to={`/shelves/${shelf.tagId}${filterQuery(chosen)}`} dir="auto">
+              {shelf.name}
+            </Link>
           ) : (
             shelf.name
           )}{' '}
@@ -180,11 +183,11 @@ export function LuckyPick({
   return (
     <section className="lucky-pick" aria-label="Lucky pick" tabIndex={-1} ref={ref}>
       {drawn.pick === null ? (
-        <p>Nothing to pick from {drawn.name}.</p>
+        <p>Nothing to pick from {isolated(drawn.name)}.</p>
       ) : (
         <>
           <p className="muted">
-            <span aria-hidden="true">🎲</span> From {drawn.name}:
+            <span aria-hidden="true">🎲</span> From {isolated(drawn.name)}:
           </p>
           <ShelfCard entry={drawn.pick} />
         </>
@@ -289,7 +292,7 @@ export function ArrangeShelves({
                       onChange={(event) => show(id, event.target.checked)}
                       aria-label={`Show ${name}`}
                     />
-                    {name}
+                    <bdi>{name}</bdi>
                   </label>
                   <span className="arrange-moves">
                     <button

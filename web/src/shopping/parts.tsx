@@ -19,6 +19,7 @@ import {
   untranslatedText,
 } from './format';
 import type { CopyState } from './useCopy';
+import { isolated } from '../text';
 
 /**
  * The list's items, each top-level category a section under its heading, the uncategorised last
@@ -46,7 +47,9 @@ export function ShoppingItems<
           className="shopping-group"
           aria-label={groupLabel(group)}
         >
-          <h2 className="shopping-group-heading">{groupLabel(group)}</h2>
+          <h2 className="shopping-group-heading" dir="auto">
+            {groupLabel(group)}
+          </h2>
           {list(group.items)}
         </section>
       ))}
@@ -152,9 +155,9 @@ export function ShoppingAmounts({
         return (
           <span key={index}>
             {index > 0 && ' + '}
-            <span className="amount" title={original ? `Recipe says: ${original}` : undefined}>
+            <bdi className="amount" title={original ? `Recipe says: ${original}` : undefined}>
               {totalText(total)}
-            </span>
+            </bdi>
             {total.note && <span className="line-note"> {NOTE_LABELS[total.note]}</span>}
             {total.assumed && <span className="line-note"> ({assumedText(total)})</span>}
           </span>
@@ -166,9 +169,9 @@ export function ShoppingAmounts({
           {amounts.others.map((part, index) => (
             <li key={index}>
               {amounts.totals.length > 0 && '+ '}
-              <span className="amount">{partText(part)}</span>{' '}
+              <bdi className="amount">{partText(part)}</bdi>{' '}
               <span className="muted">
-                ({where(part)}: {excludedLabel(part)})
+                ({isolated(where(part))}: {excludedLabel(part)})
               </span>
             </li>
           ))}

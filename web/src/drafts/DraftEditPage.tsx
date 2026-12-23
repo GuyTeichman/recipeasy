@@ -29,6 +29,7 @@ import {
   putDraft,
 } from './store';
 import { needsFixing } from './upload';
+import { isolated } from '../text';
 
 const NO_UNITS: UnitOut[] = [];
 const NO_PHOTOS: DraftPhoto[] = [];
@@ -90,7 +91,7 @@ export function DraftEditPage() {
   if (found.format !== DRAFT_FORMAT) {
     return (
       <>
-        <h1>{found.form.title || 'Draft'}</h1>
+        <h1 dir="auto">{found.form.title || 'Draft'}</h1>
         <p>
           A newer version of the app kept this draft: update the app to open it. It is left as it
           is.
@@ -102,7 +103,7 @@ export function DraftEditPage() {
     // The recipe is on the server now: it is edited there, and only its photos wait here.
     return (
       <>
-        <h1>{found.saved.title}</h1>
+        <h1 dir="auto">{found.saved.title}</h1>
         <p>
           Saved to the server; some of its photos are still on this device.{' '}
           <Link to={`/recipes/${found.saved.recipeId}`}>Open the recipe</Link> ·{' '}
@@ -197,7 +198,8 @@ function DraftEditor({ draft }: { draft: LocalDraft }) {
   };
 
   if (!unitsReady) return <p role="status">Loading…</p>;
-  const heading = draft.kind === 'new' ? 'New recipe' : `Edit ${draft.base?.title ?? 'recipe'}`;
+  const heading =
+    draft.kind === 'new' ? 'New recipe' : `Edit ${isolated(draft.base?.title ?? 'recipe')}`;
   return (
     <>
       <p className="back">

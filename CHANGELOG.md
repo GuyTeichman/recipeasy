@@ -45,6 +45,7 @@ All notable changes to this project are documented here. The format follows
 - A long recipe or variant name no longer makes the shopping list scroll sideways on a phone, nor stretches every card on its shelf: a card shows two lines of the name, and all of it on hover.
 - Links in an error, in the offline note and on a chip have enough contrast to read (4.5:1): the accent red is a little darker everywhere (#391).
 - The browser tab is named after the page ("Lemon curd · Recipeasy"), and going to another page moves keyboard focus to its heading, so a screen reader says where you are and Tab starts there (#391).
+- Text in Hebrew (or Arabic) is laid out from the right wherever it shows or is typed: titles, descriptions, ingredient lines, steps, notes, names, tags, search results, imports and the boxes of every form. Amounts keep their order in a mixed line: "250 g" beside a Hebrew name still reads 250 g (#386).
 
 ## [0.5.0] - 2026-12-22
 

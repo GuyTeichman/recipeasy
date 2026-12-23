@@ -474,7 +474,7 @@ function SuggestionRow({
     <li aria-label={row.title} data-recipe={row.recipeId}>
       <div className="suggest-title">
         {/* In a tab of its own: leaving this page drops the suggestions. */}
-        <a href={`/recipes/${row.recipeId}`} target="_blank" rel="noreferrer">
+        <a href={`/recipes/${row.recipeId}`} dir="auto" target="_blank" rel="noreferrer">
           {row.title}
         </a>
       </div>
@@ -489,7 +489,7 @@ function SuggestionRow({
           {chosen.map(({ tag, place }) => (
             <li key={tag.id}>
               <span>
-                {tag.name}
+                <bdi>{tag.name}</bdi>
                 {place.startsWith('under ') && <span className="muted"> {place}</span>}
               </span>
               <button

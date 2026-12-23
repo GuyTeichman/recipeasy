@@ -9,7 +9,7 @@ import {
 import { TagInKind, type TagNodeOut, type TagUsageOut } from '../api/generated/recipeasy.schemas';
 import { tagParents, withAncestors } from '../matrix/matrix';
 import { matchTags, TAG_KIND_LABELS, tagChoices } from '../recipe-form/tagChoices';
-import { listed, plural } from '../text';
+import { isolated, listed, plural } from '../text';
 import {
   deleteEffect,
   keepParentEdits,
@@ -175,6 +175,7 @@ export function TagSection() {
             <input
               id={`${id}-find`}
               type="search"
+              dir="auto"
               value={find}
               onChange={(event) => setFind(event.target.value)}
             />
@@ -268,9 +269,13 @@ function TagRow({ place, tools }: { place: TagPlace; tools: TagTools }) {
         />
       ) : (
         <div className="manage-row">
-          <span className="manage-name">{tag.name}</span>
+          <span className="manage-name" dir="auto">
+            {tag.name}
+          </span>
           <span className="muted">{usageText(use, tagsUnder(tag.id, all).length > 0)}</span>
-          {alsoUnder.length > 0 && <span className="muted">also under {listed(alsoUnder)}</span>}
+          {alsoUnder.length > 0 && (
+            <span className="muted">also under {listed(alsoUnder.map(isolated))}</span>
+          )}
           <span className="manage-actions">
             <button
               type="button"
@@ -375,6 +380,7 @@ function TagEditor({
           <label htmlFor={`${id}-name`}>Name</label>
           <input
             id={`${id}-name`}
+            dir="auto"
             value={name}
             required
             onChange={(event) => onEdit({ ...edit, name: event.target.value })}

@@ -163,7 +163,7 @@ function IngredientEditor({ stored }: { stored: IngredientOut }) {
   return (
     <>
       {allIngredients}
-      <h1>{saved.ingredient.name}</h1>
+      <h1 dir="auto">{saved.ingredient.name}</h1>
       <p role="status" className="save-status">
         {status}
       </p>

@@ -46,6 +46,7 @@ import {
   type Variation,
   withPair,
 } from './variantProposal';
+import { isolated } from '../text';
 
 /** The part of the page that saves the variants, for a link from the end of the form. */
 export const VARIANT_SAVE_ID = 'variant-save';
@@ -174,7 +175,7 @@ function BaseLeft({
   return (
     <div className="base-left">
       <p className="review-note">
-        {title}: {toDoText(problems)}. {how}
+        {isolated(title)}: {toDoText(problems)}. {how}
       </p>
       {others.length > 0 && (
         <ul className="small">
@@ -220,14 +221,15 @@ function UnreadNote({
   return (
     <div className="review-note">
       <p>
-        {one ? '1 ingredient' : `${count} ingredients`} of {onBasePage ? 'this recipe' : base.title}{' '}
-        can’t be compared yet, marked below. If the variation replaces {one ? 'it' : 'one of them'},
-        that may show as “Added” until you fix {one ? 'it' : 'them'}{' '}
+        {one ? '1 ingredient' : `${count} ingredients`} of{' '}
+        {onBasePage ? 'this recipe' : isolated(base.title)} can’t be compared yet, marked below. If
+        the variation replaces {one ? 'it' : 'one of them'}, that may show as “Added” until you fix{' '}
+        {one ? 'it' : 'them'}{' '}
         {onBasePage ? (
           'in the ingredients of this page and save progress.'
         ) : (
           <>
-            in <Link to={`/imports/${base.import_id}`}>the review of {base.title}</Link>.
+            in <Link to={`/imports/${base.import_id}`}>the review of {isolated(base.title)}</Link>.
           </>
         )}
       </p>
@@ -259,7 +261,7 @@ export function ProposalView({
   return (
     <div className="proposal">
       <p className="muted small">
-        Against {proposal.base.title}
+        Against {isolated(proposal.base.title)}
         {proposal.base.kind === 'import' ? ' (still in review)' : ''}.{' '}
         {proposal.draft_holds === 'changes_only'
           ? 'The page lists only what changes: anything it leaves out is kept from the base.'
@@ -327,16 +329,16 @@ function ProposalList({
               <>
                 <span className="was">
                   <span className="sr-only">Was: </span>
-                  {row.before}
+                  <bdi>{row.before}</bdi>
                 </span>
                 <span className="now">
                   <span className="sr-only">Now: </span>
-                  {row.after}
+                  <bdi>{row.after}</bdi>
                 </span>
               </>
             ) : (
               <span className={row.status === 'removed' ? 'was' : 'now'}>
-                {row.after ?? row.before}
+                <bdi>{row.after ?? row.before}</bdi>
               </span>
             )}
             {row.draftIndex !== null && (
@@ -590,6 +592,7 @@ export function SaveAsVariant({
             <label htmlFor={`${id}-name`}>Variant name</label>
             <input
               id={`${id}-name`}
+              dir="auto"
               type="text"
               value={shownName}
               onChange={(event) => update({ name: event.target.value })}
@@ -597,8 +600,8 @@ export function SaveAsVariant({
           </div>
           {shown.base.kind === 'import' && (
             <p className="field-hint">
-              Saves {shown.base.title} as a recipe too, from its draft as last saved there, with
-              this as its variant.{' '}
+              Saves {isolated(shown.base.title)} as a recipe too, from its draft as last saved
+              there, with this as its variant.{' '}
               {others > 0 &&
                 `The other ${others === 1 ? 'variation stays' : `${others} variations stay`} in review. `}
               <Link to={`/imports/${shown.base.import_id}`}>Open its review</Link>
@@ -752,7 +755,7 @@ export function SaveWithVariations({
                   checked={item.ticked}
                   onChange={(event) => updateChoices(item.id, { ticked: event.target.checked })}
                 />
-                {item.title}
+                <bdi>{item.title}</bdi>
               </label>
               <p className={note ? 'review-note' : 'muted small'}>
                 {note ??
@@ -763,7 +766,7 @@ export function SaveWithVariations({
                       : '')}
               </p>
               {item.ticked && ownName(item, choices[item.id]?.name) && (
-                <p className="muted small">To be saved as “{item.name.trim()}”.</p>
+                <p className="muted small">To be saved as “{isolated(item.name.trim())}”.</p>
               )}
               <Link to={`/imports/${item.id}`} className="button-link">
                 Open its review <span className="sr-only">({item.title})</span>
@@ -776,6 +779,7 @@ export function SaveWithVariations({
                     <label htmlFor={`name-${item.id}`}>Variant name</label>
                     <input
                       id={`name-${item.id}`}
+                      dir="auto"
                       type="text"
                       value={item.name}
                       onChange={(event) => updateChoices(item.id, { name: event.target.value })}

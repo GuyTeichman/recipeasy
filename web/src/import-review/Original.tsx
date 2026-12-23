@@ -28,7 +28,11 @@ export function Original({
           </a>
         </p>
       )}
-      {job.original_name && <p className="muted">{job.original_name}</p>}
+      {job.original_name && (
+        <p className="muted">
+          <bdi>{job.original_name}</bdi>
+        </p>
+      )}
       {isText ? (
         text.isPending ? (
           <p role="status">Loading the original…</p>
@@ -37,7 +41,7 @@ export function Original({
             Could not load the original’s text.
           </p>
         ) : typeof text.data === 'string' && text.data.trim() !== '' ? (
-          <pre className="original-text" tabIndex={0} aria-label="The original’s text">
+          <pre className="original-text" dir="auto" tabIndex={0} aria-label="The original’s text">
             {text.data}
           </pre>
         ) : (

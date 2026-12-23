@@ -12,6 +12,7 @@ import { useOffline } from '../offline/connection';
 import { asNewRecipe, useDraftPhotos, useDrafts } from './start';
 import { deleteDraft, DRAFT_FORMAT, type LocalDraft, putDraft } from './store';
 import { isUploading, needsFixing, retryPhotos, type UploadApi, uploadDraft } from './upload';
+import { isolated } from '../text';
 
 const API: UploadApi = {
   create: (body) => createRecipe(body),
@@ -122,7 +123,10 @@ export function DraftsPage() {
       <p role="status" className="live-status">
         {uploaded && (
           <>
-            Uploaded: <Link to={`/recipes/${uploaded.id}`}>{uploaded.title}</Link>
+            Uploaded:{' '}
+            <Link to={`/recipes/${uploaded.id}`} dir="auto">
+              {uploaded.title}
+            </Link>
           </>
         )}
       </p>
@@ -184,10 +188,12 @@ function DraftItem({
   }
   return (
     <li className={`draft-item draft-${draft.state}`}>
-      <h2>{readable ? <Link to={`/drafts/${draft.id}`}>{title}</Link> : title}</h2>
+      <h2 dir="auto">{readable ? <Link to={`/drafts/${draft.id}`}>{title}</Link> : title}</h2>
       <p className="muted">
-        {draft.kind === 'new' ? 'New recipe' : `Edit of ${draft.base?.title ?? 'a recipe'}`} ·
-        changed {when(draft.updatedAt)}
+        {draft.kind === 'new'
+          ? 'New recipe'
+          : `Edit of ${isolated(draft.base?.title ?? 'a recipe')}`}{' '}
+        · changed {when(draft.updatedAt)}
       </p>
       <p className="draft-state">
         {readable
@@ -259,7 +265,9 @@ function PhotosItem({
   return (
     <li className="draft-item draft-photos_pending">
       <h2>
-        <Link to={`/recipes/${saved.recipeId}`}>{saved.title}</Link>
+        <Link to={`/recipes/${saved.recipeId}`} dir="auto">
+          {saved.title}
+        </Link>
       </h2>
       <p className="draft-state">
         Saved to the server.{' '}

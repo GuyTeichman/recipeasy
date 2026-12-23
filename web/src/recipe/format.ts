@@ -7,6 +7,7 @@ import type {
   PortionView,
   StepViewTemperatureUnit,
 } from '../api/generated/recipeasy.schemas';
+import { isolated } from '../text';
 
 // Quantities, scaling and units arrive from the backend already formatted (the view endpoint);
 // this module only words things that are not quantities: durations, labels, grouping.
@@ -30,16 +31,16 @@ export function formatDuration(seconds: number): string {
  */
 export function portionText(portion: PortionView, name: string): string {
   if (portion.kind === 'amount') {
-    return `${portion.text} ${name}${portion.weight_text ? ` (${portion.weight_text})` : ''}`;
+    return `${isolated(portion.text)} ${isolated(name)}${portion.weight_text ? ` (${portion.weight_text})` : ''}`;
   }
-  return `${portion.text} of ${name}${fractionAmount(portion)}`;
+  return `${isolated(portion.text)} of ${isolated(name)}${fractionAmount(portion)}`;
 }
 
 /** What a fraction comes to, in brackets: " (≈ ½ tsp, 2 g)", " (≈ 300 g)"; empty for none. */
 export function fractionAmount(portion: PortionView): string {
   if (portion.kind !== 'fraction' || !portion.amount_text) return '';
   const weight = portion.weight_text ? `, ${portion.weight_text}` : '';
-  return ` (≈ ${portion.amount_text}${weight})`;
+  return ` (≈ ${isolated(portion.amount_text)}${weight})`;
 }
 
 /** "180 °C": the temperature as written; converting it would be a unit rule, which is the backend's. */

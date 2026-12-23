@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { LineItem } from './draft';
 import { createFailure } from './createFailure';
 import { nameKey } from './names';
+import { isolated } from '../text';
 
 /** A search match: what a line can use, with an ingredient's other names. */
 export interface SearchResult extends LineItem {
@@ -129,7 +130,7 @@ export function IngredientPicker({
     return (
       <span className="picked" role="group" aria-labelledby={labelledBy}>
         <span id={id} className="picked-name">
-          {value.name}
+          <bdi>{value.name}</bdi>
           {value.kind === 'recipe' && <span className="muted"> (recipe)</span>}
         </span>
         <button
@@ -167,6 +168,7 @@ export function IngredientPicker({
         ref={inputRef}
         id={id}
         type="search"
+        dir="auto"
         autoComplete="off"
         placeholder="Search ingredients"
         value={query}
@@ -181,7 +183,7 @@ export function IngredientPicker({
       />
       {value !== null && (
         <button type="button" className="link-button" onClick={stopEditing}>
-          Keep {value.name}
+          Keep <bdi>{value.name}</bdi>
         </button>
       )}
       <span role="status" className="sr-only">
@@ -192,7 +194,7 @@ export function IngredientPicker({
           {items.map((item) => (
             <li key={`${item.kind}-${item.id}`}>
               <button type="button" onClick={() => choose(item)}>
-                {item.name}
+                <bdi>{item.name}</bdi>
                 {item.kind === 'recipe' && <span className="muted"> (recipe)</span>}
               </button>
             </li>
@@ -201,7 +203,7 @@ export function IngredientPicker({
           {!exact && (
             <li>
               <button type="button" className="create" disabled={creating} onClick={create}>
-                Create “{trimmed}” as a new ingredient
+                Create “{isolated(trimmed)}” as a new ingredient
               </button>
             </li>
           )}

@@ -45,6 +45,7 @@ import { useSaveProgress } from './useSaveProgress';
 import { useStepPhotos } from './useStepPhotos';
 import { variationsOf } from './variantProposal';
 import { SaveAsVariant, SaveWithVariations, VARIANT_SAVE_ID } from './VariantSave';
+import { isolated } from '../text';
 
 /** Where a variation's base is now: its review, or the recipe it was saved as; null if that is gone. */
 function baseOf(
@@ -230,7 +231,7 @@ export function ImportReview({
         ? { to: toSave, text: 'Next: save it as a variant' }
         : alone
           ? { to: toSave, text: 'Next: save it with its base' }
-          : { to: `${base.to}#${VARIANT_SAVE_ID}`, text: `Back to ${base.title}` };
+          : { to: `${base.to}#${VARIANT_SAVE_ID}`, text: `Back to ${isolated(base.title)}` };
   // "Saved" stands only until the next edit; a failure stays until the next try.
   const progressNote = progress.note && (progress.note.failed || !unsaved) && (
     <p
@@ -266,7 +267,7 @@ export function ImportReview({
         <p>
           A variation of{' '}
           <Link to={base.saved || alone ? base.to : `${base.to}#${VARIANT_SAVE_ID}`}>
-            {base.title}
+            <bdi>{base.title}</bdi>
           </Link>
           {base.saved
             ? ', already saved. Fix it here and save progress, then save it as a variant.'
@@ -300,7 +301,9 @@ export function ImportReview({
       {job.draft_raw !== null && (
         <details className="raw-draft">
           <summary>What was read, which could not be used</summary>
-          <pre className="original-text">{job.draft_raw}</pre>
+          <pre className="original-text" dir="auto">
+            {job.draft_raw}
+          </pre>
         </details>
       )}
       {job.draft !== null && (

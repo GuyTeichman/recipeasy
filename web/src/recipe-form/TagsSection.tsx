@@ -211,7 +211,7 @@ function TagRow({
           {choices.map(({ tag: choice, place }) => (
             <li key={choice.id}>
               <button type="button" onClick={() => pick(choice)}>
-                {choice.name} <span className="muted">{place}</span>
+                <bdi>{choice.name}</bdi> <span className="muted">{place}</span>
               </button>
             </li>
           ))}
