@@ -37,6 +37,7 @@ from decimal import Decimal
 from itertools import islice
 from typing import NamedTuple
 
+from recipeasy.domain.limits import CONVERSION_TOLERANCE
 from recipeasy.domain.units import Dimension, Quantity, Unit, UnitError, convert, fold_accents, get_unit
 
 __all__ = [
@@ -125,8 +126,6 @@ _MIXED_HYPHEN_RE = re.compile(rf'(?<!\d){_MIXED_HYPHEN}')
 # on a non-space, so it and the spaces before the bracket can never both take a run of spaces: an
 # unclosed "(1 g" and a long run of spaces would otherwise backtrack quadratically.
 _BRACKETED = re.compile(rf'\(\s*({_NUMBER})\s*([^\W\d_](?:[^()\d]*[^()\d\s])?)\s*\)')
-# A printed conversion ("2 cups (475 ml)") is rounded; one further off than this is stale text.
-_CONVERSION_TOLERANCE = 0.1
 
 
 class _TooLarge(ArithmeticError):
@@ -365,7 +364,7 @@ def _bracket_problem(quantity_text: str, quantity: float, unit: str | None) -> s
             agrees = _matching(readings, quantity) is not None
         else:
             stored = convert(Quantity(quantity, line_unit), bracket_unit).amount
-            agrees = any(math.isclose(r, stored, rel_tol=_CONVERSION_TOLERANCE) for r in readings)
+            agrees = any(math.isclose(r, stored, rel_tol=CONVERSION_TOLERANCE) for r in readings)
         if not agrees:
             shown = f'{quantity:g} {unit}' if unit is not None and unit.strip() else f'{quantity:g}'
             return f'{quantity_text!r} gives {_or(readings)} {bracket_unit.name} in brackets, but the line is {shown}'

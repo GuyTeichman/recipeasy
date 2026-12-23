@@ -53,6 +53,7 @@ from recipeasy.domain.ingredient_parser import (
     ParseStatus,
     parse_ingredient_line,
 )
+from recipeasy.domain.limits import MAX_DURATION_S, MAX_URL
 from recipeasy.domain.names import name_key
 from recipeasy.domain.ranges import QuantityTextError, leading_amount, quantity_from_text, range_low_end
 from recipeasy.domain.recipe import MAX_EXTRA_YIELDS, IngredientLine, Step, is_multiple_unit, same_measure
@@ -83,9 +84,6 @@ MAX_COLLECTED_CHARS = 500_000  # characters of text microdata properties collect
 MAX_FIELD_INPUT = 100_000  # characters of one string read before its markup is removed
 MAX_LIST = 1_000  # entries read from any one list (ingredients, instructions, names, ...)
 MAX_TAGS_PER_KIND = 10
-MAX_URL = 2048
-# Durations are read up to a year: past any recipe, and far inside a whole number the draft holds.
-MAX_DURATION_S = 366 * 24 * 3600
 
 _LD_TYPES = frozenset({'application/ld+json'})
 _VOID = frozenset({'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source',

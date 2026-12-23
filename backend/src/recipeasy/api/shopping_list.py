@@ -32,8 +32,6 @@ from recipeasy.api.errors import CONFLICT, NOT_FOUND
 from recipeasy.api.recipe_fields import Id
 from recipeasy.api.recipe_view import (
     BAKER_UNITS,
-    MAX_FACTOR,
-    MIN_FACTOR,
     TARGETS_MEASURED_WEIGHT,
     Factor,
     TranslationView,
@@ -46,6 +44,7 @@ from recipeasy.domain.catalogue import Ingredient, IngredientCategory, Region, R
 from recipeasy.domain.display import DisplayNote, DisplayPreference, display_free_text, display_line
 from recipeasy.domain.errors import NotFoundError
 from recipeasy.domain.inflection import counted_name
+from recipeasy.domain.limits import MAX_SCALE_FACTOR, MIN_SCALE_FACTOR
 from recipeasy.domain.recipe import IngredientLine, Recipe
 from recipeasy.domain.resolution import Library, ResolvedTree, resolve
 from recipeasy.domain.scaling import ScaledTree, ScalingError, scale_resolved, targets_measured_weight
@@ -274,7 +273,7 @@ class ChosenRecipe(BaseModel):
 
     recipe_id: Id
     variant_id: Id | None = Field(default=None, description='One of its variants to list instead; null for the recipe')
-    factor: float | None = Field(default=None, ge=MIN_FACTOR, le=MAX_FACTOR, allow_inf_nan=False)
+    factor: float | None = Field(default=None, ge=MIN_SCALE_FACTOR, le=MAX_SCALE_FACTOR, allow_inf_nan=False)
     yield_amount: float | None = Field(
         default=None, gt=0, allow_inf_nan=False, description='A target yield, instead of a factor'
     )

@@ -36,6 +36,7 @@ from typing import Any, Literal
 
 from recipeasy.domain.catalogue import Tag
 from recipeasy.domain.errors import InvalidFieldError
+from recipeasy.domain.limits import MAX_DURATION_S, MAX_QUANTITY_TEXT, MAX_SCALE_FACTOR, MIN_SCALE_FACTOR
 from recipeasy.domain.names import fold, name_key
 from recipeasy.domain.patch import (
     FORMAT_VERSION,
@@ -88,9 +89,6 @@ NOT_EXPRESSED_FIELDS = ('yield', 'extra_yields', 'tin_size', 'description', 'not
 # in the same place between paired steps.
 _SIMILAR = 0.6
 _SIMILAR_IN_PLACE = 0.3
-_MIN_FACTOR, _MAX_FACTOR = 0.001, 1000.0  # the patch format's bounds on a rescale
-_MAX_DURATION_S = 366 * 24 * 60 * 60  # as the patch format bounds a step's time
-_MAX_QUANTITY_TEXT = 200  # as the patch format bounds a line's typed amount
 
 
 class ProblemReason(StrEnum):
@@ -318,7 +316,7 @@ def _read_line(raw: Mapping[str, Any], index: int, line_id: str, problems: list[
     # A draft is looser than a recipe: an amount a line (or a patch's line body) cannot hold is the cook's to fix.
     if (quantity is not None and not (math.isfinite(quantity) and quantity > 0)) or len(
         raw.get('quantity_text') or ''
-    ) > _MAX_QUANTITY_TEXT:
+    ) > MAX_QUANTITY_TEXT:
         problems.append(Problem('line', index, ProblemReason.AMOUNT, f'"{text}": the amount cannot be saved as it is'))
         return None
     return IngredientLine(
@@ -383,7 +381,7 @@ def _read_step(
                 Problem('step', index, ProblemReason.PORTION, f'step {index + 1}: "{portion["text"]}": {error.message}')
             )
     duration = raw.get('duration_s')
-    if duration is not None and duration > _MAX_DURATION_S:
+    if duration is not None and duration > MAX_DURATION_S:
         problems.append(
             Problem('step', index, ProblemReason.UNSURE, f'step {index + 1}: its time is too long', field='duration_s')
         )
@@ -1084,7 +1082,7 @@ def _rescale_factor(base: IngredientLine, line: IngredientLine) -> float | None:
     if not _same_except_amount(base, line) or not base.quantity or line.quantity is None:
         return None
     factor = line.quantity / base.quantity
-    if not (_MIN_FACTOR <= factor <= _MAX_FACTOR) or not _same_low_end(base, line, factor):
+    if not (MIN_SCALE_FACTOR <= factor <= MAX_SCALE_FACTOR) or not _same_low_end(base, line, factor):
         return None
     return factor
 

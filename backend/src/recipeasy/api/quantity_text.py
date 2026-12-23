@@ -6,8 +6,8 @@ from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 
 from recipeasy.api.auth import Reader
-from recipeasy.api.recipe_fields import MAX_QUANTITY_TEXT
 from recipeasy.domain.errors import InvalidFieldError
+from recipeasy.domain.limits import MAX_QUANTITY_TEXT
 from recipeasy.domain.ranges import text_unit_problem
 from recipeasy.domain.recipe import quantity_given_by_text
 

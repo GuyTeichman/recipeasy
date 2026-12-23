@@ -30,6 +30,15 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, TypeAdapter, 
 
 from recipeasy.domain.catalogue import Tag
 from recipeasy.domain.errors import InvalidFieldError
+from recipeasy.domain.limits import (
+    MAX_COMPLEXITY,
+    MAX_DURATION_S,
+    MAX_QUANTITY_TEXT,
+    MAX_SCALE_FACTOR,
+    MAX_SERVINGS,
+    MIN_COMPLEXITY,
+    MIN_SCALE_FACTOR,
+)
 from recipeasy.domain.names import name_key
 from recipeasy.domain.portions import amount_in_line_unit, amounts_in_range, move_amounts, rescale_amounts
 from recipeasy.domain.recipe import (
@@ -84,11 +93,6 @@ Empty while v1 is the only version. A format change adds one entry (and its test
 FORMAT_VERSION; a stored patch is upgraded on read and so never needs rewriting in the database.
 """
 
-# The same bounds the recipe API puts on what a patch may set, so a variant cannot store what its base could not.
-_MAX_DURATION_S = 366 * 24 * 60 * 60
-_MAX_QUANTITY_TEXT = 200
-_MAX_SERVINGS = 10_000
-
 
 def _not_blank(text: str) -> str:
     # The name key drops all Unicode whitespace and invisible characters, so '​' is blank too.
@@ -97,13 +101,14 @@ def _not_blank(text: str) -> str:
     return text
 
 
+# The bounds (`domain.limits`) are those the recipe API puts on what a patch may set, so a variant cannot store what
+# its base could not.
 Id = Annotated[str, Field(pattern=r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')]
 Amount = Annotated[float, Field(gt=0, allow_inf_nan=False)]
-Seconds = Annotated[int, Field(ge=0, le=_MAX_DURATION_S)]
-Complexity = Annotated[int, Field(ge=1, le=10)]
-Servings = Annotated[int, Field(ge=1, le=_MAX_SERVINGS)]
-# What a cook means by rescaling one line: a thousandth to a thousandfold.
-Factor = Annotated[float, Field(ge=0.001, le=1000, allow_inf_nan=False)]
+Seconds = Annotated[int, Field(ge=0, le=MAX_DURATION_S)]
+Complexity = Annotated[int, Field(ge=MIN_COMPLEXITY, le=MAX_COMPLEXITY)]
+Servings = Annotated[int, Field(ge=1, le=MAX_SERVINGS)]
+Factor = Annotated[float, Field(ge=MIN_SCALE_FACTOR, le=MAX_SCALE_FACTOR, allow_inf_nan=False)]
 Text = Annotated[str, AfterValidator(_not_blank)]
 
 
@@ -121,7 +126,7 @@ class LineBody(_Model):
     """
 
     group_label: str | None = None
-    quantity_text: Annotated[str, Field(max_length=_MAX_QUANTITY_TEXT)] | None = None
+    quantity_text: Annotated[str, Field(max_length=MAX_QUANTITY_TEXT)] | None = None
     quantity: Amount | None = None
     unit: str | None = None
     item_size: Literal['each', 's', 'm', 'l', 'xl'] | None = None

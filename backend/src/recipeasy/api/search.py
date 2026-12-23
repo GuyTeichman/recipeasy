@@ -9,10 +9,10 @@ from pydantic import BaseModel, Field
 from recipeasy.api.auth import Reader
 from recipeasy.api.deps import Connection
 from recipeasy.api.derived_tags import DerivedTagsOut
-from recipeasy.api.recipe_fields import MAX_DURATION_S
 from recipeasy.api.tags import TagOut
 from recipeasy.domain.derived_tags import TAG_KEYS
 from recipeasy.domain.errors import InvalidFieldError
+from recipeasy.domain.limits import MAX_COMPLEXITY, MAX_DURATION_S, MIN_COMPLEXITY
 from recipeasy.domain.resolved import Problem
 from recipeasy.repositories import search as repo
 
@@ -121,7 +121,8 @@ def search_recipes(
         int, Query(ge=0, le=MAX_DURATION_S, description='Total time at most this; none recorded never passes')
     ] = None,
     max_complexity: Annotated[
-        int, Query(ge=1, le=10, description='Complexity at most this; none recorded never passes')
+        int,
+        Query(ge=MIN_COMPLEXITY, le=MAX_COMPLEXITY, description='Complexity at most this; none recorded never passes'),
     ] = None,  # type: ignore[assignment]
 ) -> list[SearchHitOut]:
     """Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.
