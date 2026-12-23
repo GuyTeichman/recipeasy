@@ -17,7 +17,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from recipeasy import batch_import, db, fetcher
+from recipeasy import batch_import, db, fetcher, logs
 from recipeasy.batch_import import GatherError, Item, Library, Outcome, Report, printable
 from recipeasy.config import Settings
 from recipeasy.domain.extractor import ExtractionFailedError, Extractor, PaidExtractor
@@ -135,9 +135,10 @@ def main(argv: list[str] | None = None, *, library_factory: Callable[..., Librar
         def progress(done: int, total: int, outcome: Outcome) -> None:
             print(f'[{done}/{total}] {_shown(outcome)}', file=out, flush=True)
 
-        report = batch_import.run(
-            gathered.items, library, extract=args.extract, dry_run=args.dry_run, progress=progress
-        )
+        with logs.logging_a_command(data_dir):
+            report = batch_import.run(
+                gathered.items, library, extract=args.extract, dry_run=args.dry_run, progress=progress
+            )
         print_summary(report, gathered, library, dry_run=args.dry_run, extract=args.extract, out=out)
     finally:
         conn.close()

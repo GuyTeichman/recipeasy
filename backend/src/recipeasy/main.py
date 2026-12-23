@@ -8,8 +8,10 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI
+from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
+from fastapi.responses import HTMLResponse, JSONResponse
 
-from recipeasy import db, fetcher, imports, photos, web
+from recipeasy import db, fetcher, imports, logs, photos, web
 from recipeasy.api import (
     auth,
     catalogue,
@@ -33,6 +35,7 @@ from recipeasy.api import quantity_checks as quantity_checks_api
 from recipeasy.api import settings as settings_api
 from recipeasy.api import tag_suggestions as tag_suggestions_api
 from recipeasy.api import users as users_api
+from recipeasy.api.body_limit import DefaultBodyLimit
 from recipeasy.api.errors import install_error_handlers, reject_lone_surrogates
 from recipeasy.auth.ratelimit import SignInLimiter
 from recipeasy.backup import BackupScheduler, BackupService
@@ -77,7 +80,9 @@ def create_app(data_dir: Path | None = None, *, schedule_backups: bool = True) -
         generate_unique_id_function=lambda route: route.name,
         dependencies=[Depends(reject_lone_surrogates)],
         lifespan=_lifespan,
+        openapi_url=None,  # FastAPI's own pages ask for no sign-in: _serve_api_pages adds them back behind it
     )
+    app.add_middleware(DefaultBodyLimit)
     app.state.data_dir = data_dir
     # Migrate before serving: a failed migration or a database from a newer version stops start-up
     # here instead of surfacing later as a confusing query error.
@@ -154,6 +159,7 @@ def create_app(data_dir: Path | None = None, *, schedule_backups: bool = True) -
     app.include_router(tag_suggestions_api.router)
     app.include_router(backup_api.router)
     app.include_router(export_api.router)
+    _serve_api_pages(app)
     install_error_handlers(app)
     auth.install(app)
     # The web app answers only where no route matched, and never under /api (recipeasy.web).
@@ -161,6 +167,22 @@ def create_app(data_dir: Path | None = None, *, schedule_backups: bool = True) -
         web.install(app, settings.web_dir)
 
     return app
+
+
+def _serve_api_pages(app: FastAPI) -> None:
+    """The API's schema and FastAPI's two pages that show it, for whoever may read the library."""
+
+    @app.get('/openapi.json', dependencies=[auth.Reader], include_in_schema=False)
+    def openapi_schema() -> JSONResponse:
+        return JSONResponse(app.openapi())
+
+    @app.get('/docs', dependencies=[auth.Reader], include_in_schema=False)
+    def swagger_page() -> HTMLResponse:
+        return get_swagger_ui_html(openapi_url='/openapi.json', title=app.title)
+
+    @app.get('/redoc', dependencies=[auth.Reader], include_in_schema=False)
+    def redoc_page() -> HTMLResponse:
+        return get_redoc_html(openapi_url='/openapi.json', title=app.title)
 
 
 # Proxy headers (X-Forwarded-Proto) are believed only from this machine: tailscale serve, or Caddy, on the host. A
@@ -197,10 +219,21 @@ def login_mode(settings: Settings) -> str | None:
 
 
 def run() -> None:
-    import uvicorn
-
+    """Serve the app: `recipeasy`, and `python -m recipeasy`."""
     settings = Settings()
     settings.data_dir.mkdir(parents=True, exist_ok=True)
+    with logs.logging_to(settings.data_dir):
+        try:
+            _serve(settings)
+        except Exception:
+            # Re-raised for the console and the exit code; under the Windows task only the log file is ever seen.
+            log.exception('Recipeasy could not start')
+            raise
+
+
+def _serve(settings: Settings) -> None:
+    import uvicorn
+
     mode = login_mode(settings)
     if mode is None:
         log.error('RECIPEASY_REQUIRE_LOGIN is set but no account exists: create one with `recipeasy-user add --owner`.')
@@ -209,4 +242,5 @@ def run() -> None:
     if settings.web_dir is not None and not (settings.web_dir / 'index.html').is_file():
         # Expected while developing (Vite serves the web app); on the home host it means a missing release download.
         log.warning('No web app at %s; serving the API only (docs/deploy.md).', settings.web_dir)
-    uvicorn.run(create_app(), **server_options(settings))
+    # No log config of uvicorn's own, which would send its lines to the console only: `logs` takes them.
+    uvicorn.run(create_app(), log_config=None, **server_options(settings))

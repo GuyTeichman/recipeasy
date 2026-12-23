@@ -8,11 +8,16 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 - A model can suggest type tags for the recipes on the Untagged shelf (#288): "Suggest tags" on that shelf, or on the Categories and tags page. The page first says what is sent (recipe titles, the names of their ingredients and sub-recipes, and your type tags' names, nothing else), to which model, and the likely cost, and asks only when you press the button. It suggests only tags you already have, and none when it cannot tell. You tick, change or skip each recipe, and nothing is saved until you press "Add tags"; a recipe changed meanwhile is left as it is, and said so. The cost caps apply as for imports, and a model on this PC works too, for free.
+- Recipeasy keeps a log file, `logs/recipeasy.log` in the data dir: requests, imports, model calls, backups and errors, without any recipe's text. It used to drop most of these lines, and under the Windows task all of them (`docs/deploy.md`, *The log*).
 
 ### Changed
 - `recipeasy-export`'s help and the README now say to write the export outside the repo, because a bare file name put a zip of your whole library in the public checkout. Git now ignores archives, PDFs, photos and `data/` folders anywhere in it, and the commit hook refuses them.
 
 ### Fixed
+- The API's own pages (`/docs`, `/redoc`, `/openapi.json`) ask for sign-in once an account exists, like the rest of the API.
+- While Recipeasy has no account, a web page from another site can no longer send changes to it through your browser. The app itself, scripts and the development server work as before.
+- A request may be at most 16 MB, unless it is an upload, which keeps its own limit. A larger one is refused (413) without being read: before, any address, sign-in included, read a request of any size into memory.
+- An unexpected server error is answered in the form the app reads, with a general message, and its details go to the log. While something else is being saved, a save that waits too long is told to try again (503), instead of failing as a server error.
 - The count of a line such as "2 (6 oz) salmon fillets" can be edited: "3 (6 oz)" was refused as being in oz.
 - A web page made to name one very long tip, step or author thousands of times in its recipe data no longer keeps an import busy for minutes or fills the server's memory.
 - An imported line with its amount in two parts ("1 lb 2 oz beef", "1 kg 200 g flour", "2 כוסות ורבע חלב") is no longer read as the first part alone. It is left unread for you to fill in, as "1 cup plus 2 tbsp" already was. "כוס ורבע" (a cup and a quarter) is read as 1¼ cups, and an amount given twice ("1 cup 240 ml milk") as one.
