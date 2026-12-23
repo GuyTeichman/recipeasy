@@ -99,6 +99,7 @@ const STAND_IN = {
   import_id: 'j-base',
   import_updated_at: BASE_JOB.updated_at,
   problems: [],
+  unread_lines: [],
 };
 const BASE_LINES = [
   {
@@ -290,6 +291,67 @@ describe('a variation’s review page', () => {
     );
     expect(within(section).getByLabelText('Variant name')).toHaveValue('Invented lemon sponge');
     expect(section).toHaveTextContent('Saves Invented sponge as a recipe too');
+  });
+
+  it('shows a base ingredient not in the catalogue, where to add it, and holds the save (#318)', async () => {
+    // The base's puree, after its flour, has no ingredient picked; the lemon may replace it.
+    const base = {
+      ...STAND_IN,
+      problems: [
+        {
+          part: 'line' as const,
+          index: 1,
+          reason: 'no_ingredient' as const,
+          message: '"120 g plum puree" names no ingredient yet: pick or create one',
+          field: null,
+        },
+      ],
+      unread_lines: [
+        {
+          index: 1,
+          text: '120 g plum puree',
+          reason: 'no_ingredient' as const,
+          after_line_id: 'b-flour',
+        },
+      ],
+    };
+    let proposal = lemonProposal({ base, problems: [] });
+    fakeApi(
+      routes({
+        'GET /api/imports': () => [200, []],
+        'POST /api/imports/j-lemon/variant-proposal': () => [200, proposal],
+      }),
+    );
+    const { unmount } = renderApp('/imports/j-lemon');
+
+    const row = (await screen.findByText('Not in your catalogue yet')).closest('li')!;
+    expect(row).toHaveTextContent('Not in your catalogue yet120 g plum puree');
+    expect(row.previousElementSibling).toHaveTextContent('200 g Plain flour');
+    const section = proposalSection();
+    expect(section).toHaveTextContent(
+      '1 ingredient of Invented sponge can’t be compared yet, marked below. If the variation replaces it, that may show as “Added” until you fix it in the review of Invented sponge.',
+    );
+    expect(
+      within(section).getByRole('link', { name: 'the review of Invented sponge' }),
+    ).toHaveAttribute('href', '/imports/j-base');
+    // Seen where the cook would pair the lemon with it, but not to be picked yet.
+    expect(
+      within(section).getByRole('option', {
+        name: '120 g plum puree (not in your catalogue yet)',
+      }),
+    ).toBeDisabled();
+    expect(section).toHaveTextContent(
+      'Invented sponge: 1 ingredient to pick or create. Fix this in its own review first.',
+    );
+    const save = () => screen.getByRole('button', { name: 'Save base and this variant' });
+    expect(save()).toBeDisabled();
+    unmount();
+
+    // Once it is resolved, nothing holds the save.
+    proposal = lemonProposal({ problems: [] });
+    renderApp('/imports/j-lemon');
+    await waitFor(() => expect(save()).toBeEnabled());
+    expect(screen.queryByText('Not in your catalogue yet')).toBeNull();
   });
 
   it('says before saving that the step photos chosen are not kept (#310)', async () => {
@@ -554,6 +616,7 @@ describe('a variation’s review page', () => {
         import_id: null,
         import_updated_at: null,
         problems: [],
+        unread_lines: [],
       },
       problems: [],
     });

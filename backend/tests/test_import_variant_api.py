@@ -143,6 +143,7 @@ def test_a_proposal_against_a_saved_recipe_pairs_its_lines_and_writes_nothing(cl
         'import_id': None,
         'import_updated_at': None,
         'problems': [],
+        'unread_lines': [],
     }
     assert proposal['draft_holds'] == 'whole_recipe'
     assert proposal['name'] == 'Invented chocolate sponge'
@@ -247,6 +248,7 @@ def test_a_proposal_against_a_base_still_in_review_uses_its_stand_in_ids(client)
         'import_id': base['id'],
         'import_updated_at': base['updated_at'],
         'problems': [],
+        'unread_lines': [],
     }
     # The stand-in's flour is the base draft's line 0, under the id it keeps when saved with its variant.
     assert proposal['operations'][1] == {

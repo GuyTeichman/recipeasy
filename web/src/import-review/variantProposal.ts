@@ -19,7 +19,8 @@ import { nameKey } from '../recipe-form/names';
  * here works out a patch: the server proposes it, again with the cook's pairings when they change.
  */
 
-export type RowStatus = 'kept' | 'changed' | 'replaced' | 'added' | 'removed';
+/** `unread`: a base ingredient still to be fixed in the base's review, so not compared (#318). */
+export type RowStatus = 'kept' | 'changed' | 'replaced' | 'added' | 'removed' | 'unread';
 
 /** One ingredient or step of the variant as proposed: what the base had, and what the draft has. */
 export interface ProposalRow {
@@ -48,6 +49,11 @@ const LABELS: Record<Pairing['change'], [RowStatus, string]> = {
   remove: ['removed', 'Removed'],
 };
 
+type UnreadLine = VariantProposalOut['base']['unread_lines'][number];
+
+const unreadLabel = (line: UnreadLine) =>
+  line.reason === 'no_ingredient' ? 'Not in your catalogue yet' : 'Still to check in the base';
+
 /** A draft line in a few words: its amount and what it names, as the cook has picked it. */
 export function draftLineText(
   line: DraftLine,
@@ -65,7 +71,10 @@ export function draftLineText(
   return line.optional ? `${text} (optional)` : text;
 }
 
-/** Each line and step of a proposal, in its order, with what it was and what it becomes. */
+/**
+ * Each line and step of a proposal, in its order, with what it was and what it becomes. A base line
+ * that could not be compared yet comes after the base line before it, so that it is never missing.
+ */
 export function proposalRows(
   proposal: VariantProposalOut,
   draft: Draft,
@@ -106,17 +115,35 @@ export function proposalRows(
     const line = index === null ? undefined : draftLines[index];
     return line === undefined ? null : draftLineText(line, names, recipeTitles);
   };
+  const unreadAfter = (baseId: string | null): ProposalRow[] =>
+    proposal.base.unread_lines
+      .filter((line) => line.after_line_id === baseId)
+      .map((line) => ({
+        key: `line-u${line.index}`,
+        status: 'unread',
+        label: unreadLabel(line),
+        before: line.text,
+        after: null,
+        guess: false,
+        byCook: false,
+        draftIndex: null,
+        baseId: null,
+      }));
   return {
-    lines: proposal.lines.map((p) =>
-      row(
-        'line',
-        p.base_line_id,
-        p.draft_line,
-        p,
-        p.base_line_id === null ? null : (baseLines.get(p.base_line_id) ?? null),
-        lineText(p.draft_line),
-      ),
-    ),
+    lines: [
+      ...unreadAfter(null),
+      ...proposal.lines.flatMap((p) => [
+        row(
+          'line',
+          p.base_line_id,
+          p.draft_line,
+          p,
+          p.base_line_id === null ? null : (baseLines.get(p.base_line_id) ?? null),
+          lineText(p.draft_line),
+        ),
+        ...(p.base_line_id === null ? [] : unreadAfter(p.base_line_id)),
+      ]),
+    ],
     steps: proposal.steps.map((p) =>
       row(
         'step',
@@ -146,14 +173,35 @@ export const NO_PAIRS: Pairs = { lines: new Map(), steps: new Map() };
 export const AS_PROPOSED = '';
 export const PAIR_NONE = 'none';
 
-/** What a draft line or step may be paired with: as proposed, nothing, or any base line or step. */
-export function pairChoices(
-  proposal: VariantProposalOut,
-  kind: 'line' | 'step',
-): { value: string; label: string }[] {
-  const base =
+/** One choice of what to pair with; a disabled one is only there to be seen. */
+export interface PairChoice {
+  value: string;
+  label: string;
+  disabled?: boolean;
+}
+
+/**
+ * What a draft line or step may be paired with: as proposed, nothing, or any base line or step. A
+ * base line that could not be compared yet is listed in its place, but cannot be picked.
+ */
+export function pairChoices(proposal: VariantProposalOut, kind: 'line' | 'step'): PairChoice[] {
+  const unreadAfter = (baseId: string | null): PairChoice[] =>
+    proposal.base.unread_lines
+      .filter((line) => line.after_line_id === baseId)
+      .map((line) => ({
+        value: `unread-${line.index}`,
+        label: `${line.text} (${unreadLabel(line).toLowerCase()})`,
+        disabled: true,
+      }));
+  const base: PairChoice[] =
     kind === 'line'
-      ? proposal.base_lines.map((line) => ({ value: line.id, label: line.text }))
+      ? [
+          ...unreadAfter(null),
+          ...proposal.base_lines.flatMap((line) => [
+            { value: line.id, label: line.text },
+            ...unreadAfter(line.id),
+          ]),
+        ]
       : proposal.base_steps.map((step, i) => ({
           value: step.id,
           label: `Step ${i + 1}: ${step.text}`,
@@ -493,16 +541,20 @@ function notSaved(proposal: VariantProposalOut): string[] {
 
 /**
  * A variation that can be saved, at a glance. "Ready" only with changes to save, and no guess the
- * cook has not checked; what will not be saved is named even once the cook has accepted that.
+ * cook has not checked; what will not be saved is named even once the cook has accepted that. Nor
+ * while the base has ingredients it could not be compared with: they may be what it changes.
  */
 export function readyText(proposal: VariantProposalOut, acknowledged: boolean): string {
   const summary = proposalSummary(proposal);
   const left = notSaved(proposal);
   const guesses = acknowledged ? 0 : guessesIn(proposal);
-  const ready = guesses === 0 && summary !== sentence(NO_CHANGES) ? 'Ready. ' : '';
+  const unread = proposal.base.unread_lines.length;
+  const ready = guesses === 0 && unread === 0 && summary !== sentence(NO_CHANGES) ? 'Ready. ' : '';
   const toCheck = guesses > 0 ? `; ${counted(guesses, 'guess', 'guesses')} to check.` : '.';
   const lost = left.length > 0 ? ` Not saved: ${left.join(', ')}.` : '';
-  return `${ready}${summary.replace(/\.$/, toCheck)}${lost}`;
+  const uncompared =
+    unread > 0 ? ` Not compared yet with ${counted(unread, 'ingredient')} of the base.` : '';
+  return `${ready}${summary.replace(/\.$/, toCheck)}${uncompared}${lost}`;
 }
 
 /** An import read beside this one as its variation. */

@@ -183,3 +183,91 @@ def test_a_base_and_its_variations_are_reviewed_in_order_and_saved_together(page
         'Grate the lemon zest into the creamed butter.',
         'Fold in the flour and bake for 30 minutes.',
     ]
+
+
+PLUM = SPONGE | {
+    'title': 'Invented plum cake',
+    'ingredient_groups': [
+        {'label': None, 'lines': ['200 g all-purpose flour', '120 g invented plum puree', '150 g sugar']}
+    ],
+    'steps': ['Whisk everything until smooth.', 'Bake for 30 minutes.'],
+}
+PLAIN = PLUM | {
+    'kind': 'variant',
+    'variant_of': 0,
+    'title': 'Invented plain cake',
+    'ingredient_groups': [{'label': None, 'lines': ['110 ml water']}],
+    'steps': [],
+    'changes': ['Use water instead of the plum puree.'],
+}
+
+
+def test_a_base_ingredient_not_in_the_catalogue_is_shown_then_resolved_and_paired(page: Page, start, tmp_path):
+    """The variation replaces the one base ingredient no catalogue has (#318): seen at once, paired once created."""
+    reply = tmp_path / 'reply.json'
+    reply.write_text(json.dumps({'recipes': [PLUM, PLAIN]}), encoding='utf-8')
+    server = start(model_reply=reply)
+    page.goto(f'{server.url}/imports')
+    page.get_by_label('Address of the page').fill('https://recipes.example/sponge-card')
+    page.get_by_role('button', name='Import', exact=True).click()
+    page.wait_for_url(re.compile(rf'/imports/{ID}$'))
+    page.once('dialog', lambda dialog: dialog.accept())
+    page.get_by_role('button', name='Read again with the local model').click()
+    expect(page.get_by_label('Title', exact=True)).to_have_value('Invented plum cake', timeout=20_000)
+    base_url = page.url
+    variations = page.get_by_role('region', name='Its variations')
+    variations.get_by_text('Its changes', exact=True).click()
+    expect(variations.locator('.change-unread')).to_contain_text('Not in your catalogue yet')
+    expect(variations.get_by_role('button', name='Save base + all variations')).to_be_disabled()
+
+    # The variation's page shows the puree in its place, and won't save; its link leads to the base.
+    variations.get_by_role('link', name='Open its review (Invented plain cake)').click()
+    expect(page.get_by_label('Title', exact=True)).to_have_value('Invented plain cake')
+    save_as = page.locator('#variant-save')
+    rows = save_as.locator('.proposal-row')
+    unmatched = save_as.locator('.change-unread')
+    expect(unmatched).to_have_text('Not in your catalogue yet120 g invented plum puree')
+    expect(rows.filter(has_text='110 ml Water')).to_contain_text('Added')
+    checked = save_as.get_by_label('I have checked these: save the variant as proposed')
+    checked.check()
+    save = save_as.get_by_role('button', name='Save base and this variant')
+    expect(save).to_be_disabled()
+    expect(save_as).to_contain_text('Invented plum cake: 1 ingredient to pick or create.')
+    save_as.get_by_role('link', name='the review of Invented plum cake').click()
+    page.wait_for_url(base_url)
+
+    # Resolved in the base's review.
+    puree = page.get_by_role('listitem', name='Ingredient 2')
+    puree.get_by_role('button', name='Create', exact=True).click()
+    expect(puree.get_by_label('Or create a new ingredient')).to_have_count(0)
+    page.get_by_role('button', name='Save progress').click()
+    page.get_by_role('link', name='Next: its variations').click()
+    variations.get_by_role('link', name='Open its review (Invented plain cake)').click()
+
+    # Now it can be paired, and what is shown is what is saved.
+    water = rows.filter(has_text='110 ml Water')
+    expect(water).to_contain_text('Added')
+    expect(unmatched).to_have_count(0)
+    water.get_by_label('In the base, this ingredient is').select_option(label='120 g Invented plum puree')
+    expect(water).to_contain_text('Replaced')
+    expect(water).to_contain_text('paired by you')
+    checked.check()
+    save.click()
+
+    page.wait_for_url(re.compile(rf'/recipes/{ID}(\?.*)?$'))
+    [recipe] = server.api.get('/api/recipes').json()
+    [variant] = server.api.get(f'/api/recipes/{recipe["id"]}/variants').json()
+    assert (recipe['title'], variant['name']) == ('Invented plum cake', 'Invented plain cake')
+    page.goto(f'{server.url}/recipes/{recipe["id"]}/variants/{variant["id"]}')
+    page.get_by_label('As entered').check()
+    lines = page.locator('section.ingredients li.line')
+    expect(lines).to_have_count(3)
+    expect(lines.nth(0)).to_contain_text('200 g')
+    expect(lines.nth(1)).to_contain_text('110 ml')
+    expect(lines.nth(1)).to_contain_text('water', ignore_case=True)
+    expect(lines.nth(2)).to_contain_text('150 g')
+    page.goto(f'{server.url}/recipes/{recipe["id"]}')
+    page.get_by_label('As entered').check()
+    expect(lines).to_have_count(3)
+    expect(lines.nth(1)).to_contain_text('120 g')
+    expect(lines.nth(1)).to_contain_text('invented plum puree', ignore_case=True)

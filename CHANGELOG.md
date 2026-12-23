@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Saving an import as a variant shows the base's ingredients that aren't in your catalogue yet (#318). While the base is still in review, each is listed in its place among the changes, marked "Not in your catalogue yet", with a link to the base's review. They were left out without a word, so an ingredient the variation replaces looked like an addition. The save stays off, with the reason, until they are resolved; you can then pair the two.
+
 ## [0.5.0] - 2026-12-22
 
 ### Added

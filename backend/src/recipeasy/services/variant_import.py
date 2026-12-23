@@ -26,7 +26,16 @@ from recipeasy.domain.recipe import Recipe
 from recipeasy.domain.regions import infer_region
 from recipeasy.domain.resolution import stale_operations
 from recipeasy.domain.variant import Variant
-from recipeasy.domain.variant_proposal import DraftReading, Problem, ProblemReason, Proposal, propose, read_draft
+from recipeasy.domain.variant_proposal import (
+    DraftReading,
+    Problem,
+    ProblemReason,
+    Proposal,
+    UnreadLine,
+    propose,
+    read_draft,
+    unread_lines,
+)
 from recipeasy.repositories import catalogue, variant_review
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories import recipes as recipes_repo
@@ -66,6 +75,7 @@ class BaseRef:
     import_id: str | None = None
     import_updated_at: str | None = None  # the base draft as compared; a save with operations names it
     problems: tuple[Problem, ...] = ()  # why an import's draft could not be saved as the base yet (#323)
+    unread_lines: tuple[UnreadLine, ...] = ()  # an import's lines the comparison is without (#318)
 
 
 @dataclass(frozen=True)
@@ -104,7 +114,13 @@ def propose_variant(
         base, base_ref = _base(conn, job, draft, base_recipe_id, base_import_id)
         holds = draft_holds or ('whole_recipe' if _holds_whole(draft) else 'changes_only')
         proposal = _propose(
-            conn, base, draft, whole=holds == 'whole_recipe', line_pairs=line_pairs, step_pairs=step_pairs
+            conn,
+            base,
+            draft,
+            whole=holds == 'whole_recipe',
+            line_pairs=line_pairs,
+            step_pairs=step_pairs,
+            base_unread=base_ref.unread_lines,
         )
         library = resolution_repo.library(conn)
         titles = {}
@@ -361,7 +377,8 @@ def _base(
     base_job = _job_in_review(conn, base_import_id, field='base_import_id')
     reading = _stand_in(conn, base_job)
     problems = _base_problems(conn, base_job, reading)
-    ref = BaseRef('import', reading.recipe.id, reading.recipe.title, base_job.id, base_job.updated_at, problems)
+    unread = unread_lines(_draft(base_job, 'base import'), reading)
+    ref = BaseRef('import', reading.recipe.id, reading.recipe.title, base_job.id, base_job.updated_at, problems, unread)
     return reading.recipe, ref
 
 
@@ -435,6 +452,7 @@ def _propose(
     whole: bool,
     line_pairs: Pairs = (),
     step_pairs: Pairs = (),
+    base_unread: Sequence[UnreadLine] = (),
 ) -> Proposal:
     """Compare, then check the proposal applies to its base with no stale operation (a bug if one does)."""
     library = resolution_repo.library(conn)
@@ -457,6 +475,7 @@ def _propose(
         new_id=lambda: str(uuid.uuid4()),
         line_pairs=lines,
         step_pairs=steps,
+        base_unread=base_unread,
     )
     patch = Variant(id='', base_recipe_id=base.id, name='', operations=proposal.operations)
     stale = stale_operations(base, patch, library)

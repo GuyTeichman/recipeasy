@@ -42,7 +42,7 @@ def extractor(app):
     return fake
 
 
-def reviewed(draft: dict, ingredients: list[str]) -> dict:
+def reviewed(draft: dict, ingredients: list[str | None]) -> dict:
     """The draft as the cook saves progress after picking each line's ingredient (a pick is checked)."""
     lines = [
         line | {'ingredient_id': ingredient, 'checked': sorted({*line['checked'], 'ingredient'})}
@@ -317,3 +317,89 @@ def test_a_version_written_out_in_full_saves_as_a_variant_without_what_it_leaves
         ('Granulated sugar', '150 g'),
         ('Egg', '3'),
     ]
+
+
+WATER = '68240a52-bc2b-42e9-83c8-fc5e202c614a'  # Water, seeded
+PLUM = SPONGE | {
+    'title': 'Invented plum cake',
+    'ingredient_groups': [{'label': None, 'lines': ['200 g flour', '120 g plum puree', '150 g sugar']}],
+    'steps': ['Whisk everything until smooth.', 'Bake for 30 minutes.'],
+}
+PLAIN = PLUM | {
+    'kind': 'variant',
+    'variant_of': 0,
+    'title': 'Invented plain cake',
+    'ingredient_groups': [{'label': None, 'lines': ['110 ml water']}],
+    'steps': [],
+    'changes': ['Use water instead of the plum puree.'],
+}
+
+
+def test_a_base_ingredient_not_in_the_catalogue_is_shown_until_resolved_then_replaced(client, extractor):
+    """The base's puree is in no catalogue: shown, not compared, and nothing saves until it is resolved (#318)."""
+    extractor.replies = [ok(recipes(PLUM, PLAIN))]
+    base = client.post('/api/imports/file', files={'file': ('card.pdf', PDF, 'application/pdf')}).json()['id']
+    base_draft = post(client, f'/api/imports/{base}/extract', None, status=200)['draft']
+    [plain] = [item['id'] for item in get(client, '/api/imports') if item['id'] != base]
+    plain_draft = get(client, f'/api/imports/{plain}')['draft']
+    base_draft = put(client, f'/api/imports/{base}/draft', reviewed(base_draft, [FLOUR, None, SUGAR]))['draft']
+    put(client, f'/api/imports/{plain}/draft', reviewed(plain_draft, [WATER]))
+
+    proposal = post(client, f'/api/imports/{plain}/variant-proposal', {}, status=200)
+
+    flour, sugar = proposal['base_lines']
+    assert (flour['text'], sugar['text']) == ('200 g All-purpose flour', '150 g Granulated sugar')
+    assert proposal['base']['unread_lines'] == [
+        {'index': 1, 'text': '120 g plum puree', 'reason': 'no_ingredient', 'after_line_id': flour['id']}
+    ]
+    assert [(p['part'], p['index'], p['reason']) for p in proposal['base']['problems']] == [
+        ('line', 1, 'no_ingredient')
+    ]
+    # The water is added, not guessed to replace the flour or the sugar.
+    assert [(p['base_line_id'], p['draft_line'], p['change']) for p in proposal['lines']] == [
+        (None, 0, 'add'),
+        (flour['id'], None, 'kept'),
+        (sugar['id'], None, 'kept'),
+    ]
+    refused = {
+        'base_import_id': base,
+        'operations': proposal['operations'],
+        'base_updated_at': proposal['base']['import_updated_at'],
+    }
+    post(client, f'/api/imports/{plain}/save-with-base', refused, status=422)
+    assert get(client, '/api/recipes') == []
+
+    # The cook creates the puree in the base's review, saves progress, and pairs the water with it.
+    puree = post(client, '/api/ingredients', {'name': 'Invented plum puree'})['id']
+    put(client, f'/api/imports/{base}/draft', reviewed(base_draft, [FLOUR, puree, SUGAR]))
+    proposal = post(client, f'/api/imports/{plain}/variant-proposal', {}, status=200)
+    assert (proposal['base']['unread_lines'], proposal['base']['problems']) == ([], [])
+    assert [line['text'] for line in proposal['base_lines']] == [
+        '200 g All-purpose flour',
+        '120 g Invented plum puree',
+        '150 g Granulated sugar',
+    ]
+    pair = {'draft_line': 0, 'base_line_id': proposal['base_lines'][1]['id']}
+    proposal = post(client, f'/api/imports/{plain}/variant-proposal', {'line_pairs': [pair]}, status=200)
+    assert [op['op'] for op in proposal['operations']] == ['replace_line']
+    saved = post(
+        client,
+        f'/api/imports/{plain}/save-with-base',
+        {
+            'base_import_id': base,
+            'operations': proposal['operations'],
+            'base_updated_at': proposal['base']['import_updated_at'],
+        },
+    )
+
+    # The variant has the water where the base has the puree; the base is as its card says.
+    recipe, variant = saved['recipe']['id'], saved['variant']['id']
+    assert (saved['variant']['name'], saved['variant']['status']) == ('Invented plain cake', 'ok')
+    view = get(client, f'/api/recipes/{recipe}/variants/{variant}/view', units='as_entered')
+    assert texts(view) == [('All-purpose flour', '200 g'), ('Water', '110 ml'), ('Granulated sugar', '150 g')]
+    assert texts(get(client, f'/api/recipes/{recipe}/view', units='as_entered')) == [
+        ('All-purpose flour', '200 g'),
+        ('Invented plum puree', '120 g'),
+        ('Granulated sugar', '150 g'),
+    ]
+    assert get(client, '/api/imports') == []
