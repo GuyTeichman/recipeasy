@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 - Saving an import as a variant shows the base's ingredients that aren't matched to your catalogue yet (#318). While the base is still in review, each is listed in its place among the changes, marked "Not matched to your catalogue yet", with a link to the base's review. They were left out without a word, so an ingredient the variation replaces looked like an addition. The save stays off, with the reason, until they are resolved, and no other ingredient is guessed to be the one replaced meanwhile; you can then pair the two.
+- The backup made just before an update is no longer deleted by another backup later the same day (#282). The newest backup made by each of the last 3 versions of Recipeasy, and at each of the last 3 database versions, is now kept, besides the daily, weekly and monthly ones: it is the only way back if an update fails. The steps for going back were also wrong, and are corrected in `docs/deploy.md`: install the previous version first, then restore.
 
 ## [0.5.0] - 2026-12-22
 
