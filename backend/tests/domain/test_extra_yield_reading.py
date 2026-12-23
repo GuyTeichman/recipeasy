@@ -9,6 +9,7 @@ the same batch, which the page does not promise.
 import json
 
 import pytest
+from cpu_time import cpu_time_under
 
 from recipeasy.domain import draft as draft_schema
 from recipeasy.domain.model_draft import drafts_from_reply, parse_reply
@@ -196,10 +197,7 @@ def test_a_dash_after_an_extra_yield_is_not_kept_in_its_note():
 
 def test_a_long_run_of_spaces_is_read_at_once():
     # A regex that backtracks over whitespace would take seconds here; the text is collapsed and capped first.
-    import time
-
-    start = time.perf_counter()
-    split_yields('Makes 1 cup' + ' ' * 20_000 + 'x')
-    split_yields('6 cups,' + ' ' * 20_000 + 'or' + ' ' * 20_000 + 'x')
-    page_yield('6 cups' + ' ' * 20_000 + 'or 30 cupcakes')
-    assert time.perf_counter() - start < 1
+    with cpu_time_under(1):
+        split_yields('Makes 1 cup' + ' ' * 20_000 + 'x')
+        split_yields('6 cups,' + ' ' * 20_000 + 'or' + ' ' * 20_000 + 'x')
+        page_yield('6 cups' + ' ' * 20_000 + 'or 30 cupcakes')

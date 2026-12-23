@@ -4,9 +4,8 @@ Every text here is invented. Expected parts are worked out by hand from the line
 is `il_cup`, "חצי" is ½) and the headings each text has.
 """
 
-import time
-
 import pytest
+from cpu_time import cpu_time_under
 
 from recipeasy.domain import draft as draft_schema
 from recipeasy.domain.html_text import page_heading
@@ -213,9 +212,8 @@ def test_a_page_heading_is_its_h1_else_its_title():
     ],
 )
 def test_long_or_hostile_text_is_read_in_bounded_time(text):
-    started = time.perf_counter()
-    found = text_draft(text)
-    assert time.perf_counter() - started < 3
+    with cpu_time_under(3):
+        found = text_draft(text)
     if found.draft is not None:
         draft_schema.validate_draft(found.draft)
 

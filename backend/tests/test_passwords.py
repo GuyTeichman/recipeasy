@@ -1,7 +1,5 @@
 """Password hashing and rules (#47): argon2id at RFC 9106's low-memory profile, 12 to 256 characters."""
 
-import time
-
 import pytest
 from argon2 import PasswordHasher
 
@@ -48,22 +46,23 @@ def test_passwords_that_pass_the_rules(password):
     assert passwords.password_problem('dana', password) is None
 
 
-def test_hashing_takes_well_under_a_second_here():
-    # The plan's budget: well under a second on a Pi. A PC is several times faster, so this only guards against a
-    # profile far off the intended one; the Pi's own timing is recorded in the PR.
-    start = time.perf_counter()
-    passwords.hash_password('a long kitchen password')
-    assert time.perf_counter() - start < 1.0
-
-
-def test_checking_an_unknown_user_costs_a_real_verification():
+def test_checking_an_unknown_user_costs_a_real_verification(monkeypatch):
     # Signing in as a name that doesn't exist runs one argon2 verification too, so the time taken doesn't say whether
-    # the name exists. Measured against a real verification, with generous slack for a busy machine.
-    stored = passwords.hash_password('a long kitchen password')
-    start = time.perf_counter()
-    passwords.verify_password(stored, 'not the password at all')
-    real = time.perf_counter() - start
-    start = time.perf_counter()
+    # the name exists. Counted, not timed: the same hasher checks the typed password, against a hash that costs as much.
+    checked = []
+
+    class Counting:
+        def hash(self, password):
+            return hasher.hash(password)
+
+        def verify(self, stored, password):
+            checked.append((stored, password))
+            return hasher.verify(stored, password)
+
+    hasher = passwords._hasher
+    passwords._dummy_hash()  # made once per process, so not part of what a sign-in costs
+    monkeypatch.setattr(passwords, '_hasher', Counting())
     assert passwords.verify_dummy('not the password at all') is False
-    dummy = time.perf_counter() - start
-    assert dummy > real / 3
+    [(stored, typed)] = checked
+    assert typed == 'not the password at all'
+    assert stored.startswith('$argon2id$v=19$m=65536,t=3,p=4$')

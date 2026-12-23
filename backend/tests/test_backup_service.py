@@ -106,12 +106,14 @@ class FakeService:
     def __init__(self, due: bool):
         self._due = due
         self.runs = 0
+        self.ran = threading.Semaphore(0)  # one release per run, for a test to wait on
 
     def due(self) -> bool:
         return self._due
 
     def run(self) -> bool:
         self.runs += 1
+        self.ran.release()
         return True
 
 
@@ -126,27 +128,24 @@ def test_the_scheduler_checks_at_start_and_every_interval_and_stops():
     service = FakeService(True)
     scheduler = BackupScheduler(service, interval_s=0.05)
     scheduler.start()
-    time.sleep(0.3)
+    for _ in range(3):
+        assert service.ran.acquire(timeout=30)
     scheduler.stop()
-    runs = service.runs
-    assert runs >= 3
-    assert not scheduler.alive
-    time.sleep(0.1)
-    assert service.runs == runs
+    assert not scheduler.alive  # its thread has ended, so nothing can run after this
 
 
 def test_a_tick_that_raises_does_not_stop_the_scheduler():
     class Broken(FakeService):
         def run(self):
-            self.runs += 1
+            super().run()
             raise RuntimeError('unexpected')
 
     service = Broken(True)
     scheduler = BackupScheduler(service, interval_s=0.05)
     scheduler.start()
-    time.sleep(0.2)
+    for _ in range(2):
+        assert service.ran.acquire(timeout=30)
     scheduler.stop()
-    assert service.runs >= 2
 
 
 # ---- in the app ----

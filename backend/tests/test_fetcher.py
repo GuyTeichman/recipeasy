@@ -427,18 +427,18 @@ def test_server_text_echoed_into_an_error_is_truncated():
 
 
 def test_a_slow_resolver_is_cut_off_at_the_deadline():
-    release = threading.Event()
+    release, answered = threading.Event(), []
 
     def hanging(host, port):
-        release.wait(10)
+        release.wait(60)
+        answered.append(host)
         return [PUBLIC_V4]
 
-    start = time.monotonic()
     try:
         refused('https://example.com/', 'took too long', resolve=hanging, limits=FetchLimits(total_timeout_s=0.3))
+        assert answered == []  # refused while the lookup was still hanging, not after waiting for it
     finally:
         release.set()
-    assert time.monotonic() - start < 2
 
 
 def test_a_redirect_hop_is_not_resolved_once_the_deadline_has_passed():
@@ -737,9 +737,6 @@ def test_lookups_still_running_are_capped(monkeypatch):
     finally:
         release.set()
     # Once the hung lookups end, their slots are free again.
-    for _ in range(100):
-        if fetcher._LOOKUPS.acquire(blocking=False):
-            fetcher._LOOKUPS.release()
-            break
-        time.sleep(0.02)
+    assert fetcher._LOOKUPS.acquire(timeout=30)
+    fetcher._LOOKUPS.release()
     fetch('https://example.com/')

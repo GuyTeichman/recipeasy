@@ -6,9 +6,8 @@ from the code: 1 US cup = 236.59 ml, 1 UK cup = 284.13 ml, 1 US pint = 473.18 ml
 568.26 ml, 1 oz = 28.35 g.
 """
 
-import time
-
 import pytest
+from cpu_time import cpu_time_under
 
 from recipeasy.domain.ingredient_parser import (
     MAX_LINE_LENGTH,
@@ -603,10 +602,9 @@ def test_a_line_longer_than_any_ingredient_line_is_unparsed():
     ],
 )
 def test_hostile_lines_are_parsed_in_bounded_time(text):
-    started = time.perf_counter()
-    parse_ingredient_line(text)
-    parse_ingredient_line(text + 'x' * 100_000)  # far past the limit: refused without being read
-    assert time.perf_counter() - started < 0.5  # a few ms when linear
+    with cpu_time_under(0.5):  # a few ms when linear
+        parse_ingredient_line(text)
+        parse_ingredient_line(text + 'x' * 100_000)  # far past the limit: refused without being read
 
 
 # --- amount words: "a pinch", which the shopping list sums by word ---------------------------------------

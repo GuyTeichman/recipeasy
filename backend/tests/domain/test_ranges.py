@@ -4,9 +4,9 @@ Every expected value is worked out by hand in a comment next to it, not taken fr
 """
 
 import math
-import time
 
 import pytest
+from cpu_time import cpu_time_under
 
 from recipeasy.domain.ranges import (
     LeadingAmount,
@@ -167,9 +167,8 @@ def test_bracketed_amount_comparable_with_the_line_must_agree(text, quantity, un
 def test_unclosed_bracket_with_a_long_run_of_spaces_is_read_in_linear_time():
     # A regex whose unit word and the spaces after it can both take the run backtracks quadratically.
     text = '(1 g' + ' ' * 100_000
-    started = time.perf_counter()
-    assert quantity_text_problem(text, 1, 'g') is None
-    assert time.perf_counter() - started < 0.5  # about 2 ms when linear; quadratic took minutes
+    with cpu_time_under(0.5):  # about 2 ms when linear; quadratic took minutes
+        assert quantity_text_problem(text, 1, 'g') is None
 
 
 @pytest.mark.parametrize(
@@ -192,9 +191,8 @@ def test_leading_amount_says_where_the_typed_amount_ends(text, expected):
 
 def test_a_long_run_of_digits_is_read_in_linear_time():
     # An unanchored "digits-digits/digits" search restarted inside every run of digits: quadratic.
-    started = time.perf_counter()
-    assert range_low_end('1' * 50_000) is None
-    assert time.perf_counter() - started < 0.5  # a few ms when linear; quadratic took seconds
+    with cpu_time_under(0.5):  # a few ms when linear; quadratic took seconds
+        assert range_low_end('1' * 50_000) is None
 
 
 def test_words_after_the_leading_number():

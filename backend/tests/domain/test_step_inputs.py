@@ -6,9 +6,8 @@ alone (medium); the longest name wins at each place; a name two lines share offe
 portion only when it stands right before the name ("half the butter").
 """
 
-import time
-
 import pytest
+from cpu_time import cpu_time_under
 
 from recipeasy.domain.draft import validate_draft
 from recipeasy.domain.ingredient_matching import CatalogueEntry
@@ -259,9 +258,8 @@ def test_hostile_long_steps_are_suggested_in_bounded_time():
     lines = [line(' '.join(words[n % 23 : n % 23 + 7]) + ' sugar') for n in range(500)]
     text = (' half of the ' + ' '.join(words) + ' sugar,') * 200
     draft = validate_draft({'lines': lines, 'steps': [{'text': text[:10_000]}] * 80})
-    started = time.process_time()  # not the wall clock: a busy CI machine took 3.1 s over what takes 1
-    suggest_step_inputs(draft, CATALOGUE)
-    assert time.process_time() - started < 5
+    with cpu_time_under(5):
+        suggest_step_inputs(draft, CATALOGUE)
 
 
 # ---- from review ----
