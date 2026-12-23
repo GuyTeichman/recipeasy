@@ -52,6 +52,9 @@ def test_a_multiple_needs_no_convertible_yield(yield_quantity, yield_unit):
         (1, 'cup', 2, 'us_cup', 0.5),  # an alias of the yield's own unit
         (6, 'cookies', 24, 'cookies', 0.25),  # free text, same word: 6 of 24
         (6, 'Cookies', 24, 'cookies', 0.25),  # free text compares case-insensitively
+        (6, 'cookie', 24, 'cookies', 0.25),  # singular and plural are one word: 6 of 24
+        (1, 'loaf', 2, 'loaves', 0.5),  # an irregular plural: 1 of 2
+        (3, 'boxes', 6, 'box', 0.5),
         (3, 'pieces', 12, 'pieces', 0.25),  # pieces must be named: a bare number is a multiple
     ],
 )
@@ -64,7 +67,7 @@ def test_an_amount_is_divided_by_the_yield_in_the_same_unit(quantity, unit, yiel
     [
         ('g', 'cookies'),  # weight of a counted, free-text yield: unknown
         ('g', 'l'),  # weight of a volume yield: no density for a whole recipe, so never guessed
-        ('cookie', 'cookies'),  # free text matches only itself
+        ('cakes', 'cookies'),  # free text matches only its own word
         ('cans', 'g'),  # an unknown unit converts to nothing
     ],
 )

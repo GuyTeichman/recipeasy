@@ -263,6 +263,8 @@ def test_a_bad_extra_yield_is_refused_naming_its_field(extra, field, why):
         # The same word twice: a line asking for "3 layers" could be taken from either.
         (('layers', 2), (('layers', 3),), 0, 'layers'),
         (('batch', 1), (('cupcakes', 18), ('Cupcakes ', 36)), 1, 'cupcakes'),
+        # Singular and plural are one word, as they are to a line's amount.
+        (('loaves', 2), (('loaf', 1),), 0, 'loaves'),
         # Units of one kind convert: "3 cups" of a batch making 1.5 l or 6 cups is 0.47 or 0.5 of it.
         (('l', 1.5), (('cups', 6),), 0, 'l'),
         (('layers', 2), (('cups', 6), ('ml', 1400)), 1, 'cups'),
@@ -280,6 +282,22 @@ def test_two_yields_measured_alike_are_refused_as_ambiguous(main, extras, index,
         validate_recipe(recipe)
     assert raised.value.loc == ('extra_yields', index, 'unit')
     assert repr(other) in raised.value.message
+
+
+def test_yields_saved_before_singular_and_plural_were_one_word_still_load():
+    recipe = buttercream(
+        yield_quantity=24, yield_unit='cookies', extra_yields=(ExtraYield(quantity=12, unit='cookie'),)
+    )
+    validate_recipe(recipe, stored=True)
+
+
+def test_a_line_takes_the_yield_in_its_exact_word_before_one_in_its_plural():
+    # Such a pair is refused now, but one saved before keeps its amounts: 6 of the 12 "cookie", not of the 24 "cookies".
+    factor = sub_recipe_factor(6, 'cookie', yield_quantity=24, yield_unit='cookies', extra_yields=((12, 'cookie'),))
+    assert factor == 0.5
+    # With no yield in its exact word, the main yield as ever comes first: 6 of 24.
+    factor = sub_recipe_factor(6, 'cookie', yield_quantity=24, yield_unit='cookies', extra_yields=((3, 'l'),))
+    assert factor == 0.25
 
 
 def test_a_weight_beside_a_measured_weight_is_refused():

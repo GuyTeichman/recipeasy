@@ -45,7 +45,6 @@ from typing import Any
 from recipeasy.domain import draft as draft_schema
 from recipeasy.domain.derived_tags import tag_definitions
 from recipeasy.domain.html_text import strip_html
-from recipeasy.domain.inflection import fold_unit
 from recipeasy.domain.ingredient_parser import (
     MAX_LINE_LENGTH,
     Confidence,
@@ -927,8 +926,7 @@ def measured_apart(main_unit: str | None, extras: list[dict[str, Any]]) -> bool:
         unit = extra['unit']
         if unit is None:
             continue  # a range, its unit for the cook to set
-        # "1 loaf" beside "2 loaves" is one measure too, though saving compares words exactly.
-        if any(same_measure(unit, other) or fold_unit(unit) == fold_unit(other) for other in taken):
+        if any(same_measure(unit, other) for other in taken):
             return False
         taken.append(unit)
     return True

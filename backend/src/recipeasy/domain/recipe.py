@@ -10,6 +10,7 @@ from typing import Literal
 
 from recipeasy.domain.catalogue import REGIONS, Ingredient, Region, Tag
 from recipeasy.domain.errors import InvalidFieldError
+from recipeasy.domain.inflection import fold_unit
 from recipeasy.domain.names import fold, name_key
 from recipeasy.domain.ranges import (
     QuantityTextError,
@@ -406,8 +407,9 @@ def validate_recipe(recipe: Recipe, *, stored: bool = False) -> None:
     """Raise InvalidFieldError, naming the field, for the first rule the recipe breaks before it can be stored.
 
     `stored`: the recipe was saved before, as an export's was. The rules that depend on which names the unit table
-    knows are then left out, since it may have learned some since ("pièces" was free text until #296): two yields in
-    one measure, and a bracketed amount beside the line's. Such a recipe stays as it is until it is next edited.
+    knows, or on which words are one unit, are then left out, since either may have changed since ("pièces" was free
+    text until #296, "cookie" and "cookies" two words): two yields in one measure, and a bracketed amount beside the
+    line's. Such a recipe stays as it is until it is next edited.
 
     Order is list order: a step's input steps must come before it in `recipe.steps`. Checks needing
     the database (do the ingredients exist, do the ids belong to this recipe) are the repository's.
@@ -518,11 +520,12 @@ def _check_yields_distinct(recipe: Recipe) -> None:
 
 
 def same_measure(unit: str, other: str) -> bool:
-    """Whether an amount in `unit` converts to `other` without guessing: the same word, or units of one kind."""
+    """Whether an amount in `unit` converts to `other` without guessing: the same word (singular or
+    plural), or units of one kind."""
     try:
         first, second = get_unit(unit), get_unit(other)
     except UnknownUnitError:
-        return ' '.join(unit.casefold().split()) == ' '.join(other.casefold().split())
+        return fold_unit(unit) == fold_unit(other)
     try:
         convert(Quantity(1, first), second)
     except UnitError:

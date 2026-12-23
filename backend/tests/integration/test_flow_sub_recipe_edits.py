@@ -206,3 +206,41 @@ def test_search_follows_a_renamed_sub_recipe_and_a_new_alias(client, cake):
     # Deleting the cake takes its hit away; the cream is still found.
     assert client.delete(f'/api/recipes/{cake["layer"]["id"]}').status_code == 204
     assert search(client, 'sucreglas') == [('Invented whipped cream', None)]
+
+
+def test_a_line_in_the_singular_takes_its_share_of_a_plural_yield(client):
+    # 24 cookies take 480 g of oats, so a trifle's "6 cookie" is a quarter of them: 120 g.
+    oats = ingredient(client, 'Test oat flakes')
+    cookies = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Invented oat cookies',
+            'yield_quantity': 24,
+            'yield_unit': 'cookies',
+            'lines': [{'ingredient_id': oats['id'], 'quantity_text': '480 g', 'unit': 'g'}],
+        },
+    )
+    trifle = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Invented cookie trifle',
+            'lines': [{'sub_recipe_id': cookies['id'], 'quantity_text': '6', 'unit': 'cookie'}],
+        },
+    )
+    line = get(client, f'/api/recipes/{trifle["id"]}')['lines'][0]
+    assert (line['quantity'], line['unit'], line['sub_recipe_factor']) == (6, 'cookie', 0.25)
+    view = get(client, f'/api/recipes/{trifle["id"]}/view', factor=1.25)
+    # x1.25: 7.5 cookies, a share of the batch and so no count to flag; 0.3125 of the batch, 150 g of oats.
+    assert view['lines'][0]['flags'] == []
+    assert view['lines'][0]['sub_recipe']['factor'] == 0.3125
+    assert view['lines'][0]['sub_recipe']['lines'][0]['text'] == '150 g'
+    shopping = get(client, f'/api/recipes/{trifle["id"]}/shopping-list')
+    assert [[t['text'] for t in item['required']['totals']] for item in shopping['items']] == [['120 g']]
+    assert shopping['flagged'] == []
+    # The yield renamed to the singular is the same yield; one in jars is not, and is refused as before.
+    put(client, f'/api/recipes/{cookies["id"]}', replace_body(cookies, yield_unit='cookie'))
+    assert get(client, f'/api/recipes/{trifle["id"]}')['lines'][0]['sub_recipe_factor'] == 0.25
+    refused = client.put(f'/api/recipes/{cookies["id"]}', json=replace_body(cookies, yield_unit='jars'))
+    assert refused.status_code == 409

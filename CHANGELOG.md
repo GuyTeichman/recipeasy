@@ -35,6 +35,7 @@ All notable changes to this project are documented here. The format follows
 - When the proxy in front of the server answers for it with a 502, 503 or 504, the app shows the offline copy and says it is offline, instead of a broken page.
 - When the server answers again after being out of reach, the page you are on shows the recipes as they are now, not the saved copy until you reload. What you are typing stays.
 - A variant is never started or edited from the offline copy of its base, which may be out of date: the page waits for the server.
+- A recipe line taking part of another recipe in the singular of its yield ("6 cookie" of a recipe making 24 cookies, "1 loaf" of 2 loaves) takes that share of it, instead of being refused or shown unscaled and left out of the shopping list. A recipe can no longer list a yield twice as singular and plural ("24 cookies" and "12 cookie").
 - An error on a recipe's scale ("Enter a number above 0…") is red again, as other errors are.
 
 ## [0.5.0] - 2026-12-22
