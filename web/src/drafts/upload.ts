@@ -4,12 +4,13 @@
  */
 import type { RecipeCreate, RecipeOut, RecipeReplace } from '../api/generated/recipeasy.schemas';
 import { revisionConflict } from '../recipe-form/conflict';
-import { draftFromRecipe, type RecipeDraft, toRequest } from '../recipe-form/draft';
+import { draftFromRecipe, type RecipeDraft, toRequest, validateDraft } from '../recipe-form/draft';
 import { photoErrorText } from '../recipe-form/photoChanges';
 import {
   deleteDraft,
   deleteDraftPhoto,
   DRAFT_FORMAT,
+  type DraftProblem,
   getDraft,
   listDraftPhotos,
   type LocalDraft,
@@ -37,8 +38,9 @@ export type UploadOutcome =
   /** Saved: the draft is gone. */
   | { kind: 'sent'; recipe: RecipeOut }
   /**
-   * The draft is in state `conflict`, `refused` (with its problem), or back to `unsent`; or the
-   * recipe is saved and some photos are not (`photos_pending`: a lost connection, or refused).
+   * The draft is in state `conflict`, `refused` (with its problem: the server's, or `NEEDS_FIXING`
+   * when it was not sent), or back to `unsent`; or the recipe is saved and some photos are not
+   * (`photos_pending`: a lost connection, or refused).
    */
   | { kind: 'kept'; draft: LocalDraft }
   /** Already on its way, or not found. */
@@ -58,6 +60,20 @@ export function isUploading(id: string): boolean {
 
 const failure = (error: unknown) =>
   (error ?? {}) as { status?: number; info?: { code?: unknown; detail?: unknown } };
+
+/** The problem of a draft held back by the form's own checks: it was never sent. */
+const NEEDS_FIXING: DraftProblem = { status: 0, detail: { code: 'needs_fixing' } };
+
+/** Whether the draft was held back by the form's own checks, for the cook to fix. */
+export function needsFixing(draft: LocalDraft): boolean {
+  const { code } = (draft.problem?.detail ?? {}) as { code?: unknown };
+  return draft.state === 'refused' && code === 'needs_fixing';
+}
+
+/** Whether the form would refuse to save this. Its request would send a number it cannot read as none. */
+export function hasErrors(form: RecipeDraft): boolean {
+  return Object.keys(validateDraft(form)).length > 0;
+}
 
 /**
  * Mark the draft with what happened, on the draft as stored now: typing kept by an editor while the
@@ -114,8 +130,8 @@ function alreadySaved(draft: LocalDraft, current: RecipeOut): boolean {
 /**
  * Upload the draft `id`: a new recipe is created under the draft's id, an edit replaces its recipe
  * expecting the revision the edit started from. Saved, the draft is deleted. Otherwise it is kept,
- * marked with what happened: `conflict`, `refused` with the server's answer, or `unsent` again when
- * the server could not be reached.
+ * marked with what happened: `conflict`, `refused` with the server's answer (or not sent at all, when
+ * the form would not save it), or `unsent` again when the server could not be reached.
  */
 export async function uploadDraft(id: string, api: UploadApi): Promise<UploadOutcome> {
   if (inFlight.has(id)) return { kind: 'busy' };
@@ -133,6 +149,8 @@ export async function uploadDraft(id: string, api: UploadApi): Promise<UploadOut
     if (found.state === 'photos_pending' && found.saved !== undefined) {
       return await sendPhotos(found, found.saved, api, null);
     }
+    // The checks a save in the form makes; a draft is kept without them (it may be unfinished).
+    if (hasErrors(found.form)) return keep(found, { state: 'refused', problem: NEEDS_FIXING });
     // Marked before the request, so the list shows it on its way; this page's `inFlight` stops a
     // second tap (another tab's upload is caught by the id or the revision).
     const draft = { ...found, state: 'uploading' as const };
