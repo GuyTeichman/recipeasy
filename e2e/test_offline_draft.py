@@ -11,15 +11,18 @@ import time
 from playwright.sync_api import Page, expect
 
 
-def wait_until_kept_offline(page: Page, path: str) -> None:
-    """Wait until the app has saved `path` for offline use.
+def wait_until_answered_offline(page: Page, path: str) -> None:
+    """Wait until `path` would be answered offline: the app has saved it, and its service worker answers this page.
 
+    Both, in either order: the page fills the copy itself while the worker is still installing, and until the worker
+    controls the page a request made offline just fails, however full the copy (#238).
     Polled from here: `wait_for_function` takes the promise of an async predicate for a true answer, and never waits.
     """
-    kept = "async (path) => Boolean(await (await caches.open('recipeasy-offline-v1')).match(path, {ignoreVary: true}))"
+    ready = """async (path) => navigator.serviceWorker.controller !== null
+        && Boolean(await (await caches.open('recipeasy-offline-v1')).match(path, {ignoreVary: true}))"""
     deadline = time.monotonic() + 15
-    while not page.evaluate(kept, path):
-        assert time.monotonic() < deadline, f'{path} was not saved for offline use'
+    while not page.evaluate(ready, path):
+        assert time.monotonic() < deadline, f'{path} is not answered offline yet'
         page.wait_for_timeout(50)
 
 
@@ -31,8 +34,9 @@ def test_a_recipe_typed_offline_is_kept_on_the_device_and_uploaded_when_back(pag
     expect(page.get_by_text('Test rye flour')).to_be_visible()
     page.get_by_role('link', name='Recipes', exact=True).click()
 
-    # The form's units come from the copy the app keeps for offline use, saved in the background, units last.
-    wait_until_kept_offline(page, '/api/units')
+    # The form's units come from the copy the app keeps for offline use, saved in the background, units last,
+    # and answered by its service worker.
+    wait_until_answered_offline(page, '/api/units')
     page.context.set_offline(True)
     page.get_by_role('link', name='New recipe').click()
     # Offline, a new recipe starts as a draft on this device.
