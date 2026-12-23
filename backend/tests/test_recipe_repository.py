@@ -997,3 +997,30 @@ def test_changing_both_the_yield_and_the_measured_weight_names_both_in_the_refus
     create(conn, 'Trifle', lines=(new_line(400, 'g', sub_recipe_id=sponge.id),))
     with pytest.raises(InUseError, match='its new yield and measured weight cannot'):
         update(conn, replace(sponge, yield_quantity=3, measured_weight_g=None))
+
+
+# ---- values out of bounds, from a caller that is not the API ----
+
+
+@pytest.mark.parametrize(
+    ('fields', 'loc'),
+    [
+        ({'complexity': 99}, ('complexity',)),
+        ({'work_time_s': -5}, ('work_time_s',)),
+        ({'yield_quantity': 0, 'yield_unit': 'jars'}, ('yield_quantity',)),
+        ({'yield_quantity': float('inf'), 'yield_unit': 'jars'}, ('yield_quantity',)),
+        ({'steps': (new_step('Simmer.', duration_s=-1),)}, ('steps', 0, 'duration_s')),
+    ],
+)
+def test_a_value_out_of_bounds_is_a_validation_error_not_a_database_one(conn, fields, loc):
+    with pytest.raises(InvalidFieldError) as error:
+        create(conn, **fields)
+    assert error.value.loc == loc
+    assert repo.list_recipes(conn) == []
+
+
+@pytest.mark.parametrize('quantity', [0, -1])
+def test_a_line_quantity_that_is_not_positive_is_a_validation_error(conn, quince, quantity):
+    with pytest.raises(InvalidFieldError) as error:
+        create(conn, lines=(new_line(quantity, 'g', ingredient_id=quince.id),))
+    assert error.value.loc == ('lines', 0, 'quantity')
