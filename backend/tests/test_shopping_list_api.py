@@ -938,3 +938,23 @@ def test_amount_words_are_needs_by_word(client):
     lines = [{'ingredient_id': salt, 'quantity_text': text} for text in ('a pinch', 'a pinch', 'a dash')]
     recipe = post(client, '/api/recipes', {'title': 'Sample broth', 'lines': lines})
     assert needs(shopping(client, f'/api/recipes/{recipe["id"]}'), 'Sample salt') == {'word pinch': 2, 'word dash': 1}
+
+
+def test_a_need_a_little_over_what_is_shown_says_so(client, curd):
+    path = f'/api/recipes/{curd["id"]}'
+
+    def over(name, **params):
+        (total,) = item(shopping(client, path, **params), name)['required']['totals']
+        return total['text'], total['buy_text'], total['needs_over']
+
+    # 3 x 0.7 = 2.1 lemons read "2": bought as 2, so the row must say that is a little short.
+    assert over('Sample lemon', factor=0.7) == ('2', None, True)
+    assert over('Sample garlic', factor=0.7) == ('2 cloves', None, True)
+    assert over('Sample chutney', factor=0.7) == ('2 jars', None, True)
+    # 1.8 read "2" and 1.5 bought as 2 cover the need; 3 is exact.
+    assert over('Sample lemon', factor=0.6) == ('2', None, False)
+    assert over('Sample lemon', factor=0.5) == ('1½', '2', False)
+    assert over('Sample lemon') == ('3', None, False)
+    # 1.62 lemons read "1½" but 2 are bought. 201 x 0.7 = 140.7 g: a weight is rounded as every page does.
+    assert over('Sample lemon', factor=0.54) == ('1½', '2', False)
+    assert over('Sample sugar', factor=0.7) == ('141 g', None, False)

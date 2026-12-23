@@ -1,4 +1,5 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient } from '@tanstack/react-query';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cakeList, total } from '../shopping/fixtures';
 import { renderApp, requestedUrls, stubApi } from '../test/render';
@@ -10,6 +11,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
 });
+
+const settings = () => screen.getByText('Scale and units').closest('details')!;
 
 describe('shopping list', () => {
   it('asks for the list at the scale in the URL and the remembered units', async () => {
@@ -128,7 +131,11 @@ describe('shopping list', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'More: Egg' }));
     expect(screen.getByText('Added up as the recipes have it: 220 g')).toBeVisible();
-    expect(screen.getByText('Whole items are rounded up to what you can buy.')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Some amounts are rounded up to whole items, with what is needed beside them.',
+      ),
+    ).toBeInTheDocument();
   });
 
   it("lists a variant's own list, titled with its name", async () => {
@@ -189,10 +196,30 @@ describe('shopping list', () => {
     fireEvent.click(screen.getByRole('button', { name: '3×' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Could not update the list. Showing it as last loaded.',
+      'Could not update the list; showing it as last loaded.',
     );
     expect(screen.getByText('563 g')).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Scale' })).toBeInTheDocument();
+    expect(settings()).toHaveAttribute('open'); // to choose another
+  });
+
+  it('stays as it is, ticks and all, when reading it again gets no answer', async () => {
+    let down = false;
+    stubApi(() => (down ? [502, null] : [200, cakeList()]));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderApp('/recipes/r1/shopping-list', client);
+    await screen.findByText('563 g');
+    down = true;
+    await act(() => client.invalidateQueries());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not update the list; showing it as last loaded.',
+    );
+    expect(settings()).not.toHaveAttribute('open');
+    expect(screen.getByRole('button', { name: 'Copy as text' })).toBeInTheDocument();
+    const butter = () => screen.getByRole('checkbox', { name: /^Sample butter/ });
+    fireEvent.click(butter());
+    expect(butter()).toBeChecked();
   });
 
   it('never says there is nothing to buy when a sub-recipe is unknown', async () => {

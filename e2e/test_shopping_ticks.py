@@ -6,6 +6,7 @@ a phone. Expected amounts, by hand:
 - Olive oil orange cake: butter 100 g, 1½ lemons, flour 200 g, water 120 ml. Fudgy brownies: butter 70 g, salt a pinch.
 - Both once: butter 170 g; 1½ lemons, so 2 to buy; flour 200 g; water and salt are staples, so at home: 3 left to buy.
 - The brownies twice: butter 100 + 2 x 70 = 240 g, more than the 170 g ticked. The flour and lemons do not change.
+- The cake at 1.4: 2.1 lemons, read as 2 and so still 2 to buy.
 """
 
 import re
@@ -98,10 +99,17 @@ def test_ticking_a_list_across_a_reload_aisles_and_a_scale_change(page: Page, se
     page.get_by_text('Scale: 1×').nth(1).click()
     page.locator('.chosen-recipe').nth(1).get_by_role('button', name='2×').click()
     expect(row('Test butter')).to_contain_text('240 g')
-    expect(row('Test butter')).to_contain_text('more needed')
+    expect(row('Test butter')).to_contain_text('more than when you ticked it')
     expect(tick('Test butter')).not_to_be_checked()
     expect(tick('Test lemon')).to_be_checked()
     expect(left).to_have_text('For 2 recipes · 1 left to buy')
+
+    # The cake at 1.4: a little over the 2 lemons ticked, but still 2 to buy, so the tick stays.
+    page.get_by_text('Scale: 1×').first.click()
+    cake = page.locator('.chosen-recipe').first
+    cake.get_by_label('Factor', exact=True).fill('1.4')
+    expect(row('Test lemon')).to_contain_text('needs a little over 2')
+    expect(tick('Test lemon')).to_be_checked()
 
     # The aisles, the ticks and what is at home are all as they were left, on the next visit too.
     page.goto(f'{server.url}/')
@@ -110,3 +118,25 @@ def test_ticking_a_list_across_a_reload_aisles_and_a_scale_change(page: Page, se
     expect(tick('Test lemon')).to_be_checked()
     expect(home.locator('p')).to_have_text('Salt, Test flour, Water')
     assert page.evaluate('document.documentElement.scrollWidth') == 390
+
+
+def test_what_was_bought_for_last_weeks_cake_is_not_ticked_for_a_new_recipe(page: Page, server, recipes):
+    """The cake's list all ticked, the brownies added, the cake removed: their 70 g of butter was never bought."""
+    cake, brownies = recipes
+    left = page.get_by_text(re.compile('left to buy'))
+    butter = page.get_by_role('checkbox', name=re.compile('^Test butter'))
+    page.goto(f'{server.url}/recipes/{cake}')
+    page.get_by_role('link', name='Add to shopping list').click()
+    for name, still in [('Test butter', 2), ('Test flour', 1), ('Test lemon', 0)]:
+        page.get_by_role('checkbox', name=re.compile(f'^{name}')).click()
+        expect(left).to_have_text(f'For 1 recipe · {still} left to buy')
+
+    page.goto(f'{server.url}/recipes/{brownies}')
+    page.get_by_role('link', name='Add to shopping list').click()
+    expect(left).to_have_text('For 2 recipes · 1 left to buy')  # 170 g of butter, 100 g of it ticked
+    expect(butter).not_to_be_checked()
+    page.get_by_text('Recipes, scales and units').click()
+    page.get_by_role('button', name='Remove Olive oil orange cake').click()
+    expect(left).to_have_text('For 1 recipe · 1 left to buy')
+    expect(page.locator('.shopping-row label', has_text='Test butter')).to_contain_text('70 g')
+    expect(butter).not_to_be_checked()

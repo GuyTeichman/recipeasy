@@ -16,13 +16,14 @@ import {
 /** One list's marks, and what the cook can do to them. */
 export interface ListMarks {
   sort: <T extends Markable>(items: readonly T[]) => ReturnType<typeof sortOut<T>>;
-  toggle: (item: Markable) => void;
+  /** Tick an item, for the `recipes` on the list that need it, or untick it. */
+  toggle: (item: Markable, recipes: string[]) => void;
   clear: () => void;
   setHome: (item: Markable, atHome: boolean) => void;
 }
 
 /**
- * The marks of the list called `list`, for this selection of recipes (null while it is not settled:
+ * The marks of the list called `list`, for the recipes of the list on screen (null while there is none:
  * nothing is then ticked, or forgotten). Kept in this browser, and followed from its other tabs.
  */
 export function useMarks(list: string, recipes: string[] | null): ListMarks {
@@ -42,7 +43,7 @@ export function useMarks(list: string, recipes: string[] | null): ListMarks {
   const key = recipes?.join() ?? null;
   useEffect(() => {
     if (key !== null) change((before) => carried(before, list, key === '' ? [] : key.split(',')));
-    // Only when the selection changes: `change` is new on every draw.
+    // Only when the recipes change: `change` is new on every draw.
     // eslint-disable-next-line react/exhaustive-deps
   }, [list, key]);
 
@@ -57,8 +58,8 @@ export function useMarks(list: string, recipes: string[] | null): ListMarks {
   const chosen = recipes ?? [];
   return {
     sort: (items) => sortOut(items, marks, list, chosen),
-    toggle: (item) => change((before) => toggled(before, list, chosen, item)),
+    toggle: (item, needing) => change((before) => toggled(before, list, chosen, item, needing)),
     clear: () => change((before) => cleared(before, list)),
-    setHome: (item, atHome) => change((before) => withHome(before, list, chosen, item, atHome)),
+    setHome: (item, atHome) => change((before) => withHome(before, list, item, atHome)),
   };
 }

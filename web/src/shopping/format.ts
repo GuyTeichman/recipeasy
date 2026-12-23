@@ -138,7 +138,13 @@ export function totalNotes(total: ShoppingTotalView): string[] {
   return [
     ...(total.buy_text !== null
       ? [`needs ${needed}`]
-      : [weight, total.has_range && 'the most needed, from a range']),
+      : [
+          // Bought as the number shown, so say that it is short: "2" for 2.1.
+          total.needs_over
+            ? `needs a little over ${totalText({ ...total, has_range: false, not_scaled: false })}`
+            : weight,
+          total.has_range && 'the most needed, from a range',
+        ]),
     total.not_scaled && 'not scaled',
     total.note === 'region_unknown' && 'region unknown',
     assumedText(total),
@@ -167,11 +173,14 @@ export function partText(part: ShoppingPartView): string {
   return [amount, size, part.weight_text && `(${part.weight_text})`].filter(Boolean).join(' ');
 }
 
-/** The parts of an item that its row is made from; an item of either list. */
-type Item = Pick<ShoppingItemView, 'name'> & {
+/** What an item of either list comes to. */
+export interface Amounted {
   required: ShoppingAmountsView | SourcedAmountsView;
   optional: ShoppingAmountsView | SourcedAmountsView;
-};
+}
+
+/** The parts of an item that its row is made from. */
+type Item = Amounted & Pick<ShoppingItemView, 'name'>;
 type Amounts = Item['required'];
 type Part = Amounts['others'][number];
 
@@ -204,6 +213,13 @@ function rowText(amounts: Amounts): { amount: string; notes: string[] } {
     amount: [...words, ...(unknown.length > 0 ? ['amount unknown'] : [])].join(' + '),
     notes: asWritten,
   };
+}
+
+/** What an item's row says to buy, as one text to tell whether it still says the same; not to show. */
+export function toBuy({ required, optional }: Amounted): string {
+  return [required, optional]
+    .map(({ totals, others }) => [...totals.map(amountText), others.length].join(' + '))
+    .join(' | ');
 }
 
 /**
@@ -245,7 +261,7 @@ const FOOTNOTES: Record<DisplayNote, string> = {
 
 /**
  * What the amounts of a list need said once, each with the items it is about: why some are not in
- * the chosen units, and that whole items are rounded up.
+ * the chosen units, and what is rounded up to whole items.
  */
 export function footnotes(items: readonly Item[]): string[] {
   const totals = (item: Item) => [...item.required.totals, ...item.optional.totals];
@@ -255,7 +271,13 @@ export function footnotes(items: readonly Item[]): string[] {
     return [`${FOOTNOTES[note]}: ${names.map((item) => isolated(item.name)).join(', ')}.`];
   });
   const rounded = items.some((item) => totals(item).some((total) => total.buy_text !== null));
-  return [...(rounded ? ['Whole items are rounded up to what you can buy.'] : []), ...reasons];
+  return [
+    // "Some": 2.1 lemons, shown as "2", are 2 to buy, and "1½ cans" stays as it is.
+    ...(rounded
+      ? ['Some amounts are rounded up to whole items, with what is needed beside them.']
+      : []),
+    ...reasons,
+  ];
 }
 
 /** One item as a line of plain text: "Butter: 563 g", "Lemon: 2 (needs 1½)". */
@@ -278,8 +300,18 @@ function itemsText<T extends Item & { category: ShoppingCategoryView | null }>(
   return [...groupedText(items, line), ...(said.length > 0 ? ['', ...said] : [])];
 }
 
-/** The whole list as plain text, to paste into a note or a message. */
-export function listText(list: ShoppingListView, title: string): string {
+/** What is left out as probably at home, by name: whoever shops with the text may know better. */
+function atHomeText(items: readonly Item[]): string[] {
+  if (items.length === 0) return [];
+  return ['', `Not listed, probably at home: ${items.map((item) => item.name).join(', ')}`];
+}
+
+/** The whole list as plain text, `atHome` named at the end, to paste into a note or a message. */
+export function listText(
+  list: ShoppingListView,
+  title: string,
+  atHome: readonly Item[] = [],
+): string {
   const scaled = list.factor === 1 ? '' : ` (${formatFactor(list.factor)})`;
   const lines = [
     `Shopping list: ${title}${scaled}`,
@@ -295,7 +327,7 @@ export function listText(list: ShoppingListView, title: string): string {
     lines.push('', 'Check:');
     lines.push(...list.flagged.map((f) => `- ${f.title}: ${PROBLEM_LABELS[f.problem]}`));
   }
-  return lines.join('\n');
+  return [...lines, ...atHomeText(atHome)].join('\n');
 }
 
 // --- a list across several recipes -----------------------------------------------------------------
@@ -420,7 +452,10 @@ export function combinedItemText(item: CombinedShoppingItemView, labels: string[
 }
 
 /** A list across several recipes as plain text, to paste into a note or a message. */
-export function combinedListText(list: CombinedShoppingListView): string {
+export function combinedListText(
+  list: CombinedShoppingListView,
+  atHome: readonly Item[] = [],
+): string {
   const labels = sourceLabels(list.sources);
   const named = list.sources.map((source, index) => scaledSourceLabel(source, labels[index]!));
   const lines = [
@@ -440,5 +475,5 @@ export function combinedListText(list: CombinedShoppingListView): string {
       ),
     );
   }
-  return lines.join('\n');
+  return [...lines, ...atHomeText(atHome)].join('\n');
 }

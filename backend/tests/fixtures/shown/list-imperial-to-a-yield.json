@@ -14,7 +14,7 @@
               "count": 13.0, "count_text": "13", "item_size": "l", "display_name": "sample eggs",
               "weight_text": "1 lb 10.8 oz"
             },
-            "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null
+            "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null, "needs_over": false
           }
         ],
         "others": []
@@ -30,7 +30,8 @@
         "totals": [
           {
             "text": "1 lb 0.9 oz", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+            "needs_over": false
           }
         ],
         "others": []
@@ -46,7 +47,8 @@
         "totals": [
           {
             "text": "0.6 oz", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+            "needs_over": false
           }
         ],
         "others": []
@@ -61,7 +63,8 @@
         "totals": [
           {
             "text": "4 cans", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+            "needs_over": false
           }
         ],
         "others": []
@@ -76,7 +79,8 @@
         "totals": [
           {
             "text": "10.6 oz", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+            "needs_over": false
           }
         ],
         "others": [
@@ -96,7 +100,8 @@
         "totals": [
           {
             "text": "11.3 oz", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+            "needs_over": false
           }
         ],
         "others": []
@@ -112,7 +117,7 @@
           {
             "text": "2", "weight_text": null, "item_size": "each", "note": "missing_weight_per_item",
             "region_tag": null, "translation": null, "assumed": null, "has_range": false, "not_scaled": false,
-            "buy_text": null
+            "buy_text": null, "needs_over": false
           }
         ],
         "others": []
@@ -127,7 +132,8 @@
         "totals": [
           {
             "text": "400 ml", "weight_text": null, "item_size": null, "note": "missing_density", "region_tag": null,
-            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+            "needs_over": false
           }
         ],
         "others": []
@@ -143,7 +149,8 @@
         "totals": [
           {
             "text": "2.1 oz", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-            "translation": null, "assumed": null, "has_range": true, "not_scaled": false, "buy_text": null
+            "translation": null, "assumed": null, "has_range": true, "not_scaled": false, "buy_text": null,
+            "needs_over": false
           }
         ],
         "others": []
@@ -157,7 +164,8 @@
         "totals": [
           {
             "text": "1 pinch", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-            "translation": null, "assumed": null, "has_range": false, "not_scaled": true, "buy_text": null
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": true, "buy_text": null,
+            "needs_over": false
           }
         ],
         "others": [
@@ -185,7 +193,8 @@
         "totals": [
           {
             "text": "3.5 oz", "weight_text": null, "item_size": null, "note": null, "region_tag": null,
-            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null
+            "translation": null, "assumed": null, "has_range": false, "not_scaled": false, "buy_text": null,
+            "needs_over": false
           }
         ],
         "others": [
