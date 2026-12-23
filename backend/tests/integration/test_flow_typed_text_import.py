@@ -5,7 +5,7 @@ cook to fix or remove, never missing without a word. Every recipe here is invent
 """
 
 import pytest
-from flows import get, post
+from flows import FLOUR, form_line, get, post, review_body
 
 INGREDIENTS = [
     '200 g pearl barley',
@@ -56,3 +56,16 @@ def test_a_typed_list_with_no_heading_at_all_loses_no_line(client):
     assert [line['text'] for line in draft['lines']] == lines
     assert draft['title'] == 'Lemon biscuits'
     assert [step['text'] for step in draft['steps']] == STEPS
+
+
+def test_the_count_of_sized_items_can_be_edited_in_review_and_saved(client):
+    # "2 (6 oz)" is two items of 6 oz each, so the line has no unit; the cook makes it three.
+    text = 'Baked rolls\nIngredients\n2 (6 oz) dough balls\nMethod\nBake them until they are golden.'
+    job = post(client, '/api/imports/text', {'text': text})
+    (rolls,) = job['draft']['lines']
+    assert (rolls['quantity_text'], rolls['quantity'], rolls['unit']) == ('2 (6 oz)', 2, None)
+    body = review_body(job['draft'], [form_line(rolls, ingredient_id=FLOUR, quantity_text='3 (6 oz)')])
+    assert 'quantity' not in body['lines'][0]  # edited: only the text is sent
+    recipe = post(client, f'/api/imports/{job["id"]}/save', body)
+    (line,) = get(client, f'/api/recipes/{recipe["id"]}')['lines']
+    assert (line['quantity_text'], line['quantity'], line['unit']) == ('3 (6 oz)', 3, None)

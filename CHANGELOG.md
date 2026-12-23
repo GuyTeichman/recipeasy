@@ -10,6 +10,7 @@ All notable changes to this project are documented here. The format follows
 - A model can suggest type tags for the recipes on the Untagged shelf (#288): "Suggest tags" on that shelf, or on the Categories and tags page. The page first says what is sent (recipe titles, the names of their ingredients and sub-recipes, and your type tags' names, nothing else), to which model, and the likely cost, and asks only when you press the button. It suggests only tags you already have, and none when it cannot tell. You tick, change or skip each recipe, and nothing is saved until you press "Add tags"; a recipe changed meanwhile is left as it is, and said so. The cost caps apply as for imports, and a model on this PC works too, for free.
 
 ### Fixed
+- The count of a line such as "2 (6 oz) salmon fillets" can be edited: "3 (6 oz)" was refused as being in oz.
 - A web page made to name one very long tip, step or author thousands of times in its recipe data no longer keeps an import busy for minutes or fills the server's memory.
 - An imported line with its amount in two parts ("1 lb 2 oz beef", "1 kg 200 g flour") is no longer read as the first part alone, 1 lb. It is left unread for you to fill in, as "1 cup plus 2 tbsp" already was.
 - A recipe typed or pasted as text no longer loses ingredient lines in the import: a line with no amount ("juice of half a lemon", "salt") or with one that could not be read ("1 cup plus 2 tbsp flour") could be left out of the draft without a word, with every line after it. Each is now listed, for you to check.
