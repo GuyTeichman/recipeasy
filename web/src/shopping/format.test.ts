@@ -1,16 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import type { ShoppingItemView } from '../api/generated/recipeasy.schemas';
-import { cakeList, combinedList, part, source, total } from './fixtures';
+import { cakeList, combinedList, NONE, part, source, total } from './fixtures';
 import {
+  amountText,
   assumedText,
   combinedListText,
+  footnotes,
   groupItems,
+  itemRow,
   itemText,
   listText,
   partText,
   sharesText,
   sourceLabels,
+  sourceLines,
+  totalNotes,
   totalText,
+  unsummedLines,
   untranslatedText,
 } from './format';
 
@@ -90,6 +96,110 @@ describe('totalText', () => {
   });
 });
 
+describe('a row: what to buy, and what goes beside it (#380)', () => {
+  const eggs = (count_text: string, buy_text: string | null = null) =>
+    total({
+      text: '6',
+      item_size: 'l',
+      weight_text: '220 g',
+      region_tag: 'us',
+      buy_text,
+      translation: {
+        count: 3.5,
+        count_text,
+        item_size: 'm',
+        display_name: 'eggs',
+        weight_text: '220 g',
+      },
+    });
+
+  it.each([
+    ['563 g', [], total({ text: '563 g' })],
+    ['6 large', ['300 g'], total({ text: '6', item_size: 'l', weight_text: '300 g' })],
+    ['6 large (US)', [], total({ text: '6', item_size: 'l', region_tag: 'us' })],
+    ['2', ['needs 1½'], total({ text: '1½', item_size: 'each', buy_text: '2' })],
+    ['2 cloves', ['needs 1½ cloves'], total({ text: '1½ cloves', buy_text: '2 cloves' })],
+    [
+      '5 large',
+      ['needs 4½ large (270 g)'],
+      total({ text: '4½', item_size: 'l', weight_text: '270 g', buy_text: '5' }),
+    ],
+    ['3', ['needs up to 2½'], total({ text: '2½', has_range: true, buy_text: '3' })],
+    ['≈ 4 medium', ['220 g'], eggs('4')],
+    // What to buy is in the kitchen's own size, and no estimate.
+    ['4 medium', ['needs ≈ 3½ medium (220 g)'], eggs('3½', '4')],
+    ['6', ['the most needed, from a range'], total({ text: '6', has_range: true })],
+    ['2 pinches', ['not scaled'], total({ text: '2 pinches', not_scaled: true })],
+    ['1 large', ['region unknown'], total({ text: '1', item_size: 'l', note: 'region_unknown' })],
+    ['3 tbsp', [], total({ text: '3 tbsp', note: 'missing_density' })],
+    [
+      '120 g',
+      ['2 assumed to be EU/UK sizes'],
+      total({ text: '120 g', assumed: { count: 2, text: '2', region: 'eu' } }),
+    ],
+  ])('%s %j', (amount, notes, shown) => {
+    expect(amountText(shown)).toBe(amount);
+    expect(totalNotes(shown)).toEqual(notes);
+  });
+
+  const written = part({
+    text: '150 g',
+    excluded: 'sub_recipe_amount_unknown',
+    recipe_title: 'Sample praline',
+  });
+  const taste = part({
+    quantity_text: 'to taste',
+    excluded: 'unmeasured',
+    recipe_title: 'Sample tart',
+  });
+  const row = (required = NONE, optional = NONE) =>
+    itemRow({ name: 'Sample thing', required, optional });
+
+  it('never shows an amount of unknown share as an amount to buy', () => {
+    expect(row({ totals: [], others: [written] })).toEqual({
+      amount: 'amount unknown',
+      notes: ['150 g as written'],
+    });
+    expect(row({ totals: [total({ text: '40 g' })], others: [written] })).toEqual({
+      amount: '40 g',
+      notes: ['+ an unknown amount', '150 g as written'],
+    });
+  });
+
+  it('says what a line with no amount asks for, alone or beside a total', () => {
+    expect(row({ totals: [], others: [taste, taste] })).toEqual({ amount: 'to taste', notes: [] });
+    expect(row({ totals: [total({ text: '5 g' })], others: [taste] })).toEqual({
+      amount: '5 g',
+      notes: ['+ to taste'],
+    });
+    const bare = { ...taste, quantity_text: null };
+    expect(row({ totals: [], others: [bare] }).amount).toBe('no amount given');
+    expect(row({ totals: [total({ text: '5 g' })], others: [bare] }).notes).toEqual([
+      '+ some, no amount given',
+    ]);
+  });
+
+  it('keeps optional amounts apart from what is needed', () => {
+    const optional = { totals: [total({ text: '1½', buy_text: '2' })], others: [] };
+    expect(row(NONE, optional)).toEqual({ amount: '2', notes: ['optional', 'needs 1½'] });
+    expect(row({ totals: [total({ text: '40 g' })], others: [] }, optional)).toEqual({
+      amount: '40 g',
+      notes: ['optional: 2 (needs 1½)'],
+    });
+  });
+
+  it('says once for the list why some amounts are as entered, naming them', () => {
+    expect(footnotes(cakeList().items)).toEqual([
+      'Shown as entered, with no density recorded: Sample milk.',
+      'Shown as entered, with no weight per item recorded: Sample lemon.',
+    ]);
+    expect(footnotes(combinedList().items)).toEqual([
+      'Whole items are rounded up to what you can buy.',
+    ]);
+    expect(footnotes([])).toEqual([]);
+  });
+});
+
 describe('assumedText', () => {
   it("says how many eggs of no region were taken as the kitchen region's sizes", () => {
     expect(
@@ -133,17 +243,12 @@ describe('itemText', () => {
       ShoppingItemView,
       ShoppingItemView,
     ];
-    expect(itemText(milk)).toBe(
-      'Sample milk: 100 g + 3 tbsp (No density recorded: shown as entered)',
-    );
-    expect(itemText(lemon)).toBe('Sample lemon: 2 (No weight per item recorded: shown as entered)');
-    expect(itemText(salt)).toBe(
-      'Sample salt: 2 pinches (not scaled) + 1 dash (not scaled) + to taste (Sample tart: no amount given)',
-    );
-    expect(itemText(vanilla)).toBe('Sample vanilla: to taste (Sample tart: no amount given)');
+    expect(itemText(milk)).toBe('Sample milk: 100 g + 3 tbsp');
+    expect(itemText(lemon)).toBe('Sample lemon: 2');
+    expect(itemText(salt)).toBe('Sample salt: 2 pinches + 1 dash (not scaled; + to taste)');
+    expect(itemText(vanilla)).toBe('Sample vanilla: to taste');
     expect(itemText(nuts)).toBe(
-      'Sample hazelnuts: 40 g; optional: 100 g + 150 g ' +
-        '(Sample praline: as written: how much of its recipe is needed is unknown)',
+      'Sample hazelnuts: 40 g (optional: 100 g (+ an unknown amount; 150 g as written))',
     );
   });
 
@@ -152,6 +257,8 @@ describe('itemText', () => {
       ingredient_id: 'egg',
       name: 'Egg',
       category: null,
+      staple: false,
+      needs: [{ what: 'g', amount: 160 }],
       required: {
         totals: [
           total({
@@ -170,14 +277,13 @@ describe('itemText', () => {
       },
       optional: { totals: [], others: [] },
     };
-    expect(itemText(eggs)).toBe('Egg: ≈ 3 medium (160 g) (1 assumed to be EU/UK sizes)');
+    expect(itemText(eggs)).toBe('Egg: ≈ 3 medium (160 g; 1 assumed to be EU/UK sizes)');
   });
 
   it('shows an item needed only optionally as optional', () => {
     const nuts = cakeList().items[2]!;
     expect(itemText({ ...nuts, required: { totals: [], others: [] } })).toBe(
-      'Sample hazelnuts: optional: 100 g + 150 g ' +
-        '(Sample praline: as written: how much of its recipe is needed is unknown)',
+      'Sample hazelnuts: 100 g (optional; + an unknown amount; 150 g as written)',
     );
   });
 });
@@ -188,13 +294,16 @@ describe('listText', () => {
     expect(text.split('\n')).toEqual([
       'Shopping list: Sample layer cake (1.5×)',
       '',
-      '- Egg: up to 6 large (300 g)',
+      '- Egg: 6 large (300 g; the most needed, from a range)',
       '- Sample butter: 563 g',
-      '- Sample hazelnuts: 40 g; optional: 100 g + 150 g (Sample praline: as written: how much of its recipe is needed is unknown)',
-      '- Sample lemon: 2 (No weight per item recorded: shown as entered)',
-      '- Sample milk: 100 g + 3 tbsp (No density recorded: shown as entered)',
-      '- Sample salt: 2 pinches (not scaled) + 1 dash (not scaled) + to taste (Sample tart: no amount given)',
-      '- Sample vanilla: to taste (Sample tart: no amount given)',
+      '- Sample hazelnuts: 40 g (optional: 100 g (+ an unknown amount; 150 g as written))',
+      '- Sample lemon: 2',
+      '- Sample milk: 100 g + 3 tbsp',
+      '- Sample salt: 2 pinches + 1 dash (not scaled; + to taste)',
+      '- Sample vanilla: to taste',
+      '',
+      'Shown as entered, with no density recorded: Sample milk.',
+      'Shown as entered, with no weight per item recorded: Sample lemon.',
       '',
       'Check:',
       '- Sample mystery sauce: it has no ingredients listed, so what it needs is unknown',
@@ -257,15 +366,17 @@ describe('grouped by category (#178)', () => {
       'Shopping list: Sample layer cake',
       '',
       'Baking:',
-      '- Sample hazelnuts: 40 g; optional: 100 g + 150 g (Sample praline: as written: how much of its recipe is needed is unknown)',
+      '- Sample hazelnuts: 40 g (optional: 100 g (+ an unknown amount; 150 g as written))',
       '',
       'Dairy:',
       '- Sample butter: 563 g',
-      '- Sample milk: 100 g + 3 tbsp (No density recorded: shown as entered)',
+      '- Sample milk: 100 g + 3 tbsp',
       '',
       'Other:',
-      '- Egg: up to 6 large (300 g)',
-      '- Sample salt: 2 pinches (not scaled) + 1 dash (not scaled) + to taste (Sample tart: no amount given)',
+      '- Egg: 6 large (300 g; the most needed, from a range)',
+      '- Sample salt: 2 pinches + 1 dash (not scaled; + to taste)',
+      '',
+      'Shown as entered, with no density recorded: Sample milk.',
     ]);
   });
 
@@ -288,7 +399,7 @@ describe('grouped by category (#178)', () => {
     });
     expect(text.split('\n').slice(2, 6)).toEqual([
       'Fruit:',
-      '- Sample lemon: 7½ (Sample cake 3, Sample tart 4½)',
+      '- Sample lemon: 8 (needs 7½; Sample cake 3, Sample tart 4½)',
       '',
       'Other:',
     ]);
@@ -370,14 +481,47 @@ describe('a list across several recipes', () => {
         'Shopping list: Sample cake 1.5×, Vegan sample cookies 2×, Sample tart',
         '',
         '- Sample butter: 475 g (Sample cake 375 g, Vegan sample cookies 100 g)',
-        '- Sample tomatoes: 400 g + 2 cans (Sample cake 400 g, Sample tart 2 cans) + to taste (Sample cake › Sample sauce: no amount given)',
-        '- Sample hazelnuts: optional: 50 g',
-        '- Sample lemon: 7½ (Sample cake 3, Sample tart 4½)',
-        '- Sample salt: 2 pinches (not scaled) (Sample cake 1 pinch, Sample tart 1 pinch)',
+        '- Sample tomatoes: 400 g + 2 cans (+ to taste; Sample cake 400 g, Sample tart 2 cans)',
+        '- Sample hazelnuts: 50 g (optional)',
+        '- Sample lemon: 8 (needs 7½; Sample cake 3, Sample tart 4½)',
+        '- Sample salt: 2 pinches (not scaled; Sample cake 1 pinch, Sample tart 1 pinch)',
+        '',
+        'Whole items are rounded up to what you can buy.',
         '',
         'Check:',
         '- Sample tart › Sample mystery sauce: it has no ingredients listed, so what it needs is unknown',
       ].join('\n'),
     );
+  });
+
+  it('says what each chosen recipe asks of an item, with what could not be added up and where it is', () => {
+    const list = combinedList();
+    const [butter, tomatoes, nuts] = list.items;
+    const lines = (of: (typeof list.items)[number]) =>
+      sourceLines(of, list.sources, sourceLabels(list.sources)).map((l) => `${l.label}: ${l.text}`);
+    expect(lines(butter!)).toEqual(['Sample cake: 375 g', 'Vegan sample cookies: 100 g']);
+    expect(lines(tomatoes!)).toEqual([
+      'Sample cake: 400 g + to taste (no amount given, in Sample sauce)',
+      'Sample tart: 2 cans',
+    ]);
+    expect(lines(nuts!)).toEqual(['Sample tart: optional 50 g']);
+  });
+
+  it('says which recipe each unsummed line of one recipe’s list is in', () => {
+    const [, , nuts, , , salt] = cakeList().items;
+    expect(unsummedLines(nuts!)).toEqual([
+      {
+        label: 'Sample praline',
+        text: 'optional 150 g (as written: how much of its recipe is needed is unknown)',
+      },
+    ]);
+    expect(unsummedLines(salt!)).toEqual([
+      { label: 'Sample tart', text: 'to taste (no amount given)' },
+    ]);
+  });
+
+  it('claims nothing about buying when nothing is left to copy', () => {
+    const text = combinedListText({ ...combinedList(), items: [], flagged: [] });
+    expect(text.split('\n').slice(1)).toEqual(['', 'Nothing left on the list.']);
   });
 });

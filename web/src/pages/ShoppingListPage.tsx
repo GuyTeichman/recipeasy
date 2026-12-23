@@ -2,21 +2,22 @@ import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { checkServer } from '../api/errors';
 import { useGetShoppingList, useGetVariantShoppingList } from '../api/generated/recipeasy';
-import type { ShoppingItemView, ShoppingListView } from '../api/generated/recipeasy.schemas';
+import type { ShoppingListView } from '../api/generated/recipeasy.schemas';
 import { ScaleControl } from '../recipe/ScaleControl';
 import { formatFactor } from '../recipe/format';
 import { scaleFromParams, scaleToParams, scaleToQuery } from '../recipe/scale';
 import { useUnitPreference } from '../recipe/useUnitPreference';
-import { listText, PROBLEM_LABELS } from '../shopping/format';
+import { forRecipes, listText, PROBLEM_LABELS, unsummedLines } from '../shopping/format';
 import {
   CopyAndPrint,
   CopyStatus,
+  ListSettings,
   NeedsReviewAlert,
-  ShoppingAmounts,
-  ShoppingItems,
   UnitsControl,
 } from '../shopping/parts';
+import { ShoppingRows } from '../shopping/ShoppingRows';
 import { useCopy } from '../shopping/useCopy';
+import { useMarks } from '../shopping/useMarks';
 import { isolated } from '../text';
 
 /**
@@ -62,7 +63,16 @@ export function ShoppingListPage() {
 
   // A variant goes by its own name, as its page does (#283).
   const titleOf = (shown: ShoppingListView) => shown.variant?.name ?? shown.title;
-  const [copy, copyText] = useCopy(() => (list === undefined ? '' : listText(list, titleOf(list))));
+  const marks = useMarks(variantId === undefined ? recipeId : `${recipeId}_${variantId}`, [
+    recipeId,
+  ]);
+  // What is still to buy: not what is ticked, or at home.
+  const [copy, copyText] = useCopy(() =>
+    list === undefined
+      ? ''
+      : listText({ ...list, items: marks.sort(list.items).todo }, titleOf(list)),
+  );
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   if (list === undefined) {
     if (!query.isError) return <p role="status">Loading shopping list…</p>;
@@ -92,50 +102,58 @@ export function ShoppingListPage() {
         Shopping list: <bdi>{title}</bdi>
       </h1>
       <CopyStatus copy={copy} />
-      <section className="controls" aria-label="Scale and units">
-        <ScaleControl
-          key={recipeId}
-          factor={list.factor}
-          yieldQuantity={list.yield_quantity}
-          yieldUnit={list.yield_unit}
-          measuredWeightG={list.measured_weight_g}
-          targetsMeasuredWeight={list.targets_measured_weight}
-          initialKind={scale?.kind}
-          initialYieldUnit={scale?.kind === 'yield' ? scale.unit : undefined}
-          initialWeightUnit={scale?.kind === 'weight' ? scale.unit : undefined}
-          onChange={(next) => setSearchParams(scaleToParams(next, searchParams), { replace: true })}
-        />
-        <UnitsControl units={units} onChange={setUnits} />
-      </section>
+      <ListSettings
+        summary="Scale and units"
+        open={settingsOpen}
+        needed={query.isError}
+        onToggle={setSettingsOpen}
+      >
+        <section className="controls" aria-label="Scale and units">
+          <ScaleControl
+            key={recipeId}
+            factor={list.factor}
+            yieldQuantity={list.yield_quantity}
+            yieldUnit={list.yield_unit}
+            measuredWeightG={list.measured_weight_g}
+            targetsMeasuredWeight={list.targets_measured_weight}
+            initialKind={scale?.kind}
+            initialYieldUnit={scale?.kind === 'yield' ? scale.unit : undefined}
+            initialWeightUnit={scale?.kind === 'weight' ? scale.unit : undefined}
+            onChange={(next) =>
+              setSearchParams(scaleToParams(next, searchParams), { replace: true })
+            }
+          />
+          <UnitsControl units={units} onChange={setUnits} />
+        </section>
+      </ListSettings>
       {query.isError && (
         <p role="alert" className="inline-error no-print">
           Could not update the list. Showing it as last loaded.
         </p>
       )}
       <NeedsReviewAlert stale={list.needs_review} />
-      <Summary list={list} />
       <Flagged list={list} />
       {/* A flagged sub-recipe's contents are unknown, not empty: never claim there is nothing to buy. */}
       {list.items.length === 0 && list.flagged.length === 0 ? (
         <p className="muted">Nothing to buy: this recipe has no ingredients.</p>
       ) : list.items.length === 0 ? null : (
-        <ShoppingItems items={list.items} render={(item) => <Item item={item} />} />
+        <ShoppingRows
+          items={list.items}
+          marks={marks}
+          lead={summary(list)}
+          about="Every sub-recipe's ingredients are added up. Optional amounts are given apart, not added in."
+          sourcesOf={(item) => ({ heading: null, lines: unsummedLines(item) })}
+        />
       )}
     </article>
   );
 }
 
-function Summary({ list }: { list: ShoppingListView }) {
-  const parts = [
-    list.factor !== 1 && `Scaled ${formatFactor(list.factor)}`,
-    list.yield_text && `makes ${isolated(list.yield_text)}`,
-  ].filter(Boolean);
-  return (
-    <p className="muted">
-      {parts.length > 0 && `${parts.join(', ')}. `}
-      Every sub-recipe&apos;s ingredients are added up; optional ones are listed apart.
-    </p>
-  );
+/** What the list is for: "Scaled 1.5×, makes 2 cakes", "Makes 2 cakes", or "For 1 recipe" with neither to say. */
+function summary(list: ShoppingListView): string {
+  const makes = list.yield_text && isolated(list.yield_text);
+  if (list.factor === 1) return makes ? `Makes ${makes}` : forRecipes(1);
+  return `Scaled ${formatFactor(list.factor)}${makes ? `, makes ${makes}` : ''}`;
 }
 
 function Flagged({ list }: { list: ShoppingListView }) {
@@ -151,19 +169,5 @@ function Flagged({ list }: { list: ShoppingListView }) {
         ))}
       </ul>
     </section>
-  );
-}
-
-function Item({ item }: { item: ShoppingItemView }) {
-  const hasRequired = item.required.totals.length > 0 || item.required.others.length > 0;
-  const hasOptional = item.optional.totals.length > 0 || item.optional.others.length > 0;
-  return (
-    <>
-      <span className="shopping-name" dir="auto">
-        {item.name}
-      </span>
-      {hasRequired && <ShoppingAmounts amounts={item.required} />}
-      {hasOptional && <ShoppingAmounts amounts={item.optional} optional />}
-    </>
   );
 }

@@ -9,11 +9,80 @@
 }
 
 .shopping-list h1 {
-  margin: 0.5rem 0 0.75rem;
+  margin: 0.5rem 0 0;
 }
 
 .shopping-flagged {
   margin: 0 0 1rem;
+}
+
+/* One column, so a name and its amount read as one row on a wide screen too. */
+.shopping-list {
+  max-width: 35rem;
+}
+
+.list-settings[open] {
+  margin-bottom: 0.5rem;
+}
+
+.list-settings > summary {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem; /* a comfortable touch target */
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.shopping-rows:focus {
+  outline: none; /* only a place for focus to land */
+}
+
+.shopping-left {
+  margin: 0 0 0.5rem;
+}
+
+.view-switch {
+  display: inline-flex;
+  margin-bottom: 0.5rem;
+  border: 1px solid var(--muted);
+  border-radius: 0.5rem;
+  background: var(--card);
+}
+
+.view-switch label {
+  position: relative;
+  display: flex;
+}
+
+/* Over its words, unseen: the words show which is chosen, and where focus is. */
+.view-switch input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.view-switch span {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem; /* a comfortable touch target */
+  padding: 0 1rem;
+  border-radius: 0.4375rem;
+}
+
+.view-switch input:checked + span {
+  color: #fff;
+  font-weight: 600;
+  background: var(--accent);
+}
+
+.view-switch input:focus-visible + span {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .shopping-items {
@@ -23,32 +92,179 @@
 }
 
 .shopping-item {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.125rem 1rem;
-  justify-content: space-between;
-  padding: 0.625rem 0;
   border-bottom: 1px solid var(--line);
 }
 
+.shopping-row {
+  display: flex;
+}
+
+/* The whole row ticks, but for the button at its end. */
+.shopping-row label {
+  display: flex;
+  flex: 1;
+  gap: 0.75rem;
+  align-items: center;
+  min-width: 0;
+  min-height: 3rem;
+  padding: 0.25rem 0;
+  cursor: pointer;
+}
+
+.shopping-row input {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0 0 0 0.125rem;
+  accent-color: var(--accent);
+}
+
 .shopping-name {
-  font-weight: 600;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .shopping-amounts {
-  flex: 1 1 12rem;
+  flex: 0 1 auto;
+  max-width: 55%;
   text-align: right;
 }
 
-.shopping-amounts .line-note {
-  display: inline;
+.shopping-note {
+  display: block;
+  color: var(--muted);
+  font-size: 0.8125rem;
 }
 
-.shopping-others {
-  margin: 0.125rem 0 0;
-  padding: 0;
+.shopping-note.more-needed {
+  color: var(--flag-ink);
+  font-weight: 600;
+}
+
+/* Muted, still 4.5:1 or more: a ticked row must stay readable. */
+.ticked .shopping-name,
+.ticked .amount {
+  color: var(--muted);
+  font-weight: normal;
+}
+
+.ticked .shopping-name {
+  text-decoration: line-through;
+}
+
+.row-more {
+  flex: none;
+  width: 2.75rem;
+  border: none;
+  color: var(--muted);
+  background: none;
+  cursor: pointer;
+}
+
+.chevron {
+  flex: none;
+  vertical-align: middle;
+}
+
+[aria-expanded='true'] > .chevron {
+  transform: rotate(180deg);
+}
+
+.row-details {
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  color: var(--muted);
   font-size: 0.9375rem;
+  background: var(--card);
+}
+
+.row-details p,
+.row-details ul {
+  margin: 0 0 0.5rem;
+  padding: 0;
   list-style: none;
+}
+
+.row-details .row-sources {
+  margin: 0;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.shopping-basket h2 {
+  margin: 1.25rem 0 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.shopping-clear {
+  margin-top: 0.75rem;
+}
+
+.at-home {
+  margin-top: 1rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--card);
+}
+
+.at-home-head {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.at-home h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.at-home-head p {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.at-home-toggle {
+  min-width: 2.75rem;
+  min-height: 2.75rem; /* a comfortable touch target */
+  border: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  background: none;
+  cursor: pointer;
+}
+
+.at-home-item {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.25rem 0;
+}
+
+.at-home-item:last-child {
+  border-bottom: none;
+}
+
+.at-home-item .button-link {
+  flex: none;
+}
+
+.shopping-notes {
+  margin-top: 1rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.shopping-notes p {
+  margin: 0 0 0.25rem;
 }
 
 /* ---- shopping list across several recipes ---- */
@@ -150,13 +366,6 @@
   margin: 0;
 }
 
-/* Where a total comes from: "Sample cake 375 g, Sample cookies 100 g". */
-.shopping-shares {
-  display: block;
-  color: var(--muted);
-  font-size: 0.875rem;
-}
-
 .print-only {
   display: none;
 }
@@ -169,7 +378,6 @@
 
   .app-header,
   .shopping-list .recipe-nav,
-  .shopping-list .controls,
   .shopping-list .no-print {
     display: none;
   }
@@ -179,21 +387,50 @@
   }
 }
 
-/* ---- shopping list groups by category (#178) ---- */
+/* ---- shopping list by aisle: the top-level ingredient categories (#178) ---- */
 
 .shopping-group + .shopping-group {
-  margin-top: 1rem;
+  margin-top: 0.5rem;
 }
 
 .shopping-group-heading {
   margin: 0;
-  padding-bottom: 0.25rem;
-  border-bottom: 2px solid var(--line);
   font-size: 1rem;
+}
+
+.shopping-group-heading button {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  width: 100%;
+  min-height: 2.75rem; /* a comfortable touch target */
+  padding: 0.25rem 0.625rem;
+  border: none;
+  border-radius: 0.5rem;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  background: #f3e3d1;
+  cursor: pointer;
+}
+
+.shopping-group-heading bdi {
+  flex: 1;
+}
+
+.aisle-left {
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: normal;
 }
 
 @media print {
   .shopping-group-heading {
     break-after: avoid;
+  }
+
+  .aisle-rows[hidden] {
+    display: block;
   }
 }
