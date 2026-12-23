@@ -1,4 +1,5 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient } from '@tanstack/react-query';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RecipeOut, RecipeView } from '../api/generated/recipeasy.schemas';
 import { DISCARD_QUESTION } from '../recipe-form/useUnsavedChangesWarning';
@@ -96,6 +97,22 @@ describe('new recipe page', () => {
     fireEvent.click(screen.getByRole('link', { name: 'Cancel' }));
 
     await waitFor(() => expect(confirm).toHaveBeenCalledWith(DISCARD_QUESTION));
+    expect(screen.getByLabelText('Title')).toHaveValue('Half-written');
+  });
+
+  it('keeps what was typed while units that never loaded are asked for again', async () => {
+    const units = vi
+      .fn<() => [number, unknown] | Promise<[number, unknown]>>()
+      .mockReturnValueOnce([500, {}])
+      .mockReturnValue(new Promise(() => {}));
+    fakeApi({ 'GET /api/units': units, 'GET /api/recipes': () => [200, []] });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderApp('/recipes/new', queryClient);
+    fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Half-written' } });
+
+    act(() => void queryClient.refetchQueries({ queryKey: ['/api/units'] }));
+    await waitFor(() => expect(units).toHaveBeenCalledTimes(2));
+
     expect(screen.getByLabelText('Title')).toHaveValue('Half-written');
   });
 

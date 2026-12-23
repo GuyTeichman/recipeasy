@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { FakeCache } from '../test/fakeCache';
-import { isOfflinePath, networkThenCache, OFFLINE_HEADER, SYNC_HEADER } from './swFetch';
+import {
+  isGatewayError,
+  isOfflinePath,
+  networkThenCache,
+  OFFLINE_HEADER,
+  SYNC_HEADER,
+} from './swFetch';
 
 const VIEW = '/api/recipes/r1/view?units=metric_weight';
 const request = (path = VIEW) => new Request(new URL(path, 'http://app.test'));
@@ -40,6 +46,22 @@ describe('isOfflinePath', () => {
     expect(isOfflinePath('/api/tags/usage')).toBe(false);
     expect(isOfflinePath('/api/settings/shelves')).toBe(true);
     expect(isOfflinePath('/api/settings/kitchen-region')).toBe(false);
+  });
+});
+
+describe('isGatewayError', () => {
+  it.each([
+    [502, 'text/plain', true],
+    [503, 'text/html; charset=utf-8', true],
+    [504, null, true],
+    // The app's own answers, in JSON: a busy model, extraction off, a model that cannot be reached.
+    [503, 'application/json', false],
+    [502, 'application/json', false],
+    [500, 'text/plain', false],
+    [404, 'text/plain', false],
+  ])('%i as %s: %s', (status, type, expected) => {
+    const headers = type === null ? undefined : { 'content-type': type };
+    expect(isGatewayError(new Response(null, { status, headers }))).toBe(expected);
   });
 });
 
@@ -113,6 +135,29 @@ describe('networkThenCache', () => {
     );
     expect(await response.json()).toEqual({ title: 'Kept' });
     expect(response.headers.get(OFFLINE_HEADER)).toBe('1');
+  });
+
+  it.each([502, 503, 504])(
+    'answers from the copy, marked offline, when a proxy answers %i for a server that is down',
+    async (status) => {
+      const { cache, deps } = setup({ title: 'Kept' });
+      const response = await networkThenCache(
+        request(),
+        deps(async () => new Response('', { status })),
+      );
+      expect(await response.json()).toEqual({ title: 'Kept' });
+      expect(response.headers.get(OFFLINE_HEADER)).toBe('1');
+      expect(await cache.json(VIEW)).toEqual({ title: 'Kept' });
+    },
+  );
+
+  it("passes on a proxy's answer when nothing is saved", async () => {
+    const { deps } = setup();
+    const response = await networkThenCache(
+      request(),
+      deps(async () => new Response('', { status: 502 })),
+    );
+    expect(response.status).toBe(502);
   });
 
   it('gives a network error when the network fails and nothing is saved', async () => {

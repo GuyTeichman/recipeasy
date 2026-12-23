@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { type ReactNode, useId } from 'react';
 import type { FieldChange } from './conflict';
 
 /** A value as shown in a conflict: empty text and a missing line or step say so in words. */
@@ -37,7 +37,7 @@ export function ConflictView({
   namesFailed: boolean;
   mineLabel?: string;
   busy: boolean;
-  error: string | null;
+  error: ReactNode;
   onKeepServer: () => void;
   onUseMine: () => void;
   onEditOnTop: () => void;

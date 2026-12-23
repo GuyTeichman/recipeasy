@@ -15,6 +15,13 @@ All notable changes to this project are documented here. The format follows
 - A recipe with an absurdly large amount (1e308 g, as a line, yield, extra yield or measured weight) opens and shows the amount, "1e+305 kg", instead of failing with a server error, and so do its variants and shopping list (#327). A shopping list whose lines add up to more than a number can hold says which ingredient to check. Exports holding such an amount still import.
 - Importing an export with a number too large to read, such as `1e999`, in a variant's changes is refused with its place in the file named, instead of failing with a server error (#327).
 - The backup made just before an update is no longer deleted by another backup later the same day (#282). The newest backup made by each of the last 3 versions of Recipeasy, and at each of the last 3 database versions, is now kept, besides the daily, weekly and monthly ones: it is the only way back if an update fails. The steps for going back were also wrong, and are corrected in `docs/deploy.md`: install the previous version first, then restore.
+- What you typed in an import review, a variant, a category, a tag or a password being reset is no longer lost when the page reloads its data in the background and the server does not answer. A recipe or draft form also no longer closes while the list of units, which failed to load before, is asked for again.
+- A page that fails to draw because of a bug says so, with a Reload button and a link to the start, under the usual header, instead of a raw error.
+- A draft kept on the device with a number that can't be read ("abt 20" minutes) is no longer uploaded with that field blank and then deleted. It stays on the device, and opening it shows what to fix. A new draft holding nothing but such a number is no longer deleted by Done.
+- When the proxy in front of the server answers for it with a 502, 503 or 504, the app shows the offline copy and says it is offline, instead of a broken page.
+- When the server answers again after being out of reach, the page you are on shows the recipes as they are now, not the saved copy until you reload. What you are typing stays.
+- A variant is never started or edited from the offline copy of its base, which may be out of date: the page waits for the server.
+- An error on a recipe's scale ("Enter a number above 0…") is red again, as other errors are.
 
 ## [0.5.0] - 2026-12-22
 
