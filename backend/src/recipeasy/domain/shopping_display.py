@@ -15,7 +15,8 @@ about packs. A count shown as a little less than is needed ("2" for 2.1) says th
 share is what it needs, so it has neither.
 
 Each item also says what it needs as plain numbers (`Need`), the same in any units, for a client to tell whether an
-amount has grown, and whether it is a staple (`STAPLES`), which most kitchens have.
+amount has grown, and whether it is a staple (`STAPLES`), which most kitchens have. So does each recipe's share, and
+the shares' needs add up to the item's, for a client to tell what is still needed once a recipe leaves the list.
 """
 
 import math
@@ -124,11 +125,12 @@ class ShownAmounts:
 
 @dataclass(frozen=True)
 class ShownShare:
-    """One chosen recipe's share of an ingredient: its totals alone."""
+    """One chosen recipe's share of an ingredient: its totals, and what it needs (its unsummed lines too)."""
 
     source: int
     required: tuple[ShownTotal, ...]
     optional: tuple[ShownTotal, ...]
+    needs: tuple[Need, ...]
 
 
 @dataclass(frozen=True)
@@ -223,6 +225,7 @@ def _shown_item(
             source=of.source,
             required=tuple(_shown_total(t, units, food, kitchen, spoons=required_spoons) for t in of.required.totals),
             optional=tuple(_shown_total(t, units, food, kitchen, spoons=optional_spoons) for t in of.optional.totals),
+            needs=tuple(_needs(of, food)),
         )
 
     return ShownItem(
@@ -237,8 +240,9 @@ def _shown_item(
     )
 
 
-def _needs(item: ShoppingItem, food: Ingredient | None) -> Iterator[Need]:
-    """What an item needs, each kind once: its totals, and its unsummed lines, which have no amount but their number."""
+def _needs(item: ShoppingItem | Share, food: Ingredient | None) -> Iterator[Need]:
+    """What an item, or a recipe's share of it, needs, each kind once: its totals, and its unsummed lines, which have no
+    amount but their number."""
     for kind, of in (('', item.required), ('optional ', item.optional)):
         for total in of.totals:
             yield _need(kind, total, food)
@@ -255,6 +259,10 @@ def _need(kind: str, total: Total | CountTotal | FreeTextTotal | WordTotal, food
     if isinstance(total, WordTotal):
         return Need(f'{kind}word {total.word}', total.count)
     if isinstance(total, Total):
+        density = None if food is None else food.density_g_per_ml
+        if total.unit == 'ml' and density is not None:
+            # In grams, as it is once any other part is in grams: one kind of need, whichever recipes are listed.
+            return Need(f'{kind}g', total.amount * density)
         return Need(f'{kind}{total.unit}', total.amount)
     if isinstance(total, FreeTextTotal):
         unit = f'unit {fold_unit(total.unit)}'

@@ -55,7 +55,7 @@
       },
       "optional": {"totals": [], "others": []},
       "staple": false,
-      "needs": [{"what": "ml", "amount": 19.715686375}]
+      "needs": [{"what": "g", "amount": 17.7441177375}]
     },
     {
       "ingredient_id": "beans", "name": "Sample beans", "category": null,
@@ -206,7 +206,7 @@
       },
       "optional": {"totals": [], "others": []},
       "staple": false,
-      "needs": [{"what": "ml", "amount": 118.29411825}, {"what": "line Sample jam: ½ cup", "amount": 1.0}]
+      "needs": [{"what": "g", "amount": 100.55000051249999}, {"what": "line Sample jam: ½ cup", "amount": 1.0}]
     }
   ],
   "flagged": [{"line_id": "layers/lines/7", "title": "Sample jam", "problem": "amount_unknown"}],

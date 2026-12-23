@@ -573,22 +573,24 @@ export interface SourcedAmountsView {
 }
 
 /**
- * One chosen recipe's share of an ingredient: its totals alone, summed by the same rules.
- */
-export interface ShareView {
-  /** The chosen recipe: an index into `sources` */
-  source: number;
-  required: ShoppingTotalView[];
-  optional: ShoppingTotalView[];
-}
-
-/**
  * One thing an item needs, unrounded and the same in any units: for telling whether an amount has grown.
  */
 export interface NeedView {
   /** What `amount` counts ('g', 'count piece each', 'optional g'): to compare, not show */
   what: string;
   amount: number;
+}
+
+/**
+ * One chosen recipe's share of an ingredient: its totals and needs alone, summed by the same rules.
+ */
+export interface ShareView {
+  /** The chosen recipe: an index into `sources` */
+  source: number;
+  required: ShoppingTotalView[];
+  optional: ShoppingTotalView[];
+  /** Everything this recipe needs of it, as the item's `needs`, which the shares' add up to */
+  needs: NeedView[];
 }
 
 /**
