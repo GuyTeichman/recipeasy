@@ -159,18 +159,33 @@ def _stranded(users: list[_AmountUser], title: str, old: Yield, new: Yield) -> l
     return [user for user in users if problem(user, old) is None and problem(user, new) is not None]
 
 
-def _reread(users: list[_AmountUser], old_unit: str | None, new_unit: str | None) -> list[_AmountUser]:
-    """The users whose amount is a share of the yield under one yield unit and a multiple under the other.
+MainYield = tuple[float | None, str | None]
+
+
+def _reread(users: list[_AmountUser], old: MainYield, new: MainYield) -> list[_AmountUser]:
+    """The users whose amount is a share of the yield under one main yield and a multiple under the other, and so
+    takes a different amount of the recipe.
 
     "1 batch" of 2 batches is half the recipe, and of 24 cookies one whole recipe: both convert, so nothing else
-    would say that the line now takes twice as much. What a line means is worked out from the yield unit at each
-    read, not stored with it. One with no quantity ("as needed") takes no amount to change.
+    would say that the line now takes twice as much. Of 1 batch it is one whole recipe either way, so that edit is
+    fine. What a line means is worked out from the yield unit at each read, not stored with it. One with no quantity
+    ("as needed") takes no amount to change.
     """
-    return [
-        user
-        for user in users
-        if user.quantity is not None and takes_multiple(user.unit, old_unit) != takes_multiple(user.unit, new_unit)
-    ]
+
+    def differs(quantity: float, unit: str | None) -> bool:
+        if takes_multiple(unit, old[1]) == takes_multiple(unit, new[1]):
+            return False
+        # Such a line is in a multiple's word, so neither a measured weight nor an extra yield has a part in it.
+        try:
+            before, after = (
+                sub_recipe_factor(quantity, unit, yield_quantity=amount, yield_unit=yield_unit)
+                for amount, yield_unit in (old, new)
+            )
+        except (NoYieldError, IncompatibleYieldError):
+            return False  # no factor at all: `_stranded` answers for that
+        return not math.isclose(before, after)
+
+    return [user for user in users if user.quantity is not None and differs(user.quantity, user.unit)]
 
 
 def _refuse_stranding(
@@ -211,7 +226,8 @@ def _refuse_stranding(
 def check_yield_still_serves_users(conn: sqlite3.Connection, recipe: Recipe) -> None:
     """Refuse a yield, extra yield or measured weight change that strands an amount line: it converted before and no
     longer does ("3 cups" of a buttercream whose 6 cups extra yield is removed, #257). A yield unit that turns a
-    line's share of the yield into a multiple, or back, is refused the same way (`_reread`).
+    line's share of the yield into a multiple, or back, and so changes how much it takes, is refused the same way
+    (`_reread`).
 
     The line may be another recipe's, or in a variant's patch (named "variant 'name' of 'base title'"), as a
     line body or a line it switches to one of this recipe's variants. A weight amount of a recipe whose
@@ -246,7 +262,7 @@ def check_yield_still_serves_users(conn: sqlite3.Connection, recipe: Recipe) -> 
     )
     what = ' and '.join(name for name, differs in changed if differs)
     weigh = repr(recipe.title) if new_weight is None else None
-    reread = _reread(users, old_yield[1], new_yield[1])
+    reread = _reread(users, old_yield, new_yield)
     _refuse_stranding(stranded, repr(recipe.title), what, weigh=weigh, reread=reread)
 
 

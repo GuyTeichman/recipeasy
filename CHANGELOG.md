@@ -26,8 +26,10 @@ All notable changes to this project are documented here. The format follows
 - Merging, deleting or renaming a tag is no longer undone by a recipe that was open on another device. Its save brought the old tag back; it now shows the conflict screen, as after any other change to the recipe.
 - What you typed in an import review, a variant, a category, a tag or a password being reset is no longer lost when the page reloads its data in the background and the server does not answer. A recipe or draft form also no longer closes while the list of units, which failed to load before, is asked for again.
 - A page that fails to draw because of a bug says so, with a Reload button and a link to the start, under the usual header, instead of a raw error.
-- A draft kept on the device with a number that can't be read ("abt 20" minutes) is no longer uploaded with that field blank and then deleted. It stays on the device, and opening it shows what to fix.
+- A draft kept on the device with a number that can't be read ("abt 20" minutes) is no longer uploaded with that field blank and then deleted. It stays on the device, and opening it shows what to fix. A new draft holding nothing but such a number is no longer deleted by Done.
 - When the proxy in front of the server answers for it with a 502, 503 or 504, the app shows the offline copy and says it is offline, instead of a broken page.
+- When the server answers again after being out of reach, the page you are on shows the recipes as they are now, not the saved copy until you reload. What you are typing stays.
+- A variant is never started or edited from the offline copy of its base, which may be out of date: the page waits for the server.
 - An error on a recipe's scale ("Enter a number above 0…") is red again, as other errors are.
 
 ## [0.5.0] - 2026-12-22

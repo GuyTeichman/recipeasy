@@ -101,7 +101,7 @@ The code is public; recipes are not. The database, photos, import originals and 
 anywhere in the checkout, databases, archives, PDFs and photos. The pre-commit hooks block a commit that holds one
 of those (`forbid-private-data`) or a secret (gitleaks).
 
-To take your library elsewhere, export it: `GET /api/export`, or, in `backend/`, with a folder that exists:
+To take your library elsewhere, export it: `GET /api/export`, or, in `backend/` (a missing folder is created):
 
 ```bash
 uv run recipeasy-export "D:/Recipe exports/library.zip"

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import type { RecipeOut } from '../api/generated/recipeasy.schemas';
 import type { FieldChange } from '../recipe-form/conflict';
 import { draftFromRecipe, emptyDraft, type RecipeDraft, toRequest } from '../recipe-form/draft';
+import { RECIPE_FIELDS, RECIPE_PATHS } from '../recipe-form/fields';
 import {
   type DraftPhoto,
   draftOfRecipe,
@@ -51,8 +52,12 @@ export async function startEditDraft(
   return id;
 }
 
-/** Whether a new recipe's draft holds nothing typed yet. */
+/**
+ * Whether a new recipe's draft holds nothing typed yet. Its fields are looked at as typed: a request
+ * has the same nothing for a number it cannot read ("abt 20") as for an empty field.
+ */
 export function isBlank(form: RecipeDraft): boolean {
+  if (RECIPE_PATHS.some((path) => form[RECIPE_FIELDS[path].prop].trim() !== '')) return false;
   return JSON.stringify(toRequest(form)) === JSON.stringify(toRequest(emptyDraft()));
 }
 
