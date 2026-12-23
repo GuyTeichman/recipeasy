@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import {
   acceptImportStepPhoto,
   acceptImportStepPhotos,
@@ -39,7 +39,7 @@ export function useStepPhotos(job: ImportJobOut, initial: Placement) {
   // The button pressed is gone, or out of reach while busy: focus goes to
   // the place its photo was in, or is in now.
   const focusOn = useRef<string | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (busy !== null || focusOn.current === null) return;
     const place = focusOn.current;
     focusOn.current = null;

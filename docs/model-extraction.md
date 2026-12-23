@@ -223,7 +223,7 @@ as a variant keeps none, since a variant's own steps can't hold photos. Reading 
 accepted ones too, along with the draft. This is why the instruction's version went from 8 to 9.
 
 The model never gives a source. Every recipe found on a web page gets the page's address. A source you typed and saved
-stays with that recipe and its variations, and is not given to other recipes in the same original; if the new reading
+stays with that recipe and its variants, and is not given to other recipes in the same original; if the new reading
 finds several and none has that title, it is dropped.
 
 A web page's step photos do not come from the model: Recipeasy finds them in the page's article when it is captured.

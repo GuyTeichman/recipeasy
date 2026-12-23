@@ -13,6 +13,7 @@ import {
   type DraftStep,
   type DraftStepCheckedItem,
   type DraftSuggestedInputPortion,
+  type ImportStepPhotoOut,
   type OfferedRecipeOut,
 } from '../api/generated/recipeasy.schemas';
 import {
@@ -32,9 +33,12 @@ import {
   text,
   textUnchanged,
   typedFields,
+  titleProblem,
+  validateDraft,
 } from '../recipe-form/draft';
 import { RECIPE_FIELDS, RECIPE_PATHS, type RecipePath } from '../recipe-form/fields';
-import type { Placement } from './stepPhotos';
+import type { TakenNames } from '../recipe-form/names';
+import { onNoStep, type Placement, PLACE_BEFORE_SAVING, unplacedText } from './stepPhotos';
 
 /** How sure the import is of a field, below high (a field with no mark is high). */
 export type Level = 'medium' | 'low';
@@ -559,6 +563,32 @@ export function reviewErrors(active: Record<string, Level>): FieldErrors {
       .filter(([, level]) => level === 'low')
       .map(([path]) => [path, NOT_READ_ERROR]),
   );
+}
+
+/** The title's error when it is longer than a title may be, for the cook to shorten. */
+export function titleErrors(title: string): FieldErrors {
+  const problem = titleProblem(title);
+  return problem === null ? {} : { title: problem };
+}
+
+/**
+ * What stands in the way of saving a draft as a recipe, by form path: the form's own checks, what the
+ * import could not read, and photos chosen that are on no step.
+ */
+export function savingErrors(
+  { marks }: Review,
+  initial: RecipeDraft,
+  draft: RecipeDraft,
+  photos: { placement: Placement; suggested: readonly ImportStepPhotoOut[] },
+  taken?: TakenNames,
+): FieldErrors {
+  const unplaced = unplacedText(onNoStep(photos.placement, photos.suggested, draft.steps));
+  return {
+    ...titleErrors(draft.title),
+    ...reviewErrors(activeMarks(marks, initial, draft, new Set())),
+    ...(unplaced !== null && { step_photos: PLACE_BEFORE_SAVING }),
+    ...validateDraft(draft, taken),
+  };
 }
 
 /**

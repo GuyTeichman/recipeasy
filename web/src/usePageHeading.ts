@@ -41,12 +41,16 @@ export function usePageHeading(main: RefObject<HTMLElement | null>) {
   }, [main]);
 
   // Before the new page's own effects, which may focus something in it, and after which is seen
-  // here by the difference. The rest is as of the last render, not something to start over for.
+  // here by the difference: a layout effect's cleanup runs before any of the new page's effects.
+  // The rest is as of the last render, not something to start over for.
   const before = useRef<Element | null>(null);
   const latest = useRef({ hash, type });
-  useLayoutEffect(() => {
-    before.current = document.activeElement;
-  }, [pathname]);
+  useLayoutEffect(
+    () => () => {
+      before.current = document.activeElement;
+    },
+    [pathname],
+  );
   useLayoutEffect(() => {
     latest.current = { hash, type };
   }, [hash, type]);

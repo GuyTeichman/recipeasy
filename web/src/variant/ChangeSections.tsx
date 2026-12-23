@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import type { RecipeOut, UnitOut } from '../api/generated/recipeasy.schemas';
 import {
   emptyLine,
@@ -83,8 +83,9 @@ function useRows(section: RowSection, variant: VariantForm) {
   const [leftFrom, setLeftFrom] = useState<ReadonlyMap<string, RecipeDraft>>(new Map());
 
   // Opening and closing a row changes only what is shown here, so the form does not render to focus it.
+  // A layout effect, as the form's own is (useRecipeForm).
   const focusSoon = useRef<string | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (focusSoon.current !== null) document.getElementById(focusSoon.current)?.focus();
     focusSoon.current = null;
   });

@@ -5056,7 +5056,7 @@
           "imports"
         ],
         "summary": "Update Import Draft",
-        "description": "Replace an import's draft with the reviewed one, which also drops any raw extractor output.\n\n409 once the import is saved, or if its stored draft was written by a newer Recipeasy. Moving a step photo (#310)\nis an edit here, of the steps' `photos`; an id the import has no photo of (dismissed meanwhile) is dropped. A step\nsent without `photos` keeps those of the stored step at its place, as long as the number of steps is the same;\nelse they are on no step, still the import's.",
+        "description": "Replace an import's draft with the reviewed one, which also drops any raw extractor output.\n\n409 once the import is saved, or if its stored draft was written by a newer Recipeasy; `import_changed` if another\ndraft was stored since `updated_at` (#378). Moving a step photo (#310)\nis an edit here, of the steps' `photos`; an id the import has no photo of (dismissed meanwhile) is dropped. A step\nsent without `photos` keeps those of the stored step at its place, as long as the number of steps is the same;\nelse they are on no step, still the import's.",
         "operationId": "update_import_draft",
         "parameters": [
           {
@@ -5067,6 +5067,24 @@
               "type": "string",
               "title": "Job Id"
             }
+          },
+          {
+            "name": "updated_at",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The import's `updated_at` the edit began from; a draft stored since is a 409",
+              "title": "Updated At"
+            },
+            "description": "The import's `updated_at` the edit began from; a draft stored since is a 409"
           }
         ],
         "requestBody": {
@@ -5101,11 +5119,19 @@
             }
           },
           "409": {
-            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "description": "`import_changed` (its draft was stored since `updated_at`), or another conflict",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorMessage"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedMessage"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorMessage"
+                    }
+                  ],
+                  "title": "Response 409 Update Import Draft"
                 }
               }
             }
@@ -5129,7 +5155,7 @@
           "imports"
         ],
         "summary": "Save Import",
-        "description": "Save the reviewed import as a new recipe, the body as `POST /api/recipes` takes it, with each step's photos.\n\nIn one transaction the recipe is created and the import marked saved, its draft cleared; it and its original\nare kept for as long as the recipe is. 409 if it was saved already; 422 for any recipe rule, the import then\nleft in review.\n\nA step's accepted photos (#310), named in its `photos`, become its own; any other suggested photo is deleted. 422 at\n`step_photos` while an accepted one is on no step sent, and at a step's `photos` for one the import does not have.",
+        "description": "Save the reviewed import as a new recipe, the body as `POST /api/recipes` takes it, with each step's photos.\n\nIn one transaction the recipe is created and the import marked saved, its draft cleared; it and its original\nare kept for as long as the recipe is. 409 if it was saved already; 422 for any recipe rule, the import then\nleft in review; 409 `import_changed` if its draft was stored since the body's `updated_at`.\n\nA step's accepted photos (#310), named in its `photos`, become its own; any other suggested photo is deleted. 422 at\n`step_photos` while an accepted one is on no step sent, and at a step's `photos` for one the import does not have.",
         "operationId": "save_import",
         "parameters": [
           {
@@ -5174,11 +5200,19 @@
             }
           },
           "409": {
-            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "description": "`import_changed` (its draft was stored since `updated_at`), or another conflict",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorMessage"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedMessage"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorMessage"
+                    }
+                  ],
+                  "title": "Response 409 Save Import"
                 }
               }
             }
@@ -9709,6 +9743,18 @@
             },
             "type": "array",
             "title": "Tags"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At",
+            "description": "The import's `updated_at` as it was reviewed; a draft stored since is a 409"
           }
         },
         "additionalProperties": false,

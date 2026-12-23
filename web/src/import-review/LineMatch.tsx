@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { createFailure } from '../recipe-form/createFailure';
 import type { LineDraft, LineItem } from '../recipe-form/draft';
@@ -34,7 +34,7 @@ export function LineMatch({
   // A candidate's button goes once it is picked: focus moves to what the line now says.
   const status = useRef<HTMLParagraphElement>(null);
   const pickedHere = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!pickedHere.current || line.item === null) return;
     pickedHere.current = false;
     status.current?.focus();

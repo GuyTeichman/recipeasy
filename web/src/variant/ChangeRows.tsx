@@ -76,7 +76,8 @@ export function ReadRow({
   children: ReactNode;
   /** Open it to edit; omitted, it can only be taken off. */
   onChange?: () => void;
-  onRemove: () => void;
+  /** Omitted, it cannot be taken off here. */
+  onRemove?: () => void;
 }) {
   return (
     <li className="change-row" aria-label={label}>
@@ -95,11 +96,13 @@ export function ReadRow({
           Change
         </button>
       )}
-      <RemoveButton
-        id={removeButtonId(id)}
-        name={`${added ? 'Remove' : 'Leave out'} ${words}`}
-        onClick={onRemove}
-      />
+      {onRemove && (
+        <RemoveButton
+          id={removeButtonId(id)}
+          name={`${added ? 'Remove' : 'Leave out'} ${words}`}
+          onClick={onRemove}
+        />
+      )}
     </li>
   );
 }

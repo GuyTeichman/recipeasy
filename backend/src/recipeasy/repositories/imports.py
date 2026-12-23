@@ -34,7 +34,7 @@ from recipeasy.domain.draft import (
     parse_draft_text,
     validate_draft,
 )
-from recipeasy.domain.errors import ConflictError, InvalidFieldError, NotFoundError, UnreadableError
+from recipeasy.domain.errors import ConflictError, ImportChangedError, InvalidFieldError, NotFoundError, UnreadableError
 from recipeasy.domain.model_draft import RecipeName
 from recipeasy.domain.recipe import MAX_STEP_PHOTOS, Recipe, StepPhoto
 from recipeasy.domain.variant import Variant
@@ -261,7 +261,7 @@ def original_paths(conn: sqlite3.Connection) -> set[str]:
     return {row[0] for row in conn.execute('SELECT original_path FROM import_job')}
 
 
-def update_draft(conn: sqlite3.Connection, job_id: str, document: Any) -> None:
+def update_draft(conn: sqlite3.Connection, job_id: str, document: Any, *, updated_at: str | None = None) -> None:
     """Replace a job's draft with `document`, validated and cleaned; any raw extractor output is dropped.
 
     InvalidFieldError where the draft breaks the schema; ConflictError once the job is saved; UnreadableError if
@@ -269,6 +269,9 @@ def update_draft(conn: sqlite3.Connection, job_id: str, document: Any) -> None:
 
     Steps that do not say their `photos` (a client that knows nothing of them, #310) keep those stored, by place, when
     the draft still has as many steps.
+
+    With `updated_at`, the version the edit began from: ImportChangedError if the draft was stored since, unless it is
+    this very draft (sent again, its first answer lost), which is left as it is.
 
     A note beside the draft (lines of the text it left out) stays, as it is still true; why there was no draft goes.
     """
@@ -282,8 +285,16 @@ def update_draft(conn: sqlite3.Connection, job_id: str, document: Any) -> None:
         if unsaid and row['draft'] is not None:
             _keep_stored_photos(parse_draft_text(row['draft']), draft, unsaid)
         _keep_own_photos(conn, job_id, draft)
+        if updated_at is not None and updated_at != row['updated_at']:
+            if row['draft'] == dump_draft(draft):
+                return
+            raise _changed(job_id)
         note = row['draft_problem'] if row['draft'] is not None else None
         _set_draft(conn, job_id, dump_draft(draft), DRAFT_VERSION, None, note)
+
+
+def _changed(job_id: str) -> ImportChangedError:
+    return ImportChangedError(f'import {job_id} was changed elsewhere since this page opened it')
 
 
 def attach_extraction(conn: sqlite3.Connection, job_id: str, output: Any) -> None:
@@ -418,11 +429,13 @@ def save_job(
     *,
     minted_ids: Collection[str],
     step_photos: Sequence[Sequence[str]] = (),
+    updated_at: str | None = None,
 ) -> SavedJob:
     """Create the reviewed recipe and mark the job saved, in one transaction; return the recipe as stored.
 
     Every rule for a recipe applies (`recipes.create_recipe`). ConflictError if the job is saved already,
-    including by a concurrent save; then nothing is written.
+    including by a concurrent save; then nothing is written. Nor is it if the draft was stored since `updated_at`,
+    the version the recipe was reviewed from (ImportChangedError; None: not checked).
 
     `step_photos` lists, for each of the recipe's steps in order, the ids of the import's photos on it (#310). The
     accepted ones become the step's photos, in that order; the rest are never kept. InvalidFieldError for an id that is
@@ -430,6 +443,8 @@ def save_job(
     """
     with db.transaction(conn):
         row = _in_review(conn, job_id)
+        if updated_at is not None and updated_at != row['updated_at']:
+            raise _changed(job_id)
         photo, unused = row['photo'], row['suggested_photo']
         kept = accepted_by_step(conn, job_id, step_photos)
         saved = recipes_repo.create_recipe(conn, recipe, minted_ids=minted_ids)

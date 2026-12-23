@@ -110,6 +110,7 @@ import type {
   TextImportIn,
   TranslateImportsSetting,
   UnitOut,
+  UpdateImportDraftParams,
   UpdateStepPhotoParams,
   UrlImportIn,
   UserAccountOut,
@@ -10096,14 +10097,27 @@ export function useGetImportText<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
-export const getUpdateImportDraftUrl = (jobId: string) => {
-  return `/api/imports/${jobId}/draft`;
+export const getUpdateImportDraftUrl = (jobId: string, params?: UpdateImportDraftParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/imports/${jobId}/draft?${stringifiedParams}`
+    : `/api/imports/${jobId}/draft`;
 };
 
 /**
  * Replace an import's draft with the reviewed one, which also drops any raw extractor output.
  *
- * 409 once the import is saved, or if its stored draft was written by a newer Recipeasy. Moving a step photo (#310)
+ * 409 once the import is saved, or if its stored draft was written by a newer Recipeasy; `import_changed` if another
+ * draft was stored since `updated_at` (#378). Moving a step photo (#310)
  * is an edit here, of the steps' `photos`; an id the import has no photo of (dismissed meanwhile) is dropped. A step
  * sent without `photos` keeps those of the stored step at its place, as long as the number of steps is the same;
  * else they are on no step, still the import's.
@@ -10112,9 +10126,10 @@ export const getUpdateImportDraftUrl = (jobId: string) => {
 export const updateImportDraft = async (
   jobId: string,
   draft: Draft,
+  params?: UpdateImportDraftParams,
   options?: Parameters<typeof apiFetch>[1],
 ): Promise<ImportJobOut> => {
-  return apiFetch<ImportJobOut>(getUpdateImportDraftUrl(jobId), {
+  return apiFetch<ImportJobOut>(getUpdateImportDraftUrl(jobId, params), {
     ...options,
     method: 'PUT',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
@@ -10125,7 +10140,7 @@ export const updateImportDraft = async (
 export const getUpdateImportDraftMutationKey = () => ['updateImportDraft'] as const;
 
 export const getUpdateImportDraftMutationOptions = <
-  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -10152,9 +10167,9 @@ export const getUpdateImportDraftMutationOptions = <
     Awaited<ReturnType<typeof updateImportDraft>>,
     UpdateImportDraftMutationVariables
   > = (props) => {
-    const { jobId, data } = props ?? {};
+    const { jobId, data, params } = props ?? {};
 
-    return updateImportDraft(jobId, data, requestOptions);
+    return updateImportDraft(jobId, data, params, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -10164,20 +10179,27 @@ export type UpdateImportDraftMutationResult = NonNullable<
   Awaited<ReturnType<typeof updateImportDraft>>
 >;
 export type UpdateImportDraftMutationBody = Draft;
-export type UpdateImportDraftMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
-export type UpdateImportDraftMutationVariables = { jobId: string; data: Draft };
+export type UpdateImportDraftMutationError = ErrorType<
+  ErrorMessage | CodedMessage | HTTPValidationError
+>;
+export type UpdateImportDraftMutationVariables = {
+  jobId: string;
+  data: Draft;
+  params?: UpdateImportDraftParams;
+};
 
 /**
  * Replace an import's draft with the reviewed one, which also drops any raw extractor output.
  *
- * 409 once the import is saved, or if its stored draft was written by a newer Recipeasy. Moving a step photo (#310)
+ * 409 once the import is saved, or if its stored draft was written by a newer Recipeasy; `import_changed` if another
+ * draft was stored since `updated_at` (#378). Moving a step photo (#310)
  * is an edit here, of the steps' `photos`; an id the import has no photo of (dismissed meanwhile) is dropped. A step
  * sent without `photos` keeps those of the stored step at its place, as long as the number of steps is the same;
  * else they are on no step, still the import's.
  * @summary Update Import Draft
  */
 export const useUpdateImportDraft = <
-  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -10208,7 +10230,7 @@ export const getSaveImportUrl = (jobId: string) => {
  *
  * In one transaction the recipe is created and the import marked saved, its draft cleared; it and its original
  * are kept for as long as the recipe is. 409 if it was saved already; 422 for any recipe rule, the import then
- * left in review.
+ * left in review; 409 `import_changed` if its draft was stored since the body's `updated_at`.
  *
  * A step's accepted photos (#310), named in its `photos`, become its own; any other suggested photo is deleted. 422 at
  * `step_photos` while an accepted one is on no step sent, and at a step's `photos` for one the import does not have.
@@ -10230,7 +10252,7 @@ export const saveImport = async (
 export const getSaveImportMutationKey = () => ['saveImport'] as const;
 
 export const getSaveImportMutationOptions = <
-  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -10267,7 +10289,7 @@ export const getSaveImportMutationOptions = <
 
 export type SaveImportMutationResult = NonNullable<Awaited<ReturnType<typeof saveImport>>>;
 export type SaveImportMutationBody = ImportSaveIn;
-export type SaveImportMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
+export type SaveImportMutationError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>;
 export type SaveImportMutationVariables = { jobId: string; data: ImportSaveIn };
 
 /**
@@ -10275,14 +10297,14 @@ export type SaveImportMutationVariables = { jobId: string; data: ImportSaveIn };
  *
  * In one transaction the recipe is created and the import marked saved, its draft cleared; it and its original
  * are kept for as long as the recipe is. 409 if it was saved already; 422 for any recipe rule, the import then
- * left in review.
+ * left in review; 409 `import_changed` if its draft was stored since the body's `updated_at`.
  *
  * A step's accepted photos (#310), named in its `photos`, become its own; any other suggested photo is deleted. 422 at
  * `step_photos` while an accepted one is on no step sent, and at a step's `photos` for one the import does not have.
  * @summary Save Import
  */
 export const useSaveImport = <
-  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {

@@ -1,29 +1,33 @@
 import { describe, expect, it } from 'vitest';
-import type {
-  Draft,
-  ImportSummaryOut,
-  ProposalProblemOut,
-  VariantProposalOut,
+import {
+  type Draft,
+  DraftTagKind,
+  type ImportSummaryOut,
+  type ProposalProblemOut,
+  type VariantProposalOut,
 } from '../api/generated/recipeasy.schemas';
 import {
   type BatchItem,
   batchBody,
-  batchCheck,
+  batchNeeds,
+  detailRows,
+  pairedWith,
+  pairQuestions,
   NO_PAIRS,
   notExpressedText,
   pairChoices,
   pairsBody,
+  movedPairs,
   problemText,
-  readyText,
   restoredPairs,
   proposalRows,
+  rePaired,
   type Pairs,
   proposalSignature,
-  proposalSummary,
-  singleSave,
+  saveAsVariantBody,
+  type StoredPair,
   storedPairs,
-  variationsOf,
-  withPair,
+  variantsOf,
 } from './variantProposal';
 
 type Unread = VariantProposalOut['base']['unread_lines'][number];
@@ -332,21 +336,11 @@ describe('base ingredients that could not be compared yet (#318)', () => {
     ]);
     expect(pairChoices(proposal, 'step').some((choice) => choice.disabled)).toBe(false);
   });
-
-  it('never calls the variation ready while there are any', () => {
-    const one = cocoaProposal({
-      base: { ...base, unread_lines: base.unread_lines.slice(1, 2) },
-      steps: [],
-      problems: [],
-      not_expressed: [],
-    });
-    expect(readyText(one, true)).toBe(
-      'Changes 2 ingredients. Not compared yet with 1 ingredient of the base.',
-    );
-  });
 });
 
 describe('fixing a pairing', () => {
+  const cocoaIs = (id: string): Pairs => ({ lines: new Map([[1, id]]), steps: new Map() });
+
   it('offers each base line, nothing, or the proposal as it was', () => {
     expect(pairChoices(cocoaProposal(), 'line')).toEqual([
       { value: '', label: 'As proposed' },
@@ -364,10 +358,15 @@ describe('fixing a pairing', () => {
   });
 
   it('sends what the cook chose, and takes a base line from the draft line that had it', () => {
-    let pairs = withPair(NO_PAIRS, 'line', 1, 'b-butter');
-    pairs = withPair(pairs, 'line', 0, 'none');
-    pairs = withPair(pairs, 'step', 1, 'b-cream');
-    expect(pairsBody(pairs)).toEqual({
+    let stored: StoredPair[] = [];
+    const pair = (kind: 'line' | 'step', index: number, choice: string) => {
+      stored = rePaired(stored, cocoaDraft(), cocoaProposal(), kind, index, choice);
+    };
+    const body = () => pairsBody(restoredPairs(stored, cocoaDraft(), cocoaProposal()));
+    pair('line', 1, 'b-butter');
+    pair('line', 0, 'none');
+    pair('step', 1, 'b-cream');
+    expect(body()).toEqual({
       line_pairs: [
         { draft_line: 1, base_line_id: 'b-butter' },
         { draft_line: 0, base_line_id: null },
@@ -376,13 +375,78 @@ describe('fixing a pairing', () => {
     });
 
     // The butter moves to line 0; line 1 is left to the proposal. Back to "as proposed" drops line 0's.
-    pairs = withPair(pairs, 'line', 0, 'b-butter');
-    expect(pairsBody(pairs).line_pairs).toEqual([{ draft_line: 0, base_line_id: 'b-butter' }]);
-    pairs = withPair(pairs, 'line', 0, '');
-    expect(pairsBody(pairs)).toEqual({
+    pair('line', 0, 'b-butter');
+    expect(body().line_pairs).toEqual([{ draft_line: 0, base_line_id: 'b-butter' }]);
+    pair('line', 0, '');
+    expect(body()).toEqual({
       line_pairs: [],
       step_pairs: [{ draft_step: 1, base_step_id: 'b-cream' }],
     });
+  });
+  it('leaves one that no longer applies to be answered for, unless it is that very line', () => {
+    const lost: StoredPair = { kind: 'line', draft: 'a line since reworded', base: '["i-butter"]' };
+    const gone: StoredPair = {
+      ...storedPairs(cocoaIs('b-butter'), cocoaDraft(), cocoaProposal())[0]!,
+      base: '["i-gone"]',
+    };
+    const pair = (index: number, choice: string) =>
+      rePaired([lost, gone], cocoaDraft(), cocoaProposal(), 'line', index, choice);
+    expect(pair(0, 'b-butter').slice(0, 2)).toEqual([lost, gone]);
+    expect(pair(0, 'b-butter')).toHaveLength(3);
+    expect(pair(1, 'none')).toEqual([lost, { ...gone, base: null }]);
+    expect(pair(1, '')).toEqual([lost]);
+  });
+
+  it('gives a base line to one draft line only, the one paired last', () => {
+    const [flour] = storedPairs(
+      { lines: new Map([[0, 'b-butter']]), steps: new Map() },
+      cocoaDraft(),
+      cocoaProposal(),
+    );
+    const [cocoa] = storedPairs(cocoaIs('b-butter'), cocoaDraft(), cocoaProposal());
+    const lines = (stored: StoredPair[]) =>
+      restoredPairs(stored, cocoaDraft(), cocoaProposal()).lines;
+    // The cocoa's was lost while the flour was paired, and is back.
+    expect(lines([cocoa!, flour!])).toEqual(new Map([[0, 'b-butter']]));
+    expect(lines([flour!, cocoa!])).toEqual(new Map([[1, 'b-butter']]));
+    // The editor says the same of the two.
+    const picked = (index: number) =>
+      pairedWith([cocoa!, flour!], cocoaDraft(), cocoaProposal(), 'line', index);
+    expect([picked(0), picked(1)]).toEqual(['b-butter', undefined]);
+    // Two that are nothing of the base's do not collide.
+    expect(
+      lines([
+        { ...cocoa!, base: null },
+        { ...flour!, base: null },
+      ]).size,
+    ).toBe(2);
+  });
+
+  it('follows its line as an edit moves or rewords it, and goes with a line taken off', () => {
+    const was = { draft: cocoaDraft(), keys: { lines: ['k0', 'k1', 'k2'], steps: ['s0', 's1'] } };
+    const [cocoa] = storedPairs(cocoaIs('b-butter'), was.draft, cocoaProposal());
+    const lost: StoredPair = { kind: 'step', draft: 'gone', base: null };
+    // The cocoa first, another ingredient now; the base's sugar put after it.
+    const [flour, line] = was.draft.lines!;
+    const draft = {
+      ...was.draft,
+      lines: [
+        { ...line!, ingredient_id: 'i-lemon' },
+        { ...flour!, text: '', ingredient_id: 'i-sugar' },
+      ],
+    };
+    const now = { draft, keys: { lines: ['k1', 'new'], steps: [] } };
+    const added = new Map([['new', { kind: 'line' as const, base: '["i-sugar"]' }]]);
+    expect(movedPairs([cocoa!, lost], was, now, added)).toEqual([
+      { ...cocoa!, draft: JSON.stringify(['30g cocoa, sifted', 'i-lemon']) },
+      lost,
+      { kind: 'line', draft: JSON.stringify(['', 'i-sugar']), base: '["i-sugar"]' },
+    ]);
+    const without = {
+      draft: { ...draft, lines: [draft.lines[1]!] },
+      keys: { lines: ['new'], steps: [] },
+    };
+    expect(movedPairs([cocoa!, lost], was, without, new Map())).toEqual([lost]);
   });
 });
 
@@ -414,42 +478,17 @@ describe('what the variant will not hold', () => {
   });
 });
 
-describe('saving one variation', () => {
-  it('saves with its base while the base is in review, else as a variant of the saved recipe', () => {
-    expect(singleSave(cocoaProposal(), '  Cocoa sponge ')).toEqual({
-      kind: 'with-base',
-      body: {
-        base_import_id: 'j-base',
-        name: 'Cocoa sponge',
-        operations: cocoaProposal().operations,
-        base_updated_at: '2026-12-01T10:00:00Z',
-        updated_at: '2026-12-02T09:00:00Z',
-      },
-    });
-    const saved = cocoaProposal({
-      base: {
-        kind: 'recipe',
-        recipe_id: 'r-sponge',
-        title: 'Invented sponge',
-        import_id: null,
-        import_updated_at: null,
-        problems: [],
-        unread_lines: [],
-      },
-    });
-    expect(singleSave(saved, 'Cocoa sponge')).toEqual({
-      kind: 'as-variant',
-      body: {
-        base_recipe_id: 'r-sponge',
-        name: 'Cocoa sponge',
-        operations: saved.operations,
-        updated_at: '2026-12-02T09:00:00Z',
-      },
-    });
+it('saves as a variant of the saved recipe, with the operations shown', () => {
+  const saved = cocoaProposal();
+  expect(saveAsVariantBody(saved, ' Cocoa sponge ')).toEqual({
+    base_recipe_id: saved.base.recipe_id,
+    name: 'Cocoa sponge',
+    operations: saved.operations,
+    updated_at: '2026-12-02T09:00:00Z',
   });
 });
 
-describe('a base with its variations', () => {
+describe('a base with its variants', () => {
   const imports: ImportSummaryOut[] = [
     {
       id: 'j-base',
@@ -494,11 +533,11 @@ describe('a base with its variations', () => {
   ];
 
   it('are the imports read beside it, in the order listed', () => {
-    expect(variationsOf(imports, 'j-base')).toEqual([
+    expect(variantsOf(imports, 'j-base')).toEqual([
       { id: 'j-lemon', title: 'Invented lemon sponge' },
-      { id: 'j-cocoa', title: 'Untitled variation' },
+      { id: 'j-cocoa', title: 'Untitled variant' },
     ]);
-    expect(variationsOf(imports, 'j-other')).toEqual([]);
+    expect(variantsOf(imports, 'j-other')).toEqual([]);
   });
 
   const ready = (id: string, name: string, extra: Partial<BatchItem> = {}): BatchItem => ({
@@ -510,15 +549,17 @@ describe('a base with its variations', () => {
     failed: null,
     dropped: 0,
     acknowledged: false,
+    open: 0,
+    editing: false,
     ...extra,
   });
 
   it('can be saved when every ticked one has a proposal, a name of its own and no problem left unchecked', () => {
     const items = [ready('j-lemon', 'Lemon sponge'), ready('j-cocoa', 'Cocoa sponge')];
-    expect(batchCheck(items)).toEqual({ ready: true, count: 2, notes: {} });
+    expect(batchNeeds(items)).toEqual({});
   });
 
-  it('flags each ticked variation that needs the cook, and passes over unticked ones', () => {
+  it('says what each ticked variant still needs, and passes over unticked ones', () => {
     const items = [
       ready('a', 'One', { proposal: null }),
       ready('b', 'Two', { proposal: null, failed: 'changes' }),
@@ -527,40 +568,26 @@ describe('a base with its variations', () => {
       ready('e', '  '),
       ready('f', 'four '),
       ready('g', 'Seven', { proposal: cocoaProposal(), ticked: false }),
-    ];
-
-    expect(batchCheck(items)).toEqual({
-      ready: false,
-      count: 6,
-      notes: {
-        a: 'Still working out its changes…',
-        b: 'Its changes could not be worked out: untick it, or reload to try again.',
-        c: 'Still to do: check 2 points in “Its changes”. Or untick it.',
-        e: 'Give it a name.',
-        f: 'Another variation has this name.',
-      },
-    });
-    // A pairing of the cook's that was dropped, alone or beside the rest; a draft that did not load.
-    const more = [
       ready('h', 'Eight', { dropped: 1 }),
-      ready('i', 'Nine', { dropped: 2, proposal: cocoaProposal() }),
-      ready('j', 'Ten', { failed: 'draft' }),
+      ready('i', 'Nine', { failed: 'draft' }),
+      ready('j', 'Ten', { open: 1, proposal: cocoaProposal() }),
       ready('k', 'Invented layer cake, '.repeat(3)),
     ];
-    expect(batchCheck(more).notes).toEqual({
-      h: 'A pairing you chose no longer applies: check “Its changes”. Or untick it.',
-      i: '2 pairings you chose no longer apply: check “Its changes”. Still to do: check 2 points in “Its changes”. Or untick it.',
-      j: 'Its draft could not be loaded: untick it, or reload to try again.',
-      k: 'Its name is too long (at most 50 characters): shorten it under “Its changes”.',
-    });
-    expect(batchCheck([ready('a', 'One', { ticked: false })])).toEqual({
-      ready: false,
-      count: 0,
-      notes: {},
+
+    expect(batchNeeds(items)).toEqual({
+      a: 'working out its changes…',
+      b: 'its changes could not be worked out: untick it, or reload',
+      c: 'check 2 points',
+      e: 'give it a name',
+      f: 'another variant has this name',
+      h: 'check 1 point',
+      i: 'its draft could not be loaded: untick it, or reload',
+      j: 'answer 1 question',
+      k: 'shorten its name (at most 50 characters)',
     });
   });
 
-  it('sends each ticked variation with its name and the operations shown, against the base as compared', () => {
+  it('sends each ticked variant with its name and the operations shown, against the base as compared', () => {
     const items = [
       ready('j-lemon', ' Lemon sponge '),
       ready('j-cocoa', 'Cocoa sponge', { ticked: false }),
@@ -580,80 +607,95 @@ describe('a base with its variations', () => {
   });
 });
 
-describe('a proposal in a line (#320)', () => {
-  const line = (change: 'same' | 'swap' | 'add' | 'remove' | 'kept', certain = true) => ({
-    base_line_id: null,
-    draft_line: null,
-    change,
-    certain,
-    basis: null,
-  });
-  const step = (change: 'same' | 'replace' | 'remove') => ({
-    base_step_id: null,
-    draft_step: null,
-    change,
-    certain: true,
-    basis: null,
-  });
-  const said = (overrides: Partial<VariantProposalOut>) =>
-    proposalSummary(cocoaProposal({ lines: [], steps: [], ...overrides }));
-
-  it('counts what is removed apart from what is changed', () => {
-    const lines = [line('same'), line('swap', false), line('add'), line('remove'), line('remove')];
-    expect(said({ lines, steps: [step('replace'), step('remove')] })).toBe(
-      'Changes 2 ingredients and 1 step; removes 2 ingredients and 1 step.',
-    );
-    expect(said({ lines: [line('same'), line('remove')] })).toBe('Removes 1 ingredient.');
-  });
-
-  it('says when there is nothing to save', () => {
-    expect(said({ lines: [line('same'), line('kept')] })).toBe('No changes to save.');
-  });
-
-  it('says ready once no guess is left, or the cook has checked them (#323)', () => {
-    const lines = [line('swap', false), line('add')];
-    const proposal = cocoaProposal({ lines, steps: [], problems: [], not_expressed: [] });
-    expect(readyText(proposal, false)).toBe('Changes 2 ingredients; 1 guess to check.');
-    expect(readyText(proposal, true)).toBe('Ready. Changes 2 ingredients.');
-    const sure = cocoaProposal({
-      lines: [line('add')],
-      steps: [],
-      problems: [],
-      not_expressed: [],
-    });
-    expect(readyText(sure, false)).toBe('Ready. Changes 1 ingredient.');
-  });
-
-  it('names everything the variant will not hold (#323)', () => {
-    const problem = (part: 'line' | 'step' | 'tag', index: number | null, reason: string) =>
-      ({ part, index, reason, message: '', field: null }) as ProposalProblemOut;
-    const proposal = cocoaProposal({
-      lines: [line('add')],
-      steps: [],
-      problems: [
-        problem('line', 1, 'no_ingredient'),
-        problem('line', 2, 'unparsed'),
-        problem('step', 0, 'no_text'),
-        problem('tag', null, 'new_tag'),
+describe('the questions a proposal leaves open (#378)', () => {
+  const guess = (
+    basis: 'category' | 'cook' | null,
+    base_line_id: string | null,
+    certain: boolean,
+  ) =>
+    cocoaProposal({
+      draft_holds: 'changes_only',
+      lines: [
+        {
+          base_line_id: 'b-flour',
+          draft_line: 0,
+          change: 'rescale',
+          certain: true,
+          basis: 'ingredient',
+        },
+        {
+          base_line_id,
+          draft_line: 1,
+          change: base_line_id ? 'swap' : 'add',
+          certain,
+          basis,
+        },
       ],
-      not_expressed: ['yield', 'notes'],
+      steps: [],
     });
-    expect(readyText(proposal, true)).toBe(
-      'Ready. Changes 1 ingredient. Not saved: 2 ingredients, 1 empty step, 1 new tag, the yield, the notes.',
-    );
+  const plain = guess('category', 'b-butter', false);
+  const pairs = (choice: string | null): Pairs => ({
+    lines: new Map([[1, choice]]),
+    steps: new Map(),
+  });
+  const asked = (proposal: VariantProposalOut, chosen: Pairs) =>
+    pairQuestions(plain, proposal, chosen, cocoaDraft(), NAMES, TITLES);
+
+  it('asks only about a pairing that is a guess, in its two readings', () => {
+    expect(asked(plain, NO_PAIRS)).toEqual([
+      {
+        kind: 'line',
+        draftIndex: 1,
+        baseId: 'b-butter',
+        before: '100 g Butter',
+        after: expect.stringContaining('30 g Cocoa powder'),
+        stepNumber: null,
+        answer: null,
+      },
+    ]);
   });
 
-  it('never calls a variation without changes ready (#323)', () => {
-    const lines = [line('same'), line('kept')];
-    const none = { lines, steps: [], operations: [], problems: [] };
-    expect(readyText(cocoaProposal({ ...none, not_expressed: ['yield'] }), true)).toBe(
-      'No changes to save. Not saved: the yield.',
-    );
-    const meta = { ...none, operations: [{ op: 'set_meta' as const, servings_low: 6 }] };
-    expect(readyText(cocoaProposal({ ...meta, not_expressed: [] }), false)).toBe(
-      'Ready. Changes its times, servings or tags.',
-    );
+  it('keeps the question once answered, so that the answer can be changed', () => {
+    const instead = asked(guess('cook', 'b-butter', true), pairs('b-butter'));
+    expect(instead).toMatchObject([{ baseId: 'b-butter', answer: 'instead' }]);
+    const asWell = asked(guess(null, null, true), pairs(null));
+    expect(asWell).toMatchObject([
+      { baseId: 'b-butter', before: '100 g Butter', answer: 'as-well' },
+    ]);
   });
+
+  it('asks nothing of one paired by hand with another line, nor where only its place is a guess', () => {
+    expect(asked(guess('cook', 'b-sugar', true), pairs('b-sugar'))).toEqual([]);
+    const place = guess(null, null, false);
+    expect(pairQuestions(place, place, NO_PAIRS, cocoaDraft(), NAMES, TITLES)).toEqual([]);
+  });
+
+  it('asks nothing of a whole recipe: what it does not list is left out either way', () => {
+    const whole = { ...plain, draft_holds: 'whole_recipe' as const };
+    expect(pairQuestions(whole, whole, NO_PAIRS, cocoaDraft(), NAMES, TITLES)).toEqual([]);
+  });
+});
+
+it('names the details a proposal sets, which its rows do not show', () => {
+  const proposal = cocoaProposal({
+    operations: [
+      {
+        op: 'set_meta',
+        servings_low: 6,
+        servings_high: 8,
+        work_time_s: 1200,
+        total_time_s: null,
+      },
+      { op: 'add_tag', tag_id: 't-1' },
+    ],
+  });
+  const draft = { ...cocoaDraft(), tags: [{ name: 'cake', kind: DraftTagKind.type }] };
+  expect(detailRows(proposal, draft).map((row) => row.text)).toEqual([
+    'Work time: 20 min',
+    'Total time: none',
+    'Servings: 6–8',
+    '1 tag added, of: cake',
+  ]);
 });
 
 describe('the cook’s pairings, kept while drafts change (#323)', () => {

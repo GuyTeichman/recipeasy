@@ -67,7 +67,7 @@
 
 .variant-save .radio,
 .variant-save .acknowledge,
-.variation-tick {
+.bundle-tick {
   display: flex;
   gap: 0.5rem;
   align-items: center;
@@ -117,16 +117,6 @@
   margin: 0;
 }
 
-/* A base ingredient not compared yet: its outline alone, since nothing is known to happen to it. */
-.proposal-row.change-unread {
-  border-left-style: dashed;
-  border-left-color: var(--flag-border);
-}
-
-.proposal-row.change-unread .change-label {
-  color: var(--flag-ink);
-}
-
 .proposal-row .was {
   color: var(--muted);
   text-decoration: line-through;
@@ -143,12 +133,18 @@
   background: var(--flag-bg);
 }
 
+.fix-pairing select {
+  width: 100%;
+  min-height: 2.75rem;
+  font: inherit;
+}
+
 .fix-pairing {
   font-size: 0.875rem;
 }
 
 .fix-pairing summary {
-  min-height: 2.25rem;
+  min-height: 2.75rem;
   display: flex;
   align-items: center;
   color: var(--accent);
@@ -170,40 +166,161 @@
   margin: 0.25rem 0;
 }
 
-.variation-checklist {
-  margin: 0.5rem 0;
+/* ---- an import with its variants on one page (#378) ---- */
+
+.bundle-card {
+  margin: 0 0 0.75rem;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--card);
+  scroll-margin-top: 1rem;
+}
+
+.bundle-card h2,
+.bundle-card h3 {
+  margin: 0.25rem 0;
+  font-size: 1.125rem;
+}
+
+.bundle-card p {
+  margin: 0.25rem 0;
+}
+
+.bundle-card-head {
+  display: flex;
+  gap: 0.25rem 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.needs-you {
+  color: var(--flag-ink);
+}
+
+.bundle-variants {
+  margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.variation-checklist > li {
-  margin: 0 0 0.5rem;
-  padding: 0.25rem 0.5rem;
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
-  background: #fff;
+.bundle-tick {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-.variation-checklist > li.needs-cook {
-  border-color: var(--flag-border);
+.bundle-card-head .bundle-tick {
+  font-weight: 600;
 }
 
-.variation-checklist p {
-  margin: 0.125rem 0 0.25rem;
+.bundle-tick input {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
 }
 
-.base-left ul {
-  margin: 0.25rem 0;
-}
-
-.variation-checklist .button-link {
-  margin: 0.25rem 0;
-}
-
-.variation-checklist details > summary {
+.import-bundle .link-button {
   min-height: 2.75rem;
-  display: flex;
-  align-items: center;
+  padding: 0;
+  border: none;
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
   color: var(--accent);
+  background: none;
   cursor: pointer;
+}
+
+.bundle-card-head .link-button {
+  flex: none;
+}
+
+.now-line {
+  overflow-wrap: anywhere;
+}
+
+/* A question, or something to check: flagged while it is open. */
+.bundle-question {
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.75rem;
+  border-inline-start: 4px solid var(--line);
+  border-radius: 0.25rem;
+  overflow-wrap: anywhere;
+}
+
+.bundle-question.open {
+  border-color: var(--flag-border);
+  color: var(--flag-ink);
+  background: var(--flag-bg);
+}
+
+.bundle-question ul {
+  margin: 0.25rem 0;
+  padding-inline-start: 1.25rem;
+}
+
+.bundle-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.bundle-buttons .button-link[aria-pressed='true'] {
+  border-color: var(--accent);
+  font-weight: 600;
+  color: #fff;
+  background: var(--accent);
+}
+
+.bundle-editor {
+  margin-top: 0.5rem;
+}
+
+.bundle-editor > .field {
+  flex: none; /* a field's basis is a width, and the form is a column */
+}
+
+.changed-elsewhere {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: 0 0 1rem;
+  padding: 0.5rem 0.75rem;
+  border-left: 4px solid var(--flag-border);
+  border-radius: 0.25rem;
+  color: var(--flag-ink);
+  background: var(--flag-bg);
+}
+
+.changed-elsewhere p {
+  margin: 0 0 0.5rem;
+}
+
+.bundle-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding: 0.5rem 0;
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.bundle-actions p {
+  margin: 0 0 0.25rem;
+  font-size: 0.875rem;
+}
+
+.bundle-actions .bundle-buttons {
+  flex-wrap: nowrap;
+}
+
+.bundle-actions .primary {
+  flex: 1;
+  max-width: 24rem;
+}
+
+/* What is focused is scrolled clear of the sticky bar (as the variant editor's, variants.css). */
+html:has(.import-bundle) {
+  scroll-padding-block: 1rem 8rem;
 }

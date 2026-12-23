@@ -12,6 +12,7 @@ All notable changes to this project are documented here. The format follows
 - Recipeasy keeps a log file, `logs/recipeasy.log` in the data dir: requests, imports, model calls, backups and errors, without any recipe's text. It used to drop most of these lines, and under the Windows task all of them (`docs/deploy.md`, *The log*).
 
 ### Changed
+- An import that came with variants is reviewed and saved on one page (#378). It shows the recipe and what each variant changes in it; you are asked only where a change is a guess ("instead of the vanilla, or as well?"), can edit a variant in place, and save the recipe and the ticked variants with one button. What you type there is kept by itself, so "Later" loses nothing. The list of imports shows variants under their recipe. It took five stages on three pages, each with its own save button.
 - The recipe page is made for cooking from a phone (#374): the ingredients come right after the title. The photo is a small square that opens large, the variants are one line that opens into a list, and scale and units are two small menus beside "Ingredients" (any factor, a yield or a weight can still be typed). Edit, New variant, this recipe's own shopping list and the flow chart are in the ⋯ menu; the description, source, tags, notes and region are under the method. A known region is shown only where it changes something, such as egg sizes.
 - The ingredients moved from the top bar to Settings ("Open the ingredients"), as you go there to set one up, not every day. The bar now fits one line on a phone.
 - The "Pin offline" button is gone. Every recipe already opens offline, and the 10 you looked at last keep their photos and scale, as before; a device that has pins stored forgets them.
@@ -26,6 +27,7 @@ All notable changes to this project are documented here. The format follows
 - `recipeasy-export`'s help and the README now say to write the export outside the repo, because a bare file name put a zip of your whole library in the public checkout. Git now ignores archives, PDFs, photos and `data/` folders anywhere in it, and the commit hook refuses them.
 
 ### Fixed
+- An import open on two devices, or in two tabs, no longer loses what the other one stored (#378): the review says that the draft was changed elsewhere, keeps what you typed on screen, and lets you reload the other or keep yours. The later save used to replace the earlier one without a word.
 - Closing an enlarged step photo puts the keyboard's focus back on its thumbnail.
 - The API's own pages (`/docs`, `/redoc`, `/openapi.json`) ask for sign-in once an account exists, like the rest of the API.
 - While Recipeasy has no account, a web page from another site can no longer send changes to it through your browser. The app itself, scripts and the development server work as before.
