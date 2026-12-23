@@ -55,8 +55,8 @@ The command exits with a non-zero code when the backup fails. Only one backup ru
 a time: a second one, say the command while the server's own backup is running, is refused straight
 away (`.recipeasy-backup.lock` in the backup folder is how they tell, and the operating system
 releases it if a process dies). Prefer the app's button while the server is running. The command
-runs outside the server, so in the rare case where a photo is deleted at the same moment, it fails,
-naming the photo, and you run it again.
+runs outside the server, so in the rare case where a photo is deleted at the same moment, it fails or
+says the photo is missing, naming it, and you run it again.
 
 ## What's in the backup folder
 
@@ -90,6 +90,7 @@ A banner shows on every page, linked to Settings, whenever backups aren't `ok`:
 | State | Meaning | What to do |
 |---|---|---|
 | failing | The last attempt failed; the reason is shown, e.g. "The backup folder isn't there (E:\recipeasy-backups not found). Is the backup drive connected?" | Fix the cause (connect the drive, free space), then **Back up now**. Otherwise the next hourly check retries. |
+| incomplete | The backup was made and can be restored, but a photo or import original was already missing from the data folder. The file and its recipe are named. | Copy the file back from an older backup's `photos` or `imports` folder, or upload the photo again, or remove it. Then **Back up now**. Do it within the year: older backups are deleted in time. |
 | stale | No successful backup for 48 hours, or none yet | Check that Recipeasy is running and the drive is connected. |
 | not_configured | `RECIPEASY_BACKUP_DIR` isn't set | Set it (above). |
 
@@ -117,7 +118,8 @@ of any failure.
 4. The command checks every file against `MANIFEST.json`, checks the database, upgrades a snapshot
    made by an older Recipeasy (one made by a newer Recipeasy is refused), and rebuilds the search
    rows. Then it prints the counts, e.g. `recipes: 42, variants: 7, photos: 63, originals: 12`.
-   Compare them with what you expect. A damaged file is refused by name, and nothing is changed.
+   Compare them with what you expect. A damaged file is refused by name, and nothing is changed. A photo that
+   was already missing when the backup was made is named, and everything else is restored.
 5. Point `RECIPEASY_DATA_DIR` at the restored folder if it's a new one, and start Recipeasy.
 6. Once everything looks right, delete the `.before-restore-…` folder.
 

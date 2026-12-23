@@ -427,28 +427,102 @@ def test_a_missing_backup_dir_fails_readably(library, data_dir, tmp_path):
     assert not missing.exists()  # never created: on an unplugged drive's mount point that would fill the wrong disk
 
 
-def test_a_photo_missing_on_disk_fails_naming_it_and_keeps_the_last_snapshot(library, data_dir, backup_dir):
+def stored_photo(data_dir: Path, recipe_id: str) -> str:
+    conn = sqlite3.connect(data_dir / db.DATABASE_FILENAME)
+    try:
+        return conn.execute('SELECT photo FROM recipe WHERE id = ?', (recipe_id,)).fetchone()[0]
+    finally:
+        conn.close()
+
+
+def test_a_photo_missing_on_disk_is_reported_and_everything_else_is_backed_up(
+    library, data_dir, backup_dir, tmp_path, caplog
+):
     clock = Clock()
     backups = service(data_dir, backup_dir, clock)
     assert backups.run() is True
     first = latest(backup_dir)
     first_manifest = (backup_dir / first / 'MANIFEST.json').read_bytes()
-    gone = photo_files(data_dir)[0]
-    gone.unlink()
+    gone = stored_photo(data_dir, library['recipe_id'])
+    (data_dir / gone).unlink()
 
     clock.advance(days=1)
-    assert backups.run() is False
+    assert backups.run() is True
 
     status = backups.status()
-    assert status['state'] == 'failing'
-    assert f'photos/{gone.name}' in status['last_error']
-    assert 'missing' in status['last_error']
-    assert status['last_snapshot'] == first
-    assert status['last_success_at'] == '2026-12-18T03:00:00Z'
-    assert status['failing_since'] == '2026-12-19T03:00:00Z'
-    assert snapshot_dirs(backup_dir) == [first]  # the failed run's temp dir is gone, the last snapshot intact
-    assert latest(backup_dir) == first
+    assert status['state'] == 'incomplete'
+    assert status['warning'] == (
+        f'The backup was made, but without a file that is missing from the data folder: {gone}, the photo of recipe '
+        f'"Invented shortbread" ({library["recipe_id"]}). Copy it back from an older backup, or, for a photo, '
+        'upload it again or remove it.'
+    )
+    assert status['last_error'] is None and status['failing_since'] is None
+    assert status['last_success_at'] == '2026-12-19T03:00:00Z'
+    assert status['last_snapshot'] == latest(backup_dir) == '2026-12-19T030000Z'
+    assert status['files'] == 2  # the step photo and the typed-text original
+    assert backups.due() is False
+    # The log says which, by id: a title is the recipe's text.
+    assert f'{gone} is missing' in caplog.text and library['recipe_id'] in caplog.text
+    assert 'Invented shortbread' not in caplog.text
+    # The older backup, which still holds the photo, is untouched.
     assert (backup_dir / first / 'MANIFEST.json').read_bytes() == first_manifest
+    assert (backup_dir / first / gone).is_file()
+
+    # It restores: every recipe, the variant, the import and the other photo; the missing one is named.
+    target = tmp_path / 'restored'
+    result = backup.restore(backup_dir / '2026-12-19T030000Z', target)
+    assert result.counts == {'recipes': 2, 'variants': 1, 'photos': 2, 'originals': 1}
+    assert result.missing == (gone,)
+    with TestClient(create_app(data_dir=target)) as client:
+        assert client.get(f'/api/recipes/{library["recipe_id"]}').json()['title'] == 'Invented shortbread'
+        assert client.get(f'/api/recipes/{library["recipe_id"]}/variants').json()[0]['id'] == library['variant_id']
+        assert client.get(f'/api/recipes/{library["recipe_id"]}/photo').status_code == 404
+        step = client.get(library['step_photo_url'])
+        assert hashlib.sha256(step.content).hexdigest() == library['step_photo_sha']
+        assert client.get(f'/api/imports/{library["job_id"]}').status_code == 200
+
+    # The photo copied back from the older backup: the next one is whole, and the warning goes.
+    shutil.copyfile(backup_dir / first / gone, data_dir / gone)
+    clock.advance(days=1)
+    assert backups.run() is True
+    status = backups.status()
+    assert (status['state'], status['warning'], status['files']) == ('ok', None, 3)
+
+
+def test_several_missing_files_are_named_and_the_rest_counted(library, data_dir, backup_dir):
+    for path in [*photo_files(data_dir), *(data_dir / 'imports').iterdir()]:
+        path.unlink()
+    assert service(data_dir, backup_dir).run() is True
+    warning = service(data_dir, backup_dir).status()['warning']
+    assert warning.startswith('The backup was made, but without 3 files that are missing from the data folder: ')
+    assert 'the photo of recipe "Invented shortbread"' in warning
+    assert 'a step photo of recipe "Invented shortbread"' in warning
+    assert f'the original of import {library["job_id"]}' in warning
+
+
+def test_the_backup_command_warns_of_a_missing_file_and_exits_0(library, data_dir, backup_dir, monkeypatch, capsys):
+    # The update scripts stop on a failure: a photo gone long ago must not block every update.
+    monkeypatch.setenv('RECIPEASY_BACKUP_ALLOW_SAME_DEVICE', '1')
+    gone = stored_photo(data_dir, library['recipe_id'])
+    (data_dir / gone).unlink()
+    assert backup.backup_main(['--data-dir', str(data_dir), '--backup-dir', str(backup_dir)]) == 0
+    assert f'{gone}, the photo of recipe "Invented shortbread"' in capsys.readouterr().err
+
+    target = data_dir.parent / 'restored'
+    assert backup.restore_main([str(backup_dir / latest(backup_dir)), '--data-dir', str(target)]) == 0
+    assert gone in capsys.readouterr().err
+
+
+def test_a_file_that_goes_missing_while_it_is_copied_still_fails_the_backup(library, data_dir, backup_dir, monkeypatch):
+    # Only a file already missing when the backup began is let through: one the copy lost is a failed backup.
+    lost = photo_files(data_dir)[0]
+    listed = backup._data_files
+    monkeypatch.setattr(backup, '_data_files', lambda d: [p for p in listed(d) if p != f'photos/{lost.name}'])
+    assert service(data_dir, backup_dir).run() is False
+    status = service(data_dir, backup_dir).status()
+    assert status['state'] == 'failing'
+    assert f'photos/{lost.name}' in status['last_error']
+    assert snapshot_dirs(backup_dir) == []
 
 
 def test_failing_since_is_the_first_failure_and_a_success_clears_it(library, data_dir, backup_dir, tmp_path):

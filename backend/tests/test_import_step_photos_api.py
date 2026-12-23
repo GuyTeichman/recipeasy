@@ -19,7 +19,7 @@ from PIL import Image
 from test_import_photo_schema import migrated_to
 
 from recipeasy import db, fetcher, pdf_pages, photos
-from recipeasy.backup import BackupError, make_snapshot
+from recipeasy.backup import make_snapshot
 from recipeasy.fetcher import FetchedPage, FetchError
 from recipeasy.main import create_app
 from recipeasy.repositories import imports as imports_repo
@@ -297,8 +297,10 @@ def test_the_sweep_and_a_backup_know_them(client, conn, data_dir, tmp_path):
     copied = {f'photos/{path.name}' for path in (backups / taken.name / 'photos').iterdir()}
     assert copied == kept
     (data_dir / min(kept)).unlink()
-    with pytest.raises(BackupError, match='is missing from the data folder'):
-        make_snapshot(data_dir, backups, now=NOW + timedelta(days=1), allow_same_device=True)
+    again = make_snapshot(data_dir, backups, now=NOW + timedelta(days=1), allow_same_device=True)
+    assert [(file.path, file.what, file.id) for file in again.missing] == [
+        (min(kept), 'a step photo of import', job['id'])
+    ]
 
 
 def test_a_database_from_before_them_is_backed_up(tmp_path):

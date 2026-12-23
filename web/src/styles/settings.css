@@ -13,6 +13,7 @@
   border-radius: 0.25rem;
   color: #8a1c12;
   background: #f7dcd6;
+  overflow-wrap: anywhere; /* a missing file is named in full, wider than a phone */
 }
 
 .backup-banner a {

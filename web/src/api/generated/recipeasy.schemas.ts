@@ -206,7 +206,7 @@ export interface AssumedView {
 }
 
 /**
- * ok; stale: no success for 48 h (or ever); failing: the last attempt failed; not_configured: RECIPEASY_BACKUP_DIR is not set
+ * ok; stale: no success for 48 h (or ever); failing: the last attempt failed; incomplete: it was made, but without a file already missing from the data folder; not_configured: RECIPEASY_BACKUP_DIR is not set
  */
 export type BackupStatusOutState = (typeof BackupStatusOutState)[keyof typeof BackupStatusOutState];
 
@@ -214,6 +214,7 @@ export const BackupStatusOutState = {
   ok: 'ok',
   stale: 'stale',
   failing: 'failing',
+  incomplete: 'incomplete',
   not_configured: 'not_configured',
 } as const;
 
@@ -250,7 +251,7 @@ export interface OffsiteStatusOut {
  * How the backups are doing. Any state but `ok` is worth a banner.
  */
 export interface BackupStatusOut {
-  /** ok; stale: no success for 48 h (or ever); failing: the last attempt failed; not_configured: RECIPEASY_BACKUP_DIR is not set */
+  /** ok; stale: no success for 48 h (or ever); failing: the last attempt failed; incomplete: it was made, but without a file already missing from the data folder; not_configured: RECIPEASY_BACKUP_DIR is not set */
   state: BackupStatusOutState;
   /** Whether a backup is in progress */
   running: boolean;
@@ -264,6 +265,8 @@ export interface BackupStatusOut {
   last_snapshot: string | null;
   /** Why the last attempt failed, written for the cook */
   last_error: string | null;
+  /** What the last backup lacks and what to do, written for the cook */
+  warning: string | null;
   /** Photo and original files in the last snapshot */
   files: number | null;
   /** Bytes in the last snapshot, the database included */
