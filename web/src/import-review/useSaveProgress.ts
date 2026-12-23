@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { apiError, checkServer } from '../api/errors';
 import {
   getGetImportQueryKey,
   getListImportsQueryKey,
@@ -68,17 +69,13 @@ export function useSaveProgress(
       setStored(sent);
       setNote({ text: 'Progress saved. The import stays in review.', failed: false });
     } catch (error) {
-      const status = (error as { status?: number }).status;
-      const detail = (error as { info?: { detail?: unknown } }).info?.detail;
-      const first = Array.isArray(detail)
-        ? (detail[0] as { msg?: unknown; loc?: unknown } | undefined)
-        : { msg: detail };
-      const place = progressPlace(first?.loc);
+      const { status, reason, problems } = apiError(error);
+      const place = progressPlace(problems?.[0]?.loc);
       setNote({
         text:
-          typeof first?.msg === 'string'
-            ? `Progress not saved: ${place}${place ? first.msg : sentence(first.msg)}`
-            : 'Progress not saved. Check that the server is running, then try again.',
+          reason !== null
+            ? `Progress not saved: ${place}${place ? reason : sentence(reason)}`
+            : checkServer('Progress not saved'),
         failed: true,
       });
       // Saved as a recipe meanwhile (another tab): show that rather than a form that cannot save.
