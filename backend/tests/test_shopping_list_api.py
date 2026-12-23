@@ -926,11 +926,48 @@ def test_needs_are_the_same_in_any_units_and_grow_with_the_scale(client, curd):
     assert needs(shopping(client, path, factor=0.5), 'Sample sugar') == {'g': 100.5}
 
 
+def share_needs(body, name):
+    return [{need['what']: need['amount'] for need in share['needs']} for share in item(body, name)['by_source']]
+
+
+def test_each_recipes_needs_add_up_to_the_items(client, curd):
+    # The curd at 1 and at 0.5: 3 + 1.5 lemons, 1 + 0.5 optional; 201 + 100.5 g of sugar.
+    body = combined(client, {'recipe_id': curd['id']}, {'recipe_id': curd['id'], 'factor': 0.5})
+    assert needs(body, 'Sample lemon') == {'count piece each': 4.5, 'optional count piece each': 1.5}
+    assert share_needs(body, 'Sample lemon') == [
+        {'count piece each': 3, 'optional count piece each': 1},
+        {'count piece each': 1.5, 'optional count piece each': 0.5},
+    ]
+    assert share_needs(body, 'Sample sugar') == [{'g': 201}, {'g': 100.5}]
+    assert share_needs(body, 'Egg') == [{'g': 180}, {'g': 90}]
+
+
+def test_needs_are_in_grams_wherever_a_density_gives_them(client):
+    # 100 g, and 200 ml at 0.5 g/ml = 100 g: one kind of need, whichever of the two is on the list.
+    syrup = ingredient(client, 'Sample syrup', density_g_per_ml=0.5)
+    weighed, poured = [
+        post(
+            client,
+            '/api/recipes',
+            {'title': title, 'lines': [{'ingredient_id': syrup, 'quantity': quantity, 'unit': unit}]},
+        )['id']
+        for title, quantity, unit in [('Sample weighed bun', 100, 'g'), ('Sample poured bun', 200, 'ml')]
+    ]
+    body = combined(client, {'recipe_id': weighed}, {'recipe_id': poured})
+    assert needs(body, 'Sample syrup') == {'g': 200}
+    assert share_needs(body, 'Sample syrup') == [{'g': 100}, {'g': 100}]
+    assert needs(shopping(client, f'/api/recipes/{poured}'), 'Sample syrup') == {'g': 100}
+
+
 def test_a_line_that_cannot_be_summed_is_a_need_too(client, pantry):
     body = shopping(client, f'/api/recipes/{pantry["id"]}')
     assert needs(body, 'Sample vanilla') == {'line Sample tart: to taste': 1}
     # 20 g needed, 50 g optional, and the praline's 150 g, whose share is unknown: never counted as 150 g.
     assert needs(body, 'Sample hazelnuts') == {'g': 20, 'optional g': 50, 'optional line Sample praline: 150 g': 1}
+    # And its recipe's: chosen alone, its share is all of it.
+    body = combined(client, {'recipe_id': pantry['id']})
+    assert share_needs(body, 'Sample vanilla') == [{'line Sample tart: to taste': 1}]
+    assert share_needs(body, 'Sample hazelnuts') == [needs(body, 'Sample hazelnuts')]
 
 
 def test_amount_words_are_needs_by_word(client):

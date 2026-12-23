@@ -140,3 +140,37 @@ def test_what_was_bought_for_last_weeks_cake_is_not_ticked_for_a_new_recipe(page
     expect(left).to_have_text('For 1 recipe · 1 left to buy')
     expect(page.locator('.shopping-row label', has_text='Test butter')).to_contain_text('70 g')
     expect(butter).not_to_be_checked()
+
+
+def test_a_new_recipe_is_not_covered_by_what_was_bought_for_one_that_left(page: Page, server, recipes):
+    """Butter ticked for the cake (100 g) and the brownies (70 g), the cake then swapped for a stew needing 100 g.
+
+    The list needs 170 g again, as much as was ticked, but the cake's 100 g left with it.
+    """
+    api = server.api
+    butter_id = made(api.get('/api/ingredients/lookup', params={'name': 'Test butter'}))
+    lines = [{'ingredient_id': butter_id, 'quantity_text': '100', 'unit': 'g'}]
+    stew = made(api.post('/api/recipes', json={'title': 'Invented stew', 'lines': lines}))
+    left = page.get_by_text(re.compile('left to buy'))
+    butter = page.get_by_role('checkbox', name=re.compile('^Test butter'))
+    row = page.locator('.shopping-row label', has_text='Test butter')
+    for recipe in recipes:
+        page.goto(f'{server.url}/recipes/{recipe}')
+        page.get_by_role('link', name='Add to shopping list').click()
+        expect(left).to_be_visible()
+    expect(row).to_contain_text('170 g')
+    butter.click()
+    expect(butter).to_be_checked()
+
+    page.get_by_text('Recipes, scales and units').click()
+    page.get_by_role('button', name='Remove Olive oil orange cake').click()
+    expect(row).to_contain_text('70 g')
+    expect(left).to_have_text('For 1 recipe · 0 left to buy')
+    expect(butter).to_be_checked()  # the brownies' own 70 g were bought
+
+    page.goto(f'{server.url}/recipes/{stew}')
+    page.get_by_role('link', name='Add to shopping list').click()
+    expect(left).to_have_text('For 2 recipes · 1 left to buy')
+    expect(row).to_contain_text('170 g')
+    expect(row).to_contain_text('more than when you ticked it')
+    expect(butter).not_to_be_checked()

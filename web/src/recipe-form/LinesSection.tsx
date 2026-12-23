@@ -183,6 +183,15 @@ export function LineFields({
           readQuantity={readQuantity}
           chooseUnit={(unit) => change({ unit }, 'unit', 'quantity_text')}
           readAgain={() => change({ known: undefined }, 'quantity_text')}
+          onRead={(quantity) => {
+            const { quantityText, unit, reading } = line;
+            if (
+              reading?.quantityText !== quantityText ||
+              reading.unit !== unit ||
+              reading.quantity !== quantity
+            )
+              change({ reading: { quantityText, quantity, unit } });
+          }}
         />
       )}
       {errorFor(`${path}.unit`)}

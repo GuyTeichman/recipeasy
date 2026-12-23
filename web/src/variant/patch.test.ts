@@ -810,6 +810,33 @@ describe('an amount stored before "1 lb 2 oz" was summed', () => {
         line: { quantity_text: '1 lb 2 oz', unit: 'lb', ingredient_id: 'i-sugar' },
       },
     ]);
+    // Nor once the server has said what it reads: 1 2/16, not the 1 stored.
+    const reading = { quantityText: '1 lb 2 oz', quantity: 1.125, unit: 'lb' };
+    expect(operations({ known: undefined, reading })).toHaveLength(1);
+  });
+
+  it('is no change typed again where the base holds what the text reads to', () => {
+    const summed = () => {
+      const base = old();
+      return {
+        ...base,
+        lines: base.lines.map((l) => (l.id === 'l-sugar' ? { ...l, quantity: 1.125 } : l)),
+      };
+    };
+    const start = draftFromRecipe(summed(), titles);
+    const typed = (patch: Partial<RecipeDraft['lines'][number]>) =>
+      diff(editLine(start, 'l-sugar', { known: undefined, ...patch }), {
+        base: summed(),
+        initial: start,
+      }).operations;
+    const reading = { quantityText: '1 lb 2 oz', quantity: 1.125, unit: 'lb' };
+    expect(typed({ reading })).toEqual([]);
+    // A reading of other text, or in another unit, says nothing of this one.
+    expect(typed({ reading: { ...reading, quantityText: '1 lb 3 oz' } })).toHaveLength(1);
+    expect(typed({ reading: { ...reading, unit: 'kg' } })).toHaveLength(1);
+    expect(typed({ reading, prepNote: 'caster' })).toMatchObject([
+      { op: 'replace_line', line: { quantity: 1.125, prep_note: 'caster' } },
+    ]);
   });
 });
 
