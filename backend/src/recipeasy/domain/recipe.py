@@ -415,10 +415,11 @@ def validate_recipe(recipe: Recipe, *, stored: bool = False, before: Recipe | No
     `stored`: the recipe was saved before, as an export's was. The rules that depend on which names the unit table
     knows, or on which words are one unit, are then left out, since either may have changed since ("pièces" was free
     text until #296, "cookie" and "cookies" two words): two yields in one measure, and a bracketed amount beside the
-    line's.
+    line's. So is one tightened since: "1 lb 2 oz" read as 1.125 lb, not 1.
 
     `before`: the recipe as it is stored, when this is an edit of it. Two of its yields in one measure stay valid while
-    the edit leaves both as they were, so a new title can be saved; a new or changed one is checked.
+    the edit leaves both as they were, so a new title can be saved; a new or changed one is checked. Likewise a line's
+    amount is left alone while it is as stored.
 
     Numbers are bounded here as the API's bodies bound them (`domain.limits`), so a caller that is not the API gets
     this error too, never the database's.
@@ -445,7 +446,7 @@ def validate_recipe(recipe: Recipe, *, stored: bool = False, before: Recipe | No
     _check_time(recipe.total_time_s, ('total_time_s',))
     if recipe.work_time_s is not None and recipe.total_time_s is not None and recipe.total_time_s < recipe.work_time_s:
         raise InvalidFieldError(('total_time_s',), 'total time must not be shorter than work time')
-    _validate_lines(recipe.lines, stored=stored)
+    _validate_lines(recipe.lines, stored=stored, before=before)
     _validate_steps(recipe.steps, {line.id: line for line in recipe.lines})
     seen: set[str] = set()
     for index, tag in enumerate(recipe.tags):
@@ -603,13 +604,18 @@ def _validate_servings_and_weight(recipe: Recipe) -> None:
         raise InvalidFieldError(('measured_weight_g',), 'measured_weight_g must be a positive number of grams')
 
 
-def _validate_lines(lines: tuple[IngredientLine, ...], *, stored: bool) -> None:
+def _validate_lines(lines: tuple[IngredientLine, ...], *, stored: bool, before: Recipe | None) -> None:
+    kept = {line.id: _amount_as_entered(line) for line in before.lines} if before is not None else {}
     seen: set[str] = set()
     for index, line in enumerate(lines):
         if line.id in seen:
             raise InvalidFieldError(('lines', index, 'id'), f'line {line.id} is listed twice')
         seen.add(line.id)
-        validate_line(line, ('lines', index), stored=stored)
+        validate_line(line, ('lines', index), stored=stored or kept.get(line.id) == _amount_as_entered(line))
+
+
+def _amount_as_entered(line: IngredientLine) -> tuple[str | None, float | None, str | None]:
+    return line.quantity_text, line.quantity, line.unit
 
 
 def validate_line(line: IngredientLine, loc: tuple[str | int, ...], *, stored: bool = False) -> None:
@@ -676,11 +682,11 @@ def quantity_given_by_text(
     on a sub-recipe line) is refused with InvalidFieldError at `loc` + 'quantity_text'. So is text naming
     a unit other than the line's ("1/2 cup" on a line in g, which would store 0.5 g; "200 g" on a line with no
     unit, 200 pieces; `text_unit_problem`),
-    unless `check_unit` is False: a line read back from an export is read as it always was.
+    unless `check_unit` is False: a line read back from an export is read as it always was, "1 lb 2 oz" as 1 too.
     """
     try:
         # A sub-recipe line is a multiple of that recipe, so it must be one number, not a range.
-        quantity = quantity_from_text(quantity_text, unit=unit, allow_range=not sub_recipe)
+        quantity = quantity_from_text(quantity_text, unit=unit, allow_range=not sub_recipe, sum_parts=check_unit)
     except QuantityTextError as error:
         raise InvalidFieldError((*loc, 'quantity_text'), str(error)) from None
     # A sub-recipe line with no unit is a multiple, and text naming a unit there has its own refusal (`validate_line`).

@@ -489,8 +489,8 @@ def prepare_line_body(
 ) -> LineBody:
     """Check a line body against the per-line rules, and normalise it as a recipe line is on save.
 
-    `stored`: the body comes from an export, and is read as it always was (`validate_recipe`). A quantity left out
-    is read from the typed text; a
+    `stored`: the body comes from an export, or is the stored variant's own, and is read as it always was
+    (`validate_recipe`). A quantity left out is read from the typed text; a
     sub-recipe multiple's unit is stored as 'x' (`sub_recipe_yield_unit` is the sub-recipe's, which
     decides whether "1 batch" is a multiple). Raises InvalidFieldError at `loc` + the field. Checks
     needing the database are the repository's.

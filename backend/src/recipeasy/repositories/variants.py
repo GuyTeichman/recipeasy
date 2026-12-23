@@ -257,7 +257,8 @@ def _prepared(
 
     An operation exactly as in `kept` (the stored version) skips the database checks: what it names may
     have changed since it was saved (a sub-recipe since edited to contain the base), and refusing it then
-    would stop a variant being sent back as read. New and changed bodies are checked in full.
+    would stop a variant being sent back as read. Its line bodies are read as stored ones too (`validate_recipe`). New
+    and changed bodies are checked in full.
     """
     unchanged = Counter(_stored_form(op) for op in kept)
     prepared = []
@@ -266,13 +267,14 @@ def _prepared(
             loc = ('operations', index, 'line')
             line_id = op.line.id if isinstance(op, AddLine) else op.line_id
             body = op.line
+            as_stored = unchanged[_stored_form(op)] > 0
             if body.sub_recipe_id is not None:
                 row = conn.execute('SELECT yield_unit FROM recipe WHERE id = ?', (body.sub_recipe_id,)).fetchone()
                 if row is None:
                     raise InvalidFieldError((*loc, 'sub_recipe_id'), f'no recipe with id {body.sub_recipe_id}')
-                body = prepare_line_body(body, sub_recipe_yield_unit=row['yield_unit'], loc=loc)
+                body = prepare_line_body(body, sub_recipe_yield_unit=row['yield_unit'], loc=loc, stored=as_stored)
             else:
-                body = prepare_line_body(body, sub_recipe_yield_unit=None, loc=loc)
+                body = prepare_line_body(body, sub_recipe_yield_unit=None, loc=loc, stored=as_stored)
             op = op.model_copy(update={'line': body})
             if _take(unchanged, op):
                 prepared.append(op)

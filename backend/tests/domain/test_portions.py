@@ -151,6 +151,7 @@ def test_an_amount_in_another_unit_of_the_same_kind_is_converted_to_the_lines():
     # ½ US cup = 4 US fl oz = 4 x 29.5735295625 ml = 118.29411825 ml
     assert read_portion('½ cup', line(quantity=500.0, unit='ml'), LOC) == Portion('amount', pytest.approx(118.29411825))
     # 0.25 kg = 250 g
+    assert read_portion('1 cup 2 tbsp', line(quantity=2.0, unit='cups'), LOC) == Portion('amount', 1.125)  # 2/16
     assert read_portion('0.25 kg', line(quantity=1.0, unit='kg'), LOC) == Portion('amount', 0.25)
     assert read_portion('100 g', line(quantity=1.0, unit='kg'), LOC) == Portion('amount', pytest.approx(0.1))
 

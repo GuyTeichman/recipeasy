@@ -261,6 +261,10 @@ A name the unit table learns is such a tightening: "pièces" was free text, a me
 measures, and that a bracketed amount agrees with its line's. Such a recipe imports as it was, and the rule is applied
 when it is next edited (`validate_recipe`, `stored`); for the yields, only when the edit changes them (`before`).
 
+A later tightening is treated the same way: a line with the text "1 lb 2 oz" holds their sum, 1.125, where it once held
+1. An import keeps the number as exported (a line body with no `quantity` is read as it was then, as 1), and an edit is
+checked only where it changes the line's amount or unit.
+
 ## What an import checks
 
 The file is untrusted (CLAUDE.md rule 8). Before anything is written:

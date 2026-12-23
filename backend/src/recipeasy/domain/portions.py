@@ -21,7 +21,13 @@ from decimal import Decimal
 from fractions import Fraction
 
 from recipeasy.domain.errors import InvalidFieldError
-from recipeasy.domain.ranges import QuantityTextError, quantity_from_text, range_low_end, words_after_number
+from recipeasy.domain.ranges import (
+    QuantityTextError,
+    compound_amount,
+    quantity_from_text,
+    range_low_end,
+    words_after_number,
+)
 from recipeasy.domain.recipe import IngredientLine, Portion, Recipe, Step, asks_for_multiple, is_multiple_unit
 from recipeasy.domain.units import Dimension, Quantity, Unit, UnitError, UnknownUnitError, convert, get_unit
 
@@ -76,7 +82,8 @@ def read_portion(text: str, line: IngredientLine | None, loc: tuple[str | int, .
         raise InvalidFieldError(at, str(error)) from None
     if number is None or not math.isfinite(number):
         raise InvalidFieldError(at, f'{text!r} gives no amount; type a fraction ("½", "1/3") or an amount ("½ cup")')
-    unit_text = words_after_number(text) or ''
+    parts = compound_amount(text)  # "1 cup 2 tbsp" is 1.125 cups
+    unit_text = parts.unit.name if parts is not None else words_after_number(text) or ''
     if not unit_text:
         if number > 1:
             raise InvalidFieldError(

@@ -23,6 +23,12 @@ or point followed by exactly three digits after a non-zero whole part ("1,000", 
 thousands separator or a decimal, depending on where the recipe came from, and is never guessed:
 it has two readings (1000 and 1), and only the line's quantity can pick one.
 
+An amount given in two units of one measure and system, the larger first ("1 lb 2 oz", "2 kg 300 g"), is their sum
+in the larger one, 1.125 lb (`compound_amount`). Two amounts that are not such a sum ("1 lb 2 cups", "1 cup plus
+2 tbsp", three parts, a range) are refused when typed (`quantity_from_text`), never cut to the first; the same amount
+said again ("1 cup 240 ml") is still read as the first. Text stored before this was read as its first number alone
+and is left so.
+
 Hebrew number words are numbers too (#181), so an amount an import read from "חצי כוס" is the one saving
 reads: the fractions חצי ½, רבע ¼, שליש ⅓, שלושת רבעי ¾ and שני שליש ⅔, the numbers one to ten in their
 masculine, feminine and construct forms (אחד, שתיים, שתי, שלושה, שלושת, …), and "וחצי" after a number or
@@ -38,12 +44,16 @@ from itertools import islice
 from typing import NamedTuple
 
 from recipeasy.domain.limits import CONVERSION_TOLERANCE
-from recipeasy.domain.units import Dimension, Quantity, Unit, UnitError, convert, fold_accents, get_unit
+from recipeasy.domain.units import UNITS, Dimension, Quantity, Unit, UnitError, convert, fold_accents, get_unit
 
 __all__ = [
     'LeadingAmount',
     'QuantityTextError',
+    'SHORTHAND_UNITS',
     'UNIT_NAME_WORD',
+    'UNLISTED_ALIASES',
+    'CompoundAmount',
+    'compound_amount',
     'is_foreign_letter',
     'is_whole_unit_name',
     'leading_amount',
@@ -263,7 +273,7 @@ def quantity_text_problem(
     bare count (`unit` None) is in pieces.
 
     `stored` text was accepted by an earlier save, when the unit table may not have known a bracket's unit ("1 boîte
-    (2 pièces)" before #296), so its bracket is not checked again.
+    (2 pièces)" before #296), so its bracket is not checked again, and when "1 lb 2 oz" was read as 1 lb.
     """
     if quantity_text is None:
         return None
@@ -271,6 +281,11 @@ def quantity_text_problem(
         return problem
     if _bracket_stands_in(quantity_text, quantity, unit):
         return None
+    if range_low_end(quantity_text) is None and (compound := compound_amount(quantity_text, unit)) is not None:
+        if _matching((compound.quantity,), quantity) is not None or _is_hebrew_reading(quantity_text[: compound.end]):
+            return None
+        if not stored:
+            return f'{quantity_text!r} reads {compound.quantity:g}, but {_the_quantity(quantity)}'
     try:
         match = _RANGE.match(quantity_text)
         if match is not None and _is_hebrew_reading(match.group(0)):
@@ -470,7 +485,168 @@ def is_whole_unit_name(typed: str, text: str, end: int) -> bool:
     return len(words[-1]) > 1 or _JOINED.match(text, end) is None
 
 
+SHORTHAND_UNITS = {'T': 'us_tbsp', 't': 'us_tsp'}
+"""The cook's one-letter spoons, told apart only by case, so matched by case."""
+UNLISTED_ALIASES = {'tbs': 'us_tbsp', 'tbsps': 'us_tbsp', 'tbl': 'us_tbsp', 'tsps': 'us_tsp'}
+"""Common spellings the unit table does not list, in lower case."""
+
 _SYSTEM_PREFIXES = ('us_', 'uk_', 'il_')
+
+# ---- one amount in two units: "1 lb 2 oz" ----
+
+
+class CompoundAmount(NamedTuple):
+    """An amount given in two units of one measure, the larger first: their sum, in the larger."""
+
+    quantity: float  # 1.125 for "1 lb 2 oz"
+    unit: Unit
+    smaller: Unit
+    end: int  # index just past the second unit
+
+
+class _TwoAmounts(NamedTuple):
+    """Two amounts at the start of a text; a number is None when it is a range, or can't be read as one value."""
+
+    first: float | None
+    unit: Unit
+    second: float | None
+    second_unit: Unit
+    joiner: str  # what stands between them: "plus", "+", ","; '' for only a space
+    end: int
+
+
+# What may stand between two amounts besides spaces. Hebrew's "and" is a prefix ("ו-200 גרם").
+_JOINER = re.compile(
+    r'\s*(?:,?\s*(?:(?:plus|and|minus|less|ועוד|פחות)(?![^\W_])|[+&])|,|ו\s*[-–־]?(?=\s*\d))', re.IGNORECASE
+)
+_SPACED_UNIT_WORD = re.compile(rf'\s*({UNIT_NAME_WORD})')
+_THEN_A_RANGE = re.compile(rf'\s*{_SEPARATOR}\s*[\d{_FRACTIONS}]')
+
+
+def compound_amount(text: str, unit: str | None = None) -> CompoundAmount | None:
+    """The amount in two units that `text` starts with, "1 lb 2 oz" as 1.125 lb; None when it is no such sum.
+
+    Only two units of one measure and one system, the larger first, with less than one of it in the smaller. `unit` is
+    the line's: "1 pint 5 fl oz" on a line in UK pints is in UK measures. Not a sum: a range, more parts, a word between
+    them, and a second amount that may only say the first again ("1/3 cup 5 tbsp").
+    """
+    found = _two_amounts(text)
+    if found is None or found.joiner or found.first is None or found.second is None:
+        return None
+    line_unit = _table_unit(unit)
+    larger = line_unit if line_unit is not None and _same_measure(line_unit, found.unit) else found.unit
+    smaller = _in_system_of(found.second_unit, larger)
+    if larger.dimension is Dimension.COUNT or larger.dimension is not smaller.dimension:
+        return None
+    if _measures(larger) != _measures(smaller) or smaller.factor >= larger.factor:
+        return None
+    rest = found.second * smaller.factor / larger.factor
+    if rest >= 1 or not found.first + rest > 0:
+        return None
+    if found.first < 1 and math.isclose(rest, found.first, rel_tol=CONVERSION_TOLERANCE):
+        return None
+    third = _next_amount(text, found.end)
+    if _THEN_A_RANGE.match(text, found.end) or (third is not None and _adds(third.joiner, larger, third.unit)):
+        return None
+    return CompoundAmount(found.first + rest, larger, smaller, found.end)
+
+
+def _two_amounts(text: str) -> _TwoAmounts | None:
+    """The two amounts, each with a unit of the table, that `text` starts with; None when it does not."""
+    lead = leading_amount(text)
+    if lead is None or (unit := _unit_at(text, lead.end)) is None:
+        return None
+    following = _next_amount(text, unit[1])
+    if following is None or not _adds(following.joiner, unit[0], following.unit):
+        return None
+    return _TwoAmounts(_one_value(text[: lead.end]), unit[0], *following)
+
+
+class _NextAmount(NamedTuple):
+    number: float | None
+    unit: Unit
+    joiner: str
+    end: int
+
+
+def _adds(joiner: str, unit: Unit, following: Unit) -> bool:
+    """Whether an amount after another may be more of it: a comma's in another measure describes it ("8 oz, 2 cups
+    grated")."""
+    return joiner != ',' or unit.dimension is following.dimension
+
+
+def _next_amount(text: str, pos: int) -> _NextAmount | None:
+    """The amount with a unit right after another that ends at `pos`; None if there is none."""
+    joiner = _JOINER.match(text, pos)
+    start = joiner.end() if joiner is not None else pos
+    lead = leading_amount(text[start:])
+    if lead is None:
+        return None
+    end = start + lead.end
+    hyphen = text.startswith('-', end)  # "2-oz": there, but not read
+    unit = _unit_at(text, end + hyphen)
+    if unit is None:
+        return None
+    number = None if hyphen else _one_value(text[start:end])
+    return _NextAmount(number, unit[0], '' if joiner is None else joiner.group().strip(), unit[1])
+
+
+def _one_value(number: str) -> float | None:
+    """The one value of a leading number; None for a range, or a number read two ways or not at all."""
+    if _RANGE.match(number) is not None:
+        return None
+    try:
+        return _parse_number(number.strip())
+    except (ValueError, ArithmeticError):
+        return None
+
+
+def _unit_at(text: str, pos: int) -> tuple[Unit, int] | None:
+    """The unit of the table named right at `pos`, longest name first, and where it ends; None if there is none."""
+    words: list[re.Match[str]] = []
+    while len(words) < _MAX_UNIT_WORDS and (word := _SPACED_UNIT_WORD.match(text, words[-1].end() if words else pos)):
+        words.append(word)
+    for count in range(len(words), 0, -1):
+        typed, end = ' '.join(word.group(1) for word in words[:count]), words[count - 1].end()
+        if is_foreign_letter(typed, text, end):
+            return None
+        bare = typed.removesuffix('.')
+        unit = _table_unit(SHORTHAND_UNITS.get(bare) or UNLISTED_ALIASES.get(bare.lower()) or typed)
+        if unit is not None and is_whole_unit_name(typed, text, end):
+            return unit, end
+    return None
+
+
+def _in_system_of(unit: Unit, other: Unit) -> Unit:
+    """`unit`'s twin in the system of `other` ("fl oz" beside a UK pint is the UK one), or `unit` when it has none."""
+    return UNITS.get(f'{other.system}_{_without_system(unit.name)}', unit)
+
+
+def _measures(unit: Unit) -> str | None:
+    """The system a unit is written with; US and UK ones go together, since a spoon has no UK twin."""
+    return 'us' if unit.system == 'uk' else unit.system
+
+
+def _says_again(found: _TwoAmounts, unit: str | None) -> bool:
+    """Whether the second amount is the first in another unit: exactly in one system, as rounded in two."""
+    if found.joiner or found.first is None or found.second is None or not found.first > 0:
+        return False
+    larger, smaller = found.unit, found.second_unit
+    if larger.dimension is Dimension.COUNT or larger.dimension is not smaller.dimension:
+        return False
+    tolerance = _TEXT_TOLERANCE if _measures(larger) == _measures(smaller) else CONVERSION_TOLERANCE
+    line_unit = _table_unit(unit)
+    ends = [larger, _in_system_of(larger, line_unit) if line_unit is not None else larger]
+    return any(
+        math.isclose(found.first * end.factor, found.second * _in_system_of(smaller, end).factor, rel_tol=tolerance)
+        for end in ends
+    )
+
+
+def _unsummed(text: str, unit: str | None) -> bool:
+    """Whether `text` starts with two amounts that are neither one sum nor one amount said twice."""
+    found = _two_amounts(text)
+    return found is not None and compound_amount(text, unit) is None and not _says_again(found, unit)
 
 
 class UnitMismatch(NamedTuple):
@@ -560,23 +736,39 @@ class QuantityTextError(ValueError):
     """Typed quantity text names a number that cannot be stored as it is; the message says why."""
 
 
-def quantity_from_text(quantity_text: str | None, *, unit: str | None = None, allow_range: bool = True) -> float | None:
+def quantity_from_text(
+    quantity_text: str | None, *, unit: str | None = None, allow_range: bool = True, sum_parts: bool = True
+) -> float | None:
     """The quantity a line's typed text gives: its number, or a range's high end; None when it has no number.
 
     Text that is no range and holds exactly one bracketed amount in the line's `unit` gives that amount,
-    so "1 stick (113 g)" on a line in g is 113, as `quantity_text_problem` accepts it.
+    so "1 stick (113 g)" on a line in g is 113, as `quantity_text_problem` accepts it. An amount in two units
+    ("1 lb 2 oz") gives their sum in the larger (`compound_amount`).
 
     This is how a line saved with text alone gets its quantity, so the two always agree (see
     `quantity_text_problem`, which checks a quantity sent alongside the text). Text that can't be read
     ("a pinch", "2 to about 3", "1/0") has no quantity. Raises QuantityTextError for a number that
     can't be decided ("1,000": a thousand or one), a range whose low end is above its high end, a
-    quantity of zero, or a range where `allow_range` is False.
+    quantity of zero, a range where `allow_range` is False, or two amounts that are no one sum ("1 lb 2 cups").
+
+    `sum_parts` False reads the first of two amounts alone, as before they were summed: an export's text keeps its
+    meaning.
     """
     if quantity_text is None or not quantity_text.strip():
         return None
     if (bracketed := _stand_in_amount(quantity_text, unit)) is not None:
         return bracketed
+    if sum_parts and _unsummed(quantity_text, unit):
+        raise QuantityTextError(
+            f'{quantity_text!r} holds more than one amount, and only two units of one measure add up, the larger first '
+            '("1 lb 2 oz"): type one amount and put the rest in the note, or in brackets if it is the same amount again'
+        )
     try:
+        if sum_parts and range_low_end(quantity_text) is None:
+            if (compound := compound_amount(quantity_text, unit)) is not None:
+                if unit is not None and unit.strip() and _table_unit(unit) is None:
+                    raise QuantityTextError(f'{quantity_text!r} is a weight or a volume, but the unit is {unit}')
+                return compound.quantity
         match = _RANGE.match(quantity_text)
         if match is not None:
             lows, highs = _readings(match.group(1)), _readings(match.group(2))

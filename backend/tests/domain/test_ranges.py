@@ -11,6 +11,7 @@ from cpu_time import cpu_time_under
 from recipeasy.domain.ranges import (
     LeadingAmount,
     QuantityTextError,
+    compound_amount,
     leading_amount,
     quantity_from_text,
     quantity_text_problem,
@@ -454,3 +455,112 @@ def test_text_naming_a_unit_on_a_line_with_none_is_a_unit_problem(text, named, o
     assert mismatch is not None
     assert mismatch.message == f'{text!r} is in {named}, but the line has no unit: set the unit to {named}'
     assert mismatch.unit.name == offered  # the unit a form can offer to set
+
+
+# ---- one amount in two units: "1 lb 2 oz" is their sum ----
+
+
+@pytest.mark.parametrize(
+    ('text', 'unit', 'quantity'),
+    [
+        ('1 lb 2 oz', 'lb', 1.125),  # 2/16
+        ('1lb2oz', 'lb', 1.125),
+        ('1 lb. 2 oz.', 'lb', 1.125),
+        ('1 pound 2 ounces', 'pounds', 1.125),
+        ('1 lb 15 oz', 'lb', 1.9375),  # 15/16: near one pound, but no conversion of it
+        ('1½ lb 2 oz', 'lb', 1.625),
+        ('1 lb 0 oz', 'lb', 1),
+        ('0 lb 8 oz', 'lb', 0.5),
+        ('2 kg 300 g', 'kg', 2.3),
+        ('1 l 50 ml', 'l', 1.05),
+        ('1 cup 2 tbsp', 'cup', 1.125),  # 16 tbsp in a cup
+        ('1 cup 2 tbsp', None, 1.125),
+        ('1 cup 2 T', 'cup', 1.125),
+        ('1 cup 1 t', 'cup', 1 + 1 / 48),  # 48 tsp in a cup
+        ('1 cup 2 tbs', 'cup', 1.125),
+        ('1 pint 4 fl oz', 'pint', 1.25),  # 16 fl oz in a US pint
+        ('1 pint 5 fl oz', 'uk_pint', 1.25),  # 20 in a UK one
+        ('1 כוס 2 כפות', 'il_cup', 1.125),  # 30 of 240 ml
+        ('חצי ק"ג 100 גרם', 'kg', 0.6),
+        ('1 lb 2 oz, trimmed', 'lb', 1.125),
+        ('1 lb 2 oz (510 g)', 'lb', 1.125),
+        ('1 lb 2 oz (510 g)', 'g', 510),  # the bracket is the amount in the line's unit
+        ('1 lb 2 oz/510 g', 'lb', 1.125),
+    ],
+)
+def test_an_amount_in_two_units_is_their_sum(text, unit, quantity):
+    assert quantity_from_text(text, unit=unit) == pytest.approx(quantity, rel=1e-12)
+    assert quantity_text_problem(text, quantity, unit) is None
+
+
+@pytest.mark.parametrize(
+    ('text', 'unit'),
+    [
+        ('1 lb 2 cups', 'lb'),  # a weight and a volume
+        ('1 cup 120 g', 'cup'),
+        ('2 oz 1 lb', 'oz'),  # the smaller unit first
+        ('1 lb 2 lb', 'lb'),
+        ('1 lb 20 oz', 'lb'),  # more than the pound it would be part of
+        ('1 lb 200 g', 'lb'),  # two systems
+        ('1/3 cup 5 tbsp', 'cup'),  # 5.33 tbsp are the third of a cup: said again, or added?
+        ('1 lb 2 oz 3 g', 'lb'),  # three parts
+        ('1 lb 2-3 oz', 'lb'),  # ranges
+        ('1-2 lb 3 oz', 'lb'),
+        ('1 lb 2 oz - 1 lb 4 oz', 'lb'),
+        ('1 lb 2-oz', 'lb'),
+        ('1 kg 1,250 g', 'kg'),  # a thousand, or one and a quarter
+        ('1 cup plus 2 tbsp', 'cup'),
+        ('1 cup, plus 2 tbsp', 'cup'),
+        ('1 cup + 2 tbsp', 'cup'),
+        ('1 cup less 2 tbsp', 'cup'),
+        ('1 cup, 2 tbsp', 'cup'),
+        ('1 stick 2 tbsp', 'stick'),
+        ('1 ק"ג ו-200 גרם', 'kg'),
+    ],
+)
+def test_two_amounts_that_are_not_one_sum_are_refused_never_cut(text, unit):
+    assert compound_amount(text, unit) is None
+    with pytest.raises(QuantityTextError, match='more than one amount'):
+        quantity_from_text(text, unit=unit)
+
+
+@pytest.mark.parametrize(
+    ('text', 'unit', 'quantity'),
+    [
+        ('1 cup 240 ml', 'cup', 1),  # the same amount again, 236.6 ml rounded
+        ('1 pint 570 ml', 'uk_pint', 1),  # 568 ml
+        ('1 lb 16 oz', 'lb', 1),
+        ('½ lb 8 oz', 'lb', 0.5),
+        ('8 oz, 2 cups grated', 'oz', 8),
+        ('1 lb 80/20', 'lb', 1),
+        ('2 (6 oz) fillets', None, 2),
+        ('250g-300g', 'g', 300),
+    ],
+)
+def test_a_number_that_adds_nothing_leaves_the_amount_as_it_reads(text, unit, quantity):
+    assert compound_amount(text, unit) is None
+    assert quantity_from_text(text, unit=unit) == quantity
+
+
+def test_an_amount_in_two_units_must_give_the_quantity():
+    problem = quantity_text_problem('1 lb 2 oz', 1, 'lb')
+    assert problem == "'1 lb 2 oz' reads 1.125, but the quantity is 1"
+    # Saved before the two were summed, as the pound alone: it still loads.
+    assert quantity_text_problem('1 lb 2 oz', 1, 'lb', stored=True) is None
+    assert quantity_text_problem('1 lb 2 oz', 1.125, 'lb', stored=True) is None
+    assert quantity_text_problem('1 lb 2 oz', 3, 'lb', stored=True) is not None
+
+
+def test_an_export_reads_an_amount_in_two_units_as_it_was_read():
+    assert quantity_from_text('1 lb 2 oz', unit='lb', sum_parts=False) == 1
+    assert quantity_from_text('1 lb 2 cups', unit='lb', sum_parts=False) == 1
+
+
+def test_an_amount_in_two_units_is_no_number_of_cans():
+    with pytest.raises(QuantityTextError, match='cans'):
+        quantity_from_text('1 lb 2 oz', unit='cans')
+
+
+def test_an_amount_in_two_units_on_a_line_in_another_offers_the_larger():
+    found = text_unit_problem('1 lb 2 oz', None)
+    assert found is not None and found.unit.name == 'lb'

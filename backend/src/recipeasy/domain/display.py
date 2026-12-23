@@ -63,6 +63,8 @@ must be the typed form of `quantity` and `unit` (see `ranges`): its numbers are 
   supplies the noun. Converted to grams it gets its unit ("300 g"). So does a count whose unit is
   `piece`, or the name's own noun ("2 eggs" of Egg, which would otherwise read "2 eggs Egg"), once
   `name_follows_count` strips its unit's word (#124); the name is then inflected for the count.
+- An amount typed in two units ("1 lb 2 oz", 1.125 lb) is shown in both when shown as entered, scaled too: "2 lb 4
+  oz", never "1¼ lb". Each is whole but the smaller, which takes the rounding of its unit.
 - A sub-recipe multiple (unit "x", any other spelling of it, or a bare number on a sub-recipe line)
   is shown as times the batch, "3×", to 0.01 with trailing zeros
   dropped ("2.5×", "0.75×", "<0.01×"), and never converted: a batch is not a count, so 0.75× must
@@ -104,7 +106,7 @@ from fractions import Fraction
 
 from recipeasy.domain.catalogue import MeasuredAs, UnknownWeight
 from recipeasy.domain.inflection import fold_unit
-from recipeasy.domain.ranges import scaled_low_end
+from recipeasy.domain.ranges import compound_amount, scaled_low_end
 from recipeasy.domain.recipe import IngredientLine, asks_for_multiple
 from recipeasy.domain.units import (
     GRAM,
@@ -352,7 +354,11 @@ def display_line(
         low_end = scaled_low_end(line.quantity_text, line.quantity, line.scaled_by)
         # As for a known unit: a range shown by its high end alone says so.
         return replace(shown, note=DisplayNote.UNREADABLE_RANGE) if low_end is not None else shown
-    high = _format(*_convert(Quantity(line.quantity, unit), preference, density, weight_per_item, weight_unknown))
+    converted, note = _convert(Quantity(line.quantity, unit), preference, density, weight_per_item, weight_unknown)
+    if converted.unit == unit and _preferred_unit(unit.dimension, preference) != unit:  # as entered
+        if (in_parts := _in_parts(line, unit, note)) is not None:
+            return in_parts
+    high = _format(converted, note)
     low_end = scaled_low_end(line.quantity_text, line.quantity, line.scaled_by)
     if low_end is not None and math.isnan(low_end):
         high = replace(high, note=DisplayNote.UNREADABLE_RANGE)
@@ -370,6 +376,27 @@ def display_line(
     same = low_number == high_number or (low.less_than and low.amount == high.amount)
     text = high.text if same else f'{low_number}\u2013{high.text}'
     return DisplayRange(low=low, high=high, text=text, note=high.note)
+
+
+def _in_parts(line: IngredientLine, unit: Unit, note: DisplayNote | None) -> DisplayQuantity | None:
+    """A line typed in two units in both of them, "1 lb 2 oz" (x 2: "2 lb 4 oz"); None for any other line.
+
+    Nor for one whose number is not the text's sum: saved before the two were summed, it is what its number says.
+    """
+    parts = None if line.quantity_text is None else compound_amount(line.quantity_text, line.unit)
+    if parts is None or parts.unit != unit or line.quantity is None or line.quantity >= _EXPONENT_FROM:
+        return None
+    if not math.isclose(parts.quantity * line.scaled_by, line.quantity, rel_tol=1e-6):
+        return None
+    ratio = unit.factor / parts.smaller.factor
+    whole = math.floor(line.quantity)
+    rest = _format(Quantity((line.quantity - whole) * ratio, parts.smaller))
+    if math.isclose(rest.amount * rest.unit.factor, unit.factor):  # 15.9 oz rounds to 16: another pound
+        whole, rest = whole + 1, _format(Quantity(0.0, parts.smaller))
+    if whole == 0:
+        return replace(rest, note=note)
+    larger = _make(float(whole), unit, number_text, note)
+    return larger if rest.amount == 0 or rest.less_than else replace(larger, text=f'{larger.text} {rest.text}')
 
 
 def display_measured(

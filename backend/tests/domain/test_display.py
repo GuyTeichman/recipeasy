@@ -1009,3 +1009,34 @@ def test_a_count_whose_weight_is_too_large_is_not_shown_count_first():
     # 1e300 x 50 g = 5e301 g = 5e298 kg.
     shown = display_count_first(ingredient(1e300, 'egg', None), weight_per_item=50)
     assert (shown.count.text, shown.weight.text) == ('1e+300 eggs', '5e+298 kg')
+
+
+# ---- an amount typed in two units ----
+
+
+@pytest.mark.parametrize(
+    ('typed', 'unit', 'quantity', 'scaled_by', 'shown'),
+    [
+        ('1 lb 2 oz', 'lb', 1.125, 1, '1 lb 2 oz'),
+        ('1 lb 2 oz', 'lb', 1.125, 2, '2 lb 4 oz'),  # 18 oz x 2 = 36 = 32 + 4
+        ('1 lb 2 oz', 'lb', 1.125, 0.5, '9 oz'),
+        ('1 lb 8 oz', 'lb', 1.5, 2, '3 lb'),
+        ('1 lb 2 oz', 'lb', 1.125, 1 / 3, '6 oz'),
+        ('1 lb 2 oz', 'lb', 1.125, 8 / 9, '1 lb'),  # 16 oz, a float error short of the pound
+        ('1 cup 2 tbsp', 'us_cup', 1.125, 3, '3 cups 6 tbsp'),
+        ('2 kg 300 g', 'kg', 2.3, 1, '2 kg 300 g'),
+        ('1 lb 2 oz', 'lb', 1, 1, '1 lb'),  # stored before the two were summed: its number, not its text
+    ],
+)
+def test_an_amount_in_two_units_is_shown_in_both_as_entered(typed, unit, quantity, scaled_by, shown):
+    entered = IngredientLine(
+        id='l', position=0, quantity_text=typed, quantity=quantity * scaled_by, unit=unit, scaled_by=scaled_by
+    )
+    assert display_line(entered, AS_ENTERED).text == shown
+
+
+def test_an_amount_in_two_units_is_converted_as_one():
+    entered = IngredientLine(id='l', position=0, quantity_text='1 lb 2 oz', quantity=1.125, unit='lb')
+    assert display_line(entered, METRIC_WEIGHT).text == '510 g'  # 18 x 28.349523125 = 510.29
+    kilos = IngredientLine(id='l', position=0, quantity_text='2 kg 300 g', quantity=2.3, unit='kg')
+    assert display_line(kilos, METRIC_WEIGHT).text == '2.3 kg'

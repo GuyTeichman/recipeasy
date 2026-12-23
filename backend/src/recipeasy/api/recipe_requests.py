@@ -66,8 +66,9 @@ class ExtraYieldIn(BaseModel):
 
 QUANTITY_DESCRIPTION = (
     "For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it "
-    "read from `quantity_text` (a number, a range's high end, or a lone bracketed amount in `unit`; null when the "
-    "text has none; refused when the text names another unit than `unit`, as '1/2 cup' on a line in g)"
+    "read from `quantity_text` (a number, a range's high end, an amount in two units as their sum ('1 lb 2 oz' in lb "
+    'is 1.125), or a lone bracketed amount in `unit`; null when the text has none; refused when the text names another '
+    "unit than `unit`, as '1/2 cup' on a line in g)"
 )
 
 
