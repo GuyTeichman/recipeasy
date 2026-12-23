@@ -126,13 +126,13 @@ def test_what_was_bought_for_last_weeks_cake_is_not_ticked_for_a_new_recipe(page
     left = page.get_by_text(re.compile('left to buy'))
     butter = page.get_by_role('checkbox', name=re.compile('^Test butter'))
     page.goto(f'{server.url}/recipes/{cake}')
-    page.get_by_role('link', name='Add to shopping list').click()
+    page.get_by_role('link', name='Add to list').click()
     for name, still in [('Test butter', 2), ('Test flour', 1), ('Test lemon', 0)]:
         page.get_by_role('checkbox', name=re.compile(f'^{name}')).click()
         expect(left).to_have_text(f'For 1 recipe · {still} left to buy')
 
     page.goto(f'{server.url}/recipes/{brownies}')
-    page.get_by_role('link', name='Add to shopping list').click()
+    page.get_by_role('link', name='Add to list').click()
     expect(left).to_have_text('For 2 recipes · 1 left to buy')  # 170 g of butter, 100 g of it ticked
     expect(butter).not_to_be_checked()
     page.get_by_text('Recipes, scales and units').click()
