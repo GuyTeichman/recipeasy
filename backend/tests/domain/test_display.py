@@ -984,3 +984,28 @@ def test_a_scaled_israeli_amount_is_shown_by_its_label(quantity, unit, text, fac
 def test_an_israeli_cup_shows_as_240_ml_under_metric_volume():
     # 1½ Israeli cups = 1.5 x 240 = 360 ml.
     assert display_line(ingredient(1.5, 'il_cup', 'כוס וחצי'), METRIC_VOLUME).text == '360 ml'
+
+
+# --- absurdly large amounts (#327) -------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ('amount', 'unit', 'preference', 'kwargs', 'expected'),
+    [
+        (999_999_999_999_999, 'cup', AS_ENTERED, {}, '999999999999999 cups'),  # the last written out
+        (1e15, 'cup', AS_ENTERED, {}, '1e+15 cups'),
+        (1e27, 'g', AS_ENTERED, {}, '1e+24 kg'),  # past the 28 digits Decimal keeps
+        (1e308, 'kg', METRIC_WEIGHT, {}, '1e+308 kg'),  # 1e311 g is more than a float holds: as entered
+        (1e308, 'egg', METRIC_WEIGHT, {'weight_per_item': 50}, '1e+308 eggs'),  # 5e309 g is too
+        (1e308, 'ml', METRIC_WEIGHT, {'density': 0.5}, '5e+304 kg'),
+    ],
+)
+def test_an_absurdly_large_amount_is_shown_with_an_exponent(amount, unit, preference, kwargs, expected):
+    assert text(amount, unit, preference, **kwargs) == expected
+
+
+def test_a_count_whose_weight_is_too_large_is_not_shown_count_first():
+    assert display_count_first(ingredient(1e308, 'egg', None), weight_per_item=50) is None
+    # 1e300 x 50 g = 5e301 g = 5e298 kg.
+    shown = display_count_first(ingredient(1e300, 'egg', None), weight_per_item=50)
+    assert (shown.count.text, shown.weight.text) == ('1e+300 eggs', '5e+298 kg')

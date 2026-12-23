@@ -69,7 +69,7 @@ from recipeasy.domain.ingredient_parser import amount_word
 from recipeasy.domain.names import name_key
 from recipeasy.domain.ranges import scaled_low_end
 from recipeasy.domain.recipe import IngredientLine
-from recipeasy.domain.scaling import ScaledTree
+from recipeasy.domain.scaling import ScaledTree, ScalingError
 from recipeasy.domain.translation import Translation, kitchen_weights, translate_total
 from recipeasy.domain.units import Dimension, Unit, UnknownUnitError, get_unit
 
@@ -281,7 +281,8 @@ def combined_shopping_list(
     trees: Sequence[ScaledTree], ingredient: IngredientOf, kitchen: Region | None = None
 ) -> ShoppingList:
     """One list for several scaled trees, each a chosen recipe: every item summed across all of them by the
-    one-recipe rules, with each chosen recipe's share of it. A part's `source` is its tree's place in `trees`."""
+    one-recipe rules, with each chosen recipe's share of it. A part's `source` is its tree's place in `trees`.
+    ScalingError, naming the ingredient, for amounts that add up to more than a float holds."""
     flagged: list[FlaggedSubRecipe] = []
     by_ingredient: dict[str, list[_Found]] = {}
     for source, tree in enumerate(trees):
@@ -353,6 +354,7 @@ def _item(
 ) -> ShoppingItem:
     name = ingredient.name if ingredient is not None else (found[0].part.line.ingredient_name or '')
     required, optional = _split(found, ingredient, kitchen)
+    _require_finite(name, required, optional)
     # A count the whole list cannot weigh is counted in every share too, so the shares read as the total does
     # ("7.5 lemons: Cake 3, Tart 4.5"), not one in grams beside another in lemons.
     regional = _regional(ingredient)
@@ -364,6 +366,15 @@ def _item(
     # Each share of eggs in the kitchen's own is in the total's size and steps, so the shares add up to the total.
     shares = _in_total_size(shares, required, optional, ingredient, kitchen)
     return ShoppingItem(ingredient_id, name, required, optional, by_source=tuple(shares))
+
+
+def _require_finite(name: str, *found: Amounts) -> None:
+    """Refuse totals that overflowed (two lines of 1e308 g): infinity is no amount to buy. A share of one that did not
+    is no larger, so only the whole item's are checked."""
+    for total in (total for amounts in found for total in amounts.totals if not isinstance(total, WordTotal)):
+        entered = total.entered.amount if isinstance(total, Total) and total.entered is not None else 0.0
+        if not (math.isfinite(total.amount) and math.isfinite(entered)):
+            raise ScalingError(f'the amounts of {name!r} add up to more than can be shown; check its lines')
 
 
 _Counted = dict[_CountKey, UnknownWeight]

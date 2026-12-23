@@ -829,6 +829,8 @@ def _yield(draft: dict[str, Any], reply: Transcription) -> None:
     unread = as_label and 'yield_quantity' not in fields and fields.get('yield_label') != yield_text
     if (trimmed or unread) and not from_notes:
         # Text the reading left out, or a yield beside servings that could not be read: kept, never dropped.
+        if len(written) > draft_schema.MAX_TEXT:
+            written = ' '.join(written.split())  # so a run of spaces does not push its words past the notes' limit
         _add_note(draft, written, low=low)
 
 
@@ -861,17 +863,28 @@ _NUMBER_WORD = re.compile(r'([^\W\d_]+)(?=\s)')
 # Where a yield's unit ends: a bracket, a comma or semicolon, or a spaced dash.
 _UNIT_END = re.compile(r'\s*[(,;]|\s[-–—]\s')
 _MAX_YIELD_UNIT_WORDS = 3
+# How much of a yield text is read for its amount and unit, which come first: far past any that would be kept.
+_MAX_STATED_YIELD = draft_schema.MAX_NAME * 2
 _YIELD_LINE = re.compile(r'\s*(?:yields?|makes)\b', re.IGNORECASE)
 
 
 def _stated_yield(text: str) -> tuple[float, str, bool] | None:
     """A yield as a page states it, "Yield 1 Qt (3 1/2 cups) …" or "Makes two 8" layers", as (quantity, unit,
-    whether text was left out); None unless it is one number then a unit of at most three words."""
+    whether text was left out); None unless it is one number then a unit of at most three words.
+
+    Read with its whitespace collapsed and its length capped, as `split_yields` reads: the text is the model's, and the
+    regexes would backtrack over a long run of spaces for seconds (#267). Text past the cap counts as left out.
+    """
+    flat = ' '.join(text.split())
+    text = flat[:_MAX_STATED_YIELD]
+    cut = len(flat) > len(text)
     if (cue := _YIELD_CUE.match(text)) is not None:
         text = text[cue.end() :]
     if (word := _NUMBER_WORD.match(text)) is not None and word.group(1).casefold() in _NUMBER_WORDS:
         text = _NUMBER_WORDS[word.group(1).casefold()] + text[word.end() :]
     end = _UNIT_END.search(text)
+    if end is None and cut:
+        return None  # its unit does not end within the cap: too long to be one
     head, rest = (text[: end.start()], text[end.start() :]) if end is not None else (text, '')
     number = leading_amount(head)
     if number is None or number.low_unit is not None or range_low_end(head[: number.end]) is not None:
@@ -885,7 +898,7 @@ def _stated_yield(text: str) -> tuple[float, str, bool] | None:
         return None
     if len(unit.split()) > _MAX_YIELD_UNIT_WORDS or not (unit[0].isalpha() or unit[0].isdigit()):
         return None
-    return quantity, unit, bool(rest.strip())
+    return quantity, unit, cut or bool(rest.strip())
 
 
 def _yield_line(*texts: str | None) -> str | None:

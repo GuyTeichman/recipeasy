@@ -206,6 +206,35 @@ function failureText(error: unknown, place: (index: number) => string = () => ''
   return 'Not saved. Check that the server is running, then try again.';
 }
 
+/** Says that some of the base's ingredients are not compared yet, and where to fix them (#318). */
+function UnreadNote({
+  base,
+  onBasePage,
+}: {
+  base: VariantProposalOut['base'];
+  onBasePage: boolean;
+}) {
+  const count = base.unread_lines.length;
+  if (count === 0) return null;
+  const one = count === 1;
+  return (
+    <div className="review-note">
+      <p>
+        {one ? '1 ingredient' : `${count} ingredients`} of {onBasePage ? 'this recipe' : base.title}{' '}
+        can’t be compared yet, marked below. If the variation replaces {one ? 'it' : 'one of them'},
+        that may show as “Added” until you fix {one ? 'it' : 'them'}{' '}
+        {onBasePage ? (
+          'in the ingredients of this page and save progress.'
+        ) : (
+          <>
+            in <Link to={`/imports/${base.import_id}`}>the review of {base.title}</Link>.
+          </>
+        )}
+      </p>
+    </div>
+  );
+}
+
 /** The proposal: each ingredient and step with what it was, what it becomes, and a way to re-pair it. */
 export function ProposalView({
   proposal,
@@ -213,6 +242,7 @@ export function ProposalView({
   names,
   recipeTitles,
   pairs,
+  onBasePage = false,
   onPair,
 }: {
   proposal: VariantProposalOut;
@@ -220,6 +250,8 @@ export function ProposalView({
   names: ReadonlyMap<string, string>;
   recipeTitles: ReadonlyMap<string, string>;
   pairs: Pairs;
+  /** Shown on the base's own review page. */
+  onBasePage?: boolean;
   onPair: (kind: 'line' | 'step', draftIndex: number, choice: string) => void;
 }) {
   const rows = proposalRows(proposal, draft, names, recipeTitles);
@@ -236,6 +268,7 @@ export function ProposalView({
           ` ${guesses === 1 ? 'One pairing is a guess' : `${guesses} pairings are guesses`}: check ${guesses === 1 ? 'it' : 'them'}.`}
       </p>
       <h4>Ingredients</h4>
+      <UnreadNote base={proposal.base} onBasePage={onBasePage} />
       <ProposalList
         rows={rows.lines}
         kind="line"
@@ -316,7 +349,7 @@ function ProposalList({
                   onChange={(event) => onPair(kind, row.draftIndex!, event.target.value)}
                 >
                   {choices.map((choice) => (
-                    <option key={choice.value} value={choice.value}>
+                    <option key={choice.value} value={choice.value} disabled={choice.disabled}>
                       {choice.label}
                     </option>
                   ))}
@@ -754,6 +787,7 @@ export function SaveWithVariations({
                     names={names}
                     recipeTitles={recipeTitles}
                     pairs={pairs}
+                    onBasePage
                     onPair={(...choice) =>
                       updateChoices(item.id, {
                         base: null,

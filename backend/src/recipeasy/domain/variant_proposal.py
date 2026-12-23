@@ -72,8 +72,10 @@ __all__ = [
     'ProblemReason',
     'Proposal',
     'StepPairing',
+    'UnreadLine',
     'propose',
     'read_draft',
+    'unread_lines',
 ]
 
 META_FIELDS = ('work_time_s', 'total_time_s', 'complexity', 'measured_weight_g')
@@ -142,6 +144,17 @@ class DraftReading:
     cut_off: bool = False  # the document begins or ends within it
     line_count: int = 0  # every line and step of the draft, the ones left out with a problem too
     step_count: int = 0
+
+
+@dataclass(frozen=True)
+class UnreadLine:
+    """A line of a base's draft left out of its reading with a problem (#318): shown, but never paired or guessed at."""
+
+    index: int  # its place in the draft
+    text: str
+    reason: ProblemReason
+    after_line_id: str | None  # the line read just before it; None when it comes first
+    group_label: str | None
 
 
 Change = Literal['same', 'rescale', 'replace', 'swap', 'add', 'remove', 'kept']
@@ -242,6 +255,29 @@ def read_draft(draft: Mapping[str, Any], *, recipe_id: str, mint: Callable[[str,
         line_count=len(draft.get('lines') or ()),
         step_count=len(draft.get('steps') or ()),
     )
+
+
+def unread_lines(draft: Mapping[str, Any], reading: DraftReading) -> tuple[UnreadLine, ...]:
+    """The lines `reading` left out of the draft it was made from, in order, each with where it sits."""
+    raw_lines = draft.get('lines') or ()
+    found = []
+    for problem in reading.problems:
+        if problem.part != 'line' or problem.index is None:
+            continue
+        raw = raw_lines[problem.index]
+        text = raw.get('text') or raw.get('name') or f'line {problem.index + 1}'
+        if problem.reason is ProblemReason.NO_INGREDIENT and raw.get('name'):
+            # As the cook has it now: the amount may have been edited since the source's words were read.
+            text = ' '.join(part for part in (raw.get('quantity_text'), raw['name']) if part)
+            text += f', {raw["prep_note"]}' if raw.get('prep_note') else ''
+            text += ' (optional)' if raw.get('optional') else ''
+        before = [
+            line.id for line, at in zip(reading.recipe.lines, reading.line_index, strict=True) if at < problem.index
+        ]
+        found.append(
+            UnreadLine(problem.index, text, problem.reason, before[-1] if before else None, raw.get('group_label'))
+        )
+    return tuple(found)
 
 
 def _unsure_parts(raw: Mapping[str, Any]) -> list[str]:
@@ -437,6 +473,7 @@ def propose(
     new_id: Callable[[], str],
     line_pairs: Mapping[int, str | None] | None = None,
     step_pairs: Mapping[int, str | None] | None = None,
+    base_unread: Sequence[UnreadLine] = (),
 ) -> Proposal:
     """The patch that turns `base` into the draft, with how each line and step was paired and what is left out.
 
@@ -447,9 +484,12 @@ def propose(
     `line_pairs` and `step_pairs` are the cook's own pairings, by the draft's line or step index: the base line or
     step it is (certain, basis 'cook'), or None for none (an added one). They come first; the rest pair as above.
     An index the reading left out, or an id the base does not have, is the caller's to refuse: it is ignored here.
+
+    `base_unread` are the lines of the base's draft that `base` is without: no swap is guessed for a draft
+    line that may replace one, by its group.
     """
     problems = list(draft.problems)
-    builder = _Builder(base, draft, whole, category_of, new_id)
+    builder = _Builder(base, draft, whole, category_of, new_id, base_unread)
     builder.fix_pairs(line_pairs or {}, step_pairs or {})
     builder.pair_lines()
     builder.hold_unread_lines()  # before swaps: a held line is never swapped for another
@@ -548,9 +588,11 @@ class _Builder:
         whole: bool,
         category_of: Callable[[str], str | None],
         new_id: Callable[[], str],
+        base_unread: Sequence[UnreadLine] = (),
     ) -> None:
         self.base, self.draft, self.whole = base, draft, whole
         self.category_of, self.new_id = category_of, new_id
+        self.base_unread = base_unread
         self.blines, self.dlines = base.lines, draft.recipe.lines
         self.bsteps, self.dsteps = base.steps, draft.recipe.steps
         self.line_of_draft: dict[int, int] = {}  # draft line -> base line
@@ -602,9 +644,12 @@ class _Builder:
         self.line_basis[d] = (certain, basis)
 
     def _same_group(self, b: int, d: int) -> bool:
+        return self._group_fits(_group(self.blines[b]), d)
+
+    def _group_fits(self, base_group: str, d: int) -> bool:
         draft_group = _group(self.dlines[d])
         # A changes-only draft often transcribes a line without its group: it may be any of the base's.
-        return draft_group == _group(self.blines[b]) or (not self.whole and not draft_group)
+        return draft_group == base_group or (not self.whole and not draft_group)
 
     def pair_lines(self) -> None:
         """Pair by ingredient in its group (certain), then across groups or with no group given (a guess)."""
@@ -655,8 +700,13 @@ class _Builder:
             rank[key] = rank.get(key, 0) + 1
         return slots
 
+    def _may_replace_unread(self, d: int) -> bool:
+        """Whether a base line not read yet, of a group the draft line may belong to, could be the one it replaces."""
+        return any(self._group_fits(fold(unread.group_label or ''), d) for unread in self.base_unread)
+
     def pair_swaps(self) -> None:
-        """Pair the rest as swaps, by place and top category; a held line takes no part."""
+        """Pair the rest as swaps, by place and top category; a held line takes no part, nor does a draft line that may
+        replace a base line not read yet: another base line would be a guess the data does not support (rule 7)."""
         base_slots = self._line_slots(self.blines, self.line_of_base, True)
         # A line the cook left unpaired takes no place: it must not shift where the others sit.
         draft_slots = self._line_slots(self.dlines, self.line_of_draft, False, self.fixed_lines)
@@ -682,7 +732,11 @@ class _Builder:
             return int(place) + int(category), basis
 
         free_b = [b for b in range(len(self.blines)) if b not in self.line_of_base and b not in self.held]
-        free_d = [d for d in range(len(self.dlines)) if d not in self.line_of_draft and d not in self.fixed_lines]
+        free_d = [
+            d
+            for d in range(len(self.dlines))
+            if d not in self.line_of_draft and d not in self.fixed_lines and not self._may_replace_unread(d)
+        ]
         scores = {(b, d): score(b, d) for b in free_b for d in free_d}
         for (b, d), (value, basis) in scores.items():
             if value == 0:

@@ -17,7 +17,8 @@ is left out. Nothing is stored; the web app keeps the selection in its own URL.
 """
 
 import sqlite3
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Annotated, Literal
 
@@ -404,7 +405,8 @@ def get_combined_shopping_list(conn: Connection, body: CombinedShoppingListIn) -
             )
         ingredient = _ingredients(conn)
         kitchen = settings_repo.kitchen_region(conn)
-        found = combined_shopping_list([c.tree for c in chosen], ingredient, kitchen)
+        with _out_of_range_as_409():
+            found = combined_shopping_list([c.tree for c in chosen], ingredient, kitchen)
         units = body.units
 
         def amounts(of: Amounts, food: Ingredient | None) -> SourcedAmountsView:
@@ -465,7 +467,8 @@ def _build(
     chosen = _scaled(conn, recipe, variant, factor, yield_amount, yield_unit)
     ingredient = _ingredients(conn)
     kitchen = settings_repo.kitchen_region(conn)
-    found = shopping_list(chosen.tree, ingredient, kitchen)
+    with _out_of_range_as_409():
+        found = shopping_list(chosen.tree, ingredient, kitchen)
 
     def amounts(of: Amounts, food: Ingredient | None) -> ShoppingAmountsView:
         return ShoppingAmountsView(
@@ -529,12 +532,19 @@ def _scaled(
         library = resolution_repo.library(conn)
     # A patch cannot change the yield, so the base's yield gives the factor for a variant too (as in the view).
     top_factor = scale_factor(recipe, factor, yield_amount, yield_unit, leaveners, at)
-    try:
+    with _out_of_range_as_409():
         resolved = resolve(recipe, variant, library)
         tree = scale_resolved(resolved, top_factor, leavening_ingredient_ids=leaveners)
+    return _Chosen(top_factor, resolved, tree)
+
+
+@contextmanager
+def _out_of_range_as_409() -> Iterator[None]:
+    """Answer 409, as the recipe view does, when a scaled amount or a total is out of range (ScalingError)."""
+    try:
+        yield
     except ScalingError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
-    return _Chosen(top_factor, resolved, tree)
 
 
 def _ingredients(conn: sqlite3.Connection) -> Callable[[str], Ingredient | None]:

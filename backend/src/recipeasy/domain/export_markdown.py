@@ -16,6 +16,7 @@ Text is the cook's (or an imported page's), so it is escaped: Markdown punctuati
 an image, HTML or a heading is backslash-escaped, which a renderer shows as the plain character (rule 8).
 """
 
+import math
 import re
 import unicodedata
 from collections.abc import Mapping, Sequence
@@ -27,6 +28,7 @@ from recipeasy.domain.display import (
     display_quantity,
     display_servings,
     name_follows_count,
+    number_text,
     typed_amount,
 )
 from recipeasy.domain.inflection import counted_name, line_name
@@ -351,7 +353,8 @@ def _line_grams(line: IngredientLine, densities: Mapping[str, float | None]) -> 
     if line.normalised_unit == 'g':
         return _grams(line.normalised_quantity)
     density = densities.get(line.ingredient_id) if line.ingredient_id else None
-    return _grams(line.normalised_quantity * density) if density else None
+    grams = line.normalised_quantity * density if density else None
+    return _grams(grams) if grams is not None and math.isfinite(grams) else None  # 1.5e308 ml of syrup: unknown
 
 
 def _step(number: int, step: Step) -> str:
@@ -402,7 +405,7 @@ def _grams(grams: float) -> str:
 
 
 def _number(value: float) -> str:
-    return f'{value:g}' if value != int(value) else str(int(value))
+    return f'{value:g}' if value != int(value) else number_text(value)
 
 
 def _slug(title: str) -> str:

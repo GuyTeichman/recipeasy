@@ -7024,6 +7024,45 @@
         "title": "BaseStepOut",
         "description": "A step of the base, as a proposal shows it."
       },
+      "BaseUnreadLineOut": {
+        "properties": {
+          "index": {
+            "type": "integer",
+            "title": "Index",
+            "description": "Its index in the base draft's `lines`"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ProblemReason",
+            "description": "'no_ingredient' when it is not matched to your catalogue yet: it may be there under another name"
+          },
+          "after_line_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "A lowercase uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Line Id",
+            "description": "The `base_lines` line just before it; null when it comes first"
+          }
+        },
+        "type": "object",
+        "required": [
+          "index",
+          "text",
+          "reason",
+          "after_line_id"
+        ],
+        "title": "BaseUnreadLineOut",
+        "description": "A line of a base still in review that the comparison is without, until it is fixed in the base's review."
+      },
       "Body_add_step_photo": {
         "properties": {
           "file": {
@@ -12133,6 +12172,14 @@
             "type": "array",
             "title": "Problems",
             "description": "What a save of this base would be refused for now (#323), to fix in its own review; a part's index is in the base's draft. Empty for a saved recipe"
+          },
+          "unread_lines": {
+            "items": {
+              "$ref": "#/components/schemas/BaseUnreadLineOut"
+            },
+            "type": "array",
+            "title": "Unread Lines",
+            "description": "The base draft's lines that `problems` keeps out of `base_lines` (#318), in order: a line the proposal adds may replace one. Empty for a saved recipe"
           }
         },
         "type": "object",
@@ -12142,7 +12189,8 @@
           "title",
           "import_id",
           "import_updated_at",
-          "problems"
+          "problems",
+          "unread_lines"
         ],
         "title": "ProposalBaseOut",
         "description": "What the proposal was made against."

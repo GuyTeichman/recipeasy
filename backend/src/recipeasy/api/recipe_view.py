@@ -34,6 +34,7 @@ from recipeasy.domain.display import (
     display_quantity,
     display_servings,
     name_follows_count,
+    number_text,
     typed_amount,
 )
 from recipeasy.domain.inflection import counted_name, line_name
@@ -716,7 +717,7 @@ def _number(value: float | None) -> str:
     """'36', '31.25': at most two decimals, no trailing zeros."""
     if value is None or not math.isfinite(value):
         return ''
-    return f'{value:.2f}'.rstrip('0').rstrip('.')
+    return number_text(value)
 
 
 def _invalid(loc: tuple[str | int, ...], message: str) -> RequestValidationError:
