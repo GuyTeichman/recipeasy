@@ -1,11 +1,12 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient } from '@tanstack/react-query';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type {
   DerivedTagGuideOut,
   DerivedTagsOut,
   SearchHitOut,
 } from '../api/generated/recipeasy.schemas';
+import { reportReachable } from '../offline/connection';
 import { renderApp, requestedUrls, stubApi } from '../test/render';
 import { tagOut } from '../test/builders';
 
@@ -429,6 +430,19 @@ describe('search page', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not search.');
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(searches(fetchMock)).toHaveLength(2));
+  });
+
+  it('says it needs a connection while the app is offline, not to check the server', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Promise.reject(new TypeError('Failed to fetch'))),
+    );
+    reportReachable(false);
+    renderApp('/search');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Search needs a connection.');
+    expect(alert).not.toHaveTextContent('server is running');
+    expect(within(alert).getByRole('button', { name: 'Try again' })).toBeEnabled();
   });
 });
 

@@ -7,6 +7,7 @@ import {
   type SearchRecipesQueryError,
 } from '../api/generated/recipeasy';
 import type { DerivedTagGuideOut, SearchHitOut } from '../api/generated/recipeasy.schemas';
+import { useOffline } from '../offline/connection';
 import { EditLink } from '../offline/OfflineParts';
 import { formatDuration } from '../recipe/format';
 import { DerivedTags } from '../search/DerivedTags';
@@ -151,6 +152,7 @@ function Results({
   state: SearchState;
   onClearFilters: () => void;
 }) {
+  const offline = useOffline();
   if (search.isPending) return <p role="status">Searching…</p>;
   if (search.isError) {
     if (search.error.status === 422)
@@ -164,7 +166,11 @@ function Results({
       );
     return (
       <div role="alert" className="inline-error">
-        <p>Could not search. Check that the server is running, then try again.</p>
+        <p>
+          {offline
+            ? 'Search needs a connection.'
+            : 'Could not search. Check that the server is running, then try again.'}
+        </p>
         <button type="button" className="button-link" onClick={() => void search.refetch()}>
           Try again
         </button>
