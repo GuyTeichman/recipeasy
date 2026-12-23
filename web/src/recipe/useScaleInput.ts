@@ -110,6 +110,7 @@ export function useScaleInput({
   const pending = useRef<(() => void) | null>(null);
   useEffect(() => () => clearTimeout(timer.current), []);
 
+  /** Forget a typed value not sent yet. */
   const drop = () => {
     clearTimeout(timer.current);
     pending.current = null;
@@ -198,6 +199,7 @@ export function useScaleInput({
     edit,
     preset,
     flush,
+    drop,
   };
 }
 

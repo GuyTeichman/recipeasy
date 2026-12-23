@@ -18289,7 +18289,7 @@
               }
             ],
             "title": "Change Count",
-            "description": "How many of its operations apply to the base as it is now; null when unreadable"
+            "description": "How many things it changes in the base as it is now, as its editor counts them: lines and steps, tags, and details; null when unreadable"
           },
           "derived_tags": {
             "anyOf": [

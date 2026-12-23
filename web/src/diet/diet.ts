@@ -29,7 +29,9 @@ const ORDER = ['vegan', 'vegetarian', 'pescatarian', ...Object.keys(ALLERGENS), 
 export interface DietSummary {
   /** What it contains by a recorded fact: "gluten", or "optional tree nuts" when only optional lines do. */
   contains: string[];
-  /** The allergens nothing can be said about yet. */
+  /** The diets a recorded fact rules out: "Not vegetarian". */
+  not: string[];
+  /** All that nothing can be said about yet: "gluten", "whether vegan". */
   unknown: string[];
   /** The tags that read yes, each only with suitable products; of a chain, the strictest alone. */
   canBe: string[];
@@ -42,22 +44,66 @@ export function dietSummary(
   derived: DerivedTagsOut,
   guide: DerivedTagGuideOut,
 ): DietSummary | null {
-  const badges = derivedBadges(derived, guide) ?? [];
-  if (badges.every((badge) => badge.value === 'unknown')) return null;
-  const byKey = new Map(badges.map((badge) => [badge.key, badge]));
-  const allergens = Object.entries(ALLERGENS).flatMap(([key, word]) => {
-    const badge = byKey.get(key);
-    return badge === undefined ? [] : [{ badge, word }];
-  });
-  const yes = badges.filter((badge) => badge.value === 'yes');
+  // Every tag: what a stricter one implies still decides what is said of its diet.
+  const every = derivedBadges(derived, guide, true) ?? [];
+  if (every.every((badge) => badge.value === 'unknown')) return null;
+  const having = (value: DerivedBadge['value']) =>
+    new Map(every.filter((badge) => badge.value === value).map((badge) => [badge.key, badge]));
+  const [no, unknown] = [having('no'), having('unknown')];
+  const yes = (derivedBadges(derived, guide) ?? []).filter((badge) => badge.value === 'yes');
+  // Said by "Vegetarian" among what it can be, so not again as "Not vegan".
+  const ruledOut = new Map(no);
+  if (every.some((badge) => badge.key === 'vegetarian' && badge.value === 'yes')) {
+    ruledOut.delete('vegan');
+  }
   return {
-    contains: allergens
-      .filter(({ badge }) => badge.value === 'no')
-      .map(({ badge, word }) => (badge.optionalOnly ? `optional ${word}` : word)),
-    unknown: allergens.filter(({ badge }) => badge.value === 'unknown').map(({ word }) => word),
+    contains: contained(no),
+    not: dietsRuledOut(ruledOut).map((words) => `N${words.slice(1)}`),
+    unknown: [
+      ...Object.entries(ALLERGENS).flatMap(([key, word]) => (unknown.has(key) ? [word] : [])),
+      ...unknownDiets(unknown),
+      ...(unknown.has('alcohol_free') ? ['whether alcohol free'] : []),
+    ],
     canBe: withNutsTogether(yes.filter((badge) => !badge.assumesSourcing)),
     sourced: yes.filter((badge) => badge.assumesSourcing).map((badge) => badge.label),
   };
+}
+
+type Badges = ReadonlyMap<string, DerivedBadge>;
+
+/** What a recipe failing these tags contains, allergens first: "dairy", "optional alcohol". */
+function contained(no: Badges): string[] {
+  return Object.entries({ ...ALLERGENS, alcohol_free: 'alcohol' }).flatMap(([key, word]) => {
+    const badge = no.get(key);
+    return badge === undefined ? [] : [badge.optionalOnly ? `optional ${word}` : word];
+  });
+}
+
+/**
+ * The diets these failed tags rule out, in the fewest words: what is not vegetarian is not vegan
+ * either. Both are said when it fails to be vegan in any case, but vegetarian only by optional lines.
+ */
+function dietsRuledOut(no: Badges): string[] {
+  const words = (key: string, name: string) => {
+    const badge = no.get(key);
+    if (badge === undefined) return [];
+    return [`not ${name}${badge.optionalOnly ? ' with its optional ingredients' : ''}`];
+  };
+  const [vegan, vegetarian] = [no.get('vegan'), no.get('vegetarian')];
+  if (vegetarian === undefined) {
+    return vegan ? words('vegan', 'vegan') : words('pescatarian', 'pescatarian');
+  }
+  const veganAnyway = vegan !== undefined && !vegan.optionalOnly && vegetarian.optionalOnly;
+  return [...(veganAnyway ? words('vegan', 'vegan') : []), ...words('vegetarian', 'vegetarian')];
+}
+
+/**
+ * The one diet to name of those not known. They are nested, so the unknown ones follow one another:
+ * "whether vegetarian" speaks for all three, and the others are named only where that is known.
+ */
+function unknownDiets(unknown: Badges): string[] {
+  const named = ['vegetarian', 'vegan', 'pescatarian'].find((key) => unknown.has(key));
+  return named === undefined ? [] : [`whether ${named}`];
 }
 
 /** Labels in `ORDER`, tree-nut free and peanut free as one "Nut free" where both hold. */
@@ -109,19 +155,38 @@ export function unrecordedFacts(
 }
 
 /**
- * How a variant's diet differs from its base's: the tags that read yes for it and no for the base,
- * the strictest of a chain alone. A base's unknown is no difference, only not known.
+ * How a variant's diet differs from its base's, where both are known: `gained`, the tags that read
+ * yes for it and no for the base, the strictest of a chain alone; and `lost`, the other way round, as
+ * the facts they are ("contains tree nuts"). An unknown on either side is no difference.
  */
-export function dietGained(
+export function dietDifference(
   variant: DerivedTagsOut | null | undefined,
   base: DerivedTagsOut | null | undefined,
   guide: DerivedTagGuideOut,
-): string[] {
-  if (!variant || !base) return [];
-  const failed = new Set(base.tags.filter((tag) => tag.value === 'no').map((tag) => tag.key));
-  return withNutsTogether(
-    (derivedBadges(variant, guide) ?? []).filter(
-      (badge) => badge.value === 'yes' && failed.has(badge.key) && !badge.assumesSourcing,
-    ),
+): { gained: string[]; lost: string[] } {
+  if (!variant || !base) return { gained: [], lost: [] };
+  const inBase = new Map(base.tags.map((tag) => [tag.key, tag.value]));
+  const gained = (derivedBadges(variant, guide) ?? []).filter(
+    (badge) => badge.value === 'yes' && inBase.get(badge.key) === 'no' && !badge.assumesSourcing,
   );
+  const lost = new Map(
+    (derivedBadges(variant, guide, true) ?? [])
+      .filter((badge) => badge.value === 'no' && inBase.get(badge.key) === 'yes')
+      .map((badge) => [badge.key, badge]),
+  );
+  const contains = contained(lost);
+  return {
+    gained: withNutsTogether(gained),
+    lost: [
+      ...(contains.length > 0 ? [`contains ${contains.join(', ')}`] : []),
+      ...dietsRuledOut(lost),
+      // Not kosher is not kosher for Passover either.
+      ...(lost.has('kosher')
+        ? ['not kosher']
+        : lost.has('kosher_for_passover')
+          ? ['not kosher for Passover']
+          : []),
+      ...(lost.has('halal') ? ['not halal'] : []),
+    ],
+  };
 }
