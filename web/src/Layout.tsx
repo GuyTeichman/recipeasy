@@ -1,17 +1,22 @@
+import { useRef } from 'react';
 import { Link, NavLink, Outlet } from 'react-router';
 import { useCanWrite } from './auth/session';
 import { BackupBanner } from './backup/BackupBanner';
 import { useDrafts } from './drafts/start';
 import { OfflineBanner } from './offline/OfflineParts';
+import { usePageHeading } from './usePageHeading';
 
 /**
  * The frame around every page: the app name, the main sections (and the drafts on this device, if
- * any) and the settings link, a warning while backups are not working, then the page.
+ * any) and the settings link, a warning while backups are not working, then the page, which also
+ * names the browser tab and takes the keyboard focus when it opens.
  */
 export function Layout() {
   const drafts = useDrafts();
   // A reader (#47) changes nothing: no importing, no drafts, no backups to worry about.
   const owner = useCanWrite();
+  const main = useRef<HTMLElement>(null);
+  usePageHeading(main);
   return (
     <>
       <header className="app-header">
@@ -37,7 +42,7 @@ export function Layout() {
         </Link>
       </header>
       <OfflineBanner />
-      <main className="page">
+      <main className="page" ref={main}>
         {owner && <BackupBanner />}
         <Outlet />
       </main>
