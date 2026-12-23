@@ -140,7 +140,7 @@ def test_without_a_heading_the_method_is_read_conservatively():
 
 
 def test_noise_around_a_recipe_is_not_read_as_ingredients_or_steps():
-    draft = text_draft(NOISY_PAGE).draft
+    draft = text_draft(NOISY_PAGE, page=True).draft
     assert draft['title'] == 'Chocolate Chip Cookies'  # the date and the view count are passed over
     assert [line['name'] for line in draft['lines']] == ['flour', 'baking soda', 'butter', 'eggs', 'chocolate chips']
     assert [step['text'] for step in draft['steps']] == [
@@ -568,3 +568,89 @@ def test_every_typed_line_not_used_is_named_and_a_pages_are_not():
     assert found.unused == ('Serves 6', 'Mix it', 'Bake it')
     assert text_draft(text, page=True).unused == ()
     assert text_draft(ENGLISH).unused == ('A bright loaf for an afternoon.', 'Thanks for reading!')
+
+
+# ---- second review: a page's list up to its method, instructions inside a list, typed steps in any words ----
+
+COOK = ['Instructions', 'Cook it all together until done.']
+
+
+@pytest.mark.parametrize(
+    'listed',
+    [
+        ['500 g chicken', 'salt', 'pepper', 'parsley', 'lemon wedges'],
+        ['1 tbsp oil', '2 carrots', 'salt', 'pepper', '2 onions', '3 celery sticks'],
+        ['2 cups flour', '1 egg', 'salt', 'pepper', 'olive oil', 'lemon wedges', '1 cup milk', '2 tbsp oil'],
+        ['2 cups flour', 'Share-size chocolate bar', '1 cup milk'],
+        ['2 cups flour', 'Pin bones removed from 2 salmon fillets', 'salt', '1 cup milk'],
+        ['2 cups flour', 'Save the pasta water', 'salt', '1 cup milk'],
+    ],
+)
+def test_a_pages_list_runs_to_its_method_heading(listed):
+    found = text_draft('\n'.join(['Ingredients', *listed, *COOK]), page=True)
+    assert [line['text'] for line in found.draft['lines']] == listed
+    assert found.unused == ()
+
+
+def test_a_pages_group_of_names_before_the_method_is_kept():
+    group = ['chives', 'parsley', 'sour cream', 'lime wedges']
+    draft = text_draft('\n'.join(['Ingredients', '1 egg', 'To serve:', *group, *COOK]), page=True).draft
+    labelled = [(line['text'], line['group_label']) for line in draft['lines']]
+    assert labelled == [('1 egg', None), *((name, 'To serve') for name in group)]
+
+
+def test_what_a_pages_list_leaves_out_before_the_method_is_named():
+    left = ['Print', '30 minutes', 'My grandmother made this every single week.', 'Calories 200', 'Fat 12 g']
+    text = '\n'.join(['Home', 'Ingredients', '1 egg', *left[:3], 'salt', *left[3:], *COOK, 'Share this recipe'])
+    found = text_draft(text, page=True)
+    assert [line['text'] for line in found.draft['lines']] == ['1 egg', 'salt']
+    assert found.unused == tuple(left)  # neither the menu above the list nor the footer
+
+
+def test_a_pages_menu_naming_ingredients_and_method_is_no_list():
+    text = '\n'.join(['Ingredients', 'Equipment', 'Instructions', 'Notes', 'Ingredients', '1 egg', *COOK])
+    assert line_texts(text, page=True) == ['1 egg']
+
+
+@pytest.mark.parametrize(
+    'line',
+    [
+        'Cook and serve pudding',
+        'Serve with rice',
+        'Rinse well and drain',
+        'Beat eggs for the glaze',
+        'Mix the nuts well.',
+    ],
+)
+def test_an_instruction_among_typed_ingredients_does_not_end_them(line):
+    listed = ['2 cups flour', '1 egg', line, 'chopped nuts', '1 tsp oil', '200 g sugar']
+    found = text_draft('\n'.join(['Ingredients', *listed, '', 'Mix it all and bake it well.']))
+    assert [read['text'] for read in found.draft['lines']] == listed
+    assert [step['text'] for step in found.draft['steps']] == ['Mix it all and bake it well.']
+    assert found.unused == ()
+
+
+def test_a_step_with_an_amount_of_its_own_does_not_make_the_steps_before_it_ingredients():
+    steps = ['Boil the pasta until it is soft.', '2 minutes before it is done, add the salt.']
+    draft = text_draft('\n'.join(['Ingredients', '200 g pasta', 'salt', *steps])).draft
+    assert [line['text'] for line in draft['lines']] == ['200 g pasta', 'salt']
+    assert [step['text'] for step in draft['steps']] == steps
+
+
+def test_furniture_under_a_step_label_is_no_step():
+    text = 'Ingredients\n1 egg\nMethod\nStep 1\nBoil it well.\nStep 2\nAdvertisement\nBake it for ten minutes.'
+    steps = [step['text'] for step in text_draft(text, page=True).draft['steps']]
+    assert steps == ['Boil it well.', 'Bake it for ten minutes.']
+
+
+@pytest.mark.parametrize(
+    ('heading', 'steps'),
+    [
+        ('אופן ההכנה:', ['מערבבים הכל', 'אופים 30 דקות']),
+        ('Method', ['Whip egg whites', 'Fold', 'Bake', 'Enjoy']),
+    ],
+)
+def test_every_line_under_a_typed_method_heading_is_a_step(heading, steps):
+    found = text_draft('\n'.join(['Ingredients', '3 eggs', heading, *steps, 'Notes', 'Freezes well']))
+    assert [step['text'] for step in found.draft['steps']] == steps
+    assert found.unused == ('Notes', 'Freezes well')
