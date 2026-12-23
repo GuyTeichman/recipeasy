@@ -11,6 +11,7 @@ The page is untrusted data, never instructions (CLAUDE.md, rule 8):
 - Nothing it names is fetched or followed: `image` and `url` values are kept as text at most.
 - Every string has its markup removed and its entities decoded (`html_text.strip_html`), is cleaned like any
   draft string (`draft.clean_text`), and is cut to its field's limit; a cut field is marked low.
+- A text many `@id` references lead to is cleaned once, and tips are collected only until the notes are full.
 - Every walk has a limit: the number and size of JSON-LD blocks, the depth and number of nodes visited in them,
   the microdata nesting and the number of items and values read, and the characters a value collects. A page
   that breaks a limit loses only the data past it, and a block that is not valid JSON is skipped: a hostile or
@@ -559,14 +560,6 @@ def _alternate_name(value: Any) -> str | None:
     return value[:MAX_FIELD_INPUT] if isinstance(value, str) else None
 
 
-def _first_text(value: Any, index: dict[str, Any], *, single_line: bool = True) -> str | None:
-    for entry in _entries(value):
-        text = _clean(_plain(_deref(entry, index)), single_line=single_line)
-        if text is not None:
-            return text
-    return None
-
-
 def parse_duration(value: Any) -> int | None:
     """An ISO 8601 duration ("PT1H30M", "P1DT2H", "PT0.5H") in whole seconds; None if it is not one.
 
@@ -593,7 +586,11 @@ class _Draft:
         self.node, self.index = node, index
         self.draft = draft_schema.empty_draft()
         self.confidence: dict[str, str] = self.draft['confidence']
-        self.notes: list[str] = []
+        self.notes: list[str] = []  # the page's tips, in order
+        self._notes_length = 0
+        self._cleaned: dict[tuple[int, bool], str | None] = {}
+        self._first_texts: dict[tuple[int, bool], str | None] = {}
+        self._first_images: dict[int, str | None] = {}
         self.draft['source'] = self._fit('source', url, draft_schema.MAX_TEXT)
 
     def _fit(self, field: str, text: str | None, limit: int) -> str | None:
@@ -606,16 +603,35 @@ class _Draft:
     def get(self, key: str) -> Any:
         return self.node.get(key)
 
+    # Any number of `@id` references may lead to one long text, and removing its markup is the costly part of reading
+    # a page: so each value is cleaned once, known by its identity (the page's values live as long as this draft).
+
+    def _text(self, value: Any, *, single_line: bool = True) -> str | None:
+        """The clean text of a value, or of the node it refers to."""
+        value = _deref(value, self.index)
+        key = (id(value), single_line)
+        if key not in self._cleaned:
+            self._cleaned[key] = _clean(_plain(value), single_line=single_line)
+        return self._cleaned[key]
+
+    def _first_text(self, value: Any, *, single_line: bool = True) -> str | None:
+        """The first entry of a value that has text, as clean text."""
+        key = (id(value), single_line)
+        if key not in self._first_texts:
+            texts = (self._text(entry, single_line=single_line) for entry in _entries(value))
+            self._first_texts[key] = next((text for text in texts if text is not None), None)
+        return self._first_texts[key]
+
     def build(self) -> dict[str, Any]:
         d = self.draft
-        title = _first_text(self.get('name'), self.index) or _first_text(self.get('headline'), self.index)
+        title = self._first_text(self.get('name')) or self._first_text(self.get('headline'))
         d['title'] = self._fit('title', title, draft_schema.MAX_NAME)
         # Other names the page gives it (#270), each as plain text: only ever suggested to the cook. Only text, or an
         # object whose name is text, is a name ("alternateName": 4 is none), and only the first entries are read.
         entries = _entries(self.get('alternateName'))[: draft_schema.ALIAS_ENTRIES_READ]
         names = [_clean(_alternate_name(_deref(entry, self.index))) for entry in entries]
         d['alias_suggestions'] = draft_schema.suggested_aliases(names, d['title'])
-        description = _first_text(self.get('description'), self.index, single_line=False)
+        description = self._first_text(self.get('description'), single_line=False)
         d['description'] = self._fit('description', description, draft_schema.MAX_TEXT)
         self._yield()
         self._times()
@@ -641,7 +657,7 @@ class _Draft:
     def _times(self) -> None:
         durations = {}
         for key in ('prepTime', 'cookTime', 'totalTime'):
-            raw = _first_text(self.get(key), self.index)
+            raw = self._first_text(self.get(key))
             durations[key] = (raw, parse_duration(raw) if raw is not None else None)
         prep, cook, total = (durations[key] for key in ('prepTime', 'cookTime', 'totalTime'))
         d = self.draft
@@ -683,6 +699,12 @@ class _Draft:
 
     def _image(self) -> None:
         self.draft['image_url'] = next(self.image_urls(self.get('image')), None)
+
+    def _first_image(self, value: Any) -> str | None:
+        """The first address an `image` value names; its entries are looked through once, as texts are."""
+        if id(value) not in self._first_images:
+            self._first_images[id(value)] = next(self.image_urls(value), None)
+        return self._first_images[id(value)]
 
     def image_urls(self, value: Any) -> Iterator[str]:
         """The addresses an `image` value names, in order."""
@@ -745,7 +767,7 @@ class _Draft:
                 finally:
                     self._path.discard(id(entry))
                 continue
-            text = _clean(_plain(entry), single_line=False)
+            text = self._text(entry, single_line=False)
             for part in (text or '').split('\n'):  # text with a line or block per step
                 self._add_step(steps, part, None, section)
                 section = None if part else section
@@ -758,16 +780,19 @@ class _Draft:
             return section if len(steps) == before else None
         types = _types(entry)
         if 'HowToTip' in types:
-            tip = _first_text(entry.get('text'), self.index) or _first_text(entry.get('name'), self.index)
+            if self._notes_length > draft_schema.MAX_TEXT:
+                return section  # the notes are full, and will be cut and marked low
+            tip = self._first_text(entry.get('text')) or self._first_text(entry.get('name'))
             if tip:
                 self.notes.append(tip)
+                self._notes_length += len(tip) + 1
             return section
-        text = _first_text(entry.get('text'), self.index)
+        text = self._first_text(entry.get('text'))
         children = entry.get('itemListElement')
-        image = next(self.image_urls(entry.get('image')), None)
+        image = self._first_image(entry.get('image'))
         before = len(steps)
         if 'HowToSection' in types:
-            heading = _first_text(entry.get('name'), self.index)
+            heading = self._first_text(entry.get('name'))
             self._add_step(steps, text, None, heading)  # a section's own text, if it has any, comes first
             self._read_instructions(children, steps, heading if len(steps) == before else None, depth + 1)
             return section if len(steps) == before else None
@@ -777,7 +802,7 @@ class _Draft:
                 return section
             self.step_images[before] = self.step_images[before] or image  # the step's own, beside its first direction
             return None
-        text = text or _first_text(entry.get('name'), self.index)
+        text = text or self._first_text(entry.get('name'))
         duration = entry.get('totalTime') or entry.get('performTime')
         self._add_step(steps, text, duration, section, image)
         return section if len(steps) == before else None
@@ -810,7 +835,7 @@ class _Draft:
     def _author_and_notes(self) -> None:
         names = []
         for entry in _entries(self.get('author')):
-            name = _clean(_plain(_deref(entry, self.index)))
+            name = self._text(entry)
             if name and name not in names:
                 names.append(name)
         notes = ([f'By {", ".join(names[:5])}'] if names else []) + self.notes

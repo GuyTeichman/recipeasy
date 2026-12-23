@@ -14,7 +14,7 @@ Design choices (see docs/design/design-doc.md, "Import pipeline" and "Units and 
   model the unit table was chosen over; the others are unmaintained. Every imported line is reviewed
   beside its original anyway.
 - Never a guess. A part that could be read two ways is left unset with low confidence, and a line
-  with nothing certain to read (two amounts added, an unreadable range, no ingredient) comes back
+  with nothing certain to read (two amounts added, "1 lb 2 oz" included, an unreadable range, no ingredient) comes back
   unparsed with its text kept, never as an exception. Matching the name to the catalogue is #43's.
 - The text is untrusted data: read, never run or rendered here. Lines past MAX_LINE_LENGTH are not
   read at all; that cap is what bounds a parse's time, since the readers it shares with saving are
@@ -69,6 +69,7 @@ __all__ = [
     'ParsedLine',
     'amount_word',
     'parse_ingredient_line',
+    'starts_with_measure',
 ]
 
 MAX_LINE_LENGTH = 500
@@ -153,6 +154,18 @@ def parse_ingredient_line(text: str, *, customary: Customary | None = None) -> P
     return ParsedLine(text=text, status=ParseStatus.PARSED, **parts)
 
 
+def starts_with_measure(text: str) -> bool:
+    """Whether a line starts with a number and a unit, then more words: "1 cup plus 2 tbsp flour", not "2 cups".
+
+    True of a line whose whole amount `parse_ingredient_line` cannot read, so it can still be told for an ingredient.
+    """
+    line = text.strip()
+    if len(line) > MAX_LINE_LENGTH:
+        return False
+    read = _Parser(line, None)._amount_at(0)
+    return read is not None and _has_name(line, read[1])
+
+
 def amount_word(quantity_text: str | None) -> str | None:
     """The amount word a quantity is, lower case ('pinch' for "a pinch" or "Pinch of"); None for any other text."""
     if quantity_text is None:
@@ -230,6 +243,8 @@ _COMPOUND = re.compile(r'\s*(?:[-–—+&]|(?:to|or|and|plus|או|עד|ועוד)
 # After the leading number: a space, a glued unit ("200g"), a bracket, a times sign or the end. "2% milk",
 # "1, 2 eggs" and "2-inch" start with no amount this parser can read.
 _AFTER_NUMBER = re.compile(r'$|[\s(×]|[^\W\d_]')
+# Hebrew's "and" is a prefix: "1 ק"ג ו-200 גרם" is 1 kg and 200 g, "כוס ו-2 כפות" a cup and 2 tablespoons.
+_HEBREW_AND = re.compile(r'\s*ו\s*[-–־]?')
 _PACKAGE_TIMES = re.compile(r'\s*[x×]\s*', re.IGNORECASE)
 _OPENING = re.compile(r'\s*\(')
 # A slash after the number with a space before it: "1 / 2 cup" is a spaced fraction, not 1.
@@ -381,8 +396,8 @@ class _Parser:
             lead.first = self._amount_of(text, lead.unit, is_range=range_low_end(text) is not None)
             lead.dual, dual_end, lead.dual_in_brackets = self._dual(pos)
             pos = dual_end
-        if _COMPOUND.match(line, pos):
-            return None  # "1 cup plus 2 tbsp": neither amount alone is the quantity
+        if _COMPOUND.match(line, pos) or self._amount_continues(lead.unit, pos):
+            return None  # "1 cup plus 2 tbsp", "1 lb 2 oz": neither amount alone is the quantity
         lead.quantity_text = line[:pos].strip()
         if lead.unit is None and lead.package is None and (size := self._size_at(pos)) is not None:
             lead.size = _SIZES.get(size.group(1).lower(), ItemSize.XL)
@@ -505,7 +520,7 @@ class _Parser:
         end, implied = unit.end, 1.0
         if (half := _AND_A_HALF.match(self.line, end)) is not None:
             end, implied = half.end(), 1.5
-        if _COMPOUND.match(self.line, end):
+        if _COMPOUND.match(self.line, end) or self._amount_continues(unit, end):
             return None  # "כוס או שתיים": a cup or two, neither alone the quantity
         if not _has_name(self.line, end):
             return _Lead()
@@ -643,6 +658,18 @@ class _Parser:
             return None
         amount_text = self.line[start : unit.end]
         return self._amount_of(amount_text, unit, is_range=range_low_end(amount_text) is not None), unit.end
+
+    def _amount_continues(self, unit: _UnitRead | None, pos: int) -> bool:
+        """Whether another weight or volume follows one in `unit`, as the rest of the same amount: "1 lb" then "2 oz".
+
+        An amount of another kind ("1 tsp 5 g salt") or a count ("1 clove 2 garlic") is not the rest of it.
+        """
+        if unit is None or unit.unit is None or unit.unit.dimension is Dimension.COUNT:
+            return False
+        read = self._amount_at(pos)
+        if read is None and (joined := _HEBREW_AND.match(self.line, pos)) is not None:
+            read = self._amount_at(joined.end())
+        return read is not None and read[0].unit.unit.dimension is unit.unit.dimension
 
     def _amount_of(self, text: str, unit: _UnitRead, *, is_range: bool) -> _Amount:
         return _Amount(text.strip(), unit, _quantity(text.strip(), unit.stored), is_range)

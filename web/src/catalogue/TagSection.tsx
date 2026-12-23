@@ -155,9 +155,14 @@ export function TagSection() {
         Edit a tag to choose what it sits under. New tags are added in the recipe editor. Diet and
         allergen tags are worked out from the ingredients, so they are not listed.
       </p>
+      {tags.data !== undefined && tags.isError && (
+        <p role="alert" className="inline-error">
+          Could not reload the tags: showing them as last loaded.
+        </p>
+      )}
       {tags.isPending ? (
         <p role="status">Loading tags…</p>
-      ) : tags.isError ? (
+      ) : tags.data === undefined ? (
         <p role="alert" className="error">
           Could not load the tags. Check that the server is running, then reload.
         </p>

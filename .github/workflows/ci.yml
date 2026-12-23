@@ -52,7 +52,7 @@ jobs:
           GITLEAKS_ENABLE_COMMENTS: false
       - uses: astral-sh/setup-uv@v7
       # Backstop for the local hook (which only runs if installed): fail if any tracked file is
-      # private data — databases, data/ dirs, env files, screenshots.
+      # private data — exports, backups, databases, data/ dirs, PDFs, photos, env files.
       - name: No private data tracked
         run: uvx pre-commit run forbid-private-data --all-files
 

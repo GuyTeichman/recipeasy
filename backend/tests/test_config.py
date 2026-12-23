@@ -5,6 +5,9 @@ from pydantic import ValidationError
 
 from recipeasy.config import REPO_ROOT, Settings
 
+# As the app has it, read before any test runs: every test then runs with no .env (settings_isolation.py).
+APP_ENV_FILE = Settings.model_config['env_file']
+
 
 def test_repo_root_is_the_checkout_root():
     assert (REPO_ROOT / 'backend' / 'pyproject.toml').is_file()
@@ -31,7 +34,7 @@ def test_root_env_file_is_read_regardless_of_cwd(monkeypatch, tmp_path):
     env.write_text(f'RECIPEASY_DATA_DIR={tmp_path / "from-env"}\n')
     monkeypatch.chdir(tmp_path / '..')
     assert Settings(_env_file=env).data_dir == tmp_path / 'from-env'
-    assert Path(Settings.model_config['env_file']) == REPO_ROOT / '.env'
+    assert Path(APP_ENV_FILE) == REPO_ROOT / '.env'
 
 
 def test_backups_are_off_unless_a_backup_dir_is_set(monkeypatch):

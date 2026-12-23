@@ -42,9 +42,14 @@ export function UsersPage() {
         make shopping lists. A forgotten password is reset here, or with{' '}
         <code>recipeasy-user passwd</code> on the server.
       </p>
+      {accounts.data !== undefined && accounts.isError && (
+        <p role="alert" className="inline-error">
+          Could not reload the accounts: showing them as last loaded.
+        </p>
+      )}
       {accounts.isPending ? (
         <p role="status">Loading accounts…</p>
-      ) : accounts.isError ? (
+      ) : accounts.data === undefined ? (
         <p role="alert" className="error">
           Could not load the accounts. Check that the server is running, then reload.
         </p>

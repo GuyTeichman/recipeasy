@@ -1,4 +1,5 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient } from '@tanstack/react-query';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   CategoryOut,
@@ -7,7 +8,7 @@ import type {
   TagUsageOut,
 } from '../api/generated/recipeasy.schemas';
 import { type Call, fakeApi, type Routes } from '../test/fakeApi';
-import { renderApp } from '../test/render';
+import { renderApp, stubFetch } from '../test/render';
 
 const PATH = '/categories-and-tags';
 
@@ -69,6 +70,30 @@ const writes = (calls: Call[]) => calls.filter((call) => call.method !== 'GET');
 const row = (name: string) => screen.getByRole('listitem', { name });
 
 afterEach(() => vi.restoreAllMocks());
+
+describe('when a background reload fails', () => {
+  it('keeps the category and tag being edited, and says the lists are as last loaded', async () => {
+    api();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderApp(PATH, queryClient);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Test baking' }));
+    fireEvent.change(within(row('Test baking')).getByLabelText('Name'), {
+      target: { value: 'Half-typed category' },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Loaf' }));
+    fireEvent.change(within(row('Loaf')).getByLabelText('Name'), {
+      target: { value: 'Half-typed tag' },
+    });
+
+    stubFetch(500, { detail: 'down' });
+    await act(() => queryClient.refetchQueries());
+
+    expect(screen.getByDisplayValue('Half-typed category')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Half-typed tag')).toBeInTheDocument();
+    expect(await screen.findByText(/Could not reload the categories/)).toBeInTheDocument();
+    expect(await screen.findByText(/Could not reload the tags/)).toBeInTheDocument();
+  });
+});
 
 describe('categories', () => {
   it('lists every category in tree order with how many ingredients each holds', async () => {

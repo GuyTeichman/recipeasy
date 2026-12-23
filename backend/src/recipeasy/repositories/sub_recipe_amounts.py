@@ -1,4 +1,5 @@
-"""Amounts asked of a sub-recipe: whether its yields convert them, and which lines a yield change would strand.
+"""Amounts asked of a sub-recipe: whether its yields convert them, and which lines a yield change would strand
+or make mean something else.
 
 What they are taken against is read here too: the stored extra yields, and the measured weight a variant gives.
 """
@@ -11,7 +12,7 @@ from dataclasses import dataclass
 
 from recipeasy.domain.errors import InUseError, InvalidFieldError
 from recipeasy.domain.patch import Operation, meta_overrides, parse_operations
-from recipeasy.domain.recipe import ExtraYield, IngredientLine, Recipe
+from recipeasy.domain.recipe import ExtraYield, IngredientLine, Recipe, takes_multiple
 from recipeasy.domain.scaling import IncompatibleYieldError, NoYieldError, is_weight_unit, sub_recipe_factor
 
 ExtraPairs = tuple[tuple[float, str], ...]
@@ -158,8 +159,35 @@ def _stranded(users: list[_AmountUser], title: str, old: Yield, new: Yield) -> l
     return [user for user in users if problem(user, old) is None and problem(user, new) is not None]
 
 
-def _refuse_stranding(stranded: list[_AmountUser], what: str, changed: str, *, weigh: str | None) -> None:
-    """Raise InUseError naming the stranded users, in order; `weigh` names what a measured weight would serve."""
+def _reread(users: list[_AmountUser], old_unit: str | None, new_unit: str | None) -> list[_AmountUser]:
+    """The users whose amount is a share of the yield under one yield unit and a multiple under the other.
+
+    "1 batch" of 2 batches is half the recipe, and of 24 cookies one whole recipe: both convert, so nothing else
+    would say that the line now takes twice as much. What a line means is worked out from the yield unit at each
+    read, not stored with it. One with no quantity ("as needed") takes no amount to change.
+    """
+    return [
+        user
+        for user in users
+        if user.quantity is not None and takes_multiple(user.unit, old_unit) != takes_multiple(user.unit, new_unit)
+    ]
+
+
+def _refuse_stranding(
+    stranded: list[_AmountUser],
+    what: str,
+    changed: str,
+    *,
+    weigh: str | None,
+    reread: Sequence[_AmountUser] = (),
+) -> None:
+    """Raise InUseError naming the stranded users, and those `reread` (see `_reread`), in order; `weigh` names what a
+    measured weight would serve."""
+    # Said of both kinds when any is reread: an amount that no longer converts does not mean the same either.
+    why = f'that its new {changed} cannot be converted to or scaled from'
+    if reread:
+        why = f'that would not mean the same with its new {changed}'
+        stranded = [*stranded, *reread]
     if not stranded:
         return
     names = sorted({user.name for user in stranded if not user.in_variant})
@@ -175,14 +203,15 @@ def _refuse_stranding(stranded: list[_AmountUser], what: str, changed: str, *, w
     if weigh is not None and any(is_weight_unit(user.unit) for user in stranded):
         hint = f', or give {weigh} a measured weight'
     raise InUseError(
-        f'{", ".join(names)} {takes} an amount of {what} that its new {changed} cannot be converted to or scaled '
-        f'from; change {which} first (a multiple, unit "x", works with any yield){hint}'
+        f'{", ".join(names)} {takes} an amount of {what} {why}; '
+        f'change {which} first (a multiple, unit "x", works with any yield){hint}'
     )
 
 
 def check_yield_still_serves_users(conn: sqlite3.Connection, recipe: Recipe) -> None:
     """Refuse a yield, extra yield or measured weight change that strands an amount line: it converted before and no
-    longer does ("3 cups" of a buttercream whose 6 cups extra yield is removed, #257).
+    longer does ("3 cups" of a buttercream whose 6 cups extra yield is removed, #257). A yield unit that turns a
+    line's share of the yield into a multiple, or back, is refused the same way (`_reread`).
 
     The line may be another recipe's, or in a variant's patch (named "variant 'name' of 'base title'"), as a
     line body or a line it switches to one of this recipe's variants. A weight amount of a recipe whose
@@ -203,8 +232,9 @@ def check_yield_still_serves_users(conn: sqlite3.Connection, recipe: Recipe) -> 
     def weight(base_weight: float | None) -> Callable[[_AmountUser], float | None]:
         return lambda user: variant_measured_weight(conn, user.variant_id, base_weight)
 
+    users = _amount_users(conn, recipe.id)
     stranded = _stranded(
-        _amount_users(conn, recipe.id),
+        users,
         recipe.title,
         (*old_yield, weight(old_weight), old_extras),
         (*new_yield, weight(new_weight), new_extras),
@@ -216,7 +246,8 @@ def check_yield_still_serves_users(conn: sqlite3.Connection, recipe: Recipe) -> 
     )
     what = ' and '.join(name for name, differs in changed if differs)
     weigh = repr(recipe.title) if new_weight is None else None
-    _refuse_stranding(stranded, repr(recipe.title), what, weigh=weigh)
+    reread = _reread(users, old_yield[1], new_yield[1])
+    _refuse_stranding(stranded, repr(recipe.title), what, weigh=weigh, reread=reread)
 
 
 def check_variant_weight_still_serves_users(

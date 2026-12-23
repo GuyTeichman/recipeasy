@@ -59,6 +59,24 @@ describe('observeFetch', () => {
     expect(isOffline()).toBe(true);
   });
 
+  it.each([502, 503, 504])(
+    'marks the app offline on a %i from a proxy, whose server did not answer',
+    async (status) => {
+      const { fetch, onChange } = observed(async () => new Response('Bad Gateway', { status }));
+      await fetch('/api/recipes', { method: 'POST', body: '{}' });
+      expect(isOffline()).toBe(true);
+      expect(onChange).not.toHaveBeenCalled();
+    },
+  );
+
+  it('stays online on the server’s own 503 (the model is busy)', async () => {
+    const { fetch } = observed(async () =>
+      Response.json({ detail: 'busy', code: 'model_busy' }, { status: 503 }),
+    );
+    await fetch('/api/imports/j1/extract', { method: 'POST' });
+    expect(isOffline()).toBe(false);
+  });
+
   it('reports a saved change, but not a read or a failed save', async () => {
     const ok = observed(async () => new Response('{}'));
     await ok.fetch('/api/recipes');
