@@ -709,3 +709,34 @@ def test_one_long_author_or_title_named_many_times_is_cleaned_once(cleaned):
     draft = draft_of(referring({'name': [*refs, 'Loaf'], 'description': refs, 'author': [*refs, 'Test Cook']}, empty))
     assert (draft['title'], draft['description'], draft['notes']) == ('Loaf', None, 'By Test Cook')
     assert sum(cleaned) < 3 * 91_000  # the title's and the author's one-line reading, the description's, the names
+
+
+def test_one_long_other_name_named_many_times_is_cleaned_once(cleaned):
+    draft_of(referring({'alternateName': [{'@id': '#n'}] * 50}, {'@id': '#n', '@type': 'Thing', 'name': LONG}))
+    assert sum(cleaned) < 2 * len(LONG)
+
+
+def test_a_long_image_address_is_refused_by_its_length_alone(monkeypatch):
+    class Counted(str):
+        stripped = 0
+
+        def strip(self, *args):
+            Counted.stripped += 1
+            return super().strip(*args)
+
+    recipe = {'@type': 'Recipe', 'image': [{'url': Counted('x' * 500_000)}, {'url': ' https://example.com/a.jpg '}]}
+    draft = schema_org.recipe_draft(schema_org.FoundRecipe(recipe, {}), url=URL)
+    assert draft['image_url'] == 'https://example.com/a.jpg'
+    assert Counted.stripped == 0
+
+
+def test_one_nested_step_time_named_many_times_is_looked_through_once(monkeypatch):
+    nested = [[[]] * 1_000] * 100
+    looked = []
+    plain = schema_org._plain
+    monkeypatch.setattr(schema_org, '_plain', lambda value, depth=0: looked.append(value) or plain(value, depth))
+    step = {'@id': '#n', '@type': 'HowToStep', 'text': 'Stir.', 'totalTime': nested}
+    draft = draft_of(referring({'recipeInstructions': [{'@id': '#n'}] * 150}, step))
+    assert len(draft['steps']) == 150
+    assert all(step['confidence'] == {'duration_s': 'low'} for step in draft['steps'])
+    assert len(looked) < 2 * 100_000  # the 100,101 values of one look, not 150 times that

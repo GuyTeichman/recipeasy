@@ -591,6 +591,7 @@ class _Draft:
         self._cleaned: dict[tuple[int, bool], str | None] = {}
         self._first_texts: dict[tuple[int, bool], str | None] = {}
         self._first_images: dict[int, str | None] = {}
+        self._durations: dict[int, int | None] = {}
         self.draft['source'] = self._fit('source', url, draft_schema.MAX_TEXT)
 
     def _fit(self, field: str, text: str | None, limit: int) -> str | None:
@@ -629,7 +630,8 @@ class _Draft:
         # Other names the page gives it (#270), each as plain text: only ever suggested to the cook. Only text, or an
         # object whose name is text, is a name ("alternateName": 4 is none), and only the first entries are read.
         entries = _entries(self.get('alternateName'))[: draft_schema.ALIAS_ENTRIES_READ]
-        names = [_clean(_alternate_name(_deref(entry, self.index))) for entry in entries]
+        named = {id(node): node for node in (_deref(entry, self.index) for entry in entries)}  # each one cleaned once
+        names = [_clean(_alternate_name(node)) for node in named.values()]
         d['alias_suggestions'] = draft_schema.suggested_aliases(names, d['title'])
         description = self._first_text(self.get('description'), single_line=False)
         d['description'] = self._fit('description', description, draft_schema.MAX_TEXT)
@@ -711,7 +713,7 @@ class _Draft:
         for entry in _entries(value):
             entry = _deref(entry, self.index)
             raw = entry.get('url') or entry.get('contentUrl') if isinstance(entry, dict) else entry
-            url = raw.strip() if isinstance(raw, str) else None
+            url = raw.strip() if isinstance(raw, str) and len(raw) <= 2 * MAX_URL else None
             # Kept as text only: never fetched here. Only an http(s) address, so it is never a script or data URL.
             if url and len(url) <= MAX_URL and _HTTP_URL.fullmatch(url):
                 yield draft_schema.clean_text(url)
@@ -820,7 +822,9 @@ class _Draft:
             step['text'] = text[: draft_schema.MAX_TEXT].rstrip()
             confidence['text'] = _LOW
         if duration is not None:
-            seconds = parse_duration(_plain(duration))
+            if id(duration) not in self._durations:  # looked through once, as texts are
+                self._durations[id(duration)] = parse_duration(_plain(duration))
+            seconds = self._durations[id(duration)]
             if seconds:
                 step['duration_s'] = seconds
             elif seconds is None:
