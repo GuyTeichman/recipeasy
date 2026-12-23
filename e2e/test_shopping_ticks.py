@@ -156,7 +156,7 @@ def test_a_new_recipe_is_not_covered_by_what_was_bought_for_one_that_left(page: 
     row = page.locator('.shopping-row label', has_text='Test butter')
     for recipe in recipes:
         page.goto(f'{server.url}/recipes/{recipe}')
-        page.get_by_role('link', name='Add to shopping list').click()
+        page.get_by_role('link', name='Add to list').click()
         expect(left).to_be_visible()
     expect(row).to_contain_text('170 g')
     butter.click()
@@ -169,7 +169,7 @@ def test_a_new_recipe_is_not_covered_by_what_was_bought_for_one_that_left(page: 
     expect(butter).to_be_checked()  # the brownies' own 70 g were bought
 
     page.goto(f'{server.url}/recipes/{stew}')
-    page.get_by_role('link', name='Add to shopping list').click()
+    page.get_by_role('link', name='Add to list').click()
     expect(left).to_have_text('For 2 recipes · 1 left to buy')
     expect(row).to_contain_text('170 g')
     expect(row).to_contain_text('more than when you ticked it')
