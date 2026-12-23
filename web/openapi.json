@@ -6830,10 +6830,11 @@
               "ok",
               "stale",
               "failing",
+              "incomplete",
               "not_configured"
             ],
             "title": "State",
-            "description": "ok; stale: no success for 48 h (or ever); failing: the last attempt failed; not_configured: RECIPEASY_BACKUP_DIR is not set"
+            "description": "ok; stale: no success for 48 h (or ever); failing: the last attempt failed; incomplete: it was made, but without a file already missing from the data folder; not_configured: RECIPEASY_BACKUP_DIR is not set"
           },
           "running": {
             "type": "boolean",
@@ -6913,6 +6914,30 @@
             "title": "Last Error",
             "description": "Why the last attempt failed, written for the cook"
           },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning",
+            "description": "What the last backup lacks and what to do, written for the cook"
+          },
+          "warning_summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning Summary",
+            "description": "The same as one short sentence, for the banner"
+          },
           "files": {
             "anyOf": [
               {
@@ -6971,6 +6996,8 @@
           "failing_since",
           "last_snapshot",
           "last_error",
+          "warning",
+          "warning_summary",
           "files",
           "bytes",
           "snapshots",

@@ -13,7 +13,7 @@ from recipeasy.domain.errors import ConflictError
 
 router = APIRouter(prefix='/api/backup', tags=['backup'])
 
-BackupState = Literal['ok', 'stale', 'failing', 'not_configured']
+BackupState = Literal['ok', 'stale', 'failing', 'incomplete', 'not_configured']
 
 
 class OffsiteStatusOut(BaseModel):
@@ -35,6 +35,7 @@ class BackupStatusOut(BaseModel):
 
     state: BackupState = Field(
         description='ok; stale: no success for 48 h (or ever); failing: the last attempt failed; '
+        'incomplete: it was made, but without a file already missing from the data folder; '
         'not_configured: RECIPEASY_BACKUP_DIR is not set'
     )
     running: bool = Field(description='Whether a backup is in progress')
@@ -44,6 +45,8 @@ class BackupStatusOut(BaseModel):
     failing_since: datetime | None = Field(description='The first failed attempt since the last success')
     last_snapshot: str | None = Field(description='The newest verified snapshot, e.g. 2026-12-18T030000Z')
     last_error: str | None = Field(description='Why the last attempt failed, written for the cook')
+    warning: str | None = Field(description='What the last backup lacks and what to do, written for the cook')
+    warning_summary: str | None = Field(description='The same as one short sentence, for the banner')
     files: int | None = Field(description='Photo and original files in the last snapshot')
     bytes: int | None = Field(description='Bytes in the last snapshot, the database included')
     snapshots: int | None = Field(description='Snapshots kept after the last success')

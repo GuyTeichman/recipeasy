@@ -61,6 +61,8 @@ function localBanner(status: BackupStatusOut, when: (iso: string) => string): st
         return `No backup since ${when(status.last_success_at)}. ${NOT_BACKED_UP}`;
       }
       return status.running ? null : `No backup has been made yet. ${NOT_BACKED_UP}`;
+    case 'incomplete':
+      return status.warning_summary ?? 'The last backup is incomplete.';
     case 'not_configured':
       return `Backups are not set up. ${NOT_BACKED_UP}`;
     default:

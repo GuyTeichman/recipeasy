@@ -126,8 +126,11 @@ class Offsite:
         """Whether the off-site copy is on: either setting is set (both are needed for it to work)."""
         return bool(self.repo) or self.password_file is not None
 
-    def upload(self, snapshot_dir: Path, *, check: bool) -> OffsiteResult:
-        """Back up one snapshot folder, apply retention, and `restic check` if asked; OffsiteError says why not."""
+    def upload(self, snapshot_dir: Path, *, check: bool, prune: bool = True) -> OffsiteResult:
+        """Back up one snapshot folder, apply retention, and `restic check` if asked; OffsiteError says why not.
+
+        `prune` is False for a snapshot that lacks files: thinning by date would drop the copies that have them.
+        """
         if not self.repo or self.password_file is None:
             raise OffsiteError(
                 'The off-site copy needs both RECIPEASY_OFFSITE_REPO and RECIPEASY_OFFSITE_PASSWORD_FILE.'
@@ -148,26 +151,27 @@ class Offsite:
             raise OffsiteError("The off-site password file set in RECIPEASY_OFFSITE_PASSWORD_FILE isn't there.")
         env = self._env()
         self._run(['backup', '--tag', TAG, str(snapshot_dir)], env, UPLOAD_TIMEOUT_S, 'upload')
-        self._run(
-            [
-                'forget',
-                '--tag',
-                TAG,
-                '--group-by',
-                'tags',  # each snapshot has its own path, so grouping by paths would keep them all
-                '--keep-daily',
-                '7',
-                '--keep-weekly',
-                '4',
-                '--keep-monthly',
-                '12',
-                '--prune',
-            ],
-            env,
-            FORGET_TIMEOUT_S,
-            'clean-up of old copies',
-            uploaded=True,
-        )
+        if prune:
+            self._run(
+                [
+                    'forget',
+                    '--tag',
+                    TAG,
+                    '--group-by',
+                    'tags',  # each snapshot has its own path, so grouping by paths would keep them all
+                    '--keep-daily',
+                    '7',
+                    '--keep-weekly',
+                    '4',
+                    '--keep-monthly',
+                    '12',
+                    '--prune',
+                ],
+                env,
+                FORGET_TIMEOUT_S,
+                'clean-up of old copies',
+                uploaded=True,
+            )
         if check:
             self._run(['check'], env, CHECK_TIMEOUT_S, 'weekly check', uploaded=True)
         return OffsiteResult(checked=check)

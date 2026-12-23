@@ -13,6 +13,7 @@
   border-radius: 0.25rem;
   color: #8a1c12;
   background: #f7dcd6;
+  overflow-wrap: anywhere; /* a folder or file name in an error can be wider than a phone */
 }
 
 .backup-banner a {

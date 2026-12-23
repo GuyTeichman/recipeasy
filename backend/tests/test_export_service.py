@@ -134,7 +134,9 @@ def test_a_missing_photo_fails_the_export_naming_it(client, tmp_path):
     response = client.get('/api/export')
     assert response.status_code == 500
     assert response.json() == {
-        'detail': f'the photo {stored} is missing from the data dir, so the export could not be restored'
+        'detail': f'A file is missing from the data folder: {stored}, the photo of recipe "{lib["layer"]["title"]}" '
+        f'({lib["layer"]["id"]}). An export without it could not be imported. Copy it back from a backup, upload the '
+        'photo again, or remove it, then export again.'
     }
     assert list((tmp_path / 'source' / 'exports').iterdir()) == []  # no partial export left behind
 

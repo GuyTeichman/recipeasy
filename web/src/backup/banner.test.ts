@@ -11,6 +11,8 @@ const OK: BackupStatusOut = {
   failing_since: null,
   last_snapshot: '2026-12-18T030000Z',
   last_error: null,
+  warning: null,
+  warning_summary: null,
   files: 3,
   bytes: 183_500_000,
   snapshots: 7,
@@ -37,6 +39,16 @@ describe('backupBanner', () => {
       "Backups are failing since <2026-12-19T03:00:00Z>: The backup folder isn't there " +
         '(E:\\recipeasy-backups not found). Your recipes are not being backed up.',
     );
+  });
+
+  it('says what a backup lacks, without claiming nothing is backed up', () => {
+    const incomplete: BackupStatusOut = {
+      ...OK,
+      state: 'incomplete',
+      warning: 'The backup was made, but without photos/a.jpg, the photo of recipe "Plum jam".',
+      warning_summary: 'The last backup is missing 1 photo: Plum jam.',
+    };
+    expect(backupBanner(incomplete, when)).toBe('The last backup is missing 1 photo: Plum jam.');
   });
 
   it('gives the last success when backups are stale', () => {
