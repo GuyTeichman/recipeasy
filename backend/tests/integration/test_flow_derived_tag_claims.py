@@ -116,3 +116,78 @@ def test_reclassifying_an_ingredient_as_an_allergen_turns_the_claim_to_no_in_bas
         ('Invented amaranth bars', None),
         ('Invented amaranth bars', 'Less sweet'),
     ]
+
+
+def shown_as(derived, *keys):
+    """The value each of these tags is listed with; None for one the list leaves out."""
+    return [next(None if tag['implied'] else tag['value'] for tag in derived['tags'] if tag['key'] == k) for k in keys]
+
+
+def diet_tags(derived):
+    """The diet tags (vegan, vegetarian, pescatarian) a list of these shows, with their values."""
+    diets = ('vegan', 'vegetarian', 'pescatarian')
+    return {tag['key']: tag['value'] for tag in derived['tags'] if tag['key'] in diets and not tag['implied']}
+
+
+def test_only_the_strictest_diet_tag_is_listed_as_ingredients_are_added(client):
+    """Oats alone, then with egg, fish and an ingredient nobody classified (#409): the view and the search row agree."""
+    oats = ingredient(client, 'Test oats', flags=all_no())
+    egg = ingredient(client, 'Test egg', flags=all_no() | {'egg': True, 'animal_derived': True})
+    fish = ingredient(client, 'Test fish', flags=all_no() | {'fish': True, 'animal_derived': True})
+    mystery = ingredient(client, 'Test mystery')
+
+    def listed(title, *used):
+        lines = [{'quantity': 100, 'unit': 'g', 'ingredient_id': found['id']} for found in used]
+        recipe = post(client, '/api/recipes', {'title': title, 'lines': lines})
+        derived = view_tags(client, recipe['id'])
+        [hit] = get(client, '/api/search', q=title)
+        assert hit['derived_tags'] == derived
+        return derived
+
+    vegan = listed('Invented plain', oats)
+    assert diet_tags(vegan) == {'vegan': 'yes'}
+    # Every tag is still derived and returned; the list leaves out the six that vegan implies, and kosher.
+    assert tags_of(vegan) == dict.fromkeys(TAG_KEYS, 'yes')
+    assert {tag['key'] for tag in vegan['tags'] if tag['implied']} == {
+        *('vegetarian', 'dairy_free', 'egg_free'),
+        *('pescatarian', 'fish_free', 'shellfish_free'),
+        'kosher',
+    }
+
+    animal_free = ('dairy_free', 'egg_free', 'fish_free', 'shellfish_free')
+    eggy = listed('Invented eggy', oats, egg)
+    assert diet_tags(eggy) == {'vegan': 'no', 'vegetarian': 'yes'}
+    # Vegetarian says nothing about dairy or egg: dairy free is still listed, and egg free reads no.
+    assert shown_as(eggy, *animal_free) == ['yes', 'no', None, None]
+    fishy = {'vegan': 'no', 'vegetarian': 'no', 'pescatarian': 'yes'}
+    fish_dish = listed('Invented fishy', oats, fish)
+    assert diet_tags(fish_dish) == fishy
+    assert shown_as(fish_dish, *animal_free) == ['yes', 'yes', 'no', 'yes']
+    # Nothing recorded about the mystery: no yes, so nothing is left out (rule 7).
+    unknown = dict.fromkeys(('vegan', 'vegetarian', 'pescatarian'), 'unknown')
+    unclassified = listed('Invented mystery', oats, mystery)
+    assert diet_tags(unclassified) == unknown
+    assert shown_as(unclassified, *animal_free) == ['unknown'] * 4
+
+    # What a list leaves out still counts in a filter.
+    assert search(client, derived=['vegetarian']) == [('Invented eggy', None), ('Invented plain', None)]
+    assert search(client, derived=['pescatarian']) == [
+        ('Invented eggy', None),
+        ('Invented fishy', None),
+        ('Invented plain', None),
+    ]
+    # Dairy free finds the vegan recipe, fish free the vegetarian one, though neither is listed on it.
+    assert ('Invented plain', None) in search(client, derived=['dairy_free'])
+    assert search(client, derived=['fish_free']) == [('Invented eggy', None), ('Invented plain', None)]
+
+
+def test_vegetarian_is_listed_beside_an_unknown_vegan(client):
+    # No meat, fish, shellfish or by-product, but whether it is animal-derived was never recorded.
+    flags = {key: False for key in FLAG_KEYS if key != 'animal_derived'}
+    syrup = ingredient(client, 'Test syrup', flags=flags)
+    lines = [{'quantity': 10, 'unit': 'g', 'ingredient_id': syrup['id']}]
+    recipe = post(client, '/api/recipes', {'title': 'Invented syrup', 'lines': lines})
+    assert diet_tags(view_tags(client, recipe['id'])) == {'vegan': 'unknown', 'vegetarian': 'yes'}
+    # The unknown vegan hides neither dairy free nor egg free; the vegetarian yes covers the other two.
+    listed = shown_as(view_tags(client, recipe['id']), 'dairy_free', 'egg_free', 'fish_free', 'shellfish_free')
+    assert listed == ['yes', 'yes', None, None]

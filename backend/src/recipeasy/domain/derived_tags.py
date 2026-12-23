@@ -21,6 +21,7 @@ from typing import Literal
 
 __all__ = [
     'FLAG_KEYS',
+    'IMPLIES',
     'TAG_KEYS',
     'DerivedTags',
     'FlaggedIngredient',
@@ -52,6 +53,20 @@ FLAG_KEYS = (
     'kitniyot',
 )
 """Every diet/allergen flag an ingredient can record, in the design doc's order (seeded by migration 0011)."""
+
+IMPLIES: Mapping[str, tuple[str, ...]] = MappingProxyType(
+    {
+        'vegan': ('vegetarian', 'dairy_free', 'egg_free'),
+        'vegetarian': ('pescatarian', 'fish_free', 'shellfish_free'),
+        'kosher_for_passover': ('kosher',),
+    }
+)
+"""The weaker tags each tag implies by definition (#409): it reads every flag they read and fails whenever they do, so
+when it reads yes they do too, and a list of a recipe's tags need not say both. What a weaker one implies is implied
+too, so a tag comes before those it implies.
+
+Others would hold too (halal: alcohol free; kosher: shellfish free), but are left out on purpose: those stay listed.
+"""
 
 Value = Literal['yes', 'no', 'unknown']
 KosherLabel = Literal['meat', 'dairy', 'parve', 'meat_and_dairy', 'unknown']
@@ -87,6 +102,15 @@ class DerivedTags:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, 'tags', MappingProxyType(dict(self.tags)))
+
+    @property
+    def implied(self) -> frozenset[str]:
+        """The tags a list of these leaves out: a tag that implies them reads yes (unknown or no: nothing)."""
+        implied: set[str] = set()
+        for stricter, weaker in IMPLIES.items():
+            if stricter in implied or (stricter in self.tags and self.tags[stricter].value == 'yes'):
+                implied.update(weaker)
+        return frozenset(implied & self.tags.keys())
 
 
 @dataclass(frozen=True)

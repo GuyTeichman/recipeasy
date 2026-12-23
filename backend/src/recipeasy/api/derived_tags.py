@@ -24,6 +24,10 @@ class DerivedTagOut(BaseModel):
     key: str
     value: Value
     optional_only: bool = Field(description='No only because of optional ingredients ("contains optional tree nuts")')
+    implied: bool = Field(
+        description='A stricter tag that implies this one reads yes (vegan, for vegetarian), so a list of the '
+        "recipe's tags leaves this one out. Its value holds all the same"
+    )
 
 
 class DerivedTagsOut(BaseModel):
@@ -37,8 +41,9 @@ class DerivedTagsOut(BaseModel):
         """Describe stored derived tags; None stays None (hidden)."""
         if derived is None:
             return None
+        implied = derived.implied
         tags = [
-            DerivedTagOut(key=key, value=found.value, optional_only=found.optional_only)
+            DerivedTagOut(key=key, value=found.value, optional_only=found.optional_only, implied=key in implied)
             for key, found in derived.tags.items()
         ]
         return cls(tags=tags, kosher_label=derived.kosher_label)
