@@ -297,6 +297,17 @@ def test_a_parsed_amount_saves_as_it_is_read(text, expected):
         '(300 g)',
         '1 cup plus 2 tbsp flour',  # two amounts added: neither alone is the quantity
         '1 cup + 2 tbsp sugar',
+        '1 lb 2 oz beef',  # two amounts of one kind, added with no word between: 510 g, never 1 lb
+        '1 lb. 2 oz. beef',
+        '1lb2oz beef',
+        '2 pounds 4 ounces beef',
+        '1 to 2 lb 4 oz beef',
+        '1 kg 200 g flour',
+        '1 cup 2 tbsp flour',
+        '1 pint 3 fl oz milk',
+        '1 cup (240 ml) 2 tbsp milk',
+        '1 lb 2 oz/510 g beef',
+        '1 lb 2 oz (510 g) beef',  # as "1 cup plus 2 tbsp (150 g) flour" is
         '2 and 1/2 cups flour',
         '2 and a half cups flour',
         '2 or 3 eggs',  # a range the save-time reader cannot read
@@ -318,6 +329,26 @@ def test_text_that_cannot_be_read_is_unparsed_and_kept(text):
     assert parsed.text == text
     assert _parts(parsed) == _expected()
     assert parsed.confidence == {}
+
+
+@pytest.mark.parametrize(
+    ('text', 'quantity', 'unit', 'name'),
+    [
+        # A second number that is no amount of the same kind is part of the name, as before.
+        ('1 cup 2% milk', 1, 'us_cup', '2% milk'),
+        ('1 lb 80/20 ground beef', 1, 'lb', '80/20 ground beef'),
+        ('500 g 00 flour', 500, 'g', '00 flour'),
+        ('1 can 14 oz tomatoes', 1, 'can', '14 oz tomatoes'),
+        ('1 tsp 5 g salt', 1, 'us_tsp', '5 g salt'),  # a volume and a weight: not two parts of one amount
+        ('2 (6 oz) fillets', 2, None, 'fillets'),
+        ('1 clove 2 inch ginger', 1, 'clove', '2 inch ginger'),
+        ('500 g 7up', 500, 'g', '7up'),
+    ],
+)
+def test_a_second_number_that_is_no_further_amount_leaves_the_first_as_read(text, quantity, unit, name):
+    parsed = parse_ingredient_line(text)
+    assert (parsed.status, parsed.quantity, parsed.unit, parsed.name) == (ParseStatus.PARSED, quantity, unit, name)
+    assert parsed.confidence['name'] is Confidence.MEDIUM
 
 
 # ---- numbers that may be read two ways, or not at all, are kept but not claimed ----

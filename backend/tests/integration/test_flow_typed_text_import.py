@@ -10,6 +10,7 @@ from flows import get, post
 INGREDIENTS = [
     '200 g pearl barley',
     '1 cup plus 2 tbsp olive oil',  # two amounts added: unparsed
+    '1 lb 2 oz tomatoes',  # likewise, with no word between them
     'salt',  # two lines in a row with no amount
     'black pepper',
     '2 eggs',
@@ -39,7 +40,7 @@ def test_every_typed_ingredient_line_reaches_the_review(client, text):
     draft = get(client, f'/api/imports/{job["id"]}')['draft']
     assert [line['text'] for line in draft['lines']] == INGREDIENTS
     unread = [line['text'] for line in draft['lines'] if line['status'] == 'unparsed']
-    assert unread == ['1 cup plus 2 tbsp olive oil', '2 or 3 radishes']
+    assert unread == ['1 cup plus 2 tbsp olive oil', '1 lb 2 oz tomatoes', '2 or 3 radishes']
     lemon = draft['lines'][-1]
     # Read as a name with no amount, and marked so: nothing is claimed about how much.
     assert (lemon['name'], lemon['quantity_text'], lemon['quantity']) == ('juice of half a lemon', None, None)
