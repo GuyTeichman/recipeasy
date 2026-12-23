@@ -30,6 +30,7 @@ import {
   NeedsReviewAlert,
   UnitsControl,
 } from '../shopping/parts';
+import type { Entry } from '../shopping/marks';
 import { ShoppingRows } from '../shopping/ShoppingRows';
 import { useCopy } from '../shopping/useCopy';
 import { type ListMarks, useMarks } from '../shopping/useMarks';
@@ -90,7 +91,7 @@ export function CombinedShoppingListPage() {
   const list = chosen.length === 0 ? undefined : (query.data ?? lastShown ?? undefined);
   const shown = redirect === null;
   // By the list on screen, which is the one before a change until that loads: ticks go by its recipes.
-  const listed = chosen.length === 0 ? [] : (list?.sources.map((one) => one.recipe_id) ?? null);
+  const listed = chosen.length === 0 ? [] : (list?.sources.map(entryOf) ?? null);
   const marks = useMarks(LIST, shown ? listed : null);
   // What is still to buy: not what is ticked, or at home.
   const [copy, copyText] = useCopy(() => {
@@ -230,6 +231,11 @@ function redirectTo(
     if (stored.length > 0) return { to: listPath(stored), notice: null };
   }
   return null;
+}
+
+/** A recipe on the list as ticks know it: its variant is another, and so is a copy at another scale. */
+function entryOf({ recipe_id, variant, factor }: ShoppingSourceView): Entry {
+  return { id: variant === null ? recipe_id : `${recipe_id}_${variant.id}`, factor };
 }
 
 /** The list's sources, if they are this selection's (a placeholder may be the one before a change). */
@@ -522,7 +528,11 @@ function ListBody({
             const lines = sourceLines(item, list.sources, names);
             return { heading: forRecipes(lines.length), lines };
           }}
-          recipesOf={(item) => item.by_source.map((share) => list.sources[share.source]!.recipe_id)}
+          neededOf={(item) =>
+            list.sources.map(
+              (_, index) => item.by_source.find((share) => share.source === index)?.needs ?? [],
+            )
+          }
         />
       )}
     </>
