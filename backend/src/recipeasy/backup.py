@@ -56,7 +56,7 @@ from importlib import metadata
 from pathlib import Path
 from typing import Any
 
-from recipeasy import db, imports, locks, photos
+from recipeasy import db, imports, locks, logs, photos
 from recipeasy.config import REPO_ROOT, Settings
 from recipeasy.offsite import Offsite, OffsiteError, check_due
 from recipeasy.repositories import imports as imports_repo
@@ -990,7 +990,8 @@ def backup_main(argv: list[str] | None = None) -> int:
         allow_same_device=settings.backup_allow_same_device,
         offsite=Offsite(settings.offsite_repo, settings.offsite_password_file),
     )
-    ok = service.run()
+    with logs.logging_a_command(data_dir):
+        ok = service.run()
     status = service.status()
     if not ok:
         print(f'recipeasy-backup: {status["last_error"]}', file=sys.stderr)

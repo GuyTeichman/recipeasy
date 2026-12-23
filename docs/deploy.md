@@ -46,6 +46,15 @@ so the app knows the phone's request came over HTTPS. That matters for its redir
 [cookie](#accounts-and-sign-in), which browsers keep only over HTTPS (or on the host itself). A device on the network can't spoof the header, because Recipeasy
 doesn't accept it from anyone else. This is fixed in code. `FORWARDED_ALLOW_IPS` doesn't change it.
 
+## The log
+
+Recipeasy writes its log to `logs/recipeasy.log` in the data dir, and to the console when there is one (on the Pi,
+`journalctl` shows the same lines). It holds each start, request, import, model call with its cost in tokens, backup
+and error, but never a recipe's text, a password or a key. An error names where in the code it happened, and its message only
+when that is about a file or the database. The file is started afresh at 5 MB, and the 3 before it are kept as
+`recipeasy.log.1` to `.3`. `recipeasy-backup` and `recipeasy-batch-import` write to `logs/recipeasy-cli.log` beside it.
+Backups don't copy the logs.
+
 ## Setting up the PC (Windows)
 
 Use a **separate checkout** for the running app, not your development one. Each then has its own `.env`,
@@ -105,11 +114,10 @@ port and data dir, and updating the app never touches your work in progress.
      with `Enable-ScheduledTask Recipeasy; Start-ScheduledTask Recipeasy`.
    - To remove it: `install-windows-task.ps1 -Remove`.
 
-   The task has no console, so it keeps no log. To see an error, keep it stopped (as above) and run
-   `uv run --no-dev recipeasy` in `backend\`.
+   The task has no console: to see what went wrong, read [the log file](#the-log).
 
    You could use [NSSM](https://nssm.cc/) instead, pointed at the same `python.exe -m recipeasy`, if you
-   want a real Windows service with a log file. The scheduled task needs nothing extra installed.
+   want a real Windows service. The scheduled task needs nothing extra installed.
 
 ## Setting up the Raspberry Pi
 

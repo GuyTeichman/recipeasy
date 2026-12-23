@@ -9,7 +9,7 @@ from typing import Any
 
 from fastapi import Depends, FastAPI
 
-from recipeasy import db, fetcher, imports, photos, web
+from recipeasy import db, fetcher, imports, logs, photos, web
 from recipeasy.api import (
     auth,
     catalogue,
@@ -197,10 +197,16 @@ def login_mode(settings: Settings) -> str | None:
 
 
 def run() -> None:
-    import uvicorn
-
+    """Serve the app: `recipeasy`, and `python -m recipeasy`."""
     settings = Settings()
     settings.data_dir.mkdir(parents=True, exist_ok=True)
+    with logs.logging_to(settings.data_dir):
+        _serve(settings)
+
+
+def _serve(settings: Settings) -> None:
+    import uvicorn
+
     mode = login_mode(settings)
     if mode is None:
         log.error('RECIPEASY_REQUIRE_LOGIN is set but no account exists: create one with `recipeasy-user add --owner`.')
@@ -209,4 +215,5 @@ def run() -> None:
     if settings.web_dir is not None and not (settings.web_dir / 'index.html').is_file():
         # Expected while developing (Vite serves the web app); on the home host it means a missing release download.
         log.warning('No web app at %s; serving the API only (docs/deploy.md).', settings.web_dir)
-    uvicorn.run(create_app(), **server_options(settings))
+    # No log config of uvicorn's own, which would send its lines to the console only: `logs` takes them.
+    uvicorn.run(create_app(), log_config=None, **server_options(settings))

@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 - A model can suggest type tags for the recipes on the Untagged shelf (#288): "Suggest tags" on that shelf, or on the Categories and tags page. The page first says what is sent (recipe titles, the names of their ingredients and sub-recipes, and your type tags' names, nothing else), to which model, and the likely cost, and asks only when you press the button. It suggests only tags you already have, and none when it cannot tell. You tick, change or skip each recipe, and nothing is saved until you press "Add tags"; a recipe changed meanwhile is left as it is, and said so. The cost caps apply as for imports, and a model on this PC works too, for free.
+- Recipeasy keeps a log file, `logs/recipeasy.log` in the data dir: requests, imports, model calls, backups and errors, without any recipe's text. It used to drop most of these lines, and under the Windows task all of them (`docs/deploy.md`, *The log*).
 
 ### Fixed
 - Saving an import as a variant shows the base's ingredients that aren't matched to your catalogue yet (#318). While the base is still in review, each is listed in its place among the changes, marked "Not matched to your catalogue yet", with a link to the base's review. They were left out without a word, so an ingredient the variation replaces looked like an addition. The save stays off, with the reason, until they are resolved, and no other ingredient is guessed to be the one replaced meanwhile; you can then pair the two.
