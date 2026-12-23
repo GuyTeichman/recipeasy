@@ -11,7 +11,10 @@ import type {
   VariantSummaryOut,
   VariantView,
 } from '../api/generated/recipeasy.schemas';
-import { reportReachable } from '../offline/connection';
+import { observeFetch, reportReachable } from '../offline/connection';
+import { networkThenCache } from '../offline/swFetch';
+import { createQueryClient, refetchOnReconnect } from '../queryClient';
+import { FakeCache } from '../test/fakeCache';
 import { fakeApi, type Routes } from '../test/fakeApi';
 import { renderApp, stubFetch } from '../test/render';
 import { UNITS } from '../test/units';
@@ -1480,10 +1483,11 @@ describe('edit variant page', () => {
 
     it('turns the photo buttons off while offline', async () => {
       const calls = photoServer(PHOTO);
-      reportReachable(false);
       renderApp('/recipes/r1/variants/v-vegan/edit');
+      expect(await screen.findByLabelText('Replace photo')).toBeEnabled();
+      act(() => reportReachable(false));
 
-      expect(await screen.findByLabelText('Replace photo')).toBeDisabled();
+      expect(screen.getByLabelText('Replace photo')).toBeDisabled();
       expect(screen.getByRole('button', { name: 'Remove photo' })).toBeDisabled();
       expect(
         screen.getByText(
@@ -1658,6 +1662,56 @@ describe('a variant edited after its base was (#281)', () => {
     await act(() => router.navigate('/recipes/r1/variants/new'));
     expect(await screen.findByText(/Could not load the recipe/)).toBeInTheDocument();
     expect(screen.queryByLabelText('Variant name')).toBeNull();
+  });
+
+  describe.each([
+    [
+      'a proxy answers 502 for a server that is down',
+      async () => new Response('', { status: 502 }),
+    ],
+    [
+      'the connection is lost',
+      async () => {
+        throw new TypeError('Failed to fetch');
+      },
+    ],
+  ])('while %s', (_, noAnswer: () => Promise<Response>) => {
+    it.each(['/recipes/r1/variants/new', '/recipes/r1/variants/v-vegan/edit'])(
+      'opens %s only on the base as the server has it once back',
+      async (path) => {
+        // The service worker's own answering, over a copy of everything from before the base was edited.
+        const { state } = server(swap, shortbread());
+        const answer = globalThis.fetch;
+        const cache = new FakeCache();
+        const root = '/api/recipes/r1';
+        for (const url of [root, `${root}/variants/v-vegan`, `${root}/variants/v-vegan/view`])
+          await cache.put(url, await answer(url));
+        let down = true;
+        vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
+          networkThenCache(new Request(new URL(url, location.href), init), {
+            fetch: () => (down ? noAnswer() : answer(url, init)),
+            cache: async () => cache.asCache(),
+          }).then((response) => {
+            // As in a browser, where a worker's network error reaches the page as a failed fetch.
+            if (response.type === 'error') throw new TypeError('Failed to fetch');
+            return response;
+          }),
+        );
+        observeFetch(globalThis, { onChange: () => undefined });
+        const queryClient = createQueryClient();
+        onTestFinished(refetchOnReconnect(queryClient));
+        renderApp(path, queryClient);
+        expect(await screen.findByText(/Editing is off while offline/)).toBeInTheDocument();
+        expect(await screen.findByText(/Could not load the (recipe|variant)/)).toBeInTheDocument();
+        expect(screen.queryByLabelText('Variant name')).toBeNull();
+
+        state.base = baseAfter();
+        down = false;
+        await act(() => globalThis.fetch('/api/health'));
+        expect(await screen.findByLabelText('Notes')).toHaveValue('Rest the dough overnight.');
+        expect(screen.queryByText(/Editing is off while offline/)).toBeNull();
+      },
+    );
   });
 
   it('refuses to save over a patch saved elsewhere after the editor opened', async () => {
