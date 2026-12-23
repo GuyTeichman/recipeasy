@@ -15,9 +15,8 @@ cost caps stay exact. `stop_reason` is read before the content.
 import base64
 import math
 from fractions import Fraction
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import anthropic
 import httpx2
 
 from recipeasy.domain import model_draft
@@ -28,6 +27,11 @@ from recipeasy.domain.extractor import (
     ModelReply,
     Price,
 )
+
+# The SDK is slow to load, and the settings read PRICES from here whatever the provider: each function that calls
+# Claude imports it itself, so an app with no model, or a local one, never loads it (#368).
+if TYPE_CHECKING:
+    import anthropic
 
 DEFAULT_MODEL = 'claude-opus-5-5'
 NO_CREDENTIALS = (
@@ -94,10 +98,12 @@ class AnthropicExtractor:
         self._timeout_s = timeout_s
         self._http_client = http_client
 
-    def _client(self) -> anthropic.Anthropic:
+    def _client(self) -> 'anthropic.Anthropic':
         """A client for one call. Built per call, not at start-up: with no key the SDK reads ANTHROPIC_API_KEY or the
         `ant auth login` sign-in, which lasts hours and may be renewed meanwhile, or may be missing (an auth failure
         then, never a server that will not start)."""
+        import anthropic
+
         try:
             return anthropic.Anthropic(
                 api_key=self._api_key, timeout=self._timeout_s, max_retries=2, http_client=self._http_client
@@ -160,6 +166,8 @@ class AnthropicExtractor:
 
     def count_input_tokens(self, document: ModelDocument) -> int:
         """The exact input size of the request for `document`, from the free token-counting endpoint."""
+        import anthropic
+
         try:
             counted = self._client().messages.count_tokens(messages=self._messages(document), **self._request(document))
         except anthropic.CredentialsError as exc:  # a sign-in that ran out mid-way
@@ -170,6 +178,8 @@ class AnthropicExtractor:
 
     def extract(self, document: ModelDocument) -> ModelReply:
         """Send the document for transcription, or its own task; the reply's text is untrusted until parsed."""
+        import anthropic
+
         max_tokens = document.task.max_tokens if document.task else MAX_TOKENS
         fallback: dict[str, Any] = {}
         if self.fallback_model is not None:
@@ -218,8 +228,10 @@ def _mib(size: int) -> str:
     return f'{size / (1024 * 1024):.1f}'.rstrip('0').rstrip('.')
 
 
-def _failure(exc: anthropic.APIError) -> ExtractionFailedError:
+def _failure(exc: 'anthropic.APIError') -> ExtractionFailedError:
     """An SDK error in plain words; never its body, which may echo the request, and never the key."""
+    import anthropic
+
     if isinstance(exc, anthropic.AuthenticationError | anthropic.PermissionDeniedError):
         return ExtractionFailedError(
             'auth',
@@ -237,7 +249,7 @@ def _failure(exc: anthropic.APIError) -> ExtractionFailedError:
     return ExtractionFailedError('failed', f'The model refused the request (HTTP {status}); nothing was read')
 
 
-def _retry_after(exc: anthropic.APIError) -> int | None:
+def _retry_after(exc: 'anthropic.APIError') -> int | None:
     response = getattr(exc, 'response', None)
     value = response.headers.get('retry-after') if response is not None else None
     try:
