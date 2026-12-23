@@ -1,8 +1,8 @@
 """Suggesting type tags for untagged recipes (#288): what one call sends, and what its reply may leave.
 
-A call carries a batch of recipes, each only a number, its title and its ingredients' names, and the cook's type tags,
-each a number, its name and the numbers of the tags directly above it. The model answers with numbers. No id, note,
-source, photo or method is sent, and no other kind of tag.
+A call carries a batch of recipes, each only a number, its title and the names of its ingredients and sub-recipes, and
+the cook's type tags, each a number, its name and the numbers of the tags directly above it. The model
+answers with numbers. No id, note, source, photo or method is sent, and no other kind of tag.
 
 Titles and names were typed or imported from anywhere, so they are untrusted: sent as JSON strings inside the
 `<document>` delimiters no text can close, under a prompt saying they are data. The reply is untrusted too
@@ -51,7 +51,7 @@ SYSTEM_PROMPT = f"""\
 You sort a cook's recipes under the type tags the cook already has. The user message holds one JSON object inside \
 <document> tags:
 - "tags": the type tags, each [number, name, [numbers of the broader tags directly above it]].
-- "recipes": the recipes, each [number, title, [ingredient names]].
+- "recipes": the recipes, each [number, title, [names of its ingredients, and of other recipes it is made from]].
 
 For each recipe, give the numbers of the tags that say what kind of dish it is.
 - Give the most specific tag that fits, and never also a tag above it.
@@ -115,11 +115,15 @@ def _short(text: str, limit: int) -> str:
     return clean_text(text)[:limit]
 
 
-def _recipe_row(recipe: Recipe) -> list[Any]:
-    """A recipe's title and its ingredients' names, each once; a sub-recipe's line has none."""
+def _recipe_row(recipe: Recipe, titles: Mapping[str, str]) -> list[Any]:
+    """A recipe's title and the names of its ingredients and sub-recipes, each once.
+
+    A sub-recipe goes by its title (`titles`, by recipe id): a cake made only of sub-recipes has no other name to tell.
+    """
     names: dict[str, str] = {}
     for line in recipe.lines:
-        name = _short(line.ingredient_name or '', MAX_NAME_CHARS).strip()
+        what = line.ingredient_name if line.sub_recipe_id is None else titles.get(line.sub_recipe_id)
+        name = _short(what or '', MAX_NAME_CHARS).strip()
         if name:
             names.setdefault(name.casefold(), name)
     return [_short(recipe.title, MAX_TITLE_CHARS), list(names.values())[:MAX_NAMES]]
@@ -129,12 +133,15 @@ def _json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(',', ':'))
 
 
-def batches(recipes: Sequence[Recipe]) -> list[list[Recipe]]:
-    """The recipes in order, split into one list a call: at most `BATCH_RECIPES` and `MAX_BATCH_CHARS` each."""
+def batches(recipes: Sequence[Recipe], titles: Mapping[str, str]) -> list[list[Recipe]]:
+    """The recipes in order, split into one list a call: at most `BATCH_RECIPES` and `MAX_BATCH_CHARS` each.
+
+    `titles` gives every sub-recipe's title by its id, as for `document_for`.
+    """
     found: list[list[Recipe]] = []
     chars = 0
     for recipe in recipes:
-        size = len(_json(_recipe_row(recipe)))
+        size = len(_json(_recipe_row(recipe, titles)))
         if not found or len(found[-1]) >= BATCH_RECIPES or chars + size > MAX_BATCH_CHARS:
             found.append([])
             chars = 0
@@ -143,8 +150,11 @@ def batches(recipes: Sequence[Recipe]) -> list[list[Recipe]]:
     return found
 
 
-def document_for(recipes: Sequence[Recipe], vocabulary: Vocabulary) -> ModelDocument:
-    """The one document a call sends for these recipes, numbered from 1 in this order, with the tagging task."""
+def document_for(recipes: Sequence[Recipe], vocabulary: Vocabulary, titles: Mapping[str, str]) -> ModelDocument:
+    """The one document a call sends for these recipes, numbered from 1 in this order, with the tagging task.
+
+    `titles` gives the title of every recipe one of them uses as a sub-recipe, by its id.
+    """
     number = {tag.id: n for n, tag in enumerate(vocabulary.tags, 1)}
     body = {
         'tags': [
@@ -155,7 +165,7 @@ def document_for(recipes: Sequence[Recipe], vocabulary: Vocabulary) -> ModelDocu
             ]
             for n, tag in enumerate(vocabulary.tags, 1)
         ],
-        'recipes': [[n, *_recipe_row(recipe)] for n, recipe in enumerate(recipes, 1)],
+        'recipes': [[n, *_recipe_row(recipe, titles)] for n, recipe in enumerate(recipes, 1)],
     }
     return ModelDocument('text', 'text/plain', text=wrap_text(_json(body)), task=TASK)
 

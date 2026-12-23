@@ -69,18 +69,24 @@ content.
 the recipes that have none (#288). Opening the page sends nothing: it says how many recipes there are and the likely
 cost, worked out here. Pressing its button sends, in calls of at most 30 recipes each:
 
-- each recipe's **title** and its **ingredients' names** (at most 30, each once), with a number, not its id;
+- each recipe's **title** and the **names of its ingredients and sub-recipes** (at most 30, each once), with a number,
+  not its id;
 - the **names of your type tags** and which sits under which;
 - a fixed instruction, and the JSON shape the reply must take.
 
-It never sends amounts, methods, notes, sources, photos, other tags, or the recipes that have a type tag. Titles and
+It never sends amounts, methods, notes, sources, photos or other tags, nor a recipe that has a type tag, except its
+title where a recipe sent uses it as a sub-recipe. Titles and
 names go inside the same `<document>` delimiters, as data. Of the reply only the numbers sent count, so the model can
 name no new tag and no other recipe; a tag above another suggested one is dropped, and at most three are kept. It may
 suggest none. Suggestions are not stored: they are on the page until you add them or leave.
 
 With Claude each call is counted, capped and settled as below, with a reply of at most 4,000 tokens instead of
-16,000: about $0.21 at the most with the default model and its fallback, and usually a few cents. The per-import cap
-applies to each call. A call that fails loses only its own recipes, which you can ask about again.
+16,000. It usually costs a few cents. What is reserved is the worst case, the default model's full reply and its
+fallback's: for a call at the size limit (15,000 characters of recipes, about 17,300 with the starter type tags and the
+instruction) about $0.22 at 4 characters a token, as in English, and about $0.34 if every character were a token. More
+type tags of your own add to that; the per-import cap applies to each call and is the firm limit. A call that fails
+loses only its own recipes, which you can ask about again; after two answers in a row that cannot be used, the page
+stops asking.
 
 ## Turning it on: Claude
 

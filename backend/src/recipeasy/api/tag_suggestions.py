@@ -117,9 +117,10 @@ def suggest_type_tags(
 ) -> TagSuggestionsOut:
     """Have the configured model suggest type tags for one batch of untagged recipes. Stores nothing.
 
-    What is sent is each recipe's title and ingredient names, and the names of the type tags and how they are arranged;
-    nothing else. Runs only when asked, one at a time with the reading of imports, under the same cost caps. A refusal
-    of the document or the per-call cap is a 422 with the code `document_refused` or `over_import_cap`.
+    What is sent is each recipe's title and the names of its ingredients and sub-recipes, and the names of the type tags
+    and how they are arranged; nothing else. Runs only when asked, one at a time with the reading of imports, under the
+    same cost caps. A refusal of the document or the per-call cap is a 422 with the code `document_refused` or
+    `over_import_cap`.
     """
     extractor = request.app.state.extractor
     if extractor is None:
@@ -168,8 +169,8 @@ class AcceptedTagsOut(BaseModel):
 
     recipe_id: Id
     status: Literal['added', 'changed', 'gone', 'tag_gone'] = Field(
-        description='`added`; or nothing was added to it, as the recipe was saved since (`changed`) or deleted '
-        '(`gone`), or one of the tags was deleted or is no longer a type tag (`tag_gone`)'
+        description='`added`, or it had them all already; or nothing was added to it, as the recipe was saved since '
+        '(`changed`) or deleted (`gone`), or one of the tags was deleted or is no longer a type tag (`tag_gone`)'
     )
 
 
@@ -181,7 +182,7 @@ class AcceptTagsOut(BaseModel):
 
 @router.post('/accept', dependencies=[Owner])
 def accept_type_tags(conn: Connection, body: AcceptTagsIn) -> AcceptTagsOut:
-    """Add existing type tags to recipes, changing nothing else of them.
+    """Add existing type tags to recipes, changing nothing else of them but their revision (not `updated_at`).
 
     Each recipe is on its own: one saved since its suggestion is left as it is and said so, the others get their tags.
     """

@@ -145,14 +145,33 @@ def test_the_monthly_cap_refuses_a_call_unsent(client, app, model):
     app.state.budget = Budget(Decimal('0.02'), Decimal(3), 200_000)
     response = suggest(client, recipe)
     assert (response.status_code, response.json()['code']) == (402, 'over_budget')
+    # 1 000 x $1 + 4 000 x $5 a million is $0.021.
+    assert response.json()['detail'] == (
+        'this month $0.00 of $0.02 is spent or reserved, and this call could cost up to $0.02; '
+        'raise RECIPEASY_MODEL_MONTHLY_CAP_USD to go on'
+    )
     assert model.sent == [] and rows(app) == []
 
 
-def test_the_per_call_cap_refuses_a_call_unsent(client, app, model):
+@pytest.mark.parametrize(
+    ('budget', 'detail'),
+    [
+        (
+            Budget(Decimal(20), Decimal('0.01'), 200_000),
+            'this call could cost up to $0.02; one call may cost at most $0.01 (RECIPEASY_MODEL_IMPORT_CAP_USD)',
+        ),
+        (
+            Budget(Decimal(20), Decimal(3), 900),
+            'this call would send 1,000 tokens; one call may send at most 900 (RECIPEASY_MODEL_MAX_INPUT_TOKENS)',
+        ),
+    ],
+)
+def test_the_per_call_caps_refuse_a_call_unsent(client, app, model, budget, detail):
     recipe = make(client)
-    app.state.budget = Budget(Decimal(20), Decimal('0.02'), 200_000)
+    app.state.budget = budget
     response = suggest(client, recipe)
     assert (response.status_code, response.json()['code']) == (422, 'over_import_cap')
+    assert response.json()['detail'] == detail  # of the call: no import is read here
     assert model.sent == [] and rows(app) == []
 
 
@@ -293,6 +312,25 @@ def test_a_variant_shows_the_tag_its_recipe_got(client):
         ('Invented toast', None),
         ('Invented toast', 'Invented plum'),
     }
+
+
+def test_accepting_again_after_a_lost_answer_is_added_and_writes_nothing(client):
+    recipe = make(client)
+    assert accept(client, (recipe, 1, [CAKES, SAUCES])) == ['added']
+    before = client.get(f'/api/recipes/{recipe}').json()
+    # The same request again: the recipe is at a newer revision, but has every tag asked for.
+    assert accept(client, (recipe, 1, [CAKES, SAUCES])) == ['added']
+    assert client.get(f'/api/recipes/{recipe}').json() == before
+    assert before['revision'] == 2
+    # One tag it does not have, and it is a recipe changed since.
+    assert accept(client, (recipe, 1, [CAKES, CURDS])) == ['changed']
+    assert client.get(f'/api/recipes/{recipe}').json() == before
+
+
+def test_only_a_type_tag_counts_as_had_already(client):
+    french = client.post('/api/tags', json={'name': 'French', 'kind': 'cuisine'}).json()['id']
+    recipe = make(client, 'Invented omelette', ('French', 'cuisine'))
+    assert accept(client, (recipe, 1, [french])) == ['tag_gone']
 
 
 @pytest.mark.parametrize('tags', [[], [CAKES] * 11])

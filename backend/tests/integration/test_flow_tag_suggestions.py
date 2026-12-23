@@ -1,6 +1,6 @@
 """Suggesting type tags for the Untagged shelf (#288): a golden path through the real app, the model faked.
 
-The cook has six invented recipes. Three have no type tag, so they are on the Untagged shelf (a cuisine tag does not
+The cook has five invented recipes. Three have no type tag, so they are on the Untagged shelf (a cuisine tag does not
 take one off it): by title, "Invented lemon curd", "Invented mystery" and "Invented vanilla SMBC". The cook asks what it
 would cost, has them read in one call, accepts the curd's suggestion, changes the mystery's, skips the SMBC's, and
 finds the recipes on their shelves.
@@ -62,8 +62,15 @@ def test_untagged_recipes_are_read_reviewed_and_shelved(client, model, data_dir)
 
     smbc = make('Invented vanilla SMBC', white, butter, notes='PRIVATE', source='PRIVATE')
     curd = make('Invented lemon curd', lemon, butter, tags=[{'name': 'French', 'kind': 'cuisine'}])
-    mystery = make('Invented mystery', lemon)
-    make('Invented sponge', butter, tags=[{'name': 'Sponge cakes', 'kind': 'type'}])
+    sponge = make('Invented sponge', butter, tags=[{'name': 'Sponge cakes', 'kind': 'type'}])
+    make('Invented crumble', butter, tags=[{'name': 'Cakes', 'kind': 'type'}])
+
+    # Made of an ingredient and another recipe, whose name says more than the title does.
+    lines = [
+        {'ingredient_id': lemon['id'], 'quantity': 100, 'unit': 'g'},
+        {'sub_recipe_id': sponge['id'], 'quantity': 2, 'unit': 'batch'},
+    ]
+    mystery = make('Invented mystery', lines=lines)
 
     # Nothing is sent to ask the cost: three recipes, in one call.
     estimate = get(client, '/api/tag-suggestions/estimate')
@@ -119,7 +126,7 @@ def test_untagged_recipes_are_read_reviewed_and_shelved(client, model, data_dir)
     assert 'PRIVATE' not in document.text and curd['id'] not in document.text
     assert json.loads(document.text.split('\n')[1])['recipes'] == [
         [1, 'Invented lemon curd', ['Invented lemon', 'Invented butter']],
-        [2, 'Invented mystery', ['Invented lemon']],
+        [2, 'Invented mystery', ['Invented lemon', 'Invented sponge']],
         [3, 'Invented vanilla SMBC', ['Invented egg white', 'Invented butter']],
     ]
 
@@ -152,12 +159,13 @@ def test_untagged_recipes_are_read_reviewed_and_shelved(client, model, data_dir)
         'results': [{'recipe_id': curd['id'], 'status': 'added'}, {'recipe_id': mystery['id'], 'status': 'added'}]
     }
 
-    # The curd keeps its cuisine and everything else; only its tags, revision and time of change differ.
+    # The curd keeps its cuisine and everything else; only its tags and revision differ. Not its time of change:
+    # tagging a hundred old recipes must not put them first on the newest-first shelves.
     after = get(client, f'/api/recipes/{curd["id"]}')
     assert sorted(tag['name'] for tag in after['tags']) == ['Curds', 'French']
     assert after['revision'] == 2
     changed = {key for key in after if after[key] != curd_before[key]}
-    assert changed == {'tags', 'revision', 'updated_at'}
+    assert changed == {'tags', 'revision'}
     assert tag_names(client, mystery['id']) == ['Fillings', 'Sauces']
     assert tag_names(client, smbc['id']) == []
     assert get(client, f'/api/recipes/{smbc["id"]}')['revision'] == 1

@@ -23,7 +23,7 @@ from typing import Literal
 from recipeasy import db
 from recipeasy.config import Settings
 from recipeasy.domain.errors import ConflictError
-from recipeasy.domain.extractor import ModelReply, PaidExtractor, Price, cost_microusd
+from recipeasy.domain.extractor import ModelReply, ModelTask, PaidExtractor, Price, cost_microusd
 from recipeasy.providers.anthropic import MAX_TOKENS
 
 UsageOutcome = Literal['ok', 'invalid_output', 'no_recipe', 'refused', 'truncated', 'error']
@@ -95,17 +95,22 @@ def month_spent_usd(conn: sqlite3.Connection) -> Decimal:
     return usd(_month_spent_microusd(conn))
 
 
-def check_import(budget: Budget, pricing: CallPricing, input_tokens: int, max_output_tokens: int = MAX_TOKENS) -> int:
-    """The call's worst case in micro-dollars; OverLimitError if the document alone is over a per-import cap."""
+def check_import(budget: Budget, pricing: CallPricing, input_tokens: int, task: ModelTask | None = None) -> int:
+    """The call's worst case in micro-dollars; OverLimitError if the document alone is over a per-import cap.
+
+    A call with a `task` reads no import (#288): the caps hold for each such call, and the refusal says so.
+    """
+    size, cost, one = f'the document is {input_tokens:,} tokens', 'reading it', 'one import'
+    if task is not None:
+        size, cost, one = f'this call would send {input_tokens:,} tokens', 'this call', 'one call'
     if input_tokens > budget.max_input_tokens:
         raise OverLimitError(
-            f'the document is {input_tokens:,} tokens; one import may send at most {budget.max_input_tokens:,} '
-            '(RECIPEASY_MODEL_MAX_INPUT_TOKENS)'
+            f'{size}; {one} may send at most {budget.max_input_tokens:,} (RECIPEASY_MODEL_MAX_INPUT_TOKENS)'
         )
-    worst = worst_case_microusd(pricing, input_tokens, max_output_tokens)
+    worst = worst_case_microusd(pricing, input_tokens, MAX_TOKENS if task is None else task.max_tokens)
     if usd(worst) > budget.import_cap_usd:
         raise OverLimitError(
-            f'reading it could cost up to ${usd(worst):.2f}; one import may cost at most '
+            f'{cost} could cost up to ${usd(worst):.2f}; {one} may cost at most '
             f'${budget.import_cap_usd:.2f} (RECIPEASY_MODEL_IMPORT_CAP_USD)'
         )
     return worst
@@ -136,24 +141,25 @@ def reserve(
     model: str,
     input_tokens: int,
     job_id: str | None,
-    max_output_tokens: int = MAX_TOKENS,
+    task: ModelTask | None = None,
 ) -> str:
     """Reserve a call's worst case against the caps, before it is sent; the ledger row's id.
 
-    `job_id` is the import it reads, or None for a call about no import (type tags, #288). `max_output_tokens` is the
-    reply limit the call is sent with.
+    `job_id` is the import it reads, or None for a call about no import. `task` is the document's, if it has one
+    (type tags, #288): its reply limit is what is reserved.
 
     OverLimitError (per import) or BudgetExceededError (the month) if it does not fit; then nothing is written.
     """
-    worst = check_import(budget, pricing, input_tokens, max_output_tokens)
+    worst = check_import(budget, pricing, input_tokens, task)
     usage_id = str(uuid.uuid4())
     # One write transaction (BEGIN IMMEDIATE): the sum and the insert see no other reservation in between.
     with db.transaction(conn):
         spent = _month_spent_microusd(conn)
         if usd(spent + worst) > budget.monthly_cap_usd:
+            asking = 'reading this' if task is None else 'this call'
             raise BudgetExceededError(
-                f'this month ${usd(spent):.2f} of ${budget.monthly_cap_usd:.2f} is spent or reserved, and reading '
-                f'this could cost up to ${usd(worst):.2f}; raise RECIPEASY_MODEL_MONTHLY_CAP_USD to go on'
+                f'this month ${usd(spent):.2f} of ${budget.monthly_cap_usd:.2f} is spent or reserved, and {asking} '
+                f'could cost up to ${usd(worst):.2f}; raise RECIPEASY_MODEL_MONTHLY_CAP_USD to go on'
             )
         conn.execute(
             'INSERT INTO model_usage (id, import_job_id, provider, model, reserved_microusd) VALUES (?, ?, ?, ?, ?)',

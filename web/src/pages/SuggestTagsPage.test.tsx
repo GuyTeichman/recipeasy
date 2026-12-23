@@ -7,6 +7,7 @@ import type {
 } from '../api/generated/recipeasy.schemas';
 import { setSession } from '../auth/session';
 import { reportReachable } from '../offline/connection';
+import { createQueryClient } from '../queryClient';
 import { type Answer, fakeApi, type Routes } from '../test/fakeApi';
 import { renderApp } from '../test/render';
 
@@ -42,7 +43,16 @@ const FOUND: Record<string, TagSuggestionOut> = {
   curd: { recipe_id: 'curd', title: 'Invented curd', revision: 4, tag_ids: ['curds'] },
   mystery: { recipe_id: 'mystery', title: 'Invented mystery', revision: 1, tag_ids: [] },
   toast: { recipe_id: 'toast', title: 'Invented toast', revision: 2, tag_ids: ['breads'] },
+  bun: { recipe_id: 'bun', title: 'Invented bun', revision: 1, tag_ids: ['breads'] },
 };
+const FOUR = ['curd', 'mystery', 'toast', 'bun'].map((id) => ({
+  recipe_ids: [id],
+  likely_usd: 0.01,
+}));
+const UNUSABLE: Answer = [
+  502,
+  { code: 'unusable_reply', detail: "The model's answer could not be read" },
+];
 const suggest = (body: unknown): Answer => [
   200,
   {
@@ -85,7 +95,9 @@ describe('suggest type tags', () => {
   it('says what is sent and its cost, and sends nothing before the button', async () => {
     const calls = serve();
     renderApp('/suggest-tags');
-    await screen.findByText(/3 recipes have no type tag\. Sends their titles and ingredient names/);
+    await screen.findByText(
+      /3 recipes have no type tag\. Sends their titles and the names of their ingredients/,
+    );
     expect(screen.getByText('About $0.03. This month: $1.50 of $20.00.')).toBeInTheDocument();
     expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
   });
@@ -195,6 +207,250 @@ describe('suggest type tags', () => {
     });
     expect(posts(calls, '/api/tag-suggestions')).toHaveLength(3);
     expect(await row('Invented toast')).toBeInTheDocument();
+  });
+
+  it('stops after two unusable replies in a row, and asks about the unasked first', async () => {
+    let bad = true;
+    const calls = serve(
+      { batches: FOUR },
+      { 'POST /api/tag-suggestions': (body) => (bad ? UNUSABLE : suggest(body)) },
+    );
+    renderApp('/suggest-tags');
+    await start();
+    const again = await screen.findByRole('button', { name: 'Ask about the 4 left' });
+    expect(posts(calls, '/api/tag-suggestions')).toHaveLength(2); // two are paid for, not four
+    expect(
+      screen.getByText(/Stopped, as two answers in a row could not be used/),
+    ).toBeInTheDocument();
+    bad = false;
+    fireEvent.click(again);
+    await row('Invented mystery');
+    await waitFor(() =>
+      expect(posts(calls, '/api/tag-suggestions').slice(2)).toEqual(
+        ['toast', 'bun', 'curd', 'mystery'].map((id) => ({ recipe_ids: [id] })),
+      ),
+    );
+    expect(await row('Invented mystery')).toBeInTheDocument();
+    expect(screen.queryByText(/Stopped/)).toBeNull();
+  });
+
+  it('goes on after one unusable reply when the next is good, however many there are', async () => {
+    const calls = serve(
+      { batches: FOUR },
+      {
+        'POST /api/tag-suggestions': (body) =>
+          ['curd', 'toast'].includes((body as { recipe_ids: string[] }).recipe_ids[0]!)
+            ? UNUSABLE
+            : suggest(body),
+      },
+    );
+    renderApp('/suggest-tags');
+    await start();
+    await row('Invented bun');
+    await row('Invented mystery');
+    expect(await screen.findByRole('button', { name: 'Ask about the 2 left' })).toBeInTheDocument();
+    expect(posts(calls, '/api/tag-suggestions')).toHaveLength(4);
+    expect(screen.queryByText(/Stopped/)).toBeNull();
+  });
+
+  it('sends no further batch once the page is left', async () => {
+    let answer: (value: Answer) => void = () => {};
+    const calls = serve(
+      {},
+      {
+        'GET /api/recipes': () => [200, []],
+        'POST /api/tag-suggestions': () => new Promise<Answer>((done) => (answer = done)),
+      },
+    );
+    const asked = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderApp('/suggest-tags');
+    await start();
+    await screen.findByRole('button', { name: 'Stop after these' });
+    fireEvent.click(screen.getByRole('link', { name: '← Recipes' }));
+    await screen.findByRole('heading', { name: 'Recipes' });
+    expect(asked).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      answer(suggest({ recipe_ids: ['curd', 'mystery'] }));
+      await new Promise((done) => setTimeout(done, 50));
+    });
+    expect(posts(calls, '/api/tag-suggestions')).toEqual([{ recipe_ids: ['curd', 'mystery'] }]);
+  });
+
+  it('drops a tag deleted in another tab, says so, and adds only its replacement', async () => {
+    let tags = TAGS;
+    const calls = serve(
+      {},
+      {
+        'GET /api/tags': () => [200, tags],
+        'POST /api/tag-suggestions/accept': (body) => {
+          const { recipes } = body as { recipes: { recipe_id: string; tag_ids: string[] }[] };
+          const has = (id: string) => tags.some((t) => t.id === id);
+          return [
+            200,
+            {
+              results: recipes.map(({ recipe_id, tag_ids }) => ({
+                recipe_id,
+                status: tag_ids.every(has) ? 'added' : 'tag_gone',
+              })),
+            },
+          ];
+        },
+      },
+    );
+    renderApp('/suggest-tags');
+    await start();
+    await row('Invented toast');
+    const curd = await row('Invented curd');
+    fireEvent.click(tick(curd));
+    tags = TAGS.filter((t) => t.id !== 'curds'); // merged into another, in another tab
+    fireEvent.click(screen.getByRole('button', { name: 'Add tags to 1 recipe' }));
+    await within(curd).findByText(/One of its tags was deleted, merged/);
+    await waitFor(() => expect(within(curd).queryByText('Curds')).toBeNull());
+    expect(within(curd).getByText('No tag is left: choose another.')).toBeInTheDocument();
+    expect(within(curd).queryByText('The model suggested no tag for it.')).toBeNull();
+    expect(tick(curd)).toBeDisabled();
+    // Only the toast has a tag left to tick.
+    expect(screen.getByRole('button', { name: 'Tick all 1 with tags' })).toBeInTheDocument();
+
+    fireEvent.change(within(curd).getByRole('combobox'), { target: { value: 'fillings' } });
+    expect(within(curd).queryByText(/was deleted, merged/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Add tags to 1 recipe' }));
+    await screen.findByText('Type tags added to 1 recipe.');
+    expect(posts(calls, '/api/tag-suggestions/accept').at(-1)).toEqual({
+      recipes: [{ recipe_id: 'curd', revision: 4, tag_ids: ['fillings'] }],
+    });
+    expect(screen.queryByRole('listitem', { name: 'Invented curd' })).toBeNull();
+  });
+
+  it('says so when the tag list loses a suggested tag before anything is added', async () => {
+    let tags = TAGS;
+    serve({}, { 'GET /api/tags': () => [200, tags] });
+    const queryClient = createQueryClient();
+    renderApp('/suggest-tags', queryClient);
+    await start();
+    await row('Invented toast');
+    const curd = await row('Invented curd');
+    fireEvent.click(tick(curd));
+    tags = TAGS.filter((t) => t.id !== 'curds');
+    await act(() => queryClient.invalidateQueries());
+    expect(
+      await within(curd).findByText(/tag for it is not among your type tags now/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tick a recipe to add its tags' })).toBeDisabled();
+  });
+
+  it('shows a tag made during the run, reading the tags again for it', async () => {
+    let tags = TAGS;
+    serve(
+      {},
+      {
+        'GET /api/tags': () => [200, tags],
+        'POST /api/tag-suggestions': (body) => {
+          if ((body as { recipe_ids: string[] }).recipe_ids.includes('curd')) return suggest(body);
+          tags = [...TAGS, tag('toasts', 'Toasts', ['breads'])];
+          return [200, { suggestions: [{ ...FOUND.toast, tag_ids: ['toasts'] }], skipped: [] }];
+        },
+      },
+    );
+    renderApp('/suggest-tags');
+    await start();
+    const toast = await row('Invented toast');
+    expect(within(toast).getByText('Toasts')).toBeInTheDocument();
+    expect(within(toast).queryByText(/suggested no tag|not among/)).toBeNull();
+    expect(tick(toast)).toBeEnabled();
+  });
+
+  it('keeps the focus on the page as buttons go', async () => {
+    let answer: (value: Answer) => void = () => {};
+    const status = () => screen.getByText(/^Asking about/);
+    const press = (button: HTMLElement) => {
+      button.focus();
+      fireEvent.click(button);
+    };
+    serve(
+      {},
+      {
+        'POST /api/tag-suggestions': () => new Promise<Answer>((done) => (answer = done)),
+        'POST /api/tag-suggestions/accept': (body) => {
+          const { recipes } = body as { recipes: { recipe_id: string }[] };
+          return [
+            200,
+            {
+              results: recipes.map(({ recipe_id }) => ({
+                recipe_id,
+                status: recipe_id === 'curd' ? 'changed' : 'added',
+              })),
+            },
+          ];
+        },
+      },
+    );
+    renderApp('/suggest-tags');
+    press(await screen.findByRole('button', { name: 'Suggest tags with Claude' }));
+    expect(status()).toHaveFocus();
+    press(await screen.findByRole('button', { name: 'Stop after these' }));
+    expect(status()).toHaveFocus();
+    act(() =>
+      answer([
+        200,
+        {
+          suggestions: [{ ...FOUND.curd, tag_ids: ['curds', 'breads'] }, FOUND.mystery],
+          skipped: [],
+        },
+      ]),
+    );
+    press(await screen.findByRole('button', { name: 'Ask about the 1 left' }));
+    expect(status()).toHaveFocus();
+    act(() => answer(suggest({ recipe_ids: ['toast'] })));
+    const toast = await row('Invented toast');
+    // The run is over and its status gone: on to the review.
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'To review (3)' })).toHaveFocus(),
+    );
+
+    // × goes to the next tag, then to the list of others.
+    const curd = await row('Invented curd');
+    press(within(curd).getByRole('button', { name: 'Remove Curds' }));
+    expect(within(curd).getByRole('button', { name: 'Remove Breads' })).toHaveFocus();
+    press(within(curd).getByRole('button', { name: 'Remove Breads' }));
+    expect(within(curd).getByRole('combobox')).toHaveFocus();
+    fireEvent.change(within(curd).getByRole('combobox'), { target: { value: 'fillings' } });
+
+    // Skip goes to the next recipe's.
+    press(within(await row('Invented mystery')).getByRole('button', { name: 'Skip' }));
+    expect(within(toast).getByRole('button', { name: 'Skip' })).toHaveFocus();
+
+    // "Tick all" goes when all are ticked; Add is what is left to press.
+    press(screen.getByRole('button', { name: 'Tick all 1 with tags' }));
+    const add = screen.getByRole('button', { name: 'Add tags to 2 recipes' });
+    expect(add).toHaveFocus();
+    press(add);
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'To review (1)' })).toHaveFocus(),
+    );
+    // The last one: nothing is left to review, so to the top of the page.
+    press(within(curd).getByRole('button', { name: 'Dismiss' }));
+    expect(screen.getByRole('heading', { name: 'Suggest type tags' })).toHaveFocus();
+  });
+
+  it('leaves the focus where the cook moved it while tags were added', async () => {
+    let answer: (value: Answer) => void = () => {};
+    serve(
+      {},
+      {
+        'POST /api/tag-suggestions/accept': () => new Promise<Answer>((done) => (answer = done)),
+      },
+    );
+    renderApp('/suggest-tags');
+    await start();
+    await row('Invented toast');
+    fireEvent.click(tick(await row('Invented curd')));
+    fireEvent.click(screen.getByRole('button', { name: 'Add tags to 1 recipe' }));
+    const back = screen.getByRole('link', { name: '← Recipes' });
+    back.focus();
+    act(() => answer(added({ recipes: [{ recipe_id: 'curd' }] })));
+    await screen.findByText('Type tags added to 1 recipe.');
+    expect(back).toHaveFocus();
   });
 
   it('makes no further call once the cap refuses one', async () => {

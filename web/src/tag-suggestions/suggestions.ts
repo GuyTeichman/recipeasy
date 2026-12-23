@@ -6,7 +6,6 @@
 import type {
   AcceptedTagsOut,
   TagBatchOut,
-  TagNodeOut,
   TagSuggestionEstimate,
   TagSuggestionsOut,
 } from '../api/generated/recipeasy.schemas';
@@ -30,29 +29,48 @@ export interface Row {
   edited: boolean;
   /** Why its tags were not added, when they were not. */
   problem: string | null;
+  /** A tag it had is no longer a type tag (deleted, or merged into another), so it was dropped. */
+  lost: boolean;
   /** The recipe changed or is gone: there is nothing left to do with this row but dismiss it. */
   closed: boolean;
 }
 
 /** One call's suggestions as rows, none ticked: nothing is added unless the cook says so. */
-export function rowsFrom(out: TagSuggestionsOut, tags: readonly TagNodeOut[]): Row[] {
-  const known = new Set(tags.filter((tag) => tag.kind === 'type').map((tag) => tag.id));
+export function rowsFrom(out: TagSuggestionsOut): Row[] {
   return out.suggestions.map((found) => ({
     recipeId: found.recipe_id,
     title: found.title,
     revision: found.revision,
-    tagIds: found.tag_ids.filter((id) => known.has(id)),
+    tagIds: found.tag_ids,
     ticked: false,
     edited: false,
     problem: null,
+    lost: false,
     closed: false,
   }));
+}
+
+/**
+ * The row with only the tags that are type tags now (`known`, their ids). One deleted or merged in
+ * another tab has no chip to remove, and would have the server refuse the recipe every time.
+ */
+export function withKnownTags(row: Row, known: ReadonlySet<string>): Row {
+  const tagIds = row.tagIds.filter((id) => known.has(id));
+  if (tagIds.length === row.tagIds.length) return row;
+  return { ...row, tagIds, ticked: row.ticked && tagIds.length > 0, lost: true };
 }
 
 /** The row with a tag the cook chose, ticked: choosing one is saying it should be added. */
 export function withTag(row: Row, tagId: string): Row {
   if (row.tagIds.includes(tagId) || row.tagIds.length >= MAX_TAGS) return row;
-  return { ...row, tagIds: [...row.tagIds, tagId], ticked: true, edited: true, problem: null };
+  return {
+    ...row,
+    tagIds: [...row.tagIds, tagId],
+    ticked: true,
+    edited: true,
+    problem: null,
+    lost: false,
+  };
 }
 
 /** The row without a tag; with none left there is nothing to add, so it is not ticked. */
@@ -68,7 +86,7 @@ export const toAdd = (rows: readonly Row[]): Row[] =>
 const PROBLEMS: Record<Exclude<AcceptedTagsOut['status'], 'added'>, string> = {
   changed: 'This recipe was changed since the model read it, so nothing was added to it.',
   gone: 'This recipe was deleted, so nothing was added.',
-  tag_gone: 'One of these tags was deleted or is no longer a type tag, so nothing was added.',
+  tag_gone: 'One of its tags was deleted, merged or is no longer a type tag, so nothing was added.',
 };
 
 /** The rows after the server answered: the added ones leave, a refused one stays and says why. */
@@ -90,8 +108,11 @@ export const modelName = (estimate: Pick<TagSuggestionEstimate, 'local'>): strin
 
 /** What is sent, and to whom, when the button is pressed. */
 export function sentText(estimate: TagSuggestionEstimate): string {
-  const titles = recipesIn(estimate.batches) === 1 ? 'its title' : 'their titles';
-  const what = `${titles} and ingredient names, and the names of your ${plural(estimate.type_tags, 'type tag')}`;
+  const names =
+    recipesIn(estimate.batches) === 1
+      ? 'its title and the names of its ingredients and sub-recipes'
+      : 'their titles and the names of their ingredients and sub-recipes';
+  const what = `${names}, and the names of your ${plural(estimate.type_tags, 'type tag')}`;
   return estimate.local
     ? `Runs on this PC (${estimate.model}): it reads ${what}. Nothing leaves this PC, and it costs nothing.`
     : `Sends ${what}, to Anthropic for ${estimate.model} to read. No notes, methods, sources or photos are sent.`;

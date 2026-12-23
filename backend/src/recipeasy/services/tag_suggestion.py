@@ -80,11 +80,16 @@ class Suggested:
     skipped: list[str]
 
 
-def _library(conn: sqlite3.Connection) -> tuple[list[Recipe], tagging.Vocabulary]:
-    """The untagged recipes, by title, and the type tags, from one state of the database."""
+def _library(conn: sqlite3.Connection) -> tuple[list[Recipe], dict[str, str], tagging.Vocabulary]:
+    """The untagged recipes, by title; every recipe's title by its id, for the sub-recipes; and the type tags.
+
+    All from one state of the database.
+    """
     with db.read_snapshot(conn):
-        untagged = [recipe for recipe in recipes_repo.list_recipes(conn) if is_untagged(recipe.tags)]
-        return untagged, tagging.Vocabulary.of(tags_repo.list_tags(conn), tags_repo.links(conn))
+        recipes = recipes_repo.list_recipes(conn)
+        untagged = [recipe for recipe in recipes if is_untagged(recipe.tags)]
+        titles = {recipe.id: recipe.title for recipe in recipes}
+        return untagged, titles, tagging.Vocabulary.of(tags_repo.list_tags(conn), tags_repo.links(conn))
 
 
 def _likely_input_tokens(document: ModelDocument) -> int:
@@ -96,14 +101,14 @@ def _likely_input_tokens(document: ModelDocument) -> int:
 
 def estimate(conn: sqlite3.Connection, extractor: Extractor | None, budget: model_budget.Budget) -> Estimate:
     """What a run would send, in which calls, and its likely cost, worked out here: nothing is sent anywhere."""
-    untagged, vocabulary = _library(conn)
+    untagged, titles, vocabulary = _library(conn)
     batches: list[Batch] = []
     over_cap = False
-    for recipes in tagging.batches(untagged):
+    for recipes in tagging.batches(untagged, titles):
         likely = None
         if extractor is not None and not extractor.local:
             paid: PaidExtractor = extractor  # type: ignore[assignment]
-            tokens = _likely_input_tokens(tagging.document_for(recipes, vocabulary))
+            tokens = _likely_input_tokens(tagging.document_for(recipes, vocabulary, titles))
             likely = cost_microusd(paid.price, tokens, tagging.typical_output_tokens(len(recipes)))
             if not batches:
                 pricing = model_budget.CallPricing(paid.price, paid.fallback_price)
@@ -129,7 +134,7 @@ def suggest(
     ExtractionFailedError, `model_budget.OverLimitError` and `BudgetExceededError`.
     """
     with one_at_a_time(slot, data_dir, SLOT_NAME):
-        untagged, vocabulary = _library(conn)
+        untagged, titles, vocabulary = _library(conn)
         wanted = set(recipe_ids)
         recipes = [recipe for recipe in untagged if recipe.id in wanted]
         sent = {recipe.id for recipe in recipes}
@@ -138,7 +143,7 @@ def suggest(
             return Suggested([], skipped)
         if not vocabulary.tags:
             raise NoTypeTagsError('there are no type tags to suggest from; add some first')
-        document = tagging.document_for(recipes, vocabulary)
+        document = tagging.document_for(recipes, vocabulary, titles)
         extractor.check(document)
         tokens = None if extractor.local else extractor.count_input_tokens(document)  # type: ignore[attr-defined]
 

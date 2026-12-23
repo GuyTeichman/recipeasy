@@ -50,6 +50,8 @@ def test_suggested_tags_are_reviewed_and_put_recipes_on_their_shelves(page: Page
 
     rows = page.locator('.suggest-list > li')
     expect(rows).to_have_count(3)
+    # The button pressed is gone: the focus is on what came of it, not lost at the top of the page.
+    expect(page.get_by_role('heading', name='To review (3)')).to_be_focused()
     expect(rows.nth(0).locator('.chips li')).to_have_count(1)
     expect(rows.nth(0)).to_contain_text('Curds under Fillings')
     expect(rows.nth(1)).to_contain_text('The model suggested no tag for it.')
@@ -61,8 +63,10 @@ def test_suggested_tags_are_reviewed_and_put_recipes_on_their_shelves(page: Page
     rows.nth(0).get_by_role('checkbox', name='Add to this recipe').check()
     rows.nth(1).get_by_role('combobox').select_option(label='Sauces')
     rows.nth(2).get_by_role('button', name='Skip').click()
+    expect(rows.nth(1).get_by_role('button', name='Skip')).to_be_focused()
     page.get_by_role('button', name='Add tags to 2 recipes').click()
     expect(page.get_by_text('Type tags added to 2 recipes.')).to_be_visible()
+    expect(page.get_by_role('heading', name='Suggest type tags')).to_be_focused()
     assert tags(server, curd) == ['Curds']
     assert tags(server, mystery) == ['Sauces']
     assert tags(server, toast) == []

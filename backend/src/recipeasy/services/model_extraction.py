@@ -551,8 +551,7 @@ def charged_call[Read](
             raise ValueError('a paid call needs a budget and its counted input')
         paid: PaidExtractor = extractor  # type: ignore[assignment]
         pricing = model_budget.CallPricing(paid.price, paid.fallback_price)
-        limit = {} if document.task is None else {'max_output_tokens': document.task.max_tokens}
-        usage_id = model_budget.reserve(conn, budget, pricing, paid.provider, paid.model, tokens, job_id, **limit)
+        usage_id = model_budget.reserve(conn, budget, pricing, paid.provider, paid.model, tokens, job_id, document.task)
     try:
         reply = extractor.extract(document)
     except ExtractionFailedError as exc:

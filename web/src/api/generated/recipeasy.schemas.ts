@@ -32,7 +32,7 @@ export interface AcceptTagsIn {
 }
 
 /**
- * `added`; or nothing was added to it, as the recipe was saved since (`changed`) or deleted (`gone`), or one of the tags was deleted or is no longer a type tag (`tag_gone`)
+ * `added`, or it had them all already; or nothing was added to it, as the recipe was saved since (`changed`) or deleted (`gone`), or one of the tags was deleted or is no longer a type tag (`tag_gone`)
  */
 export type AcceptedTagsOutStatus =
   (typeof AcceptedTagsOutStatus)[keyof typeof AcceptedTagsOutStatus];
@@ -50,7 +50,7 @@ export const AcceptedTagsOutStatus = {
 export interface AcceptedTagsOut {
   /** A lowercase uuid */
   recipe_id: string;
-  /** `added`; or nothing was added to it, as the recipe was saved since (`changed`) or deleted (`gone`), or one of the tags was deleted or is no longer a type tag (`tag_gone`) */
+  /** `added`, or it had them all already; or nothing was added to it, as the recipe was saved since (`changed`) or deleted (`gone`), or one of the tags was deleted or is no longer a type tag (`tag_gone`) */
   status: AcceptedTagsOutStatus;
 }
 
