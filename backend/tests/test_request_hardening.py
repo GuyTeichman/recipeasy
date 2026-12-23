@@ -1,13 +1,19 @@
 """What any request can meet, whatever its route: unexpected errors, a busy database, the body limit, a write from
 another site while no account exists, and the API's own pages behind sign-in."""
 
+import asyncio
+import json
 import sqlite3
 
 import pytest
 from fastapi.testclient import TestClient
+from images import encode
+from PIL import Image
 
 from recipeasy import db, main
+from recipeasy.api import body_limit
 from recipeasy.main import create_app
+from recipeasy.photos import MAX_PHOTO_BYTES
 
 HERE = 'http://127.0.0.1:8000'
 
@@ -67,3 +73,69 @@ def test_any_other_database_error_stays_a_500(app, client):
     response = client.get('/api/broken')
     assert response.status_code == 500
     assert response.json() == {'detail': 'Something went wrong on the server. Its log has the details.'}
+
+
+# ---- the body limit ----
+
+
+@pytest.fixture
+def small_limit(monkeypatch, data_dir):
+    monkeypatch.setattr(body_limit, 'MAX_BODY_BYTES', 1000)
+    return TestClient(create_app(data_dir=data_dir), base_url=HERE, raise_server_exceptions=False)
+
+
+def recipe_of(size: int) -> bytes:
+    """A recipe's JSON body, padded with spaces to exactly `size` bytes."""
+    body = b'{"title": "Invented flapjacks"}'
+    return body[:-1] + b' ' * (size - len(body)) + b'}'
+
+
+JSON = {'content-type': 'application/json'}
+
+
+def test_a_body_at_the_limit_is_read_and_one_byte_more_is_a_json_413(small_limit):
+    assert small_limit.post('/api/recipes', content=recipe_of(1000), headers=JSON).status_code == 201
+    response = small_limit.post('/api/recipes', content=recipe_of(1001), headers=JSON)
+    assert response.status_code == 413
+    assert response.json() == {'detail': 'Content Too Large'}
+    assert len(small_limit.get('/api/recipes').json()) == 1
+
+
+def test_a_chunked_body_is_read_no_further_than_the_limit(small_limit):
+    # Called as an ASGI server calls it: the test client would read the whole body before sending it.
+    read, sent = [], []
+
+    async def receive():
+        read.append(100)
+        return {'type': 'http.request', 'body': b' ' * 100, 'more_body': True}
+
+    async def send(message):
+        sent.append(message)
+
+    scope = {
+        'type': 'http', 'http_version': '1.1', 'method': 'POST', 'scheme': 'http', 'path': '/api/session',
+        'raw_path': b'/api/session', 'query_string': b'', 'root_path': '', 'client': ('127.0.0.1', 1),
+        'server': ('127.0.0.1', 8000),
+        'headers': [(b'host', b'127.0.0.1:8000'), (b'content-type', b'application/json')],
+    }  # fmt: skip
+    asyncio.run(small_limit.app(scope, receive, send))
+    assert sent[0]['status'] == 413
+    assert json.loads(sent[1]['body']) == {'detail': 'Content Too Large'}
+    assert sum(read) == 1100  # the first 100 bytes past the limit end it
+
+
+def test_an_upload_route_keeps_its_own_larger_limit(small_limit):
+    recipe = small_limit.post('/api/recipes', json={'title': 'Invented flapjacks'}).json()
+    url = f'/api/recipes/{recipe["id"]}/photo'
+    photo = encode(Image.effect_noise((64, 48), 80).convert('RGB'), 'JPEG')
+    assert len(photo) > 1000
+    assert small_limit.put(url, files={'file': ('a.jpg', photo, 'image/jpeg')}).status_code == 200
+    # Past its own limit it is refused as before: in plain text, for which the web app has words of its own.
+    big = small_limit.put(url, files={'file': ('a.jpg', b'x' * (MAX_PHOTO_BYTES + 100_000), 'image/jpeg')})
+    assert (big.status_code, big.text) == (413, 'Content Too Large')
+
+
+def test_the_limit_leaves_room_for_the_largest_recipe(client):
+    # 200 steps of 10,000 Hebrew letters, the most a draft may hold: 4 MB as UTF-8.
+    body = {'title': 'Invented epic', 'steps': [{'text': 'א' * 10_000} for _ in range(200)]}
+    assert client.post('/api/recipes', json=body).status_code == 201

@@ -33,6 +33,7 @@ from recipeasy.api import quantity_checks as quantity_checks_api
 from recipeasy.api import settings as settings_api
 from recipeasy.api import tag_suggestions as tag_suggestions_api
 from recipeasy.api import users as users_api
+from recipeasy.api.body_limit import DefaultBodyLimit
 from recipeasy.api.errors import install_error_handlers, reject_lone_surrogates
 from recipeasy.auth.ratelimit import SignInLimiter
 from recipeasy.backup import BackupScheduler, BackupService
@@ -78,6 +79,7 @@ def create_app(data_dir: Path | None = None, *, schedule_backups: bool = True) -
         dependencies=[Depends(reject_lone_surrogates)],
         lifespan=_lifespan,
     )
+    app.add_middleware(DefaultBodyLimit)
     app.state.data_dir = data_dir
     # Migrate before serving: a failed migration or a database from a newer version stops start-up
     # here instead of surfacing later as a confusing query error.
