@@ -387,7 +387,8 @@ depends on it, so this is a change of how the phone connects, not a recovery:
 
 1. **Check that the data is all there, without Tailscale.** On the host, stop Tailscale (or uninstall it)
    and open <http://127.0.0.1:8321>. Every recipe is there, because the app reads only the data dir on
-   this machine. **Back up now** in Settings still works. So does an export (`uv run recipeasy-export`).
+   this machine. **Back up now** in Settings still works. So does an export
+   (`uv run recipeasy-export <out.zip>`, to a path outside the checkout, which is a clone of a public repo).
 2. **Before switching, let the phone sync.** The phone's offline copy and any recipes it is holding to
    upload are stored for the `…ts.net` address. A new address starts with an empty offline copy. So while
    the old address still works, open the app once on the phone, so that whatever it is holding is

@@ -97,13 +97,20 @@ model, and `--bookmarks-folder "Bookmarks bar/Recipes"` drafts the pages' own re
 ## Your data stays out of this repo
 
 The code is public; recipes are not. The database, photos, import originals and backups live in
-`RECIPEASY_DATA_DIR` (default `./data`), which is gitignored along with `.env` and any
-`*.db`/`*.sqlite` file. A gitleaks pre-commit hook blocks committed secrets.
+`RECIPEASY_DATA_DIR` (default `./data`), which is gitignored along with `.env` and,
+anywhere in the checkout, databases, archives, PDFs and photos. The pre-commit hooks block a commit that holds one
+of those (`forbid-private-data`) or a secret (gitleaks).
 
-To take your library elsewhere, export it: `GET /api/export`, or `uv run recipeasy-export <out.zip>` in
-`backend/`. The zip holds every recipe, variant, ingredient, tag and setting, and the photos; its format is
+To take your library elsewhere, export it: `GET /api/export`, or, in `backend/`, with a folder that exists:
+
+```bash
+uv run recipeasy-export "D:/Recipe exports/library.zip"
+```
+
+Give a path outside this repo, because a bare file name would put a zip of your whole library in the public
+checkout. The zip holds every recipe, variant, ingredient, tag and setting, and the photos; its format is
 documented in [`docs/export-format.md`](docs/export-format.md). `uv run recipeasy-import <in.zip>` restores
-one into a fresh install. An export holds your own recipes, so keep it out of the repo like the data dir.
+one into a fresh install.
 
 ## License
 
