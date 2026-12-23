@@ -21,6 +21,7 @@ import re
 import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
+from decimal import Decimal
 
 from recipeasy.domain.display import (
     DisplayPreference,
@@ -28,7 +29,6 @@ from recipeasy.domain.display import (
     display_multiple,
     display_quantity,
     display_servings,
-    display_yield,
     name_follows_count,
     number_text,
     typed_amount,
@@ -57,6 +57,9 @@ NEEDS_REVIEW = 'needs review'
 UNREADABLE = 'unreadable (made by a newer Recipeasy, or damaged)'
 UNRESOLVABLE = 'its changes could not be applied'
 _SLUG_LENGTH = 60
+
+_THIRDS = {1 / 3: '⅓', 2 / 3: '⅔'}
+_COMMON = _THIRDS | {1 / 8: '⅛', 1 / 4: '¼', 3 / 8: '⅜', 1 / 2: '½', 5 / 8: '⅝', 3 / 4: '¾', 7 / 8: '⅞'}
 
 _SIZES = {'each': '', 's': 'small', 'm': 'medium', 'l': 'large', 'xl': 'extra large'}
 _REGIONS = {'us': 'US', 'eu': 'EU/UK'}
@@ -219,11 +222,11 @@ def _facts(recipe: Recipe) -> list[str]:
     if recipe.yield_label:
         facts.append(f'Makes: {_inline(recipe.yield_label)}')
     elif recipe.yield_quantity is not None and recipe.yield_unit is not None:
-        facts.append(f'Makes: {_inline(display_yield(recipe.yield_quantity, recipe.yield_unit))}')
+        facts.append(f'Makes: {_inline(_entered(recipe.yield_quantity, recipe.yield_unit))}')
     for extra in recipe.extra_yields:  # the same batch in other terms (#257)
         besides = '; '.join(_inline(text) for text in (extra.note, extra.tin) if text)
         facts.append(
-            f'Or makes: {_inline(display_yield(extra.quantity, extra.unit))}' + (f' ({besides})' if besides else '')
+            f'Or makes: {_inline(_entered(extra.quantity, extra.unit))}' + (f' ({besides})' if besides else '')
         )
     servings = display_servings(recipe.servings_low, recipe.servings_high)
     if servings is not None:
@@ -266,7 +269,7 @@ def _line(
             plural = plurals.get(line.ingredient_id) if line.ingredient_id is not None else None
             name = _inline(counted_name(stored, plural, counted[1]))
     if asks_for_multiple(line) and line.quantity is not None:
-        text = f'{_inline(display_multiple(line.quantity).text)} {name}'
+        text = f'{_inline(_multiple(line.quantity))} {name}'
     else:
         size = _SIZES.get(line.item_size or 'each', '')
         shown = _inline(counted[0]) if counted is not None else _amount(line)
@@ -300,8 +303,10 @@ def _name_follows_count(line: IngredientLine, name: str) -> tuple[str, float] | 
     if follows is None:
         return None
     number, count = follows[0].text, follows[1]
-    if line.scaled_by != 1 or not line.quantity_text:
+    if line.scaled_by != 1:
         return number, count
+    if not line.quantity_text:
+        return _entered(line.quantity, None), line.quantity
     if line.unit is None or not line.unit.strip():
         return line.quantity_text, count
     words = line.quantity_text.split()
@@ -322,13 +327,15 @@ def _names(word: str, unit: Unit) -> bool:
 
 def _amount(line: IngredientLine) -> str:
     """The amount as typed ("1½ cups", "a pinch"); for a line a patch rescaled, its new amount, and for one with
-    no typed text, its number.
+    no typed text, the number and unit entered.
 
-    The typed text is the base's once a line is rescaled (`display`: it is stale), so a rescaled line, like
-    one never typed, is shown from its quantity and unit, rounded as the app shows them ("2 cups", "1½–3 eggs").
+    The typed text is the base's once a line is rescaled (`display`: it is stale), so a rescaled line is
+    shown from its quantity and unit, rounded as the app shows them ("2 cups", "1½–3 eggs").
     """
     typed = line.quantity_text
-    if (line.scaled_by != 1 or typed is None) and line.quantity is not None:
+    if line.scaled_by == 1 and typed is None and line.quantity is not None:
+        return _inline(_entered(line.quantity, line.unit))
+    if line.scaled_by != 1 and line.quantity is not None:
         try:
             shown = display_line(line, DisplayPreference.AS_ENTERED)
         except (UnknownUnitError, ValueError):
@@ -403,6 +410,33 @@ def _duration(seconds: int) -> str:
 
 def _grams(grams: float) -> str:
     return display_quantity(Quantity(grams, GRAM), DisplayPreference.METRIC_WEIGHT).text
+
+
+def _entered(quantity: float, unit: str | None) -> str:
+    """A number and unit as the cook entered them where no typed text was kept, never rounded: "1.1 lb", "3 כוסות".
+
+    A third, which no decimal is, reads as its fraction. A unit stored by the table's own id ("us_cup") is named.
+    """
+    if quantity >= 1e15:
+        number = number_text(quantity)  # an absurd amount: its 300 digits would say no more
+    else:
+        number = _fraction(quantity, _THIRDS) or f'{Decimal(f"{quantity:.10g}"):f}'
+    if unit is None or not unit.strip():
+        return number
+    return typed_amount(number, unit, quantity) if '_' in unit else f'{number} {unit.strip()}'
+
+
+def _multiple(quantity: float) -> str:
+    """A multiple of a recipe: "⅓×" when it is exactly a common fraction, else as the recipe page shows it, "0.4×"."""
+    fraction = _fraction(quantity, _COMMON)
+    return display_multiple(quantity).text if fraction is None else f'{fraction}×'
+
+
+def _fraction(value: float, glyphs: Mapping[float, str]) -> str | None:
+    """ "⅓", "1⅔": the value when what follows its whole part is one of `glyphs`, up to float error; else None."""
+    whole = math.floor(value)
+    glyph = next((g for part, g in glyphs.items() if abs(value - whole - part) < 1e-9), None)
+    return None if glyph is None else f'{whole or ""}{glyph}'
 
 
 def _slug(title: str) -> str:
