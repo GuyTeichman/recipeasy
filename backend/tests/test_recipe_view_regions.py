@@ -1,16 +1,16 @@
 """The recipe view weighs each line in its own recipe's region (#67, PR 1).
 
-Regions are not stored yet, so the view's tree-walking code (`recipe_view._contents`) is driven with
+Regions are not stored yet, so the view's tree-walking code (`recipe_display.shown_contents`) is driven with
 an in-memory scaled tree. Weights are the plan's table (US L 50 g, EU L 60 g); expected values are
 worked out by hand in comments. Recipes are invented.
 """
 
 from dataclasses import replace
 
-from recipeasy.api.recipe_view import _contents
 from recipeasy.domain.catalogue import Ingredient, ItemSize, ItemWeight
 from recipeasy.domain.display import DisplayNote, DisplayPreference
 from recipeasy.domain.recipe import IngredientLine, Recipe, derive_line
+from recipeasy.domain.recipe_display import shown_contents
 from recipeasy.domain.scaling import scale_tree
 
 
@@ -61,7 +61,7 @@ def saved(recipe: Recipe) -> Recipe:
 
 
 def text_of(lines, line_id: str):
-    return next((line.text, line.note) for line in lines if line.id == line_id)
+    return next((line.text, line.note) for line in lines if line.line.id == line_id)
 
 
 def test_each_sub_recipes_eggs_are_shown_in_its_own_regions_grams():
@@ -80,10 +80,10 @@ def test_each_sub_recipes_eggs_are_shown_in_its_own_regions_grams():
     recipes = {CAKE: cake, FROSTING: frosting}
     tree = scale_tree(cake, 1.5, recipes.__getitem__, leavening_ingredient_ids=())
 
-    lines, _, _ = _contents(tree, DisplayPreference.METRIC_WEIGHT, ingredient, None)
+    lines = shown_contents(tree, DisplayPreference.METRIC_WEIGHT, ingredient, None).lines
 
     assert text_of(lines, CAKE_EGGS) == ('270 g', None)  # 3 x 1.5 = 4.5 EU large eggs x 60 g
-    sub_lines = next(line for line in lines if line.id == CAKE_FROSTING).sub_recipe.lines
+    sub_lines = next(line for line in lines if line.line.id == CAKE_FROSTING).sub_recipe.contents.lines
     # 2 x 2 x 1.5 = 6 US large eggs x 50 g; with the cake's EU weight it would be 360 g.
     assert text_of(sub_lines, FROSTING_EGGS) == ('300 g', None)
 
@@ -92,6 +92,6 @@ def test_eggs_in_a_recipe_with_no_region_are_shown_as_typed_with_the_region_unkn
     omelette = saved(Recipe(id=uid(40), title='Omelette', lines=(large_eggs(uid(41), 2),)))
     tree = scale_tree(omelette, 1, {}.__getitem__, leavening_ingredient_ids=())
 
-    lines, _, _ = _contents(tree, DisplayPreference.METRIC_WEIGHT, ingredient, None)
+    lines = shown_contents(tree, DisplayPreference.METRIC_WEIGHT, ingredient, None).lines
 
     assert text_of(lines, uid(41)) == ('2', DisplayNote.REGION_UNKNOWN)  # the name says 'eggs' (#124)

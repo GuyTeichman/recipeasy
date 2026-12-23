@@ -1,0 +1,276 @@
+{
+  "id": "layers", "title": "Sample layer cake",
+  "aliases": ["Sample gateau"],
+  "description": "Two layers and jam.", "factor": 1.5, "units": "as_entered", "yield_quantity": 18.0,
+  "yield_unit": "slices", "yield_label": null, "yield_text": "18 slices", "extra_yields": [], "work_time_s": 1800,
+  "total_time_s": 5400, "complexity": 3, "tin_size": null, "servings_low": 9.0, "servings_high": null,
+  "servings_text": "9", "measured_weight_g": null, "measured_weight_text": null, "targets_measured_weight": false,
+  "photo_url": "/api/recipes/layers/photo?v=VERSION", "source": "Invented for tests", "notes": "Keeps two days.",
+  "region": "eu", "region_inferred": false,
+  "region_suggestion": {"region": "eu", "clues": [{"region": "eu", "text": "grams", "weak": false}]},
+  "tags": [{"name": "Sample cake", "kind": "type", "id": "layers/tags/0"}],
+  "derived_tags": {
+    "tags": [
+      {"key": "vegetarian", "value": "unknown", "optional_only": false},
+      {"key": "pescatarian", "value": "unknown", "optional_only": false},
+      {"key": "vegan", "value": "no", "optional_only": false},
+      {"key": "gluten_free", "value": "no", "optional_only": false},
+      {"key": "dairy_free", "value": "unknown", "optional_only": false},
+      {"key": "egg_free", "value": "no", "optional_only": false},
+      {"key": "peanut_free", "value": "unknown", "optional_only": false},
+      {"key": "tree_nut_free", "value": "unknown", "optional_only": false},
+      {"key": "soy_free", "value": "unknown", "optional_only": false},
+      {"key": "sesame_free", "value": "unknown", "optional_only": false},
+      {"key": "fish_free", "value": "unknown", "optional_only": false},
+      {"key": "shellfish_free", "value": "unknown", "optional_only": false},
+      {"key": "alcohol_free", "value": "unknown", "optional_only": false},
+      {"key": "kosher", "value": "unknown", "optional_only": false},
+      {"key": "kosher_for_passover", "value": "unknown", "optional_only": false},
+      {"key": "halal", "value": "unknown", "optional_only": false}
+    ],
+    "kosher_label": "unknown"
+  },
+  "flags": [],
+  "lines": [
+    {
+      "id": "layers/lines/0", "group_label": "Base", "text": "3×", "weight_text": null, "quantity_text": null,
+      "name": "Sample sponge", "display_name": "Sample sponge", "ingredient_id": null, "sub_recipe_id": "sponge",
+      "item_size": null, "optional": false, "prep_note": null, "note": null, "region_tag": null,
+      "translation": null, "flags": [],
+      "sub_recipe": {
+        "id": "sponge", "title": "Sample sponge", "factor": 3.0, "factor_text": "3×", "has_flags": true,
+        "yield_text": "3 layer", "tin_size": "20 cm round",
+        "extra_yields": [
+          {
+            "quantity": 15.0, "unit": "cupcakes", "note": "to share", "tin": "muffin tin", "text": "15 cupcakes",
+            "flags": ["tin_size"]
+          }
+        ],
+        "flags": ["tin_size"],
+        "lines": [
+          {
+            "id": "sponge/lines/0", "group_label": null, "text": "360 g", "weight_text": null,
+            "quantity_text": "120", "name": "Sample flour", "display_name": "sample flour",
+            "ingredient_id": "flour", "sub_recipe_id": null, "item_size": null, "optional": false,
+            "prep_note": "sifted", "note": null, "region_tag": null, "translation": null, "flags": [],
+            "sub_recipe": null
+          },
+          {
+            "id": "sponge/lines/1", "group_label": null, "text": "6", "weight_text": null,
+            "quantity_text": "2 large", "name": "Sample egg", "display_name": "sample eggs", "ingredient_id": "egg",
+            "sub_recipe_id": null, "item_size": "l", "optional": false, "prep_note": null, "note": null,
+            "region_tag": "us", "translation": null, "flags": [], "sub_recipe": null
+          },
+          {
+            "id": "sponge/lines/2", "group_label": null, "text": "3 tsp", "weight_text": null, "quantity_text": "1",
+            "name": "Sample rising powder", "display_name": "sample rising powder",
+            "ingredient_id": "rising powder", "sub_recipe_id": null, "item_size": null, "optional": false,
+            "prep_note": null, "note": null, "region_tag": null, "translation": null,
+            "flags": ["leavening"],
+            "sub_recipe": null
+          },
+          {
+            "id": "sponge/lines/3", "group_label": null, "text": "300 ml", "weight_text": null,
+            "quantity_text": "100", "name": "Sample milk", "display_name": "sample milk", "ingredient_id": "milk",
+            "sub_recipe_id": null, "item_size": null, "optional": false, "prep_note": null, "note": null,
+            "region_tag": null, "translation": null, "flags": [], "sub_recipe": null
+          },
+          {
+            "id": "sponge/lines/4", "group_label": null, "text": "240 g", "weight_text": null,
+            "quantity_text": "80", "name": "Sample butter", "display_name": "sample butter",
+            "ingredient_id": "butter", "sub_recipe_id": null, "item_size": null, "optional": false,
+            "prep_note": null, "note": null, "region_tag": null, "translation": null, "flags": [],
+            "sub_recipe": null
+          }
+        ],
+        "steps": [
+          {
+            "id": "sponge/steps/0", "text": "Whisk the eggs with half the flour.", "duration_s": null,
+            "temperature": null, "temperature_unit": null,
+            "input_line_ids": ["sponge/lines/0", "sponge/lines/1"],
+            "input_step_ids": [],
+            "portions": {
+              "sponge/lines/0": {
+                "kind": "fraction", "value": 0.5, "text": "½", "display_name": "sample flour",
+                "amount_text": "180 g", "weight_text": null
+              },
+              "sponge/lines/1": {
+                "kind": "amount", "value": 3.0, "text": "3", "display_name": "sample eggs", "amount_text": null,
+                "weight_text": null
+              }
+            },
+            "photos": [],
+            "flags": ["step_needs_review"]
+          },
+          {
+            "id": "sponge/steps/1", "text": "Fold in the rest and bake.", "duration_s": 1500, "temperature": 180.0,
+            "temperature_unit": "C",
+            "input_line_ids": [
+              "sponge/lines/0", "sponge/lines/1", "sponge/lines/2", "sponge/lines/3", "sponge/lines/4"
+            ],
+            "input_step_ids": ["sponge/steps/0"],
+            "portions": {}, "photos": [],
+            "flags": ["step_needs_review"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "layers/lines/1", "group_label": "Base", "text": "150 g", "weight_text": null, "quantity_text": null,
+      "name": "Sample jam", "display_name": "Sample jam", "ingredient_id": null, "sub_recipe_id": "jam",
+      "item_size": null, "optional": false, "prep_note": null, "note": null, "region_tag": null,
+      "translation": null, "flags": [],
+      "sub_recipe": {
+        "id": "jam", "title": "Sample jam", "factor": 0.75, "factor_text": "0.75×", "has_flags": true,
+        "yield_text": "150 g", "tin_size": null, "extra_yields": [], "flags": [],
+        "lines": [
+          {
+            "id": "jam/lines/0", "group_label": null, "text": "225 g", "weight_text": null, "quantity_text": "300",
+            "name": "Sample berry", "display_name": "sample berry", "ingredient_id": "berry", "sub_recipe_id": null,
+            "item_size": null, "optional": false, "prep_note": null, "note": null, "region_tag": null,
+            "translation": null, "flags": [], "sub_recipe": null
+          },
+          {
+            "id": "jam/lines/1", "group_label": null, "text": "⅓ cup", "weight_text": null, "quantity_text": "½",
+            "name": "Sample sugar", "display_name": "sample sugar", "ingredient_id": "sugar", "sub_recipe_id": null,
+            "item_size": null, "optional": false, "prep_note": null, "note": null, "region_tag": null,
+            "translation": null, "flags": [], "sub_recipe": null
+          },
+          {
+            "id": "jam/lines/2", "group_label": null, "text": null, "weight_text": null, "quantity_text": "a pinch",
+            "name": "Sample salt", "display_name": "sample salt", "ingredient_id": "salt", "sub_recipe_id": null,
+            "item_size": null, "optional": false, "prep_note": null, "note": null, "region_tag": null,
+            "translation": null, "flags": [], "sub_recipe": null
+          }
+        ],
+        "steps": [
+          {
+            "id": "jam/steps/0", "text": "Boil it all.", "duration_s": 600, "temperature": null,
+            "temperature_unit": null,
+            "input_line_ids": ["jam/lines/0", "jam/lines/1", "jam/lines/2"],
+            "input_step_ids": [], "portions": {}, "photos": [],
+            "flags": ["step_needs_review"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "layers/lines/2", "group_label": null, "text": "4½", "weight_text": null, "quantity_text": "3 large",
+      "name": "Sample egg", "display_name": "sample eggs", "ingredient_id": "egg", "sub_recipe_id": null,
+      "item_size": "l", "optional": false, "prep_note": null, "note": null, "region_tag": null, "translation": null,
+      "flags": ["fractional_count"],
+      "sub_recipe": null
+    },
+    {
+      "id": "layers/lines/3", "group_label": null, "text": "3 cans", "weight_text": null, "quantity_text": "2 cans",
+      "name": "Sample beans", "display_name": "sample beans", "ingredient_id": "beans", "sub_recipe_id": null,
+      "item_size": null, "optional": false, "prep_note": null, "note": null, "region_tag": null,
+      "translation": null, "flags": [], "sub_recipe": null
+    },
+    {
+      "id": "layers/lines/4", "group_label": null, "text": "1½", "weight_text": null, "quantity_text": "1",
+      "name": "Sample lemon", "display_name": "Sample lemons", "ingredient_id": "lemon", "sub_recipe_id": null,
+      "item_size": null, "optional": false, "prep_note": null, "note": null, "region_tag": null,
+      "translation": null,
+      "flags": ["fractional_count"],
+      "sub_recipe": null
+    },
+    {
+      "id": "layers/lines/5", "group_label": null, "text": null, "weight_text": null, "quantity_text": "to taste",
+      "name": "Sample salt", "display_name": "sample salt", "ingredient_id": "salt", "sub_recipe_id": null,
+      "item_size": null, "optional": false, "prep_note": null, "note": null, "region_tag": null,
+      "translation": null, "flags": [], "sub_recipe": null
+    },
+    {
+      "id": "layers/lines/6", "group_label": null, "text": "30–45 g", "weight_text": null, "quantity_text": "20-30",
+      "name": "Sample nuts", "display_name": "sample nuts", "ingredient_id": "nuts", "sub_recipe_id": null,
+      "item_size": null, "optional": true, "prep_note": null, "note": null, "region_tag": null, "translation": null,
+      "flags": [], "sub_recipe": null
+    },
+    {
+      "id": "layers/lines/7", "group_label": null, "text": null, "weight_text": null, "quantity_text": "as needed",
+      "name": "Sample jam", "display_name": "Sample jam", "ingredient_id": null, "sub_recipe_id": "jam",
+      "item_size": null, "optional": false, "prep_note": null, "note": null, "region_tag": null,
+      "translation": null,
+      "flags": ["unknown_sub_recipe_factor"],
+      "sub_recipe": {
+        "id": "jam", "title": "Sample jam", "factor": null, "factor_text": null, "has_flags": false,
+        "yield_text": "200 g", "tin_size": null, "extra_yields": [], "flags": [],
+        "lines": [
+          {
+            "id": "jam/lines/0", "group_label": null, "text": "300 g", "weight_text": null, "quantity_text": "300",
+            "name": "Sample berry", "display_name": "sample berry", "ingredient_id": "berry", "sub_recipe_id": null,
+            "item_size": null, "optional": false, "prep_note": null, "note": null, "region_tag": null,
+            "translation": null, "flags": [], "sub_recipe": null
+          },
+          {
+            "id": "jam/lines/1", "group_label": null, "text": "½ cup", "weight_text": null, "quantity_text": "½",
+            "name": "Sample sugar", "display_name": "sample sugar", "ingredient_id": "sugar", "sub_recipe_id": null,
+            "item_size": null, "optional": false, "prep_note": null, "note": null, "region_tag": null,
+            "translation": null, "flags": [], "sub_recipe": null
+          },
+          {
+            "id": "jam/lines/2", "group_label": null, "text": null, "weight_text": null, "quantity_text": "a pinch",
+            "name": "Sample salt", "display_name": "sample salt", "ingredient_id": "salt", "sub_recipe_id": null,
+            "item_size": null, "optional": false, "prep_note": null, "note": null, "region_tag": null,
+            "translation": null, "flags": [], "sub_recipe": null
+          }
+        ],
+        "steps": [
+          {
+            "id": "jam/steps/0", "text": "Boil it all.", "duration_s": 600, "temperature": null,
+            "temperature_unit": null,
+            "input_line_ids": ["jam/lines/0", "jam/lines/1", "jam/lines/2"],
+            "input_step_ids": [], "portions": {}, "photos": [], "flags": []
+          }
+        ]
+      }
+    }
+  ],
+  "steps": [
+    {
+      "id": "layers/steps/0", "text": "Fill the layers with half the jam.", "duration_s": null, "temperature": null,
+      "temperature_unit": null,
+      "input_line_ids": ["layers/lines/0", "layers/lines/1"],
+      "input_step_ids": [],
+      "portions": {
+        "layers/lines/0": {
+          "kind": "fraction", "value": 0.5, "text": "½", "display_name": "Sample sponge", "amount_text": null,
+          "weight_text": null
+        },
+        "layers/lines/1": {
+          "kind": "fraction", "value": 0.5, "text": "½", "display_name": "Sample jam", "amount_text": "75 g",
+          "weight_text": null
+        }
+      },
+      "photos": [
+        {
+          "id": "layers/filled-photo",
+          "url": "/api/recipes/layers/steps/layers/steps/0/photos/layers/filled-photo?v=VERSION",
+          "caption": "Filled"
+        }
+      ],
+      "flags": ["step_needs_review"]
+    },
+    {
+      "id": "layers/steps/1", "text": "Top with some of it.", "duration_s": null, "temperature": null,
+      "temperature_unit": null,
+      "input_line_ids": [
+        "layers/lines/2", "layers/lines/3", "layers/lines/4", "layers/lines/5", "layers/lines/6", "layers/lines/7"
+      ],
+      "input_step_ids": ["layers/steps/0"],
+      "portions": {
+        "layers/lines/6": {
+          "kind": "amount", "value": 15.0, "text": "15 g", "display_name": "sample nuts", "amount_text": null,
+          "weight_text": null
+        },
+        "layers/steps/0": {
+          "kind": "fraction", "value": 0.3333333333333333, "text": "⅓", "display_name": null, "amount_text": null,
+          "weight_text": null
+        }
+      },
+      "photos": [],
+      "flags": ["step_needs_review"]
+    }
+  ]
+}

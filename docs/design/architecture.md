@@ -38,7 +38,7 @@ everywhere when last checked (2026-12), and a review should keep it so.
 | Where | Holds |
 | --- | --- |
 | `api/` | FastAPI routes and the request and response models |
-| `services/` | Work that spans several repositories, files or a model: capture, extraction, export, library import, variant import |
+| `services/` | Work that spans several repositories, files or a model: the recipe page and the shopping list, capture, extraction, export, library import, variant import |
 | `repositories/` | SQL, and the save rules that need the database (uniqueness, cycles, amounts other recipes rely on) |
 | `providers/` | The model providers behind `domain/extractor.py` |
 | `auth/` | Password hashing and sign-in rate limits |
@@ -46,8 +46,8 @@ everywhere when last checked (2026-12), and a review should keep it so.
 | `db/` | Connections, transactions and the numbered migrations |
 
 Beside them at the top level are the modules that touch the outside world (`photos`, `imports` for the originals' files,
-`fetcher`, `pdf_pages`, `backup`, `offsite`, `locks`), the seeded data (`curated_catalogue`, `starter_tags`, `seed_data`)
-and the command-line entry points (`*_cli`, `rebuild`, `seed`, `openapi`, `main`).
+`stored_files` under both, `fetcher`, `pdf_pages`, `backup`, `offsite`, `locks`), the seeded data (`curated_catalogue`,
+`starter_tags`, `seed_data`) and the command-line entry points (`*_cli`, `rebuild`, `seed`, `openapi`, `main`).
 
 In `web/src/`, `pages/` holds the routes and each other folder one feature: its components and, in plain `.ts` files, the
 logic they are tested through. `recipe-form/` is shared by the recipe, variant, draft and import review pages.
@@ -61,7 +61,8 @@ A recipe has one meaning and several forms, each for its own reason, so a new fi
 2. **Domain:** `Recipe` and `validate_recipe` in `domain/recipe.py`; `domain/scaling.py` if it scales. A variant takes
    it from its base with no change (`apply` in `domain/patch.py` copies the base).
 3. **API:** `RecipeIn` and `RecipeReplace` in `api/recipe_requests.py`, `RecipeSummaryOut` in
-   `api/recipe_responses.py`; `api/recipe_view.py` if the page shows it. Then `npm run api`. **An older client's `PUT`
+   `api/recipe_responses.py`; `RecipeView` in `api/recipe_view.py` if the page shows it (how it reads is worked out in
+   `domain/recipe_display.py`). Then `npm run api`. **An older client's `PUT`
    must not erase the field.** Making it optional is not enough: left out, it would be saved as its default. The route
    (`api/recipes.py`) has to notice it is missing (`model_fields_set`) and tell `update_recipe` to keep the stored
    value, as `keep_aliases` does, with a test of a `PUT` without it.

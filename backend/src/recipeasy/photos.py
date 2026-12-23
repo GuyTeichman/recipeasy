@@ -13,19 +13,15 @@ database value cannot point the server at another file.
 
 import io
 import logging
-import os
 import re
-import tempfile
 import time
-import uuid
 from collections.abc import Collection
-from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
 from PIL import Image, ImageOps
 
-from recipeasy import locks
+from recipeasy import locks, stored_files
 
 try:
     from PIL import ImageCms
@@ -48,8 +44,6 @@ QUALITY = 85
 _FORMATS = {'JPEG': ('jpg', 'image/jpeg'), 'PNG': ('png', 'image/png'), 'WEBP': ('webp', 'image/webp')}
 MEDIA_TYPES = {extension: media_type for extension, media_type in _FORMATS.values()}
 _STORED_NAME = re.compile(rf'{PHOTOS_DIR}/[0-9a-f]{{32}}\.(jpg|png|webp)')
-# What `tempfile.mkstemp(prefix='.tmp-', suffix='.part')` in `save` names a file while it is written.
-_TEMP_NAME = re.compile(r'\.tmp-[a-z0-9_]+\.part')
 # A file younger than this may belong to an upload still in progress, so the sweep leaves it alone.
 SWEEP_GRACE_S = 60 * 60
 _SAVE_OPTIONS = {'JPEG': {'quality': QUALITY, 'optimize': True}, 'PNG': {}, 'WEBP': {'quality': QUALITY}}
@@ -220,22 +214,7 @@ def _to_srgb(image: Image.Image, icc_profile: bytes | None, mode: str) -> Image.
 
 def save(data_dir: Path, photo: PreparedPhoto) -> str:
     """Write the photo atomically under data_dir/photos with a random name; return its stored path."""
-    folder = Path(data_dir) / PHOTOS_DIR
-    folder.mkdir(parents=True, exist_ok=True)
-    name = f'{uuid.uuid4().hex}.{photo.extension}'
-    # Write a temp file in the same folder, then rename: the final name never holds a partial file.
-    descriptor, temp = tempfile.mkstemp(dir=folder, prefix='.tmp-', suffix='.part')
-    try:
-        with os.fdopen(descriptor, 'wb') as file:
-            file.write(photo.data)
-            file.flush()
-            os.fsync(file.fileno())
-        os.replace(temp, folder / name)
-    except BaseException:
-        with suppress(OSError):
-            os.unlink(temp)
-        raise
-    return f'{PHOTOS_DIR}/{name}'
+    return stored_files.write(data_dir, PHOTOS_DIR, photo.extension, lambda file: file.write(photo.data))
 
 
 def is_stored_path(stored: str) -> bool:
@@ -286,7 +265,7 @@ def sweep(data_dir: Path, referenced: Collection[str], *, grace_s: float = SWEEP
         for path in folder.iterdir():
             stored = f'{PHOTOS_DIR}/{path.name}'
             orphan = _STORED_NAME.fullmatch(stored) is not None and stored not in referenced
-            if not (orphan or _TEMP_NAME.fullmatch(path.name)):
+            if not (orphan or stored_files.TEMP_NAME.fullmatch(path.name)):
                 continue
             try:
                 if not path.is_file() or path.stat().st_mtime > cutoff:

@@ -84,7 +84,7 @@ class ChangedError(ConflictError):
 def build_extractor(settings: Settings) -> Extractor | None:
     """The provider configured in `RECIPEASY_EXTRACT_PROVIDER`; None when model extraction is off (`none`)."""
     if settings.extract_provider == 'anthropic':
-        from recipeasy.providers.anthropic import AnthropicExtractor  # the SDK loads only when Claude is chosen
+        from recipeasy.providers.anthropic import AnthropicExtractor
 
         key = settings.anthropic_api_key
         return AnthropicExtractor(

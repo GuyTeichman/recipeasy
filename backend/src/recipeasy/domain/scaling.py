@@ -51,7 +51,9 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Protocol
 
+from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.inflection import fold_unit
+from recipeasy.domain.limits import MAX_SCALE_FACTOR, MIN_SCALE_FACTOR
 from recipeasy.domain.portions import overused_inputs
 from recipeasy.domain.ranges import scaled_low_end
 from recipeasy.domain.recipe import (
@@ -70,6 +72,7 @@ from recipeasy.domain.recipe import (
 from recipeasy.domain.units import Dimension, Quantity, UnitError, UnknownUnitError, convert, get_unit
 
 __all__ = [
+    'BadScaleError',
     'FlagReason',
     'FlagTarget',
     'IncompatibleYieldError',
@@ -86,6 +89,7 @@ __all__ = [
     'TreeWalk',
     'overuse_flags',
     'scale',
+    'scale_factor',
     'scale_resolved',
     'scale_to_yield',
     'scale_tree',
@@ -107,6 +111,10 @@ _WHOLE_TOLERANCE = 1e-9
 
 class ScalingError(ValueError):
     """Base class for errors scaling a recipe."""
+
+
+class BadScaleError(InvalidFieldError):
+    """The scale asked for (a factor, or a target yield) cannot be used; it names the parameter at fault."""
 
 
 class NoYieldError(ScalingError):
@@ -460,6 +468,36 @@ def scale_to_yield(
     if math.isclose(factor, 1.0):
         factor = 1.0
     return scale(recipe, factor, leavening_ingredient_ids=leavening_ingredient_ids)
+
+
+def scale_factor(
+    recipe: Recipe,
+    factor: float | None,
+    yield_amount: float | None,
+    yield_unit: str | None,
+    *,
+    leavening_ingredient_ids: Collection[str],
+    at: tuple[str | int, ...] = (),
+) -> float:
+    """The factor asked for, or the one giving the target yield; BadScaleError, naming the parameter, for neither.
+
+    `at` is where the parameters are in what was asked, such as ('recipes', 2) in a list of recipes.
+    """
+    if factor is not None and yield_amount is not None:
+        raise BadScaleError((*at, 'yield_amount'), 'give a factor or a target yield, not both')
+    if yield_unit is not None and yield_amount is None:
+        raise BadScaleError((*at, 'yield_unit'), 'a yield unit needs a yield amount')
+    if yield_amount is None:
+        return factor or 1.0
+    try:
+        result = scale_to_yield(recipe, yield_amount, yield_unit, leavening_ingredient_ids=leavening_ingredient_ids)
+    # ScalingError: no yield or an incompatible unit. A plain ValueError: the factor underflowed to 0
+    # (yield_amount=5e-324), which the factor bound below would refuse anyway.
+    except ValueError as error:
+        raise BadScaleError((*at, 'yield_amount'), str(error)) from error
+    if not MIN_SCALE_FACTOR <= result.factor <= MAX_SCALE_FACTOR:
+        raise BadScaleError((*at, 'yield_amount'), f'the target is more than {MAX_SCALE_FACTOR:g} times off')
+    return result.factor
 
 
 def sub_recipe_factor(
