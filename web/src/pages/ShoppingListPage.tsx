@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { checkServer } from '../api/errors';
+import { checkServer, isRefusal } from '../api/errors';
 import { useGetShoppingList, useGetVariantShoppingList } from '../api/generated/recipeasy';
 import type { ShoppingListView } from '../api/generated/recipeasy.schemas';
 import { ScaleControl } from '../recipe/ScaleControl';
@@ -67,11 +67,11 @@ export function ShoppingListPage() {
     recipeId,
   ]);
   // What is still to buy: not what is ticked, or at home.
-  const [copy, copyText] = useCopy(() =>
-    list === undefined
-      ? ''
-      : listText({ ...list, items: marks.sort(list.items).todo }, titleOf(list)),
-  );
+  const [copy, copyText] = useCopy(() => {
+    if (list === undefined) return '';
+    const { todo, home } = marks.sort(list.items);
+    return listText({ ...list, items: todo }, titleOf(list), home);
+  });
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   if (list === undefined) {
@@ -105,7 +105,7 @@ export function ShoppingListPage() {
       <ListSettings
         summary="Scale and units"
         open={settingsOpen}
-        needed={query.isError}
+        needed={query.isError && isRefusal(query.error)}
         onToggle={setSettingsOpen}
       >
         <section className="controls" aria-label="Scale and units">
@@ -128,7 +128,7 @@ export function ShoppingListPage() {
       </ListSettings>
       {query.isError && (
         <p role="alert" className="inline-error no-print">
-          Could not update the list. Showing it as last loaded.
+          Could not update the list; showing it as last loaded.
         </p>
       )}
       <NeedsReviewAlert stale={list.needs_review} />
@@ -143,6 +143,7 @@ export function ShoppingListPage() {
           lead={summary(list)}
           about="Every sub-recipe's ingredients are added up. Optional amounts are given apart, not added in."
           sourcesOf={(item) => ({ heading: null, lines: unsummedLines(item) })}
+          recipesOf={() => [recipeId]}
         />
       )}
     </article>

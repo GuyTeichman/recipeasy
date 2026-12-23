@@ -517,6 +517,8 @@ export interface ShoppingTotalView {
   not_scaled: boolean;
   /** The whole items to buy where the count shown (`translation`'s if set, else `text`) is a fraction: '2' for '1½', '2 cloves' for '1½ cloves'. The recipes still need the fraction: say so beside it. Null for a whole count, a weight, a volume and a free-text unit, and in a share */
   buy_text: string | null;
+  /** The count shown is a little under the need, as rounding left it ('2' for 2.1): say so beside it. Never with `buy_text`, for a weight or a volume, or in a share; a `translation` is approximate anyway */
+  needs_over: boolean;
 }
 
 export type SourcedPartViewItemSize =

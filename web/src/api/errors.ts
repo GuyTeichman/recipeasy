@@ -64,6 +64,10 @@ export function apiError(error: unknown): ApiError {
   return new ApiError({ status: typeof status === 'number' ? status : undefined, info });
 }
 
+/** Whether the server refused what was asked, so that asking otherwise is what helps: not a failure that may pass. */
+export const isRefusal = (error: unknown): boolean =>
+  [404, 409, 422].includes(apiError(error).status ?? 0);
+
 /** What failed, then the usual advice: "Could not load the tags. Check that the server is running, …". */
 export const checkServer = (failed: string, then: 'try again' | 'reload' = 'try again'): string =>
   `${failed}. Check that the server is running, then ${then}.`;

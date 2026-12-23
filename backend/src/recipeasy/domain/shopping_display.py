@@ -11,7 +11,8 @@ A total that reads as a fraction of a whole item also says how many whole ones t
 beside "1½" lemons, "4" beside "3½" eggs. Only for a unit the unit table knows as a count (a bare number, a clove, an
 egg, a stick), and from the number shown, so a list never asks for a third lemon where the recipe says "2" for 2.1. A
 weight, a volume or a free-text unit ("1½ cans": it could as well be handfuls) is never rounded up, and nothing is said
-about packs. A recipe's share is what it needs, so it has none.
+about packs. A count shown as a little less than is needed ("2" for 2.1) says that too (`needs_over`). A recipe's
+share is what it needs, so it has neither.
 
 Each item also says what it needs as plain numbers (`Need`), the same in any units, for a client to tell whether an
 amount has grown, and whether it is a staple (`STAPLES`), which most kitchens have.
@@ -99,6 +100,7 @@ class ShownTotal:
     has_range: bool = False  # a part is a typed range, counted at its high end
     not_scaled: bool = False  # amount words, counted as written
     buy_text: str | None = None  # whole items to buy where `text` (or `translation`) is a fraction of one: '2 cloves'
+    needs_over: bool = False  # a count shown, and so bought, as a little less than is needed: '2' for 2.1
 
 
 @dataclass(frozen=True)
@@ -349,9 +351,12 @@ def _shown_total(
 def _to_buy(
     shown: ShownTotal, total: Total | CountTotal | FreeTextTotal | WordTotal, ingredient: Ingredient | None
 ) -> ShownTotal:
-    """`shown` with the whole items to buy, where it reads as a fraction of one (module docstring)."""
-    if isinstance(total, FreeTextTotal | WordTotal):
+    """`shown` with the whole items to buy, where it reads as a fraction of one, else whether it falls a little
+    short of the need (module docstring)."""
+    if isinstance(total, WordTotal):
         return shown
+    if isinstance(total, FreeTextTotal):
+        return replace(shown, needs_over=_over(total.amount, display_free_text(total.amount, total.unit).amount))
     if shown.translation is not None:
         count = shown.translation.count
         return shown if count == int(count) else replace(shown, buy_text=str(math.ceil(count)))
@@ -364,10 +369,16 @@ def _to_buy(
         return shown
     whole = math.ceil(counted.amount)
     if whole == counted.amount:
-        return shown
+        assert line.quantity is not None
+        return replace(shown, needs_over=_over(line.quantity, counted.amount))
     to_buy = display_line(replace(line, quantity=whole), DisplayPreference.AS_ENTERED)
     assert to_buy is not None
     return replace(shown, buy_text=to_buy.text if shown.text == counted.text else str(whole))
+
+
+def _over(needed: float, shown: float) -> bool:
+    """Whether more is needed than the number shown, past the noise of adding floats up."""
+    return needed > shown * (1 + 1e-9)
 
 
 def _count_line(total: CountTotal, ingredient: Ingredient | None) -> IngredientLine:

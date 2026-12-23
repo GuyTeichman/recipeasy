@@ -41,12 +41,15 @@ export function ShoppingRows<T extends RowItem>({
   lead,
   about,
   sourcesOf,
+  recipesOf,
 }: {
   items: readonly T[];
   marks: ListMarks;
   lead: string;
   about: string;
   sourcesOf: (item: T) => RowSources;
+  /** The ids of the recipes that need an item: what it is ticked for. */
+  recipesOf: (item: T) => string[];
 }) {
   const [view, setView] = useListView();
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
@@ -78,7 +81,7 @@ export function ShoppingRows<T extends RowItem>({
       sources={sourcesOf(item)}
       onTick={() => {
         if (view === 'list') moving(item, among);
-        marks.toggle(item);
+        marks.toggle(item, recipesOf(item));
       }}
       onHome={() => {
         moving(item, among);
@@ -88,6 +91,7 @@ export function ShoppingRows<T extends RowItem>({
   );
   const isDone = new Set(done);
   const listed = items.filter((item) => !home.includes(item));
+  const inView = listed.filter((item) => !folded.has(aisleOf(item)));
 
   return (
     <div className="shopping-rows" ref={body} tabIndex={-1}>
@@ -108,7 +112,7 @@ export function ShoppingRows<T extends RowItem>({
         </>
       ) : (
         groupItems(listed).map((group) => {
-          const key = group.category?.id ?? '';
+          const key = aisleOf(group);
           return (
             <Aisle
               key={key}
@@ -123,7 +127,7 @@ export function ShoppingRows<T extends RowItem>({
                 })
               }
             >
-              {group.items.map((item) => row(item, listed, isDone.has(item)))}
+              {group.items.map((item) => row(item, inView, isDone.has(item)))}
             </Aisle>
           );
         })
@@ -159,6 +163,9 @@ export function ShoppingRows<T extends RowItem>({
     </div>
   );
 }
+
+/** What an item's aisle is folded by. */
+const aisleOf = ({ category }: Pick<RowItem, 'category'>) => category?.id ?? '';
 
 const tickId = (item: RowItem) => `tick-${item.ingredient_id}`;
 
@@ -258,7 +265,9 @@ function Row({
           </span>{' '}
           <span className="shopping-amounts">
             <bdi className="amount">{amount}</bdi>
-            {more && <span className="shopping-note more-needed"> more needed</span>}
+            {more && (
+              <span className="shopping-note more-needed"> more than when you ticked it</span>
+            )}
             {notes.length > 0 && <span className="shopping-note"> {notes.join(' · ')}</span>}
           </span>
         </label>
@@ -285,7 +294,7 @@ function Row({
           </ul>
         )}
         {originals.length > 0 && <p>Added up as the recipes have it: {originals.join(' + ')}</p>}
-        <button type="button" className="button-link" onClick={onHome}>
+        <button type="button" className="button-link no-print" onClick={onHome}>
           I have this at home
         </button>
       </div>

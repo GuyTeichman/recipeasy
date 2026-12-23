@@ -33,7 +33,7 @@ export function CopyStatus({ copy }: { copy: CopyState }) {
 
 /**
  * What the list is made from (recipes, scales, units), folded above it so that the list comes first;
- * open when `needed`, there being nothing to shop for before it is set or put right.
+ * open while `needed`, there being nothing to shop for before it is set or put right.
  */
 export function ListSettings({
   summary,
@@ -54,7 +54,10 @@ export function ListSettings({
       open={open || needed}
       onToggle={(event) => {
         // The scale controls inside fold too: theirs bubbles up here.
-        if (event.target === event.currentTarget) onToggle(event.currentTarget.open);
+        if (event.target !== event.currentTarget) return;
+        // Fired too when it is drawn open because `needed`: only the cook's own toggle is a choice to keep.
+        const { open: now } = event.currentTarget;
+        if (now !== (open || needed)) onToggle(now);
       }}
     >
       <summary>{summary}</summary>
