@@ -98,9 +98,13 @@ export function ShelfCard({ entry }: { entry: ShelfEntry }) {
   return (
     <Link to={entry.href} className="shelf-card">
       <CardPhoto url={entry.photoUrl} />
-      <span className="shelf-card-title">{entry.name}</span>
+      <span className="shelf-card-title" title={entry.name}>
+        {entry.name}
+      </span>
       {entry.variantOf !== null && (
-        <span className="muted shelf-card-note">Variant of {entry.variantOf}</span>
+        <span className="muted shelf-card-note" title={`Variant of ${entry.variantOf}`}>
+          Variant of {entry.variantOf}
+        </span>
       )}
     </Link>
   );
