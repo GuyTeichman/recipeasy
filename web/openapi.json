@@ -7583,13 +7583,19 @@
             "type": "boolean",
             "title": "Optional Only",
             "description": "No only because of optional ingredients (\"contains optional tree nuts\")"
+          },
+          "implied": {
+            "type": "boolean",
+            "title": "Implied",
+            "description": "A stricter tag of the same chain reads yes (vegan, for vegetarian), so a list of the recipe's tags leaves this one out. Its value holds all the same"
           }
         },
         "type": "object",
         "required": [
           "key",
           "value",
-          "optional_only"
+          "optional_only",
+          "implied"
         ],
         "title": "DerivedTagOut",
         "description": "One derived tag of a recipe: yes, no or unknown."

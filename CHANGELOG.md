@@ -11,6 +11,7 @@ All notable changes to this project are documented here. The format follows
 - Recipeasy keeps a log file, `logs/recipeasy.log` in the data dir: requests, imports, model calls, backups and errors, without any recipe's text. It used to drop most of these lines, and under the Windows task all of them (`docs/deploy.md`, *The log*).
 
 ### Changed
+- A recipe's diet tags name only the strictest of those that include one another (#409): a vegan recipe says "Vegan", not also "Vegetarian" and "Pescatarian", and one that is kosher for Passover not also "Kosher". A stricter tag that is unknown or no hides nothing, allergen tags are all still listed, and a search for vegetarian still finds vegan recipes.
 - `recipeasy-export`'s help and the README now say to write the export outside the repo, because a bare file name put a zip of your whole library in the public checkout. Git now ignores archives, PDFs, photos and `data/` folders anywhere in it, and the commit hook refuses them.
 
 ### Fixed

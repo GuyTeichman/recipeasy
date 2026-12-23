@@ -6,10 +6,13 @@ follows from the named flags alone. Expected values come from the design doc's "
 not from the code.
 """
 
+from itertools import product
+
 import pytest
 
 from recipeasy.domain.derived_tags import (
     FLAG_KEYS,
+    STRICTNESS_CHAINS,
     TAG_KEYS,
     DerivedTags,
     FlaggedIngredient,
@@ -304,3 +307,100 @@ def test_tag_definitions_list_what_each_tag_reads_and_which_assume_sourcing():
     assert on['tree_nut_free'].label == 'Tree-nut free'
     assert on['kosher_for_passover'].label == 'Kosher for Passover'
     assert {key for key, d in on.items() if d.assumes_sourcing} == {'kosher', 'kosher_for_passover', 'halal'}
+
+
+# ---- strictness chains (#409): which tags a list leaves out ----
+
+
+def test_the_chains_are_vegan_to_pescatarian_and_passover_to_kosher():
+    assert STRICTNESS_CHAINS == (('vegan', 'vegetarian', 'pescatarian'), ('kosher_for_passover', 'kosher'))
+
+
+@pytest.mark.parametrize('chain', STRICTNESS_CHAINS, ids=' > '.join)
+@pytest.mark.parametrize('kitniyot', [True, False])
+def test_a_stricter_tag_of_a_chain_never_reads_yes_unless_every_looser_one_does(chain, kitniyot):
+    # Each combination of yes, no and unrecorded over the flags the chain reads, complete or not.
+    reads = sorted({flag for tag in tag_definitions(kitniyot=kitniyot) if tag.key in chain for flag in tag.reads})
+    strictest_yes = 0
+    for recorded in product((True, False, None), repeat=len(reads)):
+        flags = {flag: value for flag, value in zip(reads, recorded, strict=True) if value is not None}
+        for complete in (True, False):
+            tags = derive([FlaggedIngredient(flags)], kitniyot=kitniyot, complete=complete).tags
+            for stricter, looser in zip(chain, chain[1:], strict=False):
+                assert tags[stricter].value != 'yes' or tags[looser] == TagValue('yes'), (flags, complete)
+            strictest_yes += tags[chain[0]].value == 'yes'
+    assert strictest_yes  # not vacuous
+
+
+def test_no_looser_tag_of_a_chain_carries_a_caveat_its_stricter_one_lacks():
+    sourcing = {tag.key: tag.assumes_sourcing for tag in tag_definitions(kitniyot=True)}
+    assert [[sourcing[key] for key in chain] for chain in STRICTNESS_CHAINS] == [[False] * 3, [True] * 2]
+
+
+Y, N, U = 'yes', 'no', 'unknown'
+VEGETARIAN_AND_PESCATARIAN = {'vegetarian', 'pescatarian'}
+
+# Vegan, vegetarian, pescatarian, and the tags a list leaves out: every combination, by hand. Derivation cannot give
+# all of them (vegan yes beside vegetarian no); the rule is still the same: only a stricter yes hides anything.
+CHAIN_TABLE = [
+    (Y, Y, Y, VEGETARIAN_AND_PESCATARIAN),
+    (Y, Y, N, VEGETARIAN_AND_PESCATARIAN),
+    (Y, Y, U, VEGETARIAN_AND_PESCATARIAN),
+    (Y, N, Y, VEGETARIAN_AND_PESCATARIAN),
+    (Y, N, N, VEGETARIAN_AND_PESCATARIAN),
+    (Y, N, U, VEGETARIAN_AND_PESCATARIAN),
+    (Y, U, Y, VEGETARIAN_AND_PESCATARIAN),
+    (Y, U, N, VEGETARIAN_AND_PESCATARIAN),
+    (Y, U, U, VEGETARIAN_AND_PESCATARIAN),
+    (N, Y, Y, {'pescatarian'}),
+    (N, Y, N, {'pescatarian'}),
+    (N, Y, U, {'pescatarian'}),
+    (N, N, Y, set()),
+    (N, N, N, set()),
+    (N, N, U, set()),
+    (N, U, Y, set()),
+    (N, U, N, set()),
+    (N, U, U, set()),
+    (U, Y, Y, {'pescatarian'}),
+    (U, Y, N, {'pescatarian'}),
+    (U, Y, U, {'pescatarian'}),
+    (U, N, Y, set()),
+    (U, N, N, set()),
+    (U, N, U, set()),
+    (U, U, Y, set()),
+    (U, U, N, set()),
+    (U, U, U, set()),
+]
+
+
+@pytest.mark.parametrize(('vegan', 'vegetarian', 'pescatarian', 'implied'), CHAIN_TABLE)
+def test_only_a_stricter_yes_implies_a_looser_diet_tag(vegan, vegetarian, pescatarian, implied):
+    # Dairy free and egg free follow from vegan too, but are allergen facts: never implied.
+    found = {'vegetarian': vegetarian, 'pescatarian': pescatarian, 'vegan': vegan, 'dairy_free': Y, 'egg_free': Y}
+    assert DerivedTags({key: TagValue(value) for key, value in found.items()}, 'parve').implied == implied
+
+
+@pytest.mark.parametrize(
+    ('passover', 'kosher', 'implied'),
+    [
+        (Y, Y, {'kosher'}),
+        (Y, N, {'kosher'}),
+        (Y, U, {'kosher'}),
+        (N, Y, set()),
+        (N, N, set()),
+        (N, U, set()),
+        (U, Y, set()),
+        (U, N, set()),
+        (U, U, set()),
+    ],
+)
+def test_only_kosher_for_passover_yes_implies_kosher(passover, kosher, implied):
+    found = {'kosher': kosher, 'kosher_for_passover': passover, 'shellfish_free': Y}
+    assert DerivedTags({key: TagValue(value) for key, value in found.items()}, 'parve').implied == implied
+
+
+def test_an_optional_only_no_hides_nothing():
+    # Optional honey: vegan is no, optional only; vegetarian yes stands in for pescatarian alone.
+    tags = derive([clean(), clean('animal_derived', optional=True)], kitniyot=True)
+    assert tags.tags['vegan'] == TagValue('no', optional_only=True)
+    assert tags.implied == {'pescatarian', 'kosher'}
