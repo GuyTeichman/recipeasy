@@ -42,7 +42,7 @@ export interface LineDraft {
   /**
    * A quantity known to go with one exact text, in one unit: a stored line's, or an import's reading.
    * It is sent while both are unchanged, so text the server can't read ("2 to about 3") keeps its
-   * number. Another unit makes it no longer that number's ("2 cups" is not 2 ml): the server reads it.
+   * number. Dropped once the cook types in text that may hold two amounts (`typedAmount`). Another unit makes it no longer that number's ("2 cups" is not 2 ml): the server reads it.
    */
   known?: { quantityText: string; quantity: number | null; unit?: string | null };
   unit: string | null;
@@ -88,8 +88,13 @@ export interface ExtraYieldDraft {
  */
 export const MAX_TITLE = 50;
 
-/** Why a title or a variant's name is too long, as the server says it; null if it is not. */
-export function titleProblem(title: string): string | null {
+/**
+ * Why a title or a variant's name is too long, as the server says it; null if it is not, or is still the
+ * `stored` one. Characters are counted as the server does (code points), where an input's maxLength
+ * would count an emoji as two.
+ */
+export function titleProblem(title: string, stored?: string): string | null {
+  if (title.trim() === stored?.trim()) return null;
   const length = [...title.trim()].length;
   return length > MAX_TITLE
     ? `At most ${MAX_TITLE} characters, and this is ${length}: shorten it.`
@@ -350,6 +355,22 @@ export function insertStep(draft: RecipeDraft, index: number): RecipeDraft {
   const steps = [...draft.steps];
   steps.splice(index, 0, emptyStep());
   return { ...draft, steps };
+}
+
+/**
+ * Whether text may hold two amounts, "1 lb 2 oz": a number, words and another number, outside brackets
+ * and not a range. A line saved before those were summed can hold only the first (1 lb), so such text
+ * is read again once the cook has typed in it, even back to what it was. Only the server reads it.
+ */
+export function maybeTwoAmounts(text: string): boolean {
+  return /^[^(]*\p{N}\s*(?!(?:to|or|about)\b)\p{L}[^(]*\p{N}/u.test(text);
+}
+
+/** The change that typing `quantityText` makes to a line. */
+export function typedAmount(line: LineDraft, quantityText: string): Partial<LineDraft> {
+  return line.known !== undefined && maybeTwoAmounts(line.known.quantityText)
+    ? { quantityText, known: undefined }
+    : { quantityText };
 }
 
 /** Whether the line's text, and its unit, are still the ones its known quantity goes with. */

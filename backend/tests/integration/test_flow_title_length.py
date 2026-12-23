@@ -63,7 +63,7 @@ def older(client, tmp_path):
             data = old.read(name)
             if name == 'recipeasy.json':
                 document = json.loads(data)
-                document['recipes'][0]['title'] = document['variants'][0]['name'] = LONG
+                document['recipes'][0]['title'] = document['variants'][0]['name'] = f' {LONG} '
                 data = json.dumps(document).encode()
             new.writestr(name, data)
     with TestClient(create_app(data_dir=tmp_path / 'older')) as other:
@@ -74,8 +74,8 @@ def older(client, tmp_path):
 def test_a_longer_title_stored_before_the_cap_stays_until_it_is_changed(older, tmp_path):
     client, path, variant_id = older
     recipe = get(client, path)
-    assert recipe['title'] == LONG
-    recipe = put(client, path, replace_body(recipe, notes='Invented note.'))
+    assert recipe['title'].strip() == LONG
+    recipe = put(client, path, replace_body(recipe, title=LONG, notes='Invented note.'))
     assert (recipe['title'], recipe['notes']) == (LONG, 'Invented note.')
     refused(client, put, path, replace_body(recipe, title=LONG[1:] + 's'), ['title'])
 

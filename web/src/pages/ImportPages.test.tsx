@@ -764,7 +764,6 @@ describe('import review page', () => {
     const title = await screen.findByLabelText('Title');
     const problem = 'At most 50 characters, and this is 55: shorten it.';
     expect(title).toHaveValue(long);
-    expect(title).toHaveAttribute('maxlength', '50');
     expect(title).toHaveAccessibleDescription(problem);
 
     fireEvent.change(title, { target: { value: long.slice(0, 52) } });

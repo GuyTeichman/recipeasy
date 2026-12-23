@@ -8,6 +8,7 @@ import {
   emptyStep,
   FORM_ERROR,
   insertStep,
+  maybeTwoAmounts,
   mapServerErrors,
   minutes,
   moveItem,
@@ -17,6 +18,7 @@ import {
   removeStep,
   reserveKeys,
   titleProblem,
+  typedAmount,
   toRequest,
   validateDraft,
   wantsMeasuredWeight,
@@ -932,11 +934,47 @@ describe('other names (#268)', () => {
   });
 });
 
+describe('text that may hold two amounts', () => {
+  it.each(['1 lb 2 oz', '1½ lb 3 oz', '1lb 14.5oz', '1 cup plus 2 tbsp', '½ cup 1 tbsp (150 ml)'])(
+    'is "%s"',
+    (text) => expect(maybeTwoAmounts(text)).toBe(true),
+  );
+
+  it.each([
+    '200 g',
+    '2 cups (475 ml)',
+    '1 1/2 cups',
+    '2-3 cups',
+    '2 to 3',
+    '2 to about 3',
+    'a pinch',
+    '',
+  ])('is not "%s"', (text) => expect(maybeTwoAmounts(text)).toBe(false));
+
+  it('loses its known number once typed in, even back to what it was; other text keeps it', () => {
+    const old = { ...emptyLine(), quantityText: '1 lb 2 oz', unit: 'lb' };
+    const known = { quantityText: '1 lb 2 oz', quantity: 1, unit: 'lb' };
+    expect(typedAmount({ ...old, known }, '1 lb 2 o')).toEqual({
+      quantityText: '1 lb 2 o',
+      known: undefined,
+    });
+    const range = { quantityText: '2 to about 3', quantity: 3 };
+    expect(typedAmount({ ...old, known: range }, '2 to about')).toEqual({
+      quantityText: '2 to about',
+    });
+  });
+});
+
 describe('titleProblem', () => {
   it('takes 50 characters, counted without the spaces around them', () => {
     expect(titleProblem(`  ${'a'.repeat(50)}  `)).toBeNull();
     expect(titleProblem('ע'.repeat(50))).toBeNull();
     expect(titleProblem('🍰'.repeat(50))).toBeNull(); // characters, as the server counts them
+  });
+
+  it('lets the stored one be, spaces around it aside', () => {
+    expect(titleProblem('a'.repeat(62), ` ${'a'.repeat(62)} `)).toBeNull();
+    expect(titleProblem('b'.repeat(62), 'a'.repeat(62))).toMatch(/this is 62/);
   });
 
   it('says how long a longer one is', () => {

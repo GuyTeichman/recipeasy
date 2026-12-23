@@ -74,7 +74,7 @@ def test_a_longer_name_stored_before_the_cap_stays_as_the_variant_is_edited(page
     name.press('End')
     name.press('Backspace')
     save.click()
-    expect(page.locator('#variant-name-error')).to_have_text('at most 50 characters, and this is 61: shorten it')
+    expect(page.locator('#variant-name-error')).to_have_text('At most 50 characters, and this is 61: shorten it.')
     name.fill(VARIANT)
     save.click()
     page.wait_for_url(f'**/variants/{variant}')

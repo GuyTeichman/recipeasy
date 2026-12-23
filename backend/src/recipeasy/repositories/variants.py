@@ -344,7 +344,7 @@ def _checked_name_key(conn: sqlite3.Connection, variant: Variant, base_title: st
     key = name_key(variant.name)
     if not key:
         raise InvalidFieldError(('name',), 'name must not be blank')
-    if variant.name != before:
+    if before is None or variant.name.strip() != before.strip():
         check_name_length(variant.name, ('name',))
     taken = conn.execute(
         'SELECT name FROM variant WHERE base_recipe_id = ? AND name_key = ? AND id <> ?',

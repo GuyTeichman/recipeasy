@@ -18,7 +18,7 @@ import type {
   VariantProposalIn,
   VariantProposalOut,
 } from '../api/generated/recipeasy.schemas';
-import { MAX_TITLE, sentence, titleProblem } from '../recipe-form/draft';
+import { sentence, titleProblem } from '../recipe-form/draft';
 import { type Choices, FRESH, forgetChoices, updateChoices, useChoices } from './choices';
 import { notKeptText } from './stepPhotos';
 import {
@@ -594,7 +594,6 @@ export function SaveAsVariant({
               id={`${id}-name`}
               dir="auto"
               type="text"
-              maxLength={MAX_TITLE}
               value={shownName}
               aria-invalid={nameTooLong !== null || undefined}
               aria-describedby={nameTooLong !== null ? `${id}-name-error` : undefined}
@@ -789,7 +788,6 @@ export function SaveWithVariations({
                       id={`name-${item.id}`}
                       dir="auto"
                       type="text"
-                      maxLength={MAX_TITLE}
                       value={item.name}
                       onChange={(event) => updateChoices(item.id, { name: event.target.value })}
                     />

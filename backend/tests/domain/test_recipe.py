@@ -293,6 +293,7 @@ def test_a_longer_title_is_refused_unless_it_was_stored_and_is_unchanged():
             validate_recipe(long, before=before)
         assert error.value.loc == ('title',)
     validate_recipe(long, before=long)
+    validate_recipe(long, before=Recipe(id='r1', title=' ' + 'a' * 51 + ' '))  # the form trims
     validate_recipe(long, stored=True)
 
 

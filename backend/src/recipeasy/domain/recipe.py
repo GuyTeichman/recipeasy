@@ -431,7 +431,7 @@ def validate_recipe(recipe: Recipe, *, stored: bool = False, before: Recipe | No
     """
     if _blank(recipe.title):
         raise InvalidFieldError(('title',), 'title must not be blank')
-    if not stored and (before is None or recipe.title != before.title):
+    if not stored and (before is None or recipe.title.strip() != before.title.strip()):
         check_name_length(recipe.title, ('title',))
     for name in ('yield_unit', 'yield_label', 'tin_size'):
         if _blank(getattr(recipe, name)):
