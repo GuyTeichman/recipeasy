@@ -33,6 +33,7 @@ import { RecipeForm } from '../recipe-form/RecipeForm';
 import { useCatalogue } from '../recipe-form/useCatalogue';
 import { useKnownTags } from '../recipe-form/useKnownTags';
 import { useItemNames } from '../recipe-form/useItemNames';
+import { useOpenedOnce } from '../recipe-form/useOpenedOnce';
 import { useUnsavedChangesWarning } from '../recipe-form/useUnsavedChangesWarning';
 import type { SavedState } from './RecipeViewPage';
 import { startEditDraft, startNewDraft, useDrafts } from '../drafts/start';
@@ -427,6 +428,7 @@ function RecipeEditor({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const units = useListUnits({ query: { staleTime: Infinity } });
+  const unitsReady = useOpenedOnce('units', !units.isPending);
   const catalogue = useCatalogue(excludeRecipeId);
   const knownTags = useKnownTags();
   // Other recipes' titles and other names, so a name one of them has is refused as it is typed (#268).
@@ -449,7 +451,7 @@ function RecipeEditor({
   const keeping = useRef(false);
   const [keepFailed, setKeepFailed] = useState(false);
 
-  if (units.isPending) return <p role="status">Loading…</p>;
+  if (!unitsReady) return <p role="status">Loading…</p>;
 
   const onSubmit = async (body: RecipeReplace, draft: RecipeDraft) => {
     const saved = await save(body, draft);

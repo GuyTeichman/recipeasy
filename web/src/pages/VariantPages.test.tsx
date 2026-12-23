@@ -13,7 +13,7 @@ import type {
 } from '../api/generated/recipeasy.schemas';
 import { reportReachable } from '../offline/connection';
 import { fakeApi, type Routes } from '../test/fakeApi';
-import { renderApp } from '../test/render';
+import { renderApp, stubFetch } from '../test/render';
 import { UNITS } from '../test/units';
 import {
   lineOut,
@@ -1627,6 +1627,37 @@ describe('a variant edited after its base was (#281)', () => {
     // Compared with the base it was opened on, the patch is unchanged; the server applies it to the
     // base as it is now, so the new line and step are inherited.
     expect(putBody(calls)).toEqual({ name: 'coconut', operations: swap });
+  });
+
+  it.each([
+    ['/recipes/r1/variants/v-vegan/edit', 'coconut'],
+    ['/recipes/r1/variants/new', ''],
+  ])('keeps what was typed at %s when every background reload fails', async (path, name) => {
+    server(swap, shortbread());
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderApp(path, queryClient);
+    const field = await screen.findByLabelText('Variant name');
+    expect(field).toHaveValue(name);
+    fireEvent.change(field, { target: { value: 'half-typed' } });
+
+    stubFetch(500, { detail: 'down' });
+    await act(() => queryClient.refetchQueries());
+
+    expect(queryClient.getQueryState(['/api/recipes/r1'])?.status).toBe('error');
+    expect(screen.getByLabelText('Variant name')).toHaveValue('half-typed');
+    expect(screen.queryByText(/Could not load the (recipe|variant)/)).toBeNull();
+  });
+
+  it('opens no form from a cached base the server did not confirm', async () => {
+    server(swap, shortbread());
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { router } = renderApp('/recipes/r1/variants/new', queryClient);
+    await screen.findByLabelText('Variant name');
+    await act(() => router.navigate('/recipes/r1'));
+    stubFetch(500, { detail: 'down' });
+    await act(() => router.navigate('/recipes/r1/variants/new'));
+    expect(await screen.findByText(/Could not load the recipe/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Variant name')).toBeNull();
   });
 
   it('refuses to save over a patch saved elsewhere after the editor opened', async () => {

@@ -1,8 +1,9 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient } from '@tanstack/react-query';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { setSession } from '../auth/session';
 import { fakeApi } from '../test/fakeApi';
-import { renderApp } from '../test/render';
+import { renderApp, stubFetch } from '../test/render';
 
 // Invented accounts.
 const DANA = { id: 'u-dana', username: 'Dana', role: 'owner' as const };
@@ -36,6 +37,22 @@ describe('the Users page (#47)', () => {
     expect(dana).toHaveTextContent('Owner');
     expect(dana).toHaveTextContent('Signed in on 2 devices, last used today');
     expect(await row('Ezra')).toHaveTextContent('ReaderNot signed in anywhere');
+  });
+
+  it('keeps a password being typed when a background reload fails', async () => {
+    signedIn(DANA);
+    fakeApi({ 'GET /api/users': () => [200, ACCOUNTS] });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderApp('/users', queryClient);
+    const ezra = within(await row('Ezra'));
+    fireEvent.click(ezra.getByRole('button', { name: 'Reset password' }));
+    fireEvent.change(ezra.getByLabelText(/New password/), { target: { value: 'half typed' } });
+
+    stubFetch(500, { detail: 'down' });
+    await act(() => queryClient.refetchQueries());
+
+    expect(screen.getByDisplayValue('half typed')).toBeInTheDocument();
+    expect(await screen.findByText(/Could not reload the accounts/)).toBeInTheDocument();
   });
 
   it('creates an account and shows it', async () => {

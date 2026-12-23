@@ -154,7 +154,8 @@ describe('syncAll', () => {
     expect(asked).not.toContain('/api/recipes/r1/photo?v=1');
   });
 
-  it.each(['down', 'offline'] as const)(
+  // 502: a proxy's answer for a server that is down.
+  it.each(['down', 'offline', 502] as const)(
     'stops and deletes nothing when the server is %s midway',
     async (failure) => {
       const cache = new FakeCache();
@@ -287,7 +288,7 @@ describe('savePage', () => {
   });
 
   it("keeps a variant's base at its saved factor when the server fails on the scaled variant view", async () => {
-    // A 503 keeps the saved variant view (x1.25); its base at x1.25 must stay wanted, not be pruned.
+    // A server error keeps the saved variant view (x1.25); its base at x1.25 must stay wanted, not be pruned.
     const variantAt =
       '/api/recipes/r1/variants/v1/view?yield_amount=1.5&yield_unit=kg&units=metric_weight';
     const baseAt = '/api/recipes/r1/view?factor=1.25&units=metric_weight';
@@ -296,7 +297,7 @@ describe('savePage', () => {
     cache.entries.set(baseAt, new Response('{}'));
     const scales = { 'r1/v1': { kind: 'weight', value: 1.5, unit: 'kg' } as const };
     const state = { ...EMPTY_STATE, recent: ['r1/v1'], scales };
-    const { fetch } = server({ [variantAt]: 503 });
+    const { fetch } = server({ [variantAt]: 500 });
     await syncAll(deps(cache, fetch, state));
     expect(cache.paths()).toEqual(expect.arrayContaining([variantAt, baseAt]));
   });

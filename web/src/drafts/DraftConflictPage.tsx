@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { updateRecipe } from '../api/generated/recipeasy';
 import { useOffline } from '../offline/connection';
@@ -14,7 +14,7 @@ import { draftFromRecipe } from '../recipe-form/draft';
 import { useItemNames } from '../recipe-form/useItemNames';
 import { onTopOf } from './start';
 import { deleteDraft, DRAFT_FORMAT, getDraft, type LocalDraft, putDraft } from './store';
-import { conflictCurrent } from './upload';
+import { conflictCurrent, hasErrors } from './upload';
 
 const KEEP_QUESTION = 'Keep the server’s version? This draft is deleted from this device.';
 
@@ -29,7 +29,7 @@ export function DraftConflictPage() {
   const offline = useOffline();
   const [draft, setDraft] = useState<LocalDraft | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ReactNode>(null);
   const { names, loading, failed: namesFailed } = useItemNames();
 
   useEffect(() => {
@@ -93,6 +93,16 @@ export function DraftConflictPage() {
         navigate(`/drafts/${draft.id}`);
       }}
       onUseMine={async () => {
+        // It may have been changed since its upload was refused.
+        if (hasErrors(draft.form)) {
+          setError(
+            <>
+              Your draft has something to fix first.{' '}
+              <Link to={`/drafts/${draft.id}`}>Open the draft</Link>
+            </>,
+          );
+          return;
+        }
         const photos = droppedPhotos(draft.form, current);
         if (
           photos > 0 &&

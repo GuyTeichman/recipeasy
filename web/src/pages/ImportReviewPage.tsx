@@ -9,6 +9,7 @@ import {
 import type { RecipeSummaryOut, UnitOut } from '../api/generated/recipeasy.schemas';
 import { ImportReview } from '../import-review/ImportReview';
 import { takenNames } from '../recipe-form/names';
+import { useOpenedOnce } from '../recipe-form/useOpenedOnce';
 
 export { DISCARD_IMPORT_QUESTION } from '../import-review/useDiscardImport';
 
@@ -46,6 +47,7 @@ export function ImportReviewPage() {
   const units = useListUnits({ query: { staleTime: Infinity } });
   // Names a sub-recipe the cook picked before saving progress (#220); without the list, "Recipe".
   const recipes = useListRecipes();
+  const listsReady = useOpenedOnce(importId, !units.isPending && !recipes.isPending);
   const recipeTitles = useMemo(
     () => new Map((recipes.data ?? []).map((r) => [r.id, r.title])),
     [recipes.data],
@@ -63,7 +65,9 @@ export function ImportReviewPage() {
     [ingredients.data],
   );
 
-  if (job.isError) {
+  // Only while there is nothing to show: a later background reload that fails must not replace the
+  // review, which holds the only copy of what was typed since progress was saved.
+  if (job.data === undefined && job.isError) {
     return job.error.status === 404 ? (
       <>
         <h1>Import not found</h1>
@@ -77,7 +81,7 @@ export function ImportReviewPage() {
       </p>
     );
   }
-  if (ingredients.isError) {
+  if (ingredients.data === undefined && ingredients.isError) {
     return (
       <p role="alert" className="error">
         Could not load the ingredients to match against. Check that the server is running, then
@@ -85,7 +89,7 @@ export function ImportReviewPage() {
       </p>
     );
   }
-  if (job.isPending || ingredients.isPending || units.isPending || recipes.isPending) {
+  if (job.data === undefined || ingredients.data === undefined || !listsReady) {
     return <p role="status">Loading import…</p>;
   }
   if (job.data.status === 'saved') {

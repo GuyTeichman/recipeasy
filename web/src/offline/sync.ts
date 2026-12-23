@@ -28,7 +28,7 @@ import {
   type PageKey,
   splitKey,
 } from './policy';
-import { OFFLINE_HEADER, SYNC_HEADER } from './swFetch';
+import { isGatewayError, OFFLINE_HEADER, SYNC_HEADER } from './swFetch';
 
 /**
  * Filling the offline copy: fetching what the policy keeps into the cache the service worker
@@ -135,7 +135,7 @@ class Fetcher {
     } catch {
       throw new Unreachable();
     }
-    if (response.headers.has(OFFLINE_HEADER)) throw new Unreachable();
+    if (response.headers.has(OFFLINE_HEADER) || isGatewayError(response)) throw new Unreachable();
     // Signed out (#47): stop, never taking the refusal for "gone" and pruning the copy by it.
     if (response.status === 401) throw new Unreachable();
     if (response.status >= 500) {

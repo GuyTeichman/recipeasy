@@ -11,7 +11,7 @@ import {
 import { useOffline } from '../offline/connection';
 import { asNewRecipe, useDraftPhotos, useDrafts } from './start';
 import { deleteDraft, DRAFT_FORMAT, type LocalDraft, putDraft } from './store';
-import { isUploading, retryPhotos, type UploadApi, uploadDraft } from './upload';
+import { isUploading, needsFixing, retryPhotos, type UploadApi, uploadDraft } from './upload';
 
 const API: UploadApi = {
   create: (body) => createRecipe(body),
@@ -44,6 +44,8 @@ function stateText(draft: LocalDraft): string {
     case 'conflict':
       return 'The recipe was saved elsewhere since this edit began: compare and choose what to keep.';
     case 'refused':
+      if (needsFixing(draft))
+        return 'Not uploaded: open it to see what to fix, then upload it again.';
       if (draft.problem?.status === 404) return 'Its recipe has been deleted from the server.';
       if (draft.problem?.status === 422)
         return 'The server refused it: open it to see what to fix, then upload again.';
