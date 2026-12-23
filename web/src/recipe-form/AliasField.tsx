@@ -1,5 +1,6 @@
 import { type KeyboardEvent, useState } from 'react';
 import { type AliasDraft, aliasProblem, MAX_ALIASES } from './draft';
+import { isolated } from '../text';
 import { recipeNameKey, type TakenNames } from './names';
 
 /**
@@ -70,7 +71,9 @@ export function AliasField({
             const error = errors[`aliases.${alias.key}`];
             return (
               <li key={alias.key} className={error ? 'invalid' : undefined}>
-                <span id={`f-aliases-${alias.key}`}>{alias.name}</span>
+                <span id={`f-aliases-${alias.key}`} dir="auto">
+                  {alias.name}
+                </span>
                 <button
                   type="button"
                   className="chip-remove"
@@ -93,7 +96,7 @@ export function AliasField({
             className="field-error item-error"
             tabIndex={-1}
           >
-            {alias.name}: {error}
+            {isolated(alias.name)}: {error}
           </span>
         ) : null;
       })}
@@ -102,6 +105,7 @@ export function AliasField({
           <input
             id="f-aliases-new"
             type="text"
+            dir="auto"
             value={text}
             placeholder="Another name for it"
             aria-invalid={problem !== null || undefined}
@@ -123,11 +127,11 @@ export function AliasField({
             <li key={`${index}-${name}`} className={why ? 'refused' : undefined}>
               {why ? (
                 <span className="field-hint">
-                  {name}: {why}
+                  {isolated(name)}: {why}
                 </span>
               ) : (
                 <button type="button" aria-label={`Add ${name}`} onClick={() => onAdd(name)}>
-                  + {name}
+                  + <bdi>{name}</bdi>
                 </button>
               )}
             </li>

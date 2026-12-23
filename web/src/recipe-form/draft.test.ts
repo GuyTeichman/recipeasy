@@ -9,6 +9,7 @@ import {
   FORM_ERROR,
   insertStep,
   mapServerErrors,
+  minutes,
   moveItem,
   pickedItem,
   regionChoice,
@@ -84,6 +85,18 @@ function shortbread(): RecipeOut {
 }
 
 describe('draftFromRecipe', () => {
+  it.each([
+    [100, '1.67'],
+    [90, '1.5'],
+    [1, '0.02'],
+    [20, '0.33'],
+    [5400, '90'],
+  ])('shows %i seconds as %s minutes, and saves it back unchanged', (seconds, shown) => {
+    expect(minutes(seconds)).toBe(shown);
+    const draft = { ...emptyDraft(), title: 'Toast', workTime: shown };
+    expect(toRequest(draft).work_time_s).toBe(seconds);
+  });
+
   it('keeps every stored field, with times in minutes', () => {
     const draft = draftFromRecipe(shortbread());
 

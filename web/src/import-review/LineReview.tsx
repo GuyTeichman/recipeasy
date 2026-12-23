@@ -7,6 +7,7 @@ import { hintText, suggestionText, UNWEIGHED_TEXT } from './quantityChecks';
 import { markLabel, type Review } from './review';
 import type { AliasOffers } from './useAliasOffers';
 import type { QuantityChecks } from './useQuantityChecks';
+import { isolated } from '../text';
 
 /** Under a line of the form: its amount to check, if any, and what the import matched it to. */
 export function LineReview({
@@ -36,7 +37,7 @@ export function LineReview({
   return (
     <>
       {imported?.originalAmount && (
-        <p className="field-hint">From the original: {imported.originalAmount}</p>
+        <p className="field-hint">From the original: {isolated(imported.originalAmount)}</p>
       )}
       {lineHints.map((hint) => (
         <QuantityHintNote

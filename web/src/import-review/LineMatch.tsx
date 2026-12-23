@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { createFailure } from '../recipe-form/createFailure';
 import type { LineDraft, LineItem } from '../recipe-form/draft';
 import type { Catalogue } from '../recipe-form/IngredientPicker';
+import { isolated } from '../text';
 import { type ImportedLine, type RecipeOffer, tied } from './review';
 
 /**
@@ -46,7 +47,9 @@ export function LineMatch({
     <div className="line-match">
       <p>
         <span className="muted">As written: </span>
-        <span className="as-written">{imported.text}</span>
+        <span className="as-written" dir="auto">
+          {imported.text}
+        </span>
       </p>
       {line.item === null ? (
         <>
@@ -59,9 +62,9 @@ export function LineMatch({
             <p className="muted">No ingredient in the catalogue by that name, or one like it.</p>
           ) : tied(imported.candidates) ? (
             <p>
-              “{name}” matches each of these equally once spelling is set aside (case, accents,
-              punctuation, plurals, or words such as “chopped” or “large”), so none was picked for
-              you:
+              “{isolated(name)}” matches each of these equally once spelling is set aside (case,
+              accents, punctuation, plurals, or words such as “chopped” or “large”), so none was
+              picked for you:
             </p>
           ) : (
             <p>No ingredient by that name. Similar ones, most alike first:</p>
@@ -76,7 +79,7 @@ export function LineMatch({
                       pick({ kind: 'ingredient', id: candidate.id, name: candidate.name })
                     }
                   >
-                    {candidate.name}
+                    <bdi>{candidate.name}</bdi>
                     {candidate.score < 1 && (
                       <span className="muted"> · {Math.floor(candidate.score * 100)}% alike</span>
                     )}
@@ -106,12 +109,12 @@ export function LineMatch({
               {/* Off by default: a name is learnt only when the cook says so. */}
               <label className="remember-alias">
                 <input type="checkbox" checked={remembered} onChange={toggleRemember} />
-                Remember “{alias}” as {line.item.name}
+                Remember “{isolated(alias)}” as {isolated(line.item.name)}
               </label>
               {remembered && aliasError === null && (
                 <p className="field-hint">
-                  Saved as an alias of {line.item.name} when the recipe is saved, so a later import
-                  matches it.
+                  Saved as an alias of {isolated(line.item.name)} when the recipe is saved, so a
+                  later import matches it.
                 </p>
               )}
               {aliasError !== null && (
@@ -153,12 +156,12 @@ function RecipeOffers({
                 type="button"
                 onClick={() => pick({ kind: 'recipe', id: offer.id, name: offer.title })}
               >
-                {offer.title}
+                <bdi>{offer.title}</bdi>
               </button>
             </li>
           ) : (
             <li key={`i-${offer.id}`}>
-              <Link to={`/imports/${offer.id}`} target="_blank" rel="noopener">
+              <Link to={`/imports/${offer.id}`} dir="auto" target="_blank" rel="noopener">
                 {offer.title}
               </Link>{' '}
               <span className="muted">— still a draft: save it first</span>
@@ -218,6 +221,7 @@ function NewIngredient({
         <input
           id={id}
           type="text"
+          dir="auto"
           value={name}
           aria-invalid={error !== null || undefined}
           aria-describedby={error !== null ? `${id}-error` : undefined}

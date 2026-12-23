@@ -34,7 +34,7 @@ export default defineConfig({
         scope: '/',
         display: 'standalone',
         background_color: '#fff4e6',
-        theme_color: '#b5482f',
+        theme_color: '#a84129',
         // Generated from public/favicon.svg by `npm run icons` (pwa-assets.config.ts).
         icons: [
           { src: 'pwa-64x64.png', sizes: '64x64', type: 'image/png' },
@@ -71,5 +71,7 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
+    // Styles are left out of tests, but for a sheet read as text (styles/contrast.test.ts).
+    css: { include: [/\.css\?raw$/] },
   },
 });

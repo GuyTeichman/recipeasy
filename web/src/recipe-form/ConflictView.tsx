@@ -6,7 +6,10 @@ function Value({ value, changed }: { value: string | null; changed: boolean }) {
   const text = value === null ? 'Not there' : value === '' ? 'Empty' : value;
   const muted = value === null || value === '';
   return (
-    <dd className={[changed && 'conflict-changed', muted && 'muted'].filter(Boolean).join(' ')}>
+    <dd
+      dir="auto"
+      className={[changed && 'conflict-changed', muted && 'muted'].filter(Boolean).join(' ')}
+    >
       {text}
       {changed && <span className="sr-only"> (changed)</span>}
     </dd>
@@ -45,7 +48,9 @@ export function ConflictView({
   const headingId = useId();
   return (
     <section className="conflict" aria-labelledby={headingId}>
-      <h1 id={headingId}>{title}</h1>
+      <h1 id={headingId} dir="auto">
+        {title}
+      </h1>
       <p role="alert" className="conflict-intro">
         {intro}
       </p>
@@ -121,7 +126,7 @@ export function YourChangesNote({ changes }: { changes: FieldChange[] }) {
         {changes.map((change) => (
           <div key={change.key}>
             <dt>{change.label}</dt>
-            <dd>
+            <dd dir="auto">
               {change.mine === null ? 'Removed' : change.mine === '' ? 'Emptied' : change.mine}
             </dd>
           </div>

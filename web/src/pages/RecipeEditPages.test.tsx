@@ -218,6 +218,16 @@ describe('edit recipe page', () => {
     await waitFor(() => expect(router.state.location.state).toBeNull());
     expect(router.state.location.pathname).toBe('/recipes/r-soda');
     expect(screen.getByText(/^Saved, but/)).toBeInTheDocument();
+
+    // Another scale is still the same visit; going to a variant and coming back is not.
+    fireEvent.click(screen.getByRole('button', { name: '2×' }));
+    await waitFor(() => expect(router.state.location.search).toBe('?factor=2'));
+    expect(screen.getByText(/^Saved, but/)).toBeInTheDocument();
+    await act(() => router.navigate('/recipes/r-soda/variants/v-none'));
+    expect(screen.queryByText(/^Saved, but/)).toBeNull();
+    await act(() => router.navigate('/recipes/r-soda'));
+    await screen.findByRole('heading', { name: 'Test soda bread' });
+    expect(screen.queryByText(/^Saved, but/)).toBeNull();
   });
 
   it('says nothing more after a save with no warnings', async () => {

@@ -137,7 +137,7 @@ export function MultiCombobox({
           <ul ref={chipList} className="chips" aria-label={`${label}, chosen`}>
             {selected.map((chosen, index) => (
               <li key={chosen}>
-                {nameOf(chosen)}
+                <bdi>{nameOf(chosen)}</bdi>
                 <button
                   type="button"
                   className="chip-remove"
@@ -157,6 +157,7 @@ export function MultiCombobox({
           ref={input}
           id={inputId}
           type="text"
+          dir="auto"
           role="combobox"
           className="combo-input"
           aria-autocomplete="list"
@@ -197,7 +198,7 @@ export function MultiCombobox({
               aria-selected={index === activeIndex}
               onClick={() => pick(option)}
             >
-              {optionText(option, query)}
+              <bdi>{optionText(option, query)}</bdi>
             </li>
           ))}
       </ul>

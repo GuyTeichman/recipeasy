@@ -62,7 +62,7 @@ export function ShelfPage() {
         <Link to={back}>All recipes</Link>
       </p>
       <div className="page-heading">
-        <h1>{tag.name}</h1>
+        <h1 dir="auto">{tag.name}</h1>
         {shelves.length > 0 && (
           <button type="button" className="lucky-button" onClick={() => lucky.draw('all')}>
             <span aria-hidden="true">🎲</span> I'm feeling lucky

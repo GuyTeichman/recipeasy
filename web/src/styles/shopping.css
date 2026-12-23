@@ -56,6 +56,7 @@
 .chosen-list,
 .add-recipe {
   flex: 1 1 100%;
+  min-width: 0;
 }
 
 .chosen-list {
@@ -101,9 +102,12 @@
   display: inline-flex;
   gap: 0.375rem;
   align-items: baseline;
+  max-width: 100%;
 }
 
+/* A select is as wide as its longest option: a long name must not widen the page (as below). */
 .chosen-variant select {
+  min-width: 0;
   min-height: 2.75rem; /* a comfortable touch target */
 }
 
@@ -129,6 +133,11 @@
   flex: 1 1 14rem;
   flex-direction: column;
   gap: 0.25rem;
+  min-width: 0;
+}
+
+.add-recipe select {
+  max-width: 100%;
 }
 
 .add-recipe select,

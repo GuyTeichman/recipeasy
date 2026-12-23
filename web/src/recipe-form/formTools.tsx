@@ -18,6 +18,8 @@ export interface FieldNote {
 /** An input's own attributes: its id, and what marks it invalid, read only and described. */
 export interface InputProps {
   id: string;
+  /** What is typed in Hebrew or Arabic reads, and is laid out, from the right. */
+  dir: 'auto';
   readOnly?: true;
   'aria-invalid'?: true;
   'aria-describedby'?: string;
@@ -83,6 +85,7 @@ export function fieldTools(
       .join(' ') || undefined;
   const field = (path: string): InputProps => ({
     id: inputId(path),
+    dir: 'auto',
     ...(readOnlyFields?.has(path) && { readOnly: true }),
     'aria-invalid': path in errors || undefined,
     'aria-describedby': describedBy(path),

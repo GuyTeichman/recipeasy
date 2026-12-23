@@ -35,6 +35,7 @@ import {
   UNTAGGED,
 } from '../shelves/shelves';
 import { readView, type RecipesView, saveView } from '../shelves/storage';
+import { isolated } from '../text';
 
 /** One entry of the list: a recipe, or a variant shown as the resolved recipe it is (#283). */
 type Entry =
@@ -246,9 +247,11 @@ function RecipeCard({ recipe }: { recipe: RecipeSummaryOut }) {
     <Link to={`/recipes/${recipe.id}`} className="recipe-card">
       <RecipeThumbnail url={recipe.photo_url} />
       <span className="recipe-card-body">
-        <span className="recipe-card-title">{recipe.title}</span>
+        <span className="recipe-card-title" dir="auto">
+          {recipe.title}
+        </span>
         {recipe.aliases.length > 0 && (
-          <span className="muted">Also known as {recipe.aliases.join(', ')}</span>
+          <span className="muted">Also known as {recipe.aliases.map(isolated).join(', ')}</span>
         )}
         {times && <span className="muted">{times}</span>}
       </span>
@@ -263,8 +266,10 @@ function VariantCard({ variant }: { variant: VariantListEntryOut }) {
     <Link to={`/recipes/${variant.recipe_id}/variants/${variant.id}`} className="recipe-card">
       <RecipeThumbnail url={variant.photo_url} />
       <span className="recipe-card-body">
-        <span className="recipe-card-title">{variant.name}</span>
-        <span className="muted">Variant of {variant.base_title}</span>
+        <span className="recipe-card-title" dir="auto">
+          {variant.name}
+        </span>
+        <span className="muted">Variant of {isolated(variant.base_title)}</span>
         {times && <span className="muted">{times}</span>}
       </span>
     </Link>

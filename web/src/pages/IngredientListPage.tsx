@@ -5,6 +5,7 @@ import { useGetDerivedTagGuide, useListIngredients } from '../api/generated/reci
 import type { IngredientOut } from '../api/generated/recipeasy.schemas';
 import { useCanWrite } from '../auth/session';
 import { searchKey } from '../recipe-form/useCatalogue';
+import { isolated } from '../text';
 
 const count = (n: number) => (n === 1 ? '1 ingredient' : `${n} ingredients`);
 const unknownFlags = (n: number) => (n === 1 ? '1 flag unknown' : `${n} flags unknown`);
@@ -51,6 +52,7 @@ export function IngredientListPage() {
         <input
           id="ingredient-search"
           type="search"
+          dir="auto"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
@@ -79,19 +81,21 @@ export function IngredientListPage() {
               : shown.length === 0
                 ? key === ''
                   ? 'Every ingredient has all its flags recorded.'
-                  : `No ingredient matches “${query.trim()}”.`
+                  : `No ingredient matches “${isolated(query.trim())}”.`
                 : `${shown.length} of ${count(ingredients.data.length)}`}
           </p>
           <ul className="ingredient-list">
             {shown.map((ingredient) => (
               <li key={ingredient.id}>
                 {writable ? (
-                  <Link to={`/ingredients/${ingredient.id}`}>{ingredient.name}</Link>
+                  <Link to={`/ingredients/${ingredient.id}`} dir="auto">
+                    {ingredient.name}
+                  </Link>
                 ) : (
-                  ingredient.name
+                  <bdi>{ingredient.name}</bdi>
                 )}
                 {ingredient.aliases.length > 0 && (
-                  <span className="muted"> · {ingredient.aliases.join(', ')}</span>
+                  <span className="muted"> · {ingredient.aliases.map(isolated).join(', ')}</span>
                 )}
                 {unknownCount(ingredient) > 0 && (
                   <span className="unknown-flags">{unknownFlags(unknownCount(ingredient))}</span>

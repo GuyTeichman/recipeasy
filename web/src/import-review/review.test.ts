@@ -1039,6 +1039,48 @@ describe('saving progress (#220)', () => {
     expect(Object.keys(back.review.marks).filter((path) => path.includes(key))).toEqual([]);
   });
 
+  it('keeps the amount as the original gives it beside a precise measure, through saved progress', () => {
+    const imported: Draft = {
+      lines: [
+        {
+          text: 'Salt 1/2 tsp (3g)',
+          quantity_text: '1/2 tsp (3g)',
+          quantity: 3,
+          unit: 'g',
+          amount_in_brackets: true,
+        },
+      ],
+    };
+    const { draft: initial, review } = reviewFromImport(imported, NAMES);
+    const saved = progressDraft(review, initial, initial, new Set(), {});
+    if (!('draft' in saved)) throw new Error(saved.problem);
+    expect(saved.draft.lines?.[0]).toMatchObject({
+      quantity_text: '1/2 tsp (3g)',
+      quantity: 3,
+      unit: 'g',
+    });
+
+    // An amount the cook typed is theirs: the original's is gone.
+    const line = initial.lines[0]!;
+    const edited = { ...initial, lines: [{ ...line, quantityText: '4' }] };
+    const changed = progressDraft(review, initial, edited, new Set(), {});
+    if (!('draft' in changed)) throw new Error(changed.problem);
+    expect(changed.draft.lines?.[0]?.quantity_text).toBe('4');
+  });
+
+  it('says nothing of an original amount that only repeats the number shown', () => {
+    // Progress saved before the text was kept: the number alone, once "1/2 tsp (3g)".
+    const { review, draft } = reviewFromImport(
+      {
+        lines: [
+          { text: 'x', quantity_text: '3', quantity: 3, unit: 'g', amount_in_brackets: true },
+        ],
+      },
+      NAMES,
+    );
+    expect(review.lines[draft.lines[0]!.key]?.originalAmount).toBeNull();
+  });
+
   it('names a number the draft cannot keep instead of saving it', () => {
     const { draft: initial, review } = reviewFromImport(scones(), NAMES);
     const current = { ...initial, servingsLow: '2.5', yieldQuantity: 'lots' };

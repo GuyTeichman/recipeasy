@@ -228,8 +228,12 @@ export function emptyDraft(): RecipeDraft {
 
 /** Stored values as the form's text: a missing one is blank. */
 export const text = (value: string | null | undefined) => value ?? '';
+/**
+ * Stored seconds as the minutes the form shows, to at most two decimals ("1.67"): the fewest that read
+ * back as the same whole seconds, so saving an untouched time never changes it.
+ */
 export const minutes = (seconds: number | null | undefined) =>
-  seconds === null || seconds === undefined ? '' : String(seconds / 60);
+  seconds === null || seconds === undefined ? '' : String(Number((seconds / 60).toFixed(2)));
 export const number = (value: number | null | undefined) =>
   value === null || value === undefined ? '' : String(value);
 

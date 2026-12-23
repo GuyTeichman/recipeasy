@@ -46,6 +46,7 @@ import { useNames } from '../variant/useNames';
 import { NewVariantPhoto, type PhotoNotSaved, VariantPhotoEditor } from '../variant/VariantPhoto';
 import { readQuantity } from '../recipe-form/readQuantity';
 import type { SavedState } from './RecipeViewPage';
+import { isolated } from '../text';
 
 const NO_UNITS: UnitOut[] = [];
 
@@ -428,7 +429,9 @@ function VariantEditor({
     navigate(`/recipes/${base.id}/variants/${saved.id}`, { state });
   };
 
-  const heading = variant ? `Edit ${variant.name}` : `New variant of ${base.title}`;
+  const heading = variant
+    ? `Edit ${isolated(variant.name)}`
+    : `New variant of ${isolated(base.title)}`;
 
   return (
     <>
@@ -445,6 +448,7 @@ function VariantEditor({
         <input
           id="variant-name"
           type="text"
+          dir="auto"
           value={name}
           placeholder="e.g. Vegan shortbread"
           aria-invalid={nameError !== null || undefined}
@@ -460,7 +464,8 @@ function VariantEditor({
           </span>
         ) : (
           <span id="variant-name-hint" className="field-hint">
-            Its own name, shown as its title, with {base.title} named below it as its base.
+            Its own name, shown as its title, with {isolated(base.title)} named below it as its
+            base.
           </span>
         )}
       </div>
@@ -469,6 +474,7 @@ function VariantEditor({
         <input
           id="variant-source"
           type="text"
+          dir="auto"
           value={source}
           placeholder="A book, a person or a web address"
           aria-describedby="variant-source-hint"
@@ -634,7 +640,7 @@ function RemovedFromBase({
           return (
             <li key={id}>
               <p>
-                {back ? label : <del>{label}</del>}
+                {back ? <bdi>{label}</bdi> : <del dir="auto">{label}</del>}
                 {back && <span className="mark-badge mark-badge-added">Will be restored</span>}
               </p>
               <button
