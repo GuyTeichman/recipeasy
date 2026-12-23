@@ -1,4 +1,5 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
+import { LoadError } from '../api/LoadError';
 import {
   deleteTag,
   mergeTag,
@@ -163,9 +164,7 @@ export function TagSection() {
       {tags.isPending ? (
         <p role="status">Loading tags…</p>
       ) : tags.data === undefined ? (
-        <p role="alert" className="error">
-          Could not load the tags. Check that the server is running, then reload.
-        </p>
+        <LoadError what="the tags" />
       ) : all.length === 0 ? (
         <p className="muted">No tags yet.</p>
       ) : (

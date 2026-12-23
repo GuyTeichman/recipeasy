@@ -1,6 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
+import { apiError } from '../api/errors';
+import { LoadError } from '../api/LoadError';
 import {
   acceptTypeTags,
   getEstimateTagSuggestionsQueryKey,
@@ -35,7 +37,7 @@ import {
   withoutTag,
   withTag,
 } from '../tag-suggestions/suggestions';
-import { plural, serverMessage } from '../text';
+import { plural } from '../text';
 
 const NO_TAGS: TagNodeOut[] = [];
 /** A reply that cannot be used is paid for: after this many in a row the run stops. */
@@ -195,10 +197,10 @@ export function SuggestTagsPage() {
       await queryClient.invalidateQueries();
       setFocus({ on: () => [reviewHeading.current] });
     } catch (error) {
-      const message = serverMessage(error);
+      const { reason } = apiError(error);
       setAddFailure(
-        message !== null
-          ? `Nothing was added. ${sentence(message)}`
+        reason !== null
+          ? `Nothing was added. ${sentence(reason)}`
           : 'No answer from the server: check that it is running, then try again.',
       );
       setFocus({ on: () => [addButton.current] });
@@ -343,11 +345,7 @@ function Start({
   onStart: (batches: readonly TagBatchOut[]) => void;
 }) {
   if (failed) {
-    return (
-      <p role="alert" className="error">
-        Could not load what is untagged. Check that the server is running, then reload.
-      </p>
-    );
+    return <LoadError what="what is untagged" />;
   }
   if (estimate === undefined || !ready) return <p role="status">Loading…</p>;
   const recipes = recipesIn(estimate.batches);

@@ -1,5 +1,7 @@
 import { type FormEvent, useId, useState } from 'react';
 import { Link } from 'react-router';
+import { apiError } from '../api/errors';
+import { LoadError } from '../api/LoadError';
 import {
   createCategory,
   deleteCategory,
@@ -71,9 +73,7 @@ function CategorySection() {
       {categories.isPending ? (
         <p role="status">Loading categories…</p>
       ) : categories.data === undefined ? (
-        <p role="alert" className="error">
-          Could not load the categories. Check that the server is running, then reload.
-        </p>
+        <LoadError what="the categories" />
       ) : placed.length === 0 ? (
         <p className="muted">No categories yet.</p>
       ) : (
@@ -140,7 +140,7 @@ function CategoryRow({
       deleteCategory(category.id).catch((error: unknown) => {
         // Not empty after all (the ingredient counts had not loaded, or changed since): ask where
         // its contents go instead of only saying no.
-        refused = (error as { status?: number } | null)?.status === 409;
+        refused = apiError(error).status === 409;
         throw error;
       }),
     );
