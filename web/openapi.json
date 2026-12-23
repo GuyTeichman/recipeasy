@@ -9463,7 +9463,8 @@
         "properties": {
           "title": {
             "type": "string",
-            "title": "Title"
+            "title": "Title",
+            "description": "At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged"
           },
           "description": {
             "anyOf": [
@@ -12538,7 +12539,8 @@
         "properties": {
           "title": {
             "type": "string",
-            "title": "Title"
+            "title": "Title",
+            "description": "At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged"
           },
           "description": {
             "anyOf": [
@@ -13072,7 +13074,8 @@
         "properties": {
           "title": {
             "type": "string",
-            "title": "Title"
+            "title": "Title",
+            "description": "At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged"
           },
           "description": {
             "anyOf": [
@@ -14191,7 +14194,7 @@
           "name": {
             "type": "string",
             "title": "Name",
-            "description": "Unique among the base's variants, compared by name key"
+            "description": "Unique among the recipe's variants, compared by name key. At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged"
           },
           "operations": {
             "items": {
@@ -17413,7 +17416,7 @@
           "name": {
             "type": "string",
             "title": "Name",
-            "description": "Unique among the recipe's variants, compared by name key"
+            "description": "Unique among the recipe's variants, compared by name key. At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged"
           },
           "operations": {
             "items": {
@@ -18042,7 +18045,7 @@
           "name": {
             "type": "string",
             "title": "Name",
-            "description": "Unique among the recipe's variants, compared by name key"
+            "description": "Unique among the recipe's variants, compared by name key. At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged"
           },
           "operations": {
             "items": {

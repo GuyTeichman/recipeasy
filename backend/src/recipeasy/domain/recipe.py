@@ -15,6 +15,7 @@ from recipeasy.domain.limits import (
     MAX_COMPLEXITY,
     MAX_DURATION_S,
     MAX_SERVINGS,
+    MAX_TITLE,
     MIN_COMPLEXITY,
 )
 from recipeasy.domain.names import fold, name_key
@@ -44,6 +45,7 @@ __all__ = [
     'Step',
     'StepPhoto',
     'asks_for_multiple',
+    'check_name_length',
     'derive_line',
     'is_multiple_unit',
     'names_yield_unit',
@@ -415,11 +417,11 @@ def validate_recipe(recipe: Recipe, *, stored: bool = False, before: Recipe | No
     `stored`: the recipe was saved before, as an export's was. The rules that depend on which names the unit table
     knows, or on which words are one unit, are then left out, since either may have changed since ("pièces" was free
     text until #296, "cookie" and "cookies" two words): two yields in one measure, and a bracketed amount beside the
-    line's. So is one tightened since: "1 lb 2 oz" read as 1.125 lb, not 1.
+    line's. So are those tightened since: the title's length, and "1 lb 2 oz" read as 1.125 lb, not 1.
 
     `before`: the recipe as it is stored, when this is an edit of it. Two of its yields in one measure stay valid while
-    the edit leaves both as they were, so a new title can be saved; a new or changed one is checked. Likewise a line's
-    amount is left alone while it is as stored.
+    the edit leaves both as they were, so a new title can be saved; a new or changed one is checked. Likewise a title
+    longer than `MAX_TITLE`, and a line's amount, are left alone while they are as stored.
 
     Numbers are bounded here as the API's bodies bound them (`domain.limits`), so a caller that is not the API gets
     this error too, never the database's.
@@ -429,6 +431,8 @@ def validate_recipe(recipe: Recipe, *, stored: bool = False, before: Recipe | No
     """
     if _blank(recipe.title):
         raise InvalidFieldError(('title',), 'title must not be blank')
+    if not stored and (before is None or recipe.title != before.title):
+        check_name_length(recipe.title, ('title',))
     for name in ('yield_unit', 'yield_label', 'tin_size'):
         if _blank(getattr(recipe, name)):
             raise InvalidFieldError((name,), f'{name} must not be blank; leave it out instead')
@@ -456,6 +460,12 @@ def validate_recipe(recipe: Recipe, *, stored: bool = False, before: Recipe | No
         if key in seen:
             raise InvalidFieldError(('tags', index, 'name'), f'tag {tag.name!r} is listed twice')
         seen.add(key)
+
+
+def check_name_length(name: str, loc: tuple[str | int, ...]) -> None:
+    """Refuse a recipe's title or a variant's name of more than `MAX_TITLE` characters, the spaces around it aside."""
+    if (length := len(name.strip())) > MAX_TITLE:
+        raise InvalidFieldError(loc, f'at most {MAX_TITLE} characters, and this is {length}: shorten it')
 
 
 def _check_positive(value: float | None, loc: tuple[str | int, ...]) -> None:

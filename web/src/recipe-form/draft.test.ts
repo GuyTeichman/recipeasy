@@ -16,6 +16,7 @@ import {
   removeLine,
   removeStep,
   reserveKeys,
+  titleProblem,
   toRequest,
   validateDraft,
   wantsMeasuredWeight,
@@ -928,5 +929,17 @@ describe('other names (#268)', () => {
       [`aliases.${second.key}`]: "'Wacky cake' is the title of 'Crazy cake'.",
       aliases: 'A recipe has at most 10 other names.',
     });
+  });
+});
+
+describe('titleProblem', () => {
+  it('takes 50 characters, counted without the spaces around them', () => {
+    expect(titleProblem(`  ${'a'.repeat(50)}  `)).toBeNull();
+    expect(titleProblem('ע'.repeat(50))).toBeNull();
+    expect(titleProblem('🍰'.repeat(50))).toBeNull(); // characters, as the server counts them
+  });
+
+  it('says how long a longer one is', () => {
+    expect(titleProblem('a'.repeat(63))).toBe('At most 50 characters, and this is 63: shorten it.');
   });
 });

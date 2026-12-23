@@ -1,4 +1,4 @@
-"""Very long recipe and variant names stay inside the screen: the phone's shopping list and the shelves' cards.
+"""The longest recipe and variant names stay inside the screen: the phone's shopping list and the shelves' cards.
 
 A native select is as wide as its longest option, which made the shopping list scroll sideways; a shelf's cards all
 stretched to its longest title.
@@ -6,11 +6,9 @@ stretched to its longest title.
 
 from playwright.sync_api import Page, expect
 
-LONG = (
-    'Invented three-layer caramelised hazelnut and burnt-honey celebration gateau with smoked salt praline '
-    'and orange-blossom cream'
-)
-VARIANT = 'Smaller, with even more invented smoked salt praline crumble scattered on top'
+# As long as a title or a variant's name may be: 50 characters.
+LONG = 'Invented three-layer caramelised hazelnut meringue'
+VARIANT = 'Smaller, with more smoked and salted praline crumb'
 
 
 def make(server, title, **fields):

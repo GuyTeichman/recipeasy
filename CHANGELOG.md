@@ -12,6 +12,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 - An amount in two units of one measure, larger first, is their sum: "1 lb 2 oz" is 1.125 lb, "2 kg 300 g" 2.3 kg and "1 cup 2 tbsp" 1⅛ cups, typed or imported. It was saved as 1 lb when typed, the rest dropped without a word, and left unread on import. Shown as entered it stays "1 lb 2 oz", and doubled "2 lb 4 oz". Two amounts that do not add up so ("1 lb 2 cups", "1 cup plus 2 tbsp", three parts) are refused when typed, with the reason. A line saved before keeps the number it was saved with until its amount is typed again.
+- A recipe's title and a variant's name are at most 50 characters. A longer imported title is shown whole in the review, for you to shorten; a longer one you already have stays until you change it, and still exports and imports.
 - `recipeasy-export`'s help and the README now say to write the export outside the repo, because a bare file name put a zip of your whole library in the public checkout. Git now ignores archives, PDFs, photos and `data/` folders anywhere in it, and the commit hook refuses them.
 
 ### Fixed

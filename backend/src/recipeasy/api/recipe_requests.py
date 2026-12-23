@@ -23,12 +23,12 @@ from recipeasy.api.recipe_fields import (
     ExtraYieldText,
     Id,
     Index,
-    Name,
     QuantityText,
     Revision,
     Seconds,
     Servings,
     Temperature,
+    Title,
 )
 from recipeasy.api.tags import TagIn
 from recipeasy.domain.catalogue import ItemSize, RegionKey, Tag
@@ -174,7 +174,7 @@ class RecipeIn(BaseModel):
 
     model_config = ConfigDict(extra='forbid')
 
-    title: Name
+    title: Title
     description: str | None = None
     yield_quantity: Amount | None = None
     yield_unit: str | None = Field(default=None, description='Free text: g, kg, cookies, slices…')

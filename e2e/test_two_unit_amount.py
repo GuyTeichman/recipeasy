@@ -6,7 +6,10 @@ from playwright.sync_api import Page, expect
 def test_an_amount_in_two_units_is_typed_saved_and_shown_whole(page: Page, server):
     assert server.api.post('/api/ingredients', json={'name': 'Test beef'}).status_code == 201
     page.goto(f'{server.url}/recipes/new')
-    page.get_by_label('Title').fill('Invented barley stew')
+    title = page.get_by_label('Title')
+    title.press_sequentially('Invented stew ' * 4)  # typing stops at 50 characters
+    assert len(title.input_value()) == 50
+    title.fill('Invented barley stew')
     page.get_by_role('button', name='Add ingredient').click()
     line = page.get_by_role('listitem', name='Ingredient 1')
     line.get_by_label('Amount').fill('1 lb 2 oz')

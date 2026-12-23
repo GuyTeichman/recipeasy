@@ -1616,6 +1616,7 @@ export interface TagIn {
  * A reviewed import to save: a new recipe, its steps naming the import's photos on them.
  */
 export interface ImportSaveIn {
+  /** At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged */
   title: string;
   description?: string | null;
   yield_quantity?: number | null;
@@ -2396,6 +2397,7 @@ export interface StepIn {
  * A new recipe (POST), optionally under an id the client minted.
  */
 export interface RecipeCreate {
+  /** At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged */
   title: string;
   description?: string | null;
   yield_quantity?: number | null;
@@ -2608,6 +2610,7 @@ export interface StepReplace {
  * it (edited and reordered freely); ones without an id are new; stored ones left out are deleted.
  */
 export interface RecipeReplace {
+  /** At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged */
   title: string;
   description: string | null;
   yield_quantity: number | null;
@@ -2989,7 +2992,7 @@ export interface SetMeta {
 export interface SaveAsVariantIn {
   /** A lowercase uuid */
   base_recipe_id: string;
-  /** Unique among the base's variants, compared by name key */
+  /** Unique among the recipe's variants, compared by name key. At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged */
   name: string;
   /** The patch, applied in order: each operation targets a line, step or tag of the base by its id. Lines and steps an operation adds carry a new lowercase uuid the client mints. A step body's portion may be sent as typed text ({"text": "½ cup"}): it is read against the line as the operations before it leave it, and stored as {kind, value, unit} */
   operations: (
@@ -3698,7 +3701,7 @@ export interface UserCreate {
  * A new variant of the recipe.
  */
 export interface VariantIn {
-  /** Unique among the recipe's variants, compared by name key */
+  /** Unique among the recipe's variants, compared by name key. At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged */
   name: string;
   /** The patch, applied in order: each operation targets a line, step or tag of the base by its id. Lines and steps an operation adds carry a new lowercase uuid the client mints. A step body's portion may be sent as typed text ({"text": "½ cup"}): it is read against the line as the operations before it leave it, and stored as {kind, value, unit} */
   operations?: (
@@ -3874,7 +3877,7 @@ export interface VariantRef {
  * The full replacement for a variant (PUT): the name and the operations are required.
  */
 export interface VariantReplace {
-  /** Unique among the recipe's variants, compared by name key */
+  /** Unique among the recipe's variants, compared by name key. At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged */
   name: string;
   /** The patch, applied in order: each operation targets a line, step or tag of the base by its id. Lines and steps an operation adds carry a new lowercase uuid the client mints. A step body's portion may be sent as typed text ({"text": "½ cup"}): it is read against the line as the operations before it leave it, and stored as {kind, value, unit} */
   operations: (

@@ -39,6 +39,7 @@ from recipeasy.domain.patch import (
     parse_operations,
     prepare_line_body,
 )
+from recipeasy.domain.recipe import check_name_length
 from recipeasy.domain.variant import Variant, VariantStatus, clean_source, status_for
 from recipeasy.repositories import patch_uses, recipe_checks, resolved, sub_recipe_amounts, variant_review
 
@@ -159,7 +160,7 @@ def update_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
             # Its operations target the base's line and step ids, which mean nothing on another recipe.
             raise InvalidFieldError(('base_recipe_id',), "a variant's base recipe cannot be changed")
         base_title = _base_title(conn, variant.base_recipe_id)
-        key = _checked_name_key(conn, variant, base_title)
+        key = _checked_name_key(conn, variant, base_title, before=stored.name)
         operations = _prepared(conn, variant, base_title, kept=stored.operations)
         sub_recipe_amounts.check_variant_weight_still_serves_users(
             conn, variant.id, variant.name, stored.operations, operations
@@ -337,11 +338,14 @@ def _base_title(conn: sqlite3.Connection, recipe_id: str) -> str:
     return row['title']
 
 
-def _checked_name_key(conn: sqlite3.Connection, variant: Variant, base_title: str) -> str:
-    """The variant's name key, refused if blank or taken by another variant of the same base."""
+def _checked_name_key(conn: sqlite3.Connection, variant: Variant, base_title: str, *, before: str | None = None) -> str:
+    """The variant's name key, refused if blank, too long (unless it is `before`, its stored name, unchanged) or taken
+    by another variant of the same base."""
     key = name_key(variant.name)
     if not key:
         raise InvalidFieldError(('name',), 'name must not be blank')
+    if variant.name != before:
+        check_name_length(variant.name, ('name',))
     taken = conn.execute(
         'SELECT name FROM variant WHERE base_recipe_id = ? AND name_key = ? AND id <> ?',
         (variant.base_recipe_id, key, variant.id),

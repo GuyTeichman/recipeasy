@@ -4,6 +4,7 @@ import {
   chooseRegion,
   emptyAlias,
   emptyExtraYield,
+  MAX_TITLE,
   type ExtraYieldDraft,
   type RecipeDraft,
   wantsMeasuredWeight,
@@ -46,7 +47,14 @@ export function DetailsSection({
     <section className="form-section" aria-labelledby="details-heading">
       <h2 id="details-heading">Details</h2>
       {note}
-      <TextField form={form} path="title" label="Title" required className="title-input" />
+      <TextField
+        form={form}
+        path="title"
+        label="Title"
+        required
+        maxLength={MAX_TITLE}
+        className="title-input"
+      />
       {draft.aliases !== undefined && !readOnlyFields?.has('aliases') && (
         <AliasField
           aliases={draft.aliases}

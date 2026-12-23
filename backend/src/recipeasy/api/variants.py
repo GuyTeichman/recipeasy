@@ -31,7 +31,7 @@ from recipeasy import db, photos
 from recipeasy.api.auth import Owner, Reader
 from recipeasy.api.deps import Connection, DataDir
 from recipeasy.api.errors import CONFLICT, NOT_FOUND, TOO_LARGE, UNSUPPORTED
-from recipeasy.api.recipe_fields import Id, Name
+from recipeasy.api.recipe_fields import Id, VariantName
 from recipeasy.api.recipe_photos import (
     PHOTO_MULTIPART_OVERHEAD,
     SERVED_PHOTO,
@@ -82,7 +82,7 @@ class VariantIn(BaseModel):
 
     model_config = ConfigDict(extra='forbid')
 
-    name: Name = Field(description="Unique among the recipe's variants, compared by name key")
+    name: VariantName
     operations: list[OperationIn] = Field(default_factory=list, description=OPERATIONS_DESCRIPTION)
     source: str | None = Field(default=None, description=SOURCE_DESCRIPTION)
 

@@ -82,6 +82,20 @@ export interface ExtraYieldDraft {
   tin: string;
 }
 
+/**
+ * The longest recipe title or variant name: the backend's MAX_TITLE (domain/limits.py), which its
+ * schema states only in words, since a longer one stored before may be sent back unchanged.
+ */
+export const MAX_TITLE = 50;
+
+/** Why a title or a variant's name is too long, as the server says it; null if it is not. */
+export function titleProblem(title: string): string | null {
+  const length = [...title.trim()].length;
+  return length > MAX_TITLE
+    ? `At most ${MAX_TITLE} characters, and this is ${length}: shorten it.`
+    : null;
+}
+
 /** How many extra yields a recipe may have, as the backend allows (MAX_EXTRA_YIELDS). */
 export const MAX_EXTRA_YIELDS = 5;
 

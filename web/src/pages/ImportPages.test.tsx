@@ -751,6 +751,41 @@ describe('import review page', () => {
     expect(lines[2]).not.toHaveProperty('quantity');
   });
 
+  it('shows a title over 50 characters whole, asking the cook to shorten it before it is saved', async () => {
+    const long = 'Invented three-layer caramelised hazelnut meringue cake'; // 55
+    const calls = fakeApi(
+      reviewRoutes(
+        { 'POST /api/imports/j1/save': () => [201, savedRecipe()] },
+        job({ draft: { title: long, lines: [] } }),
+      ),
+    );
+    renderApp('/imports/j1');
+
+    const title = await screen.findByLabelText('Title');
+    const problem = 'At most 50 characters, and this is 55: shorten it.';
+    expect(title).toHaveValue(long);
+    expect(title).toHaveAttribute('maxlength', '50');
+    expect(title).toHaveAccessibleDescription(problem);
+
+    fireEvent.change(title, { target: { value: long.slice(0, 52) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() =>
+      expect(title).toHaveAccessibleDescription(
+        'At most 50 characters, and this is 52: shorten it.',
+      ),
+    );
+    expect(calls.some((c) => c.path === '/api/imports/j1/save')).toBe(false);
+
+    fireEvent.change(title, { target: { value: 'Invented hazelnut meringue cake' } });
+    expect(title).not.toHaveAttribute('aria-invalid');
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.path === '/api/imports/j1/save')?.body).toMatchObject({
+        title: 'Invented hazelnut meringue cake',
+      }),
+    );
+  });
+
   it('refuses to save a field the import could not read until it is filled in or checked', async () => {
     const unread: Draft = {
       title: 'Test porridge',

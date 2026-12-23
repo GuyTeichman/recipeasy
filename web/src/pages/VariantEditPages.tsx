@@ -24,7 +24,7 @@ import type {
 } from '../api/generated/recipeasy.schemas';
 import { useOffline } from '../offline/connection';
 import { SYNC_HEADER } from '../offline/swFetch';
-import { draftFromRecipe, type RecipeDraft } from '../recipe-form/draft';
+import { draftFromRecipe, MAX_TITLE, type RecipeDraft } from '../recipe-form/draft';
 import { RECIPE_FIELDS, RECIPE_PATHS } from '../recipe-form/fields';
 import { photoErrorText } from '../recipe-form/photoChanges';
 import { RecipeForm } from '../recipe-form/RecipeForm';
@@ -432,6 +432,7 @@ function VariantEditor({
           id="variant-name"
           type="text"
           dir="auto"
+          maxLength={MAX_TITLE}
           value={name}
           placeholder="e.g. Vegan shortbread"
           aria-invalid={nameError !== null || undefined}
