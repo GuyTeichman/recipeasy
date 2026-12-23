@@ -2,6 +2,7 @@ import {
   getGetRecipeUrl,
   getGetVariantUrl,
   getGetShelfLayoutSettingUrl,
+  getGetDerivedTagGuideUrl,
   getListAllVariantsUrl,
   getListIngredientsUrl,
   getListUnitsUrl,
@@ -20,14 +21,7 @@ import type {
   VariantSummaryOut,
 } from '../api/generated/recipeasy.schemas';
 import { baseScale, type Scale, viewParams } from '../recipe/scale';
-import {
-  keptPages,
-  pageKey,
-  pickRecipes,
-  type OfflineState,
-  type PageKey,
-  splitKey,
-} from './policy';
+import { pageKey, pickRecipes, type OfflineState, type PageKey, splitKey } from './policy';
 import { isGatewayError, OFFLINE_HEADER, SYNC_HEADER } from './swFetch';
 
 /**
@@ -66,7 +60,7 @@ const pathOf = (request: Request) => {
 /** The recipe a saved path belongs to; null for the recipe list. */
 const recipeIdOf = (path: string) => /^\/api\/recipes\/([^/?]+)/.exec(path)?.[1] ?? null;
 
-/** A photo, or a view at a scale: kept only for pinned and recent pages. */
+/** A photo, or a view at a scale: kept only for recently viewed pages. */
 const isExtra = (path: string) =>
   /\/photos?(\/|\?|$)/.test(path) || /[?&](factor|yield_amount)=/.test(path);
 
@@ -236,7 +230,7 @@ async function prune(cache: Cache, keep: (path: string) => boolean) {
 export async function syncAll(deps: SyncDeps): Promise<SyncResult> {
   const { units, state } = deps;
   const fetcher = new Fetcher(deps);
-  const kept = keptPages(state);
+  const kept = state.recent;
   const views = new Map<string, RecipeView>();
   const variantIds = new Map<string, Set<string>>();
   let recipes: RecipeSummaryOut[] | null = null;
@@ -268,6 +262,8 @@ export async function syncAll(deps: SyncDeps): Promise<SyncResult> {
       const scale = state.scales[key];
       if (scale) await fetcher.keepScaled(key, scale, units);
     }
+    // The names of the diet and allergen tags every view carries (#338).
+    await fetcher.keep(getGetDerivedTagGuideUrl());
     // What the recipe form picks from while editing a draft offline (#106).
     await fetcher.keep(getListIngredientsUrl());
     await fetcher.keep(getListUnitsUrl());
@@ -294,7 +290,7 @@ export async function syncAll(deps: SyncDeps): Promise<SyncResult> {
 }
 
 /**
- * Save one page the cook just viewed or pinned: its default view, its scaled view and its photos.
+ * Save one page the cook just viewed: its default view, its scaled view and its photos.
  * Then drop the scaled views and photos of pages no longer kept, so recent pages stay bounded
  * between full refreshes. A network failure stops it; nothing is deleted then.
  */
@@ -329,7 +325,7 @@ export async function savePage(deps: SyncDeps, key: PageKey): Promise<{ storageF
  */
 export async function pruneExtras(cache: Cache, state: OfflineState, units: DisplayPreference) {
   const wanted = new Set<string>();
-  for (const key of keptPages(state)) {
+  for (const key of state.recent) {
     const scale = state.scales[key];
     if (scale)
       for (const url of await scaledUrls(key, scale, units, (url) => savedJson(cache, url)))

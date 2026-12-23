@@ -3,23 +3,19 @@ import { isValidScale, isWeightUnit, type Scale } from '../recipe/scale';
 
 /**
  * What the offline copy keeps, decided on the device. Every recipe's default view (unscaled, in the
- * cook's units) is always kept; the pages the cook pinned or viewed recently also keep their photos
- * and the scale they were last viewed at. Pure: no storage, no network.
+ * cook's units) is always kept; the pages the cook viewed recently also keep their photos and the
+ * scale they were last viewed at. Pure: no storage, no network.
  */
 
 /** A page of the offline copy: a recipe's id, or "recipeId/variantId" for a variant. */
 export type PageKey = string;
 
-/** Recently viewed pages kept beyond the default view; the least recently viewed goes first. */
+/** Recently viewed pages kept beyond the default view; the least recently viewed goes first. It bounds the photos kept. */
 export const RECENT_LIMIT = 10;
-/** Pins are never evicted, so they are capped: with the recent pages, this bounds the photos kept. */
-export const PIN_LIMIT = 20;
 /** Recipes whose default view is kept; past it, the most recently changed (and every kept page's). */
 export const RECIPE_LIMIT = 500;
 
 export interface OfflineState {
-  /** Pinned pages, in the order pinned. */
-  pinned: PageKey[];
   /** Recently viewed pages, most recent first, at most RECENT_LIMIT. */
   recent: PageKey[];
   /** The last scale each kept page was viewed at; a page viewed only unscaled has none. */
@@ -33,7 +29,6 @@ export interface OfflineState {
 }
 
 export const EMPTY_STATE: OfflineState = {
-  pinned: [],
   recent: [],
   scales: {},
   syncedAt: null,
@@ -51,19 +46,10 @@ export function splitKey(key: PageKey): { recipeId: string; variantId?: string }
   return variantId === undefined ? { recipeId } : { recipeId, variantId };
 }
 
-/** Pinned pages, then recent ones, each once. */
-export function keptPages(state: OfflineState): PageKey[] {
-  return [...new Set([...state.pinned, ...state.recent])];
-}
-
-export function isKept(state: OfflineState, key: PageKey): boolean {
-  return state.pinned.includes(key) || state.recent.includes(key);
-}
-
 /** Only kept pages keep a scale: an evicted page's goes with it. */
 function withKeptScales(state: OfflineState): OfflineState {
   const scales = Object.fromEntries(
-    Object.entries(state.scales).filter(([key]) => isKept(state, key)),
+    Object.entries(state.scales).filter(([key]) => state.recent.includes(key)),
   );
   return { ...state, scales };
 }
@@ -77,15 +63,6 @@ export function recordView(state: OfflineState, key: PageKey, scale: Scale | nul
   const recent = [key, ...state.recent.filter((k) => k !== key)].slice(0, RECENT_LIMIT);
   const scales = scale === null ? state.scales : { ...state.scales, [key]: scale };
   return withKeptScales({ ...state, recent, scales });
-}
-
-/** Pin or unpin a page. Past PIN_LIMIT a pin is refused: the same state comes back. */
-export function togglePin(state: OfflineState, key: PageKey): OfflineState {
-  if (state.pinned.includes(key)) {
-    return withKeptScales({ ...state, pinned: state.pinned.filter((k) => k !== key) });
-  }
-  if (state.pinned.length >= PIN_LIMIT) return state;
-  return { ...state, pinned: [...state.pinned, key] };
 }
 
 /**
@@ -105,7 +82,6 @@ export function pruneDeleted(
   };
   return withKeptScales({
     ...state,
-    pinned: state.pinned.filter(exists),
     recent: state.recent.filter(exists),
   });
 }
@@ -164,7 +140,10 @@ function parseScale(value: unknown): Scale | null {
   return { kind, value: amount };
 }
 
-/** A stored state, checked field by field; anything unreadable is the empty state. */
+/**
+ * A stored state, checked field by field; anything unreadable is the empty state. What older versions
+ * stored and this one does not use (pinned pages, with their scales) is left out.
+ */
 export function parseState(raw: string | null): OfflineState {
   if (raw === null) return EMPTY_STATE;
   let data: unknown;
@@ -174,7 +153,7 @@ export function parseState(raw: string | null): OfflineState {
     return EMPTY_STATE;
   }
   const d = (data ?? {}) as Record<string, unknown>;
-  if (!isStringArray(d.pinned) || !isStringArray(d.recent)) return EMPTY_STATE;
+  if (!isStringArray(d.recent)) return EMPTY_STATE;
   const scales: Record<PageKey, Scale> = {};
   for (const [key, value] of Object.entries((d.scales ?? {}) as Record<string, unknown>)) {
     const scale = parseScale(value);
@@ -183,12 +162,11 @@ export function parseState(raw: string | null): OfflineState {
   const units = Object.values(DisplayPreference).includes(d.units as DisplayPreference)
     ? (d.units as DisplayPreference)
     : null;
-  return {
-    pinned: d.pinned.slice(0, PIN_LIMIT),
+  return withKeptScales({
     recent: d.recent.slice(0, RECENT_LIMIT),
     scales,
     syncedAt: typeof d.syncedAt === 'number' ? d.syncedAt : null,
     units,
     storageFull: d.storageFull === true,
-  };
+  });
 }

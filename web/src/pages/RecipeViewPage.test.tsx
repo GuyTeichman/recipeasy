@@ -7,8 +7,7 @@ import type {
   SubRecipeView,
 } from '../api/generated/recipeasy.schemas';
 import { reportReachable } from '../offline/connection';
-import { PIN_LIMIT } from '../offline/policy';
-import { getOfflineState, reloadOfflineState } from '../offline/store';
+import { reloadOfflineState } from '../offline/store';
 import { UNIT_PREFERENCE_KEY } from '../recipe/useUnitPreference';
 import { fakeApi } from '../test/fakeApi';
 import { renderApp, requestedUrls, stubApi, withoutVariants } from '../test/render';
@@ -1115,7 +1114,7 @@ describe('recipe view offline', () => {
   it("names a kept page's saved scale too", async () => {
     localStorage.setItem(
       'recipeasy.offline',
-      JSON.stringify({ pinned: ['r1'], recent: [], scales: { r1: { kind: 'factor', value: 2 } } }),
+      JSON.stringify({ recent: ['r1'], scales: { r1: { kind: 'factor', value: 2 } } }),
     );
     reloadOfflineState();
     await openOffline();
@@ -1150,54 +1149,6 @@ describe('recipe view offline', () => {
       'This is not saved on this device, and the server cannot be reached. Showing the recipe as last loaded.',
     );
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Lemon-thyme biscuits');
-  });
-});
-
-describe('pinning a recipe for offline use', () => {
-  it('pins and unpins the page, remembering it on this device', async () => {
-    stubView();
-    renderApp('/recipes/r1');
-    const pin = await screen.findByRole('button', { name: 'Pin offline' });
-    expect(pin).toHaveAttribute('aria-pressed', 'false');
-    fireEvent.click(pin);
-    expect(screen.getByRole('button', { name: 'Pinned offline' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-    expect(getOfflineState().pinned).toEqual(['r1']);
-    fireEvent.click(screen.getByRole('button', { name: 'Pinned offline' }));
-    expect(getOfflineState().pinned).toEqual([]);
-  });
-
-  it('pins a variant page as its own page', async () => {
-    fakeApi({
-      'GET /api/recipes/r1/view': () => [200, biscuits()],
-      'GET /api/recipes/r1/variants': () => [200, []],
-      'GET /api/recipes/r1/variants/v1': () => [404, { detail: 'no variant' }],
-      'GET /api/recipes/r1/variants/v1/view': () => [
-        200,
-        {
-          ...biscuits(),
-          variant: { id: 'v1', name: 'Vegan', status: 'ok' },
-          stale_operations: [],
-        },
-      ],
-    });
-    renderApp('/recipes/r1/variants/v1');
-    fireEvent.click(await screen.findByRole('button', { name: 'Pin offline' }));
-    expect(getOfflineState().pinned).toEqual(['r1/v1']);
-  });
-
-  it(`refuses a pin past the limit, saying why`, async () => {
-    const full = Array.from({ length: PIN_LIMIT }, (_, i) => `p${i}`);
-    localStorage.setItem('recipeasy.offline', JSON.stringify({ pinned: full, recent: [] }));
-    reloadOfflineState();
-    stubView();
-    renderApp('/recipes/r1');
-    expect(await screen.findByRole('button', { name: 'Pin offline' })).toBeDisabled();
-    expect(
-      screen.getByText(`${PIN_LIMIT} recipes are pinned: unpin one to pin this one.`),
-    ).toBeVisible();
   });
 });
 

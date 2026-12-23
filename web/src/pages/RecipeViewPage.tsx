@@ -52,7 +52,7 @@ import { useUnitPreference } from '../recipe/useUnitPreference';
 import { useWakeLock } from '../recipe/useWakeLock';
 import { useOffline } from '../offline/connection';
 import { noteViewed } from '../offline/controller';
-import { EditLink, PinControl } from '../offline/OfflineParts';
+import { EditLink } from '../offline/OfflineParts';
 import { pageKey } from '../offline/policy';
 import { useOfflineState } from '../offline/store';
 import { tagParents } from '../matrix/matrix';
@@ -234,7 +234,6 @@ export function RecipeViewPage() {
       <p className="back recipe-nav">
         <Link to="/">All recipes</Link>
         <span className="recipe-actions">
-          <PinControl page={page} />
           {/* At the scale shown: the list reads the same ?factor or ?yield. */}
           <Link to={shoppingPath} className="button-link">
             Shopping list
@@ -1083,8 +1082,8 @@ function Portions({
 }
 
 /**
- * What scales open offline: the unscaled view is saved for every recipe, and a pinned or recent
- * page's last scale too. Scaling is worked out by the server, so nothing else can be shown.
+ * What scales open offline: the unscaled view is saved for every recipe, and a recently
+ * viewed page's last scale too. Scaling is worked out by the server, so nothing else can be shown.
  */
 function offlineScales(saved: Scale | undefined, yieldUnit: string | null): string {
   const also =

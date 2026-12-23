@@ -1,9 +1,8 @@
 import { useCanWrite } from '../auth/session';
-import { type ReactNode, useEffect, useId, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { useOffline } from './connection';
-import { togglePinned } from './controller';
-import { PIN_LIMIT, type PageKey, savedAgo } from './policy';
+import { savedAgo } from './policy';
 import { useOfflineState } from './store';
 import { editorOpened } from './update';
 
@@ -82,36 +81,6 @@ export function EditLink({
       title="Editing needs a connection"
     >
       {children}
-    </span>
-  );
-}
-
-/**
- * Pin a page for offline use: on top of the default view every recipe keeps, a pinned page keeps
- * its photos and its last scale, and is never evicted like a recently viewed one.
- */
-export function PinControl({ page }: { page: PageKey }) {
-  const { pinned } = useOfflineState();
-  const isPinned = pinned.includes(page);
-  const full = !isPinned && pinned.length >= PIN_LIMIT;
-  const hintId = useId();
-  return (
-    <span className="pin-control">
-      <button
-        type="button"
-        aria-pressed={isPinned}
-        disabled={full}
-        aria-describedby={hintId}
-        onClick={() => togglePinned(page)}
-      >
-        {isPinned ? 'Pinned offline' : 'Pin offline'}
-      </button>
-      {/* Seen only when it explains a disabled button; read to a screen reader always. */}
-      <span id={hintId} className={full ? 'muted pin-hint' : 'sr-only'}>
-        {full
-          ? `${PIN_LIMIT} recipes are pinned: unpin one to pin this one.`
-          : 'Keeps its photos and last scale on this device.'}
-      </span>
     </span>
   );
 }

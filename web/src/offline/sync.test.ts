@@ -53,6 +53,8 @@ const SERVER: Record<string, unknown> = {
   // What a draft's form needs offline (#106): each recipe as stored, the ingredients and units.
   '/api/recipes/r1': { id: 'r1', revision: 4 },
   '/api/recipes/r2': { id: 'r2', revision: 1 },
+  // What the diet card names its tags by (#338).
+  '/api/derived-tags': { tags: [], flags: [] },
   '/api/ingredients': [{ id: 'i1', name: 'Invented flour' }],
   '/api/units': [{ name: 'g' }],
 };
@@ -73,16 +75,16 @@ function server(overrides: Record<string, number | 'down' | 'offline'> = {}) {
   return { fetch, asked };
 }
 
-const pinnedR1: OfflineState = {
+const keptR1: OfflineState = {
   ...EMPTY_STATE,
-  pinned: ['r1'],
+  recent: ['r1'],
   scales: { r1: { kind: 'factor', value: 2 } },
 };
 
 const deps = (
   cache: FakeCache,
   fetch: (url: string, init?: RequestInit) => Promise<Response>,
-  state = pinnedR1,
+  state = keptR1,
 ) => ({
   fetch,
   cache: cache.asCache(),
@@ -91,6 +93,7 @@ const deps = (
 });
 
 const EVERY_DEFAULT = [
+  '/api/derived-tags',
   '/api/ingredients',
   '/api/recipes',
   '/api/recipes/r1',

@@ -37,6 +37,8 @@ describe('isOfflinePath', () => {
     // The lists a draft's form picks from offline (#106), but no ingredient's own page.
     expect(isOfflinePath('/api/ingredients')).toBe(true);
     expect(isOfflinePath('/api/units')).toBe(true);
+    // The labels of the diet and allergen tags a recipe's page shows (#338).
+    expect(isOfflinePath('/api/derived-tags')).toBe(true);
     expect(isOfflinePath('/api/ingredients/i1')).toBe(false);
     expect(isOfflinePath('/api/search')).toBe(false);
     expect(isOfflinePath('/api/recipesx')).toBe(false);
