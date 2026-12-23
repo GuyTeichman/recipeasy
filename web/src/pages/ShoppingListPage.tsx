@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
+import { checkServer } from '../api/errors';
 import { useGetShoppingList, useGetVariantShoppingList } from '../api/generated/recipeasy';
 import type { ShoppingItemView, ShoppingListView } from '../api/generated/recipeasy.schemas';
 import { ScaleControl } from '../recipe/ScaleControl';
@@ -70,7 +71,7 @@ export function ShoppingListPage() {
         <p>
           {query.error.status === 404
             ? 'Recipe not found.'
-            : 'Could not make the shopping list. Check that the server is running, then reload.'}
+            : checkServer('Could not make the shopping list', 'reload')}
         </p>
         <p>
           <Link to="/">All recipes</Link>

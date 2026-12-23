@@ -1,6 +1,7 @@
 import { keepPreviousData, useQueries, useQueryClient } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { Link } from 'react-router';
+import { apiError, checkServer } from '../api/errors';
 import {
   getGetImportQueryKey,
   getGetImportQueryOptions,
@@ -190,21 +191,18 @@ function BaseLeft({
 
 /** Why a save or a proposal was refused, in a sentence; `place` names a variation by its index. */
 function failureText(error: unknown, place: (index: number) => string = () => ''): string {
-  const detail = (error as { info?: { detail?: unknown } }).info?.detail;
-  if (typeof detail === 'string') return sentence(detail);
-  if (Array.isArray(detail)) {
-    const first = detail[0] as { msg?: unknown; loc?: unknown } | undefined;
-    const loc = Array.isArray(first?.loc) ? (first.loc as unknown[]) : [];
-    const at = loc.indexOf('variations');
-    const where =
-      at >= 0 && typeof loc[at + 1] === 'number'
-        ? place(loc[at + 1] as number)
-        : loc.includes('base_import')
-          ? 'The base: '
-          : '';
-    if (typeof first?.msg === 'string') return `${where}${sentence(first.msg)}`;
-  }
-  return 'Not saved. Check that the server is running, then try again.';
+  const { reason, problems } = apiError(error);
+  if (reason === null) return checkServer('Not saved');
+  const loc = problems?.[0]?.loc ?? [];
+  const at = loc.indexOf('variations');
+  const index = loc[at + 1];
+  const where =
+    at >= 0 && typeof index === 'number'
+      ? place(index)
+      : loc.includes('base_import')
+        ? 'The base: '
+        : '';
+  return `${where}${sentence(reason)}`;
 }
 
 /** Says that some of the base's ingredients are not compared yet, and where to fix them (#318). */
@@ -499,7 +497,7 @@ export function SaveAsVariant({
       setFailure(failureText(error));
       setSaving(false);
       // Saved meanwhile elsewhere: the page shows that.
-      if ((error as { status?: number }).status === 409) {
+      if (apiError(error).status === 409) {
         void queryClient.invalidateQueries({ queryKey: getGetImportQueryKey(job.id) });
       }
     }

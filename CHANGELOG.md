@@ -50,6 +50,9 @@ All notable changes to this project are documented here. The format follows
 - Links in an error, in the offline note and on a chip have enough contrast to read (4.5:1): the accent red is a little darker everywhere (#391).
 - The browser tab is named after the page ("Lemon curd · Recipeasy"), and going to another page moves keyboard focus to its heading, so a screen reader says where you are and Tab starts there (#391).
 - Text in Hebrew (or Arabic) is laid out from the right wherever it shows or is typed: titles, descriptions, ingredient lines, steps, notes, names, tags, search results, imports and the boxes of every form. Amounts keep their order in a mixed line: "250 g" beside a Hebrew name still reads 250 g (#386).
+- An empty or unreadable answer in place of the server's (a proxy's web page, for example) shows the page's usual error, instead of being taken for a recipe or a list with nothing in it (#363).
+- A draft kept on the device by a newer version of the app no longer breaks the Drafts page when this version cannot read it: it is listed as a newer version's, and left as it is (#363).
+- A photo refused for one of its fields says which reason the server gave, and the reason a recipe or a new ingredient was not saved ends in a full stop, as elsewhere (#369).
 
 ## [0.5.0] - 2026-12-22
 

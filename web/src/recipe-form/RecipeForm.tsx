@@ -1,5 +1,6 @@
 import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import type { RecipeReplace, UnitOut, ValidationError } from '../api/generated/recipeasy.schemas';
+import { apiError, describeError } from '../api/errors';
+import type { RecipeReplace, UnitOut } from '../api/generated/recipeasy.schemas';
 import { DetailsSection } from './DetailsSection';
 import {
   type FieldErrors,
@@ -385,12 +386,7 @@ export function RecipeForm({
 
 /** What a failed save means for the form: a 422 on its inputs, anything else at the top. */
 function saveErrors(error: unknown, submitted: RecipeDraft): FieldErrors {
-  const { status, info } = (error ?? {}) as { status?: number; info?: { detail?: unknown } };
-  const detail = info?.detail;
-  if (status === 422 && Array.isArray(detail))
-    return mapServerErrors(detail as ValidationError[], submitted);
-  if (typeof detail === 'string') return { [FORM_ERROR]: `Could not save: ${detail}` };
-  return {
-    [FORM_ERROR]: 'Could not save the recipe. Check that the server is running, then try again.',
-  };
+  const { status, problems } = apiError(error);
+  if (status === 422 && problems !== null) return mapServerErrors(problems, submitted);
+  return { [FORM_ERROR]: describeError(error, { action: 'save the recipe', refused: 'save' }) };
 }

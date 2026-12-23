@@ -1,5 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { type ChangeEvent, useId, useRef, useState } from 'react';
+import { checkServer, describeUpload } from '../api/errors';
+import { LoadError } from '../api/LoadError';
 import {
   getExportLibraryUrl,
   getGetKitchenRegionSettingQueryKey,
@@ -22,7 +24,7 @@ import { BackupSettings } from '../backup/BackupSettings';
 import { usageText } from '../import-review/extract';
 import { EditLink } from '../offline/OfflineParts';
 import { REGION_LABELS } from '../recipe/format';
-import { plural, serverMessage } from '../text';
+import { plural } from '../text';
 
 type Choice = NonNullable<KitchenRegionSettingRegion> | 'unset';
 
@@ -91,11 +93,7 @@ function ModelUsage() {
     <section aria-labelledby="model-heading" className="settings-section">
       <h2 id="model-heading">Reading imports with a model</h2>
       {usage.isPending && <p role="status">Loading…</p>}
-      {usage.isError && (
-        <p role="alert" className="inline-error">
-          Could not load it. Check that the server is running, then reload.
-        </p>
-      )}
+      {usage.isError && <LoadError what="it" inline />}
       {usage.data && <p>{usageText(usage.data)}</p>}
       <p className="muted">
         The model and its caps are set on the server; see docs/model-extraction.md.
@@ -145,7 +143,7 @@ function ExportImport() {
       // Every list, recipe and setting changed.
       await queryClient.invalidateQueries();
     } catch (failure) {
-      setError(importErrorText(failure));
+      setError(describeUpload(failure, { action: 'import' }));
     } finally {
       setBusy(false);
     }
@@ -205,19 +203,6 @@ function ExportImport() {
   );
 }
 
-/** Why an import was refused, in the server's words: they name the place in the file that is wrong. */
-function importErrorText(error: unknown): string {
-  const { status } = (error ?? {}) as { status?: number };
-  const message = serverMessage(error);
-  if (message !== null) {
-    return `Could not import: ${message.trim().replace(/\.$/, '')}.`;
-  }
-  if (status === 413) return 'Could not import: the file is too large.';
-  if (status === undefined)
-    return 'Could not import. Check that the server is running, then try again.';
-  return 'Could not import. Try again.';
-}
-
 function KitchenRegion() {
   const queryClient = useQueryClient();
   const query = useGetKitchenRegionSetting();
@@ -239,11 +224,7 @@ function KitchenRegion() {
         whole number of them is within 5 % of what it needs: “≈ 3 medium Egg (150 g)”. Tap the
         amount to see what the recipe says. Nothing stored changes.
       </p>
-      {query.isError && (
-        <p role="alert" className="inline-error">
-          Could not load the setting. Check that the server is running, then reload.
-        </p>
-      )}
+      {query.isError && <LoadError what="the setting" inline />}
       {current !== undefined && (
         <fieldset disabled={mutation.isPending}>
           <legend className="sr-only">Kitchen region</legend>
@@ -267,7 +248,7 @@ function KitchenRegion() {
       )}
       {mutation.isError && (
         <p role="alert" className="inline-error">
-          Could not save the kitchen region. Check that the server is running, then try again.
+          {checkServer('Could not save the kitchen region')}
         </p>
       )}
     </section>
@@ -293,11 +274,7 @@ function TranslateImports() {
         units, and the review says what language it came from. A page read from its recipe data,
         pasted text and an export you import are never translated.
       </p>
-      {query.isError && (
-        <p role="alert" className="inline-error">
-          Could not load the setting. Check that the server is running, then reload.
-        </p>
-      )}
+      {query.isError && <LoadError what="the setting" inline />}
       {query.data && (
         <label className="settings-choice">
           <input
@@ -311,7 +288,7 @@ function TranslateImports() {
       )}
       {mutation.isError && (
         <p role="alert" className="inline-error">
-          Could not save the setting. Check that the server is running, then try again.
+          {checkServer('Could not save the setting')}
         </p>
       )}
     </section>

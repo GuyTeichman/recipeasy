@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
+import { apiError } from '../api/errors';
 import {
   getGetImportQueryKey,
   saveImport,
@@ -204,7 +205,7 @@ export function ImportReview({
       await putBack();
       // Saved already (another tab): show that, rather than a form that can no longer save. Refused
       // (422): its photos may have changed there too, so show them as they are now.
-      const { status } = error as { status?: number };
+      const { status } = apiError(error);
       if (status === 409 || status === 422) {
         void queryClient.invalidateQueries({ queryKey: getGetImportQueryKey(job.id) });
       }

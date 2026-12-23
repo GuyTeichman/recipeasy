@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
+import { checkServer } from '../api/errors';
 import {
   getGetShelfLayoutSettingQueryKey,
   putShelfLayoutSetting,
@@ -327,7 +328,7 @@ export function ArrangeShelves({
           )}
           {failed && (
             <p role="alert" className="inline-error">
-              Could not save the shelves. Check that the server is running, then try again.
+              {checkServer('Could not save the shelves')}
             </p>
           )}
         </>

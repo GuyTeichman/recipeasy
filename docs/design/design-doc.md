@@ -648,6 +648,7 @@ Decided in #9; built in #51 (the offline copy) and #106 (revisions, the conflict
 - It refreshes on start, when the server is back or the cook returns to the app (at most every 15 minutes), 30 seconds after the last of a run of saved changes, and when the units change; a refresh drops what the server no longer has. A banner says when the app is offline and how old the copy is. A 502, 503 or 504 from the proxy in front of the server counts as offline too; the app's own (a busy model), which are JSON, do not. Once the server answers again, every page reads its data again; an open form keeps what is typed. A variant's editor opens only on the server's answer, never on the copy.
 - Offline nothing is saved to the server: *New recipe* and *Edit* open a local draft instead (below), and setting a region or deleting a variant waits for the server. Other units, and scales the copy does not hold, need the server too. It never holds import originals, settings or search.
 - A new version of the app never reloads the page under an open editor.
+- The copy's cache is named by a version (`web/src/offline/swFetch.ts`), raised by hand when an answer it keeps changes shape: the old copy is dropped and filled again from the server (#363).
 
 **Revisions and conflicts (#106)**
 
@@ -656,7 +657,7 @@ Decided in #9; built in #51 (the offline copy) and #106 (revisions, the conflict
 
 **Local drafts (#106)**
 
-- Offline, *New recipe* and *Edit* open a local draft, kept in the device's IndexedDB as the cook types and marked on every screen as not saved; an editor open when the connection drops offers to keep its work as one. Photos and step photos (each up to 10 MiB) are kept with it.
+- Offline, *New recipe* and *Edit* open a local draft, kept in the device's IndexedDB as the cook types and marked on every screen as not saved; an editor open when the connection drops offers to keep its work as one. Each carries the version of its shape (`format`): `upgradeDraft` in `web/src/drafts/store.ts` brings an older one up to date, and one a newer version of the app kept is listed as that, never opened, uploaded or changed (#363). Photos and step photos (each up to 10 MiB) are kept with it.
 - The Drafts page lists them and uploads one only when the cook presses Upload, whenever the server answers (at home or, through Tailscale, away). A new recipe is created under its device-minted id; an edit is saved only at the revision it started from, else it shows the conflict screen. Photos upload after the recipe. A draft the form would not save (a number it cannot read, no title) is not sent, and one the server refuses is kept: both show their errors beside the inputs once opened; one whose recipe was deleted can be kept as a new recipe.
 
 ## Decided, not built yet

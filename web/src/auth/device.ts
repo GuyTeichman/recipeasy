@@ -15,6 +15,7 @@
  *   account; signing out here, or another account signing in, drops them.
  * - The shopping list's chosen recipes go with the account too.
  */
+import { apiError } from '../api/errors';
 import { forgetChoices } from '../import-review/choices';
 import { signOut } from '../api/generated/recipeasy';
 import { clearOfflineCopy } from '../offline/controller';
@@ -68,7 +69,7 @@ export async function signOutHere({
     await signOut();
   } catch (error) {
     // Already ended on the server (expired, revoked): signed out all the same.
-    if ((error as { status?: number }).status !== 401) throw error;
+    if (apiError(error).status !== 401) throw error;
   }
   // Signed out on the server now: whatever fails below, this device is signed out too.
   try {

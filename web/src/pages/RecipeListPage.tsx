@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router';
+import { LoadError } from '../api/LoadError';
 import { EditLink } from '../offline/OfflineParts';
 import {
   useGetShelfLayoutSetting,
@@ -124,9 +125,7 @@ export function RecipeListPage() {
       {loading ? (
         <p role="status">Loading recipes…</p>
       ) : recipes.isError ? (
-        <p role="alert" className="error">
-          Could not load recipes. Check that the server is running, then reload.
-        </p>
+        <LoadError what="recipes" />
       ) : recipeList.length === 0 ? (
         <p>No recipes yet.</p>
       ) : (

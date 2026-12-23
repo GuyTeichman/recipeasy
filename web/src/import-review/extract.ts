@@ -3,6 +3,7 @@
  * original goes, and what it is likely to cost. Money is shown in cents, rounded up, so the app
  * never shows less than it spends.
  */
+import { apiError } from '../api/errors';
 import type {
   ExtractionEstimate,
   ExtractionOut,
@@ -93,9 +94,8 @@ export function usageText(usage: ModelUsageOut): string {
 
 /** Why the reading failed, in the server's words when it gave any. */
 export function extractFailure(error: unknown): string {
-  const info = (error as { info?: unknown } | null)?.info;
-  const { code, detail } = (info ?? {}) as { code?: unknown; detail?: unknown };
-  const refusal = typeof code === 'string' ? REFUSALS[code] : undefined;
+  const { code, detail } = apiError(error);
+  const refusal = code !== null ? REFUSALS[code] : undefined;
   if (refusal !== undefined) return refusal;
-  return typeof detail === 'string' && detail !== '' ? sentence(detail) : UNREACHABLE;
+  return detail !== null ? sentence(detail) : UNREACHABLE;
 }

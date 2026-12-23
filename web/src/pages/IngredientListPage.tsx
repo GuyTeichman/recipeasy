@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
+import { LoadError } from '../api/LoadError';
 import { EditLink } from '../offline/OfflineParts';
 import { useGetDerivedTagGuide, useListIngredients } from '../api/generated/recipeasy';
 import type { IngredientOut } from '../api/generated/recipeasy.schemas';
@@ -70,9 +71,7 @@ export function IngredientListPage() {
       {ingredients.isPending ? (
         <p role="status">Loading ingredients…</p>
       ) : ingredients.isError ? (
-        <p role="alert" className="error">
-          Could not load ingredients. Check that the server is running, then reload.
-        </p>
+        <LoadError what="ingredients" />
       ) : (
         <>
           <p role="status" className="muted">

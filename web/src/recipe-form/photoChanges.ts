@@ -1,6 +1,7 @@
 /** What the photo editors share: the accepted types, error wording, and how a change reaches the cache. */
 import { useQueryClient } from '@tanstack/react-query';
 import { createContext, useContext } from 'react';
+import { describeUpload } from '../api/errors';
 import {
   getGetRecipeQueryKey,
   getListAllVariantsQueryKey,
@@ -11,22 +12,9 @@ import type { RecipeOut } from '../api/generated/recipeasy.schemas';
 /** What the file picker offers; the server still checks the content, whatever the picker allowed. */
 export const ACCEPTED_TYPES = 'image/jpeg,image/png,image/webp';
 
-/**
- * Why a photo upload or remove failed, in the server's own words when it gave any, so its limits
- * are stated in one place. Over its body limit the server refuses with a plain-text 413 and no
- * detail, hence the fallback.
- */
-export function photoErrorText(action: 'upload' | 'remove' | 'change', error: unknown): string {
-  const { status, info } = (error ?? {}) as { status?: number; info?: { detail?: unknown } };
-  const detail = info?.detail;
-  const prefix = `Could not ${action} the photo`;
-  if (typeof detail === 'string' && detail.trim() !== '') {
-    return `${prefix}: ${detail.trim().replace(/\.$/, '')}.`;
-  }
-  if (status === 413) return `${prefix}: the file is too large.`;
-  if (status === undefined) return `${prefix}. Check that the server is running, then try again.`;
-  return `${prefix}. Try again.`;
-}
+/** Why a photo upload or remove failed, in the server's words when it gave any: it states its limits. */
+export const photoErrorText = (action: 'upload' | 'remove' | 'change', error: unknown): string =>
+  describeUpload(error, { action: `${action} the photo` });
 
 /**
  * Told of each photo change saved to the server, one call per write. The edit page counts them: each

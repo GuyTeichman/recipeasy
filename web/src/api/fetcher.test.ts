@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { getSession, resetSession, setSession, SIGNED_OUT } from '../auth/session';
 import { fakeApi } from '../test/fakeApi';
+import { ApiError } from './errors';
 import { apiFetch, CSRF_HEADER } from './fetcher';
 import { createRecipe, listRecipes, signIn } from './generated/recipeasy';
 
@@ -117,7 +118,7 @@ describe('a 401', () => {
 });
 
 describe('reading answers', () => {
-  it('reads JSON, an empty answer and a refusal as the generated client did', async () => {
+  it('reads JSON, an answer with no body and a refusal', async () => {
     fakeApi({
       'GET /a': () => [200, { ok: 1 }],
       'DELETE /b': () => [204, null],
@@ -125,7 +126,7 @@ describe('reading answers', () => {
       'GET /d': () => [413, 'Request body too large'],
     });
     await expect(apiFetch('/a', { method: 'GET' })).resolves.toEqual({ ok: 1 });
-    await expect(apiFetch('/b', { method: 'DELETE' })).resolves.toEqual({});
+    await expect(apiFetch('/b', { method: 'DELETE' })).resolves.toBeUndefined();
     await expect(apiFetch('/c', { method: 'GET' })).rejects.toMatchObject({
       status: 409,
       info: { detail: 'Name taken' },
@@ -155,6 +156,27 @@ describe('reading answers', () => {
     expect(await apiFetch<string>('/empty', { method: 'GET' })).toBe('');
     expect(await apiFetch<string>('/braces', { method: 'GET' })).toBe('{"a": 1}');
     expect(await apiFetch<string>('/number', { method: 'GET' })).toBe('42');
+  });
+});
+
+describe('a success that is not the answer asked for', () => {
+  it.each([
+    ['nothing at all', '', undefined],
+    ['nothing, though called JSON', '', 'application/json'],
+    ['JSON cut short', '{"id": "r', 'application/json'],
+    ['text of no type', 'It works!', undefined],
+    ['a web page', '<!doctype html><title>Sign in</title>', 'text/html; charset=utf-8'],
+  ])('is an error with no status for %s, as a lost connection', async (_what, body, type) => {
+    globalThis.fetch = (async () => {
+      const res = new Response(body);
+      res.headers.delete('content-type');
+      if (type !== undefined) res.headers.set('content-type', type);
+      return res;
+    }) as typeof fetch;
+    const error = await listRecipes().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBeUndefined();
+    expect((error as ApiError).message).toContain('HTTP 200');
   });
 });
 

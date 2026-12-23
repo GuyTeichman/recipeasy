@@ -6,6 +6,7 @@
  * Saving is a full replacement, so everything the stored ingredient holds is carried in the draft,
  * including what no input edits yet: a GET followed by a PUT must give back what was stored.
  */
+import { apiError, describeError } from '../api/errors';
 import type {
   IngredientOut,
   IngredientReplace,
@@ -385,15 +386,10 @@ export function mapIngredientErrors(
 
 /** What a failed save means for the form: a 422 on its inputs, anything else at the top. */
 export function ingredientSaveErrors(error: unknown, submitted: IngredientDraft): FieldErrors {
-  const { status, info } = (error ?? {}) as { status?: number; info?: { detail?: unknown } };
-  const detail = info?.detail;
-  if (status === 422 && Array.isArray(detail))
-    return mapIngredientErrors(detail as ValidationError[], submitted);
-  if (typeof detail === 'string') return { [FORM_ERROR]: `Could not save: ${sentence(detail)}` };
-  return {
-    [FORM_ERROR]:
-      'Could not save the ingredient. Check that the server is running, then try again.',
-  };
+  const { status, problems } = apiError(error);
+  if (status === 422 && problems !== null) return mapIngredientErrors(problems, submitted);
+  const words = { action: 'save the ingredient', refused: 'save', say: sentence };
+  return { [FORM_ERROR]: describeError(error, words) };
 }
 
 /**

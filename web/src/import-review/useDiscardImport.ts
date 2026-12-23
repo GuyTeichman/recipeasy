@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
+import { apiError, describeError } from '../api/errors';
 import { discardImport, getListImportsQueryKey } from '../api/generated/recipeasy';
 import { sentence } from '../recipe-form/draft';
 import { forgetChoices } from './choices';
@@ -23,12 +24,13 @@ export function useDiscardImport(jobId: string, allowLeaving: () => void) {
       await discardImport(jobId);
     } catch (failure) {
       // Already gone is what was asked for; anything else leaves the import as it was.
-      if ((failure as { status?: number }).status !== 404) {
-        const detail = (failure as { info?: { detail?: unknown } }).info?.detail;
+      if (apiError(failure).status !== 404) {
         setError(
-          typeof detail === 'string'
-            ? `Could not discard it: ${sentence(detail)}`
-            : 'Could not discard the import. Check that the server is running, then try again.',
+          describeError(failure, {
+            action: 'discard the import',
+            refused: 'discard it',
+            say: sentence,
+          }),
         );
         setDiscarding(false);
         return;

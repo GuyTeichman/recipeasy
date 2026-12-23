@@ -4,6 +4,7 @@
  * alias of the picked one, so the next import matches it. Offered, never done unasked; the server
  * refuses a name that is another ingredient's name, alias or plural, and its reason is shown.
  */
+import { apiError } from '../api/errors';
 import type { IngredientOut, IngredientReplace } from '../api/generated/recipeasy.schemas';
 import type { LineItem } from '../recipe-form/draft';
 import type { ImportedLine } from './review';
@@ -57,11 +58,5 @@ export function asReplace(stored: IngredientOut): IngredientReplace {
 
 /** Why the server refused to save an alias, in its own words. */
 export function aliasRefusal(error: unknown): string {
-  const detail = (error as { info?: { detail?: unknown } } | null)?.info?.detail;
-  if (typeof detail === 'string') return detail;
-  if (Array.isArray(detail)) {
-    const message = (detail[0] as { msg?: unknown } | undefined)?.msg;
-    if (typeof message === 'string') return message;
-  }
-  return 'the server could not be reached';
+  return apiError(error).reason ?? 'the server could not be reached';
 }

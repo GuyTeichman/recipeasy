@@ -7,7 +7,7 @@ import {
   type PrecacheEntry,
 } from 'workbox-precaching';
 import { NavigationRoute, registerRoute } from 'workbox-routing';
-import { isOfflinePath, networkThenCache, OFFLINE_CACHE } from './offline/swFetch';
+import { deleteOldCaches, isOfflinePath, networkThenCache, OFFLINE_CACHE } from './offline/swFetch';
 
 declare const self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST: (PrecacheEntry | string)[];
@@ -41,17 +41,5 @@ registerRoute(
     }),
 );
 
-// A renamed offline cache (a new format) replaces the old one, which would otherwise linger.
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches
-      .keys()
-      .then((names) =>
-        Promise.all(
-          names
-            .filter((name) => name.startsWith('recipeasy-offline-') && name !== OFFLINE_CACHE)
-            .map((name) => caches.delete(name)),
-        ),
-      ),
-  );
-});
+// An offline copy of another version (swFetch.ts) goes once this worker takes over.
+self.addEventListener('activate', (event) => event.waitUntil(deleteOldCaches(caches)));
