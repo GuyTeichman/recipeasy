@@ -5,7 +5,7 @@ cook to fix or remove, never missing without a word. Every recipe here is invent
 """
 
 import pytest
-from flows import FLOUR, form_line, get, post, review_body
+from flows import FLOUR, form_line, get, post, put, review_body
 
 INGREDIENTS = [
     '200 g pearl barley',
@@ -68,6 +68,10 @@ def test_typed_lines_the_draft_leaves_out_are_named_in_the_review(client):
         '3 lines of the text were not used: “Serves 6”; “Mix it”; “Method: see below”. '
         'Add what is missing from the original'
     )
+    # Saving progress keeps it: the lines are still missing.
+    put(client, f'/api/imports/{job["id"]}/draft', review['draft'] | {'title': 'Lemon soup, thick'})
+    back = get(client, f'/api/imports/{job["id"]}')
+    assert (back['draft']['title'], back['draft_problem']) == ('Lemon soup, thick', review['draft_problem'])
 
 
 def test_a_draft_that_used_every_line_has_nothing_to_say(client):

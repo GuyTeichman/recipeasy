@@ -546,6 +546,17 @@ def test_reading_again_that_finds_nothing_keeps_the_draft_and_its_siblings(clien
     assert len(client.get('/api/imports').json()) == 2
 
 
+def test_a_reading_that_finds_nothing_says_so_beside_what_a_typed_text_left_out(client, extractor):
+    extractor.replies = [ok('{"recipes": []}'), ok('{"recipes": []}')]
+    text = 'Lemon soup\nServes 6\nIngredients\n1 l stock\n2 onions'
+    job = client.post('/api/imports/text', json={'text': text}).json()
+    note = '1 line of the text was not used: “Serves 6”. Add what is missing from the original'
+    assert job['draft_problem'] == note
+    for _ in range(2):  # a second failure with the same reason is not said twice
+        out = client.post(f'/api/imports/{job["id"]}/extract', params={'replace': 'true'}).json()
+        assert out['draft_problem'] == f'{note}. The model found no recipe in this file'
+
+
 @pytest.mark.parametrize(
     'write',
     [
