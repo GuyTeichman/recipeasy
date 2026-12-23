@@ -28,6 +28,16 @@ export function isOfflinePath(pathname: string): boolean {
   return OFFLINE_PATHS.test(pathname);
 }
 
+/**
+ * Whether this answer says the server behind a proxy (`tailscale serve`) is down, rather than being
+ * the app's own. The app has 502s and 503s of its own, for a model that is busy or out of reach, but
+ * always in JSON, which a proxy's are not.
+ */
+export function isGatewayError(response: Response): boolean {
+  const json = (response.headers.get('content-type') ?? '').toLowerCase().includes('json');
+  return [502, 503, 504].includes(response.status) && !json;
+}
+
 interface Deps {
   fetch: (request: Request) => Promise<Response>;
   cache: () => Promise<Cache>;
@@ -45,9 +55,10 @@ function markedOffline(saved: Response): Response {
 
 /**
  * Network first. A fresh answer also refreshes the saved copy, but only of a URL the page chose to
- * keep, so the copy never grows here. With no network (or none within the timeout), the saved copy
- * answers, marked; with no saved copy either, a network error, as if there were no worker. A
- * recipe the server says is gone (404, 410) leaves the copy at once.
+ * keep, so the copy never grows here. With no network (or none within the timeout, or a proxy's word
+ * that the server is down), the saved copy answers, marked; with no saved copy either, a network
+ * error or the proxy's answer, as if there were no worker. A recipe the server says is gone (404,
+ * 410) leaves the copy at once.
  */
 export async function networkThenCache(request: Request, deps: Deps): Promise<Response> {
   const keepFresh = async (response: Response) => {
@@ -75,7 +86,7 @@ export async function networkThenCache(request: Request, deps: Deps): Promise<Re
     const first = await Promise.race([network, timeout]);
     if (first !== 'timeout') {
       await refreshed;
-      return first;
+      return (isGatewayError(first) ? await saved() : undefined) ?? first;
     }
   } catch {
     return (await saved()) ?? Response.error();
