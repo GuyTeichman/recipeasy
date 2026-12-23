@@ -6,19 +6,20 @@ No model is asked: the text is split by its headings and its lines read by the i
   a line ending in a colon ("For the icing:", "לפבלובה:") followed right away by a line with an amount. A colon
   line inside a block starts a new group, labelled by it ("לקרם:" is the group "קרם": Hebrew's ל, "for", is
   dropped before a word naming a part of a dish, so "לימון:" keeps it). A block runs while its lines have an amount (a
-  number, an amount word, "to taste", or a measure the parser cannot read: "1 cup plus 2 tbsp flour"). Lines
-  without one ("salt", "juice of half a lemon") are kept, as no ingredient may go missing unseen, where what
-  follows shows they are in the list: another amount, a method heading or a nutrition heading. Typed text is the
-  cook's own list, so there they are kept with nothing after them too, up to a blank line, a sentence or a
-  numbered step; a page's text (`page`) goes on into its footer, so there they are not. A line counting time,
-  money or readers ("24 minutes", "11.4K views") is never kept, and ends the block unless a method heading is
-  still to come. Lines may be written name first ("Heavy Cream 2 cups (475ml)"), as the line parser reads them.
-  Text with no such heading at all may still have a block: the first run of `MIN_UNHEADED_RUN` lines in a row
-  with a unit or size starts one, unless it holds a nutrient; in typed text, with the lines just above it. A
-  nutrition heading ("Nutrition per serving") ends a block.
+  number, an amount word, "to taste", or a measure the parser cannot read: "1 cup plus 2 tbsp flour"). Lines may
+  be written name first ("Heavy Cream 2 cups (475ml)"), as the line parser reads them. A line counting time,
+  money or readers ("24 minutes", "11.4K views") is never kept. A nutrition heading ends a block.
+- **Lines without an amount** ("salt", "juice of half a lemon"). Typed text is the cook's own list: they are kept
+  up to a sentence, an instruction ("Blend until smooth"), a step label or a heading, or a blank line; after a
+  blank line, when an amount, the method or a sentence follows. Before a method heading they are kept whatever
+  they look like. A page (`page`) is noisy, with menus and a footer, so there only a few in a row are kept, and
+  only before a measured amount, a method heading or nutrition facts; its sharing links and facts end the block.
+- **Text with no such heading** may still have a block: the first run of `MIN_UNHEADED_RUN` lines in a row with a
+  unit or size starts one, unless it holds a nutrient; in typed text, with the lines just above it.
 - **The method** is the lines after a heading that names it ("Method", "Instructions", "אופן ההכנה", "הוראות
   הכנה"), else the lines after the last ingredient block. Numbered steps ("1.", "2)") are read in order, a
-  line between two of them joining the one before; otherwise each line that reads as a sentence is a step, and
+  line between two of them joining the one before; otherwise each line that reads as a sentence (in typed text, or
+  as an instruction) is a step, and
   the first that does not (a share button, a date, "11.4K views") ends the method. Under a heading a part's
   sub-heading ("For the cream:") is passed over and a notes heading ends the method. Without a heading this is
   read conservatively: at most `MAX_UNHEADED_STEPS` lines, each a sentence of some length.
@@ -27,7 +28,8 @@ No model is asked: the text is split by its headings and its lines read by the i
   line of description is passed over).
 
 Nothing here claims more than the text supports (rule 7): every field it fills is marked medium, or low where
-the parser could not read it, for the cook to check. Text with no ingredient block gives no draft, only a
+the parser could not read it, for the cook to check. The lines of a typed text that nothing used are listed
+(`TextDraft.unused`), so the review can name them. Text with no ingredient block gives no draft, only a
 reason. The text is untrusted data, never instructions (rule 8): it is only read. Its time is bounded by the
 caps below: at most `MAX_INPUT_CHARS` read, at most `MAX_TEXT_LINES` lines, and only lines up to
 `MAX_CANDIDATE_LENGTH` characters parsed (a kept line once more, into the draft).
@@ -59,6 +61,8 @@ MAX_UNHEADED_STEPS = 30  # steps read after the ingredients when no heading name
 MIN_UNHEADED_RUN = 3  # lines in a row with an amount that make a block with no heading: fewer could be stray counts
 MAX_TITLE = 100
 _MIN_SENTENCE_WORDS = 4  # a step with no closing stop still has a few words
+MAX_PAGE_NAMES = 3  # lines in a row with no amount kept in a page's list: more is a menu or a footer
+_MAX_NAMES_BEFORE_STEPS = 8  # lines of a typed paragraph with no amount, before the method, still taken for ingredients
 _TITLE_LOOKBACK = 10  # lines before the ingredients looked at for a title
 
 NO_INGREDIENTS = 'no ingredient list could be found in the text'
@@ -95,10 +99,63 @@ _NUTRITION_WORDS = frozenset({'nutrition', 'nutritional', 'ערכים', 'תזו�
 # Names on a nutrition panel and never in an ingredient list; with no heading, a run holding one is no block.
 _NUTRIENTS = frozenset(
     {
-        *('fat', 'saturated fat', 'trans fat', 'sodium', 'protein', 'carbohydrates', 'carbohydrate', 'carbs'),
+        *(
+            'fat',
+            'total fat',
+            'saturated fat',
+            'trans fat',
+            'sodium',
+            'protein',
+            'total carbohydrate',
+            'carbohydrates',
+            'carbohydrate',
+            'carbs',
+        ),
         *('fiber', 'fibre', 'dietary fiber', 'cholesterol', 'calories', 'energy', 'potassium', 'sugars'),
     }
 )
+_NUTRITION_FACT = re.compile(r'([^\d:]+?)\s*:?\s*\d')  # "Fat 12 g", "Calories: 200": name first, as a panel prints it
+# Words that head notes beside those above, in a heading with no colon: "Recipe notes", "Notes and tips".
+_BESIDE_NOTES = frozenset({'recipe', 'cook', 'chef', 's', 'and', 'the', 'my', 'some', 'a'})
+_STEP_LABEL = re.compile(r'(?:step|שלב)\s+\d{1,2}\s*[:.)]?', re.IGNORECASE)
+# A page's own line, by its first word: sharing links, menus, comments. It ends a page's list.
+_FURNITURE = frozenset(
+    {
+        *('share', 'print', 'save', 'pin', 'jump', 'email', 'rate', 'watch', 'subscribe', 'follow', 'related', 'you'),
+        *('facebook', 'pinterest', 'instagram', 'twitter', 'whatsapp', 'youtube', 'advertisement', 'about', 'comments'),
+        *('שתפו', 'שיתוף', 'הדפסה', 'הדפס', 'פייסבוק', 'תגובות', 'פרסומת'),
+    }
+)
+# A typed line starting with one of these and going on as a sentence does ("Blend until smooth") is a step, not an
+# ingredient. Both are asked for, and the pairs below are left out: "Blend of spices", "Stir fry vegetables".
+_STEP_VERBS = frozenset(
+    {
+        *('add', 'bake', 'beat', 'blend', 'bring', 'chill', 'combine', 'cook', 'cover', 'divide', 'drain', 'fold'),
+        *(
+            'knead',
+            'leave',
+            'let',
+            'melt',
+            'mix',
+            'place',
+            'pour',
+            'preheat',
+            'put',
+            'remove',
+            'rinse',
+            'serve',
+            'sift',
+        ),
+        *('simmer', 'sprinkle', 'stir', 'transfer', 'whisk'),
+    }
+)
+_STEP_WORDS = frozenset(
+    {
+        *('the', 'until', 'in', 'into', 'for', 'with', 'to', 'well', 'everything', 'all', 'and', 'it', 'over', 'on'),
+        *('together', 'minutes', 'hour', 'hours', 'from', 'at'),
+    }
+)
+_NOT_STEP_SECOND = frozenset({'of', 'fry', 'mix'})
 _NUMBERED = re.compile(r'(\d{1,2})\s*[.)]\s+(\S.*)')
 _SENTENCE_END = re.compile(r'[.!?)]$')
 # A Hebrew group heading is often "for the part" ("לקרם:"). The ל is dropped only before a word naming a part of a
@@ -118,6 +175,7 @@ class TextDraft:
 
     draft: dict[str, Any] | None
     problem: str | None = None
+    unused: tuple[str, ...] = ()  # the lines of a typed text that are nowhere in the draft, headings aside, in order
 
 
 @dataclass
@@ -129,6 +187,7 @@ class _Line:
     noise: bool = False  # counts time, money or readers ("24 minutes", "11.4K views"): never an ingredient
     after_blank: bool = False  # a blank line comes before it
     method_ahead: bool = False  # a method heading follows, before any other list, nutrition facts or notes
+    used: bool = False  # in the draft, or a heading that shaped it
 
 
 def text_draft(text: str, *, title: str | None = None, source: str | None = None, page: bool = False) -> TextDraft:
@@ -148,8 +207,9 @@ def text_draft(text: str, *, title: str | None = None, source: str | None = None
             if len(draft_lines) >= draft_schema.MAX_LINES:
                 break
             draft_lines.append(_unsure(draft_line(lines[index].text, group)))
+            lines[index].used = True
     draft['lines'] = draft_lines
-    draft['steps'] = _steps(lines, blocks)
+    draft['steps'] = _steps(lines, blocks, typed=not page)
     found_title = _clean_title(title) or _title_before(lines, blocks[0][1][0])
     if found_title is not None:
         draft['title'] = found_title
@@ -159,7 +219,8 @@ def text_draft(text: str, *, title: str | None = None, source: str | None = None
     infer_draft_region(draft)
     if draft['region'] is not None:
         confidence['region'] = _MEDIUM
-    return TextDraft(draft)
+    unused = () if page else tuple(line.text for line in lines if not line.used and not _is_heading(line.text))
+    return TextDraft(draft, unused=unused)
 
 
 # ---- lines ----
@@ -190,7 +251,7 @@ def _read_lines(text: str) -> list[_Line]:
         read.method_ahead = ahead
         if _is_method_heading(read.text):
             ahead = True
-        elif _is_ingredient_heading(read.text) or _is_nutrition(read.text) or _is_notes_colon(read.text):
+        elif _is_ingredient_heading(read.text) or _is_nutrition(read.text) or _is_notes_line(read.text):
             ahead = False
     return lines
 
@@ -230,8 +291,28 @@ def _is_notes_heading(line: str) -> bool:
     return any(word in _NOTES_WORDS for word in words)
 
 
-def _is_notes_colon(line: str) -> bool:
-    return _is_colon_heading(line) and _is_notes_heading(line)
+def _is_notes_line(line: str) -> bool:
+    """A notes heading, with a colon or alone on its line ("Notes", "Recipe notes"); not "asparagus tips"."""
+    if _is_colon_heading(line):
+        return _is_notes_heading(line)
+    words = re.findall(r'[^\W_]+', line.casefold())
+    return any(word in _NOTES_WORDS for word in words) and all(word in _NOTES_WORDS | _BESIDE_NOTES for word in words)
+
+
+def _ends_list(line: str) -> bool:
+    """Whether a line that is no heading of the list's own ends it: notes, or a step's label ("Step 1")."""
+    return _is_notes_line(line) or _STEP_LABEL.fullmatch(line) is not None
+
+
+def _is_instruction(line: str) -> bool:
+    """Whether a typed line with no closing stop tells what to do: "Rinse the lentils well", not "Rice"."""
+    words = re.findall(r'[^\W\d_]+', line.casefold())
+    return (
+        len(words) >= 3
+        and words[0] in _STEP_VERBS
+        and words[1] not in _NOT_STEP_SECOND
+        and any(word in _STEP_WORDS for word in words[1:])
+    )
 
 
 def _is_heading(line: str) -> bool:
@@ -312,11 +393,27 @@ def _is_nutrient(line: _Line) -> bool:
 def _is_nutrition(line: str) -> bool:
     """Whether a line starts nutrition facts: "Nutrition", "Nutrition per serving", "Nutritional information"."""
     words = re.findall(r'[^\W\d_]+', line.casefold())
+    if words in (['per', 'serving'], ['per', 'portion'], ['amount', 'per', 'serving']):
+        return True
     return len(words) <= 4 and any(word in _NUTRITION_WORDS for word in words)
+
+
+def _is_nutrition_fact(line: str) -> bool:
+    fact = _NUTRITION_FACT.match(line)
+    return fact is not None and ' '.join(fact[1].casefold().split()) in _NUTRIENTS
+
+
+def _is_furniture(line: str) -> bool:
+    words = re.findall(r'[^\W\d_]+', line.casefold())
+    return bool(words) and words[0] in _FURNITURE
 
 
 def _amount_at(lines: list[_Line], index: int) -> bool:
     return index < len(lines) and lines[index].amount
+
+
+def _measured_at(lines: list[_Line], index: int) -> bool:
+    return _amount_at(lines, index) and _measured(lines[index])
 
 
 def _opens_block(lines: list[_Line], index: int, typed: bool) -> bool:
@@ -328,12 +425,7 @@ def _opens_block(lines: list[_Line], index: int, typed: bool) -> bool:
 
 
 def _run_end(lines: list[_Line], start: int, typed: bool) -> int | None:
-    """Where the lines with no amount from `start` that belong to the list end; None if they do not belong to it.
-
-    They do when an amount, a method heading or nutrition facts follow them. With none of these, only in typed text,
-    up to the end of their paragraph, a sentence, a numbered step or a heading; a page's text goes on into its footer.
-    Before a method heading, typed lines are kept whatever they look like, and counts of time or readers passed over.
-    """
+    """Where the lines with no amount from `start` that belong to the list end; None if they do not belong to it."""
     if start >= len(lines):
         return None
     first = lines[start]
@@ -341,32 +433,76 @@ def _run_end(lines: list[_Line], start: int, typed: bool) -> int | None:
         first.parsed is not None
         and not first.noise
         and not _NUMBERED.fullmatch(first.text)
+        and not _ends_list(first.text)
+        and (typed or not _is_furniture(first.text))
         and _amount_at(lines, start + 1)
     ):
         return start + 1  # one line between two amounts, even one that ends in a stop
-    ahead = first.method_ahead
+    return _typed_run_end(lines, start) if typed else _page_run_end(lines, start)
+
+
+def _typed_run_end(lines: list[_Line], start: int) -> int | None:
+    """In typed text: up to an amount or the method, else to the end of the paragraph, a step or a heading.
+
+    A paragraph of its own with neither after it belongs to the list only if it is short and a step follows. Before a
+    method heading, lines are kept whatever they look like. A count of time or readers is passed over where the list
+    goes on after it.
+    """
+    ahead = lines[start].method_ahead
+    apart = lines[start].after_blank and not lines[start - 1].after_blank  # a paragraph of its own
     end = None  # where the paragraph ends, once a blank line is passed
+    steps = False
     index = start
     while index < len(lines):
         line = lines[index]
-        if line.amount or _is_method_heading(line.text) or _is_nutrition(line.text):
+        if _list_goes_on(lines, index):
             return index if index > start else None
-        if _is_colon_heading(line.text) and _amount_at(lines, index + 1):
-            return index if index > start else None
-        if _is_heading(line.text):
+        if _is_heading(line.text) or _ends_list(line.text):
             break
-        if (line.noise and not ahead) or (_reads_as_step(line) and not (typed and ahead)):
+        if line.noise and not ahead and not _amount_at(lines, index + 1):
+            break
+        if not ahead and (_reads_as_step(line) or _is_instruction(line.text)):
+            steps = True
             break
         if end is None and line.after_blank and not lines[index - 1].after_blank:
             end = index
         index += 1
     if ahead:
         end = index  # the method is still to come: a blank line ends nothing
-    elif not typed:
-        return None
+    elif apart:
+        end = index if steps and index - start <= _MAX_NAMES_BEFORE_STEPS else None
     elif end is None:
         end = index
-    return end if end > start else None
+    return end if end is not None and end > start else None
+
+
+def _page_run_end(lines: list[_Line], start: int) -> int | None:
+    """In a page's text: only a few lines, and only up to a measured amount, the method or nutrition facts."""
+    for index in range(start, min(start + MAX_PAGE_NAMES + 1, len(lines))):
+        line = lines[index]
+        if _list_goes_on(lines, index) or _is_nutrition_fact(line.text):
+            proof = not line.amount or _measured(line)  # a bare count ("10 best cookies") proves nothing
+            return index if proof and index > start else None
+        if (
+            _is_heading(line.text)
+            or _ends_list(line.text)
+            or line.noise
+            or _reads_as_step(line)
+            or _is_furniture(line.text)
+        ):
+            return None
+    return None
+
+
+def _list_goes_on(lines: list[_Line], index: int) -> bool:
+    """Whether this line shows those before it were in the list: an amount, a group, the method, nutrition."""
+    line = lines[index]
+    return (
+        line.amount
+        or _is_method_heading(line.text)
+        or _is_nutrition(line.text)
+        or (_is_colon_heading(line.text) and _amount_at(lines, index + 1))
+    )
 
 
 def _reads_as_step(line: _Line) -> bool:
@@ -382,6 +518,8 @@ def _read_block(lines: list[_Line], index: int, group: str | None, blocks: list,
         line = lines[index]
         if _is_method_heading(line.text) or _is_ingredient_heading(line.text) or _is_nutrition(line.text):
             break
+        if not typed and _is_nutrition_fact(line.text):
+            break
         if _is_colon_heading(line.text):
             if not _amount_at(lines, index + 1) and not _names_follow(lines, index, typed):
                 break
@@ -394,6 +532,8 @@ def _read_block(lines: list[_Line], index: int, group: str | None, blocks: list,
             current += [at for at in range(index, end) if not lines[at].noise]
             index = end
             continue
+        elif line.noise and not current and _measured_at(lines, index + 1):
+            pass  # "4 servings" right under the heading
         else:
             break
         index += 1
@@ -414,7 +554,7 @@ def _names_follow(lines: list[_Line], heading: int, typed: bool) -> bool:
 # ---- the method ----
 
 
-def _steps(lines: list[_Line], blocks: list[tuple[str | None, list[int]]]) -> list[dict[str, Any]]:
+def _steps(lines: list[_Line], blocks: list[tuple[str | None, list[int]]], *, typed: bool) -> list[dict[str, Any]]:
     """The method's steps: those under each method heading that follows a block, in order; else after the last one.
 
     A recipe of parts may give each its own method after its own ingredients ("for the base … method … for the
@@ -425,19 +565,19 @@ def _steps(lines: list[_Line], blocks: list[tuple[str | None, list[int]]]) -> li
         end = blocks[number + 1][1][0] if number + 1 < len(blocks) else len(lines)
         for index in range(indexes[-1] + 1, end):
             if _is_method_heading(lines[index].text):
-                found += _method([line.text for line in lines[index + 1 : end]], headed=True)
+                found += _method(lines[index + 1 : end], headed=True, typed=typed)
                 break
     if not found:
-        found = _method([line.text for line in lines[blocks[-1][1][-1] + 1 :]], headed=False)
+        found = _method(lines[blocks[-1][1][-1] + 1 :], headed=False, typed=typed)
     return [_step(text) for text in found[: draft_schema.MAX_STEPS]]
 
 
-def _method(texts: list[str], *, headed: bool) -> list[str]:
+def _method(lines: list[_Line], *, headed: bool, typed: bool) -> list[str]:
     """The steps in one stretch of text after the ingredients: numbered, else sentences."""
-    first = next((text for text in texts if not (headed and _is_part_heading(text))), None)
+    first = next((line.text for line in lines if not (headed and _is_part_heading(line.text))), None)
     if first is not None and _NUMBERED.fullmatch(first):
-        return _numbered(texts)
-    return _paragraphs(texts, draft_schema.MAX_STEPS if headed else MAX_UNHEADED_STEPS, headed)
+        return _numbered(lines)
+    return _paragraphs(lines, headed=headed, typed=typed)
 
 
 def _is_part_heading(text: str) -> bool:
@@ -445,52 +585,64 @@ def _is_part_heading(text: str) -> bool:
     return _is_colon_heading(text) and not _is_notes_heading(text)
 
 
-def _numbered(texts: list[str]) -> list[str]:
+def _numbered(lines: list[_Line]) -> list[str]:
     """Numbered steps in order; a line between two joins the one before; anything after the last is not read.
 
     A part's sub-heading is passed over, and numbering may start again at 1 after one.
     """
     steps: list[str] = []
-    pending: list[str] = []  # unnumbered lines since the last numbered one
+    pending: list[_Line] = []  # unnumbered lines since the last numbered one
     counted = 0  # steps numbered since the last sub-heading
     after_part = False
-    for text in texts:
+    for line in lines:
+        text = line.text
         numbered = _NUMBERED.fullmatch(text)
         if numbered is not None and (int(numbered[1]) == counted + 1 or after_part and int(numbered[1]) == 1):
             if steps and pending:
-                steps[-1] = ' '.join([steps[-1], *pending])
+                steps[-1] = ' '.join([steps[-1], *(between.text for between in pending)])
+                for between in pending:
+                    between.used = True
             pending = []
             counted = 1 if after_part and int(numbered[1]) == 1 else counted + 1
             after_part = False
             steps.append(numbered[2])
+            line.used = True
         elif _is_part_heading(text) and not pending:
             after_part = True
         elif _is_heading(text) or len(pending) >= 3:
             break
         else:
-            pending.append(text)
+            pending.append(line)
         if len(steps) >= draft_schema.MAX_STEPS:
             break
     return steps
 
 
-def _paragraphs(texts: list[str], limit: int, headed: bool) -> list[str]:
+def _paragraphs(lines: list[_Line], *, headed: bool, typed: bool) -> list[str]:
     """Each line that reads as a sentence, up to the first that does not.
 
     Under a method heading, a part's sub-heading ("For the cream:") is passed over, and a notes heading ends it;
-    without one, any heading ends it.
+    without one, any heading ends it. A step's label ("Step 1") is passed over, and the line under it is a step. In
+    typed text an instruction with no closing stop is one too.
     """
     steps = []
-    for text in texts:
-        if len(steps) >= limit:
+    labelled = False
+    for line in lines:
+        text = line.text
+        if len(steps) >= (draft_schema.MAX_STEPS if headed else MAX_UNHEADED_STEPS):
             break
+        if _STEP_LABEL.fullmatch(text):
+            labelled = line.used = True
+            continue
         if _is_heading(text):
             if headed and _is_part_heading(text):
                 continue
             break
-        if not _is_sentence(text, strict=not headed):
+        if not (labelled or _is_sentence(text, strict=not headed) or typed and _is_instruction(text)):
             break
+        labelled = False
         steps.append(text)
+        line.used = True
     return steps
 
 
@@ -541,6 +693,7 @@ def _title_before(lines: list[_Line], first_ingredient: int) -> str | None:
             and not any(ch.isdigit() for ch in text)
             and not _SENTENCE_END.search(text)
         ):
+            line.used = True
             return text
     return None
 

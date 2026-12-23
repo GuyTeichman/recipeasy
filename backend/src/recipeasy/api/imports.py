@@ -181,7 +181,8 @@ class ImportJobOut(BaseModel):
                                   'cannot read, to fix by hand')  # fmt: skip
     draft_problem: str | None = Field(
         description='Why there is no draft, in plain words: `draft_raw` failed validation, or the original held '
-        'nothing to read (a page without schema.org Recipe data)'
+        'nothing to read (a page without schema.org Recipe data). Beside a draft, a note on it: the lines of a typed '
+        'text it leaves out, or why a later reading left nothing'
     )
     recipe_id: str | None = Field(description='The recipe it was saved as')
     created_at: str

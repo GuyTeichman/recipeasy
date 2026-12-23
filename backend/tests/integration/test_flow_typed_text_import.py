@@ -58,6 +58,23 @@ def test_a_typed_list_with_no_heading_at_all_loses_no_line(client):
     assert [step['text'] for step in draft['steps']] == STEPS
 
 
+def test_typed_lines_the_draft_leaves_out_are_named_in_the_review(client):
+    text = 'Lemon soup\nServes 6\nIngredients\n1 l stock\n2 onions\n\nMix it\nMethod: see below'
+    job = post(client, '/api/imports/text', {'text': text})
+    review = get(client, f'/api/imports/{job["id"]}')
+    assert [line['text'] for line in review['draft']['lines']] == ['1 l stock', '2 onions']
+    # Shown above the form, as any note beside a draft is.
+    assert review['draft_problem'] == (
+        '3 lines of the text were not used: “Serves 6”; “Mix it”; “Method: see below”. '
+        'Add what is missing from the original'
+    )
+
+
+def test_a_draft_that_used_every_line_has_nothing_to_say(client):
+    text = 'Lemon soup\nIngredients\n1 l stock\nsalt\nMethod\nBoil it all for an hour.'
+    assert post(client, '/api/imports/text', {'text': text})['draft_problem'] is None
+
+
 def test_the_count_of_sized_items_can_be_edited_in_review_and_saved(client):
     # "2 (6 oz)" is two items of 6 oz each, so the line has no unit; the cook makes it three.
     text = 'Baked rolls\nIngredients\n2 (6 oz) dough balls\nMethod\nBake them until they are golden.'
