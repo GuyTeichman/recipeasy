@@ -80,8 +80,9 @@ A recipe has one meaning and several forms, each for its own reason, so a new fi
    has one), which the draft, the request, the import review and the variant form read. Then it needs an input in one
    of the form's sections, such as `DetailsSection.tsx` (a test asks for it), and a line in the conflict view,
    `recipe-form/conflict.ts` (a type error until it has one). A list, or a field with a shape of its own, also goes by
-   hand into `recipe-form/draft.ts` and `import-review/review.ts`, and into `BASE_FIELDS` in
-   `pages/VariantEditPages.tsx` if a variant cannot change it.
+   hand into `recipe-form/draft.ts` and `import-review/review.ts`. A field a variant can change (`inVariant` in
+   `fields.ts`) also needs an input in `VariantDetails` (`variant/ChangeSections.tsx`; a test asks for it); one it
+   cannot change is not on the variant editor at all.
 
 ## Build phases
 

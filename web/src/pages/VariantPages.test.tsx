@@ -231,6 +231,14 @@ function api(extra: Routes = {}) {
 
 afterEach(() => vi.restoreAllMocks());
 
+/** A row of the variant editor open to edit ("Ingredient 2"): its "Change" pressed unless it is open. */
+function openRow(name: string): HTMLElement {
+  const row = () => screen.getByRole('listitem', { name });
+  const change = within(row()).queryByRole('button', { name: /^Change (?!the ingredient)/ });
+  if (change) fireEvent.click(change);
+  return row();
+}
+
 describe('switching between the base and its variants', () => {
   it('lists the base and each variant with its status; an unreadable one is listed, not linked', async () => {
     api();
@@ -658,10 +666,9 @@ describe('variant view', () => {
 });
 
 describe('new variant page', () => {
-  const amountOf = (n: number) =>
-    within(screen.getByRole('listitem', { name: `Ingredient ${n}` })).getByLabelText('Amount');
+  const amountOf = (n: number) => within(openRow(`Ingredient ${n}`)).getByLabelText('Amount');
 
-  it('starts from the base, keeps what a variant cannot change locked, and saves the edits as operations', async () => {
+  it('starts from the base, offers nothing a variant cannot change, and saves the edits as operations', async () => {
     const calls = api({
       'POST /api/recipes/r1/variants': () => [201, { ...vegan(), id: 'v-new', operations: [] }],
       'GET /api/recipes/r1/variants/v-new/view': () => [404, { detail: 'not in this test' }],
@@ -670,18 +677,31 @@ describe('new variant page', () => {
     renderApp('/recipes/r1/variants/new');
 
     expect(
-      await screen.findByRole('heading', { level: 1, name: 'New variant of Shortbread' }),
+      await screen.findByRole('heading', { level: 1, name: 'New variant' }),
     ).toBeInTheDocument();
-    expect(screen.getByLabelText('Title')).toHaveAttribute('readonly');
-    expect(screen.getByLabelText('Makes')).toHaveAttribute('readonly');
-    expect(screen.getByLabelText('Work time (min)')).not.toHaveAttribute('readonly');
-    // The base's lines keep the base's order.
-    expect(screen.getByRole('button', { name: 'Move line 2 up' })).toBeDisabled();
+    expect(
+      screen.getByText(
+        (_, element) =>
+          element?.tagName === 'P' &&
+          element.className === 'muted' &&
+          element.textContent === 'Change only what differs. Everything else follows Shortbread.',
+      ),
+    ).toBeInTheDocument();
+    for (const field of ['Title', 'Description', 'Tin size', 'Source', 'Notes', 'Makes']) {
+      expect(screen.queryByLabelText(field)).toBeNull();
+    }
+    expect(screen.queryByRole('group', { name: /Region/ })).toBeNull();
+    // The yield is the base's, and the page says why it is not to be changed here.
+    expect(screen.getByText(/^Makes:/)).toHaveTextContent(
+      'Makes: 12 fingers, as the base recipe says. A variant cannot have a yield of its own yet.',
+    );
+    // The base's lines keep the base's order: they have no buttons to move them.
+    expect(within(openRow('Ingredient 2')).queryByRole('button', { name: /^Move/ })).toBeNull();
 
     fireEvent.change(screen.getByLabelText('Variant name'), { target: { value: ' less sweet ' } });
     fireEvent.change(amountOf(3), { target: { value: '30 g' } });
     fireEvent.change(screen.getByLabelText('Work time (min)'), { target: { value: '20' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Create variant' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Save variant/ }));
 
     expect(await screen.findByRole('heading', { name: 'Variant not found' })).toBeInTheDocument();
     const post = calls.find((c) => c.method === 'POST');
@@ -706,17 +726,16 @@ describe('new variant page', () => {
 
     const source = await screen.findByLabelText('Variant source');
     expect(source).toHaveValue('');
-    expect(screen.getByLabelText('Source')).toHaveAttribute('readonly'); // the base's
     fireEvent.change(screen.getByLabelText('Variant name'), { target: { value: 'rye' } });
     fireEvent.change(source, { target: { value: ' Dana Sample ' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Create variant' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Save variant/ }));
     await waitFor(() => expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1));
 
     // Refused for its name: the source is still there to send again, or to clear.
     await screen.findAllByText(/the name is taken/i);
     expect(source).toHaveValue(' Dana Sample ');
     fireEvent.change(source, { target: { value: '  ' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Create variant' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Save variant/ }));
     await waitFor(() => expect(calls.filter((c) => c.method === 'POST')).toHaveLength(2));
     expect(calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([
       { name: 'rye', operations: [], source: 'Dana Sample' },
@@ -741,7 +760,7 @@ describe('new variant page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Insert step before step 3' }));
     expect(screen.getByRole('textbox', { name: 'Step 3' })).toHaveFocus();
     fireEvent.change(document.activeElement!, { target: { value: 'Chill the dough.' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Create variant' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Save variant/ }));
 
     expect(await screen.findByRole('heading', { name: 'Variant not found' })).toBeInTheDocument();
     const body = calls.find((c) => c.method === 'POST')?.body as {
@@ -774,7 +793,7 @@ describe('new variant page', () => {
     fireEvent.change(await screen.findByLabelText('Variant name'), { target: { value: 'big' } });
     fireEvent.change(screen.getByLabelText('Serves up to (optional)'), { target: { value: '' } });
     fireEvent.change(screen.getByLabelText('Weighs (g)'), { target: { value: '' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Create variant' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Save variant/ }));
 
     expect(await screen.findByText(/Trifle takes an amount of variant/)).toBeInTheDocument();
     expect(calls.find((c) => c.method === 'POST')?.body).toEqual({
@@ -803,9 +822,10 @@ describe('new variant page', () => {
     renderApp('/recipes/r1/variants/new');
 
     fireEvent.change(await screen.findByLabelText('Variant name'), { target: { value: 'half' } });
+    openRow('Step 1');
     const field = screen.getByRole('textbox', { name: 'How much of 100 g Butter' });
     fireEvent.change(field, { target: { value: '½ cup' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Create variant' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Save variant/ }));
 
     await waitFor(() => expect(field).toHaveAttribute('aria-invalid', 'true'));
     expect(field).toHaveAccessibleDescription(
@@ -961,7 +981,7 @@ describe('new variant page', () => {
       fireEvent.change(screen.getByLabelText('Add a photo'), { target: { files: [file] } });
       await screen.findByRole('img', { name: 'Photo of vegan' });
 
-      fireEvent.click(screen.getByRole('button', { name: 'Create variant' }));
+      fireEvent.click(screen.getByRole('button', { name: /^Save variant/ }));
 
       expect(await screen.findByRole('heading', { level: 1, name: 'vegan' })).toBeInTheDocument();
       expect(await screen.findByRole('img', { name: 'Photo of vegan' })).toHaveAttribute(
@@ -999,7 +1019,7 @@ describe('new variant page', () => {
       fireEvent.change(screen.getByLabelText('Add a photo'), { target: { files: [jpeg()] } });
       await screen.findByRole('img', { name: 'Photo of vegan' });
 
-      fireEvent.click(screen.getByRole('button', { name: 'Create variant' }));
+      fireEvent.click(screen.getByRole('button', { name: /^Save variant/ }));
       // While the variant is being created, the cook takes the photo away again.
       await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
       fireEvent.click(screen.getByRole('button', { name: 'Remove photo' }));
@@ -1016,7 +1036,7 @@ describe('new variant page', () => {
         target: { value: 'vegan' },
       });
 
-      fireEvent.click(screen.getByRole('button', { name: 'Create variant' }));
+      fireEvent.click(screen.getByRole('button', { name: /^Save variant/ }));
 
       expect(await screen.findByRole('heading', { level: 1, name: 'vegan' })).toBeInTheDocument();
       expect(calls.filter((c) => c.method !== 'GET').map((c) => c.method)).toEqual(['POST']);
@@ -1036,7 +1056,7 @@ describe('new variant page', () => {
       fireEvent.change(screen.getByLabelText('Add a photo'), { target: { files: [file] } });
       await screen.findByRole('img', { name: 'Photo of vegan' });
 
-      fireEvent.click(screen.getByRole('button', { name: 'Create variant' }));
+      fireEvent.click(screen.getByRole('button', { name: /^Save variant/ }));
 
       // The variant's own page, not the form: the variant is created whatever became of its photo.
       expect(await screen.findByRole('heading', { level: 1, name: 'vegan' })).toBeInTheDocument();
@@ -1077,7 +1097,7 @@ describe('new variant page', () => {
         target: { value: 'vegan' },
       });
       fireEvent.change(screen.getByLabelText('Add a photo'), { target: { files: [jpeg()] } });
-      fireEvent.click(await screen.findByRole('button', { name: 'Create variant' }));
+      fireEvent.click(await screen.findByRole('button', { name: /^Save variant/ }));
 
       const alert = await screen.findByRole('alert');
       expect(alert).toHaveTextContent('Could not upload the photo: the file is too large.');
@@ -1100,7 +1120,7 @@ describe('new variant page', () => {
     const calls = api();
     renderApp('/recipes/r1/variants/new');
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Create variant' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Save variant/ }));
 
     expect(await screen.findByText(/Give the variant a name/)).toBeInTheDocument();
     expect(screen.getByLabelText('Variant name')).toHaveAttribute('aria-invalid', 'true');
@@ -1126,7 +1146,7 @@ describe('new variant page', () => {
 
     fireEvent.change(await screen.findByLabelText('Variant name'), { target: { value: 'odd' } });
     fireEvent.change(amountOf(3), { target: { value: '30 cups' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Create variant' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Save variant/ }));
 
     await waitFor(() => expect(amountOf(3)).toHaveAttribute('aria-invalid', 'true'));
     expect(screen.getByText("'30 cups' names a unit the line does not use.")).toBeInTheDocument();
@@ -1140,12 +1160,12 @@ describe('new variant page', () => {
     renderApp('/recipes/r1/variants/new');
 
     fireEvent.change(await screen.findByLabelText('Variant name'), { target: { value: 'vegan' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add tag' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add a tag' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Tag 2' }), {
       target: { value: 'Vegan' },
     });
     fireEvent.change(screen.getByLabelText('Kind of tag 2'), { target: { value: 'other' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Create variant' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Save variant/ }));
 
     await waitFor(() =>
       expect(calls.some((c) => c.path === '/api/recipes/r1/variants')).toBe(true),
@@ -1169,10 +1189,10 @@ describe('new variant page', () => {
     renderApp('/recipes/r1/variants/new');
 
     fireEvent.change(await screen.findByLabelText('Variant name'), { target: { value: 'vegan' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add tag' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add a tag' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Tag 2' }), { target: { value: 'veg' } });
     fireEvent.click(await screen.findByRole('button', { name: 'Vegan Other' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Create variant' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Save variant/ }));
 
     await waitFor(() =>
       expect(calls.find((c) => c.method === 'POST' && c.path.endsWith('/variants'))?.body).toEqual({
@@ -1199,13 +1219,13 @@ describe('new variant page', () => {
     renderApp('/recipes/r1/variants/new');
 
     fireEvent.change(await screen.findByLabelText('Variant name'), { target: { value: 'vegan' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add tag' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add a tag' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Tag 2' }), {
       target: { value: 'Crisp' },
     });
     const tagRow = screen.getByRole('textbox', { name: 'Tag 2' }).closest('li')!;
     expect(await within(tagRow).findByText(/New tag/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Create variant' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Save variant/ }));
 
     expect(await screen.findByText(/Could not save: name 'vegan' is taken/)).toBeInTheDocument();
     expect(await within(tagRow).findByText('Type', { selector: '.tag-kind' })).toBeInTheDocument();
@@ -1275,10 +1295,10 @@ describe('edit variant page', () => {
     ).toBeInTheDocument();
     expect(screen.getByLabelText('Variant name')).toHaveValue('vegan');
     // Named as its page names it: by its own name alone (#283).
-    expect(screen.getByRole('heading', { level: 1, name: 'Edit vegan' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'vegan' })).toBeInTheDocument();
 
     fireEvent.click(within(panel).getByRole('button', { name: /^Remove the change/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save variant' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Save variant/ }));
 
     await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
     expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({
@@ -1295,7 +1315,7 @@ describe('edit variant page', () => {
     fireEvent.change(within(panel).getByLabelText('Apply to the line'), {
       target: { value: 'flour' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Save variant' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Save variant/ }));
 
     await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
     expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({
@@ -1314,7 +1334,7 @@ describe('edit variant page', () => {
     renderApp('/recipes/r1/variants/v-vegan/edit');
 
     fireEvent.change(await screen.findByLabelText('Variant name'), { target: { value: 'plant' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save variant' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Save variant/ }));
 
     await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
     expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({
@@ -1333,10 +1353,9 @@ describe('edit variant page', () => {
     // Butter is already replaced by the variant itself, so it is not offered either.
     expect(within(target).queryByRole('option', { name: /Coconut oil|Butter/ })).toBeNull();
 
-    fireEvent.change(
-      within(screen.getByRole('listitem', { name: 'Ingredient 1' })).getByLabelText('Amount'),
-      { target: { value: '220 g' } },
-    );
+    fireEvent.change(within(openRow('Ingredient 1')).getByLabelText('Amount'), {
+      target: { value: '220 g' },
+    });
     expect(within(target).queryByRole('option', { name: '200 g Spelt flour' })).toBeNull();
   });
 
@@ -1350,15 +1369,14 @@ describe('edit variant page', () => {
     fireEvent.change(within(panel).getByLabelText('Apply to the line'), {
       target: { value: 'flour' },
     });
-    fireEvent.change(
-      within(screen.getByRole('listitem', { name: 'Ingredient 1' })).getByLabelText('Amount'),
-      { target: { value: '220 g' } },
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Add tag' }));
+    fireEvent.change(within(openRow('Ingredient 1')).getByLabelText('Amount'), {
+      target: { value: '220 g' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add a tag' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Tag 2' }), {
       target: { value: 'Crisp' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Save variant' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Save variant/ }));
 
     expect(await screen.findByText(/you also edited that line/)).toBeInTheDocument();
     expect(calls.filter((c) => c.method !== 'GET')).toEqual([]);
@@ -1595,16 +1613,14 @@ describe('a variant edited after its base was (#281)', () => {
     await act(() => queryClient.invalidateQueries());
     await act(() => router.navigate('/recipes/r1/variants/v-vegan/edit'));
 
-    // The form shows the variant as it resolves now: the base's new notes, line and step, inherited.
-    await waitFor(() =>
-      expect(screen.getByLabelText('Notes')).toHaveValue('Rest the dough overnight.'),
-    );
+    // The form shows the variant as it resolves now: the base's new line and step, inherited.
+    expect(await screen.findByText('Dust with sugar.')).toBeInTheDocument();
     const ingredients = screen.getAllByRole('listitem', { name: /^Ingredient \d$/ });
     expect(ingredients).toHaveLength(4);
-    expect(within(ingredients[3]!).getByLabelText('Amount')).toHaveValue('1 g');
-    expect(screen.getByDisplayValue('Dust with sugar.')).toBeInTheDocument();
+    expect(ingredients[3]).toHaveTextContent('1 g Sea salt');
+    expect(screen.queryByText('Left out')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save variant' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Save variant/ }));
     await waitFor(() => expect(putBody(calls)).toBeDefined());
     // Nothing the cook did not touch is refused, and nothing the form never showed is removed.
     expect(putBody(calls)).toEqual({ name: 'coconut', operations: swap });
@@ -1626,7 +1642,7 @@ describe('a variant edited after its base was (#281)', () => {
       ).toHaveLength(2),
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save variant' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Save variant/ }));
     await waitFor(() => expect(putBody(calls)).toBeDefined());
     // Compared with the base it was opened on, the patch is unchanged; the server applies it to the
     // base as it is now, so the new line and step are inherited.
@@ -1708,7 +1724,7 @@ describe('a variant edited after its base was (#281)', () => {
         state.base = baseAfter();
         down = false;
         await act(() => globalThis.fetch('/api/health'));
-        expect(await screen.findByLabelText('Notes')).toHaveValue('Rest the dough overnight.');
+        expect(await screen.findByText('Dust with sugar.')).toBeInTheDocument();
         expect(screen.queryByText(/Editing is off while offline/)).toBeNull();
       },
     );
@@ -1727,7 +1743,7 @@ describe('a variant edited after its base was (#281)', () => {
       expect(calls.filter((c) => c.path === '/api/recipes/r1/variants/v-vegan')).toHaveLength(2),
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save variant' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Save variant/ }));
     expect(
       await screen.findByText(/changed somewhere else after you opened it/),
     ).toBeInTheDocument();
@@ -1751,7 +1767,7 @@ describe('a variant edited after its base was (#281)', () => {
         expect(calls.filter((c) => c.path === '/api/recipes/r1/variants/v-vegan')).toHaveLength(2),
       );
 
-      fireEvent.click(screen.getByRole('button', { name: 'Save variant' }));
+      fireEvent.click(screen.getByRole('button', { name: /^Save variant/ }));
       expect(
         await screen.findByText(
           new RegExp(`changed somewhere else after you opened it. ${said} Reload the page`),
@@ -1768,7 +1784,7 @@ describe('a variant edited after its base was (#281)', () => {
     fireEvent.change(await screen.findByLabelText('Variant source'), {
       target: { value: 'Noor Sample' },
     });
-    fireEvent.click(screen.getByRole('link', { name: 'Back to the variant' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Cancel' }));
     await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
     expect(screen.getByLabelText('Variant source')).toHaveValue('Noor Sample');
   });
@@ -1783,12 +1799,12 @@ describe('a variant edited after its base was (#281)', () => {
     const source = await screen.findByLabelText('Variant source');
     expect(source).toHaveValue('Dana Sample');
     if (typed !== null) fireEvent.change(source, { target: { value: typed } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save variant' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Save variant/ }));
     await waitFor(() => expect(putBody(calls)).toBeDefined());
     expect(putBody(calls)).toEqual({ name: 'coconut', operations: swap, ...sent });
   });
 
-  it('lists the base lines and steps the variant removes, and restores one when asked', async () => {
+  it('shows the base lines and steps the variant leaves out in their places, and restores them', async () => {
     const wrong: VariantOut['operations'] = [
       ...swap,
       { op: 'remove_line', line_id: 'salt' },
@@ -1797,30 +1813,31 @@ describe('a variant edited after its base was (#281)', () => {
     const { calls } = server(wrong, baseAfter());
     renderApp('/recipes/r1/variants/v-vegan/edit');
 
-    const panel = await screen.findByRole('region', { name: 'Removed from the base' });
-    expect(within(panel).getByText('1 g Sea salt')).toBeInTheDocument();
-    expect(within(panel).getByText('Step 3: Dust with sugar.')).toBeInTheDocument();
-    fireEvent.click(within(panel).getByRole('button', { name: 'Restore 1 g Sea salt' }));
-    expect(within(panel).getByText('Will be restored')).toBeInTheDocument();
-    fireEvent.click(
-      within(panel).getByRole('button', { name: 'Restore Step 3: Dust with sugar.' }),
-    );
+    const salt = await screen.findByRole('listitem', { name: 'Left out: 1 g Sea salt' });
+    const dust = screen.getByRole('listitem', { name: 'Left out: Dust with sugar.' });
+    expect(within(salt).getByText('Left out')).toBeInTheDocument();
+    expect(within(dust).getByText('Left out')).toBeInTheDocument();
+    fireEvent.click(within(salt).getByRole('button', { name: 'Restore 1 g Sea salt' }));
+    fireEvent.click(within(dust).getByRole('button', { name: /^Restore the step/ }));
+    expect(screen.queryByText('Left out')).toBeNull();
+    // Theirs as the base has them: the dusting step uses the salt again.
+    const step = openRow('Step 3');
+    expect(within(step).getByRole('checkbox', { name: '1 g Sea salt' })).toBeChecked();
+    expect(within(step).getByText('No change yet')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save variant' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Save variant/ }));
     await waitFor(() => expect(putBody(calls)).toBeDefined());
     expect(putBody(calls)).toEqual({ name: 'coconut', operations: swap });
   });
 
-  it('keeps a removal the cook does not restore', async () => {
+  it('keeps a removal the cook restores and then leaves out again', async () => {
     const removal: VariantOut['operations'] = [...swap, { op: 'remove_line', line_id: 'salt' }];
     const { calls } = server(removal, baseAfter());
     renderApp('/recipes/r1/variants/v-vegan/edit');
 
-    const panel = await screen.findByRole('region', { name: 'Removed from the base' });
-    fireEvent.click(within(panel).getByRole('button', { name: 'Restore 1 g Sea salt' }));
-    // Changed its mind: undone, the removal stays.
-    fireEvent.click(within(panel).getByRole('button', { name: 'Keep 1 g Sea salt removed' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save variant' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore 1 g Sea salt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Leave out 1 g Sea salt' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Save variant/ }));
     await waitFor(() => expect(putBody(calls)).toBeDefined());
     expect(putBody(calls)).toEqual({ name: 'coconut', operations: removal });
   });

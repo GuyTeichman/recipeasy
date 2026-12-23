@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import base from './base.css?raw';
+import variants from './variants.css?raw';
 
 const token = (name: string) => new RegExp(`--${name}: (#[0-9a-f]{6});`).exec(base)?.[1] ?? '';
 
@@ -28,6 +29,25 @@ it.each([
   ['white text', '#ffffff'],
 ])('the accent reads against %s', (_name, other) => {
   expect(contrast(token('accent'), other)).toBeGreaterThanOrEqual(4.5);
+});
+
+/** A badge's text and background, as its class sets them. */
+const badge = (mark: string) => {
+  const rule = new RegExp(`\\.mark-badge-${mark} \\{([^}]*)\\}`).exec(variants)?.[1] ?? '';
+  return [/\bcolor: (#[0-9a-f]{6})/, /background: (#[0-9a-f]{6})/].map(
+    (property) => property.exec(rule)?.[1] ?? '',
+  );
+};
+
+// What a variant changes is said in small text on a colour (#377).
+it.each(['changed', 'added', 'removed', 'left-out'])('the “%s” badge reads', (mark) => {
+  const [text = '', background = ''] = badge(mark);
+  expect(text).toMatch(/^#/);
+  expect(contrast(text, background)).toBeGreaterThanOrEqual(4.5);
+});
+
+it.each(['paper', 'card'])('muted text (a left-out row, “Was: …”) reads on the %s', (surface) => {
+  expect(contrast(token('muted'), token(surface))).toBeGreaterThanOrEqual(4.5);
 });
 
 // Notes, and the struck-through names of ticked shopping rows (#380).

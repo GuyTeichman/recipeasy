@@ -683,16 +683,6 @@ describe('RecipeForm: region', () => {
     await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
     expect([saved(onSubmit).region, saved(onSubmit).region_inferred]).toEqual([null, true]);
   });
-
-  it('cannot be changed where it is read-only, as in a variant', () => {
-    renderForm({ ...flapjack(), region: 'eu' }, undefined, {
-      readOnlyFields: new Set(['region']),
-    });
-    for (const radio of within(regionPicker()).getAllByRole('radio')) {
-      expect(radio).toBeDisabled();
-    }
-    expect(within(regionPicker()).getByRole('radio', { name: 'EU/UK' })).toBeChecked();
-  });
 });
 
 describe('RecipeForm: sub-recipe lines', () => {

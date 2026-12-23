@@ -20,7 +20,6 @@ export function DetailsSection({
   initial,
   units,
   note,
-  readOnlyFields,
   takenNames,
   aliasSuggestions,
 }: {
@@ -28,7 +27,7 @@ export function DetailsSection({
   /** The draft the form started from, whose region picking it again brings back. */
   initial: RecipeDraft;
   note: ReactNode;
-} & Pick<RecipeFormProps, 'units' | 'readOnlyFields' | 'takenNames' | 'aliasSuggestions'>) {
+} & Pick<RecipeFormProps, 'units' | 'takenNames' | 'aliasSuggestions'>) {
   const { draft, errors, update, focusNext, field, describedBy, noteFor, errorFor } = form;
   const weighNudge = wantsMeasuredWeight(draft, units);
   const updateExtraYield = (key: string, patch: Partial<ExtraYieldDraft>, field: string) =>
@@ -47,7 +46,7 @@ export function DetailsSection({
       <h2 id="details-heading">Details</h2>
       {note}
       <TextField form={form} path="title" label="Title" required className="title-input" />
-      {draft.aliases !== undefined && !readOnlyFields?.has('aliases') && (
+      {draft.aliases !== undefined && (
         <AliasField
           aliases={draft.aliases}
           title={draft.title}
@@ -101,7 +100,6 @@ export function DetailsSection({
       {draft.extraYields !== undefined && (
         <ExtraYieldRows
           extraYields={draft.extraYields}
-          readOnly={readOnlyFields?.has('extra_yields') ?? false}
           tools={form}
           onChange={updateExtraYield}
           onAdd={() =>
@@ -196,7 +194,6 @@ export function DetailsSection({
       </div>
       <RegionPicker
         draft={draft}
-        disabled={readOnlyFields?.has('region') ?? false}
         onChange={(choice) => update(chooseRegion(draft, initial, choice), 'region')}
         note={noteFor('region')}
         describedBy={describedBy('region')}

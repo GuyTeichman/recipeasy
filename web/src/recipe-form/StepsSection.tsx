@@ -18,9 +18,8 @@ type StepParts = Pick<
 export function StepsSection({
   form,
   note,
-  canMove,
   ...parts
-}: { form: FormTools; note: ReactNode } & StepParts & Pick<RecipeFormProps, 'canMove'>) {
+}: { form: FormTools; note: ReactNode } & StepParts) {
   const { draft } = form;
   return (
     <section className="form-section" aria-labelledby="method-heading">
@@ -36,14 +35,7 @@ export function StepsSection({
       {draft.steps.length === 0 && <p className="muted">No steps yet.</p>}
       <ol className="edit-list step-list">
         {draft.steps.map((step, index) => (
-          <StepEditor
-            key={step.key}
-            form={form}
-            step={step}
-            index={index}
-            movable={canMove?.('steps', step.key) ?? true}
-            {...parts}
-          />
+          <StepEditor key={step.key} form={form} step={step} index={index} {...parts} />
         ))}
       </ol>
       <button
@@ -58,19 +50,67 @@ export function StepsSection({
   );
 }
 
-/** One step: its text, time and temperature, and what it uses. */
+/** One step in the list: inserting one before it, its inputs, and moving or removing it. */
 function StepEditor({
+  confirmRemoveStep,
+  onInsert,
+  ...fields
+}: { form: FormTools; step: StepDraft; index: number } & StepParts) {
+  const { form, step, index } = fields;
+  const { draft, removeItem, move } = form;
+  return (
+    <li className="edit-item" aria-label={`Step ${index + 1}`}>
+      {/* Sits in the gap above the step; first in the item, so it is tabbed to first. */}
+      <InsertStep index={index} onInsert={onInsert} />
+      <StepFields {...fields} />
+      <ItemActions
+        idBase={inputId(`steps.${step.key}`)}
+        label={`step ${index + 1}`}
+        index={index}
+        count={draft.steps.length}
+        onMove={(delta) => move('steps', index, delta, step.key)}
+        onRemove={() => {
+          if (confirmRemoveStep?.(step, index + 1) === false) return;
+          removeItem('steps', index, removeStep(draft, step.key));
+        }}
+      />
+    </li>
+  );
+}
+
+/** The place between two steps: a press puts an empty step there, before the one at `index`. */
+export function InsertStep({
+  index,
+  onInsert,
+}: {
+  index: number;
+  onInsert: (index: number) => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="insert-step"
+      aria-label={`Insert step before step ${index + 1}`}
+      onClick={() => onInsert(index)}
+    >
+      <span aria-hidden="true">+</span> Insert step
+    </button>
+  );
+}
+
+/** A step's inputs: its text, time and temperature, and what it uses. */
+export function StepFields({
   form,
   step,
   index,
-  movable,
   units,
   stepPhotos,
-  confirmRemoveStep,
   stepHint,
-  onInsert,
-}: { form: FormTools; step: StepDraft; index: number; movable: boolean } & StepParts) {
-  const { draft, update, removeItem, move, field, errorFor, itemErrors } = form;
+}: { form: FormTools; step: StepDraft; index: number } & Pick<
+  RecipeFormProps,
+  'units' | 'stepPhotos' | 'stepHint'
+>) {
+  const { draft, update, field, errorFor, itemErrors } = form;
   const path = `steps.${step.key}`;
   const label = `step ${index + 1}`;
 
@@ -86,16 +126,7 @@ function StepEditor({
     );
 
   return (
-    <li className="edit-item" aria-label={`Step ${index + 1}`}>
-      {/* Sits in the gap above the step; first in the item, so it is tabbed to first. */}
-      <button
-        type="button"
-        className="insert-step"
-        aria-label={`Insert step before step ${index + 1}`}
-        onClick={() => onInsert(index)}
-      >
-        <span aria-hidden="true">+</span> Insert step
-      </button>
+    <>
       <div className="field">
         <label htmlFor={inputId(`${path}.text`)}>Step {index + 1}</label>
         <textarea
@@ -155,18 +186,6 @@ function StepEditor({
       })}
       {stepPhotos?.(step, index + 1)}
       {itemErrors('steps', step.key)}
-      <ItemActions
-        idBase={inputId(path)}
-        label={label}
-        index={index}
-        count={draft.steps.length}
-        movable={movable}
-        onMove={(delta) => move('steps', index, delta, step.key)}
-        onRemove={() => {
-          if (confirmRemoveStep?.(step, index + 1) === false) return;
-          removeItem('steps', index, removeStep(draft, step.key));
-        }}
-      />
-    </li>
+    </>
   );
 }

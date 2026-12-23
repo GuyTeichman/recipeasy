@@ -51,7 +51,7 @@ export function TagsSection({
  * existing tag has is that tag, so its kind is shown, not asked. Suggestions are plain buttons, as
  * the ingredient picker's; Down and Up move through them, Enter completes the name and Escape closes them.
  */
-function TagRow({
+export function TagRow({
   form,
   tag,
   index,
