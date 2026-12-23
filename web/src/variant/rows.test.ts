@@ -3,8 +3,9 @@ import type { RecipeOut } from '../api/generated/recipeasy.schemas';
 import { draftFromRecipe, emptyLine, type RecipeDraft, removeLine } from '../recipe-form/draft';
 import { lineOut, recipeOut, stepOut, tagOut } from '../test/builders';
 import { UNITS } from '../test/units';
-import { type DiffInput, diffToOperations, type Operation } from './patch';
+import { type DiffInput, diffToOperations, followOf, type Operation } from './patch';
 import {
+  amountText,
   bringBack,
   countChanges,
   lineWords,
@@ -95,12 +96,13 @@ describe('bringBack', () => {
     const without = removeLine(start, 'butter');
     const back = bringBack('lines', 'butter', {
       draft: without,
-      follow: {
+      follow: followOf({
+        base: base(),
         baseDraft: draftOf(),
         initial: start,
         undone: new Set<string>(),
-        hasStored: () => false,
-      },
+        live: [],
+      }),
       order: ['oats', 'butter', 'sugar'],
     });
     expect(keys(back.lines)).toEqual(['oats', 'butter', 'sugar']);
@@ -113,12 +115,13 @@ describe('bringBack', () => {
     start.lines[1] = { ...start.lines[1]!, quantityText: '70', prepNote: 'soft' };
     const back = bringBack('lines', 'butter', {
       draft: removeLine(start, 'butter'),
-      follow: {
+      follow: followOf({
+        base: base(),
         baseDraft: draftOf(),
         initial: start,
         undone: new Set<string>(),
-        hasStored: () => false,
-      },
+        live: [],
+      }),
       order: ['oats', 'butter', 'sugar'],
     });
     expect(back.lines[1]).toMatchObject({ key: 'butter', quantityText: '100', prepNote: '' });
@@ -132,12 +135,13 @@ describe('bringBack', () => {
       portions: { sugar: '1/3' },
     };
     const options = {
-      follow: {
+      follow: followOf({
+        base: base(),
         baseDraft: draftOf(),
         initial: draftOf(),
         undone: new Set<string>(),
-        hasStored: () => false,
-      },
+        live: [],
+      }),
       order: ['oats', 'butter', 'sugar'],
       leftFrom: left,
     };
@@ -157,12 +161,13 @@ describe('bringBack', () => {
     );
     const back = bringBack('steps', 'stir', {
       draft: { ...draft, steps: draft.steps.map((s) => ({ ...s, inputStepKeys: [] })) },
-      follow: {
+      follow: followOf({
+        base: base(),
         baseDraft: draftOf(),
         initial: start,
         undone: new Set<string>(),
-        hasStored: () => false,
-      },
+        live: [],
+      }),
       order: ['heat', 'stir', 'bake'],
     });
     expect(keys(back.steps)).toEqual(['heat', 'stir', 'bake']);
@@ -184,12 +189,18 @@ describe('undoing a change', () => {
       },
     ];
     expect(diff({ draft: start, initial: start, previous }).operations).toEqual(previous);
-    const undone = undoChange('lines', 'butter', start, {
-      baseDraft: draftOf(),
-      initial: start,
-      undone: new Set<string>(),
-      hasStored: (id) => id === 'butter',
-    });
+    const undone = undoChange(
+      'lines',
+      'butter',
+      start,
+      followOf({
+        base: base(),
+        baseDraft: draftOf(),
+        initial: start,
+        undone: new Set<string>(),
+        live: previous,
+      }),
+    );
     expect(undone.lines[1]).toEqual(draftOf().lines[1]);
     expect(
       diff({ draft: undone, initial: start, previous, undone: new Set(['butter']) }).operations,
@@ -216,12 +227,18 @@ describe('undoing a change', () => {
 
   it('gives a step the base’s text and inputs, without a line that is left out', () => {
     const draft = removeLine(editStep(draftOf(), 'stir', 'Stir well.'), 'sugar');
-    const back = undoChange('steps', 'stir', draft, {
-      baseDraft: draftOf(),
-      initial: draftOf(),
-      undone: new Set<string>(),
-      hasStored: () => false,
-    });
+    const back = undoChange(
+      'steps',
+      'stir',
+      draft,
+      followOf({
+        base: base(),
+        baseDraft: draftOf(),
+        initial: draftOf(),
+        undone: new Set<string>(),
+        live: [],
+      }),
+    );
     expect(step(back, 'stir')).toMatchObject({
       text: 'Stir.',
       inputLineKeys: ['oats', 'butter'],
@@ -314,5 +331,21 @@ describe('a row’s words', () => {
     ).steps;
     expect(stepWords(plain!)).toEqual({ text: 'Stir.', facts: '' });
     expect(stepWords(full!)).toEqual({ text: 'Test step.', facts: '25 min · 160 °C' });
+  });
+});
+
+describe('amountText', () => {
+  it.each([
+    [50, '50'],
+    [0.5, '½'],
+    [1.25, '1¼'],
+    [1 / 3, '⅓'],
+    [1.125, '1⅛'],
+    [2.375, '2.3750'],
+    [0.375, '0.375'],
+    [33.300000000000004, '33.300000000000004'],
+    [0.0000005, '0.0000005'],
+  ])('writes %d as the server does', (value, text) => {
+    expect(amountText(value)).toBe(text);
   });
 });

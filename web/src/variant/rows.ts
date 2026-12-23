@@ -97,39 +97,97 @@ export function takeBack(
   };
 }
 
-/** What decides how a base step reads while the variant does not change it. */
+/** What decides how a base step reads while the variant does not change it (`followOf`, patch.ts). */
 export interface Follow {
+  base: RecipeOut;
   baseDraft: RecipeDraft;
   /** The draft the editor opened on. */
   initial: RecipeDraft;
   /** Whether the stored patch has an operation for this line or step. */
   hasStored: (id: string) => boolean;
+  /** The factors the stored patch rescales a line by, in order. */
+  rescales: ReadonlyMap<string, readonly number[]>;
+  /** The same, of rescales under "Needs review" pointed at a line: applied, whatever is typed there. */
+  pointed: ReadonlyMap<string, readonly number[]>;
   /** The lines and steps whose change was undone or that were restored: the base's again. */
   undone: ReadonlySet<string>;
 }
 
 /**
  * A base step as it reads in `draft` while it follows the base: the base's, using what is still there.
- * An amount it takes of a line the stored patch rescales reads as the variant resolved it ("50 g" of
- * the base's 100), until that line's change is undone; the patch's rescale moves it, not an edit.
- * Undefined for a step that does not follow it: an added one, or one with a stored change of its own.
+ * An amount it takes of a line the patch rescales reads as the server will resolve it ("50 g" of the
+ * base's 100): the rescale moves it, not an edit. Undefined for a step that does not follow the base:
+ * an added one, or one with a stored change of its own.
  */
 export function followed(key: string, draft: RecipeDraft, follow: Follow): StepDraft | undefined {
-  const { baseDraft, initial, hasStored, undone } = follow;
-  const base = baseDraft.steps.find((step) => step.key === key);
-  if (base === undefined || (hasStored(key) && !undone.has(key))) return undefined;
-  const opened = hasStored(key) ? undefined : initial.steps.find((step) => step.key === key);
-  const step = withInputsOf(base, draft);
-  const portion = (input: string, text: string): [string, string] => [
-    input,
-    (undone.has(input) ? undefined : opened?.portions[input]) ?? text,
-  ];
+  const { base, baseDraft, hasStored, undone } = follow;
+  const index = baseDraft.steps.findIndex((step) => step.key === key);
+  if (index === -1 || (hasStored(key) && !undone.has(key))) return undefined;
+  const step = withInputsOf(baseDraft.steps[index]!, draft);
+  const stored = base.steps[index]?.portions ?? {};
   return {
     ...step,
     portions: Object.fromEntries(
-      Object.entries(step.portions).map(([input, text]) => portion(input, text)),
+      Object.entries(step.portions).map(([input, text]) => [
+        input,
+        stored[input]?.kind === 'amount' ? amountTaken(key, input, draft, follow) : text,
+      ]),
     ),
   };
+}
+
+/** The amount a base step takes of a line, as text, where the patch may rescale that line. */
+function amountTaken(stepKey: string, lineKey: string, draft: RecipeDraft, follow: Follow): string {
+  const { base, initial, hasStored, rescales, pointed, undone } = follow;
+  const line = draft.lines.find((l) => l.key === lineKey);
+  const openedLine = initial.lines.find((l) => l.key === lineKey);
+  // A rescale goes once the line is undone or its amount retyped, as in the patch (diffToOperations).
+  const asOpened = !undone.has(lineKey) && line?.quantityText === openedLine?.quantityText;
+  const inForce = asOpened ? (rescales.get(lineKey) ?? []) : [];
+  const added = pointed.get(lineKey) ?? [];
+  // How the server wrote it, wherever it still holds: worked out here it could differ in its last digit.
+  const opened = hasStored(stepKey)
+    ? undefined
+    : initial.steps.find((s) => s.key === stepKey)?.portions[lineKey];
+  if (opened !== undefined && added.length === 0 && !undone.has(lineKey)) {
+    if (asOpened || !rescales.has(lineKey)) return opened;
+  }
+  const { text, value } = base.steps.find((s) => s.id === stepKey)!.portions![lineKey]!;
+  const factors = [...inForce, ...added];
+  if (factors.length === 0) return text;
+  const taken = factors.reduce((amount, factor) => amount * factor, value);
+  // The unit is the base's word for it; a bare count's is written for its number.
+  const bare = !base.lines.find((l) => l.id === lineKey)?.unit?.trim();
+  const unit = bare ? (taken === 1 ? 'piece' : 'pieces') : text.slice(text.indexOf(' ') + 1);
+  return `${amountText(taken)} ${unit}`;
+}
+
+const VULGAR: readonly [number, string][] = [
+  [1 / 8, '⅛'],
+  [1 / 4, '¼'],
+  [1 / 3, '⅓'],
+  [1 / 2, '½'],
+  [2 / 3, '⅔'],
+  [3 / 4, '¾'],
+];
+
+/**
+ * An amount as the server writes one for an editor (`_exact_text`, domain/portions.py): a kitchen
+ * fraction where it is exactly one, else every digit, never an exponent. Three decimals after a whole
+ * number get a zero, as "1.125" would be read with a thousands separator.
+ */
+export function amountText(value: number): string {
+  const whole = Math.floor(value);
+  const fraction = VULGAR.find(([part]) => whole + part === value);
+  if (fraction) return `${whole || ''}${fraction[1]}`;
+  const digits = String(value);
+  // Past these JavaScript writes an exponent; twenty decimals are more than any kitchen's.
+  const number = !digits.includes('e')
+    ? digits
+    : value < 1
+      ? value.toFixed(20).replace(/0+$/, '')
+      : BigInt(value).toString();
+  return whole !== 0 && /\.\d{3}$/.test(number) ? `${number}0` : number;
 }
 
 /** Whether a step of the draft follows the base: it reads as `followed` says, edited in nothing. */
@@ -139,32 +197,31 @@ export function follows(step: StepDraft, draft: RecipeDraft, follow: Follow): bo
 }
 
 /**
- * The steps of `draft` once `key` is undone or restored in it. A step that followed the base still
- * does. One edited here has the amount it takes of that line put back too, unless the cook typed it:
- * an amount the rescale made is not the cook's, and the rescale is gone.
+ * The steps of the draft after a line changed (retyped, undone, restored, rescaled under "Needs
+ * review"). A step that followed the base still does. One edited here has the amount it takes of that
+ * line moved too, unless the cook typed it: an amount a rescale made comes and goes with the rescale.
  */
-function refollow(
+export function refollow(
   before: { draft: RecipeDraft; follow: Follow },
   after: { draft: RecipeDraft; follow: Follow },
-  key: string,
 ): RecipeDraft {
   const steps = after.draft.steps.map((step) => {
     const was = before.draft.steps.find((s) => s.key === step.key);
     const now = followed(step.key, after.draft, after.follow);
-    if (was === undefined || now === undefined) return step;
-    if (follows(was, before.draft, before.follow)) return now;
-    // Not on the form when the line is only now restored, so read from how the editor opened.
-    const { initial, hasStored, undone } = before.follow;
-    const read =
-      undone.has(key) || hasStored(step.key)
-        ? undefined
-        : initial.steps.find((s) => s.key === step.key)?.portions[key];
-    const base = now.portions[key];
-    return read !== undefined && base !== undefined && step.portions[key] === read
-      ? { ...step, portions: { ...step.portions, [key]: base } }
-      : step;
+    const read = followed(step.key, before.draft, before.follow);
+    if (was === undefined || now === undefined || read === undefined) return step;
+    return stepState(read) === stepState(was) ? now : moveAmounts(step, read, now);
   });
   return { ...after.draft, steps };
+}
+
+/** `step` with each portion that is as `read` has it as `now` has it instead. */
+function moveAmounts(step: StepDraft, read: StepDraft, now: StepDraft): StepDraft {
+  const portions = Object.entries(step.portions).map(([key, text]) => [
+    key,
+    text === read.portions[key] ? (now.portions[key] ?? text) : text,
+  ]);
+  return { ...step, portions: Object.fromEntries(portions) };
 }
 
 const alsoUndone = (follow: Follow, key: string): Follow => ({
@@ -186,7 +243,7 @@ export function undoChange(
   }
   const line = follow.baseDraft.lines.find((l) => l.key === key);
   const next = { ...draft, lines: draft.lines.map((l) => (l.key === key && line ? line : l)) };
-  return refollow({ draft, follow }, { draft: next, follow: after }, key);
+  return refollow({ draft, follow }, { draft: next, follow: after });
 }
 
 /**
@@ -222,6 +279,14 @@ export function bringBack(
   const find = (from: RecipeDraft, stepKey: string) => from.steps.find((s) => s.key === stepKey);
 
   const back = new Set([key]);
+  /** The step a restored item comes back into, as it used it; an amount a rescale made then is not kept. */
+  const source = (stepKey: string) => {
+    if (leftFrom === undefined) return find(baseDraft, stepKey);
+    const left = find(leftFrom, stepKey);
+    const read = followed(stepKey, leftFrom, follow);
+    const base = find(baseDraft, stepKey);
+    return left && read && base ? moveAmounts(left, read, base) : left;
+  };
   const steps = draft.steps.map((step) => {
     const opened = find(initial, step.key);
     const asStored =
@@ -230,7 +295,7 @@ export function bringBack(
       !undone.has(step.key) &&
       opened !== undefined &&
       stepState(step) === stepState(opened);
-    return asStored ? step : takeBack(step, find(leftFrom ?? baseDraft, step.key), back);
+    return asStored ? step : takeBack(step, source(step.key), back);
   });
   const next =
     section === 'lines'
@@ -243,7 +308,7 @@ export function bringBack(
           steps,
         }
       : { ...draft, steps: insert(steps, followed(key, draft, after)) };
-  return refollow({ draft, follow }, { draft: next, follow: after }, key);
+  return refollow({ draft, follow }, { draft: next, follow: after });
 }
 
 /** The details the operations set; the servings, set as a pair, are one, by their low end. */
