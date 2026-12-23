@@ -17,7 +17,7 @@ import type { RecipeFormProps } from './RecipeForm';
 import { UnitPicker } from './UnitPicker';
 import { findUnit, isMultiple } from './units';
 
-type LineParts = Pick<
+export type LineParts = Pick<
   RecipeFormProps,
   'units' | 'catalogue' | 'readQuantity' | 'subRecipeVariant' | 'lineHint'
 >;
@@ -26,9 +26,8 @@ type LineParts = Pick<
 export function LinesSection({
   form,
   note,
-  canMove,
   ...parts
-}: { form: FormTools; note: ReactNode } & LineParts & Pick<RecipeFormProps, 'canMove'>) {
+}: { form: FormTools; note: ReactNode } & LineParts) {
   const { draft, update } = form;
   return (
     <section className="form-section" aria-labelledby="ingredients-heading">
@@ -37,14 +36,7 @@ export function LinesSection({
       {draft.lines.length === 0 && <p className="muted">No ingredients yet.</p>}
       <ol className="edit-list">
         {draft.lines.map((line, index) => (
-          <LineEditor
-            key={line.key}
-            form={form}
-            line={line}
-            index={index}
-            movable={canMove?.('lines', line.key) ?? true}
-            {...parts}
-          />
+          <LineEditor key={line.key} form={form} line={line} index={index} {...parts} />
         ))}
       </ol>
       <button
@@ -59,20 +51,37 @@ export function LinesSection({
   );
 }
 
-/** One ingredient line: its amount, unit and ingredient, then what is less often filled in. */
-function LineEditor({
+/** One ingredient line in the list: its inputs, and moving or removing it. */
+function LineEditor(fields: { form: FormTools; line: LineDraft; index: number } & LineParts) {
+  const { form, line, index } = fields;
+  const { draft, removeItem, move } = form;
+  return (
+    <li className="edit-item" aria-label={`Ingredient ${index + 1}`}>
+      <LineFields {...fields} />
+      <ItemActions
+        idBase={inputId(`lines.${line.key}`)}
+        label={`line ${index + 1}`}
+        index={index}
+        count={draft.lines.length}
+        onMove={(delta) => move('lines', index, delta, line.key)}
+        onRemove={() => removeItem('lines', index, removeLine(draft, line.key))}
+      />
+    </li>
+  );
+}
+
+/** A line's inputs: its amount, unit and ingredient, then what is less often filled in. */
+export function LineFields({
   form,
   line,
   index,
-  movable,
   units,
   catalogue,
   readQuantity,
   subRecipeVariant,
   lineHint,
-}: { form: FormTools; line: LineDraft; index: number; movable: boolean } & LineParts) {
-  const { draft, errors, update, removeItem, move, field, describedBy, errorFor, itemErrors } =
-    form;
+}: { form: FormTools; line: LineDraft; index: number } & LineParts) {
+  const { draft, errors, update, field, describedBy, errorFor, itemErrors } = form;
   const path = `lines.${line.key}`;
   const label = `line ${index + 1}`;
 
@@ -119,7 +128,7 @@ function LineEditor({
         : (findUnit(units, unit)?.label ?? unit.trim());
 
   return (
-    <li className="edit-item" aria-label={`Ingredient ${index + 1}`}>
+    <>
       <div className="line-fields">
         <div className="field qty">
           <label htmlFor={inputId(`${path}.quantity_text`)}>Amount</label>
@@ -246,15 +255,6 @@ function LineEditor({
       {errorFor(`${path}.group_label`)}
       {errorFor(`${path}.prep_note`)}
       {itemErrors('lines', line.key)}
-      <ItemActions
-        idBase={inputId(path)}
-        label={label}
-        index={index}
-        count={draft.lines.length}
-        movable={movable}
-        onMove={(delta) => move('lines', index, delta, line.key)}
-        onRemove={() => removeItem('lines', index, removeLine(draft, line.key))}
-      />
-    </li>
+    </>
   );
 }

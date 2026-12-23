@@ -14,21 +14,18 @@ const REGION_CHOICES: [RegionChoice, string][] = [
  */
 export function RegionPicker({
   draft,
-  disabled,
   onChange,
   note,
   describedBy,
 }: {
   draft: RecipeDraft;
-  disabled: boolean;
   onChange: (choice: RegionChoice) => void;
   note: ReactNode;
   describedBy?: string;
 }) {
   const choice = regionChoice(draft);
-  const hint = disabled
-    ? 'The base recipe’s region: set it there.'
-    : draft.region === null
+  const hint =
+    draft.region === null
       ? 'Saving works it out from the units and oven temperatures (cups or °F: US; grams or °C: EU/UK), and leaves it unknown when they disagree.'
       : draft.regionInferred
         ? 'Inferred from the recipe; saving keeps it. Pick a region to set it yourself, or Unknown to have it worked out again.'
@@ -48,7 +45,6 @@ export function RegionPicker({
               name="region"
               value={value}
               checked={choice === value}
-              disabled={disabled}
               onChange={() => onChange(value)}
             />
             {label}

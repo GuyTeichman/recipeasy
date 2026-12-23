@@ -4,7 +4,6 @@ export function ItemActions({
   label,
   index,
   count,
-  movable,
   onMove,
   onRemove,
 }: {
@@ -12,7 +11,6 @@ export function ItemActions({
   label: string;
   index: number;
   count: number;
-  movable: boolean;
   onMove: (delta: number) => void;
   onRemove: () => void;
 }) {
@@ -23,7 +21,7 @@ export function ItemActions({
         id={`${idBase}-up`}
         className="icon-button"
         aria-label={`Move ${label} up`}
-        disabled={!movable || index === 0}
+        disabled={index === 0}
         onClick={() => onMove(-1)}
       >
         ↑
@@ -33,7 +31,7 @@ export function ItemActions({
         id={`${idBase}-down`}
         className="icon-button"
         aria-label={`Move ${label} down`}
-        disabled={!movable || index === count - 1}
+        disabled={index === count - 1}
         onClick={() => onMove(1)}
       >
         ↓

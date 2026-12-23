@@ -21,6 +21,7 @@ import {
   tagsNeedingIds,
   variantErrorsToForm,
 } from './patch';
+import { bringBack } from './rows';
 import { lineOut, recipeOut, stepOut, tagOut } from '../test/builders';
 
 function line(id: string, ingredient: string, overrides: Partial<LineOut> = {}): LineOut {
@@ -1663,13 +1664,12 @@ describe('base lines and steps the form never showed (#281)', () => {
     };
     const input = { base: grown(), initial: opened, previous };
     expect(diff(opened, input).operations).toEqual(previous);
-    expect(diff(opened, { ...input, restore: new Set(['l-salt']) }).operations).toEqual([
+    const salted = { ...opened, lines: initial.lines };
+    expect(diff(salted, input).operations).toEqual([
       ...swap,
       { op: 'remove_step', step_id: 's-dust' },
     ]);
-    expect(diff(opened, { ...input, restore: new Set(['l-salt', 's-dust']) }).operations).toEqual(
-      swap,
-    );
+    expect(diff({ ...salted, steps: initial.steps }, input).operations).toEqual(swap);
   });
 });
 
@@ -1692,12 +1692,19 @@ describe('restoring a removed line under an edited step (review of #281)', () =>
     // The variant resolved: no salt line, and the dusting step without it.
     const full = draftFromRecipe(grown, titles);
     const opened = removeLine(full, 'l-salt');
-    const draft = editStep(opened, 's-dust', { text: 'Dust with the salt, lightly.' });
+    const back = bringBack('lines', 'l-salt', {
+      draft: opened,
+      baseDraft: full,
+      initial: opened,
+      order: full.lines.map((l) => l.key),
+      changedSteps: new Set(),
+      hasStored: () => false,
+    });
+    const draft = editStep(back, 's-dust', { text: 'Dust with the salt, lightly.' });
     const result = diff(draft, {
       base: grown,
       initial: opened,
       previous,
-      restore: new Set(['l-salt']),
     });
     expect(result.operations).toEqual([
       {

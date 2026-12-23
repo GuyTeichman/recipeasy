@@ -49,7 +49,7 @@ def test_insert_a_step_between_steps_and_before_a_variants_first(page: Page, ser
     page.get_by_role('button', name='Insert step before step 1').click()
     expect(page.get_by_role('textbox', name='Step 1', exact=True)).to_be_focused()
     page.keyboard.type('Soak the oats overnight.')
-    page.get_by_role('button', name='Create variant').click()
+    page.get_by_role('button', name='Save variant').click()
     page.wait_for_url(VARIANT_PAGE)
     expect_steps(page, ['Soak the oats overnight.', *base_method])
     expect(page.get_by_text('needs review')).to_have_count(0)

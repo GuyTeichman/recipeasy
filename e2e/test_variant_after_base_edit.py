@@ -80,11 +80,12 @@ def test_a_variant_inherits_a_later_base_edit_and_saves_after_it(page: Page, ser
     page.get_by_role('link', name='New variant').click()
     page.get_by_label('Variant name').fill('Coconut')
     page.get_by_label('Variant source').fill('https://coconut.example/shortbread')
+    page.get_by_role('button', name=re.compile('^Change 100 g')).click()
     page.get_by_role('listitem', name='Ingredient 2').get_by_role(
         'button', name=re.compile('^Change the ingredient')
     ).click()
     pick_ingredient(page, 2, 'Test coconut oil')
-    page.get_by_role('button', name='Create variant').click()
+    page.get_by_role('button', name='Save variant').click()
     page.wait_for_url(VARIANT_PAGE)
     expect(lines_of(page).nth(1)).to_contain_text('test coconut oil')
 
@@ -117,8 +118,8 @@ def test_a_variant_inherits_a_later_base_edit_and_saves_after_it(page: Page, ser
     # Edited and saved with no change: no refusal over the notes, and no removal of what the base added.
     page.get_by_role('link', name='Edit variant').click()
     page.wait_for_url(VARIANT_EDIT)
-    expect(page.get_by_role('textbox', name='Notes')).to_have_value('Rest the dough overnight.')
-    expect(page.get_by_role('listitem', name='Ingredient 3').get_by_label('Amount')).to_have_value('2')
+    expect(page.get_by_role('listitem', name='Ingredient 3')).to_contain_text('2 g Test flaky salt')
+    expect(page.get_by_text('Left out', exact=True)).to_have_count(0)
     page.get_by_role('button', name='Save variant').click()
     page.wait_for_url(VARIANT_PAGE)
     expect_variant(page)

@@ -4,6 +4,7 @@ import type { LineOut, RecipeOut, VariantOut } from '../api/generated/recipeasy.
 import { lineOut, recipeOut, recipeView, stepOut, tagOut } from '../test/builders';
 import { fakeApi } from '../test/fakeApi';
 import { renderApp } from '../test/render';
+import { RECIPE_FIELDS, RECIPE_PATHS } from '../recipe-form/fields';
 import { UNITS } from '../test/units';
 
 /*
@@ -60,7 +61,10 @@ afterEach(() => vi.restoreAllMocks());
 const sent = (body: unknown) => body as { name: string; operations: Record<string, unknown>[] };
 
 /** The editor for a new variant, or for one stored with `operations`, resolved as `resolved`. */
-async function open(stored?: { operations: VariantOut['operations']; resolved: RecipeOut }) {
+async function open(
+  stored?: { operations: VariantOut['operations']; resolved: RecipeOut },
+  base = biscuits(),
+) {
   const at = '2026-12-02T00:00:00Z';
   const variant: VariantOut = {
     id: 'v1',
@@ -83,7 +87,7 @@ async function open(stored?: { operations: VariantOut['operations']; resolved: R
         { id: 'i-cocoa', name: 'Cocoa powder', aliases: [] },
       ],
     ],
-    'GET /api/recipes/r1': () => [200, biscuits()],
+    'GET /api/recipes/r1': () => [200, base],
     'GET /api/recipes/r1/variants/v1': () => [200, variant],
     'GET /api/recipes/r1/variants/v1/resolved': () => [200, stored?.resolved],
     'GET /api/recipes/r1/variants/v1/view': () => [
@@ -333,5 +337,153 @@ describe('what a stored variant sends', () => {
         portions: { sugar: { text: '1/2' } },
       },
     });
+  });
+});
+
+describe('the marks on the page (#377)', () => {
+  const rowOf = (name: string | RegExp) => screen.getByRole('listitem', { name });
+  const button = (name: string | RegExp) => screen.getByRole('button', { name });
+
+  it('counts each change, and an undone one leaves no operation', async () => {
+    const save = await open();
+    expect(button('Save variant')).toBeInTheDocument();
+    type(row('Ingredient', 1).getByLabelText('Amount'), '250');
+    expect(within(rowOf('Ingredient 1')).getByText('Changed')).toBeInTheDocument();
+    expect(rowOf('Ingredient 1')).toHaveTextContent('Was: 200 g Rolled oats');
+    expect(button('Save variant · 1 change')).toBeInTheDocument();
+    leaveOut('Ingredient', 3);
+    type(screen.getByLabelText('Work time (min)'), '20');
+    expect(screen.getByRole('group', { name: 'work time' })).toHaveTextContent('Was: 15 min');
+    leaveOut('Step', 1);
+    expect(button('Save variant · 4 changes')).toBeInTheDocument();
+
+    fireEvent.click(button('Undo the change to 250 g Rolled oats'));
+    expect(rowOf('Ingredient 1')).toHaveTextContent('200 g Rolled oats');
+    expect(button('Change 200 g Rolled oats')).toHaveFocus();
+    fireEvent.click(button(/^Undo the change to the work time/));
+    expect(screen.getByLabelText('Work time (min)')).toHaveValue('15');
+    expect(screen.getByLabelText('Work time (min)')).toHaveFocus();
+    fireEvent.click(button('Restore the step “Heat the oven.”'));
+    expect(button('Change step 1')).toHaveFocus();
+    fireEvent.click(button('Restore 90 g Brown sugar'));
+    expect(button('Change 90 g Brown sugar')).toHaveFocus();
+    expect(button('Save variant')).toBeInTheDocument();
+    expect(await save()).toEqual([]);
+  });
+
+  it('opens a row where the cook types, and closes it again when nothing was changed', async () => {
+    await open();
+    fireEvent.click(button('Change 110 g Butter, melted'));
+    const amount = within(rowOf('Ingredient 2')).getByLabelText('Amount');
+    expect(amount).toHaveFocus();
+    expect(within(rowOf('Ingredient 2')).getByText('No change yet')).toBeInTheDocument();
+    // Typed back to what it was: no change, and the inputs stay while they are being typed in.
+    type(amount, '11');
+    type(amount, '110');
+    expect(within(rowOf('Ingredient 2')).getByText('No change yet')).toBeInTheDocument();
+    expect(amount).toBeInTheDocument();
+    fireEvent.click(button('Close 110 g Butter, melted'));
+    expect(button('Change 110 g Butter, melted')).toHaveFocus();
+  });
+
+  it('moves focus to Restore when a row is left out, and on from an added one removed', async () => {
+    await open();
+    leaveOut('Ingredient', 2);
+    expect(button('Restore 110 g Butter, melted')).toHaveFocus();
+    // Its place is kept, between the lines around it, and the others are counted without it.
+    const names = within(screen.getByRole('region', { name: 'Ingredients' }))
+      .getAllByRole('listitem')
+      .map((item) => item.getAttribute('aria-label'));
+    expect(names).toEqual(['Ingredient 1', 'Left out: 110 g Butter, melted', 'Ingredient 2']);
+
+    fireEvent.click(button('Add an ingredient'));
+    expect(within(rowOf('Ingredient 3')).getByLabelText('Amount')).toHaveFocus();
+    expect(within(rowOf('Ingredient 3')).getByText('Added')).toBeInTheDocument();
+    fireEvent.click(button('Remove line 3'));
+    expect(button('Change 90 g Brown sugar')).toHaveFocus();
+  });
+
+  it('says what a step used where only that changed', async () => {
+    await open();
+    const stir = row('Step', 2);
+    fireEvent.click(stir.getByRole('checkbox', { name: '110 g Butter' }));
+    expect(rowOf('Step 2')).toHaveTextContent(
+      'Was: Stir it all together. · uses 200 g Rolled oats, 110 g Butter, 1/2 of 90 g Brown sugar',
+    );
+  });
+
+  it('says what an added row lacks, and puts the cook there', async () => {
+    await open();
+    fireEvent.click(button('Add an ingredient'));
+    fireEvent.click(button(/^Save variant/));
+    const added = within(rowOf('Ingredient 4'));
+    expect(await added.findByText('Choose an ingredient or recipe.')).toBeInTheDocument();
+    expect(added.getByRole('searchbox')).toHaveFocus();
+  });
+
+  it('has an input for every detail a variant can change', async () => {
+    await open();
+    const inputs = RECIPE_PATHS.filter((path) => RECIPE_FIELDS[path].inVariant);
+    expect(inputs.filter((path) => document.getElementById(`f-${path}`) === null)).toEqual([]);
+  });
+
+  it('is not held up by a field of the base it does not show', async () => {
+    // A yield whose separator the form would ask about: the base's to settle, not the variant's.
+    const save = await open(undefined, { ...biscuits(), yield_quantity: 1.125 });
+    type(row('Ingredient', 1).getByLabelText('Amount'), '250');
+    expect(await save()).toHaveLength(1);
+  });
+
+  it('marks a stored variant’s changes as it opens, and undoes a stored one', async () => {
+    const base = biscuits();
+    const half = { op: 'rescale_line' as const, line_id: 'oats', factor: 0.5 };
+    const operations: VariantOut['operations'] = [
+      half,
+      { op: 'remove_line', line_id: 'sugar' },
+      { op: 'remove_tag', tag_id: 't-biscuit' },
+      { op: 'set_meta', servings_low: 4, servings_high: null },
+    ];
+    const save = await open({
+      operations,
+      resolved: {
+        ...base,
+        servings_low: 4,
+        tags: [],
+        lines: [{ ...base.lines[0]!, quantity: 100, scaled_by: 0.5 }, base.lines[1]!],
+        steps: [
+          base.steps[0]!,
+          { ...base.steps[1]!, input_line_ids: ['oats', 'butter'], portions: {} },
+          base.steps[2]!,
+        ],
+      },
+    });
+    expect(button('Save variant · 4 changes')).toBeInTheDocument();
+    expect(within(rowOf('Ingredient 1')).getByText('Changed')).toBeInTheDocument();
+    expect(rowOf('Ingredient 1')).toHaveTextContent('scales the amount ×0.5');
+    expect(rowOf('Left out: 90 g Brown sugar')).toBeInTheDocument();
+    expect(rowOf('Left out: Biscuit')).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'servings' })).toHaveTextContent('Was: not set');
+
+    // The rescale leaves the amount's text as the base's: only the undo says it is to go.
+    fireEvent.click(button(/^Undo the change to 200 g Rolled oats/));
+    expect(button('Save variant · 3 changes')).toBeInTheDocument();
+    fireEvent.click(button('Restore the tag Biscuit'));
+    expect(button('Leave out the tag Biscuit')).toHaveFocus();
+    expect(await save()).toEqual([operations[1], operations[3]]);
+  });
+
+  it('asks before leaving when the only edit is an undone change the inputs do not show', async () => {
+    const base = biscuits();
+    await open({
+      operations: [{ op: 'rescale_line', line_id: 'oats', factor: 0.5 }],
+      resolved: {
+        ...base,
+        lines: [{ ...base.lines[0]!, quantity: 100, scaled_by: 0.5 }, ...base.lines.slice(1)],
+      },
+    });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    fireEvent.click(button(/^Undo the change to 200 g Rolled oats/));
+    fireEvent.click(screen.getByRole('link', { name: 'Cancel' }));
+    await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
   });
 });

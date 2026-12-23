@@ -49,11 +49,12 @@ def test_a_variant_made_in_its_editor_follows_a_later_base_edit(page: Page, serv
     expect(lines_of(page).nth(0)).to_contain_text('200 g')
     expect(lines_of(page).nth(1)).to_contain_text('150 g')
 
-    # The variant: half the sugar, 150 g → 75 g, typed into the base's form.
+    # The variant: half the sugar, 150 g → 75 g, typed into the base's line.
     page.get_by_role('link', name='New variant').click()
     page.get_by_label('Variant name').fill('Less sweet')
+    page.get_by_role('button', name=re.compile('^Change 150 g')).click()
     page.get_by_role('listitem', name='Ingredient 2').get_by_label('Amount').fill('75')
-    page.get_by_role('button', name='Create variant').click()
+    page.get_by_role('button', name='Save variant').click()
     page.wait_for_url(VARIANT_PAGE)
     variant_url = page.url.split('?')[0]
     expect(lines_of(page).nth(0)).to_contain_text('200 g')
