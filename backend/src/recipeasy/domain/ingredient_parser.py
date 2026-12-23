@@ -69,6 +69,7 @@ __all__ = [
     'ParsedLine',
     'amount_word',
     'parse_ingredient_line',
+    'starts_with_measure',
 ]
 
 MAX_LINE_LENGTH = 500
@@ -151,6 +152,18 @@ def parse_ingredient_line(text: str, *, customary: Customary | None = None) -> P
     if parts is None:
         return ParsedLine(text=text, status=ParseStatus.UNPARSED)
     return ParsedLine(text=text, status=ParseStatus.PARSED, **parts)
+
+
+def starts_with_measure(text: str) -> bool:
+    """Whether a line starts with a number and a unit, then more words: "1 cup plus 2 tbsp flour", not "2 cups".
+
+    True of a line whose whole amount `parse_ingredient_line` cannot read, so it can still be told for an ingredient.
+    """
+    line = text.strip()
+    if len(line) > MAX_LINE_LENGTH:
+        return False
+    read = _Parser(line, None)._amount_at(0)
+    return read is not None and _has_name(line, read[1])
 
 
 def amount_word(quantity_text: str | None) -> str | None:

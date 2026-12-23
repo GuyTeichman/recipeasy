@@ -414,3 +414,69 @@ def test_a_nutrition_panel_ends_an_ingredient_block():
 )
 def test_runs_that_only_look_like_ingredients_are_no_block_without_a_heading(text):
     assert text_draft(text).problem == NO_INGREDIENTS
+
+
+# ---- no ingredient line goes missing (typed text is the cook's own list) ----
+
+
+def line_texts(text, **options):
+    return [line['text'] for line in text_draft(text, **options).draft['lines']]
+
+
+def test_an_amount_that_cannot_be_read_does_not_end_a_block():
+    text = 'Ingredients\n1 cup plus 2 tbsp flour\n2 eggs\n1 cup + 1 tbsp milk'
+    assert line_texts(text) == ['1 cup plus 2 tbsp flour', '2 eggs', '1 cup + 1 tbsp milk']
+    assert line_texts(text, page=True) == ['1 cup plus 2 tbsp flour', '2 eggs', '1 cup + 1 tbsp milk']
+
+
+def test_an_unread_amount_counts_toward_a_list_with_no_heading():
+    text = '200 g sugar\n1 cup plus 2 tbsp flour\n1 tsp salt'
+    assert line_texts(text) == ['200 g sugar', '1 cup plus 2 tbsp flour', '1 tsp salt']
+
+
+@pytest.mark.parametrize('page', [False, True])
+def test_lines_with_no_amount_run_up_to_the_next_amount_or_the_method(page):
+    text = 'Ingredients\n2 cups flour\nsalt\npepper\nthyme\n2 eggs\nparsley\nchives\nMethod\nMix it all together well.'
+    expected = ['2 cups flour', 'salt', 'pepper', 'thyme', '2 eggs', 'parsley', 'chives']
+    assert line_texts(text, page=page) == expected
+
+
+def test_a_count_of_time_before_the_method_is_passed_over_not_the_end():
+    text = 'Ingredients\n4 servings\n2 cups flour\n30 minutes\n1 egg\nMethod\nMix it all together well.'
+    assert line_texts(text) == ['2 cups flour', '1 egg']
+
+
+def test_a_group_of_lines_with_no_amount_is_kept_with_its_label():
+    text = 'Ingredients\n2 cups flour\nFor serving:\nparsley\nlemon wedges\nMethod\nMix it all together well.'
+    draft = text_draft(text).draft
+    assert [(line['text'], line['group_label']) for line in draft['lines']] == [
+        ('2 cups flour', None),
+        ('parsley', 'For serving'),
+        ('lemon wedges', 'For serving'),
+    ]
+
+
+def test_a_typed_group_may_open_with_a_line_with_no_amount():
+    text = 'Salad\nFor the dressing:\njuice of half a lemon\n2 tbsp oil\nFor the salad:\n1 cucumber'
+    draft = text_draft(text).draft
+    assert [(line['text'], line['group_label']) for line in draft['lines']] == [
+        ('juice of half a lemon', 'For the dressing'),
+        ('2 tbsp oil', 'For the dressing'),
+        ('1 cucumber', 'For the salad'),
+    ]
+
+
+def test_typed_lines_after_a_blank_line_are_not_the_list():
+    text = 'Ingredients\n2 cups flour\nsalt\n\nMix it\nBake it'
+    assert line_texts(text) == ['2 cups flour', 'salt']
+
+
+def test_a_page_with_no_method_heading_does_not_take_its_footer_for_ingredients():
+    text = 'Ingredients\n2 cups flour\n1 egg\nShare this recipe\nFacebook\nAbout me\n12 comments'
+    assert line_texts(text, page=True) == ['2 cups flour', '1 egg']
+
+
+@pytest.mark.parametrize('page', [False, True])
+def test_a_line_between_two_amounts_is_kept_even_if_it_ends_in_a_stop(page):
+    text = 'Ingredients\n2 cups flour\nJuice of half a lemon.\n2 eggs'
+    assert line_texts(text, page=page) == ['2 cups flour', 'Juice of half a lemon.', '2 eggs']
