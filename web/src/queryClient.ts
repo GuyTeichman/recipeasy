@@ -1,5 +1,5 @@
 import { QueryClient } from '@tanstack/react-query';
-import { isOffline } from './offline/connection';
+import { isOffline, onConnectionChange } from './offline/connection';
 
 /** Failed attempts retried after the first, for a server error or a network failure. */
 export const MAX_RETRIES = 2;
@@ -27,4 +27,38 @@ export function createQueryClient(): QueryClient {
       mutations: { networkMode: 'always' },
     },
   });
+}
+
+/** How long to leave between two rounds of reading everything again. */
+export const RECONNECT_GAP_MS = 10_000;
+
+/**
+ * Read everything again once the server answers after being out of reach: what is on screen may be
+ * the offline copy, and nothing else says so once the banner is gone. What is not on screen is read
+ * when next shown. An open form keeps what is typed. At most every RECONNECT_GAP_MS: with one request
+ * failing among others that are answered, each round would otherwise start the next at once. Returns
+ * a function that stops it.
+ */
+export function refetchOnReconnect(client: QueryClient): () => void {
+  let wasOffline = isOffline();
+  let last = -Infinity;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const readAgain = () => {
+    last = Date.now();
+    void client.invalidateQueries();
+  };
+  const unsubscribe = onConnectionChange(() => {
+    const offline = isOffline();
+    if (offline) clearTimeout(timer);
+    else if (wasOffline) {
+      const wait = last + RECONNECT_GAP_MS - Date.now();
+      if (wait <= 0) readAgain();
+      else timer = setTimeout(readAgain, wait);
+    }
+    wasOffline = offline;
+  });
+  return () => {
+    unsubscribe();
+    clearTimeout(timer);
+  };
 }

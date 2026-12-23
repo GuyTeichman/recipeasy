@@ -10,8 +10,9 @@ export const OFFLINE_HEADER = 'X-Recipeasy-Offline';
 /** How long the network gets before a saved copy is shown instead; the network still finishes. */
 export const NETWORK_TIMEOUT_MS = 6000;
 /**
- * Sent by the page's own refresh of the copy: the worker passes it straight to the network, with no
- * timeout and no fallback, so a slow server is waited for instead of answered from the old copy.
+ * Sent by the page's own refresh of the copy, and by an editor that must start from what the server
+ * has now: the worker passes it straight to the network, with no timeout and no fallback, so a slow
+ * server is waited for instead of answered from the old copy.
  */
 export const SYNC_HEADER = 'X-Recipeasy-Sync';
 
