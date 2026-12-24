@@ -60,6 +60,7 @@ __all__ = [
     'is_foreign_letter',
     'is_whole_unit_name',
     'leading_amount',
+    'plain_number',
     'quantity_from_text',
     'quantity_text_problem',
     'range_low_end',
@@ -824,7 +825,7 @@ def quantity_from_text(
         thousands, decimal = readings
         raise QuantityTextError(
             f'{quantity_text!r} reads {_or(readings)}: '
-            f'write {_plain(thousands)}, or {_unambiguous(decimal)} for the decimal'
+            f'write {plain_number(thousands)}, or {_unambiguous(decimal)} for the decimal'
         )
     if readings[0] <= 0:
         raise QuantityTextError(_not_positive(quantity_text, readings))
@@ -857,7 +858,7 @@ def form_amount_text(quantity_text: str | None, quantity: float | None, unit: st
         or float(f'{quantity:.6g}') != quantity
     ):
         return quantity_text
-    return _plain(quantity)
+    return plain_number(quantity)
 
 
 def _too_large(quantity_text: str) -> str:
@@ -875,7 +876,7 @@ def _matching(readings: tuple[float, ...], quantity: float | None) -> float | No
     return next((r for r in readings if math.isclose(r, quantity, rel_tol=_TEXT_TOLERANCE)), None)
 
 
-def _plain(value: float) -> str:
+def plain_number(value: float) -> str:
     """A number in plain notation, every digit that round-trips and no trailing zeros: '1125', '1.5'."""
     text = format(Decimal(repr(value)), 'f')
     return text.rstrip('0').rstrip('.') if '.' in text else text
@@ -883,7 +884,7 @@ def _plain(value: float) -> str:
 
 def _unambiguous(value: float) -> str:
     """A decimal no reader takes for a thousands separator: three decimals get a fourth ('1.125' -> '1.1250')."""
-    text = _plain(value)
+    text = plain_number(value)
     return f'{text}0' if len(text.partition('.')[2]) == 3 and abs(value) >= 1 else text
 
 

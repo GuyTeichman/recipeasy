@@ -1,0 +1,177 @@
+[
+  {
+    "text": "175 g",
+    "quantity": 175,
+    "unit": "g",
+    "in_brackets": false,
+    "words": "175 g"
+  },
+  {
+    "text": "175",
+    "quantity": 175,
+    "unit": "g",
+    "in_brackets": false,
+    "words": "175 g"
+  },
+  {
+    "text": "175g",
+    "quantity": 175,
+    "unit": "g",
+    "in_brackets": false,
+    "words": "175g"
+  },
+  {
+    "text": "113.4",
+    "quantity": 113.4,
+    "unit": "g",
+    "in_brackets": false,
+    "words": "113.4 g"
+  },
+  {
+    "text": "2.25",
+    "quantity": 2.25,
+    "unit": "g",
+    "in_brackets": false,
+    "words": "2.25 g"
+  },
+  {
+    "text": "1250",
+    "quantity": 1250,
+    "unit": "g",
+    "in_brackets": false,
+    "words": "1250 g"
+  },
+  {
+    "text": "1/2 tsp (3g)",
+    "quantity": 3,
+    "unit": "g",
+    "in_brackets": true,
+    "words": "3 g"
+  },
+  {
+    "text": "1 stick (113.4 g)",
+    "quantity": 113.4,
+    "unit": "g",
+    "in_brackets": true,
+    "words": "113.4 g"
+  },
+  {
+    "text": "1 stick (113.39809 g)",
+    "quantity": 113.39809,
+    "unit": "g",
+    "in_brackets": true,
+    "words": "1 stick (113.39809 g)"
+  },
+  {
+    "text": "2 cups (475 ml)",
+    "quantity": 2,
+    "unit": "us_cup",
+    "in_brackets": false,
+    "words": "2 cups (475 ml)"
+  },
+  {
+    "text": null,
+    "quantity": 2.25,
+    "unit": "g",
+    "in_brackets": false,
+    "words": "2.25 g"
+  },
+  {
+    "text": "2-3",
+    "quantity": 3,
+    "unit": "us_cup",
+    "in_brackets": false,
+    "words": "2-3 cups"
+  },
+  {
+    "text": "1/2-1",
+    "quantity": 1,
+    "unit": "us_cup",
+    "in_brackets": false,
+    "words": "1/2-1 cup"
+  },
+  {
+    "text": "0,5",
+    "quantity": 0.5,
+    "unit": "us_cup",
+    "in_brackets": false,
+    "words": "0,5 cup"
+  },
+  {
+    "text": "½",
+    "quantity": 0.5,
+    "unit": "uk_pint",
+    "in_brackets": false,
+    "words": "½ UK pint"
+  },
+  {
+    "text": "2",
+    "quantity": 2,
+    "unit": "il_cup",
+    "in_brackets": false,
+    "words": "2 Israeli cups"
+  },
+  {
+    "text": "2",
+    "quantity": 2,
+    "unit": "il_tbsp",
+    "in_brackets": false,
+    "words": "2 tbsp"
+  },
+  {
+    "text": "4",
+    "quantity": 4,
+    "unit": "us_fl_oz",
+    "in_brackets": false,
+    "words": "4 fl oz"
+  },
+  {
+    "text": "2",
+    "quantity": 2,
+    "unit": "jars",
+    "in_brackets": false,
+    "words": "2 jars"
+  },
+  {
+    "text": "2 jars",
+    "quantity": 2,
+    "unit": "jars",
+    "in_brackets": false,
+    "words": "2 jars"
+  },
+  {
+    "text": "3",
+    "quantity": 3,
+    "unit": "egg",
+    "in_brackets": false,
+    "words": "3"
+  },
+  {
+    "text": "2",
+    "quantity": 2,
+    "unit": "x",
+    "in_brackets": false,
+    "words": "2"
+  },
+  {
+    "text": "3",
+    "quantity": 3,
+    "unit": null,
+    "in_brackets": false,
+    "words": "3"
+  },
+  {
+    "text": "a pinch",
+    "quantity": null,
+    "unit": null,
+    "in_brackets": false,
+    "words": "a pinch"
+  },
+  {
+    "text": null,
+    "quantity": null,
+    "unit": "g",
+    "in_brackets": false,
+    "words": ""
+  }
+]

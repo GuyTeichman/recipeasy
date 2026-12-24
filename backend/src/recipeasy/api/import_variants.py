@@ -22,10 +22,10 @@ from recipeasy.api.recipe_fields import Id, Name, VariantName
 from recipeasy.api.recipe_responses import RecipeOut
 from recipeasy.api.variant_portions import OperationIn, stored_operations
 from recipeasy.api.variants import OPERATIONS_DESCRIPTION, VariantOut
+from recipeasy.domain.display import entered_amount
 from recipeasy.domain.draft import MAX_LINES, MAX_STEPS
 from recipeasy.domain.patch import Operation
 from recipeasy.domain.recipe import IngredientLine, Recipe
-from recipeasy.domain.recipe_display import entered_amount
 from recipeasy.domain.variant_proposal import LineBasis, Problem, ProblemReason, StepBasis
 from recipeasy.repositories import recipes as recipes_repo
 from recipeasy.repositories import resolution as resolution_repo

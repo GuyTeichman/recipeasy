@@ -301,12 +301,12 @@ def test_a_draft_says_which_lines_it_was_read_without_and_where_they_sit():
 @pytest.mark.parametrize(
     ('amount', 'text'),
     [
-        # The unit in the text, run on to it, or only in its own field: one text.
+        # The unit in the text, or only in its own field: one text.
         ({'quantity_text': '175 g', 'quantity': 175, 'unit': 'g'}, '175 g plum puree'),
-        ({'quantity_text': '175g', 'quantity': 175, 'unit': 'g'}, '175 g plum puree'),
+        ({'quantity_text': '175g', 'quantity': 175, 'unit': 'g'}, '175g plum puree'),
         ({'quantity_text': '175', 'quantity': 175, 'unit': 'g'}, '175 g plum puree'),
         ({'quantity_text': '175', 'unit': 'g'}, '175 g plum puree'),
-        ({'quantity_text': '2-3', 'quantity': 3, 'unit': 'us_cup'}, '2\u20133 cups plum puree'),
+        ({'quantity_text': '2-3', 'quantity': 3, 'unit': 'us_cup'}, '2-3 cups plum puree'),
         ({'quantity_text': '2', 'quantity': 2, 'unit': 'jars'}, '2 jars plum puree'),
         ({'quantity_text': '2 jars', 'quantity': 2, 'unit': 'jars'}, '2 jars plum puree'),
         # No unit, no number, an amount that cannot be read, or none at all: as it is written.

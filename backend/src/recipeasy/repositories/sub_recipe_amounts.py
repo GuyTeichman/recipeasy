@@ -13,6 +13,7 @@ from typing import Any
 
 from recipeasy.domain.errors import InUseError, InvalidFieldError
 from recipeasy.domain.patch import Operation, meta_overrides, parse_operations
+from recipeasy.domain.ranges import plain_number
 from recipeasy.domain.recipe import ExtraYield, IngredientLine, Recipe, takes_multiple
 from recipeasy.domain.scaling import (
     IncompatibleYieldError,
@@ -24,6 +25,10 @@ from recipeasy.domain.scaling import (
 )
 
 ExtraPairs = tuple[tuple[float, str], ...]
+
+SAME_WEIGHT = 0.01
+"""How far apart, relatively, a yield and a measured weight may be and still say one weight: 1%. A cook who makes 1 lb
+(453.6 g) reads 454 g on the scale, or rounds 505 g to 500 g; a line moving between the two takes as much as before."""
 
 
 def check_sub_recipe_amounts(conn: sqlite3.Connection, recipe: Recipe) -> None:
@@ -167,17 +172,35 @@ def _stranded(users: list[_AmountUser], title: str, old: Yield, new: Yield) -> l
     return [user for user in users if problem(user, old) is None and problem(user, new) is not None]
 
 
-def _reread(
-    users: list[_AmountUser], old: Yield, new: Yield, *, weight_set_or_cleared: bool = False
-) -> list[_AmountUser]:
+@dataclass(frozen=True)
+class _Whole:
+    """What the whole recipe weighs to a line by weight: `grams`, by its measured weight, or by a yield."""
+
+    grams: float
+    measured_weight_g: float | None
+    by_measured_weight: bool
+
+
+@dataclass(frozen=True)
+class _Reread:
+    """A user whose amount is read another way (`_reread`); for a weight taken from the measured weight before or
+    after the edit, what the whole recipe weighed to it, and would."""
+
+    user: _AmountUser
+    before: _Whole | None = None
+    after: _Whole | None = None
+
+
+def _reread(users: list[_AmountUser], old: Yield, new: Yield, *, weight_set_or_cleared: bool = False) -> list[_Reread]:
     """The users whose amount is read another way under the new yields, and so takes a different amount of the recipe:
     a share of the yield before and a multiple after, or the reverse, or a share of another yield, where the old
     ones held two it fits (``scaling.fits_two_yields``: "6 cookie" of 12 "cookie", once only 24 "cookies" are left).
     Where it fits one, that yield's new count is the cook's to change: "1 loaf" of 1 loaf, then of 2 loaves.
 
-    So is a weight that moves between a yield and a measured weight stored already ("250 g" of a recipe making 500 g and
-    weighed at 1000 g, once it makes 2 layers, #407). A measured weight given in the same edit is the cook's own new
-    number, unless `weight_set_or_cleared` says that this is all the edit does (a variant's): every line then counts.
+    A weight that moves between a yield and a measured weight is read another way too ("250 g" of a recipe making 500 g
+    and weighed at 1000 g, once it makes 2 layers, #407), unless the two agree within `SAME_WEIGHT`. A measured weight
+    given in the same edit counts as the cook's own new number only when none was stored before. A variant's weight
+    set or cleared is an edit of nothing else (`weight_set_or_cleared`), so every line then counts.
 
     "1 batch" of 2 batches is half the recipe, and of 24 cookies one whole recipe: both convert, so nothing else
     would say that the line now takes twice as much. Of 1 batch it is one whole recipe either way, so that edit is
@@ -185,7 +208,7 @@ def _reread(
     ("as needed") takes no amount to change.
     """
 
-    def differs(user: _AmountUser, quantity: float) -> bool:
+    def reread(user: _AmountUser, quantity: float) -> _Reread | None:
         unit = user.unit
         yields_before, yields_after = (
             {
@@ -197,17 +220,28 @@ def _reread(
             for amount, yield_unit, weight, extras in (old, new)
         )
         same_kind = takes_multiple(unit, old[1]) == takes_multiple(unit, new[1])
-        moved = old[2](user) is not None and _measured(unit, yields_before) != _measured(unit, yields_after)
+        by_weight = _measured(unit, yields_before), _measured(unit, yields_after)
+        crosses = by_weight[0] != by_weight[1]
+        moved = crosses and old[2](user) is not None
         if not weight_set_or_cleared and same_kind and not moved and not fits_two_yields(unit, **yields_before):
-            return False
+            return None
         try:
             before = sub_recipe_factor(quantity, unit, **yields_before)
             after = sub_recipe_factor(quantity, unit, **yields_after)
         except (NoYieldError, IncompatibleYieldError):
-            return False  # no factor at all: `_stranded` answers for that
-        return not math.isclose(before, after)
+            return None  # no factor at all: `_stranded` answers for that
+        if math.isclose(before, after, rel_tol=SAME_WEIGHT if crosses else 1e-9):
+            return None
+        if not any(by_weight):
+            return _Reread(user)
+        wholes = (
+            _Whole(1 / sub_recipe_factor(1, 'g', **y), y['measured_weight_g'], y_by_weight)
+            for y, y_by_weight in zip((yields_before, yields_after), by_weight, strict=True)
+        )
+        return _Reread(user, *wholes)
 
-    return [user for user in users if user.quantity is not None and differs(user, user.quantity)]
+    found = (reread(user, user.quantity) for user in users if user.quantity is not None)
+    return [one for one in found if one is not None]
 
 
 def _measured(unit: str | None, yields: dict[str, Any]) -> bool:
@@ -220,15 +254,17 @@ def _refuse_stranding(
     changed: str,
     *,
     weigh: str | None,
-    reread: Sequence[_AmountUser] = (),
+    reread: Sequence[_Reread] = (),
+    of_variant: bool = False,
+    recipe_weight: float | None = None,
 ) -> None:
     """Raise InUseError naming the stranded users, and those `reread` (see `_reread`), in order; `weigh` names what a
-    measured weight would serve."""
+    measured weight would serve. `of_variant` and `recipe_weight` are for `_weights_differ`."""
     # Said of both kinds when any is reread: an amount that no longer converts does not mean the same either.
     why = f'that its new {changed} cannot be converted to or scaled from'
     if reread:
         why = f'that would not mean the same with its new {changed}'
-    refused = [*stranded, *reread]
+    refused = [*stranded, *(one.user for one in reread)]
     if not refused:
         return
     names = sorted({user.name for user in refused if not user.in_variant})
@@ -244,10 +280,37 @@ def _refuse_stranding(
     hint = ''
     if weigh is not None and any(is_weight_unit(user.unit) for user in stranded):
         hint = f', or give {weigh} a measured weight'
+    cause = '' if stranded else _weights_differ(reread, of_variant, recipe_weight)
     raise InUseError(
-        f'{", ".join(names)} {takes} an amount of {what} {why}; '
-        f'change {which} first (a multiple, unit "x", works with any yield){hint}'
+        f'{", ".join(names)} {takes} an amount of {what} {why}{cause or ";"} '
+        f'{"Change" if cause.endswith(".") else "change"} {which} first (a multiple, unit "x", works with any yield)'
+        f'{hint}'
     )
+
+
+def _weights_differ(reread: Sequence[_Reread], of_variant: bool, recipe_weight: float | None) -> str:
+    """Why weights would be taken from another whole, and the weight that keeps the amounts; '' when the lines do not
+    all share one cause.
+
+    `of_variant` says the edit is of a variant, which sets only its measured weight, and `recipe_weight` is the
+    measured weight an edited recipe would have: a line whose variant has its own is not helped by another.
+    """
+    causes = {(one.before, one.after) for one in reread}
+    if len(causes) != 1:
+        return ''
+    [(before, after)] = causes
+    if before is None or after is None:
+        return ''
+    old, new = (plain_number(round(whole.grams, 1)) for whole in (before, after))
+    by_old, by_new = ('its measured weight' if w.by_measured_weight else 'its yield' for w in (before, after))
+    if of_variant and before.by_measured_weight and after.by_measured_weight:
+        by_new = "the base recipe's measured weight"  # a variant's own, cleared
+    cause = f': the whole recipe counted as {old} g ({by_old}) and would count as {new} g ({by_new}).'
+    if of_variant or (after.by_measured_weight and after.measured_weight_g == recipe_weight):
+        return f'{cause} A measured weight of {old} g keeps the amounts; or'
+    if not after.by_measured_weight:
+        return f'{cause} A yield of {old} g keeps the amounts; or'
+    return cause
 
 
 def check_yield_still_serves_users(conn: sqlite3.Connection, recipe: Recipe) -> None:
@@ -287,14 +350,14 @@ def check_yield_still_serves_users(conn: sqlite3.Connection, recipe: Recipe) -> 
     what = ' and '.join(name for name, differs in changed if differs)
     weigh = repr(recipe.title) if new_weight is None else None
     reread = _reread(users, old_yields, new_yields)
-    _refuse_stranding(stranded, repr(recipe.title), what, weigh=weigh, reread=reread)
+    _refuse_stranding(stranded, repr(recipe.title), what, weigh=weigh, reread=reread, recipe_weight=new_weight)
 
 
 def check_variant_weight_still_serves_users(
     conn: sqlite3.Connection, variant_id: str, name: str, old: Sequence[Operation], new: Sequence[Operation]
 ) -> None:
     """Refuse a variant edit whose new measured weight strands an amount line that takes that variant, or, being set
-    or cleared beside an extra yield by weight, changes how much of the variant the line takes (#407).
+    beside an extra yield by weight, or cleared, changes how much of the variant the line takes (#407).
 
     The line may choose the variant itself, or be switched to it by another variant's patch. InUseError names them.
     """
@@ -314,10 +377,10 @@ def check_variant_weight_still_serves_users(
     old_yields = (*yield_, lambda _: old_weight, extras)
     new_yields = (*yield_, lambda _: new_weight, extras)
     stranded = _stranded(users, base['title'], old_yields, new_yields)
-    # Another value of a weight it keeps is the cook's own new number.
-    kept = old_weight is not None and new_weight is not None
-    reread = [] if kept else _reread(users, old_yields, new_yields, weight_set_or_cleared=True)
-    _refuse_stranding(stranded, title, 'measured weight', weigh=None, reread=reread)
+    # Another number typed is the cook's own; the base's, once the variant's is cleared, is not.
+    typed = old_weight is not None and meta_overrides(new).get('measured_weight_g') is not None
+    reread = [] if typed else _reread(users, old_yields, new_yields, weight_set_or_cleared=True)
+    _refuse_stranding(stranded, title, 'measured weight', weigh=None, reread=reread, of_variant=True)
 
 
 def check_switch_amount(

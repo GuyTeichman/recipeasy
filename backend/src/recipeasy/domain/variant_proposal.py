@@ -35,6 +35,7 @@ from enum import StrEnum
 from typing import Any, Literal
 
 from recipeasy.domain.catalogue import Tag
+from recipeasy.domain.display import entered_amount
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.limits import MAX_DURATION_S, MAX_QUANTITY_TEXT, MAX_SCALE_FACTOR, MIN_SCALE_FACTOR
 from recipeasy.domain.names import fold, name_key
@@ -62,7 +63,6 @@ from recipeasy.domain.portions import read_portion
 from recipeasy.domain.ranges import form_amount_text, range_low_end
 from recipeasy.domain.recipe import ExtraYield, IngredientLine, Portion, Recipe, Step, is_multiple_unit
 from recipeasy.domain.recipe import quantity_given_by_text as _quantity_given_by_text
-from recipeasy.domain.recipe_display import entered_amount
 from recipeasy.domain.units import UnknownUnitError, get_unit
 
 __all__ = [

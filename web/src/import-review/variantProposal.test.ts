@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import worded from '../../../backend/tests/fixtures/amounts/worded.json';
 import {
   type Draft,
   DraftTagKind,
@@ -11,6 +12,7 @@ import {
   batchBody,
   batchNeeds,
   detailRows,
+  draftLineText,
   pairedWith,
   pairQuestions,
   NO_PAIRS,
@@ -802,4 +804,22 @@ describe('the cook’s pairings, kept while drafts change (#323)', () => {
     const other = cocoaProposal({ not_expressed: ['yield'] });
     expect(proposalSignature(other)).not.toBe(proposalSignature(cocoaProposal()));
   });
+});
+
+describe('draftLineText', () => {
+  // The server's "Was:" is held to the same table (`entered_amount`, domain/display.py).
+  it.each(worded)(
+    'says $text in $unit as $words',
+    ({ text, quantity, unit, in_brackets, words }) => {
+      const line = {
+        text: 'as written',
+        quantity_text: text,
+        quantity,
+        unit,
+        amount_in_brackets: in_brackets,
+        ingredient_id: 'i-butter',
+      };
+      expect(draftLineText(line, NAMES, TITLES)).toBe(`${words} Butter`.trim());
+    },
+  );
 });

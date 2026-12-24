@@ -276,24 +276,38 @@ IN_GRAMS = {'yield_quantity': 500, 'yield_unit': 'g'}
 IN_LAYERS = {'yield_quantity': 2, 'yield_unit': 'layers'}
 
 
+FROM_YIELD = 'counted as 500 g (its yield) and would count as 1000 g (its measured weight). A measured weight of 500 g'
+TO_YIELD = 'counted as 1000 g (its measured weight) and would count as 500 g (its yield). A yield of 1000 g'
+
+
 @pytest.mark.parametrize(
-    ('before', 'after', 'takes'),
+    ('before', 'after', 'takes', 'changed', 'why', 'keeping'),
     [
         # 250 g of the 500 g yield is half, 240 g of flour; of the 1000 g measured weight it would be a quarter, 120 g.
-        (IN_GRAMS, IN_LAYERS, (0.5, '240 g')),
+        (IN_GRAMS, IN_LAYERS, (0.5, '240 g'), 'yield', FROM_YIELD, IN_LAYERS | {'measured_weight_g': 500}),
         # And back: a quarter would become half.
-        (IN_LAYERS, IN_GRAMS, (0.25, '120 g')),
+        (IN_LAYERS, IN_GRAMS, (0.25, '120 g'), 'yield', TO_YIELD, IN_GRAMS | {'yield_quantity': 1000}),
         # The measured weight cleared in the same edit, its line left to the new yield.
-        (IN_LAYERS, IN_GRAMS | {'measured_weight_g': None}, (0.25, '120 g')),
+        (
+            IN_LAYERS,
+            IN_GRAMS | {'measured_weight_g': None},
+            (0.25, '120 g'),
+            'yield and measured weight',
+            TO_YIELD,
+            {'yield_quantity': 1000, 'yield_unit': 'g', 'measured_weight_g': None},
+        ),
         (
             IN_LAYERS,
             {'measured_weight_g': None, 'extra_yields': [{'quantity': 500, 'unit': 'g'}]},
             (0.25, '120 g'),
+            'extra yields and measured weight',
+            TO_YIELD,
+            {'measured_weight_g': None, 'extra_yields': [{'quantity': 1000, 'unit': 'g'}]},
         ),
     ],
 )
 def test_a_yield_edit_that_moves_a_weight_to_or_from_the_stored_measured_weight_is_refused(
-    client, before, after, takes
+    client, before, after, takes, changed, why, keeping
 ):
     dough = weighed_dough(client, **before, measured_weight_g=1000)
     pie = pie_of(client, dough, '250 g')
@@ -301,11 +315,19 @@ def test_a_yield_edit_that_moves_a_weight_to_or_from_the_stored_measured_weight_
 
     path = f'/api/recipes/{dough["id"]}'
     refused = put(client, path, replace_body(dough, **after), status=409)
-    assert refused['detail'].startswith("'Invented pie' takes an amount of 'Invented dough' that would not mean the")
-    # A measured weight is no way out: the recipe has one, or the line already converts.
-    assert 'give' not in refused['detail']
+    assert refused['detail'] == (
+        "'Invented pie' takes an amount of 'Invented dough' that would not mean the same with its new "
+        f'{changed}: '
+        f'the whole recipe {why} keeps the amounts; or change that recipe first (a multiple, unit "x", works with any '
+        'yield)'
+    )
     assert get(client, path)['revision'] == dough['revision']
     assert taken(client, pie) == takes
+
+    # The weight the message names keeps the amounts, so that edit is saved; then back, for the other way.
+    put(client, path, replace_body(dough, **keeping))
+    assert taken(client, pie) == takes
+    put(client, path, replace_body(dough, extra_yields=[]))
 
     # The line asked for as a multiple instead, the edit goes through and the pie takes as much as before.
     factor, _ = takes
@@ -341,6 +363,59 @@ def test_an_edit_that_leaves_a_weight_where_it_was_taken_from_is_saved(client, b
     assert taken(client, pie) == takes
 
 
+@pytest.mark.parametrize(
+    ('made', 'measured', 'line', 'status', 'takes'),
+    [
+        # 1 lb is 453.59 g, so 8 oz of it is half; of 454 g, 226.8 g is 0.49955: the scale's rounding, 239.8 g of flour.
+        ((1, 'lb'), 454, ('8 oz', 'oz'), 200, (226.796 / 454, '240 g')),
+        # 250 g of 505 g is 0.49505, 0.99% less than half: 237.6 g of the 480 g. Of 506 g, 1.19% less: refused.
+        ((500, 'g'), 505, ('250 g', 'g'), 200, (250 / 505, '238 g')),
+        ((500, 'g'), 506, ('250 g', 'g'), 409, (0.5, '240 g')),
+        ((500, 'g'), 496, ('250 g', 'g'), 200, (250 / 496, '242 g')),  # 0.8% more: 241.9 g
+        ((500, 'g'), 494, ('250 g', 'g'), 409, (0.5, '240 g')),
+    ],
+)
+def test_a_yield_and_a_measured_weight_within_a_scales_rounding_are_one_weight(
+    client, made, measured, line, status, takes
+):
+    dough = weighed_dough(client, yield_quantity=made[0], yield_unit=made[1], measured_weight_g=measured)
+    body = {'sub_recipe_id': dough['id'], 'quantity_text': line[0], 'unit': line[1]}
+    pie = post(client, '/api/recipes', {'title': 'Invented pie', 'lines': [body]})
+    assert taken(client, pie) == (0.5, '240 g')
+    put(client, f'/api/recipes/{dough["id"]}', replace_body(dough, **IN_LAYERS), status=status)
+    assert taken(client, pie) == (pytest.approx(takes[0], rel=1e-5), takes[1])
+
+
+def test_clearing_a_variants_own_weight_is_refused_when_its_bases_would_change_what_a_line_takes(client):
+    # 300 g of the variant's own 1000 g is 0.3 of it, 144 g of flour; of the base's 800 g it is 0.375, 180 g.
+    dough = weighed_dough(client, **IN_LAYERS, measured_weight_g=800)
+    variants = f'/api/recipes/{dough["id"]}/variants'
+
+    def body(**weight):
+        return {'name': 'Weighed', 'operations': [{'op': 'set_meta', 'complexity': 3, **weight}]}
+
+    weighed = post(client, variants, body(measured_weight_g=1000))
+    pie = pie_of(client, dough, '300 g', weighed['id'])
+    assert taken(client, pie) == (0.3, '144 g')
+    refused = put(client, f'{variants}/{weighed["id"]}', body(), status=409)
+    assert refused['detail'] == (
+        "'Invented pie' takes an amount of variant 'Weighed' of 'Invented dough' that would not mean the same with its "
+        'new measured weight: the whole recipe counted as 1000 g (its measured weight) and would count as 800 g (the '
+        "base recipe's measured weight). A measured weight of 1000 g keeps the amounts; or change that recipe first "
+        '(a multiple, unit "x", works with any yield)'
+    )
+    assert taken(client, pie) == (0.3, '144 g')
+    # Another number typed is the cook's own: 300 of 1200 is a quarter. Then the base's, so clearing changes nothing;
+    # and one typed where there was none of its own.
+    put(client, f'{variants}/{weighed["id"]}', body(measured_weight_g=1200))
+    assert taken(client, pie) == (0.25, '120 g')
+    put(client, f'{variants}/{weighed["id"]}', body(measured_weight_g=800))
+    put(client, f'{variants}/{weighed["id"]}', body())
+    assert taken(client, pie) == (0.375, '180 g')
+    put(client, f'{variants}/{weighed["id"]}', body(measured_weight_g=1200))
+    assert taken(client, pie) == (0.25, '120 g')
+
+
 def test_a_variants_weight_set_or_cleared_beside_an_extra_weight_is_refused_when_it_changes_what_a_line_takes(client):
     # 300 g of the variant weighed at 1000 g is 0.3 of it, 144 g of flour; of the 900 g extra yield, 1/3, 160 g.
     dough = weighed_dough(client, **IN_LAYERS, extra_yields=[{'quantity': 900, 'unit': 'g'}])
@@ -357,7 +432,9 @@ def test_a_variants_weight_set_or_cleared_beside_an_extra_weight_is_refused_when
     refused = put(client, f'{variants}/{weighed["id"]}', body('Weighed'), status=409)
     assert refused['detail'] == (
         "'Invented pie' takes an amount of variant 'Weighed' of 'Invented dough' that would not mean the same with its "
-        'new measured weight; change that recipe first (a multiple, unit "x", works with any yield)'
+        'new measured weight: the whole recipe counted as 1000 g (its measured weight) and would count as 900 g (its '
+        'yield). A measured weight of 1000 g keeps the amounts; or change that recipe first (a multiple, unit "x", '
+        'works with any yield)'
     )
     assert taken(client, pie) == (0.3, '144 g')
     # Another weight is the cook's own new number: 300 of 1200 is a quarter. Then 900 g, as the extra yield says, so

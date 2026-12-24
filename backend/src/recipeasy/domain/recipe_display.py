@@ -52,7 +52,6 @@ __all__ = [
     'ShownStep',
     'ShownSubRecipe',
     'ShownTranslation',
-    'entered_amount',
     'line_amount',
     'shown_contents',
     'shown_recipe',
@@ -373,12 +372,6 @@ def line_amount(
                 return LineAmount(count.text, count.note, weight)
             return LineAmount(named[0].text, count.note, weight, named[1])
     return _amount(line, units, ingredient, region, spoons=spoons)
-
-
-def entered_amount(line: IngredientLine) -> str | None:
-    """A line's amount and unit in a few words, as the recipe page shows it as entered: "175 g" whether its text is
-    "175 g" or "175". An amount with no number is its text ("a pinch"); None without either."""
-    return line_amount(line, DisplayPreference.AS_ENTERED, None, None).text or line.quantity_text
 
 
 def _display_name(
