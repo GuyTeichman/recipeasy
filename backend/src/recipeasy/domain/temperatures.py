@@ -134,6 +134,7 @@ _CHANGE_AFTER = re.compile(
     r'(?i)\s{0,3}(?:or\s+(?:so|more)\s+)?(?:/\s?(?:min|h)|too\s|per\s|a\s+(?:minute|time)|at a time|either\s|apart|'
     r'(?:lower|higher|less|more|hotter|cooler|warmer|colder|hot|early|late|off|of|above|below|short|shy|difference|drops?|'
     r'rise|jump|swing|gap|increments?|intervals?|steps?|weniger|mehr|kühler|kälter|wärmer|heißer|höher|niedriger)\b'
+    r'|away\b|(?:under|over|from|beyond)\s+(?:(?:the|your|its)\s+)?(?:target|final|desired|ideal|done|doneness)\b'
     r'|de\s+(?:plus|moins)\b|פחות|יותר|נמוך|גבוה)'
 )
 _SMALL_C, _SMALL_F = 30, 55  # the largest usual difference

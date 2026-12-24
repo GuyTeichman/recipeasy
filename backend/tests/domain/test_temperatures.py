@@ -13,6 +13,10 @@ from recipeasy.domain.display import DisplayPreference
 from recipeasy.domain.temperatures import show_step, temperature_scale
 
 C_TO_F = [
+    # "over", "under" and "from" with no target after them: 82 -> 179.6; 118 -> 244.4; 74 -> 165.2
+    ('Heat the custard to 82°C over a low heat.', 'Heat the custard to 180°F over a low heat.'),
+    ('Bring the syrup to 118°C over medium heat.', 'Bring the syrup to 244°F over medium heat.'),
+    ('Keep the core at 74°C under foil.', 'Keep the core at 165°F under foil.'),
     # Oven: 180 -> 356 -> 355; 160 -> 320; 200 -> 392 -> 390; 170 -> 338 -> 340
     ('Bake at 180°C.', 'Bake at 355°F.'),
     ('Bake at 180 °C.', 'Bake at 355 °F.'),
@@ -162,6 +166,13 @@ F_TO_C = [
 ]
 
 AS_WRITTEN = [
+    # How far from a target, not a level.
+    'Take the roast out when the internal temperature is 5°C under your target, then rest.',
+    'Take the beef out when the internal temperature is 5°C from your target.',
+    'Roast at 200°C until the internal temperature is 5°C under the target.',
+    'Remove from the oven when the core is 5-8°C away from the target temperature.',
+    'Pull the meat when it is 5°C from done and let it rest.',
+    'Stop when the internal temperature is 3°C over the final temperature.',
     # Both scales given: the source's own numbers.
     'Bake at 350°F (175°C).',
     'Bake at 180 C/350 F.',
