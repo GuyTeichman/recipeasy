@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import worded from '../../../backend/tests/fixtures/amounts/worded.json';
 import {
   type Draft,
   DraftTagKind,
@@ -181,6 +182,11 @@ describe('a proposal as the review shows it', () => {
     expect(text(null)).toBe('2 tbsp Invented lemon curd');
     expect(text('v-lime')).toBe('2 tbsp Invented lemon curd (Lime)');
     expect(text('v-gone')).toBe('2 tbsp Invented lemon curd (one of its variants)');
+    // With the unit when only the unit field has it, as the base's line beside it (#429).
+    const weighed = { ...curd, quantity_text: '300', quantity: 300, unit: 'g' };
+    expect(
+      draftLineText({ ...weighed, sub_recipe_variant_id: 'v-lime' }, NAMES, TITLES, VARIANTS),
+    ).toBe('300 g Invented lemon curd (Lime)');
   });
 
   it('names each line and step as kept, changed, replaced, added or removed, beside the base', () => {
@@ -817,4 +823,22 @@ describe('the cook’s pairings, kept while drafts change (#323)', () => {
     const other = cocoaProposal({ not_expressed: ['yield'] });
     expect(proposalSignature(other)).not.toBe(proposalSignature(cocoaProposal()));
   });
+});
+
+describe('draftLineText', () => {
+  // The server's "Was:" is held to the same table (`entered_amount`, domain/display.py).
+  it.each(worded)(
+    'says $text in $unit as $words',
+    ({ text, quantity, unit, in_brackets, words }) => {
+      const line = {
+        text: 'as written',
+        quantity_text: text,
+        quantity,
+        unit,
+        amount_in_brackets: in_brackets,
+        ingredient_id: 'i-butter',
+      };
+      expect(draftLineText(line, NAMES, TITLES, VARIANTS)).toBe(`${words} Butter`.trim());
+    },
+  );
 });

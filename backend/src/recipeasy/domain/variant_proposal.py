@@ -35,6 +35,7 @@ from enum import StrEnum
 from typing import Any, Literal
 
 from recipeasy.domain.catalogue import Tag
+from recipeasy.domain.display import entered_amount
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.limits import MAX_DURATION_S, MAX_QUANTITY_TEXT, MAX_SCALE_FACTOR, MIN_SCALE_FACTOR
 from recipeasy.domain.names import fold, name_key
@@ -59,7 +60,7 @@ from recipeasy.domain.patch import (
     parse_operations,
 )
 from recipeasy.domain.portions import read_portion
-from recipeasy.domain.ranges import range_low_end
+from recipeasy.domain.ranges import form_amount_text, range_low_end
 from recipeasy.domain.recipe import ExtraYield, IngredientLine, Portion, Recipe, Step, is_multiple_unit
 from recipeasy.domain.recipe import quantity_given_by_text as _quantity_given_by_text
 from recipeasy.domain.units import UnknownUnitError, get_unit
@@ -276,7 +277,7 @@ def unread_lines(draft: Mapping[str, Any], reading: DraftReading) -> tuple[Unrea
         text = raw.get('text') or raw.get('name') or f'line {problem.index + 1}'
         if problem.reason is ProblemReason.NO_INGREDIENT and raw.get('name'):
             # As the cook has it now: the amount may have been edited since the source's words were read.
-            text = ' '.join(part for part in (raw.get('quantity_text'), raw['name']) if part)
+            text = ' '.join(part for part in (_raw_amount(raw), raw['name']) if part)
             text += f', {raw["prep_note"]}' if raw.get('prep_note') else ''
             text += ' (optional)' if raw.get('optional') else ''
         before = [
@@ -286,6 +287,23 @@ def unread_lines(draft: Mapping[str, Any], reading: DraftReading) -> tuple[Unrea
             UnreadLine(problem.index, text, problem.reason, before[-1] if before else None, raw.get('group_label'))
         )
     return tuple(found)
+
+
+def _raw_amount(raw: Mapping[str, Any]) -> str | None:
+    """A draft line's amount and unit, as `entered_amount` says them; its text when that gives no usable number."""
+    quantity = raw.get('quantity')
+    if quantity is None:
+        try:
+            quantity = _quantity_given_by_text(raw.get('quantity_text'), raw.get('unit'), sub_recipe=False, loc=())
+        except InvalidFieldError:
+            return raw.get('quantity_text')
+    elif not (math.isfinite(quantity) and quantity > 0):
+        return raw.get('quantity_text')
+    return entered_amount(
+        IngredientLine(
+            id='', position=0, quantity_text=raw.get('quantity_text'), quantity=quantity, unit=raw.get('unit')
+        )
+    )
 
 
 def _unsure_parts(raw: Mapping[str, Any]) -> list[str]:
@@ -333,7 +351,7 @@ def _read_line(raw: Mapping[str, Any], index: int, line_id: str, problems: list[
         id=line_id,
         position=0,
         group_label=raw.get('group_label'),
-        quantity_text=raw.get('quantity_text'),
+        quantity_text=form_amount_text(raw.get('quantity_text'), quantity, raw.get('unit')),
         quantity=quantity,
         unit=raw.get('unit'),
         item_size=raw.get('item_size'),

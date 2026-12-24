@@ -10,6 +10,7 @@ import type {
   StepPairIn,
   VariantProposalOut,
 } from '../api/generated/recipeasy.schemas';
+import { amountInWords, preciseMeasure } from '../recipe-form/amountText';
 import { MAX_TITLE, minutes, sentence, titleProblem } from '../recipe-form/draft';
 import { recipeWithVariant } from '../recipe-form/lineLabel';
 import { nameKey } from '../recipe-form/names';
@@ -71,7 +72,12 @@ export function draftLineText(
     line.name ??
     null;
   if (what === null) return line.text;
-  let text = [line.quantity_text, what].filter(Boolean).join(' ');
+  // As the server says the base's line, so that "Was" and "Now" compare.
+  const precise = preciseMeasure(line);
+  const typed = precise === null ? line.quantity_text : null;
+  const amount = typed || (line.quantity == null ? '' : String(line.quantity));
+  const said = amount && amountInWords(amount, line.unit, line.quantity);
+  let text = [said, what].filter(Boolean).join(' ');
   if (line.prep_note) text += `, ${line.prep_note}`;
   return line.optional ? `${text} (optional)` : text;
 }
