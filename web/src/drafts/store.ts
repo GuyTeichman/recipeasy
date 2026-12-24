@@ -56,9 +56,18 @@ export interface LocalDraft {
   yours?: FieldChange[];
   /**
    * Once the recipe is saved and photos are still to go (state `photos_pending`): where they go.
-   * The recipe's revision after the last write of this upload, and each form step's stored id.
+   * The last revision at which the recipe's photo was one the cook knows of (none, the draft's own
+   * start, or `toldPhoto`), so its photo sent for that one is refused if another was set since; and
+   * each form step's stored id.
    */
-  saved?: { recipeId: string; title: string; revision: number; stepIds: Record<string, string> };
+  saved?: {
+    recipeId: string;
+    title: string;
+    revision: number;
+    stepIds: Record<string, string>;
+    /** The `photo_url` of a photo set elsewhere that the cook was told of (#404). Absent: none. */
+    toldPhoto?: string;
+  };
   createdAt: string;
   updatedAt: string;
 }

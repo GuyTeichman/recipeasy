@@ -227,7 +227,12 @@ async function afterSave(draft: LocalDraft, recipe: RecipeOut, api: UploadApi) {
       return id === undefined ? [] : [[step.key, id]];
     }),
   );
-  const saved = { recipeId: recipe.id, title: recipe.title, revision: recipe.revision, stepIds };
+  // Found saved already, it may have been given a photo elsewhere since: then the photo is sent for the
+  // revision this draft knew (a new recipe's first is 1), which the server refuses, and the cook is told.
+  const revision = knownPhoto(draft, recipe, undefined)
+    ? recipe.revision
+    : (draft.baseRevision ?? 1);
+  const saved = { recipeId: recipe.id, title: recipe.title, revision, stepIds };
   const next = await keep(draft, { state: 'photos_pending', problem: null, saved });
   if (next.kind !== 'kept') return next;
   return sendPhotos(next.draft, saved, api, recipe);
@@ -246,7 +251,8 @@ async function sendPhotos(
 ): Promise<UploadOutcome> {
   let latest = recipe;
   let revision = saved.revision;
-  const photoBefore = draft.base?.photo_url ?? null;
+  let told = saved.toldPhoto;
+  const known = (current: RecipeOut) => knownPhoto(draft, current, told);
   for (const photo of await listDraftPhotos(draft.id)) {
     if (photo.problem) continue;
     // Sent before, with no answer kept (the app closed, or the answer was lost): the server may
@@ -267,9 +273,10 @@ async function sendPhotos(
     try {
       latest =
         stepId === null
-          ? await setRecipePhoto(saved.recipeId, file, revision, photoBefore, api)
+          ? await setRecipePhoto(saved.recipeId, file, revision, known, api)
           : await api.addStepPhoto(saved.recipeId, stepId, file, photo.caption);
-      revision = latest.revision;
+      // Not past a photo the cook does not know of: a step's photo is added whatever the recipe's is.
+      if (stepId === null || known(latest)) revision = latest.revision;
       await deleteDraftPhoto(photo.id);
     } catch (error) {
       if (unanswered(error)) {
@@ -277,9 +284,16 @@ async function sendPhotos(
         await putDraftPhoto({ ...photo, sending: false });
         break;
       }
-      // The cook is told of the recipe as it is now, so trying again is answered for that revision.
-      revision = revisionConflict(error)?.revision ?? revision;
-      await putDraftPhoto({ ...photo, sending: false, problem: photoProblem(error, photoBefore) });
+      const current = revisionConflict(error);
+      const another = current !== null && !known(current);
+      await putDraftPhoto({
+        ...photo,
+        sending: false,
+        problem: another ? ANOTHER_PHOTO : photoProblem(error),
+      });
+      // Told of that photo now, the cook may replace it by trying again.
+      if (another) told = current.photo_url ?? undefined;
+      revision = current?.revision ?? revision;
     }
   }
   const left = await listDraftPhotos(draft.id);
@@ -287,36 +301,43 @@ async function sendPhotos(
     await deleteDraft(draft.id);
     return { kind: 'sent', recipe: latest ?? (await api.get(saved.recipeId)) };
   }
-  return keep(draft, { state: 'photos_pending', saved: { ...saved, revision } });
+  return keep(draft, { state: 'photos_pending', saved: { ...saved, revision, toldPhoto: told } });
 }
 
-/** Whether the recipe has a photo now that is not the one it had when the draft was started. */
-const hasAnotherPhoto = (current: RecipeOut, before: string | null) =>
-  current.photo_url !== null && current.photo_url !== before;
+/**
+ * Whether the cook knows of the photo the recipe has now: it has none, or the one it had when the
+ * draft was started, or one set elsewhere that the cook was told of. Only such a one is replaced.
+ */
+const knownPhoto = (draft: LocalDraft, recipe: RecipeOut, told: string | undefined) =>
+  recipe.photo_url === null ||
+  recipe.photo_url === (draft.base?.photo_url ?? null) ||
+  recipe.photo_url === told;
 
 /**
  * Set the recipe's photo. A recipe that has moved on since (its text saved, or a tag of it renamed)
- * gets it at its revision now, once: a photo overwrites no text (#404). A photo set elsewhere
- * meanwhile is never replaced unasked: that conflict is thrown on, for the cook to decide.
+ * gets it at its revision now, once: a photo overwrites no text (#404). A photo the cook does not
+ * know of is never replaced: that conflict is thrown on, for the cook to decide.
  */
 async function setRecipePhoto(
   recipeId: string,
   file: Blob,
   revision: number,
-  before: string | null,
+  known: (current: RecipeOut) => boolean,
   api: UploadApi,
 ): Promise<RecipeOut> {
   try {
     return await api.putPhoto(recipeId, file, revision);
   } catch (error) {
     const current = revisionConflict(error);
-    if (current === null || hasAnotherPhoto(current, before)) throw error;
+    if (current === null || !known(current)) throw error;
     return await api.putPhoto(recipeId, file, current.revision);
   }
 }
 
 const MAYBE_SENT =
   'Its upload was cut off, so it may already be on the server: check the recipe, then try again or forget it.';
+const ANOTHER_PHOTO =
+  'The recipe has another photo now, perhaps this one from an earlier try. Try again to replace it with this one.';
 const NO_STEP = 'Its step is no longer in this draft.';
 
 /**
@@ -335,12 +356,9 @@ export async function retryPhotos(draftId: string): Promise<void> {
   }
 }
 
-function photoProblem(error: unknown, before: string | null): string {
-  const current = revisionConflict(error);
-  if (current !== null) {
-    return hasAnotherPhoto(current, before)
-      ? 'The recipe was given another photo meanwhile, so this one was not set. Try again to replace that one with it.'
-      : 'The recipe keeps being saved elsewhere, so this photo was not set. Try again.';
+function photoProblem(error: unknown): string {
+  if (revisionConflict(error) !== null) {
+    return 'The recipe keeps being saved elsewhere, so this photo was not set. Try again.';
   }
   return photoErrorText('upload', error);
 }

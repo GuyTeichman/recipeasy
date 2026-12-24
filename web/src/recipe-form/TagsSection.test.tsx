@@ -264,6 +264,13 @@ describe('the tag box (#316)', () => {
     expect(await savedTags()).toEqual([{ name: 'Plaited', kind: 'type' }]);
   });
 
+  it('offers to create no tag of invisible characters alone', () => {
+    renderTags([draftTag('')]);
+    fireEvent.click(box());
+    type('\u200f');
+    expect(screen.queryByRole('button', { name: /^Create tag/ })).toBeNull();
+  });
+
   it('a created tag typed on is text again, and no tag', async () => {
     const { onSubmit } = renderTags();
     add();

@@ -152,7 +152,7 @@ def test_a_drafts_photo_reaches_a_recipe_saved_elsewhere_meanwhile(page: Page, s
 
     # That photo is not replaced unasked: the cook is told, and it is still there.
     send.click()
-    expect(page.get_by_text('The recipe was given another photo meanwhile')).to_be_visible()
+    expect(page.get_by_text('The recipe has another photo now')).to_be_visible()
     assert stored()['photo_url'] == theirs
     # Taken away again, elsewhere: nothing is in the way of the draft's photo, whatever the revision is by now.
     assert server.api.delete(f'/api/recipes/{recipe["id"]}/photo').status_code in (200, 204)

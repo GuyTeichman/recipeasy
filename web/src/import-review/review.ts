@@ -704,7 +704,10 @@ export function progressDraft(
     source_language: imported?.source_language ?? null,
     confidence: imported?.confidence ?? {},
     checked: checkedParts(imported?.checked, RECIPE_PARTS, '', initial, current, checked),
-    tags: body.tags.map((tag) => ({ name: tag.name, kind: tag.kind })),
+    // A tag box holding no tag has no name (#383): nothing to keep.
+    tags: body.tags
+      .filter((tag) => tag.name !== '')
+      .map((tag) => ({ name: tag.name, kind: tag.kind })),
     aliases: body.aliases ?? [],
     // As the cook left them; an amount not yet a number (a range to set) is kept empty, never guessed.
     extra_yields: (current.extraYields ?? []).map((extra): DraftExtraYield => {

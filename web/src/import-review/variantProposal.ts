@@ -568,7 +568,7 @@ export function detailRows(proposal: VariantProposalOut, draft: Draft): DetailRo
   const added = proposal.operations.filter((op) => op.op === 'add_tag').length;
   if (added > 0) {
     // The operation has only the tag's id: the draft's tags name those it may be.
-    const names = (draft.tags ?? []).map((tag) => tag.name).join(', ');
+    const names = (draft.tags ?? []).flatMap((tag) => tag.name || []).join(', ');
     rows.push({ key: 'tags', text: `${counted(added, 'tag')} added, of: ${names}` });
   }
   return rows;

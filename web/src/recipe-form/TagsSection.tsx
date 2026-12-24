@@ -73,7 +73,7 @@ export function TagRow({
   /** What was last typed that is no tag. It is in the box only while the draft's name is empty. */
   const [typed, setTyped] = useState('');
   const text = tag.name === '' ? typed : tag.name;
-  const noTagYet = tag.name === '' && typed.trim() !== '';
+  const noTagYet = tag.name === '' && nameKey(typed) !== '';
   // The kind a new tag gets: the cook's choice, kept while the typed name passes through an existing tag's.
   const [newKind, setNewKind] = useState(tag.kind);
   const row = useRef<HTMLLIElement>(null);

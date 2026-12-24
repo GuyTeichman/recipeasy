@@ -1140,7 +1140,7 @@ def _tag_operations(base: Recipe, draft: Recipe, tags: Mapping[str, Tag], proble
     operations: list[Operation] = []
     for tag in draft.tags:
         key = name_key(tag.name)
-        if key in have:
+        if not key or key in have:  # no key: a tag row left empty in the review
             continue
         have.add(key)
         if key in library:

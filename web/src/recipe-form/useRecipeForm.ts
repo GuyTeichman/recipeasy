@@ -193,15 +193,27 @@ export function useRecipeForm({
           ),
         );
 
+  /** What the form always checks, even of a draft kept unfinished: text in a tag box is not in the draft (#383). */
+  const tagErrors = (): FieldErrors =>
+    Object.fromEntries(
+      Object.entries(validateDraft(draft)).filter(([path]) => path.startsWith('tags.')),
+    );
+
+  /** Before leaving a form that is kept as it stands: whether a tag box holds no tag, now shown and focused. */
+  const stopAtTags = (): boolean => {
+    const found = tagErrors();
+    if (Object.keys(found).length === 0) return false;
+    setErrors((current) => ({ ...current, ...found }));
+    focusTarget.current = inputId(Object.keys(found)[0]!);
+    return true;
+  };
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const title = titleProblem(draft.title, initial.title);
     // The form's own message wins on an input both check.
-    // A draft kept unfinished still says so of a tag box holding no tag: its text is not in the draft.
     const found = unchecked
-      ? Object.fromEntries(
-          Object.entries(validateDraft(draft)).filter(([path]) => path.startsWith('tags.')),
-        )
+      ? tagErrors()
       : {
           ...validate?.(draft),
           ...own({ ...(title !== null && { title }), ...validateDraft(draft, takenNames) }),
@@ -249,7 +261,7 @@ export function useRecipeForm({
     move,
   };
 
-  return { form, formRef, submit, saving, dirty, unplaced, insertStepAt };
+  return { form, formRef, submit, saving, dirty, unplaced, insertStepAt, stopAtTags };
 }
 
 /** What a failed save means for the form: a 422 on its inputs, anything else at the top. */

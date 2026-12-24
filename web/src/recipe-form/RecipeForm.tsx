@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { RecipeReplace, UnitOut } from '../api/generated/recipeasy.schemas';
 import type { ReadQuantity } from './AmountNote';
+import { Link } from 'react-router';
 import { DetailsSection } from './DetailsSection';
 import type { FieldErrors, LineDraft, LineItem, RecipeDraft, StepDraft } from './draft';
 import { type FieldNote, inputId } from './formTools';
@@ -32,6 +33,11 @@ export interface RecipeFormProps {
   beforeActions?: ReactNode;
   /** Shown with the buttons, which stay in view as the form scrolls: one line. */
   actionsNote?: ReactNode;
+  /**
+   * Where "Done" goes, for a form kept as it is typed and saved elsewhere; omitted, there is none. It
+   * stops at a tag box holding no tag, whose text is not kept (#383).
+   */
+  doneTo?: string;
   /** Told whenever the form starts or stops differing from `initial`. */
   onDirtyChange?: (dirty: boolean) => void;
   /** Told the draft after every change, for a page that shows something derived from it. */
@@ -126,6 +132,7 @@ export function RecipeForm({
   submitSecondary = false,
   beforeActions,
   actionsNote,
+  doneTo,
   onDirtyChange,
   onDraftChange,
   beforeSubmit,
@@ -146,7 +153,7 @@ export function RecipeForm({
   aliasSuggestions,
   knownTags,
 }: RecipeFormProps) {
-  const { form, formRef, submit, saving, unplaced, insertStepAt } = useRecipeForm({
+  const { form, formRef, submit, saving, unplaced, insertStepAt, stopAtTags } = useRecipeForm({
     initial,
     onSubmit,
     onDirtyChange,
@@ -216,7 +223,22 @@ export function RecipeForm({
 
       {beforeActions && <div className="field-hint">{beforeActions}</div>}
       <div className="form-actions">
-        {actionsNote && <div className="actions-note">{actionsNote}</div>}
+        {(actionsNote || doneTo !== undefined) && (
+          <div className="actions-note">
+            {actionsNote}
+            {doneTo !== undefined && (
+              <Link
+                to={doneTo}
+                className="button-link primary"
+                onClick={(event) => {
+                  if (stopAtTags()) event.preventDefault();
+                }}
+              >
+                Done
+              </Link>
+            )}
+          </div>
+        )}
         {beforeSubmit}
         <button type="submit" className={submitSecondary ? undefined : 'primary'} disabled={saving}>
           {saving ? 'Saving…' : submitLabel}
