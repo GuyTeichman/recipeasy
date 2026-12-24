@@ -603,6 +603,14 @@ def test_a_tag_the_library_has_is_added_by_id_and_a_new_one_reported():
     assert (problem.part, problem.reason, problem.field) == ('tag', ProblemReason.NEW_TAG, 'Invented party')
 
 
+def test_a_tag_of_no_name_is_neither_added_nor_asked_for():
+    # A tag row left empty in the import's review, as a draft stored before #383 may hold.
+    proposal = proposal_for(draft(tags=[{'name': '', 'kind': 'type'}, {'name': '\u200f', 'kind': 'type'}]))
+
+    assert proposal.operations == ()
+    assert proposal.problems == ()
+
+
 def test_a_draft_with_no_title_reports_it():
     proposal = proposal_for(draft(title=None))
 

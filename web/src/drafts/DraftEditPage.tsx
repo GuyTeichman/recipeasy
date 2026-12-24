@@ -54,8 +54,8 @@ function refusedErrors(draft: LocalDraft): FieldErrors | undefined {
 
 /**
  * /drafts/:draftId: a draft in the recipe form, online or not. Every change is written to the
- * device within half a second, so a reload or a closed app loses nothing. It is never saved to the
- * server from here: that is the Drafts page's Upload.
+ * device within half a second, so a reload or a closed app loses nothing but text in a tag box that is
+ * no tag yet (#383). It is never saved to the server from here: that is the Drafts page's Upload.
  */
 export function DraftEditPage() {
   const { draftId = '' } = useParams();

@@ -1278,6 +1278,11 @@ describe('new variant page', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Tag 2' }), {
       target: { value: 'Vegan' },
     });
+    // Text in the box is no tag: nothing is stored for it (#383).
+    fireEvent.click(screen.getByRole('button', { name: /^Save variant/ }));
+    expect(await screen.findByText(/Pick a tag from the list or create it/)).toBeInTheDocument();
+    expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: /(Create|Use) tag “Vegan”/ }));
     fireEvent.change(screen.getByLabelText('Kind of tag 2'), { target: { value: 'other' } });
     fireEvent.click(screen.getByRole('button', { name: /^Save variant/ }));
 
@@ -1337,6 +1342,7 @@ describe('new variant page', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Tag 2' }), {
       target: { value: 'Crisp' },
     });
+    fireEvent.click(screen.getByRole('button', { name: /(Create|Use) tag “Crisp”/ }));
     const tagRow = screen.getByRole('textbox', { name: 'Tag 2' }).closest('li')!;
     expect(await within(tagRow).findByText(/New tag/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^Save variant/ }));
@@ -1519,6 +1525,7 @@ describe('edit variant page', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Tag 2' }), {
       target: { value: 'Crisp' },
     });
+    fireEvent.click(screen.getByRole('button', { name: /(Create|Use) tag “Crisp”/ }));
     fireEvent.click(screen.getByRole('button', { name: /^Save variant/ }));
 
     expect(await screen.findByText(/you also edited that line/)).toBeInTheDocument();
