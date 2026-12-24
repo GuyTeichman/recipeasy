@@ -37,6 +37,7 @@ from recipeasy.domain.recipe import (
     asks_for_multiple,
 )
 from recipeasy.domain.scaling import FlagReason, FlagTarget, ScaledTree
+from recipeasy.domain.temperatures import Scale, convert_text, shown_temperature, temperature_scale
 from recipeasy.domain.translation import Translation, count_text, region_tag, translate_line
 from recipeasy.domain.units import Quantity, UnknownUnitError, get_unit
 from recipeasy.domain.variant import sub_recipe_name
@@ -108,9 +109,12 @@ class ShownPortion:
 
 @dataclass(frozen=True)
 class ShownStep:
-    """A method step as written, its portions by input id, and its flags."""
+    """A method step, its temperatures in the chosen units, its portions by input id, and its flags."""
 
-    step: Step
+    step: Step  # as written
+    text: str
+    temperature: float | None
+    temperature_unit: Scale | None
     portions: dict[str, ShownPortion]
     flags: tuple[FlagReason, ...]
 
@@ -196,16 +200,18 @@ def shown_contents(
     )
     by_id = {line.id: line for line in tree.recipe.lines}
     names = {shown.line.id: shown.display_name for shown in lines}
+    scale = temperature_scale(units)
     steps = tuple(
-        ShownStep(
-            step=step,
-            portions={
+        _shown_step(
+            step,
+            scale,
+            {
                 input_id: _shown_portion(
                     portion, by_id.get(input_id), names.get(input_id), units, ingredient, tree.recipe.region
                 )
                 for input_id, portion in step.portions
             },
-            flags=tuple(reasons.get((FlagTarget.STEP, step.id), ())),
+            tuple(reasons.get((FlagTarget.STEP, step.id), ())),
         )
         for step in tree.recipe.steps
     )
@@ -215,6 +221,21 @@ def shown_contents(
         yield_text=yield_text_of(tree.recipe),
         extra_yields=_shown_extra_yields(tree),
         flags=tuple(reasons.get((FlagTarget.RECIPE, tree.recipe.id), ())),
+    )
+
+
+def _shown_step(
+    step: Step, scale: Scale | None, portions: dict[str, ShownPortion], flags: tuple[FlagReason, ...]
+) -> ShownStep:
+    """A step with the temperatures of its text and its field in `scale` (as written when None)."""
+    temperature, unit = shown_temperature(step.temperature, step.temperature_unit, step.text, scale)
+    return ShownStep(
+        step=step,
+        text=convert_text(step.text, scale),
+        temperature=temperature,
+        temperature_unit=unit,
+        portions=portions,
+        flags=flags,
     )
 
 

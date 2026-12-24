@@ -180,8 +180,8 @@
             "flags": ["step_needs_review"]
           },
           {
-            "id": "sponge/steps/1", "text": "Fold in the rest and bake.", "duration_s": 1500, "temperature": 180.0,
-            "temperature_unit": "C",
+            "id": "sponge/steps/1", "text": "Fold in the rest and bake.", "duration_s": 1500, "temperature": 355.0,
+            "temperature_unit": "F",
             "input_line_ids": [
               "sponge/lines/0", "sponge/lines/1", "sponge/lines/2", "sponge/lines/3", "sponge/lines/4"
             ],

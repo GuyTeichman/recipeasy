@@ -16586,7 +16586,8 @@
           },
           "text": {
             "type": "string",
-            "title": "Text"
+            "title": "Text",
+            "description": "The step's text, its temperatures in the chosen units (°F in imperial, °C in metric), rounded ('Bake at 175°C' of 'Bake at 350°F'); as written under `as_entered`, where the text gives both scales, and where it is not plain that a number is a temperature"
           },
           "duration_s": {
             "anyOf": [
@@ -16608,7 +16609,8 @@
                 "type": "null"
               }
             ],
-            "title": "Temperature"
+            "title": "Temperature",
+            "description": "In the chosen units, rounded; as entered under `as_entered`"
           },
           "temperature_unit": {
             "anyOf": [
@@ -16623,7 +16625,8 @@
                 "type": "null"
               }
             ],
-            "title": "Temperature Unit"
+            "title": "Temperature Unit",
+            "description": "The scale `temperature` is shown in"
           },
           "input_line_ids": {
             "items": {
@@ -16679,7 +16682,7 @@
           "flags"
         ],
         "title": "StepView",
-        "description": "A method step as written, with its scaling flags."
+        "description": "A method step ready to show: its temperatures in the chosen units, with its scaling flags."
       },
       "SubRecipeProblem": {
         "type": "string",

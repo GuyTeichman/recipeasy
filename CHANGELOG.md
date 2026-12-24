@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Temperatures in a recipe's steps are shown in °C or °F by the units you choose, as ingredient amounts are (#455): °C in both Metric choices, °F in Imperial, as written in "As entered". It covers the temperature beside a step and those in its text ("Bake at 325 to 350°F" reads "Bake at 165 to 175°C"), in variants, sub-recipes and the flow chart too. Oven temperatures are rounded to 5 degrees, lower ones and sugar to 1. A step that already gives both scales, or a number that is not plainly a temperature with a scale, stays as written, and so does what you edit and export.
+
 ## [0.7.1] - 2026-12-24
 
 ### Added
