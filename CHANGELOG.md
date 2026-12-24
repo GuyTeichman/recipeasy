@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Changing a recipe's yield to or from a weight no longer silently changes how much of it another recipe takes when it also has a measured weight (#407): the edit is refused, saying the two weights that differ, the one that keeps the amounts if there is one, and the recipes that take it. Two weights within 1% count as the same. Setting or clearing a variant's measured weight is checked the same way.
+- An import saved with its variations, or as a variant of another import, no longer shows an amount like "1/2 tsp (3g)" beside the unit "g" when the recipe is edited (#403): it is saved as "3", as the review form does.
+- The review of an imported variant says the unit in "Was: 175 g flour" and "Now: 200 g flour", and in the lines it could not read, when the unit is only in the unit field (#429). An amount taken from brackets reads as that amount, "3 g" for "1/2 tsp (3g)".
+
 ## [0.7.1] - 2026-12-24
 
 ### Added

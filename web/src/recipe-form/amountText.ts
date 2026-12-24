@@ -1,4 +1,4 @@
-import type { UnitOut } from '../api/generated/recipeasy.schemas';
+import type { DraftLine, UnitOut } from '../api/generated/recipeasy.schemas';
 import { ambiguousSeparator, type LineDraft } from './draft';
 import { findUnit, isMultiple, unitKey } from './units';
 
@@ -101,11 +101,31 @@ const COUNTS = new Set(['piece', 'clove', 'egg', 'stick']);
 
 /**
  * A stored amount with its unit, to say it in a few words: "175" in g is "175 g". Text that has words
- * is said as it is, and so is a count ("3" of eggs), a multiple, and an amount with no unit.
+ * is said as it is, and so is a count ("3" of eggs), a multiple, and an amount with no unit. The
+ * server says a base line by the same rule (`entered_amount`, domain/display.py).
  */
-export function amountInWords(text: string, unit: string | null | undefined): string {
+export function amountInWords(
+  text: string,
+  unit: string | null | undefined,
+  quantity?: number | null,
+): string {
   if (!unit?.trim() || hasWords(text) || isMultiple(unit) || COUNTS.has(unitKey(unit))) return text;
-  return `${text} ${unitWord(unit.trim(), plainNumber(text) ?? 2)}`;
+  return `${text} ${unitWord(unit.trim(), quantity ?? plainNumber(text) ?? 2)}`;
+}
+
+/**
+ * The measure an import took from its text's brackets in the line's unit, not its leading number
+ * ("1/2 tsp (3g)" as 3 g), to show in place of the text; null for any other. Only a number that
+ * writes short and exactly ("3", "113.4"): "⅓ cup" kept as 0.3333… stays as written.
+ */
+export function preciseMeasure(line: DraftLine): number | null {
+  const { amount_in_brackets, quantity } = line;
+  return amount_in_brackets &&
+    quantity !== null &&
+    quantity !== undefined &&
+    Number(quantity.toPrecision(6)) === quantity
+    ? quantity
+    : null;
 }
 
 /**
