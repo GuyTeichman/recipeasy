@@ -8,6 +8,7 @@ import type {
 } from '../api/generated/recipeasy.schemas';
 import { lineOut, recipeOut, recipeView, stepOut, tagOut } from '../test/builders';
 import { fakeApi } from '../test/fakeApi';
+import { openMore } from '../test/lines';
 import { renderApp } from '../test/render';
 import { RECIPE_FIELDS, RECIPE_PATHS } from '../recipe-form/fields';
 import { UNITS } from '../test/units';
@@ -150,8 +151,8 @@ function leaveOut(what: 'Ingredient' | 'Step', n: number) {
 }
 
 async function pick(item: ReturnType<typeof row>, name: string) {
-  type(item.getByRole('searchbox'), name);
-  fireEvent.click(await item.findByRole('button', { name }));
+  type(item.getByRole('combobox', { name: 'Ingredient' }), name);
+  fireEvent.click(await item.findByRole('option', { name }));
 }
 
 const add = (what: 'ingredient' | 'step') =>
@@ -203,6 +204,7 @@ describe('what a new variant sends', () => {
     type(added.getByLabelText('Amount'), '20');
     type(added.getByLabelText('Unit'), 'g');
     await pick(added, 'Cocoa powder');
+    openMore(4);
     fireEvent.click(added.getByRole('button', { name: 'Move line 4 up' }));
     expect(await save()).toEqual([
       {
@@ -479,6 +481,7 @@ describe('the marks on the page (#377)', () => {
     fireEvent.click(button('Add an ingredient'));
     expect(within(rowOf('Ingredient 3')).getByLabelText('Amount')).toHaveFocus();
     expect(within(rowOf('Ingredient 3')).getByText('Added')).toBeInTheDocument();
+    openMore(3);
     fireEvent.click(button('Remove line 3'));
     expect(button('Change 90 g Brown sugar')).toHaveFocus();
   });
@@ -498,7 +501,7 @@ describe('the marks on the page (#377)', () => {
     fireEvent.click(button(/^Save variant/));
     const added = within(rowOf('Ingredient 4'));
     expect(await added.findByText('Choose an ingredient or recipe.')).toBeInTheDocument();
-    expect(added.getByRole('searchbox')).toHaveFocus();
+    expect(added.getByRole('combobox', { name: 'Ingredient' })).toHaveFocus();
   });
 
   it('has an input for every detail a variant can change', async () => {
@@ -867,13 +870,20 @@ describe('any run of edits, undone', () => {
   const elsewhere = (element: Element) =>
     !element.closest('li')?.textContent?.includes('scales the amount ×0.5');
   const anywhere = () => true;
-  const editButtons = (which: RegExp, on: (element: Element) => boolean) =>
-    screen
+  const editButtons = (which: RegExp, on: (element: Element) => boolean) => {
+    openEveryMore();
+    return screen
       .getAllByRole<HTMLButtonElement>('button')
       .filter(
         (b) =>
           !b.disabled && on(b) && which.test(b.getAttribute('aria-label') ?? b.textContent ?? ''),
       );
+  };
+  /** Opens every "⋯", so that what is behind it is among what is changed at random. */
+  const openEveryMore = () =>
+    screen
+      .queryAllByRole('button', { name: /^More for line/, expanded: false })
+      .forEach((more) => fireEvent.click(more));
 
   const seeds = [1, 2, 3, 4];
   const starts = [
@@ -908,6 +918,7 @@ describe('any run of edits, undone', () => {
       const seen: unknown[] = [];
       const expected: unknown[] = [];
       for (let n = 0; n < 80; n++) {
+        openEveryMore();
         const inputs = [
           ...document.querySelectorAll<HTMLInputElement>(
             '.change-card input[type=text], .change-card textarea, .change-details input',

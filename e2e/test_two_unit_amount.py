@@ -20,8 +20,8 @@ def test_an_amount_in_two_units_is_typed_saved_and_shown_whole(page: Page, serve
     line = page.get_by_role('listitem', name='Ingredient 1')
     line.get_by_label('Amount').fill('1 lb 2 oz')
     line.get_by_placeholder('Search ingredients').fill('Test beef')
-    page.get_by_role('list', name='Matches for line 1').get_by_role('button', name='Test beef').click()
-    line.get_by_role('button', name='Use lb as the unit').click()
+    page.get_by_role('listbox', name='Matches for line 1').get_by_role('option', name='Test beef').click()
+    expect(line.get_by_label('Unit')).to_have_value('lb')  # as typed: the first unit is the amount's
     page.get_by_role('button', name='Create recipe').click()
 
     expect(page.get_by_role('heading', level=1, name='Invented barley stew')).to_be_visible()

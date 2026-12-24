@@ -1,7 +1,8 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode, useRef, useState } from 'react';
 import { ItemSize } from '../api/generated/recipeasy.schemas';
 import { SIZE_LABELS } from './lineLabel';
 import { AmountNote } from './AmountNote';
+import { amountAsTyped, unitAfterTyping } from './amountText';
 import {
   emptyLine,
   type LineDraft,
@@ -12,6 +13,7 @@ import {
   typedAmount,
 } from './draft';
 import { type FormTools, inputId } from './formTools';
+import { headedLines, moveLine, nameGroup, passHeading, removeHeading } from './groups';
 import { IngredientPicker } from './IngredientPicker';
 import { ItemActions } from './ItemActions';
 import type { RecipeFormProps } from './RecipeForm';
@@ -23,55 +25,169 @@ export type LineParts = Pick<
   'units' | 'catalogue' | 'readQuantity' | 'subRecipeVariant' | 'lineHint'
 >;
 
-/** The ingredient lines, and adding one. */
+/**
+ * The ingredient lines, each a card, under the headings of their groups; adding a line or a heading.
+ * A group is only its lines' labels (groups.ts), so a new heading comes with a line under it.
+ */
 export function LinesSection({
   form,
   note,
   ...parts
 }: { form: FormTools; note: ReactNode } & LineParts) {
-  const { draft, update } = form;
+  const { draft, update, focusNext, removeItem, move } = form;
+  const { lines } = draft;
+  const [added, setAdded] = useState<ReadonlySet<string>>(new Set());
+  // Moving past a heading leaves a line where it was: what changed is said to who cannot see it.
+  const [moved, setMoved] = useState('');
+  const headed = headedLines(lines, added);
+  const amountId = (line: LineDraft) => inputId(`lines.${line.key}.quantity_text`);
+
+  const relabel = (next: LineDraft[]) =>
+    update(
+      { ...draft, lines: next },
+      ...next
+        .filter((line, index) => line.groupLabel !== lines[index]?.groupLabel)
+        .map((line) => `lines.${line.key}.group_label`),
+    );
+  const add = (withHeading: boolean) => {
+    // Under the last heading, as it is shown; a new one has no name yet.
+    const line = {
+      ...emptyLine(),
+      groupLabel: withHeading ? '' : (lines.at(-1)?.groupLabel ?? ''),
+    };
+    if (withHeading) setAdded(new Set([...added, line.key]));
+    focusNext(withHeading ? headingId(line.key) : amountId(line));
+    update({ ...draft, lines: [...lines, line] });
+  };
+  const moveBy = (index: number, delta: -1 | 1) => {
+    const { key } = lines[index]!;
+    const next = moveLine(lines, index, delta, added);
+    setAdded(next.added);
+    if (next.joined === null) {
+      setMoved('');
+      move('lines', index, delta, key);
+    } else {
+      setMoved(`Line ${index + 1} is now in ${next.joined || 'no group'}.`);
+      relabel(next.lines);
+      focusNext(`${inputId(`lines.${key}`)}-${delta < 0 ? 'up' : 'down'}`);
+    }
+  };
+
   return (
     <section className="form-section" aria-labelledby="ingredients-heading">
       <h2 id="ingredients-heading">Ingredients</h2>
       {note}
-      {draft.lines.length === 0 && <p className="muted">No ingredients yet.</p>}
-      <ol className="edit-list">
-        {draft.lines.map((line, index) => (
-          <LineEditor key={line.key} form={form} line={line} index={index} {...parts} />
+      {lines.length === 0 && <p className="muted">No ingredients yet.</p>}
+      <ol className="edit-list line-list">
+        {lines.map((line, index) => (
+          <Fragment key={line.key}>
+            {headed.has(line.key) && (
+              <GroupHeading
+                line={line}
+                index={index}
+                onName={(name) => {
+                  // Each stays a heading of its own whatever is typed: blank, or the name of its neighbour.
+                  setAdded(headed);
+                  relabel(nameGroup(lines, line.key, name, headed));
+                }}
+                onDone={() => document.getElementById(amountId(line))?.focus()}
+                onRemove={() => {
+                  setAdded(new Set([...added].filter((key) => key !== line.key)));
+                  relabel(removeHeading(lines, line.key, headed));
+                  focusNext(amountId(line));
+                }}
+              />
+            )}
+            <li className="edit-item line-card" aria-label={`Ingredient ${index + 1}`}>
+              <LineFields
+                form={form}
+                line={line}
+                index={index}
+                {...parts}
+                groupShown
+                actions={
+                  <ItemActions
+                    idBase={inputId(`lines.${line.key}`)}
+                    label={`line ${index + 1}`}
+                    index={index}
+                    count={lines.length}
+                    onMove={(delta) => moveBy(index, delta < 0 ? -1 : 1)}
+                    onRemove={() => {
+                      setAdded(passHeading(lines, line.key, added));
+                      removeItem('lines', index, removeLine(draft, line.key));
+                    }}
+                  />
+                }
+              />
+            </li>
+          </Fragment>
         ))}
       </ol>
-      <button
-        type="button"
-        id="add-lines"
-        className="add"
-        onClick={() => update({ ...draft, lines: [...draft.lines, emptyLine()] })}
-      >
-        Add ingredient
-      </button>
+      <span role="status" className="sr-only">
+        {moved}
+      </span>
+      <div className="add-buttons">
+        <button type="button" id="add-lines" className="add" onClick={() => add(false)}>
+          Add ingredient
+        </button>
+        <button type="button" onClick={() => add(true)}>
+          Add group heading
+        </button>
+      </div>
     </section>
   );
 }
 
-/** One ingredient line in the list: its inputs, and moving or removing it. */
-function LineEditor(fields: { form: FormTools; line: LineDraft; index: number } & LineParts) {
-  const { form, line, index } = fields;
-  const { draft, removeItem, move } = form;
+const headingId = (key: string) => `${inputId(`lines.${key}`)}-heading`;
+
+/** The heading of a group of lines, named in place. */
+function GroupHeading({
+  line,
+  index,
+  onName,
+  onDone,
+  onRemove,
+}: {
+  /** The first line under it. */
+  line: LineDraft;
+  index: number;
+  onName: (name: string) => void;
+  onDone: () => void;
+  onRemove: () => void;
+}) {
   return (
-    <li className="edit-item" aria-label={`Ingredient ${index + 1}`}>
-      <LineFields {...fields} />
-      <ItemActions
-        idBase={inputId(`lines.${line.key}`)}
-        label={`line ${index + 1}`}
-        index={index}
-        count={draft.lines.length}
-        onMove={(delta) => move('lines', index, delta, line.key)}
-        onRemove={() => removeItem('lines', index, removeLine(draft, line.key))}
+    <li className="group-heading">
+      <input
+        type="text"
+        id={headingId(line.key)}
+        dir="auto"
+        aria-label={`Group heading above line ${index + 1}`}
+        placeholder="Heading, e.g. Icing"
+        value={line.groupLabel}
+        onChange={(event) => onName(event.target.value)}
+        onKeyDown={(event) => {
+          // Enter goes on to the line under it; it must not submit the whole recipe.
+          if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          onDone();
+        }}
       />
+      <button
+        type="button"
+        className="icon-button remove"
+        aria-label={`Remove the group heading above line ${index + 1}`}
+        onClick={onRemove}
+      >
+        ✕
+      </button>
     </li>
   );
 }
 
-/** A line's inputs: its amount, unit and ingredient, then what is less often filled in. */
+/**
+ * A line's inputs in two rows: its amount, unit and ingredient, then its prep note and Optional. What
+ * is seldom set, and `actions`, are behind "⋯", which opens by itself on an error in there.
+ */
 export function LineFields({
   form,
   line,
@@ -81,8 +197,18 @@ export function LineFields({
   readQuantity,
   subRecipeVariant,
   lineHint,
-}: { form: FormTools; line: LineDraft; index: number } & LineParts) {
-  const { draft, errors, update, field, describedBy, errorFor, itemErrors } = form;
+  groupShown = false,
+  actions,
+}: {
+  form: FormTools;
+  line: LineDraft;
+  index: number;
+  /** The page shows the line's group itself, as a heading. */
+  groupShown?: boolean;
+  /** Moving or removing the line, where the page does not do it elsewhere. */
+  actions?: ReactNode;
+} & LineParts) {
+  const { draft, errors, noted, update, field, describedBy, errorFor, itemErrors } = form;
   const path = `lines.${line.key}`;
   const label = `line ${index + 1}`;
 
@@ -96,6 +222,25 @@ export function LineFields({
       },
       ...fields.map((f) => `${path}.${f}`),
     );
+
+  const [open, setOpen] = useState(false);
+  const panelId = `${inputId(path)}-more`;
+  const more =
+    open || [`${path}.item_size`, `${path}.group_label`].some((p) => p in errors || noted(p));
+  // What is set behind "⋯", in words while it is closed.
+  const set = [
+    line.itemSize !== null && line.item?.kind !== 'recipe' && `Size: ${SIZE_LABELS[line.itemSize]}`,
+    !groupShown && line.groupLabel.trim() !== '' && `Group: ${line.groupLabel.trim()}`,
+  ].filter(Boolean);
+
+  // The unit the amount's text gave the line, so that it follows the text until the cook picks one.
+  const typedUnit = useRef<string | null>(null);
+  const typeAmount = (text: string) => {
+    const { unit, typed } = unitAfterTyping(line, text, units, typedUnit.current);
+    typedUnit.current = typed;
+    if (unit === line.unit) change(typedAmount(line, text), 'quantity_text');
+    else change({ ...typedAmount(line, text), unit }, 'quantity_text', 'unit');
+  };
 
   /** Pick what a line uses, from its picker or from the page (`lineHint`). */
   const choose = (item: LineItem) =>
@@ -130,19 +275,23 @@ export function LineFields({
 
   return (
     <>
-      <div className="line-fields">
+      <div className="line-main">
         <div className="field qty">
-          <label htmlFor={inputId(`${path}.quantity_text`)}>Amount</label>
+          <label htmlFor={inputId(`${path}.quantity_text`)} className="sr-only">
+            Amount
+          </label>
           <input
             type="text"
             {...field(`${path}.quantity_text`)}
-            placeholder="e.g. 1 1/2"
+            placeholder="Amount"
             value={line.quantityText}
-            onChange={(event) => change(typedAmount(line, event.target.value), 'quantity_text')}
+            onChange={(event) => typeAmount(event.target.value)}
           />
         </div>
         <div className="field unit">
-          <label htmlFor={inputId(`${path}.unit`)}>Unit</label>
+          <label htmlFor={inputId(`${path}.unit`)} className="sr-only">
+            Unit
+          </label>
           <UnitPicker
             id={inputId(`${path}.unit`)}
             lineLabel={label}
@@ -155,7 +304,7 @@ export function LineFields({
           />
         </div>
         <div className="field item">
-          <span className="field-label" id={`${inputId(`${path}.item`)}-label`}>
+          <span className="sr-only" id={`${inputId(`${path}.item`)}-label`}>
             Ingredient
           </span>
           <IngredientPicker
@@ -179,6 +328,7 @@ export function LineFields({
           subRecipe={line.item?.kind === 'recipe'}
           unit={line.unit}
           labelFor={amountUnitLabel}
+          asTyped={(quantity) => amountAsTyped(line.quantityText, quantity, line.unit, units)}
           known={textUnchanged(line) ? line.known?.quantity : undefined}
           readQuantity={readQuantity}
           chooseUnit={(unit) => change({ unit }, 'unit', 'quantity_text')}
@@ -196,7 +346,8 @@ export function LineFields({
       )}
       {errorFor(`${path}.unit`)}
       {errorFor(`${path}.item`)}
-      {line.item?.kind === 'recipe' && (
+      {/* Said for a new line; for one already saved, behind "⋯". */}
+      {line.item?.kind === 'recipe' && (more || line.id === undefined) && (
         <p className="field-hint">
           How much: a number alone, or with “× the recipe”, makes it that many times (2, ½); a unit
           takes an amount of what it makes (400 g). Leave the amount empty for “as needed”.
@@ -207,52 +358,15 @@ export function LineFields({
           const { variantId: _dropped, ...item } = line.item as LineItem;
           change({ item: variantId === undefined ? item : { ...item, variantId } }, 'item');
         })}
-      {lineHint?.(line, choose)}
-      <div className="line-extras">
-        <div className="field">
-          <label htmlFor={inputId(`${path}.prep_note`)}>Prep note</label>
-          <input
-            type="text"
-            {...field(`${path}.prep_note`)}
-            placeholder="e.g. chopped"
-            value={line.prepNote}
-            onChange={(event) => change({ prepNote: event.target.value }, 'prep_note')}
-          />
-        </div>
-        {line.item?.kind !== 'recipe' && (
-          <div className="field">
-            <label htmlFor={inputId(`${path}.item_size`)}>Size</label>
-            <select
-              {...field(`${path}.item_size`)}
-              value={line.itemSize ?? ''}
-              onChange={(event) =>
-                change(
-                  {
-                    itemSize: event.target.value === '' ? null : (event.target.value as ItemSize),
-                  },
-                  'item_size',
-                )
-              }
-            >
-              <option value="">Usual</option>
-              {Object.values(ItemSize).map((size) => (
-                <option key={size} value={size}>
-                  {SIZE_LABELS[size]}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-        <div className="field">
-          <label htmlFor={inputId(`${path}.group_label`)}>Group</label>
-          <input
-            type="text"
-            {...field(`${path}.group_label`)}
-            placeholder="e.g. Icing"
-            value={line.groupLabel}
-            onChange={(event) => change({ groupLabel: event.target.value }, 'group_label')}
-          />
-        </div>
+      <div className="line-second">
+        <input
+          type="text"
+          {...field(`${path}.prep_note`)}
+          aria-label="Prep note"
+          placeholder="Prep note…"
+          value={line.prepNote}
+          onChange={(event) => change({ prepNote: event.target.value }, 'prep_note')}
+        />
         <label className="check">
           <input
             type="checkbox"
@@ -261,10 +375,65 @@ export function LineFields({
           />
           Optional
         </label>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={`More for ${label}`}
+          aria-expanded={more}
+          aria-controls={more ? panelId : undefined}
+          onClick={() => setOpen(!more)}
+        >
+          <span aria-hidden="true">⋯</span>
+        </button>
       </div>
-      {errorFor(`${path}.item_size`)}
-      {errorFor(`${path}.group_label`)}
       {errorFor(`${path}.prep_note`)}
+      {!more && set.length > 0 && (
+        <p className="line-set">
+          <bdi>{set.join(' · ')}</bdi>
+        </p>
+      )}
+      {more && (
+        <div id={panelId} className="line-more" role="group" aria-label={`More for ${label}`}>
+          {line.item?.kind !== 'recipe' && (
+            <div className="field size">
+              <label htmlFor={inputId(`${path}.item_size`)}>Size</label>
+              <select
+                {...field(`${path}.item_size`)}
+                value={line.itemSize ?? ''}
+                onChange={(event) =>
+                  change(
+                    {
+                      itemSize: event.target.value === '' ? null : (event.target.value as ItemSize),
+                    },
+                    'item_size',
+                  )
+                }
+              >
+                <option value="">Usual</option>
+                {Object.values(ItemSize).map((size) => (
+                  <option key={size} value={size}>
+                    {SIZE_LABELS[size]}
+                  </option>
+                ))}
+              </select>
+              {errorFor(`${path}.item_size`)}
+            </div>
+          )}
+          <div className="field">
+            <label htmlFor={inputId(`${path}.group_label`)}>Group</label>
+            <input
+              type="text"
+              {...field(`${path}.group_label`)}
+              placeholder="e.g. Icing"
+              value={line.groupLabel}
+              onChange={(event) => change({ groupLabel: event.target.value }, 'group_label')}
+            />
+            {errorFor(`${path}.group_label`)}
+          </div>
+          {actions}
+        </div>
+      )}
+      {lineHint?.(line, choose)}
       {itemErrors('lines', line.key)}
     </>
   );

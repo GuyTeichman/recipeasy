@@ -46,6 +46,7 @@ def test_a_conflict_lists_a_changed_size_variant_portion_and_order(page: Page, s
     # Meanwhile, in another tab: large eggs, the Plum sponge, half of the eggs in the custard, sponge first.
     other = page.context.new_page()
     other.goto(page.url)
+    other.get_by_role('button', name='More for line 1').click()
     other.get_by_role('listitem', name='Ingredient 1').get_by_label('Size').select_option('large')
     other.get_by_label('Variant of Invented sponge').select_option('Plum')
     other.get_by_role('listitem', name='Step 1').get_by_label('How much of 3 Test egg').fill('1/2')

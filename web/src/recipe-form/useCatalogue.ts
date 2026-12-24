@@ -28,23 +28,60 @@ export function searchKey(value: string): string {
     .join(' ');
 }
 
-/** Best matches first: a name that starts with the query, then one that contains it, alphabetically. */
-export function rank<T>(
+/** How well a name matches: 0 is it, 1 starts with it, 2 contains it; null does not. */
+function closeness(name: string, key: string): number | null {
+  const at = searchKey(name).indexOf(key);
+  if (at === -1) return null;
+  return at > 0 ? 2 : searchKey(name) === key ? 0 : 1;
+}
+
+/** The closest of `names`; Infinity when none matches. */
+const closest = (names: readonly string[], key: string) =>
+  Math.min(...names.map((name) => closeness(name, key) ?? Infinity));
+
+interface Ranked {
+  score: number;
+  result: SearchResult;
+}
+
+/**
+ * The best matches among `items`, by their own names or an alias, alphabetically where equal. A match
+ * says which alias it was found by when no name of its own is as close to what was typed.
+ */
+function rank<T>(
   items: readonly T[],
   query: string,
-  names: (item: T) => string[],
-  label: (item: T) => string,
-) {
+  {
+    names,
+    aliases = () => [],
+    result,
+  }: {
+    names: (item: T) => string[];
+    /** Each alias, and the ways of writing it that find the item. */
+    aliases?: (item: T) => { alias: string; as: string[] }[];
+    result: (item: T) => SearchResult;
+  },
+): Ranked[] {
   const key = searchKey(query);
-  const scored = items.flatMap((item) => {
-    const keys = names(item).map(searchKey);
-    if (keys.some((name) => name.startsWith(key))) return [{ item, score: 0 }];
-    if (keys.some((name) => name.includes(key))) return [{ item, score: 1 }];
-    return [];
+  const ranked = items.flatMap((item) => {
+    const own = closest(names(item), key);
+    let score = own;
+    let matchedAlias: string | undefined;
+    for (const { alias, as } of aliases(item)) {
+      const found = closest(as, key);
+      if (found < score) [score, matchedAlias] = [found, alias];
+    }
+    if (score === Infinity) return [];
+    return [
+      { score, result: { ...result(item), ...(matchedAlias !== undefined && { matchedAlias }) } },
+    ];
   });
-  scored.sort((a, b) => a.score - b.score || label(a.item).localeCompare(label(b.item)));
-  return scored.slice(0, LIMIT).map(({ item }) => item);
+  const label = ({ result: { name, variantName } }: Ranked) => `${name} ${variantName ?? ''}`;
+  ranked.sort((a, b) => a.score - b.score || label(a).localeCompare(label(b)));
+  return ranked.slice(0, LIMIT);
 }
+
+const alone = (aliases: readonly string[]) => aliases.map((alias) => ({ alias, as: [alias] }));
 
 /**
  * The catalogue for the recipe form, through the API. The API has no search endpoint, so this keeps
@@ -86,37 +123,45 @@ export function useCatalogue(
                 .catch(() => [])
             : [],
         ]);
-        const ingredientItems = rank(
-          ingredients,
-          query,
-          (i) => [i.name, ...i.aliases],
-          (i) => i.name,
-        ).map((i): SearchResult => ({
-          kind: 'ingredient',
-          id: i.id,
-          name: i.name,
-          aliases: i.aliases,
-        }));
-        const recipeItems = rank(
-          recipes.filter((r) => r.id !== excludeRecipeId),
-          query,
-          (r) => [r.title, ...r.aliases],
-          (r) => r.title,
-        ).map((r): LineItem => ({ kind: 'recipe', id: r.id, name: r.title }));
-        // By its name and its base's together too: a variant of a ganache may be called just "Vegan".
-        const variantItems = rank(
-          variants.filter((v) => v.recipe_id !== excludeRecipeId && v.problem !== 'unreadable'),
-          query,
-          (v) => [v.name, `${v.name} ${v.base_title}`, `${v.base_title} ${v.name}`],
-          (v) => `${v.base_title} ${v.name}`,
-        ).map((v): SearchResult => ({
-          kind: 'recipe',
-          id: v.recipe_id,
-          name: v.base_title,
-          variantId: v.id,
-          variantName: v.name,
-        }));
-        return [...ingredientItems, ...recipeItems, ...variantItems];
+        const aliasesOf = new Map(recipes.map((r) => [r.id, r.aliases]));
+        const matches = [
+          ...rank(ingredients, query, {
+            names: (i) => [i.name],
+            aliases: (i) => alone(i.aliases),
+            result: (i) => ({ kind: 'ingredient', id: i.id, name: i.name, aliases: i.aliases }),
+          }),
+          ...rank(
+            recipes.filter((r) => r.id !== excludeRecipeId),
+            query,
+            {
+              names: (r) => [r.title],
+              aliases: (r) => alone(r.aliases),
+              result: (r) => ({ kind: 'recipe', id: r.id, name: r.title }),
+            },
+          ),
+          // By its name and its base's together too: a variant of a ganache may be called just "Vegan".
+          ...rank(
+            variants.filter((v) => v.recipe_id !== excludeRecipeId && v.problem !== 'unreadable'),
+            query,
+            {
+              names: (v) => [v.name, `${v.name} ${v.base_title}`, `${v.base_title} ${v.name}`],
+              aliases: (v) =>
+                (aliasesOf.get(v.recipe_id) ?? []).map((alias) => ({
+                  alias,
+                  as: [`${v.name} ${alias}`, `${alias} ${v.name}`],
+                })),
+              result: (v) => ({
+                kind: 'recipe',
+                id: v.recipe_id,
+                name: v.base_title,
+                variantId: v.id,
+                variantName: v.name,
+              }),
+            },
+          ),
+        ];
+        // The closest first, whatever it is; of those as close, ingredients, recipes, then variants.
+        return matches.toSorted((a, b) => a.score - b.score).map(({ result }) => result);
       },
       createIngredient: async (name: string): Promise<LineItem> => {
         const created = await createIngredient({ name });

@@ -23,8 +23,8 @@ def lines_of(page: Page) -> Locator:
 def pick(row: Locator, line: int, name: str, match: str | None = None) -> None:
     """Search for `name` and pick the match shown as `match` (by default, as `name`)."""
     row.get_by_placeholder('Search ingredients').fill(name)
-    matches = row.get_by_role('list', name=f'Matches for line {line}')
-    matches.get_by_role('button', name=match or name, exact=True).click()
+    matches = row.get_by_role('listbox', name=f'Matches for line {line}')
+    matches.get_by_role('option', name=match or name, exact=True).click()
 
 
 def test_a_variant_is_made_marked_and_partly_undone_in_its_editor(page: Page, server):
@@ -309,7 +309,7 @@ def test_a_sub_recipes_variant_is_found_by_its_name_and_a_recipe_by_another_name
     def search(row: Locator, number: int, typed: str) -> Locator:
         row.get_by_role('button', name=re.compile('^Change the ingredient')).click()
         row.get_by_placeholder('Search ingredients').fill(typed)
-        return row.get_by_role('list', name=f'Matches for line {number}').get_by_role('button')
+        return row.get_by_role('listbox', name=f'Matches for line {number}').get_by_role('option')
 
     page.goto(f'{server.url}/recipes/{cake["id"]}')
     choose(page, 'New variant')
@@ -318,13 +318,15 @@ def test_a_sub_recipes_variant_is_found_by_its_name_and_a_recipe_by_another_name
     ganache_row = page.get_by_role('listitem', name='Ingredient 2')
     matches = search(ganache_row, 2, 'vegan ganache')
     expect(matches).to_have_text(['Invented ganache (Vegan ganache)', 'Create “vegan ganache” as a new ingredient'])
-    ganache_row.get_by_role('button', name='Invented ganache (Vegan ganache)', exact=True).click()
+    ganache_row.get_by_role('option', name='Invented ganache (Vegan ganache)', exact=True).click()
     expect(ganache_row.get_by_label('Variant of Invented ganache on line 2')).to_have_value(vegan)
     expect(ganache_row.get_by_text('Was: 1 × Invented ganache', exact=True)).to_be_visible()
     # The jam becomes a buttercream, found by its other name.
     page.get_by_role('button', name='Change 50 g Test jam').click()
     matches = search(page.get_by_role('listitem', name='Ingredient 3'), 3, 'smbc')
-    expect(matches).to_have_text(['Invented buttercream (recipe)', 'Create “smbc” as a new ingredient'])
+    expect(matches).to_have_text(
+        ['Invented buttercream (recipe) · also Test SMBC', 'Create “smbc” as a new ingredient']
+    )
     matches.first.click()
     page.get_by_role('button', name='Save variant · 2 changes').click()
     page.wait_for_url(VARIANT_PAGE)

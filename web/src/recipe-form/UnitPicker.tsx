@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { UnitOut } from '../api/generated/recipeasy.schemas';
 import { findUnit, groupUnits, isMultiple, MULTIPLE } from './units';
 
@@ -36,6 +36,13 @@ export function UnitPicker({
   // Only a sub-recipe line offers the multiple; on any other line it is just typed text.
   const multiple = allowMultiple && value !== null && isMultiple(value);
   const [typing, setTyping] = useState(value !== null && known === null && !multiple);
+  // Choosing "Other" goes on to typing it.
+  const typedInput = useRef<HTMLInputElement>(null);
+  const focusTyped = useRef(false);
+  useLayoutEffect(() => {
+    if (focusTyped.current) typedInput.current?.focus();
+    focusTyped.current = false;
+  });
   const selected = typing
     ? OTHER
     : value === null
@@ -46,6 +53,17 @@ export function UnitPicker({
 
   return (
     <span className="unit-picker">
+      {typing && (
+        <input
+          ref={typedInput}
+          type="text"
+          dir="auto"
+          aria-label={`Unit of ${lineLabel}, typed`}
+          value={value ?? ''}
+          placeholder="e.g. jar"
+          onChange={(event) => onChange(event.target.value === '' ? null : event.target.value)}
+        />
+      )}
       <select
         id={id}
         value={selected}
@@ -56,6 +74,7 @@ export function UnitPicker({
           if (next === OTHER) {
             // Start the typed unit empty rather than with the canonical name just left.
             setTyping(true);
+            focusTyped.current = true;
             onChange(null);
             return;
           }
@@ -76,16 +95,6 @@ export function UnitPicker({
         ))}
         <option value={OTHER}>Other (type it)…</option>
       </select>
-      {typing && (
-        <input
-          type="text"
-          dir="auto"
-          aria-label={`Unit of ${lineLabel}, typed`}
-          value={value ?? ''}
-          placeholder="e.g. handful"
-          onChange={(event) => onChange(event.target.value === '' ? null : event.target.value)}
-        />
-      )}
     </span>
   );
 }

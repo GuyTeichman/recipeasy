@@ -81,6 +81,7 @@ class Cook:
 
     def take_out_of_base(self, ingredient: int) -> None:
         self.page.get_by_role('link', name='Review the recipe').click()
+        self.page.get_by_role('button', name=f'More for line {ingredient}').click()
         self.page.get_by_role('button', name=f'Remove line {ingredient}').click()
         self.page.get_by_role('button', name='Done').click()
 

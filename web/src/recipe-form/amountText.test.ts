@@ -1,0 +1,92 @@
+import { describe, expect, it } from 'vitest';
+import { UNITS } from '../test/units';
+import { amountAsTyped, unitAfterTyping, unitInAmount } from './amountText';
+
+describe('unitInAmount', () => {
+  it.each([
+    ['250 g', 'g'],
+    ['250g', 'g'],
+    ['1 1/2 cups', 'us_cup'],
+    ['½ cup', 'us_cup'],
+    ['2-3 uk cup', 'uk_cup'],
+    ['1 lb 200 g', 'lb'], // one amount in two units: the first, larger one
+  ])('%s is in %s', (text, unit) => {
+    expect(unitInAmount(text, UNITS)?.name).toBe(unit);
+  });
+
+  it.each([
+    '250',
+    'g',
+    '',
+    '2 eggs', // a count says what is counted: the line needs no unit for it
+    '2 large',
+    '1/2 cup (120 g)', // two readings: the server decides
+    '1 lb 2 cups',
+    '250 g flour',
+  ])('%s names none', (text) => {
+    expect(unitInAmount(text, UNITS)).toBeNull();
+  });
+});
+
+describe('unitAfterTyping', () => {
+  /** What the unit is after each text typed in turn, on a line that starts in `unit`. */
+  const typing = (unit: string | null, ...texts: string[]) => {
+    let line = { quantityText: '', unit };
+    let typed: string | null = null;
+    return texts.map((text) => {
+      const next = unitAfterTyping(line, text, UNITS, typed);
+      typed = next.typed;
+      line = { quantityText: text, unit: next.unit };
+      return line.unit;
+    });
+  };
+
+  it('is the one the amount names, on a line with none', () => {
+    expect(typing(null, '2', '25', '250', '250 ', '250 g')).toEqual([null, null, null, null, 'g']);
+  });
+
+  it('is never changed where the cook chose one', () => {
+    expect(typing('ml', '250 g')).toEqual(['ml']);
+  });
+
+  it('follows the text while it is the text’s: another unit, or a word that is none', () => {
+    expect(typing(null, '1 g', '1 ga', '1 cup')).toEqual(['g', null, 'us_cup']);
+  });
+
+  it('stays when only the unit’s word is taken out, and the number is then changed', () => {
+    expect(typing(null, '250 g', '250 ', '250', '25', '255')).toEqual(['g', 'g', 'g', 'g', 'g']);
+  });
+
+  it('goes with an amount typed over, so 2 eggs are not 2 g', () => {
+    expect(typing(null, '250 g', '2')).toEqual(['g', null]);
+    expect(typing(null, '250 g', '', '2')).toEqual(['g', null, null]);
+  });
+});
+
+describe('amountAsTyped', () => {
+  it.each([
+    ['250', 250, 'g'],
+    ['250 g', 250, 'g'],
+    ['2 cups', 2, 'us_cup'],
+    ['1 1/2', 1.5, 'us_cup'],
+    ['1½ cup', 1.5, 'cup'],
+    ['2/3', 0.6666666667, null],
+    ['2', 2, 'x'],
+    ['3 medium', 3, null],
+    ['3 cloves', 3, null], // counted, whatever they are
+  ])('%s says %s in %s', (text, quantity, unit) => {
+    expect(amountAsTyped(text, quantity, unit, UNITS)).toBe(true);
+  });
+
+  it.each([
+    ['1/2 cup (120 g)', 120, 'g'],
+    ['2-3', 3, 'g'],
+    ['3', 4, 'g'],
+    ['1,5', 1.5, 'g'], // how a comma was read is worth saying
+    ['2 cup', 2, 'uk_cup'], // "cup" alone is the US one
+    ['2 (6 oz)', 2, null],
+    ['1/0', 1, 'g'],
+  ])('%s does not say %s in %s', (text, quantity, unit) => {
+    expect(amountAsTyped(text, quantity, unit, UNITS)).toBe(false);
+  });
+});

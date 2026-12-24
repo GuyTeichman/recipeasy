@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { RecipeReplace } from '../api/generated/recipeasy.schemas';
+import { openMore } from '../test/lines';
 import { UNITS } from '../test/units';
 import type { ReadQuantity } from './AmountNote';
 import { emptyDraft, type LineDraft, type RecipeDraft } from './draft';
@@ -98,10 +99,13 @@ function renderForm(
   return onSubmit;
 }
 
+const lineOf = (n: number) => within(screen.getByRole('listitem', { name: `Ingredient ${n}` }));
+
 describe('RecipeForm', () => {
   it('moves a line with its buttons and saves every id with its own line', async () => {
     const onSubmit = renderForm(flapjack());
 
+    openMore(2);
     fireEvent.click(screen.getByRole('button', { name: 'Move line 2 up' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -156,6 +160,7 @@ describe('RecipeForm', () => {
     await waitFor(() => expect(amount).toHaveAttribute('aria-invalid', 'true'));
     expect(amount).toHaveAccessibleDescription("'3' reads 3, but the quantity is 4.0.");
 
+    openMore(2);
     fireEvent.click(screen.getByRole('button', { name: 'Move line 2 up' }));
     const moved = screen.getByRole('listitem', { name: 'Ingredient 1' });
     expect(within(moved).getByLabelText('Amount')).toHaveAttribute('aria-invalid', 'true');
@@ -168,7 +173,7 @@ describe('RecipeForm', () => {
     fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '1-1 1/2' } });
     fireEvent.change(screen.getByLabelText('Unit'), { target: { value: 'uk_cup' } });
     fireEvent.change(screen.getByLabelText('Ingredient'), { target: { value: 'oat' } });
-    fireEvent.click(await screen.findByRole('button', { name: 'oats' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'oats' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
@@ -190,6 +195,7 @@ describe('RecipeForm', () => {
   it('removing a line also drops it from the steps that used it', async () => {
     const onSubmit = renderForm(flapjack());
 
+    openMore(2);
     fireEvent.click(screen.getByRole('button', { name: 'Remove line 2' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -246,6 +252,7 @@ describe('RecipeForm', () => {
     expect(screen.queryByText('Bad a.')).not.toBeInTheDocument();
     expect(screen.getByText('Bad ab.')).toBeInTheDocument();
 
+    openMore(3);
     fireEvent.click(screen.getByRole('button', { name: 'Remove line 3' }));
     expect(screen.getByText('Bad step.')).toBeInTheDocument();
     expect(screen.getByText('Bad ab.')).toBeInTheDocument();
@@ -256,10 +263,12 @@ describe('RecipeForm', () => {
     const amount = (n: number) =>
       within(screen.getByRole('listitem', { name: `Ingredient ${n}` })).getByLabelText('Amount');
 
+    openMore(1);
     fireEvent.click(screen.getByRole('button', { name: 'Remove line 1' }));
     expect(amount(1)).toHaveDisplayValue('3'); // the syrup line, now first
     expect(amount(1)).toHaveFocus();
 
+    openMore(1);
     fireEvent.click(screen.getByRole('button', { name: 'Remove line 1' }));
     expect(screen.getByRole('button', { name: 'Add ingredient' })).toHaveFocus();
 
@@ -332,9 +341,9 @@ describe('RecipeForm', () => {
       screen.getByRole('option', { name: '× the recipe', selected: true }),
     ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Change the ingredient of line 1' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Change the ingredient of line 1: / }));
     fireEvent.change(screen.getByLabelText('Ingredient'), { target: { value: 'oat' } });
-    fireEvent.click(await screen.findByRole('button', { name: 'oats' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'oats' }));
 
     expect(screen.queryByRole('option', { name: '× the recipe' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -369,7 +378,7 @@ describe('RecipeForm', () => {
   });
 
   it('offers the unit an amount names when the line has none, and saves it in that unit (#228)', async () => {
-    // As the server reads them: "200 g" with no unit would be 200 pieces, so it is refused, naming g.
+    // Two readings of one weight, for the server to tell apart. As it reads them, "200 g / 7 oz" with no unit would be 200 pieces, so it is refused, naming g.
     const readQuantity = vi.fn<ReadQuantity>(async (text, _subRecipe, unit) =>
       unit === null
         ? {
@@ -388,10 +397,10 @@ describe('RecipeForm', () => {
     );
     const line = screen.getByRole('listitem', { name: 'Ingredient 1' });
 
-    fireEvent.change(within(line).getByLabelText('Amount'), { target: { value: '200 g' } });
+    fireEvent.change(within(line).getByLabelText('Amount'), { target: { value: '200 g / 7 oz' } });
     expect(
       await within(line).findByText(
-        "'200 g' is in g, but the line has no unit: set the unit to g.",
+        "'200 g / 7 oz' is in g, but the line has no unit: set the unit to g.",
       ),
     ).toHaveAttribute('role', 'status');
     fireEvent.click(within(line).getByRole('button', { name: 'Use g as the unit' }));
@@ -401,7 +410,7 @@ describe('RecipeForm', () => {
     expect(within(line).queryByRole('button', { name: /as the unit$/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
-    expect(saved(onSubmit).lines[0]).toMatchObject({ quantity_text: '200 g', unit: 'g' });
+    expect(saved(onSubmit).lines[0]).toMatchObject({ quantity_text: '200 g / 7 oz', unit: 'g' });
   });
 
   it('reads an unchanged amount again once its unit changes, never sending the old number', async () => {
@@ -424,7 +433,8 @@ describe('RecipeForm', () => {
       readQuantity,
     });
     const line = screen.getByRole('listitem', { name: 'Ingredient 1' });
-    expect(within(line).getByRole('status')).toHaveTextContent(/^= 2 cup \(US\)$/);
+    // "2 cups" says it all: nothing to add under it.
+    expect(within(line).getByRole('status')).toBeEmptyDOMElement();
 
     fireEvent.change(within(line).getByLabelText('Unit'), { target: { value: 'ml' } });
     await waitFor(() => expect(readQuantity).toHaveBeenCalledWith('2 cups', false, 'ml'));
@@ -603,6 +613,7 @@ describe('RecipeForm', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('No line at index 0.');
 
+    openMore(1);
     fireEvent.click(screen.getByRole('button', { name: 'Remove line 1' }));
 
     expect(screen.queryByText('No line at index 0.')).not.toBeInTheDocument();
@@ -639,9 +650,9 @@ describe('RecipeForm', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText(/is a range/);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Change the ingredient of line 1' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Change the ingredient of line 1: / }));
     fireEvent.change(screen.getByLabelText('Ingredient'), { target: { value: 'oat' } });
-    fireEvent.click(await screen.findByRole('button', { name: 'oats' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'oats' }));
 
     expect(screen.queryByText(/is a range/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -674,9 +685,9 @@ describe('RecipeForm', () => {
     await waitFor(() => expect(readQuantity).toHaveBeenCalledWith('1-2', false, 'g'));
     expect(screen.queryByText(/is a range/)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Change the ingredient of line 1' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Change the ingredient of line 1: / }));
     fireEvent.change(screen.getByLabelText('Ingredient'), { target: { value: 'curd' } });
-    fireEvent.click(await screen.findByRole('button', { name: /Lemon curd/ }));
+    fireEvent.click(await screen.findByRole('option', { name: /Lemon curd/ }));
 
     expect(
       await screen.findByText("'1-2' is a range; a multiple of a recipe must be one number."),
@@ -756,7 +767,7 @@ describe('RecipeForm: sub-recipe lines', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add ingredient' }));
     fireEvent.change(screen.getByLabelText('Amount'), { target: { value: amount } });
     fireEvent.change(screen.getByLabelText('Ingredient'), { target: { value: 'spon' } });
-    fireEvent.click(await screen.findByRole('button', { name: /Hazelnut sponge/ }));
+    fireEvent.click(await screen.findByRole('option', { name: /Hazelnut sponge/ }));
   }
 
   /** A stored layer cake with one sub-recipe line, as the edit page builds it. */
@@ -794,9 +805,9 @@ describe('RecipeForm: sub-recipe lines', () => {
     cake.lines[0]!.item!.variantId = 'v-vegan';
     const onSubmit = renderForm(cake, undefined, { catalogue: { ...recipes, offersVariants } });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Change the ingredient of line 1' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Change the ingredient of line 1: / }));
     fireEvent.change(screen.getByLabelText('Ingredient'), { target: { value: 'spon' } });
-    fireEvent.click(await screen.findByRole('button', { name: /^Hazelnut sponge/ }));
+    fireEvent.click(await screen.findByRole('option', { name: /^Hazelnut sponge/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
@@ -834,9 +845,8 @@ describe('RecipeForm: sub-recipe lines', () => {
   });
 
   it('never turns an amount typed before the recipe was picked into a multiple', async () => {
-    // What the server answers for "400 g" with no unit on a sub-recipe line.
-    const message =
-      "'400 g' names 'g', but the line has no unit; set the unit, or use \"x\" for a multiple of the recipe";
+    // An answer of the server's about the unit, for a sub-recipe line.
+    const message = "The recipe makes no weight, so '400 g' of it cannot be worked out";
     const onSubmit = refusal(422, {
       detail: [{ type: 'value_error', loc: ['body', 'lines', 0, 'unit'], msg: message }],
     });
@@ -848,7 +858,7 @@ describe('RecipeForm: sub-recipe lines', () => {
     await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
     expect(onSubmit.mock.calls[0]?.[0].lines[0]).toMatchObject({
       quantity_text: '400 g',
-      unit: null,
+      unit: 'g', // as typed
       sub_recipe_id: 'r-sponge',
     });
     expect(screen.getByLabelText('Unit')).toHaveAccessibleDescription(`${message}.`);
@@ -1154,5 +1164,188 @@ describe('RecipeForm: servings and measured weight', () => {
     expect(weight).toHaveAccessibleDescription(
       'Measured_weight_g must be a positive number of grams. Weigh what it makes, so it can be used by amount in other recipes.',
     );
+  });
+});
+
+describe('RecipeForm: the ingredient line card', () => {
+  const amount = (n: number) => lineOf(n).getByLabelText('Amount');
+  const type = (field: HTMLElement, value: string) =>
+    fireEvent.change(field, { target: { value } });
+  const press = (key: string) => fireEvent.keyDown(document.activeElement!, { key });
+  const save = async (onSubmit: ReturnType<typeof vi.fn<Submit>>) => {
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    return saved(onSubmit).lines;
+  };
+  const headings = () =>
+    screen
+      .queryAllByRole('textbox', { name: /^Group heading/ })
+      .map((input) => (input as HTMLInputElement).value);
+
+  /** Flapjack lines a, b in Base and c in Topping. */
+  function grouped(): RecipeDraft {
+    const draft = flapjack();
+    const line = (key: string, groupLabel: string): LineDraft => ({
+      ...draft.lines[0]!,
+      key,
+      id: key,
+      groupLabel,
+    });
+    return {
+      ...draft,
+      lines: [line('a', 'Base'), line('b', 'Base'), line('c', 'Topping')],
+      steps: [],
+    };
+  }
+
+  it('shows amount, unit, ingredient, prep note and Optional, and the rest behind ⋯', () => {
+    renderForm(flapjack());
+    const oats = lineOf(1);
+    for (const label of ['Amount', 'Unit', 'Prep note', 'Optional'])
+      expect(oats.getByLabelText(label)).toBeVisible();
+    expect(oats.getByRole('group', { name: 'Ingredient' })).toHaveTextContent('oats');
+    const more = oats.getByRole('button', { name: 'More for line 1' });
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    for (const label of ['Size', 'Group']) expect(oats.queryByLabelText(label)).toBeNull();
+    expect(oats.queryByRole('button', { name: /^(Move|Remove) line/ })).toBeNull();
+
+    fireEvent.click(more);
+    expect(more).toHaveAttribute('aria-expanded', 'true');
+    const panel = within(oats.getByRole('group', { name: 'More for line 1' }));
+    for (const label of ['Size', 'Group']) expect(panel.getByLabelText(label)).toBeVisible();
+    expect(panel.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Move line 1 up',
+      'Move line 1 down',
+      'Remove line 1',
+    ]);
+    fireEvent.click(more);
+    expect(oats.queryByLabelText('Size')).toBeNull();
+  });
+
+  it('says a size chosen behind ⋯ on the card', async () => {
+    const onSubmit = renderForm(flapjack());
+    expect(lineOf(1).queryByText(/^Size:/)).toBeNull();
+    openMore(1);
+    type(lineOf(1).getByLabelText('Size'), 'l');
+    fireEvent.click(lineOf(1).getByRole('button', { name: 'More for line 1' }));
+    expect(lineOf(1).getByText('Size: large')).toBeVisible();
+    expect((await save(onSubmit)).map((l) => l.item_size)).toEqual(['l', null]);
+  });
+
+  it('opens ⋯ where something behind it was refused', async () => {
+    const onSubmit = vi.fn<Submit>(async () => {
+      throw Object.assign(new Error(), {
+        status: 422,
+        info: {
+          detail: [
+            { type: 'value_error', loc: ['body', 'lines', 1, 'group_label'], msg: 'too long' },
+          ],
+        },
+      });
+    });
+    renderForm(flapjack(), onSubmit);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const group = await lineOf(2).findByLabelText('Group');
+    await waitFor(() => expect(group).toHaveFocus());
+    expect(group).toHaveAccessibleDescription('Too long.');
+  });
+
+  it('puts the cook in a new line’s amount', () => {
+    renderForm(flapjack());
+    fireEvent.click(screen.getByRole('button', { name: 'Add ingredient' }));
+    expect(amount(3)).toHaveFocus();
+  });
+
+  it('sets the unit from the amount typed, and says nothing more under it', async () => {
+    const readQuantity = vi.fn<ReadQuantity>(async () => ({ quantity: 250, problem: null }));
+    const onSubmit = renderForm({ ...emptyDraft(), title: 'Porridge' }, undefined, {
+      readQuantity,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add ingredient' }));
+    type(amount(1), '250 g');
+    expect(lineOf(1).getByLabelText('Unit')).toHaveValue('g');
+    await waitFor(() => expect(readQuantity).toHaveBeenCalledWith('250 g', false, 'g'));
+    await readQuantity.mock.results[0]!.value;
+    expect(lineOf(1).getAllByRole('status')[0]).toBeEmptyDOMElement();
+
+    type(screen.getByRole('combobox', { name: 'Ingredient' }), 'oat');
+    await screen.findByRole('listbox');
+    screen.getByRole('combobox', { name: 'Ingredient' }).focus();
+    press('Enter');
+    expect(await save(onSubmit)).toEqual([
+      expect.objectContaining({ quantity_text: '250 g', unit: 'g', ingredient_id: 'i-oats' }),
+    ]);
+  });
+
+  it('leaves a unit the cook chose alone', () => {
+    renderForm(flapjack());
+    type(amount(2), '45 g');
+    expect(lineOf(2).getByLabelText('Unit')).toHaveValue('__other__'); // us_tbsp, not in UNITS
+    expect(lineOf(2).getByLabelText('Unit of line 2, typed')).toHaveValue('us_tbsp');
+  });
+
+  it('adds a group heading with a line under it, and names every line added there', async () => {
+    const onSubmit = renderForm(flapjack());
+    fireEvent.click(screen.getByRole('button', { name: 'Add group heading' }));
+    const heading = screen.getByRole('textbox', { name: 'Group heading above line 3' });
+    expect(heading).toHaveFocus();
+    type(heading, 'T');
+    type(heading, 'Topping');
+    // Enter goes on to the line under it, and does not save the form.
+    expect(fireEvent.keyDown(heading, { key: 'Enter' })).toBe(false);
+    expect(amount(3)).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Add ingredient' }));
+    expect(headings()).toEqual(['Topping']);
+    for (const n of [3, 4]) {
+      type(lineOf(n).getByRole('combobox', { name: 'Ingredient' }), 'oat');
+      fireEvent.click(await lineOf(n).findByRole('option', { name: 'oats' }));
+    }
+    expect((await save(onSubmit)).map((l) => l.group_label)).toEqual([
+      null,
+      null,
+      'Topping',
+      'Topping',
+    ]);
+  });
+
+  it('shows a stored recipe’s groups as headings, to rename and remove', async () => {
+    const onSubmit = renderForm(grouped());
+    expect(headings()).toEqual(['Base', 'Topping']);
+    const base = screen.getByRole('textbox', { name: 'Group heading above line 1' });
+    // Typed to the very name of the group below, and past it: still a heading of its own.
+    type(base, 'Topping');
+    type(base, '');
+    type(base, 'Biscuit');
+    expect(headings()).toEqual(['Biscuit', 'Topping']);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the group heading above line 3' }));
+    expect(headings()).toEqual(['Biscuit']);
+    expect(amount(3)).toHaveFocus();
+    expect((await save(onSubmit)).map((l) => l.group_label)).toEqual([
+      'Biscuit',
+      'Biscuit',
+      'Biscuit',
+    ]);
+  });
+
+  it('moves a line past a heading into the group on its other side, and says so', async () => {
+    const onSubmit = renderForm(grouped());
+    openMore(2);
+    const down = screen.getByRole('button', { name: 'Move line 2 down' });
+    fireEvent.click(down);
+    expect(down).toHaveFocus();
+    expect(screen.getByText('Line 2 is now in Topping.')).toHaveAttribute('role', 'status');
+    expect((await save(onSubmit)).map((l) => [l.id, l.group_label])).toEqual([
+      ['a', 'Base'],
+      ['b', 'Topping'],
+      ['c', 'Topping'],
+    ]);
+  });
+
+  it('sets one line’s group behind its ⋯', async () => {
+    const onSubmit = renderForm(flapjack());
+    openMore(2);
+    type(lineOf(2).getByLabelText('Group'), 'Topping');
+    expect(headings()).toEqual(['Topping']);
+    expect((await save(onSubmit)).map((l) => l.group_label)).toEqual([null, 'Topping']);
   });
 });
