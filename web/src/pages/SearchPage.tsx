@@ -1,5 +1,5 @@
 import { keepPreviousData, type UseQueryResult } from '@tanstack/react-query';
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { checkServer } from '../api/errors';
 import {
@@ -10,9 +10,10 @@ import {
 import type { DerivedTagGuideOut, SearchHitOut } from '../api/generated/recipeasy.schemas';
 import { useOffline } from '../offline/connection';
 import { EditLink } from '../offline/OfflineParts';
+import { containsLine } from '../diet/diet';
 import { formatDuration } from '../recipe/format';
-import { DerivedTags } from '../search/DerivedTags';
 import { groupHits } from '../search/results';
+import { focusAddFilter } from '../search/filters';
 import { SearchFilters } from '../search/SearchFilters';
 import {
   activeFilterCount,
@@ -28,6 +29,9 @@ import { isolated } from '../text';
 /** How long typing must pause before the words are searched. */
 export const SEARCH_DELAY_MS = 300;
 
+/** The caveat over every result's "Contains" line, in one line (CLAUDE.md rule 7). */
+const BEST_CASE = 'Best case, with suitable products: check brands and traces.';
+
 /**
  * Search every recipe and variant by words and filters. The whole search lives in the address, so
  * it can be bookmarked and the back button steps back through the filters.
@@ -35,8 +39,7 @@ export const SEARCH_DELAY_MS = 300;
 export function SearchPage() {
   const [params, setParams] = useSearchParams();
   const state = useMemo(() => readSearchState(params), [params]);
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const filtersId = useId();
+  const filters = useRef<HTMLDivElement>(null);
 
   // What is typed, ahead of the address until typing pauses. When the address changes from
   // elsewhere (back, a link), the box follows it.
@@ -67,11 +70,16 @@ export function SearchPage() {
     setParams(writeSearchState({ ...state, q: text, ...change }));
   }
 
+  function clearFilters() {
+    // Before the button pressed goes, with the filters it cleared.
+    focusAddFilter(filters);
+    update({ ...EMPTY_SEARCH, group: state.group, q: text });
+  }
+
   const search = useSearchRecipes(toQueryParams(state), {
     query: { placeholderData: keepPreviousData },
   });
   const guide = useGetDerivedTagGuide();
-  const filterCount = activeFilterCount(state);
   const searchBoxId = useId();
 
   return (
@@ -102,19 +110,8 @@ export function SearchPage() {
           enterKeyHint="search"
           onChange={(event) => setText(event.target.value)}
         />
-        <button
-          type="button"
-          className="button-link"
-          aria-expanded={filtersOpen}
-          aria-controls={filtersId}
-          onClick={() => setFiltersOpen((open) => !open)}
-        >
-          Filters{filterCount > 0 && ` (${filterCount})`}
-        </button>
       </form>
-      <div id={filtersId} hidden={!filtersOpen}>
-        {filtersOpen && <SearchFilters state={state} onChange={update} />}
-      </div>
+      <SearchFilters ref={filters} state={state} onChange={update} onClear={clearFilters} />
       <div className="search-options">
         <label className="check">
           <input
@@ -124,22 +121,8 @@ export function SearchPage() {
           />
           Group variants under their recipe
         </label>
-        {filterCount > 0 && (
-          <button
-            type="button"
-            className="button-link"
-            onClick={() => update({ ...EMPTY_SEARCH, q: text, group: state.group })}
-          >
-            Clear filters
-          </button>
-        )}
       </div>
-      <Results
-        search={search}
-        guide={guide}
-        state={state}
-        onClearFilters={() => update({ ...EMPTY_SEARCH, q: text, group: state.group })}
-      />
+      <Results search={search} guide={guide} state={state} onClearFilters={clearFilters} />
     </>
   );
 }
@@ -192,34 +175,23 @@ function Results({
     );
   }
   const showsDerived = hits.some((hit) => hit.derived_tags !== null);
-  // Derived tags show only beside the disclaimer, so both hang on one condition: a guide that
+  // What the derived tags say shows only beside the caveat, so both hang on one condition: a guide that
   // loaded and is not in error. A failed refetch keeps stale data, which must not show alone.
   const guideData = guide.isSuccess ? guide.data : undefined;
-  const sourcing = hits.some((hit) =>
-    hit.derived_tags?.tags.some(
-      (tag) =>
-        tag.value === 'yes' && guideData?.tags.find((t) => t.key === tag.key)?.assumes_sourcing,
-    ),
-  );
   return (
     <>
-      <p role="status" className="muted search-count">
-        {search.isFetching
-          ? 'Searching…'
-          : hits.length === 1
-            ? '1 match'
-            : `${hits.length} matches`}
-      </p>
+      <h2 className="search-count">
+        <span role="status">
+          {search.isFetching
+            ? 'Searching…'
+            : hits.length === 1
+              ? '1 recipe'
+              : `${hits.length} recipes`}
+        </span>
+      </h2>
       {showsDerived &&
         (guideData !== undefined ? (
-          <p className="derived-disclaimer">
-            {guideData.disclaimer}
-            {sourcing && (
-              <>
-                <br />* {guideData.sourcing_note}
-              </>
-            )}
-          </p>
+          <p className="muted search-caveat">{BEST_CASE}</p>
         ) : guide.isError ? (
           <p role="alert" className="error">
             Diet and allergen tags could not be loaded, so they are not shown.
@@ -281,6 +253,8 @@ function ResultCard({ hit, guide }: { hit: SearchHitOut; guide?: DerivedTagGuide
   const href = isVariant
     ? `/recipes/${hit.recipe_id}/variants/${hit.variant_id}`
     : `/recipes/${hit.recipe_id}`;
+  const contains =
+    guide !== undefined && hit.derived_tags !== null ? containsLine(hit.derived_tags, guide) : null;
   const facts = [
     hit.work_time_s !== null ? `Work ${formatDuration(hit.work_time_s)}` : null,
     hit.total_time_s !== null ? `Total ${formatDuration(hit.total_time_s)}` : null,
@@ -288,9 +262,9 @@ function ResultCard({ hit, guide }: { hit: SearchHitOut; guide?: DerivedTagGuide
   ].filter((fact) => fact !== null);
   return (
     <article className="result-card">
-      <h2 className="result-title" dir="auto">
+      <h3 className="result-title" dir="auto">
         <Link to={href}>{isVariant ? (hit.variant_name ?? 'Unnamed variant') : hit.title}</Link>
-      </h2>
+      </h3>
       {isVariant && (
         <p className="result-variant-of">
           Variant of{' '}
@@ -315,7 +289,7 @@ function ResultCard({ hit, guide }: { hit: SearchHitOut; guide?: DerivedTagGuide
           ))}
         </ul>
       )}
-      {guide !== undefined && <DerivedTags derived={hit.derived_tags} guide={guide} />}
+      {contains !== null && <p className="muted result-contains">{contains}</p>}
     </article>
   );
 }

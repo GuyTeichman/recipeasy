@@ -1,57 +1,9 @@
-import { useState } from 'react';
 import type { DerivedTagGuideOut, DerivedTagsOut } from '../api/generated/recipeasy.schemas';
-import {
-  derivedBadges,
-  KOSHER_LABELS,
-  summarizeBadges,
-  valueWords,
-  type DerivedBadge,
-} from './results';
+import { KOSHER_LABELS, valueWords, type DerivedBadge } from './results';
 
 const SYMBOLS = { yes: '✓', no: '✗', unknown: '?' } as const;
 
-/**
- * A result's derived diet and allergen tags. Closed, one line names the tags that read yes and
- * counts the rest; open, each tag shows once, as a chip, and the line keeps only the counts.
- * Nothing at all when they are hidden.
- */
-export function DerivedTags({
-  derived,
-  guide,
-}: {
-  derived: DerivedTagsOut | null;
-  guide: DerivedTagGuideOut;
-}) {
-  const [open, setOpen] = useState(false);
-  const badges = derivedBadges(derived, guide);
-  if (badges === null || derived === null) return null;
-  const summary = summarizeBadges(badges);
-  const counts = `${summary.no} no · ${summary.unknown} unknown`;
-  return (
-    <details className="derived" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>
-        {open ? (
-          <span>
-            Diet and allergens{' '}
-            <span className="muted">
-              · {summary.yes.length} yes · {counts}
-            </span>
-          </span>
-        ) : (
-          <>
-            <span className="derived-yes">
-              {summary.yes.length > 0 ? `✓ ${summary.yes.join(', ')}` : 'No diet tag confirmed'}
-            </span>
-            <span className="muted"> · {counts}</span>
-          </>
-        )}
-      </summary>
-      <DerivedTagList derived={derived} badges={badges} guide={guide} />
-    </details>
-  );
-}
-
-/** The tags as chips, the kosher label and the sourcing note: Search's and the recipe page's list. */
+/** The tags as chips, the kosher label and the sourcing note: the recipe page's full list. */
 export function DerivedTagList({
   derived,
   badges,

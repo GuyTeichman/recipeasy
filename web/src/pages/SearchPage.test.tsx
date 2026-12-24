@@ -7,18 +7,37 @@ import type {
   SearchHitOut,
 } from '../api/generated/recipeasy.schemas';
 import { reportReachable } from '../offline/connection';
+import { justAfter } from '../test/justAfter';
 import { renderApp, requestedUrls, stubApi } from '../test/render';
 import { tagOut } from '../test/builders';
 
 // Invented ids, in the lowercase uuid form the app mints.
 const CAKE_TAG = '0b6c1d2e-0000-4000-8000-0000000000a1';
+const TREE_NUTS = '0b6c1d2e-0000-4000-8000-0000000000c2';
 const HAZELNUT = '0b6c1d2e-0000-4000-8000-0000000000b1';
+
+const FREE = {
+  gluten_free: 'Gluten free',
+  dairy_free: 'Dairy free',
+  egg_free: 'Egg free',
+  tree_nut_free: 'Tree-nut free',
+  peanut_free: 'Peanut free',
+  soy_free: 'Soy free',
+  sesame_free: 'Sesame free',
+  fish_free: 'Fish free',
+  shellfish_free: 'Shellfish free',
+  alcohol_free: 'Alcohol free',
+};
 
 const GUIDE: DerivedTagGuideOut = {
   tags: [
     { key: 'vegan', label: 'Vegan', reads: ['animal_derived'], assumes_sourcing: false },
-    { key: 'tree_nut_free', label: 'Tree-nut free', reads: ['tree_nut'], assumes_sourcing: false },
-    { key: 'gluten_free', label: 'Gluten free', reads: ['gluten'], assumes_sourcing: false },
+    ...Object.entries(FREE).map(([key, label]) => ({
+      key,
+      label,
+      reads: [key.replace('_free', '')],
+      assumes_sourcing: false,
+    })),
     { key: 'kosher', label: 'Kosher', reads: ['not_kosher'], assumes_sourcing: true },
   ],
   flags: [],
@@ -26,15 +45,22 @@ const GUIDE: DerivedTagGuideOut = {
   sourcing_note: 'Assumes suitably sourced ingredients.',
 };
 
-const DERIVED: DerivedTagsOut = {
-  tags: [
-    { key: 'vegan', value: 'yes', optional_only: false, implied: false },
-    { key: 'tree_nut_free', value: 'no', optional_only: true, implied: false },
-    { key: 'gluten_free', value: 'no', optional_only: false, implied: false },
-    { key: 'kosher', value: 'unknown', optional_only: false, implied: false },
-  ],
-  kosher_label: 'parve',
-};
+const BEST_CASE = 'Best case, with suitable products: check brands and traces.';
+
+type Value = 'yes' | 'no' | 'unknown';
+
+/** Every tag `rest`, but these. */
+function derived(rest: Value, but: Record<string, Value> = {}): DerivedTagsOut {
+  return {
+    tags: GUIDE.tags.map(({ key }) => ({
+      key,
+      value: but[key] ?? rest,
+      optional_only: false,
+      implied: false,
+    })),
+    kosher_label: 'unknown',
+  };
+}
 
 function hit(fields: Partial<SearchHitOut>): SearchHitOut {
   return {
@@ -77,8 +103,14 @@ function stubSearch(
         return guide;
       case '/api/tags':
         return [200, [tagOut({ id: CAKE_TAG, name: 'Cake', kind: 'type' })]];
-      case '/api/categories':
-        return [200, []];
+      case '/api/ingredient-categories':
+        return [
+          200,
+          [
+            { id: 'nuts', name: 'Nuts', parent_id: null },
+            { id: TREE_NUTS, name: 'Tree nuts', parent_id: 'nuts' },
+          ],
+        ];
       case '/api/ingredients':
         return [200, [{ id: HAZELNUT, name: 'Hazelnut', aliases: ['filbert'] }]];
       default:
@@ -128,7 +160,7 @@ describe('search page', () => {
       'href',
       '/recipes/pound',
     );
-    expect(screen.getByRole('status')).toHaveTextContent('2 matches');
+    expect(screen.getByRole('heading', { level: 2, name: '2 recipes' })).toBeVisible();
     // No words and no filters: the whole library.
     expect(searches(fetchMock)[0]!.search).toBe('');
   });
@@ -159,7 +191,15 @@ describe('search page', () => {
     expect(url.searchParams.get('max_work_time_s')).toBe('1800');
     expect(url.searchParams.get('max_complexity')).toBe('4');
     expect(screen.getByRole('searchbox', { name: 'Search recipes' })).toHaveValue('cake');
-    expect(screen.getByRole('button', { name: 'Filters (5)' })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(filters()).toEqual([
+        'Is Vegan',
+        'Tagged Cake',
+        'Without Hazelnut',
+        'Work time at most 30 min',
+        'Complexity at most 4 of 10',
+      ]),
+    );
   });
 
   it('searches once typing pauses, not on every keystroke, and keeps the words in the address', async () => {
@@ -182,14 +222,13 @@ describe('search page', () => {
     stubSearch([POUND]);
     const { router } = renderApp('/search?q=cake');
     await screen.findByRole('link', { name: 'Pound cake' });
-    fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
-    await pick(await screen.findByRole('combobox', { name: 'Must read yes' }), 'veg', 'Vegan');
+    await addFilter('Diet: vegan, gluten free…', 'veg', 'Vegan');
     await waitFor(() => expect(router.state.location.search).toBe('?q=cake&derived=vegan'));
-    expect(chosen('Must read yes')).toEqual(['Vegan']);
+    expect(filters()).toEqual(['Is Vegan']);
 
     await act(() => router.navigate(-1));
     expect(router.state.location.search).toBe('?q=cake');
-    expect(chosen('Must read yes')).toEqual([]);
+    expect(filters()).toEqual([]);
   });
 
   it('puts the words back in the box when the address changes', async () => {
@@ -202,118 +241,155 @@ describe('search page', () => {
     expect(screen.getByRole('searchbox', { name: 'Search recipes' })).toHaveValue('tart');
   });
 
-  it('includes and excludes tags and ingredients from the filter panel', async () => {
+  it('adds every kind of filter one at a time, each a row, and offers nothing twice', async () => {
     stubSearch([POUND]);
     const { router } = renderApp('/search');
     await screen.findByRole('link', { name: 'Pound cake' });
-    fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
     const param = (name: string) => new URLSearchParams(router.state.location.search).getAll(name);
 
-    const without = await screen.findByRole('combobox', { name: 'Without tags' });
-    await pick(without, 'ca', 'Cake');
+    fireEvent.click(screen.getByRole('button', { name: 'Add a filter' }));
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Diet: vegan, gluten free…',
+      'Tagged…',
+      'Not tagged…',
+      'With ingredient…',
+      'Without ingredient…',
+      'With a kind of ingredient…',
+      'Without a kind of ingredient…',
+      'Work time at most…',
+      'Total time at most…',
+      'Complexity at most…',
+    ]);
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+
+    await addFilter('Not tagged…', 'ca', 'Cake');
     await waitFor(() => expect(param('exclude_tag')).toEqual([CAKE_TAG]));
     // Excluded, so not offered for inclusion.
-    const has = screen.getByRole('combobox', { name: 'Has tags' });
-    fireEvent.focus(has);
-    expect(
-      within(has.closest('.combo') as HTMLElement).getByText('Nothing left to choose.'),
-    ).toBeInTheDocument();
-    fireEvent.blur(has);
+    openPicker('Tagged…');
+    expect(await screen.findByText('Nothing left to choose.')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
-    // An alias finds the ingredient; the chip shows its name.
-    const uses = screen.getByRole('combobox', { name: 'Uses ingredients' });
-
-    await pick(uses, 'filb', 'Hazelnut (filbert)');
+    // An alias finds the ingredient; the row shows its name.
+    await addFilter('With ingredient…', 'filb', 'Hazelnut (filbert)');
     await waitFor(() => expect(param('ingredient')).toEqual([HAZELNUT]));
-    expect(chosen('Uses ingredients')).toEqual(['Hazelnut']);
-    fireEvent.keyDown(uses, { key: 'Backspace' });
-    await waitFor(() => expect(param('ingredient')).toEqual([]));
-
-    fireEvent.change(screen.getByRole('combobox', { name: 'Total time' }), {
-      target: { value: '90' },
-    });
+    await addFilter('Without a kind of ingredient…', 'tree', 'Nuts / Tree nuts');
+    await waitFor(() => expect(param('exclude_category')).toEqual([TREE_NUTS]));
+    await addFilter('Total time at most…', '90', '1 h 30 min (90 min)');
     await waitFor(() => expect(param('max_total')).toEqual(['90']));
+    expect(filters()).toEqual([
+      'Not tagged Cake',
+      'With Hazelnut',
+      'Without any Nuts / Tree nuts',
+      'Total time at most 1 h 30 min',
+    ]);
+
+    // A limit has one value: another replaces it.
+    await addFilter('Total time at most…', '', '30 min');
+    await waitFor(() => expect(param('max_total')).toEqual(['30']));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove filter: With Hazelnut' }));
+    await waitFor(() => expect(param('ingredient')).toEqual([]));
+    expect(param('exclude_tag')).toEqual([CAKE_TAG]);
+  });
+
+  it('keeps focus where the next step is as filters come and go, and says what changed', async () => {
+    stubSearch([POUND]);
+    renderApp(`/search?tag=${CAKE_TAG}&ingredient=${HAZELNUT}`);
+    const remove = (name: string) =>
+      screen.findByRole('button', { name: `Remove filter: ${name}` });
+    await remove('Tagged Cake');
+    await remove('With Hazelnut');
+
+    // As each appears, not after a paint: a key typed right then must not be lost.
+    const focused = () => document.activeElement;
+    fireEvent.click(screen.getByRole('button', { name: 'Add a filter' }));
+    setTimeout(() => screen.getByRole('menuitem', { name: /^Diet/ }).click());
+    const box = await justAfter(() => screen.queryByRole('combobox') !== null, focused);
+    expect(box).toBe(screen.getByRole('combobox', { name: 'Diet' }));
+    setTimeout(() => screen.getByRole('button', { name: 'Cancel' }).click());
+    const button = await justAfter(() => screen.queryByRole('combobox') === null, focused);
+    expect(button).toBe(screen.getByRole('button', { name: 'Add a filter' }));
+
+    await addFilter('Diet: vegan, gluten free…', '', 'Vegan');
+    expect(screen.getByRole('button', { name: 'Add a filter' })).toHaveFocus();
+    expect(screen.getByText('Added: Is Vegan.')).toBeInTheDocument();
+    await waitFor(() => expect(filters()).toHaveLength(3));
+
+    // To the next row, the one before once there is none, and the button once no row is left.
+    fireEvent.click(await remove('Tagged Cake'));
+    expect(await remove('With Hazelnut')).toHaveFocus();
+    expect(screen.getByText('Removed: Tagged Cake.')).toBeInTheDocument();
+    await waitFor(() => expect(filters()).toHaveLength(2));
+    fireEvent.click(await remove('With Hazelnut'));
+    expect(await remove('Is Vegan')).toHaveFocus();
+    await waitFor(() => expect(filters()).toHaveLength(1));
+    fireEvent.click(await remove('Is Vegan'));
+    expect(screen.getByRole('button', { name: 'Add a filter' })).toHaveFocus();
+    await waitFor(() => expect(filters()).toEqual([]));
+  });
+
+  it('names a filter for something deleted, or whose name could not be loaded, plainly', async () => {
+    stubApi((url) =>
+      url.pathname === '/api/search'
+        ? [200, [POUND]]
+        : url.pathname === '/api/tags'
+          ? [200, []]
+          : [500, { detail: 'boom' }],
+    );
+    renderApp(`/search?exclude_tag=${CAKE_TAG}&ingredient=${HAZELNUT}&derived=vegan`);
+    await waitFor(() =>
+      expect(filters()).toEqual([
+        'Is (name not loaded)',
+        'Not tagged A deleted tag',
+        'With (name not loaded)',
+      ]),
+    );
+    openPicker('With ingredient…');
+    expect(await screen.findByText('Could not load ingredients.')).toBeVisible();
   });
 
   describe('derived tags', () => {
-    it('shows each tag once as a chip, its value in words, the optional-only no marked', async () => {
-      stubSearch([{ ...POUND, derived_tags: DERIVED }]);
+    it('says only what a result contains, under a one-line caveat', async () => {
+      stubSearch([
+        {
+          ...POUND,
+          derived_tags: derived('yes', { vegan: 'no', gluten_free: 'no', egg_free: 'no' }),
+        },
+      ]);
       renderApp('/search');
       const card = (await screen.findByRole('link', { name: 'Pound cake' })).closest('article')!;
-      expect(await screen.findByText(GUIDE.disclaimer)).toBeVisible();
-
-      // Closed: only the yes tags are named; the rest are counted.
-      const summary = card.querySelector('summary')!;
-      expect(summary).toHaveTextContent('✓ Vegan · 2 no · 1 unknown');
-
-      // Open: the line keeps only counts, so each tag appears once, in the chips.
-      fireEvent.click(summary);
-      await waitFor(() =>
-        expect(summary).toHaveTextContent('Diet and allergens · 1 yes · 2 no · 1 unknown'),
-      );
-      expect(within(card).getAllByText(/Vegan/)).toHaveLength(1);
-
-      const items = within(
-        within(card).getByRole('list', { name: 'Diet and allergen tags' }),
-      ).getAllByRole('listitem');
-      // What a screen reader hears: the name and the value in words.
-      expect(items.map(heard)).toEqual([
-        'Vegan: yes',
-        'Tree-nut free: no, optional ingredients only',
-        'Gluten free: no',
-        'Kosher*: unknown',
-      ]);
-      // What is seen: symbol and name, an optional-only no saying so; the legend gives the words.
-      expect(items.map(seen)).toEqual([
-        '✓ Vegan',
-        '✗ Tree-nut free (optional only)',
-        '✗ Gluten free',
-        '? Kosher*',
-      ]);
-      expect(within(card).getByText('✓ yes · ✗ no · ? unknown')).toBeInTheDocument();
-      expect(within(card).getByText('Meat, dairy or parve: parve')).toBeInTheDocument();
-      expect(within(card).getByText('* Assumes suitably sourced ingredients.')).toBeInTheDocument();
+      expect(await within(card).findByText('Contains: gluten, egg')).toBeVisible();
+      expect(within(card).queryByText(/free|Vegan|Kosher/)).not.toBeInTheDocument();
+      expect(screen.getByText(BEST_CASE)).toBeVisible();
     });
 
-    it('never names an unknown tag as confirmed', async () => {
-      const allUnknown: DerivedTagsOut = {
-        tags: GUIDE.tags.map((tag) => ({
-          key: tag.key,
-          value: 'unknown',
-          optional_only: false,
-          implied: false,
-        })),
-        kosher_label: 'unknown',
-      };
-      stubSearch([{ ...POUND, derived_tags: allUnknown }]);
+    it('never passes an unknown off as absent', async () => {
+      stubSearch([
+        { ...POUND, derived_tags: derived('yes', { gluten_free: 'no', soy_free: 'unknown' }) },
+        { ...SOUP, derived_tags: derived('unknown') },
+      ]);
       renderApp('/search');
-      const card = (await screen.findByRole('link', { name: 'Pound cake' })).closest('article')!;
-      await screen.findByText(GUIDE.disclaimer);
-      expect(card.querySelector('summary')).toHaveTextContent(
-        'No diet tag confirmed · 0 no · 4 unknown',
-      );
-      expect(within(card).queryByText(/: yes$/)).not.toBeInTheDocument();
-      expect(within(card).getByText('Meat, dairy or parve: unknown')).toBeInTheDocument();
+      expect(await screen.findByText('Contains: gluten · Not known: soy')).toBeVisible();
+      expect(screen.getByText('Contains: not known')).toBeVisible();
     });
 
     it('shows nothing for a result whose derived tags are hidden', async () => {
       stubSearch([POUND]);
       renderApp('/search');
       const card = (await screen.findByRole('link', { name: 'Pound cake' })).closest('article')!;
-      expect(card.querySelector('details')).toBeNull();
+      expect(within(card).queryByText(/Contains|Not known/)).not.toBeInTheDocument();
       // No derived tags on the page, so no disclaimer either.
-      expect(screen.queryByText(GUIDE.disclaimer)).not.toBeInTheDocument();
+      expect(screen.queryByText(BEST_CASE)).not.toBeInTheDocument();
     });
 
     it('hides every derived tag, and says so, when the tag guide cannot be loaded', async () => {
-      stubSearch([{ ...POUND, derived_tags: DERIVED }], [500, { detail: 'boom' }]);
+      stubSearch([{ ...POUND, derived_tags: derived('no') }], [500, { detail: 'boom' }]);
       renderApp('/search');
       expect(
         await screen.findByText(
           'Diet and allergen tags could not be loaded, so they are not shown.',
         ),
       ).toBeInTheDocument();
-      expect(screen.queryByText(/Vegan/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Contains/)).not.toBeInTheDocument();
     });
 
     it('hides the tags again when the guide later fails to refresh, never showing them without the disclaimer', async () => {
@@ -321,12 +397,12 @@ describe('search page', () => {
       stubApi((url) =>
         url.pathname === '/api/derived-tags'
           ? guideAnswer
-          : [200, [{ ...POUND, derived_tags: DERIVED }]],
+          : [200, [{ ...POUND, derived_tags: derived('no') }]],
       );
       const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
       renderApp('/search', queryClient);
-      await screen.findByText(GUIDE.disclaimer);
-      expect(screen.getByText(/✓ Vegan/)).toBeInTheDocument();
+      await screen.findByText(BEST_CASE);
+      expect(screen.getByText(/^Contains: gluten/)).toBeInTheDocument();
 
       guideAnswer = [500, { detail: 'boom' }];
       await act(() => queryClient.refetchQueries({ queryKey: ['/api/derived-tags'] }));
@@ -335,35 +411,23 @@ describe('search page', () => {
           'Diet and allergen tags could not be loaded, so they are not shown.',
         ),
       ).toBeInTheDocument();
-      expect(screen.queryByText(/✓ Vegan/)).not.toBeInTheDocument();
-      expect(screen.queryByText(GUIDE.disclaimer)).not.toBeInTheDocument();
+      expect(screen.queryByText(/^Contains/)).not.toBeInTheDocument();
+      expect(screen.queryByText(BEST_CASE)).not.toBeInTheDocument();
     });
 
-    it('marks a yes that assumes sourcing on the closed card, with the note above the results', async () => {
-      const kosher: DerivedTagsOut = {
-        tags: [{ key: 'kosher', value: 'yes', optional_only: false, implied: false }],
-        kosher_label: 'parve',
-      };
-      stubSearch([{ ...POUND, derived_tags: kosher }]);
-      renderApp('/search');
-      const card = (await screen.findByRole('link', { name: 'Pound cake' })).closest('article')!;
-      await screen.findByText(GUIDE.disclaimer, { exact: false });
-      expect(card.querySelector('summary')).toHaveTextContent('✓ Kosher* · 0 no · 0 unknown');
-      expect(
-        card.querySelector('summary')?.closest('.result-list')?.previousElementSibling,
-      ).toHaveTextContent(`${GUIDE.disclaimer}* ${GUIDE.sourcing_note}`);
-    });
-
-    it('shows the disclaimer and sourcing note with the derived-tag filter', async () => {
+    it('says what a diet filter leaves out, and the sourcing note beside one that needs it', async () => {
       stubSearch([POUND]);
       renderApp('/search');
       await screen.findByRole('link', { name: 'Pound cake' });
-      fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
-      const section = (await screen.findByRole('group', { name: 'Diet and allergens' }))!;
-      expect(within(section).getByText(GUIDE.disclaimer)).toBeVisible();
-      expect(within(section).getByText('* Assumes suitably sourced ingredients.')).toBeVisible();
-      fireEvent.focus(within(section).getByRole('combobox', { name: 'Must read yes' }));
-      expect(within(section).getByRole('option', { name: 'Kosher*' })).toBeInTheDocument();
+      expect(screen.queryByText(/suitably sourced/)).not.toBeInTheDocument();
+      openPicker('Diet: vegan, gluten free…');
+      expect(screen.getByRole('combobox', { name: 'Diet' })).toHaveAccessibleDescription(
+        'What a recipe can be with suitable products. One not known to be is left out. ' +
+          '* Assumes suitably sourced ingredients.',
+      );
+      fireEvent.click(await screen.findByRole('option', { name: 'Kosher*' }));
+      await waitFor(() => expect(filters()).toEqual(['Is Kosher*']));
+      expect(screen.getByText('* Assumes suitably sourced ingredients.')).toBeVisible();
     });
   });
 
@@ -411,7 +475,9 @@ describe('search page', () => {
       await screen.findByText('No recipe matches. Try fewer words or filters.'),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(screen.getByRole('button', { name: 'Add a filter' })).toHaveFocus();
     await waitFor(() => expect(router.state.location.search).toBe('?q=cake'));
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
   });
 
   it('says when there are no recipes at all', async () => {
@@ -451,32 +517,25 @@ describe('search page', () => {
   });
 });
 
-/** Type into a combo box and pick the named option, once the list has loaded. */
-async function pick(box: HTMLElement, text: string, option: string) {
-  fireEvent.change(box, { target: { value: text } });
+/** Open "Add a filter" and choose what kind. */
+function openPicker(kind: string) {
+  fireEvent.click(screen.getByRole('button', { name: 'Add a filter' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: kind }));
+}
+
+/** Add a filter as the cook does: its kind, some text, then the named option once the list has loaded. */
+async function addFilter(kind: string, text: string, option: string) {
+  openPicker(kind);
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: text } });
   fireEvent.click(await screen.findByRole('option', { name: option }));
 }
 
-/** The chips a combo box holds. */
-function chosen(label: string): string[] {
-  const list = screen.queryByRole('list', { name: `${label}, chosen` });
+/** The filters in force, each as its row reads. */
+function filters(): string[] {
+  const list = screen.queryByRole('list', { name: 'Filters' });
   return list === null
     ? []
     : within(list)
         .getAllByRole('listitem')
-        .map((item) => item.firstChild?.textContent ?? '');
-}
-
-/** An element's text without what is hidden from assistive technology. */
-function heard(element: HTMLElement): string {
-  const copy = element.cloneNode(true) as HTMLElement;
-  copy.querySelectorAll('[aria-hidden="true"]').forEach((node) => node.remove());
-  return copy.textContent ?? '';
-}
-
-/** An element's text without what only a screen reader gets. */
-function seen(element: HTMLElement): string {
-  const copy = element.cloneNode(true) as HTMLElement;
-  copy.querySelectorAll('.sr-only').forEach((node) => node.remove());
-  return copy.textContent ?? '';
+        .map((item) => item.querySelector('.filter-text')?.textContent ?? '');
 }

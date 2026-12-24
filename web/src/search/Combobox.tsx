@@ -1,0 +1,165 @@
+import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { matchedAlias, matchOptions, type ComboOption } from './combo';
+
+interface ComboboxProps {
+  /** Names the box and its list ("With ingredient"). */
+  label: string;
+  options: ComboOption[];
+  /** Why there are no options at all: still loading, could not load, none exist. */
+  emptyReason: string;
+  /** Said under the box, and read out with it. */
+  hint?: string;
+  /** A short list to scroll rather than type in: a phone's keyboard stays down. */
+  short?: boolean;
+  onPick: (option: ComboOption) => void;
+  onCancel: () => void;
+}
+
+/**
+ * Pick one from a list by typing: the WAI-ARIA combobox pattern with a listbox popup. It appears when
+ * asked for, so it takes focus and opens at once. Keys: Down/Up move through the options (opening
+ * them), Enter picks, Escape closes them, then clears the text, then cancels.
+ */
+export function Combobox({
+  label,
+  options,
+  emptyReason,
+  hint,
+  short = false,
+  onPick,
+  onCancel,
+}: ComboboxProps) {
+  const id = useId();
+  const inputId = `${id}-input`;
+  const listId = `${id}-list`;
+  const labelId = `${id}-label`;
+  const hintId = `${id}-hint`;
+  const input = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState(true);
+  const [active, setActive] = useState(0);
+
+  const matches = matchOptions(options, query, []);
+  const activeIndex = matches.length === 0 ? -1 : Math.min(active, matches.length - 1);
+  const shown = open && matches.length > 0;
+  const optionId = (index: number) => `${id}-option-${index}`;
+
+  // Before the paint: a key typed right after the choice that opened this lands in the box.
+  useLayoutEffect(() => input.current?.focus(), []);
+
+  // aria-activedescendant moves the highlight but never scrolls: keep the active option in view.
+  useEffect(() => {
+    if (shown)
+      document.getElementById(optionId(activeIndex))?.scrollIntoView?.({ block: 'nearest' });
+  });
+
+  function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    switch (event.key) {
+      case 'ArrowDown':
+      case 'ArrowUp': {
+        event.preventDefault();
+        if (!open) {
+          setOpen(true);
+          setActive(event.key === 'ArrowDown' ? 0 : Math.max(matches.length - 1, 0));
+        } else if (matches.length > 0) {
+          const step = event.key === 'ArrowDown' ? 1 : -1;
+          setActive((activeIndex + step + matches.length) % matches.length);
+        }
+        break;
+      }
+      case 'Enter': {
+        const option = shown ? matches[activeIndex] : undefined;
+        if (option !== undefined) {
+          event.preventDefault();
+          onPick(option);
+        }
+        break;
+      }
+      case 'Escape':
+        if (open) setOpen(false);
+        else if (query !== '') setQuery('');
+        else onCancel();
+        break;
+    }
+  }
+
+  return (
+    <div className="combo">
+      <label id={labelId} htmlFor={inputId} className="combo-label">
+        {label}
+      </label>
+      <div className="combo-row">
+        <input
+          ref={input}
+          id={inputId}
+          type="text"
+          dir="auto"
+          role="combobox"
+          className="combo-input"
+          aria-autocomplete="list"
+          aria-expanded={shown}
+          aria-controls={listId}
+          aria-activedescendant={shown ? optionId(activeIndex) : undefined}
+          aria-describedby={hint === undefined ? undefined : hintId}
+          autoComplete="off"
+          inputMode={short ? 'none' : undefined}
+          enterKeyHint="done"
+          placeholder={short ? 'Choose…' : 'Type to find…'}
+          value={query}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setActive(0);
+            setOpen(true);
+          }}
+          onFocus={() => setOpen(true)}
+          // A tap reopens it after Escape; a phone has no arrow keys.
+          onClick={() => setOpen(true)}
+          onBlur={() => setOpen(false)}
+          onKeyDown={onKeyDown}
+        />
+        <button type="button" className="button-link" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+      {hint !== undefined && (
+        <p id={hintId} className="muted combo-hint">
+          {hint}
+        </p>
+      )}
+      <ul
+        role="listbox"
+        id={listId}
+        aria-labelledby={labelId}
+        className="combo-list"
+        hidden={!shown}
+        // Keep focus in the input, so the list stays open: for a pick, and for its scrollbar too.
+        onMouseDown={(event) => event.preventDefault()}
+      >
+        {shown &&
+          matches.map((option, index) => (
+            <li
+              key={option.id}
+              id={optionId(index)}
+              role="option"
+              aria-selected={index === activeIndex}
+              onClick={() => onPick(option)}
+            >
+              <bdi>{optionText(option, query)}</bdi>
+            </li>
+          ))}
+      </ul>
+      {/* Why the list is empty, said aloud as well as shown. */}
+      {open && matches.length === 0 && (
+        <p role="status" className="muted combo-hint">
+          {options.length === 0 ? emptyReason : 'Nothing matches.'}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** An option's name, with "(wholemeal)" after one found only through another name. */
+function optionText(option: ComboOption, query: string): string {
+  const alias = matchedAlias(option, query);
+  return alias === null ? option.label : `${option.label} (${alias})`;
+}

@@ -9,7 +9,7 @@ import type {
   UnrecordedFlagsOut,
 } from '../api/generated/recipeasy.schemas';
 import { fakeApi } from '../test/fakeApi';
-import { dietDifference, dietSummary, fewOf } from './diet';
+import { containsLine, dietDifference, dietSummary, fewOf } from './diet';
 import { DietCard } from './DietCard';
 
 // The backend's tags in its order (domain/derived_tags.py), the kosher ones assuming sourcing.
@@ -155,6 +155,42 @@ describe('dietSummary', () => {
     const short = { ...GUIDE, tags: GUIDE.tags.filter((tag) => tag.key !== 'halal') };
     const all = derived('unknown', { halal: 'yes', soy_free: 'no' });
     expect(dietSummary(all, short)!.sourced).toEqual([]);
+  });
+});
+
+describe('containsLine', () => {
+  const line = (...args: Parameters<typeof derived>) => containsLine(derived(...args), GUIDE);
+
+  it('names what a recorded fact says it contains, and no tag that reads yes', () => {
+    expect(line('yes', { gluten_free: 'no', egg_free: 'no', vegan: 'no' })).toBe(
+      'Contains: gluten, egg',
+    );
+    expect(line('yes', { tree_nut_free: 'no*', alcohol_free: 'no' })).toBe(
+      'Contains: optional tree nuts, alcohol',
+    );
+  });
+
+  it('says what is not known, so what it leaves out is never taken for absent', () => {
+    expect(line('yes', { gluten_free: 'no', soy_free: 'unknown' })).toBe(
+      'Contains: gluten · Not known: soy',
+    );
+    // Nine allergens and alcohol, less gluten: nine not known, two of them named.
+    expect(line('unknown', { gluten_free: 'no' })).toBe(
+      'Contains: gluten · Not known: dairy, egg and 7 more',
+    );
+    expect(line('yes', { sesame_free: 'unknown' })).toBe('Not known: sesame');
+    expect(line('unknown')).toBe('Contains: not known');
+  });
+
+  it('says nothing when it contains none, rather than claim it is free of all', () => {
+    expect(line('yes')).toBeNull();
+  });
+
+  it('takes a tag that is missing, or that the guide does not describe, as not known', () => {
+    const all = derived('yes', { gluten_free: 'no' });
+    const tags = all.tags.filter((tag) => tag.key !== 'egg_free');
+    const guide = { ...GUIDE, tags: GUIDE.tags.filter((tag) => tag.key !== 'soy_free') };
+    expect(containsLine({ ...all, tags }, guide)).toBe('Contains: gluten · Not known: egg, soy');
   });
 });
 
