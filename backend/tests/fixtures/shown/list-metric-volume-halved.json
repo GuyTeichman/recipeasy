@@ -1,7 +1,7 @@
 {
   "id": "layers", "title": "Sample layer cake", "variant": null, "factor": 0.5, "units": "metric_volume",
-  "yield_quantity": 6.0, "yield_unit": "slices", "yield_text": "6 slices", "measured_weight_g": null,
-  "targets_measured_weight": false,
+  "yield_quantity": 6.0, "yield_unit": "slices", "yield_text": "6 slices", "extra_yields": [],
+  "measured_weight_g": null, "targets_measured_weight": false,
   "items": [
     {
       "ingredient_id": "egg", "name": "Sample egg",

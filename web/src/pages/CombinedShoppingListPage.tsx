@@ -305,8 +305,9 @@ function scaleSummary(chosen: Chosen, source: ShoppingSourceView | null): string
     return `weighs ${chosen.scale.value} ${chosen.scale.unit}${factor ? ` (${factor})` : ''}`;
   }
   if (chosen.scale?.kind === 'yield') {
-    const unit = source?.yield_unit ? ` ${isolated(source.yield_unit)}` : '';
-    return `makes ${chosen.scale.value}${unit}${factor ? ` (${factor})` : ''}`;
+    // One of the extra yields' units, kept in the choice itself; else the main yield's.
+    const unit = chosen.scale.unit ?? source?.yield_unit;
+    return `makes ${chosen.scale.value}${unit ? ` ${isolated(unit)}` : ''}${factor ? ` (${factor})` : ''}`;
   }
   const made = source?.yield_text ? `, makes ${isolated(source.yield_text)}` : '';
   return `${factor ?? formatFactor(chosen.scale?.value ?? 1)}${made}`;
@@ -384,9 +385,11 @@ function ChosenRow({
                 factor={source.factor}
                 yieldQuantity={source.yield_quantity}
                 yieldUnit={source.yield_unit}
+                extraYields={source.extra_yields}
                 measuredWeightG={source.measured_weight_g}
                 targetsMeasuredWeight={source.targets_measured_weight}
                 initialKind={chosen.scale?.kind}
+                initialYieldUnit={chosen.scale?.kind === 'yield' ? chosen.scale.unit : undefined}
                 initialWeightUnit={chosen.scale?.kind === 'weight' ? chosen.scale.unit : undefined}
                 onChange={(scale) => onChange({ ...chosen, scale })}
               />

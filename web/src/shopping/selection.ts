@@ -16,11 +16,13 @@ export const CHOSEN_KEY = 'recipeasy.shopping';
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 // "_" separates the parts: search params keep it as it is ("~" would become %7E), and no id or number holds one.
+// A yield's unit may, so it comes last.
 const SEP = '_';
 
 /**
  * One chosen recipe as a URL value: its id, then its variant's, then "x1.5" (a factor), "y36" (a
- * yield) or "w1.5kg" (a target weight, #175).
+ * yield) or "w1.5kg" (a target weight, #175). A yield in one of the extra yields' units is followed
+ * by that unit, last: "y36_ucupcakes" (#342).
  */
 export function encodeChosen(chosen: Chosen): string {
   const parts = [chosen.recipeId];
@@ -32,13 +34,18 @@ export function encodeChosen(chosen: Chosen): string {
         ? `w${scale.value}${scale.unit}`
         : `${scale.kind === 'factor' ? 'x' : 'y'}${scale.value}`,
     );
+    if (scale.kind === 'yield' && scale.unit !== undefined) parts.push(`u${scale.unit}`);
   }
   return parts.join(SEP);
 }
 
 /** One chosen recipe from its URL value; null for anything it cannot read, never a guess. */
 export function decodeChosen(text: string): Chosen | null {
-  const [recipeId, ...rest] = text.split(SEP);
+  // A yield's unit is the cook's own words, so it may hold anything: all that is left is the unit.
+  const withUnit = /^(.*?_y[\d.]+)_u(.*)$/s.exec(text);
+  const yieldUnit = withUnit?.[2]?.trim();
+  if (yieldUnit === '') return null;
+  const [recipeId, ...rest] = (withUnit?.[1] ?? text).split(SEP);
   if (recipeId === undefined || !ID.test(recipeId)) return null;
   let variantId: string | null = null;
   let scale: Scale | null = null;
@@ -58,7 +65,10 @@ export function decodeChosen(text: string): Chosen | null {
     const kind = part[0] === 'x' ? 'factor' : part[0] === 'y' ? 'yield' : null;
     const value = parseAmount(part.slice(1));
     if (kind === null || scale !== null || !isValidScale(kind, value)) return null;
-    scale = { kind, value };
+    scale =
+      kind === 'yield' && yieldUnit !== undefined
+        ? { kind, value, unit: yieldUnit }
+        : { kind, value };
   }
   return { recipeId, variantId, scale };
 }

@@ -30,6 +30,7 @@ from recipeasy.api.recipe_view import (
 from recipeasy.domain.catalogue import IngredientCategory, RegionKey
 from recipeasy.domain.display import DisplayNote, DisplayPreference
 from recipeasy.domain.limits import MAX_SCALE_FACTOR, MIN_SCALE_FACTOR
+from recipeasy.domain.recipe import ExtraYield
 from recipeasy.domain.recipe_display import yield_text_of
 from recipeasy.domain.scaling import targets_measured_weight
 from recipeasy.domain.shopping import Excluded, FlaggedSubRecipe, SubRecipeProblem
@@ -271,6 +272,21 @@ MEASURED_WEIGHT = (
 )
 
 
+class TargetYieldView(BaseModel):
+    """One of a recipe's extra yields, as something to scale its list to."""
+
+    quantity: float = Field(description='Scaled')
+    unit: str
+
+    @classmethod
+    def from_domain(cls, extra: ExtraYield) -> 'TargetYieldView':
+        """Describe an extra yield, already scaled."""
+        return cls(quantity=extra.quantity, unit=extra.unit)
+
+
+EXTRA_YIELDS = 'The same batch in other terms, scaled, in order: a target yield may be in any of their units too'
+
+
 class ShoppingListView(BaseModel):
     """A recipe's (or variant's) shopping list, scaled by `factor`, its amounts in `units`."""
 
@@ -282,6 +298,7 @@ class ShoppingListView(BaseModel):
     yield_quantity: float | None = Field(description='Scaled; with `yield_unit`, what a target yield is scaled from')
     yield_unit: str | None
     yield_text: str | None = Field(description="What the scaled recipe makes ('2 cakes'); null if none")
+    extra_yields: list[TargetYieldView] = Field(description=EXTRA_YIELDS)
     measured_weight_g: float | None = Field(description=MEASURED_WEIGHT)
     targets_measured_weight: bool = Field(description=TARGETS_MEASURED_WEIGHT)
     items: list[ShoppingItemView] = Field(description=ITEMS)
@@ -305,6 +322,7 @@ class ShoppingListView(BaseModel):
             yield_quantity=scaled.yield_quantity,
             yield_unit=scaled.yield_unit,
             yield_text=yield_text_of(scaled),
+            extra_yields=[TargetYieldView.from_domain(extra) for extra in scaled.extra_yields],
             measured_weight_g=scaled.measured_weight_g,
             targets_measured_weight=targets_measured_weight(scaled),
             items=[ShoppingItemView.from_domain(item) for item in page.items],
@@ -393,6 +411,7 @@ class ShoppingSourceView(BaseModel):
     yield_quantity: float | None = Field(description='Scaled; with `yield_unit`, what a target yield is scaled from')
     yield_unit: str | None
     yield_text: str | None = Field(description="What the scaled recipe makes ('24 cookies'); null if none")
+    extra_yields: list[TargetYieldView] = Field(description=EXTRA_YIELDS)
     measured_weight_g: float | None = Field(description=MEASURED_WEIGHT)
     targets_measured_weight: bool = Field(description=TARGETS_MEASURED_WEIGHT)
 
@@ -408,6 +427,7 @@ class ShoppingSourceView(BaseModel):
             yield_quantity=scaled.yield_quantity,
             yield_unit=scaled.yield_unit,
             yield_text=yield_text_of(scaled),
+            extra_yields=[TargetYieldView.from_domain(extra) for extra in scaled.extra_yields],
             measured_weight_g=scaled.measured_weight_g,
             targets_measured_weight=targets_measured_weight(scaled),
         )
