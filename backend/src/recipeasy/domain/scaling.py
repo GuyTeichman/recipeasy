@@ -96,6 +96,7 @@ __all__ = [
     'is_weight_unit',
     'fits_two_yields',
     'sub_recipe_factor',
+    'takes_measured_weight',
 ]
 
 MAX_SUB_RECIPE_DEPTH = 16
@@ -356,6 +357,12 @@ def is_weight_unit(unit: str | None) -> bool:
         return False
 
 
+def takes_measured_weight(unit: str | None, *, yield_unit: str | None, measured_weight_g: float | None) -> bool:
+    """Whether an amount in `unit` is taken against a recipe's measured weight: a weight, of a recipe that was weighed
+    and whose main yield is not one."""
+    return measured_weight_g is not None and is_weight_unit(unit) and not is_weight_unit(yield_unit)
+
+
 def _grams(amount: float, unit: str) -> float:
     """`amount` `unit`, a weight from the unit table, in grams."""
     return convert(Quantity(amount, get_unit(unit)), get_unit('g')).amount
@@ -528,7 +535,7 @@ def sub_recipe_factor(
     _require_positive_finite(quantity, 'sub-recipe quantity')
     if takes_multiple(unit, yield_unit):
         return quantity
-    if measured_weight_g is not None and is_weight_unit(unit) and not is_weight_unit(yield_unit):
+    if takes_measured_weight(unit, yield_unit=yield_unit, measured_weight_g=measured_weight_g):
         return _grams(quantity, unit) / measured_weight_g
     if yield_quantity is not None and yield_quantity > 0 and names_yield_unit(unit, yield_unit):
         return quantity / yield_quantity  # "1 batch" of a recipe yielding 2 batches: half of it
