@@ -54,6 +54,41 @@ describe('shopping list', () => {
     );
   });
 
+  // A batter that makes 2 layers, or 18 cupcakes: 36 cupcakes is 2×, so 4 layers; 45 is 2.5×.
+  it('scales the list to an extra yield, as the recipe page does (#342)', async () => {
+    const fetchMock = stubApi(() => [
+      200,
+      {
+        ...cakeList(),
+        factor: 2,
+        yield_quantity: 4,
+        yield_unit: 'layers',
+        extra_yields: [{ quantity: 36, unit: 'cupcakes' }],
+      },
+    ]);
+    const { router } = renderApp('/recipes/r1/shopping-list?yield=36&yield_unit=cupcakes');
+
+    expect(await screen.findByRole('radio', { name: 'To yield' })).toBeChecked();
+    const unit = screen.getByRole('combobox', { name: 'Yield unit' });
+    expect(
+      within(unit)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['layers', 'cupcakes']);
+    expect(unit).toHaveDisplayValue('cupcakes');
+    const makes = screen.getByRole('textbox', { name: /Makes/ });
+    expect(makes).toHaveValue('36');
+    fireEvent.change(makes, { target: { value: '45' } });
+    await waitFor(() => expect(router.state.location.search).toBe('?yield=45&yield_unit=cupcakes'));
+    await waitFor(() =>
+      expect(Object.fromEntries(requestedUrls(fetchMock).at(-1)!.searchParams)).toEqual({
+        yield_amount: '45',
+        yield_unit: 'cupcakes',
+        units: 'metric_weight',
+      }),
+    );
+  });
+
   it('gives each item a row: what to buy, and its notes beside it', async () => {
     stubApi(() => [200, cakeList()]);
     renderApp('/recipes/r1/shopping-list?factor=1.5');
