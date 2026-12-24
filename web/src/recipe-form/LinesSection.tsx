@@ -242,6 +242,12 @@ export function LineFields({
     else change({ ...typedAmount(line, text), unit }, 'quantity_text', 'unit');
   };
 
+  /** A unit the cook chose: the amount's text no longer changes it. */
+  const chooseUnit = (unit: string | null, ...fields: string[]) => {
+    typedUnit.current = null;
+    change({ unit }, 'unit', ...fields);
+  };
+
   /** Pick what a line uses, from its picker or from the page (`lineHint`). */
   const choose = (item: LineItem) =>
     change(
@@ -300,7 +306,7 @@ export function LineFields({
             allowMultiple={line.item?.kind === 'recipe'}
             invalid={`${path}.unit` in errors}
             describedBy={describedBy(`${path}.unit`)}
-            onChange={(unit) => change({ unit }, 'unit')}
+            onChange={(unit) => chooseUnit(unit)}
           />
         </div>
         <div className="field item">
@@ -331,7 +337,7 @@ export function LineFields({
           asTyped={(quantity) => amountAsTyped(line.quantityText, quantity, line.unit, units)}
           known={textUnchanged(line) ? line.known?.quantity : undefined}
           readQuantity={readQuantity}
-          chooseUnit={(unit) => change({ unit }, 'unit', 'quantity_text')}
+          chooseUnit={(unit) => chooseUnit(unit, 'quantity_text')}
           readAgain={() => change({ known: undefined }, 'quantity_text')}
           onRead={(quantity) => {
             const { quantityText, unit, reading } = line;

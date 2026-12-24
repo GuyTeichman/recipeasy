@@ -763,9 +763,10 @@ describe('RecipeForm: sub-recipe lines', () => {
   };
 
   /** Add a line, type its amount and pick the sponge for it. */
-  async function addSpongeLine(amount: string) {
+  async function addSpongeLine(amount: string, beforePicking?: () => void) {
     fireEvent.click(screen.getByRole('button', { name: 'Add ingredient' }));
     fireEvent.change(screen.getByLabelText('Amount'), { target: { value: amount } });
+    beforePicking?.();
     fireEvent.change(screen.getByLabelText('Ingredient'), { target: { value: 'spon' } });
     fireEvent.click(await screen.findByRole('option', { name: /Hazelnut sponge/ }));
   }
@@ -845,23 +846,42 @@ describe('RecipeForm: sub-recipe lines', () => {
   });
 
   it('never turns an amount typed before the recipe was picked into a multiple', async () => {
-    // An answer of the server's about the unit, for a sub-recipe line.
-    const message = "The recipe makes no weight, so '400 g' of it cannot be worked out";
+    // What the server answers for "400 g" with no unit on a sub-recipe line.
+    const message =
+      "'400 g' names 'g', but the line has no unit; set the unit, or use \"x\" for a multiple of the recipe";
     const onSubmit = refusal(422, {
       detail: [{ type: 'value_error', loc: ['body', 'lines', 0, 'unit'], msg: message }],
     });
     renderForm({ ...emptyDraft(), title: 'Layer cake' }, onSubmit, { catalogue: recipes });
 
-    await addSpongeLine('400 g');
+    // The amount sets the unit; the cook takes it back, then picks the recipe.
+    await addSpongeLine('400 g', () =>
+      fireEvent.change(screen.getByLabelText('Unit'), { target: { value: '' } }),
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
     expect(onSubmit.mock.calls[0]?.[0].lines[0]).toMatchObject({
       quantity_text: '400 g',
-      unit: 'g', // as typed
+      unit: null,
       sub_recipe_id: 'r-sponge',
     });
     expect(screen.getByLabelText('Unit')).toHaveAccessibleDescription(`${message}.`);
+  });
+
+  it('takes the unit typed with an amount before the recipe was picked', async () => {
+    const onSubmit = renderForm({ ...emptyDraft(), title: 'Layer cake' }, undefined, {
+      catalogue: recipes,
+    });
+    await addSpongeLine('400 g');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    expect(saved(onSubmit).lines[0]).toMatchObject({
+      quantity_text: '400 g',
+      unit: 'g',
+      sub_recipe_id: 'r-sponge',
+    });
   });
 
   it('takes an amount of a recipe in a unit', async () => {
@@ -1275,6 +1295,38 @@ describe('RecipeForm: the ingredient line card', () => {
     expect(await save(onSubmit)).toEqual([
       expect.objectContaining({ quantity_text: '250 g', unit: 'g', ingredient_id: 'i-oats' }),
     ]);
+  });
+
+  it('never takes a unit chosen by hand for one the amount set', () => {
+    renderForm({ ...emptyDraft(), title: 'Porridge' });
+    fireEvent.click(screen.getByRole('button', { name: 'Add ingredient' }));
+    const unit = lineOf(1).getByLabelText('Unit');
+    type(amount(1), '250 g');
+    type(unit, 'lb');
+    type(unit, 'g');
+    type(amount(1), '2 cups');
+    expect(unit).toHaveValue('g');
+  });
+
+  it('shows the unit an amount sets where "Other" was chosen and left empty', () => {
+    renderForm({ ...emptyDraft(), title: 'Porridge' });
+    fireEvent.click(screen.getByRole('button', { name: 'Add ingredient' }));
+    type(lineOf(1).getByLabelText('Unit'), '__other__');
+    type(amount(1), '250 g');
+    expect(lineOf(1).getByLabelText('Unit')).toHaveValue('g');
+    expect(lineOf(1).queryByLabelText('Unit of line 1, typed')).toBeNull();
+  });
+
+  it('says what a stored amount naming a unit is without one', () => {
+    const draft = flapjack();
+    draft.lines[0] = {
+      ...draft.lines[0]!,
+      quantityText: '250 g',
+      known: { quantityText: '250 g', quantity: 250, unit: null },
+      unit: null,
+    };
+    renderForm(draft, undefined, { readQuantity: vi.fn<ReadQuantity>() });
+    expect(lineOf(1).getByText('= 250')).toHaveAttribute('role', 'status');
   });
 
   it('leaves a unit the cook chose alone', () => {

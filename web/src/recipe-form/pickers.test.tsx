@@ -97,6 +97,44 @@ describe('UnitPicker', () => {
     expect(screen.getByLabelText('Unit of line 1, typed')).toHaveValue('sprig');
   });
 
+  it('follows a unit set from outside while "Other" was left empty', () => {
+    const picker = (value: string | null) => (
+      <>
+        <label htmlFor="u">Unit</label>
+        <UnitPicker id="u" lineLabel="line 1" units={UNITS} value={value} onChange={() => {}} />
+      </>
+    );
+    const { rerender } = render(picker(null));
+    fireEvent.change(screen.getByLabelText('Unit'), { target: { value: '__other__' } });
+    expect(screen.getByLabelText('Unit of line 1, typed')).toHaveValue('');
+
+    rerender(picker('g'));
+    expect(screen.getByLabelText('Unit')).toHaveValue('g');
+    expect(screen.queryByLabelText('Unit of line 1, typed')).not.toBeInTheDocument();
+    rerender(picker(null));
+    expect(screen.getByLabelText('Unit')).toHaveValue('');
+  });
+
+  it('keeps the typed box while a unit typed in it is one of the menu’s on the way ("g", "glass")', () => {
+    render(<ControlledUnit initial={null} onChange={() => {}} />);
+    fireEvent.change(screen.getByLabelText('Unit'), { target: { value: '__other__' } });
+    const typed = screen.getByLabelText('Unit of line 1, typed');
+    fireEvent.change(typed, { target: { value: 'g' } });
+    expect(typed).toBeInTheDocument();
+    fireEvent.change(typed, { target: { value: '' } });
+    fireEvent.change(typed, { target: { value: 'glass' } });
+    expect(typed).toHaveValue('glass');
+  });
+
+  it('puts the typed box after the menu, so Tab goes forwards', () => {
+    render(<ControlledUnit initial="jar" onChange={() => {}} />);
+    const typed = screen.getByLabelText('Unit of line 1, typed');
+    expect(
+      screen.getByLabelText('Unit').compareDocumentPosition(typed) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it('offers "× the recipe" only on a sub-recipe line', () => {
     const { rerender } = render(
       <UnitPicker id="u" lineLabel="line 1" units={UNITS} value={null} onChange={() => {}} />,

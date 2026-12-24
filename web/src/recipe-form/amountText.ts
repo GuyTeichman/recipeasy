@@ -24,13 +24,40 @@ export function unitInAmount(text: string, units: readonly UnitOut[]): UnitOut |
   return second === undefined || second?.dimension === first.dimension ? first : null;
 }
 
+// One word of a unit's name, with a Hebrew abbreviation's quotes ('ק"ג') and a full stop ("fl.").
+const WORD = /[\p{L}\p{M}'"’״׳]+\.?/gu;
+/** The longest unit name is three words ("us fl oz"). */
+const MAX_UNIT_WORDS = 3;
+
+/** The unit a run of words starts with, its longest name first ("fl oz" of "fl oz, cold"). */
+function leadingUnit(words: readonly string[], units: readonly UnitOut[]): UnitOut | null {
+  for (let count = Math.min(MAX_UNIT_WORDS, words.length); count > 0; count--) {
+    const unit = findUnit(units, words.slice(0, count).join(' '));
+    if (unit !== null) return unit;
+  }
+  return null;
+}
+
+/**
+ * Whether `text` still starts with a number and `unit`, whatever follows: "250 g (about 1 cup)". Not
+ * for a lone "c", which with more after it may be a spoon ("c. de miel"): the server tells those apart.
+ */
+function startsWithUnit(text: string, unit: string, units: readonly UnitOut[]): boolean {
+  const after = text.trim().slice(numberPart(text).length).trimStart();
+  if (!/\p{N}/u.test(numberPart(text)) || !/^\p{L}/u.test(after) || /^c(?!\p{L})/iu.test(after))
+    return false;
+  const words = /^[^\p{N}()]*/u.exec(after)?.[0].match(WORD) ?? [];
+  return leadingUnit(words, units)?.name === unit;
+}
+
 const hasWords = (text: string) => /\p{L}/u.test(text);
-const numberPart = (text: string) => (/^[^\p{L}()]*/u.exec(text)?.[0] ?? '').trim();
+const numberPart = (text: string) => (/^[^\p{L}()]*/u.exec(text.trim())?.[0] ?? '').trim();
 
 /**
  * The line's unit once its amount reads `text`: the one the text names, unless the cook chose one.
  * `typed` is the unit an earlier text gave, null if none did; it goes with a text that no longer
- * names it, but stays when only its word is taken out ("250 g" → "250").
+ * names it, but stays when more is typed after it ("250 g (about 1 cup)") or only its word is taken
+ * out ("250 g" → "250").
  */
 export function unitAfterTyping(
   line: Pick<LineDraft, 'quantityText' | 'unit'>,
@@ -40,10 +67,11 @@ export function unitAfterTyping(
 ): { unit: string | null; typed: string | null } {
   if (line.unit !== null && line.unit !== typed) return { unit: line.unit, typed: null };
   const named = unitInAmount(text, units)?.name ?? null;
-  const stays =
+  const wordTakenOut =
     text.trim() !== '' &&
     !hasWords(text) &&
     (!hasWords(line.quantityText) || numberPart(text) === numberPart(line.quantityText));
+  const stays = wordTakenOut || (typed !== null && startsWithUnit(text, typed, units));
   const unit = named ?? (stays ? line.unit : null);
   return { unit, typed: unit };
 }
@@ -68,7 +96,16 @@ export function amountAsTyped(
   if (typed === null || typed.toPrecision(6) !== quantity.toPrecision(6)) return false;
   const words = text.trim().slice(numberPart(text).length).trim();
   if (words === '') return true;
-  if (unit === null) return !/[\p{N}(]/u.test(words); // so many of them, whatever they are called
+  if (unit === null) {
+    // So many of them, whatever they are called ("3 cloves"), but for a weight or a volume: "250 g"
+    // stored without its unit is 250 of them.
+    const each = words.match(WORD) ?? [];
+    const measured = each.some((_, at) => {
+      const named = leadingUnit(each.slice(at), units);
+      return named !== null && named.dimension !== 'count';
+    });
+    return !measured && !/[\p{N}(]/u.test(words);
+  }
   const named = findUnit(units, words);
   return named === null ? isMultiple(words) && isMultiple(unit) : named === findUnit(units, unit);
 }

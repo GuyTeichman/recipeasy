@@ -57,6 +57,25 @@ describe('unitAfterTyping', () => {
     expect(typing(null, '250 g', '250 ', '250', '25', '255')).toEqual(['g', 'g', 'g', 'g', 'g']);
   });
 
+  it('stays while the text still starts with a number and that unit, whatever is typed after', () => {
+    expect(typing(null, '250 g', '250 g (', '250 g (about 1 cup)', '300 g (about 1 cup)')).toEqual([
+      'g',
+      'g',
+      'g',
+      'g',
+    ]);
+    expect(typing(null, '2 cups', '2 cups,', '2 cups, packed')).toEqual([
+      'us_cup',
+      'us_cup',
+      'us_cup',
+    ]);
+    expect(typing(null, '250 g', '250 ml (about 1 cup)')).toEqual(['g', null]);
+  });
+
+  it('leaves a one-letter cup with words after it to the server: "c. de miel" is a spoon', () => {
+    expect(typing(null, '1 c', '1 c. de miel')).toEqual(['us_cup', null]);
+  });
+
   it('goes with an amount typed over, so 2 eggs are not 2 g', () => {
     expect(typing(null, '250 g', '2')).toEqual(['g', null]);
     expect(typing(null, '250 g', '', '2')).toEqual(['g', null, null]);
@@ -85,6 +104,8 @@ describe('amountAsTyped', () => {
     ['1,5', 1.5, 'g'], // how a comma was read is worth saying
     ['2 cup', 2, 'uk_cup'], // "cup" alone is the US one
     ['2 (6 oz)', 2, null],
+    ['250 g', 250, null], // stored before such text was refused: 250 pieces, not 250 g
+    ['2 heaped cups', 2, null],
     ['1/0', 1, 'g'],
   ])('%s does not say %s in %s', (text, quantity, unit) => {
     expect(amountAsTyped(text, quantity, unit, UNITS)).toBe(false);

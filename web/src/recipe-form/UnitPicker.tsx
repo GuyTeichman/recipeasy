@@ -35,7 +35,18 @@ export function UnitPicker({
   const known = value === null ? null : findUnit(units, value);
   // Only a sub-recipe line offers the multiple; on any other line it is just typed text.
   const multiple = allowMultiple && value !== null && isMultiple(value);
-  const [typing, setTyping] = useState(value !== null && known === null && !multiple);
+  const freeText = value !== null && known === null && !multiple;
+  const [typing, setTyping] = useState(freeText);
+  // Set from outside (by the amount's text): show that unit, not a box opened for typing another.
+  const [shown, setShown] = useState(value);
+  if (value !== shown) {
+    setShown(value);
+    setTyping(freeText);
+  }
+  const change = (unit: string | null) => {
+    setShown(unit);
+    onChange(unit);
+  };
   // Choosing "Other" goes on to typing it.
   const typedInput = useRef<HTMLInputElement>(null);
   const focusTyped = useRef(false);
@@ -53,17 +64,6 @@ export function UnitPicker({
 
   return (
     <span className="unit-picker">
-      {typing && (
-        <input
-          ref={typedInput}
-          type="text"
-          dir="auto"
-          aria-label={`Unit of ${lineLabel}, typed`}
-          value={value ?? ''}
-          placeholder="e.g. jar"
-          onChange={(event) => onChange(event.target.value === '' ? null : event.target.value)}
-        />
-      )}
       <select
         id={id}
         value={selected}
@@ -75,11 +75,11 @@ export function UnitPicker({
             // Start the typed unit empty rather than with the canonical name just left.
             setTyping(true);
             focusTyped.current = true;
-            onChange(null);
+            change(null);
             return;
           }
           setTyping(false);
-          onChange(next === '' ? null : next);
+          change(next === '' ? null : next);
         }}
       >
         <option value="">No unit</option>
@@ -95,6 +95,17 @@ export function UnitPicker({
         ))}
         <option value={OTHER}>Other (type it)…</option>
       </select>
+      {typing && (
+        <input
+          ref={typedInput}
+          type="text"
+          dir="auto"
+          aria-label={`Unit of ${lineLabel}, typed`}
+          value={value ?? ''}
+          placeholder="e.g. jar"
+          onChange={(event) => change(event.target.value === '' ? null : event.target.value)}
+        />
+      )}
     </span>
   );
 }
