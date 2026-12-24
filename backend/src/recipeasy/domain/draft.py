@@ -261,7 +261,7 @@ class DraftLine(_Part):
     )
     assumed: list[LinePart] = Field(
         default_factory=list,
-        description='Parts reading the line had to assume (whose cup, a bare count, an amount perhaps left out): '
+        description='Parts reading the line had to assume (whose cup, a bare count, an amount written but not read): '
         'unlike `confidence`, which a model or loose text caps on every part, it marks only real guesses. Worked out '
         'from `text` when the draft is served, never stored; ignored when sent',
     )

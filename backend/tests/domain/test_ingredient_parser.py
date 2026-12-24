@@ -16,6 +16,7 @@ from recipeasy.domain.ingredient_parser import (
     ParsedLine,
     ParseStatus,
     amount_word,
+    assumed_parts,
     parse_ingredient_line,
 )
 from recipeasy.domain.ranges import quantity_from_text, quantity_text_problem
@@ -724,3 +725,75 @@ def test_a_uk_pint_and_fluid_ounces_are_summed_as_uk_measures():
 def test_an_amount_in_two_units_that_its_bracket_contradicts_is_not_claimed():
     parsed = parse_ingredient_line('1 lb 2 oz (900 g) beef')
     assert (parsed.quantity, parsed.unit, parsed.confidence['quantity']) == (None, None, Confidence.LOW)
+
+
+# ---- an amount left out, or one there and not read (#376) ----
+
+
+@pytest.mark.parametrize(
+    'text',
+    [
+        'Salt',
+        'Oil for frying',
+        'Olive oil, to drizzle',
+        'Salt and freshly ground black pepper',
+        'Whole milk',
+        'Large eggs',
+        'Ground cloves',
+        'Lemon slices, to serve',
+        'Walnut halves',
+        'Cream of tartar',
+        'Half-and-half',
+        'half and half',
+        'Chinese five spice',
+        'Pound cake, cubed',
+        'Cupcake cases',
+        'Canned tomatoes',
+        'מלח',
+        'שמן לטיגון',
+        'שמיר קצוץ',
+    ],
+)
+def test_a_line_that_says_no_amount_assumes_none_was_missed(text):
+    parsed = parse_ingredient_line(text)
+    assert (parsed.quantity_text, parsed.quantity) == (None, None)
+    assert 'quantity' not in assumed_parts(text)
+
+
+@pytest.mark.parametrize(
+    'text',
+    [
+        'zest of 2 lemons',
+        'Eggs 2',
+        'lemon juice (½)',
+        'juice of half a lemon',
+        'juice of a lemon',
+        'lemon juice, half a cup',
+        'two eggs',
+        'An egg',
+        'a dozen eggs',
+        'a few basil leaves',
+        'some parsley',
+        'a little oil',
+        'Cup sugar',  # its number lost in reading
+        'tbsp butter',
+        'clove of garlic',
+        'can of chickpeas',
+        'butter, a large knob',
+        'two-thirds cup milk',
+        'מיץ מחצי לימון',
+        'מעט שמן',
+        'ביצה אחת',
+    ],
+)
+def test_a_line_with_an_amount_that_was_not_read_is_said_to_have_one(text):
+    parsed = parse_ingredient_line(text)
+    assert (parsed.quantity_text, parsed.quantity) == (None, None)
+    assert 'quantity' in assumed_parts(text)
+
+
+def test_looking_for_an_amount_in_a_long_line_is_quick():
+    # 500 characters, the longest line read: every start is tried, and none may be tried again and again.
+    with cpu_time_under(1):
+        assumed_parts('a ' * 250)
+        assumed_parts('of ' * 166)

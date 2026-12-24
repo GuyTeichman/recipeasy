@@ -1006,7 +1006,7 @@ export interface DraftLine {
   >;
   /** Whether `quantity` is the text's lone bracketed amount in `unit`, not its leading number ('1/2 tsp (3g)' kept as 3 g): a form can show the precise measure in its place. Worked out when the draft is served, never stored; ignored when sent */
   amount_in_brackets?: boolean;
-  /** Parts reading the line had to assume (whose cup, a bare count, an amount perhaps left out): unlike `confidence`, which a model or loose text caps on every part, it marks only real guesses. Worked out from `text` when the draft is served, never stored; ignored when sent */
+  /** Parts reading the line had to assume (whose cup, a bare count, an amount written but not read): unlike `confidence`, which a model or loose text caps on every part, it marks only real guesses. Worked out from `text` when the draft is served, never stored; ignored when sent */
   assumed?: DraftLineAssumedItem[];
   /** The low end of an amount typed as a range ('2-3 tbsp' is a `quantity` of 3, `range_low` 2); null if it is none. Worked out when the draft is served, never stored; ignored when sent */
   range_low?: number | null;

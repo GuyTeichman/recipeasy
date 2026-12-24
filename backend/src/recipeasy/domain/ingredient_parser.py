@@ -163,8 +163,17 @@ def parse_ingredient_line(text: str, *, customary: Customary | None = None) -> P
 
 def assumed_parts(text: str) -> list[str]:
     """The parts of a line its reading assumes something about, in the parser's order; none for an unparsed line."""
-    confidence = parse_ingredient_line(text).confidence
-    return [part for part in _PARTS if confidence.get(part) is Confidence.MEDIUM]
+    parsed = parse_ingredient_line(text)
+    assumed = [part for part in _PARTS if parsed.confidence.get(part) is Confidence.MEDIUM]
+    # "Salt" has no amount because none is written; "juice of half a lemon" has one that was not read.
+    if parsed.quantity_text is None and not _says_how_much(text.strip()):
+        return [part for part in assumed if part != 'quantity']
+    return assumed
+
+
+def _says_how_much(text: str) -> bool:
+    """Whether a line holds a number, in digits or in words, or a word for an amount ("some", "a can of")."""
+    return any(char.isnumeric() for char in text) or _HOW_MUCH.search(text) is not None
 
 
 def starts_with_measure(text: str) -> bool:
@@ -250,6 +259,29 @@ _FREE_AMOUNT = re.compile(
 )
 # A saved quantity that is only such an amount: "a pinch", "pinch of".
 _AMOUNT_WORD_ONLY = re.compile(rf'(?:an?\s+)?(?P<word>{"|".join(_AMOUNT_WORDS)})(?:\s+of)?', re.IGNORECASE)
+# A line without digits that still says how much, though no amount was read from it. A measure alone is not enough,
+# since it may be the food ("lemon slices", "ground cloves"): it needs an article or "of", or, for a weight or a
+# volume, to start the line ("Cup sugar": its number was lost). "Half and half" and "five spice" are foods.
+_WEIGHTS_AND_VOLUMES = '|'.join(
+    re.escape(name)
+    for unit in UNITS.values()
+    if unit.dimension is not Dimension.COUNT
+    for name in (unit.name, *unit.aliases)
+    if len(name) > 1
+)
+_FREE_WORDS = '|'.join(_AMOUNT_WORDS)
+_HOW_MUCH = re.compile(
+    r'(?<![^\W_])(?:'
+    r'(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?![\s-]+spices?\b)'
+    r'|(?<!and[\s-])half(?![\s-]and[\s-]half)|quarter|thirds?|dozen|couple|few|several|some|a\s(?:little|bit|lot)'
+    rf'|(?:^|of\s)an?|an?\s(?:[^\W\d_]+\s)?(?:{_FREE_WORDS})'
+    rf'|(?:{_FREE_WORDS}|{"|".join(sorted(_PACKAGE_WORDS))}|cloves?|pieces?|sticks?|{_WEIGHTS_AND_VOLUMES})\sof'
+    rf'|^(?:{_WEIGHTS_AND_VOLUMES})(?!\scake)'
+    # Hebrew: half, quarter, third, one to three, a little, a few; a preposition is written onto the word.
+    r'|[ובהלמש]?(?:חצי|רבע|שליש|אחד|אחת|שני|שתי|שלוש|שלושה|מעט|קצת|כמה)'
+    r')(?![^\W_])',
+    re.IGNORECASE,
+)
 # Said in place of an amount: "salt, to taste", "oil, as needed".
 _UNMEASURED = ('to taste', 'as needed')
 # Right after an amount, another is added or offered: "1 cup plus 2 tbsp", "2 or 3", "2 to about 3".

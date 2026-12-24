@@ -1227,8 +1227,8 @@ def test_an_import_changed_since_the_page_loaded_it_is_not_saved_as_a_recipe(cli
 # ---- what a line's reading assumed, and its range: worked out when served (#376) ----
 
 GUESSES = (
-    'Invented seed loaf\n\nIngredients\n300 g flour\n1 cup milk\n2 T honey\n3 eggs\n2-3 tbsp seeds\nSalt\n'
-    '\nMethod\nMix and bake.\n'
+    'Invented seed loaf\n\nIngredients\n300 g flour\n1 cup milk\n2 T honey\n3 eggs\n2-3 tbsp seeds\n'
+    'Salt\nZest of 2 lemons\n\nMethod\nMix and bake.\n'
 )
 
 
@@ -1244,7 +1244,8 @@ def test_a_draft_line_says_what_its_reading_assumed_and_a_ranges_low_end_and_nei
         ('2 T honey', ['unit']),
         ('3 eggs', ['unit', 'name']),
         ('2-3 tbsp seeds', []),
-        ('Salt', ['quantity']),
+        ('Salt', []),  # nothing in it says how much, so nothing was missed
+        ('Zest of 2 lemons', ['quantity', 'name']),
     ]
     # A range is kept at its high end; its low end is served beside it.
     assert [(line['quantity'], line['range_low']) for line in lines] == [
@@ -1253,6 +1254,7 @@ def test_a_draft_line_says_what_its_reading_assumed_and_a_ranges_low_end_and_nei
         (2, None),
         (3, None),
         (3, 2),
+        (None, None),
         (None, None),
     ]
     updated = put_draft(client, job['id'], job['draft'])
