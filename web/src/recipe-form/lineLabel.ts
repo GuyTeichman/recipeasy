@@ -12,6 +12,16 @@ export const SIZE_LABELS: Record<ItemSize, string> = {
   xl: 'extra large',
 };
 
+/** What a line calls the recipe it uses: its title, with the variant of it, if any, in brackets. */
+export function recipeWithVariant(
+  title: string,
+  variantId: string | null | undefined,
+  variantNames: ReadonlyMap<string, string>,
+): string {
+  // Still loading, or gone: never the recipe alone, which would be another choice.
+  return variantId ? `${title} (${variantNames.get(variantId) ?? 'one of its variants'})` : title;
+}
+
 /** What a line says of its amount ("200 g", "2 ×") and of what it uses ("Flour"); each may be blank. */
 export function lineParts(
   line: LineDraft,

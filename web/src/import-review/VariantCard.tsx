@@ -5,6 +5,7 @@ import type { ImportJobOut, UnitOut, VariantProposalOut } from '../api/generated
 import { type RecipeDraft, titleProblem } from '../recipe-form/draft';
 import { isolated } from '../text';
 import { RowBadge, type RowMark, WasLine } from '../variant/ChangeRows';
+import { useVariantNames } from '../variant/useVariantNames';
 import { updateChoices } from './choices';
 import { variantCardId } from './paths';
 import { notKeptText } from './stepPhotos';
@@ -25,6 +26,7 @@ import {
   proposalRows,
   rePaired,
   type StoredPair,
+  usesVariants,
 } from './variantProposal';
 
 /** What each kind of change is marked as; the base's own lines and steps are not. */
@@ -118,7 +120,9 @@ export function VariantCard({
 
   const name = item.name || item.title;
   const tooLong = titleProblem(item.name);
-  const rows = shown && proposalRows(shown.proposal, shown.draft, names, recipeTitles);
+  const variantNames = useVariantNames(usesVariants(shown?.draft));
+  const rows =
+    shown && proposalRows(shown.proposal, shown.draft, names, recipeTitles, variantNames);
   const changes = rows
     ? [...rows.lines, ...rows.steps].flatMap((row) => {
         const mark = markOf(row);

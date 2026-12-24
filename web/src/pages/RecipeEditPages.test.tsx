@@ -9,7 +9,15 @@ import { justAfter } from '../test/justAfter';
 import { renderApp } from '../test/render';
 import { settled } from '../test/settled';
 import { UNITS } from '../test/units';
-import { lineOut, lineView, recipeOut, recipeView, stepOut, stepView } from '../test/builders';
+import {
+  lineOut,
+  lineView,
+  recipeOut,
+  recipeView,
+  stepOut,
+  stepView,
+  subRecipeView,
+} from '../test/builders';
 
 /** An invented soda bread as GET /api/recipes/:id returns it. */
 function sodaBread(): RecipeOut {
@@ -195,7 +203,18 @@ describe('edit recipe page', () => {
     };
     const view: RecipeView = {
       ...sodaView(),
-      lines: [viewLine('l-flour', 'wholemeal flour'), viewLine('l-crumb', 'Test crumble')],
+      lines: [
+        // An ingredient by its own name, not as its line inflects it; a sub-recipe with its variant.
+        { ...viewLine('l-flour', 'wholemeal flour'), display_name: 'wholemeal flours' },
+        {
+          ...viewLine('l-crumb', 'Test crumble'),
+          display_name: 'Test crumble (Oaty)',
+          sub_recipe: subRecipeView({
+            title: 'Test crumble',
+            variant: { id: 'v-oaty', name: 'Oaty' },
+          }),
+        },
+      ],
       steps: [viewStep('s-mix')],
     };
     fakeApi({
@@ -211,7 +230,7 @@ describe('edit recipe page', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Save changes' }));
 
-    // Named as the view names them: an ingredient, a sub-recipe by its title, a step by its number.
+    // Named as the view names them: an ingredient, a sub-recipe by its title and variant, a step by its number.
     // Focused as it shows, so a screen reader reads it out as the page opens, and not the heading before it.
     const shown = () => screen.queryByText(/^Saved, but the method uses more than all of/);
     const focused = await justAfter(
@@ -221,7 +240,7 @@ describe('edit recipe page', () => {
     const notice = shown()!;
     expect(focused).toBe(notice);
     expect(notice).toHaveTextContent(
-      'Saved, but the method uses more than all of the wholemeal flour, the Test crumble and step 1. ' +
+      'Saved, but the method uses more than all of the wholemeal flour, the Test crumble (Oaty) and step 1. ' +
         'Check the portions of its steps.',
     );
     expect(notice).toHaveFocus();

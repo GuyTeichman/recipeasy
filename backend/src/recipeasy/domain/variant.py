@@ -7,7 +7,7 @@ from typing import Literal
 from recipeasy.domain.names import name_key
 from recipeasy.domain.patch import Operation, StaleOperation
 
-__all__ = ['Variant', 'VariantReview', 'VariantStatus', 'clean_source', 'status_for']
+__all__ = ['Variant', 'VariantReview', 'VariantStatus', 'clean_source', 'status_for', 'sub_recipe_name']
 
 VariantStatus = Literal['ok', 'needs_review']
 """`needs_review` when the patch has a stale operation (e.g. one targeting a line the base no longer has)."""
@@ -36,6 +36,11 @@ def clean_source(source: str | None) -> str | None:
     """A variant's source as stored: without the spaces around it, and None when blank."""
     # The name key drops invisible characters too, so a source of only those is blank.
     return source.strip() if source is not None and name_key(source) else None
+
+
+def sub_recipe_name(title: str, variant_name: str | None) -> str:
+    """What a line calls the sub-recipe it uses: its title, and in brackets the variant, "Ganache (Vegan ganache)"."""
+    return title if variant_name is None else f'{title} ({variant_name})'
 
 
 def status_for(stale: Sequence[StaleOperation]) -> VariantStatus:

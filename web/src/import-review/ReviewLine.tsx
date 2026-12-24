@@ -86,7 +86,7 @@ export function ReviewLine({
   const guesses = lineGuesses(line, facts);
   const path = (field: string) => `lines.${line.key}.${field}`;
   const label = `line ${index + 1}`;
-  const name = lineName(line, review);
+  const name = lineName(line, facts);
 
   // An error a question is about is said in its box; any other needs the inputs it is on.
   const asked = new Set(questions.flatMap((question) => question.paths));
@@ -157,6 +157,7 @@ export function ReviewLine({
       imported={imported}
       units={units}
       names={names}
+      variantNames={facts.variantNames}
       catalogue={catalogue}
       hasNoItem={hasNoItem}
       pick={(item) => answer(() => choose(item))}
@@ -246,7 +247,9 @@ export function ReviewLine({
           )}
           <span className="line-row-name">
             <bdi>{name}</bdi>
-            {line.item?.kind === 'recipe' && <span className="muted"> (recipe)</span>}
+            {line.item?.kind === 'recipe' && line.item.variantId === undefined && (
+              <span className="muted"> (recipe)</span>
+            )}
             {more.length > 0 && (
               <span className="muted">
                 {', '}
@@ -327,6 +330,7 @@ function Question({
   imported,
   units,
   names,
+  variantNames,
   catalogue,
   hasNoItem,
   pick,
@@ -342,6 +346,7 @@ function Question({
   imported: ImportedLine | undefined;
   units: readonly UnitOut[];
   names: ReadonlyMap<string, string>;
+  variantNames: Facts['variantNames'];
   catalogue: Catalogue;
   hasNoItem: () => boolean;
   pick: LineRowProps['choose'];
@@ -389,7 +394,7 @@ function Question({
         <>
           <p>
             The import was not sure of {written}. Read as{' '}
-            {readAs(line, units).map((part, index) => (
+            {readAs(line, units, variantNames).map((part, index) => (
               <Fragment key={`${index} ${part}`}>
                 {index > 0 && ', '}
                 <bdi>{part}</bdi>
