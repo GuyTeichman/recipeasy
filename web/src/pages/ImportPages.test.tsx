@@ -2336,7 +2336,7 @@ describe('choosing the reader (#442)', () => {
       draft: honeyCake(),
       model_outcome: 'ok',
       model_read_at: AT,
-      read_by: { provider: 'ollama', models: ['llava'], translated_by: ['gemma'] },
+      read_by: { provider: 'ollama', model: 'llava', translated_by: ['gemma'] },
       updated_at: AT,
     });
   const needs = () => screen.getByRole('region', { name: 'What needs you' });
@@ -2388,7 +2388,7 @@ describe('choosing the reader (#442)', () => {
       draft: { ...honeyCake(), title: 'Invented by Claude' } as Draft,
       model_outcome: 'ok',
       model_read_at: '2026-12-24T17:00:00.000Z',
-      read_by: { provider: 'anthropic', models: ['claude-opus-5-5'], translated_by: [] },
+      read_by: { provider: 'anthropic', model: 'claude-opus-5-5', translated_by: [] },
     });
     fakeApi(
       reviewRoutes(
@@ -2438,6 +2438,8 @@ describe('choosing the reader (#442)', () => {
     state = 'read';
     await screen.findByText(/^A model has read this import since/, undefined, { timeout: 7000 });
     expect(title()).toHaveValue('Typed meanwhile');
+    // What is on screen the cook typed: nothing read it, by rules or by the model that has since.
+    expect(needs()).not.toHaveTextContent(/read (from|by|this)|compare/i);
   }, 20_000);
 
   it('says a reading failed that went on after the drop, and asks again before typed text is replaced', async () => {
@@ -2746,30 +2748,30 @@ describe('other names the import read (#270)', () => {
 });
 
 describe('who read the draft (#462)', () => {
-  const local = (models: string[], translated_by: string[] = []) => ({
+  const local = (model: string, translated_by: string[] = []) => ({
     provider: 'ollama' as const,
-    models,
+    model,
     translated_by,
   });
   it.each<[string, Partial<ImportJobOut>, string]>([
     [
       'Claude',
-      { read_by: { provider: 'anthropic', models: ['claude-opus-5-5'], translated_by: [] } },
+      { read_by: { provider: 'anthropic', model: 'claude-opus-5-5', translated_by: [] } },
       'Read by Claude (claude-opus-5-5): compare it with the original before you save.',
     ],
     [
       'one model on this PC',
-      { read_by: local(['qwen3.6:35b']) },
+      { read_by: local('qwen3.6:35b') },
       'Read by qwen3.6:35b on this PC: compare it with the original before you save.',
     ],
     [
       'one for the picture and one for the translation',
-      { read_by: local(['llava'], ['gemma']) },
+      { read_by: local('llava', ['gemma']) },
       'Read by llava and translated by gemma, both on this PC: compare it with the original before you save.',
     ],
     [
       'one that did both, named once',
-      { read_by: local(['llava'], ['llava']) },
+      { read_by: local('llava', ['llava']) },
       'Read by llava on this PC: compare it with the original before you save.',
     ],
     [
@@ -2779,7 +2781,7 @@ describe('who read the draft (#462)', () => {
     ],
     [
       'a draft a failed reading left as it was',
-      { model_outcome: 'no_recipe', read_by: local(['llava']) },
+      { model_outcome: 'no_recipe', read_by: local('llava') },
       'The last reading by a model failed, so this is what was read before it. Read by llava on this PC: compare it with the original before you save.',
     ],
     [
@@ -2797,10 +2799,7 @@ describe('who read the draft (#462)', () => {
   it('shows a model name as text, whatever is in it', async () => {
     const name = '<img src=x onerror=alert(1)>:7b';
     fakeApi(
-      reviewRoutes(
-        {},
-        photoJob({ draft: honeyCake(), model_outcome: 'ok', read_by: local([name]) }),
-      ),
+      reviewRoutes({}, photoJob({ draft: honeyCake(), model_outcome: 'ok', read_by: local(name) })),
     );
     renderApp('/imports/j1');
     const summary = await screen.findByRole('region', { name: 'What needs you' });

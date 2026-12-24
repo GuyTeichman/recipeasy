@@ -100,7 +100,7 @@ def test_a_hebrew_scan_read_on_this_pc_saves_as_the_english_recipe_with_its_own_
     read = post(client, f'/api/imports/{job["id"]}/extract?reader=anthropic', None, status=200)
     draft = read['draft']
     # Each model for what it did (#462): the one read the scan, the other translated it.
-    assert read['read_by'] == {'provider': 'ollama', 'models': ['invented-eyes'], 'translated_by': ['invented-words']}
+    assert read['read_by'] == {'provider': 'ollama', 'model': 'invented-eyes', 'translated_by': ['invented-words']}
 
     reading, translating, again = ollama.asked
     assert '<document>\n1: שוקולד 70%\n</document>' in again['messages'][1]['content']  # only what was refused

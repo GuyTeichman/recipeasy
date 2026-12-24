@@ -705,7 +705,7 @@ def _read_by(provider: Provider, reply: ModelReply) -> ReadBy | None:
 
     model = clean(reply.model)
     translators = tuple(name for name in map(clean, reply.translated_by) if name)
-    return ReadBy(provider, (model,), translators) if model else None
+    return ReadBy(provider, model, translators) if model else None
 
 
 def _with_notes(read: ReadReply, *said: str | None) -> ReadReply:

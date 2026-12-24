@@ -9857,7 +9857,7 @@
                 "type": "null"
               }
             ],
-            "description": "The models that read the draft (#462); a later reading that left none does not change it. Null if no model read it, or one did before this was recorded (`model_outcome` is then `ok`)"
+            "description": "Who read the draft (#462); a later reading that left none does not change it. Null if no model read it, or one did before this was recorded (`model_outcome` is then `ok`)"
           },
           "extraction": {
             "$ref": "#/components/schemas/ExtractionOut"
@@ -13091,13 +13091,10 @@
             "title": "Provider",
             "description": "`ollama`: the models on this PC"
           },
-          "models": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Models",
-            "description": "The models that read the original. Text from outside: show it as text"
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "description": "The model that read the original. Text from outside: show it as text"
           },
           "translated_by": {
             "items": {
@@ -13111,11 +13108,11 @@
         "type": "object",
         "required": [
           "provider",
-          "models",
+          "model",
           "translated_by"
         ],
         "title": "ReadByOut",
-        "description": "Who read an import's draft (#462): the models that were used, whatever is chosen in Settings now."
+        "description": "Who read an import's draft (#462): the model that was used, whatever is chosen in Settings now."
       },
       "ReaderOut": {
         "properties": {

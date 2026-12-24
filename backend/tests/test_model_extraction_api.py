@@ -1520,8 +1520,8 @@ def test_what_the_provider_says_of_its_reading_stands_beside_the_draft(client, l
 # ---- who read it (#462) ----
 
 
-def claude(*models):
-    return {'provider': 'anthropic', 'models': list(models), 'translated_by': []}
+def claude(model):
+    return {'provider': 'anthropic', 'model': model, 'translated_by': []}
 
 
 def test_every_recipe_found_in_an_original_names_the_model_that_read_it(client, extractor):

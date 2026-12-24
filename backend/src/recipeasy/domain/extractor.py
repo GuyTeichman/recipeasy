@@ -78,10 +78,10 @@ class ModelReply:
 
 @dataclass(frozen=True)
 class ReadBy:
-    """Who read an import's draft (#462): the models that were used, whatever is set now."""
+    """Who read an import's draft (#462): the model that was used, whatever is set now."""
 
     provider: Provider
-    models: tuple[str, ...]
+    model: str
     translated_by: tuple[str, ...] = ()  # as `ModelReply` has it
 
 

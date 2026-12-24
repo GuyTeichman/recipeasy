@@ -1,7 +1,7 @@
 -- Which models read an import's draft (#462): the ones used, not the ones set. The review names them.
 --
 -- - `read_provider`: 'anthropic' (Claude) or 'ollama' (the models on this PC).
--- - `read_models`: JSON, {"models": [...], "translated_by": [...]}: the models that read the original, and on this PC
+-- - `read_models`: JSON, {"model": "...", "translated_by": [...]}: the model that read the original, and on this PC
 --   those that then translated it (a scan is read by one model and translated by another).
 --
 -- Both are written with the draft a reading leaves and stay with it; a reading that leaves no draft changes neither.

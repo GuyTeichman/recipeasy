@@ -1517,13 +1517,13 @@ export const ReadByOutProvider = {
 } as const;
 
 /**
- * Who read an import's draft (#462): the models that were used, whatever is chosen in Settings now.
+ * Who read an import's draft (#462): the model that was used, whatever is chosen in Settings now.
  */
 export interface ReadByOut {
   /** `ollama`: the models on this PC */
   provider: ReadByOutProvider;
-  /** The models that read the original. Text from outside: show it as text */
-  models: string[];
+  /** The model that read the original. Text from outside: show it as text */
+  model: string;
   /** The models that then translated it, on this PC; empty if nothing was translated apart */
   translated_by: string[];
 }
@@ -1594,7 +1594,7 @@ export interface ImportJobOut {
   model_outcome: ImportJobOutModelOutcome;
   /** When that reading ended; null if a model has not read it */
   model_read_at: string | null;
-  /** The models that read the draft (#462); a later reading that left none does not change it. Null if no model read it, or one did before this was recorded (`model_outcome` is then `ok`) */
+  /** Who read the draft (#462); a later reading that left none does not change it. Null if no model read it, or one did before this was recorded (`model_outcome` is then `ok`) */
   read_by: ReadByOut | null;
   extraction: ExtractionOut;
   /** The title of each recipe or import the draft's lines are offered */

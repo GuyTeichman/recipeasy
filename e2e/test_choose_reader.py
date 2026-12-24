@@ -98,8 +98,8 @@ def test_a_long_model_name_wraps_on_a_phone(page: Page, start, tmp_path):
     def renamed(route):
         response = route.fetch()
         read = response.json()
-        assert read['read_by'] == {'provider': 'ollama', 'models': ['qwen2.5vl:7b'], 'translated_by': []}
-        read['read_by']['models'] = [name]
+        assert read['read_by'] == {'provider': 'ollama', 'model': 'qwen2.5vl:7b', 'translated_by': []}
+        read['read_by']['model'] = name
         route.fulfill(response=response, json=read)
 
     page.route(f'**/api/imports/{job["id"]}', renamed)

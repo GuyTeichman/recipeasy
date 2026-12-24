@@ -146,10 +146,10 @@ class ExtractionOut(BaseModel):
 
 
 class ReadByOut(BaseModel):
-    """Who read an import's draft (#462): the models that were used, whatever is chosen in Settings now."""
+    """Who read an import's draft (#462): the model that was used, whatever is chosen in Settings now."""
 
     provider: Literal['anthropic', 'ollama'] = Field(description='`ollama`: the models on this PC')
-    models: list[str] = Field(description='The models that read the original. Text from outside: show it as text')
+    model: str = Field(description='The model that read the original. Text from outside: show it as text')
     translated_by: list[str] = Field(
         description='The models that then translated it, on this PC; empty if nothing was translated apart'
     )
@@ -211,7 +211,7 @@ class ImportJobOut(BaseModel):
     )
     model_read_at: str | None = Field(description='When that reading ended; null if a model has not read it')
     read_by: ReadByOut | None = Field(
-        description='The models that read the draft (#462); a later reading that left none does not change it. Null if '
+        description='Who read the draft (#462); a later reading that left none does not change it. Null if '
         'no model read it, or one did before this was recorded (`model_outcome` is then `ok`)'
     )
     extraction: ExtractionOut
@@ -271,7 +271,7 @@ class ImportJobOut(BaseModel):
             if job.read_by is None
             else ReadByOut(
                 provider=job.read_by.provider,
-                models=list(job.read_by.models),
+                model=job.read_by.model,
                 translated_by=list(job.read_by.translated_by),
             ),
             extraction=extraction,

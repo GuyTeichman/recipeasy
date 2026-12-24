@@ -55,7 +55,7 @@ def test_an_import_claude_could_not_read_is_read_on_this_pc_when_asked_and_saved
     assert (claude['provider'], local['provider'], local['problem']) == ('anthropic', 'ollama', None)
     read = post(client, f'/api/imports/{job}/extract?reader=ollama', None, status=200)
     draft = read['draft']
-    assert read['read_by'] == {'provider': 'ollama', 'models': ['qwen2.5vl:7b'], 'translated_by': []}
+    assert read['read_by'] == {'provider': 'ollama', 'model': 'qwen2.5vl:7b', 'translated_by': []}
     assert pc.read_by == ['qwen2.5vl:7b']
     assert [(line['quantity'], line['name']) for line in draft['lines']] == [(250, 'flour'), (2, 'eggs')]
     assert get(client, '/api/model-usage')['month_spent_usd'] == 0
@@ -82,7 +82,7 @@ def test_an_import_names_the_model_that_read_its_draft_until_another_reading_rep
     job = photographed(client)
     pc.reply = card(title='Invented flat cake')
     post(client, f'/api/imports/{job}/extract?reader=ollama', None, status=200)
-    local = {'provider': 'ollama', 'models': ['qwen2.5vl:7b'], 'translated_by': []}
+    local = {'provider': 'ollama', 'model': 'qwen2.5vl:7b', 'translated_by': []}
 
     # Another model chosen since has read nothing yet.
     put(client, '/api/readers', {'image_model': 'invented:latest'})
@@ -104,7 +104,7 @@ def test_an_import_names_the_model_that_read_its_draft_until_another_reading_rep
     pc.claude = httpx2.Response(200, json=message(card(title='Invented tall cake'), model='claude-invented-1'))
     replaced = post(client, again, None, status=200)
     assert replaced['draft']['title'] == 'Invented tall cake'
-    claude = {'provider': 'anthropic', 'models': ['claude-invented-1'], 'translated_by': []}
+    claude = {'provider': 'anthropic', 'model': 'claude-invented-1', 'translated_by': []}
     assert replaced['read_by'] == claude
 
     # Kept with what the cook changes, and read back the same.
@@ -123,4 +123,4 @@ def test_a_batch_run_records_its_reader_too(client, data_dir, tmp_path, pc):
     [listed] = get(client, '/api/imports')
     job = get(client, f'/api/imports/{listed["id"]}')
     assert job['draft']['title'] == 'Invented honey cake'
-    assert job['read_by'] == {'provider': 'ollama', 'models': ['qwen2.5vl:7b'], 'translated_by': []}
+    assert job['read_by'] == {'provider': 'ollama', 'model': 'qwen2.5vl:7b', 'translated_by': []}

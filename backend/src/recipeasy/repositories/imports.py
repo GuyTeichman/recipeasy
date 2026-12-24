@@ -342,16 +342,16 @@ def set_read_by(conn: sqlite3.Connection, job_id: str, read_by: ReadBy | None) -
     provider = models = None
     if read_by is not None:
         provider = read_by.provider
-        used = {'models': read_by.models, 'translated_by': read_by.translated_by}
+        used = {'model': read_by.model, 'translated_by': read_by.translated_by}
         models = json.dumps(used, ensure_ascii=False)
     conn.execute('UPDATE import_job SET read_provider = ?, read_models = ? WHERE id = ?', (provider, models, job_id))
 
 
 def _read_by(row: sqlite3.Row) -> ReadBy | None:
-    if row['read_provider'] is None:
+    used = json.loads(row['read_models'] or '{}')
+    if not used.get('model'):
         return None
-    used = json.loads(row['read_models'])
-    return ReadBy(row['read_provider'], tuple(used['models']), tuple(used['translated_by']))
+    return ReadBy(row['read_provider'], used['model'], tuple(used.get('translated_by', ())))
 
 
 def saved_recipe_names(conn: sqlite3.Connection) -> list[RecipeName]:

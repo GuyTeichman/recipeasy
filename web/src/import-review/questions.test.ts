@@ -280,7 +280,7 @@ describe('what is asked and guessed beside the lines (#376)', () => {
     expect(by('url', data, 'refused')).toBe('data');
     // Unless the import says a model read it (#462): then it is no page's data, whatever the cook changed since.
     expect(
-      by('url', data, 'refused', { provider: 'ollama', models: ['llava'], translated_by: [] }),
+      by('url', data, 'refused', { provider: 'ollama', model: 'llava', translated_by: [] }),
     ).toBe('before');
   });
 });

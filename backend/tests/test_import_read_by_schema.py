@@ -15,7 +15,7 @@ from recipeasy import db
 from recipeasy.main import create_app
 
 READ_AT = '2026-12-20T18:00:00.000Z'
-MODELS = '{"models": ["invented:7b"], "translated_by": []}'
+MODELS = '{"model": "invented:7b", "translated_by": []}'
 
 
 @pytest.fixture
@@ -65,3 +65,20 @@ def test_a_job_may_name_its_reader_and_models(conn):
 def test_half_a_reader_or_one_of_another_shape_is_refused(conn, columns):
     with pytest.raises(sqlite3.IntegrityError):
         insert(conn, **columns)
+
+
+@pytest.mark.parametrize(
+    ('stored', 'read_by'),
+    [
+        ('{"model": "invented:7b"}', {'provider': 'ollama', 'model': 'invented:7b', 'translated_by': []}),
+        ('{"translated_by": ["invented:12b"]}', None),
+        ('{}', None),
+    ],
+)
+def test_a_row_that_lacks_a_part_is_still_read(tmp_path, stored, read_by):
+    with TestClient(create_app(data_dir=tmp_path)) as client:
+        conn = db.connect(tmp_path / db.DATABASE_FILENAME)
+        job = insert(conn, draft=DRAFT, draft_version=1, read_provider='ollama', read_models=stored)
+        conn.close()
+        response = client.get(f'/api/imports/{job}')
+        assert response.status_code == 200 and response.json()['read_by'] == read_by
