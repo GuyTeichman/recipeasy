@@ -134,6 +134,7 @@ describe('suggested type tags', () => {
     expect(callFailure(error('unusable_reply', "the model's answer could not be read"))).toEqual({
       message: "The model's answer could not be read.",
       goOn: true,
+      code: 'unusable_reply',
     });
     expect(callFailure(error('over_budget', 'this month is spent')).goOn).toBe(false);
     // The server may have asked the model, and paid, before the answer was lost.
@@ -141,6 +142,7 @@ describe('suggested type tags', () => {
       message:
         'No answer from the server, though it may have asked the model. Check that it is running before you ask again.',
       goOn: false,
+      code: null,
     });
   });
 });

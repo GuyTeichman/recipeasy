@@ -13,7 +13,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from images import encode
-from model_fakes import CARD, FakeExtractor, ok, recipes
+from model_fakes import CARD, FakeExtractor, OnlyReader, ok, recipes
 from PIL import Image
 
 from recipeasy import db, photos
@@ -65,7 +65,7 @@ def extractor():
 @pytest.fixture
 def client(data_dir, extractor):
     app = create_app(data_dir=data_dir)
-    app.state.extractor = extractor
+    app.state.readers = OnlyReader(extractor)
     with TestClient(app) as test_client:
         yield test_client
 

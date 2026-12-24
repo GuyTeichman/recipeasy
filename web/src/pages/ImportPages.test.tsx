@@ -1985,7 +1985,7 @@ describe('reading the original with a model (#45)', () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Runs on this PC (llava): the original never leaves it, and it costs nothing.',
+        /^Runs on this PC \(llava\): the original never leaves it, and it costs nothing\./,
       ),
     ).toBeInTheDocument();
     expect(calls.some((c) => c.path.endsWith('/estimate'))).toBe(false);
@@ -2140,6 +2140,166 @@ describe('a local model and a PDF (#442)', () => {
     expect(
       await screen.findByText('Reading on this PC… this can take several minutes.'),
     ).toBeInTheDocument();
+  });
+});
+
+describe('choosing the reader (#442)', () => {
+  const READERS = {
+    readers: [
+      {
+        provider: 'anthropic',
+        model: 'claude-opus-5-5',
+        text_model: null,
+        local: false,
+        default: true,
+        problem: null,
+        note: null,
+      },
+      {
+        provider: 'ollama',
+        model: 'llava',
+        text_model: 'gemma',
+        local: true,
+        default: false,
+        problem: null as string | null,
+        note: null,
+      },
+    ],
+    installed: [
+      { name: 'gemma', size_gb: 8.1 },
+      { name: 'llava', size_gb: null },
+    ],
+  };
+  const NO_CREDITS = {
+    code: 'model_auth',
+    detail: 'Claude cannot be charged: the account is out of credits',
+  };
+  const LOCAL_DOWN = {
+    ...READERS,
+    readers: [
+      READERS.readers[0],
+      { ...READERS.readers[1], problem: 'Ollama is not running on this PC' },
+    ],
+  };
+  const INSTEAD = /The model on this PC can do it instead, for free/;
+
+  it('offers both, each with where the original goes, and reads with the one pressed', async () => {
+    const asked: [string | null, string | null][] = [];
+    fakeApi(
+      reviewRoutes(
+        {
+          'GET /api/readers': () => [200, READERS],
+          'GET /api/imports/j1/extract/estimate': (_body, query) => {
+            expect(query.get('reader')).toBe('anthropic');
+            return [200, ESTIMATE];
+          },
+          'POST /api/imports/j1/extract': (_body, query) => {
+            asked.push([query.get('reader'), query.get('replace')]);
+            return [200, photoJob({ draft: honeyCake() })];
+          },
+        },
+        photoJob(),
+      ),
+    );
+    renderApp('/imports/j1');
+    const local = await screen.findByRole('button', { name: 'Read with the local model' });
+    expect(screen.getByRole('button', { name: 'Read with Claude' })).toBeEnabled();
+    expect(screen.getByText(/^Sends the original to Anthropic/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/^Runs on this PC \(llava for pictures and gemma for text\)/),
+    ).toBeInTheDocument();
+    fireEvent.click(local);
+    await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue('Invented honey cake'));
+    expect(asked).toEqual([['ollama', null]]);
+  });
+
+  it('says why one cannot be used, with no button for it', async () => {
+    fakeApi(
+      reviewRoutes(
+        {
+          'GET /api/readers': () => [200, LOCAL_DOWN],
+          'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE],
+        },
+        photoJob(),
+      ),
+    );
+    renderApp('/imports/j1');
+    expect(
+      await screen.findByText(
+        'The model on this PC cannot be used now: Ollama is not running on this PC.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Read with the local model' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Read with Claude' })).toBeEnabled();
+  });
+
+  it.each([
+    ['suggests the local model', READERS, true],
+    ['does not when that cannot be used', LOCAL_DOWN, false],
+  ])(
+    'after Claude fails for want of credits, %s, and reads nothing itself',
+    async (_, found, suggests) => {
+      const calls = fakeApi(
+        reviewRoutes(
+          {
+            'GET /api/readers': () => [200, found],
+            'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE],
+            'POST /api/imports/j1/extract': () => [502, NO_CREDITS],
+          },
+          photoJob(),
+        ),
+      );
+      renderApp('/imports/j1');
+      await screen.findByText(/^(Runs on this PC|The model on this PC cannot)/);
+      fireEvent.click(screen.getByRole('button', { name: 'Read with Claude' }));
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('Claude cannot be charged: the account is out of credits.');
+      expect(INSTEAD.test(alert.textContent)).toBe(suggests);
+      await settled();
+      expect(changes(calls)).toHaveLength(1);
+    },
+  );
+
+  it('keeps waiting when the connection drops while the server reads on', async () => {
+    let reading = false;
+    fakeApi(
+      reviewRoutes(
+        {
+          'GET /api/readers': () => [200, READERS],
+          'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE],
+          'POST /api/imports/j1/extract': () => {
+            reading = true;
+            throw new TypeError('connection lost');
+          },
+          'GET /api/imports/j1': () => [
+            200,
+            photoJob({ extraction: { ...CLAUDE, state: reading ? 'running' : 'available' } }),
+          ],
+        },
+        photoJob(),
+      ),
+    );
+    renderApp('/imports/j1');
+    fireEvent.click(await screen.findByRole('button', { name: 'Read with the local model' }));
+    expect(await screen.findByText(/^Being read in another window/)).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows how long a reading on this PC has gone on', async () => {
+    fakeApi(
+      reviewRoutes(
+        {
+          'GET /api/readers': () => [200, READERS],
+          'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE],
+          'POST /api/imports/j1/extract': () => new Promise(() => {}),
+        },
+        photoJob(),
+      ),
+    );
+    renderApp('/imports/j1');
+    fireEvent.click(await screen.findByRole('button', { name: 'Read with the local model' }));
+    expect(await screen.findByText('0:01', undefined, { timeout: 3000 })).toBeInTheDocument();
+    expect(screen.getByText(/You can leave this page meanwhile/)).toBeInTheDocument();
   });
 });
 

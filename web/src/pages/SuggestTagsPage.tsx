@@ -26,15 +26,24 @@ import type {
 } from '../api/generated/recipeasy.schemas';
 import { costText } from '../import-review/extract';
 import { sentence } from '../recipe-form/draft';
+import { Elapsed } from '../readers/Elapsed';
+import { ReaderChoice } from '../readers/ReaderChoice';
+import {
+  ANOTHER_MAY_DO,
+  insteadText,
+  type Reader,
+  readerName,
+  useReaders,
+} from '../readers/readers';
 import { type TagChoice, tagChoices } from '../recipe-form/tagChoices';
 import { useUnsavedChangesWarning } from '../recipe-form/useUnsavedChangesWarning';
 import {
   afterAdding,
+  besides,
   callFailure,
   canTick,
   leftCost,
   MAX_TAGS,
-  modelName,
   recipesIn,
   type Row,
   rowsFrom,
@@ -73,8 +82,15 @@ const focusLost = () => {
  */
 export function SuggestTagsPage() {
   const queryClient = useQueryClient();
+  const readers = useReaders();
+  /** The reader the cook chose here; null for the default. */
+  const [provider, setProvider] = useState<Reader['provider'] | null>(null);
+  const offered = readers.data?.readers ?? [];
+  const reader = offered.find((r) => r.provider === provider) ?? offered[0];
   // Never from the cache: a cost and a list of recipes from an earlier visit would mislead.
-  const estimate = useEstimateTagSuggestions({ query: { gcTime: 0 } });
+  const estimate = useEstimateTagSuggestions(provider === null ? undefined : { reader: provider }, {
+    query: { gcTime: 0 },
+  });
   const tagList = useListTags();
   const tags = Array.isArray(tagList.data) ? tagList.data : NO_TAGS;
 
@@ -141,7 +157,10 @@ export function SuggestTagsPage() {
       setAsking(batch);
       setLeft([...rest, ...failed]);
       try {
-        const out = await suggestTypeTags({ recipe_ids: batch.recipe_ids });
+        const out = await suggestTypeTags({
+          recipe_ids: batch.recipe_ids,
+          ...(provider === null ? {} : { reader: provider }),
+        });
         if (!here.current) return; // the cook left: no further call is made
         // A tag made since the list was read: its name is needed before it is shown.
         const listed = typeTagIds(queryClient.getQueryData(getListTagsQueryKey()));
@@ -155,8 +174,13 @@ export function SuggestTagsPage() {
         queue = rest;
       } catch (error) {
         if (!here.current) return;
-        const { message, goOn } = callFailure(error);
-        setFailures((current) => (current.includes(message) ? current : [...current, message]));
+        const { message, goOn, code } = callFailure(error);
+        const instead =
+          reader !== undefined && code !== null && ANOTHER_MAY_DO.has(code)
+            ? insteadText(reader, offered)
+            : null;
+        const said = instead === null ? message : `${message} ${instead}`;
+        setFailures((current) => (current.includes(said) ? current : [...current, said]));
         if (!goOn) break;
         failed.push(batch);
         queue = rest;
@@ -232,9 +256,30 @@ export function SuggestTagsPage() {
         takes its recipe&rsquo;s tags.
       </p>
 
+      {asking === null && offered.length > 1 && reader !== undefined && (
+        <ReaderChoice
+          legend="Suggest with"
+          readers={offered}
+          chosen={reader.provider}
+          disabled={adding}
+          onChoose={(next) => {
+            // What is left is asked about anew, at the other reader's cost; the rows stay.
+            setProvider(next);
+            setLeft(null);
+            setFailures([]);
+          }}
+        />
+      )}
       {left === null ? (
         <Start
-          estimate={estimate.data}
+          estimate={
+            estimate.data && {
+              ...estimate.data,
+              batches: besides(estimate.data.batches, rows),
+            }
+          }
+          reviewing={rows.length > 0}
+          problem={reader?.problem ?? null}
           failed={estimate.isError || tagList.isError}
           ready={tagList.isSuccess}
           onStart={(batches) => void ask(batches)}
@@ -242,6 +287,7 @@ export function SuggestTagsPage() {
       ) : (
         <Progress
           asking={asking}
+          local={reader?.local ?? false}
           left={left}
           stopping={stopping}
           failures={failures}
@@ -342,11 +388,17 @@ export function SuggestTagsPage() {
 /** Before a run: what it would send, to whom, and its likely cost; or why there is nothing to ask. */
 function Start({
   estimate,
+  reviewing,
+  problem,
   failed,
   ready,
   onStart,
 }: {
   estimate: TagSuggestionEstimate | undefined;
+  /** Whether some recipes are listed for review already, and so not among the estimate's. */
+  reviewing: boolean;
+  /** Why the chosen reader cannot be used now. */
+  problem: string | null;
   failed: boolean;
   ready: boolean;
   onStart: (batches: readonly TagBatchOut[]) => void;
@@ -356,6 +408,7 @@ function Start({
   }
   if (estimate === undefined || !ready) return <p role="status">Loading…</p>;
   const recipes = recipesIn(estimate.batches);
+  if (recipes === 0 && reviewing) return null;
   if (recipes === 0) return <p>Every recipe has a type tag: there is nothing to suggest.</p>;
   const untagged = `${plural(recipes, 'recipe has', 'recipes have')} no type tag.`;
   if (estimate.type_tags === 0) {
@@ -386,8 +439,12 @@ function Start({
           fits. Raise RECIPEASY_MODEL_MONTHLY_CAP_USD, or wait for next month.
         </p>
       )}
-      <button type="button" disabled={estimate.over_cap} onClick={() => onStart(estimate.batches)}>
-        Suggest tags with {modelName(estimate)}
+      <button
+        type="button"
+        disabled={estimate.over_cap || problem !== null}
+        onClick={() => onStart(estimate.batches)}
+      >
+        Suggest tags with {readerName({ local: estimate.local === true })}
       </button>
     </div>
   );
@@ -396,6 +453,7 @@ function Start({
 /** During and after a run: what is being asked, what went wrong, and what is still to ask. */
 function Progress({
   asking,
+  local,
   left,
   stopping,
   failures,
@@ -405,6 +463,7 @@ function Progress({
   onAsk,
 }: {
   asking: TagBatchOut | null;
+  local: boolean;
   left: readonly TagBatchOut[];
   stopping: boolean;
   failures: readonly string[];
@@ -432,12 +491,19 @@ function Progress({
     <div className="model-reading">
       <p role="status" className="live-status" ref={status} tabIndex={-1}>
         {asking !== null &&
-          `Asking about ${plural(asking.recipe_ids.length, 'recipe')}… this can take a minute.${
+          `Asking about ${plural(asking.recipe_ids.length, 'recipe')}… this can take ${
+            local ? 'several minutes' : 'a minute'
+          }.${
             waiting === 0
               ? ''
               : ` ${waiting} more ${stopping ? 'will not be asked about' : 'to go'}.`
           }`}
       </p>
+      {asking !== null && (
+        <p>
+          <Elapsed key={asking.recipe_ids[0]} />
+        </p>
+      )}
       {notes}
       {asking !== null
         ? waiting > 0 && (

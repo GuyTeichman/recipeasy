@@ -37,6 +37,7 @@ DEFAULT_MODEL = 'claude-opus-5-5'
 NO_CREDENTIALS = (
     'No Claude credentials: sign in with `ant auth login` (it lasts about 8 hours) or set RECIPEASY_ANTHROPIC_API_KEY'
 )
+NO_CREDITS = 'Claude cannot be charged: the account is out of credits or at its spend limit (see the Claude Console)'
 MAX_TOKENS = 16_000
 FALLBACK_BETA = 'server-side-fallback-2026-07-01'
 # The API's own limits on what one request may carry: an image of at most 5 MB, a request of at most 32 MB (a PDF
@@ -110,6 +111,13 @@ class AnthropicExtractor:
             )
         except anthropic.CredentialsError as exc:
             raise ExtractionFailedError('auth', NO_CREDENTIALS) from exc
+
+    def ready(self) -> None:
+        """ExtractionFailedError if there are no credentials here for Claude. Nothing is sent, so a key that was
+        refused, a sign-in that ran out or an account out of credits is found only by a reading."""
+        client = self._client()
+        if self._http_client is None:  # an injected one is not ours to close
+            client.close()
 
     # ---- the request ----
 
@@ -237,6 +245,10 @@ def _failure(exc: 'anthropic.APIError') -> ExtractionFailedError:
             'auth',
             'Claude refused the credentials: sign in again with `ant auth login`, or check RECIPEASY_ANTHROPIC_API_KEY',
         )
+    # Neither ends by waiting a little, so it is not `busy`: the account is unpaid, or its spend limit is reached.
+    unpaid = getattr(exc, 'status_code', None) == 402 or getattr(exc, 'type', None) == 'billing_error'
+    if unpaid or getattr(exc, 'error_code', None) == 'enforced_spend_limit_reached':
+        return ExtractionFailedError('auth', NO_CREDITS)
     if isinstance(exc, anthropic.RateLimitError | anthropic.OverloadedError):
         retry = _retry_after(exc)
         wait = f' in {retry} s' if retry is not None else ' later'
@@ -246,7 +258,11 @@ def _failure(exc: 'anthropic.APIError') -> ExtractionFailedError:
     if isinstance(exc, anthropic.APIStatusError) and exc.status_code >= 500:
         return ExtractionFailedError('unreachable', 'The model could not be reached; try again')
     status = getattr(exc, 'status_code', None)
-    return ExtractionFailedError('failed', f'The model refused the request (HTTP {status}); nothing was read')
+    # A 400 may also be the account's own spend limit, which the API tells apart by its message alone.
+    limit = (
+        '. If this keeps happening, check the credits and spend limit in the Claude Console' if status == 400 else ''
+    )
+    return ExtractionFailedError('failed', f'Claude refused the request (HTTP {status}); nothing was read{limit}')
 
 
 def _retry_after(exc: 'anthropic.APIError') -> int | None:

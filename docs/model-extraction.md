@@ -33,6 +33,27 @@ Extraction is **off** by default (`RECIPEASY_EXTRACT_PROVIDER=none`), and import
 it runs only when you ask: the **Read with …** button on an import, or `recipeasy-batch-import --extract`
 ([`bulk-import.md`](bulk-import.md)). It never runs on its own.
 
+## Choosing who reads
+
+Once it's on, both readers are there: **Claude**, and **the models on this PC** (Ollama). `RECIPEASY_EXTRACT_PROVIDER`
+only says which one is the default; `none` turns both off, whatever Settings says.
+
+- **An import** offers both beside each other, the default first, each with where the original goes and what it costs.
+  One that cannot be used says why instead of offering a button: no credentials for Claude, Ollama not running, a model
+  that isn't on this PC. **Suggest tags** has the same choice, and so has the batch command (`--reader claude` or
+  `--reader local`).
+- **Recipeasy never goes from one to the other by itself.** If Claude can't read an import, for want of credits for
+  example, the page says the model on this PC can do it, and you press its button.
+- **Settings**, *Reading imports with a model*, changes the default, and which of the models Ollama has here read
+  pictures and text: two, or one for both. Beside each is its size as Ollama gives it, the least memory it needs; what
+  does not fit on the graphics card goes to ordinary memory, and is slower. These choices belong to this server: they are in its database and its backups, but not in an
+  export. Until you choose, the values in `.env` hold.
+- To see what can be used, Recipeasy asks Ollama on this machine for its list of models, and looks whether Claude has
+  credentials. Nothing is read, sent or charged for it. The answer is kept for half a minute; **Check again** in Settings
+  asks at once. Credentials that are there may still be refused, or have no credits: only a reading shows that.
+- A reading on this PC takes minutes. The page counts the time, and you can leave it: the reading goes on, and the draft
+  is there when you come back. One reading runs at a time, whichever model does it.
+
 ## What is sent, and where
 
 With `anthropic`, each extraction sends one request to Anthropic's API (`api.anthropic.com`), over HTTPS.
@@ -65,7 +86,7 @@ content.
 
 ## Suggesting type tags
 
-**Suggest tags**, on the Untagged shelf and on Categories and tags, asks the same model which of your type tags fit
+**Suggest tags**, on the Untagged shelf and on Categories and tags, asks the model you pick which of your type tags fit
 the recipes that have none (#288). Opening the page sends nothing: it says how many recipes there are and the likely
 cost, worked out here. Pressing its button sends, in calls of at most 30 recipes each:
 
@@ -101,7 +122,8 @@ stops asking.
    Without a Recipeasy key, the SDK looks for credentials in its own order. The first one found is used:
    `ANTHROPIC_API_KEY`, then `ANTHROPIC_AUTH_TOKEN`, then the `ant auth login` sign-in. So an `ANTHROPIC_API_KEY`
    left in your environment wins over the sign-in.
-2. **Choose the provider** in `.env`: `RECIPEASY_EXTRACT_PROVIDER=anthropic`.
+2. **Turn reading on**, with Claude as the default, in `.env`: `RECIPEASY_EXTRACT_PROVIDER=anthropic`. If it is on
+   already, there is nothing to change.
 3. **Optionally choose the model**: `RECIPEASY_ANTHROPIC_MODEL` (default `claude-opus-5-5`). Prices are built in
    for `claude-opus-5-5`, `claude-opus-5`, `claude-opus-4-8`, `claude-sonnet-5-5`, `claude-sonnet-5` and
    `claude-haiku-5-5`; Haiku is charged its long-prompt rate ($0.50 / $2.50) above 100 000 input tokens. For any
@@ -121,8 +143,9 @@ original** (see *Quality* below).
 
 1. Install [Ollama](https://ollama.com) and pull two models, one that reads pictures and one that reads and translates
    text: `ollama pull qwen2.5vl:7b` and `ollama pull gemma3:12b`. Each fits a graphics card with 12 GB.
-2. In `.env`: `RECIPEASY_EXTRACT_PROVIDER=ollama`.
-3. For other models, `RECIPEASY_OLLAMA_MODEL` (pictures) and `RECIPEASY_OLLAMA_TEXT_MODEL` (text). One model that does
+2. In `.env`: `RECIPEASY_EXTRACT_PROVIDER=ollama`, for these to be the default. If reading is on already, there is
+   nothing to change: they are offered beside Claude.
+3. For other models, choose them in Settings, or set `RECIPEASY_OLLAMA_MODEL` (pictures) and `RECIPEASY_OLLAMA_TEXT_MODEL` (text). One model that does
    both can be named in both: it is then loaded once. A model that runs on Ollama's own servers (its name ends in
    `:cloud` or `-cloud`) is refused, and the server doesn't start: Ollama would send the original there. Don't name a
    copy of one under another name, which Recipeasy can't tell. Pick models that can answer without thinking first. The app asks
@@ -215,6 +238,10 @@ Hebrew web pages. That is a small sample, and other books and cards may do bette
   both ("⅓ cup (66 g)"). A misread spoon of salt or yeast has no weight beside it, and nothing about it looks wrong.
   So every amount that rests on a fraction, read from a picture and without a weight, is marked unsure, and every step
   with a fraction in it.
+- **A larger model did better on weights.** `qwen3.6:35b`, too big for this card and so partly on the processor, had every
+  weight in grams right on the seven scans, and 39 of 48 lines exact, in 17 to 88 seconds a scan.
+  Its wrong fractions all had a weight beside them. It translated both Hebrew pages well too, reading included
+  in about a minute and a half each. If you have the memory for it, about 22 GB in all, choose it in Settings for both.
 - **Steps were good:** all of them, in order, on every scan.
 - **Hebrew web pages were read well:** in the one tried from start to finish, every amount and unit was right, and the
   English was right too. A Hebrew scan has not been measured. The translation request has since changed (each piece now
@@ -316,8 +343,8 @@ for you to place.
 Where a document numbers all its steps in order ("1. Heat the oven"), the numbers are left out, whichever model read it:
 Recipeasy numbers the steps itself. So is a first step that is only the heading over them ("Method:").
 
-**Settings** has a *Reading imports with a model* line: which model reads imports and, for Claude, this month's
-spend against the cap. Both come from `GET /api/model-usage` and `GET /api/imports/{id}/extract/estimate`.
+**Settings**, *Reading imports with a model*, also shows this month's spend on Claude against the cap
+(`GET /api/model-usage`).
 
 ## Cost caps
 

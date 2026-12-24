@@ -14,7 +14,7 @@ import httpx
 import pytest
 from flows import PUBLIC, get, post, put, review_body, serve_page
 from images import encode
-from model_fakes import CARD, FakeExtractor, ok, recipes, step_photo
+from model_fakes import CARD, FakeExtractor, OnlyReader, ok, recipes, step_photo
 from PIL import Image
 
 from recipeasy.fetcher import FetchLimits, fetch_image
@@ -28,7 +28,7 @@ PLACES = {RED: (0, 0, 400, 200), GREEN: (20, 300, 140, 400), BLUE: (160, 300, 24
 @pytest.fixture
 def extractor(app):
     fake = FakeExtractor()
-    app.state.extractor = fake
+    app.state.readers = OnlyReader(fake)
     return fake
 
 

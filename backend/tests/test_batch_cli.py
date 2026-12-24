@@ -94,7 +94,7 @@ def run(data_dir, *args, library=None):
 def library(extractor=None, waits=None):
     """The real library over the fake site, with `extractor` as the model; waits are recorded, never slept."""
 
-    def factory(conn, data_dir, settings, *, extract):
+    def factory(conn, data_dir, settings, *, extract, reader):
         return batch_cli.DatabaseLibrary(
             conn, data_dir, settings, extract=extract, extractor=extractor, fetch_page=fake_fetch,
             sleep=(waits if waits is not None else []).append,
@@ -374,7 +374,7 @@ def test_a_photo_fetch_that_breaks_unexpectedly_still_leaves_the_batch_item_done
     def broken(url):
         raise RuntimeError('invented failure')
 
-    def factory(conn, data_dir, settings, *, extract):
+    def factory(conn, data_dir, settings, *, extract, reader):
         return batch_cli.DatabaseLibrary(
             conn, data_dir, settings, extract=extract, fetch_page=fake_fetch, fetch_image=broken
         )
@@ -396,7 +396,7 @@ def test_ctrl_c_during_the_photo_fetch_reports_the_item_drafted_with_a_note_and_
     def interrupted(url):
         raise KeyboardInterrupt
 
-    def factory(conn, data_dir, settings, *, extract):
+    def factory(conn, data_dir, settings, *, extract, reader):
         return batch_cli.DatabaseLibrary(
             conn, data_dir, settings, extract=extract, fetch_page=fake_fetch, fetch_image=interrupted
         )
@@ -492,6 +492,45 @@ def test_extract_with_no_model_configured_is_refused(data_dir, cards, capsys):
     assert code == 1
     assert 'model extraction is off' in capsys.readouterr().err
     assert jobs(data_dir) == []
+
+
+@pytest.mark.parametrize(('option', 'provider'), [('local', 'ollama'), ('claude', 'anthropic'), (None, None)])
+def test_the_reader_asked_for_is_the_one_given_the_files(data_dir, cards, option, provider):
+    asked = []
+
+    def factory(conn, data_dir, settings, *, extract, reader):
+        asked.append((extract, reader))
+        return library(FakeExtractor(replies=[ok()] * 9))(conn, data_dir, settings, extract=extract, reader=reader)
+
+    chosen = ['--reader', option] if option else []
+    code, _ = run(data_dir, '--folder', str(cards), '--extract', *chosen, library=factory)
+    assert code == 1  # two of the invented files cannot be read, whichever reader
+    assert asked == [(True, provider)]
+
+
+def test_the_library_reads_with_the_reader_asked_for_else_the_one_chosen_in_the_app(data_dir, monkeypatch):
+    from recipeasy.config import Settings
+    from recipeasy.repositories import settings as settings_repo
+
+    monkeypatch.setenv('RECIPEASY_EXTRACT_PROVIDER', 'anthropic')
+    conn = db.open_database(data_dir)
+    settings_repo.set_readers(conn, reader='ollama', image_model='invented-eyes', text_model=None)
+
+    def provider(reader):
+        made = batch_cli.DatabaseLibrary(conn, data_dir, Settings(), extract=True, reader=reader).extractor
+        return made.provider, made.model
+
+    try:
+        assert provider(None) == ('ollama', 'invented-eyes')
+        assert provider('anthropic') == ('anthropic', 'claude-opus-5-5')
+    finally:
+        conn.close()
+
+
+def test_a_reader_without_extract_is_a_usage_error(data_dir, cards):
+    with pytest.raises(SystemExit) as caught:
+        batch_cli.main(['--folder', str(cards), '--reader', 'local', '--data-dir', str(data_dir)])
+    assert caught.value.code == 2
 
 
 def test_no_source_is_a_usage_error(data_dir):

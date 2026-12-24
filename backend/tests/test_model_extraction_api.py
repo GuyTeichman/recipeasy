@@ -13,7 +13,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from images import encode
-from model_fakes import CARD, NO_RECIPE, FakeExtractor, card, ok, recipes, translated, unreachable
+from model_fakes import CARD, NO_RECIPE, FakeExtractor, OnlyReader, card, ok, recipes, translated, unreachable
 from PIL import Image
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
@@ -59,7 +59,7 @@ def extractor():
 def app(data_dir, extractor):
     application = create_app(data_dir=data_dir)
     application.state.fetch_page = serve(PAGE)
-    application.state.extractor = extractor
+    application.state.readers = OnlyReader(extractor)
     return application
 
 
@@ -101,7 +101,7 @@ def job_row(data_dir, job_id):
 
 def test_with_no_provider_everything_works_as_before_and_extract_answers_503(data_dir):
     app = create_app(data_dir=data_dir)
-    assert app.state.extractor is None  # RECIPEASY_EXTRACT_PROVIDER defaults to none
+    assert app.state.readers.off  # RECIPEASY_EXTRACT_PROVIDER defaults to none
     with TestClient(app) as client:
         job = upload(client)
         assert job['draft'] is None and job['draft_problem'] is None
@@ -1024,8 +1024,8 @@ def test_a_local_model_has_no_cost(app, client, extractor):
         'provider': 'ollama',
         'model': 'invented-model',
         'local': True,
-        'month_spent_usd': None,
-        'monthly_cap_usd': None,
+        'month_spent_usd': 0.0,  # Claude's, which can be used beside it
+        'monthly_cap_usd': 20.0,
     }
 
 

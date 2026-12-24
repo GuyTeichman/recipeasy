@@ -6,10 +6,10 @@
 import { apiError } from '../api/errors';
 import type {
   ExtractionEstimate,
-  ExtractionOut,
   ImportJobOut,
   ModelUsageOut,
 } from '../api/generated/recipeasy.schemas';
+import { modelNames, type Reader, readerName } from '../readers/readers';
 import { sentence } from '../recipe-form/draft';
 
 export const REPLACE_QUESTION =
@@ -45,20 +45,17 @@ const REFUSALS: Record<string, string> = {
 
 const UNREACHABLE = 'Could not read it: check that the server is running, then try again.';
 
-function modelName(extraction: Pick<ExtractionOut, 'local'>): string {
-  return extraction.local ? 'the local model' : 'Claude';
-}
-
 /** The button: "Read with Claude", or "Read again with …" when there is a draft to replace. */
-export function extractLabel(extraction: ExtractionOut, again: boolean): string {
-  return `Read ${again ? 'again ' : ''}with ${modelName(extraction)}`;
+export function extractLabel(reader: Pick<Reader, 'local'>, again: boolean): string {
+  return `Read ${again ? 'again ' : ''}with ${readerName(reader)}`;
 }
 
 /** Where the original goes when the button is pressed. */
-export function whereText(extraction: ExtractionOut): string {
-  return extraction.local
-    ? `Runs on this PC (${extraction.model}): the original never leaves it, and it costs nothing.`
-    : `Sends the original to Anthropic for ${extraction.model} to read.`;
+export function whereText(reader: Reader): string {
+  return reader.local
+    ? `Runs on this PC (${modelNames(reader)}): the original never leaves it, and it costs nothing. ` +
+        'It takes minutes and misreads more, so check every amount.'
+    : `Sends the original to Anthropic for ${reader.model} to read.`;
 }
 
 /** Dollars, rounded up to the cent. */
@@ -79,17 +76,11 @@ export function costText(estimate: ExtractionEstimate | undefined): string {
   return `${likely}.${month}`;
 }
 
-/** The Settings line: which model reads imports, and the cloud's spend this month. */
-export function usageText(usage: ModelUsageOut): string {
-  if (usage.provider === null) {
-    return 'Off: imports are drafted by rules only. Set RECIPEASY_EXTRACT_PROVIDER to have a model read them.';
-  }
-  if (usage.local) return `Imports are read by ${usage.model}, on this PC.`;
-  const month =
-    usage.month_spent_usd === null || usage.monthly_cap_usd === null
-      ? ''
-      : ` This month: ${dollars(usage.month_spent_usd)} of ${dollars(usage.monthly_cap_usd)}.`;
-  return `Imports are read by Claude (${usage.model}) at Anthropic.${month}`;
+/** The Settings line: the cloud's spend this month; empty while it is not known, or with no model. */
+export function monthText(usage: ModelUsageOut): string {
+  return usage.month_spent_usd === null || usage.monthly_cap_usd === null
+    ? ''
+    : `this month: ${dollars(usage.month_spent_usd)} of ${dollars(usage.monthly_cap_usd)}.`;
 }
 
 /** Why the reading failed, in the server's words when it gave any. */

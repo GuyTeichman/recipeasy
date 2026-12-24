@@ -20,8 +20,9 @@ from pathlib import Path
 from recipeasy import batch_import, db, fetcher, logs
 from recipeasy.batch_import import GatherError, Item, Library, Outcome, Report, printable
 from recipeasy.config import Settings
-from recipeasy.domain.extractor import ExtractionFailedError, Extractor, PaidExtractor
+from recipeasy.domain.extractor import ExtractionFailedError, Extractor, PaidExtractor, Provider
 from recipeasy.services import import_capture, model_budget, model_extraction, photo_suggestion
+from recipeasy.services.readers import Readers
 
 PROG = 'recipeasy-batch-import'
 BUSY_WAIT_S = 10
@@ -29,6 +30,9 @@ MAX_BUSY_WAIT_S = 60
 # While the server extracts this run waits, checking every 10 s, then fails the item (a later run picks it up).
 RUNNING_WAIT_S = 10
 RUNNING_TRIES = 15
+
+
+READERS: dict[str, Provider] = {'claude': 'anthropic', 'local': 'ollama'}
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -68,6 +72,12 @@ def _parser() -> argparse.ArgumentParser:
         'cloud model). Without it they are captured and wait for the Extract button.',
     )
     parser.add_argument(
+        '--reader',
+        choices=sorted(READERS),
+        help='Which model reads with --extract: claude, or local for the ones on this PC (free, slower, and with more '
+        "mistakes to check). Defaults to the app's own choice, in Settings.",
+    )
+    parser.add_argument(
         '--dry-run',
         action='store_true',
         help='List what would happen, and the estimated cost, without importing anything.',
@@ -104,6 +114,8 @@ def main(argv: list[str] | None = None, *, library_factory: Callable[..., Librar
     args = _parser().parse_args(argv)
     if not (args.folder or args.bookmarks_folder or args.urls):
         _parser().error('give at least one of --folder, --bookmarks-folder or --urls')
+    if args.reader and not args.extract:
+        _parser().error('--reader says which model reads: give --extract too')
     settings = Settings()
     data_dir = args.data_dir if args.data_dir is not None else settings.data_dir
     try:
@@ -125,7 +137,7 @@ def main(argv: list[str] | None = None, *, library_factory: Callable[..., Librar
         return 1
     try:
         try:
-            library = factory(conn, data_dir, settings, extract=args.extract)
+            library = factory(conn, data_dir, settings, extract=args.extract, reader=READERS.get(args.reader))
         except batch_import.StopRun as exc:
             print(f'{PROG}: {exc}', file=sys.stderr)
             return 1
@@ -206,12 +218,16 @@ class DatabaseLibrary(Library):
         *,
         extract: bool,
         extractor: Extractor | None = None,
+        reader: Provider | None = None,
         fetch_page: Callable[[str], fetcher.FetchedPage] = fetcher.fetch_page,
         fetch_image: Callable[[str], fetcher.FetchedPage] = photo_suggestion.fetch_page_photo,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.conn, self.data_dir = conn, data_dir
-        self.extractor = (extractor or model_extraction.build_extractor(settings)) if extract else None
+        try:
+            self.extractor = (extractor or Readers(settings).get(conn, reader)) if extract else None
+        except ExtractionFailedError as exc:
+            raise batch_import.StopRun(str(exc)) from exc
         if extract and self.extractor is None:
             raise batch_import.StopRun('model extraction is off: set RECIPEASY_EXTRACT_PROVIDER to use --extract')
         # One extraction at a time in this process; the run is sequential, so it is never contended here. Across
@@ -335,5 +351,7 @@ class DatabaseLibrary(Library):
         return float(model_budget.month_spent_usd(self.conn))
 
 
-def _real_library(conn: sqlite3.Connection, data_dir: Path, settings: Settings, *, extract: bool) -> Library:
-    return DatabaseLibrary(conn, data_dir, settings, extract=extract)
+def _real_library(
+    conn: sqlite3.Connection, data_dir: Path, settings: Settings, *, extract: bool, reader: Provider | None
+) -> Library:
+    return DatabaseLibrary(conn, data_dir, settings, extract=extract, reader=reader)

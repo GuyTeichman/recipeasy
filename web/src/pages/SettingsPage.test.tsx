@@ -52,6 +52,7 @@ describe('settings', () => {
     fakeApi({
       'GET /api/settings/kitchen-region': () => [200, { region: 'us' }],
       'PUT /api/settings/kitchen-region': () => [500, { detail: 'boom' }],
+      'GET /api/readers': () => [200, { readers: [], installed: null }],
       // Backups, model usage and translation read fine, so the only alert on the page is the kitchen region's.
       'GET /api/settings/translate-imports': () => [200, { on: true }],
       'GET /api/backup/status': () => [200, { state: 'not_configured', running: false }],
@@ -76,36 +77,137 @@ function exportSection(): HTMLElement {
   return screen.getByRole('region', { name: 'Export and import' });
 }
 
-describe('model reading (#45)', () => {
-  it('names the model that reads imports and this month’s spend', async () => {
+describe('model reading (#45, #442)', () => {
+  const claude = {
+    provider: 'anthropic',
+    model: 'claude-opus-5-5',
+    text_model: null,
+    local: false,
+    default: true,
+    problem: null,
+    note: null,
+  };
+  const local = {
+    ...claude,
+    provider: 'ollama',
+    model: 'llava',
+    text_model: 'gemma',
+    local: true,
+    default: false,
+  };
+  const USAGE = {
+    provider: 'anthropic',
+    model: 'claude-opus-5-5',
+    local: false,
+    month_spent_usd: 1.234,
+    monthly_cap_usd: 20,
+  };
+  const section = () => screen.findByRole('region', { name: 'Reading imports with a model' });
+  const radio = async (name: RegExp) => within(await section()).findByRole('radio', { name });
+
+  it('shows both readers, the models on this PC and the month’s spend, and saves a choice', async () => {
+    let stored: unknown = null;
     fakeApi({
-      'GET /api/model-usage': () => [
+      'GET /api/model-usage': () => [200, USAGE],
+      'GET /api/readers': () => [
         200,
         {
-          provider: 'anthropic',
-          model: 'claude-opus-5-5',
-          local: false,
-          month_spent_usd: 1.234,
-          monthly_cap_usd: 20,
+          readers: [claude, local],
+          installed: [
+            { name: 'gemma', size_gb: 8.1 },
+            { name: 'llava', size_gb: null },
+          ],
         },
+      ],
+      'PUT /api/readers': (body) => {
+        stored = body;
+        const { reader, image_model, text_model } = body as Record<string, string>;
+        const now = { ...local, model: image_model, text_model };
+        const readers = reader === 'ollama' ? [now, claude] : [claude, now];
+        return [
+          200,
+          {
+            readers,
+            installed: [
+              { name: 'gemma', size_gb: 8.1 },
+              { name: 'llava', size_gb: null },
+            ],
+          },
+        ];
+      },
+    });
+    renderApp('/settings');
+    expect(await radio(/^Claude/)).toBeChecked();
+    expect(within(await section()).getByText('Claude this month: $1.24 of $20.00.')).toBeVisible();
+
+    fireEvent.click(await radio(/^A model on this PC/));
+    await waitFor(async () => expect(await radio(/^A model on this PC/)).toBeChecked());
+    expect(stored).toEqual({ reader: 'ollama', image_model: 'llava', text_model: 'gemma' });
+
+    fireEvent.change(screen.getByLabelText('On this PC, pictures and scans are read by'), {
+      target: { value: 'gemma' },
+    });
+    await waitFor(() =>
+      expect(stored).toEqual({ reader: 'ollama', image_model: 'gemma', text_model: 'gemma' }),
+    );
+    // One model does both now, and stays so when it is changed.
+    const words = screen.getByLabelText('On this PC, text is read and translated by');
+    await waitFor(() => expect(words).toHaveDisplayValue('The same model'));
+    fireEvent.change(screen.getByLabelText('On this PC, pictures and scans are read by'), {
+      target: { value: 'llava' },
+    });
+    await waitFor(() =>
+      expect(stored).toEqual({ reader: 'ollama', image_model: 'llava', text_model: 'llava' }),
+    );
+    expect(screen.getAllByRole('option', { name: 'gemma (8.1 GB)' })).toHaveLength(2);
+  });
+
+  it('says why one cannot be used, and checks again when asked', async () => {
+    const down = { ...local, problem: 'Ollama is not running on this PC' };
+    fakeApi({
+      'GET /api/readers': (_body, query) => [
+        200,
+        query.get('fresh') === 'true'
+          ? {
+              readers: [claude, local],
+              installed: [
+                { name: 'gemma', size_gb: 8.1 },
+                { name: 'llava', size_gb: null },
+              ],
+            }
+          : { readers: [claude, down], installed: null },
       ],
     });
     renderApp('/settings');
-    const section = await screen.findByRole('region', { name: 'Reading imports with a model' });
     expect(
-      await within(section).findByText(
-        'Imports are read by Claude (claude-opus-5-5) at Anthropic. This month: $1.24 of $20.00.',
-      ),
+      await screen.findByText('Not usable now: Ollama is not running on this PC.'),
     ).toBeInTheDocument();
+    const model = screen.getByLabelText('On this PC, text is read and translated by');
+    expect(model).toBeDisabled();
+    expect(model).toHaveValue('gemma');
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    await waitFor(() => expect(screen.queryByText(/^Not usable now/)).toBeNull());
+    expect(model).toBeEnabled();
+  });
+
+  it('says so when a choice cannot be saved, in the server’s words', async () => {
+    fakeApi({
+      'GET /api/readers': () => [
+        200,
+        { readers: [claude, local], installed: [{ name: 'llava', size_gb: null }] },
+      ],
+      'PUT /api/readers': () => [422, { detail: [{ loc: ['body'], msg: 'gemma is gone' }] }],
+    });
+    renderApp('/settings');
+    expect(within(await section()).queryByText(/not on this PC/)).toBeNull();
+    expect(await screen.findByRole('option', { name: 'gemma (not on this PC)' })).toBeVisible();
+    fireEvent.click(await radio(/^A model on this PC/));
+    expect(await within(await section()).findByRole('alert')).toHaveTextContent('Gemma is gone.');
+    expect(await radio(/^Claude/)).toBeChecked();
   });
 
   it('says when it is off', async () => {
-    fakeApi({
-      'GET /api/model-usage': () => [
-        200,
-        { provider: null, model: null, local: null, month_spent_usd: null, monthly_cap_usd: null },
-      ],
-    });
+    fakeApi({ 'GET /api/readers': () => [200, { readers: [], installed: null }] });
     renderApp('/settings');
     expect(await screen.findByText(/^Off: imports are drafted by rules only/)).toBeInTheDocument();
   });

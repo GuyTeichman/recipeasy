@@ -16,7 +16,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 from images import encode
-from model_fakes import CARD, FakeExtractor, ok, recipes, step_photo
+from model_fakes import CARD, FakeExtractor, OnlyReader, ok, recipes, step_photo
 from PIL import Image
 from test_import_photo_schema import migrated_to
 
@@ -48,7 +48,7 @@ def extractor():
 @pytest.fixture
 def app(data_dir, extractor):
     app = create_app(data_dir=data_dir)
-    app.state.extractor = extractor
+    app.state.readers = OnlyReader(extractor)
     return app
 
 

@@ -8,9 +8,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from recipeasy.api.auth import Owner
 from recipeasy.api.deps import Connection, DataDir
 from recipeasy.api.errors import CodedError, CodedMessage
-from recipeasy.api.model_errors import model_call_errors
+from recipeasy.api.model_errors import ReaderChoice, model_call_errors, reader_for
 from recipeasy.api.recipe_fields import Id, Revision
-from recipeasy.domain.extractor import text_model
+from recipeasy.domain.extractor import Provider, text_model
 from recipeasy.domain.tag_suggestion import BATCH_RECIPES
 from recipeasy.repositories import recipes as recipes_repo
 from recipeasy.services import model_budget
@@ -49,9 +49,11 @@ class TagSuggestionEstimate(BaseModel):
 
 
 @router.get('/estimate', dependencies=[Owner])
-def estimate_tag_suggestions(request: Request, conn: Connection) -> TagSuggestionEstimate:
+def estimate_tag_suggestions(request: Request, conn: Connection, reader: ReaderChoice = None) -> TagSuggestionEstimate:
     """How many recipes have no type tag, and what asking the model about them is likely to cost. Nothing is sent."""
-    extractor, budget = request.app.state.extractor, request.app.state.budget
+    with model_call_errors():
+        extractor = request.app.state.readers.get(conn, reader)
+    budget = request.app.state.budget
     found = service.estimate(conn, extractor, budget)
     paid = extractor is not None and not extractor.local
 
@@ -77,6 +79,9 @@ class TagSuggestionsIn(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
     recipe_ids: Annotated[list[Id], Field(min_length=1, max_length=BATCH_RECIPES)]
+    reader: Provider | None = Field(
+        default=None, description='The reader to ask (`GET /api/readers`); the default one if left out'
+    )
 
 
 class TagSuggestionOut(BaseModel):
@@ -123,9 +128,7 @@ def suggest_type_tags(
     same cost caps. A refusal of the document or the per-call cap is a 422 with the code `document_refused` or
     `over_import_cap`.
     """
-    extractor = request.app.state.extractor
-    if extractor is None:
-        raise CodedError(503, 'extraction_off', 'No model is set up: set RECIPEASY_EXTRACT_PROVIDER to turn one on')
+    extractor = reader_for(request, conn, body.reader)
     try:
         with model_call_errors():
             found = service.suggest(

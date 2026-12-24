@@ -4,14 +4,14 @@
 what the model read. A photo of one card becomes a recipe. A photo holding a sponge and a layer cake built on it
 becomes two recipes, the second linked to the first, and the layer cake scales through it.
 
-The model is `model_fakes.FakeExtractor` at the provider interface (`app.state.extractor`, what `build_extractor`
+The model is `model_fakes.FakeExtractor` at the provider interface (`app.state.readers`, what `build_extractor`
 returns in the app). Its replies are JSON in the shape `model_draft.OUTPUT_SCHEMA` asks for. Nothing is sent anywhere.
 """
 
 import pytest
 from flows import EGG, FLOUR, form_line, get, post, review_body, texts
 from images import encode
-from model_fakes import CARD, FakeExtractor, ok, recipes
+from model_fakes import CARD, FakeExtractor, OnlyReader, ok, recipes
 from PIL import Image
 
 SPONGE = CARD | {
@@ -31,7 +31,7 @@ LAYER = CARD | {
 @pytest.fixture
 def extractor(app):
     fake = FakeExtractor()
-    app.state.extractor = fake
+    app.state.readers = OnlyReader(fake)
     return fake
 
 

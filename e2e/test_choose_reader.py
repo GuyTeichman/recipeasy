@@ -1,0 +1,58 @@
+"""Claude is out of credits: the cook has the model on this PC read a card, then makes it the default (#442)."""
+
+import json
+import re
+
+from PIL import Image
+from playwright.sync_api import Page, expect
+
+CARD = {
+    'kind': 'recipe',
+    'variant_of': None,
+    'title': 'Invented honey cake',
+    'description': None,
+    'yield_text': None,
+    'servings_text': None,
+    'work_time_min': None,
+    'total_time_min': None,
+    'tin_size': None,
+    'ingredient_groups': [{'label': None, 'lines': ['250 g flour', '100 g honey']}],
+    'steps': ['Bake for 30 minutes.'],
+    'notes': None,
+    'changes': [],
+    'starts_before_document': False,
+    'continues_after_document': False,
+    'unsure': [],
+    'step_uses': [],
+}
+
+
+def test_a_card_claude_cannot_read_is_read_on_this_pc_when_the_cook_says_so(page: Page, start, tmp_path):
+    reply, photo = tmp_path / 'reply.json', tmp_path / 'card.png'
+    reply.write_text(json.dumps({'recipes': [CARD], 'source_language': None}), encoding='utf-8')
+    Image.new('RGB', (300, 400), '#efe6d8').save(photo)
+    server = start(model_reply=reply, claude_default=True)
+    with photo.open('rb') as file:
+        job = server.api.post('/api/imports/file', files={'file': ('card.png', file, 'image/png')}).json()
+
+    page.goto(f'{server.url}/imports/{job["id"]}')
+    page.get_by_role('button', name='Read with Claude').click()
+    expect(page.get_by_role('alert')).to_contain_text('out of credits')
+    expect(page.get_by_role('alert')).to_contain_text('The model on this PC can do it instead')
+    assert server.api.get(f'/api/imports/{job["id"]}').json()['draft'] is None  # nothing was read unasked
+
+    page.get_by_role('button', name='Read with the local model').click()
+    expect(page.get_by_role('button', name='Read again with the local model')).to_be_visible(timeout=20_000)
+    draft = server.api.get(f'/api/imports/{job["id"]}').json()['draft']
+    assert (draft['title'], [line['quantity'] for line in draft['lines']]) == ('Invented honey cake', [250, 100])
+
+    page.goto(f'{server.url}/settings')
+    section = page.get_by_role('region', name='Reading imports with a model')
+    expect(section).to_contain_text('Claude this month: $0.00 of $20.00.')
+    section.get_by_role('radio', name=re.compile('A model on this PC')).click()
+    expect(section.get_by_role('radio', name=re.compile('A model on this PC'))).to_be_checked()
+    section.get_by_label('On this PC, pictures and scans are read by').select_option('invented:7b')
+    expect(section).to_contain_text('invented:7b for pictures and gemma3:12b for text')
+    page.reload()
+    expect(section.get_by_role('radio', name=re.compile('A model on this PC'))).to_be_checked()
+    assert [r['model'] for r in server.api.get('/api/readers').json()['readers']] == ['invented:7b', 'claude-opus-5-5']

@@ -13,7 +13,7 @@ from functools import partial
 import pytest
 from flows import EGG, FLOUR, form_line, get, post, put, review_body, serve_image, serve_page, shown_amount, texts
 from images import encode
-from model_fakes import FakeExtractor, card, ok
+from model_fakes import FakeExtractor, OnlyReader, card, ok
 from PIL import Image
 
 from recipeasy.fetcher import FetchError
@@ -265,7 +265,7 @@ def test_a_page_without_recipe_data_offers_its_photo_and_a_model_reading_keeps_i
     asked = []
     app.state.fetch_page = serve_page(page.encode())
     app.state.fetch_image = photo_fetcher(asked)
-    app.state.extractor = FakeExtractor(replies=[ok(card())])
+    app.state.readers = OnlyReader(FakeExtractor(replies=[ok(card())]))
 
     job = post(client, '/api/imports/url', {'url': 'https://example.com/slice'})
 

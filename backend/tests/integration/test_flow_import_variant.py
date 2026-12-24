@@ -8,7 +8,7 @@ against its base, still in review, and both are saved in one step. Nothing is se
 
 import pytest
 from flows import EGG, FLOUR, get, post, put, search, serve_page, texts
-from model_fakes import CARD, FakeExtractor, ok, recipes
+from model_fakes import CARD, FakeExtractor, OnlyReader, ok, recipes
 
 BUTTER = '0a74503f-86fa-47f7-8a36-a621bb45d106'  # Butter, seeded
 SUGAR = '62172916-e38a-4e56-a9a8-ed8184544131'  # Granulated sugar, seeded
@@ -38,7 +38,7 @@ CHOCOLATE = SPONGE | {
 @pytest.fixture
 def extractor(app):
     fake = FakeExtractor()
-    app.state.extractor = fake
+    app.state.readers = OnlyReader(fake)
     return fake
 
 

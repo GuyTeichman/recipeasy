@@ -104,8 +104,14 @@ export function afterAdding(rows: readonly Row[], results: readonly AcceptedTags
 export const recipesIn = (batches: readonly TagBatchOut[]): number =>
   batches.reduce((sum, batch) => sum + batch.recipe_ids.length, 0);
 
-export const modelName = (estimate: Pick<TagSuggestionEstimate, 'local'>): string =>
-  estimate.local ? 'the local model' : 'Claude';
+/** The batches without the recipes already listed for review: another reader is not asked again. */
+export function besides(batches: readonly TagBatchOut[], rows: readonly Row[]): TagBatchOut[] {
+  const listed = new Set(rows.map((row) => row.recipeId));
+  return batches.flatMap((batch) => {
+    const recipe_ids = batch.recipe_ids.filter((id) => !listed.has(id));
+    return recipe_ids.length === 0 ? [] : [{ ...batch, recipe_ids }];
+  });
+}
 
 /** What is sent, and to whom, when the button is pressed. */
 export function sentText(estimate: TagSuggestionEstimate): string {
@@ -127,7 +133,11 @@ export function leftCost(batches: readonly TagBatchOut[]): string {
 }
 
 /** Why a call failed, and whether the next batch may still go well (the model answered badly once). */
-export function callFailure(error: unknown): { message: string; goOn: boolean } {
+export function callFailure(error: unknown): {
+  message: string;
+  goOn: boolean;
+  code: string | null;
+} {
   const { code, reason } = apiError(error);
   return {
     message:
@@ -137,5 +147,6 @@ export function callFailure(error: unknown): { message: string; goOn: boolean } 
           ? sentence(reason)
           : 'No answer from the server, though it may have asked the model. Check that it is running before you ask again.',
     goOn: code === 'unusable_reply',
+    code,
   };
 }

@@ -554,3 +554,88 @@ describe('suggest type tags', () => {
     expect(calls.some((call) => call.path.startsWith('/api/tag-suggestions'))).toBe(false);
   });
 });
+
+describe('choosing who suggests (#442)', () => {
+  const claude = {
+    provider: 'anthropic',
+    model: 'invented-model',
+    text_model: null,
+    local: false,
+    default: true,
+    problem: null,
+    note: null,
+  };
+  const local = { ...claude, provider: 'ollama', model: 'llava', local: true, default: false };
+  const LOCAL_ESTIMATE = {
+    ...ESTIMATE,
+    provider: 'ollama',
+    model: 'gemma',
+    local: true,
+    batches: ESTIMATE.batches.map((batch) => ({ ...batch, likely_usd: null })),
+    likely_usd: null,
+    month_spent_usd: null,
+    monthly_cap_usd: null,
+  };
+
+  it('goes on with the local model when Claude fails and the cook says so, asking about nothing twice', async () => {
+    const calls = serve(
+      {},
+      {
+        'GET /api/readers': () => [
+          200,
+          {
+            readers: [claude, local],
+            installed: [
+              { name: 'gemma', size_gb: 8.1 },
+              { name: 'llava', size_gb: null },
+            ],
+          },
+        ],
+        'GET /api/tag-suggestions/estimate': (_body, query) => [
+          200,
+          query.get('reader') === 'ollama' ? LOCAL_ESTIMATE : ESTIMATE,
+        ],
+        'POST /api/tag-suggestions': (body) => {
+          const { recipe_ids, reader } = body as { recipe_ids: string[]; reader?: string };
+          return reader === 'ollama' || recipe_ids.includes('curd')
+            ? suggest(body)
+            : [502, { code: 'model_auth', detail: 'the account is out of credits' }];
+        },
+      },
+    );
+    renderApp('/suggest-tags');
+    await start();
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('The account is out of credits.');
+    expect(alert).toHaveTextContent('The model on this PC can do it instead, for free.');
+    expect(posts(calls, '/api/tag-suggestions')).toHaveLength(2); // nothing went to the other by itself
+
+    fireEvent.click(screen.getByRole('radio', { name: /^A model on this PC/ }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Suggest tags with the local model' }),
+    );
+    await row('Invented toast');
+    expect(posts(calls, '/api/tag-suggestions').at(-1)).toEqual({
+      recipe_ids: ['toast'],
+      reader: 'ollama',
+    });
+    expect(posts(calls, '/api/tag-suggestions')).toHaveLength(3);
+    expect(screen.getAllByRole('listitem', { name: 'Invented curd' })).toHaveLength(1);
+  });
+
+  it('offers no run with one that cannot be used', async () => {
+    const down = { ...claude, problem: 'No credentials for Claude' };
+    serve(
+      {},
+      {
+        'GET /api/readers': () => [
+          200,
+          { readers: [down, local], installed: [{ name: 'llava', size_gb: null }] },
+        ],
+      },
+    );
+    renderApp('/suggest-tags');
+    await screen.findByText('Not usable now: No credentials for Claude.');
+    expect(await screen.findByRole('button', { name: 'Suggest tags with Claude' })).toBeDisabled();
+  });
+});

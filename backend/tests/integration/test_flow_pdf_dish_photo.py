@@ -1,7 +1,7 @@
 """A printed recipe page (PDF, text and a photo of the dish) → model reading → suggested photo → accepted → saved
 (#246).
 
-The model is `model_fakes.FakeExtractor` at the provider interface (`app.state.extractor`, what `build_extractor`
+The model is `model_fakes.FakeExtractor` at the provider interface (`app.state.readers`, what `build_extractor`
 returns in the app); nothing is sent anywhere. The PDF is generated here: an invented page with a heading, a method and
 the dish photo drawn in its top half among them, as a browser prints a recipe page. The real PDF worker reads where
 the photo lies; the crop is worked out by hand below. The page is read the same when its content is Flate data whose
@@ -13,7 +13,7 @@ import zlib
 
 import pytest
 from flows import get, post
-from model_fakes import CARD, FakeExtractor, ok, recipes
+from model_fakes import CARD, FakeExtractor, OnlyReader, ok, recipes
 from PIL import Image
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject, StreamObject
@@ -22,7 +22,7 @@ from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject, Str
 @pytest.fixture
 def extractor(app):
     fake = FakeExtractor()
-    app.state.extractor = fake
+    app.state.readers = OnlyReader(fake)
     return fake
 
 

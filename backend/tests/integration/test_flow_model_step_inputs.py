@@ -12,7 +12,7 @@ Expected values are worked out by hand from the canned reply below.
 import pytest
 from flows import EGG, FLOUR, form_line, get, post, put, review_body
 from images import encode
-from model_fakes import CARD, FakeExtractor, ok, recipes
+from model_fakes import CARD, FakeExtractor, OnlyReader, ok, recipes
 from PIL import Image
 
 ROLL = CARD | {
@@ -41,7 +41,7 @@ ROLL = CARD | {
 @pytest.fixture
 def extractor(app):
     fake = FakeExtractor()
-    app.state.extractor = fake
+    app.state.readers = OnlyReader(fake)
     return fake
 
 

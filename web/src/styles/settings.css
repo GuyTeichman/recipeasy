@@ -121,3 +121,53 @@
   gap: 0.5rem;
   max-width: 24rem;
 }
+
+/* The models that read (#442): in Settings, an import's review and suggesting tags. */
+.reader-choice {
+  margin: 0 0 0.75rem;
+  padding: 0;
+  border: none;
+}
+.reader-choice legend {
+  padding: 0;
+  font-weight: 600;
+}
+.reader-problem {
+  margin: 0 0 0.5rem 1.75rem;
+  overflow-wrap: anywhere;
+}
+.reader-model label {
+  display: block;
+}
+.reader-model select {
+  max-width: 100%;
+  min-height: 2.75rem;
+  font: inherit;
+}
+.model-reading .reader-row + .reader-row {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+.elapsed {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.elapsed-dot {
+  display: inline-block;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: elapsed-pulse 1.5s ease-in-out infinite;
+}
+@keyframes elapsed-pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .elapsed-dot {
+    animation: none;
+  }
+}

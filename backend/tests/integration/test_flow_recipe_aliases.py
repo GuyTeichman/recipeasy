@@ -8,7 +8,7 @@ cake the cook also calls "Chocolate cake", and a layer cake whose assembly asks 
 import pytest
 from flows import form_line, get, ingredient, post, review_body
 from images import encode
-from model_fakes import CARD, FakeExtractor, ok, recipes
+from model_fakes import CARD, FakeExtractor, OnlyReader, ok, recipes
 from PIL import Image
 
 LAYER_CAKE = CARD | {
@@ -24,7 +24,7 @@ LAYER_CAKE = CARD | {
 @pytest.fixture
 def extractor(app):
     fake = FakeExtractor()
-    app.state.extractor = fake
+    app.state.readers = OnlyReader(fake)
     return fake
 
 

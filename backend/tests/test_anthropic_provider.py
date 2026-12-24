@@ -201,6 +201,42 @@ def test_a_busy_answer_carries_when_to_try_again():
     assert raised.value.retry_after_s == 30
 
 
+def refusal(status: int, kind: str, **more) -> httpx2.Response:
+    body = {'type': 'error', 'error': {'type': kind, 'message': f'echo {KEY}'} | more}
+    return httpx2.Response(status, json=body)
+
+
+@pytest.mark.parametrize(
+    'answer',
+    [
+        refusal(402, 'billing_error'),
+        refusal(429, 'rate_limit_error', details={'error_code': 'enforced_spend_limit_reached'}),
+    ],
+)
+def test_an_account_out_of_credits_says_so_and_is_not_called_busy(answer):
+    with pytest.raises(ExtractionFailedError, match='out of credits or at its spend limit') as raised:
+        extractor(Recorder(answer)).extract(PNG)
+    assert raised.value.kind == 'auth'
+    assert KEY not in str(raised.value)
+
+
+def test_a_refused_request_points_to_the_credits_it_may_be_about():
+    with pytest.raises(ExtractionFailedError, match='check the credits and spend limit in the Claude Console'):
+        extractor(Recorder(refusal(400, 'invalid_request_error'))).extract(PNG)
+
+
+def test_it_is_ready_with_a_key_and_says_what_is_missing_without_sending_anything(no_credentials):
+    recorder = Recorder()
+    extractor(recorder).ready()
+    client = httpx2.Client(transport=httpx2.MockTransport(recorder))
+    model = AnthropicExtractor(
+        model='claude-opus-5-5', price=PRICES['claude-opus-5-5'], api_key=None, timeout_s=30, http_client=client
+    )
+    with pytest.raises(ExtractionFailedError, match='ant auth login'):
+        model.ready()
+    assert recorder.requests == []
+
+
 def test_an_unreachable_api_is_a_failure():
     def refuse(request):
         raise httpx2.ConnectError('refused', request=request)

@@ -19,8 +19,8 @@ PUBLIC = {('POST', '/api/session'), ('GET', '/api/session'), ('GET', '/api/healt
 # Writes a reader may make: their own session, and a shopping list, which is a read sent as a POST.
 READER_WRITES = {('DELETE', '/api/session'), ('PUT', '/api/session/password'), ('POST', '/api/shopping-list')}
 # Reads only an owner may make: the export, the backups, imports (their drafts and untrusted originals), accounts,
-# and what suggesting tags would cost.
-OWNER_READS = re.compile(r'^/api/(export|backup/status|imports|users|model-usage|tag-suggestions)(/|$)')
+# the models that read, and what suggesting tags would cost.
+OWNER_READS = re.compile(r'^/api/(export|backup/status|imports|users|model-usage|readers|tag-suggestions)(/|$)')
 MARKERS = {auth.require_owner: 'owner', auth.require_reader: 'reader', auth.public: 'public'}
 
 

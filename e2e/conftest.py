@@ -41,13 +41,17 @@ def free_port() -> int:
         return sock.getsockname()[1]
 
 
-def start_server(data_dir: Path, model_reply: Path | None = None) -> tuple[subprocess.Popen, Server]:
+def start_server(
+    data_dir: Path, model_reply: Path | None = None, *, claude_default: bool = False
+) -> tuple[subprocess.Popen, Server]:
     port = free_port()
     # Only what the tests decide: no setting of the developer's (backups, a model, TLS, sign-in) reaches the server,
     # from the shell here, nor from the .env, which serve_app.py turns off. Every other setting has its default.
     env = {name: value for name, value in os.environ.items() if not name.upper().startswith('RECIPEASY_')}
     env |= {'RECIPEASY_DATA_DIR': str(data_dir), 'RECIPEASY_WEB_DIR': str(WEB_DIST)}
     model = [] if model_reply is None else ['--model-reply', str(model_reply)]
+    if claude_default:
+        model.append('--claude-default')
     process = subprocess.Popen(
         [sys.executable, str(SERVE), '--data-dir', str(data_dir), '--port', str(port), *model], env=env, cwd=ROOT
     )
@@ -95,11 +99,12 @@ def built_web_app() -> None:
 @pytest.fixture
 def start(tmp_path) -> Iterator:
     """Start a server on a fresh data dir; any number per test, each stopped when the test ends. `model_reply`: a
-    file the mocked model answers every reading with (`serve_app.InventedModel`)."""
+    file the mocked models on this PC answer every reading with (`serve_app.InventedModel`); with `claude_default`,
+    Claude, out of credits, is the default beside them."""
     running: list[tuple[subprocess.Popen, Server]] = []
 
-    def starter(name: str = 'data', model_reply: Path | None = None) -> Server:
-        process, server = start_server(tmp_path / name, model_reply)
+    def starter(name: str = 'data', model_reply: Path | None = None, *, claude_default: bool = False) -> Server:
+        process, server = start_server(tmp_path / name, model_reply, claude_default=claude_default)
         running.append((process, server))
         return server
 

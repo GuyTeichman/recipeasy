@@ -32,6 +32,7 @@ from recipeasy.api import import_variants as import_variants_api
 from recipeasy.api import imports as imports_api
 from recipeasy.api import model_usage as model_usage_api
 from recipeasy.api import quantity_checks as quantity_checks_api
+from recipeasy.api import readers as readers_api
 from recipeasy.api import settings as settings_api
 from recipeasy.api import tag_suggestions as tag_suggestions_api
 from recipeasy.api import users as users_api
@@ -45,6 +46,7 @@ from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories import recipe_photos as photos_repo
 from recipeasy.repositories import resolved, users
 from recipeasy.services import export, model_budget, model_extraction, photo_suggestion
+from recipeasy.services.readers import Readers
 
 log = logging.getLogger(__name__)
 
@@ -116,8 +118,8 @@ def create_app(data_dir: Path | None = None, *, schedule_backups: bool = True) -
     app.state.fetch_image = photo_suggestion.fetch_page_photo
     # URL imports that may fetch at once; one past it is refused (429) rather than left waiting on a thread.
     app.state.url_imports = threading.BoundedSemaphore(imports_api.MAX_URL_IMPORTS)
-    # Model extraction (#45): the configured provider (None when off), and the one extraction allowed at a time.
-    app.state.extractor = model_extraction.build_extractor(settings)
+    # Model extraction (#45): the readers there are (#442), and the one extraction allowed at a time, whichever reads.
+    app.state.readers = Readers(settings)
     app.state.extraction = model_extraction.ExtractionSlot()
     # The cloud's cost caps (#45), read on every paid call; a local model has none.
     app.state.budget = model_budget.Budget.from_settings(settings)
@@ -156,6 +158,7 @@ def create_app(data_dir: Path | None = None, *, schedule_backups: bool = True) -
     app.include_router(imports_api.router)
     app.include_router(import_variants_api.router)
     app.include_router(model_usage_api.router)
+    app.include_router(readers_api.router)
     app.include_router(tag_suggestions_api.router)
     app.include_router(backup_api.router)
     app.include_router(export_api.router)

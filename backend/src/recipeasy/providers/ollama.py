@@ -26,6 +26,7 @@ from typing import Any
 
 import httpx
 
+from recipeasy.config import is_cloud_model
 from recipeasy.domain import local_reading, model_draft
 from recipeasy.domain.extractor import DocumentRefusedError, ExtractionFailedError, ModelDocument, ModelReply
 
@@ -40,6 +41,7 @@ MAX_TEXT_CHARS = (
 )
 # A page takes about 2 100 tokens, whatever its pixels: ten, the prompt and the reply are under NUM_CTX.
 MAX_SCAN_PAGES = 10
+CHECK_TIMEOUT_S = 2.0  # for asking which models there are
 
 PDF_REFUSED = 'the local model reads pictures and text, not a PDF as it is'
 
@@ -226,6 +228,30 @@ class OllamaExtractor:
             output_tokens=answer.tokens_out,
             note=note,
         )
+
+    def installed(self) -> dict[str, int | None]:
+        """The models Ollama has on this PC, by name, and each one's size in bytes if it says. It loads none, and
+        answers at once or is taken to be off."""
+        try:
+            response = self._client.get(f'{self._host}/api/tags', timeout=CHECK_TIMEOUT_S)
+            listed = response.json()['models'] if response.status_code == 200 else None
+            if not isinstance(listed, list):
+                raise ValueError('not a list of models')
+            # One that runs on Ollama's own servers is listed too, under any name if it was copied.
+            here = [model for model in listed if not (model.get('remote_host') or model.get('remote_model'))]
+            return {
+                model['name']: size if type(size := model.get('size')) is int and size > 0 else None
+                for model in here
+                if isinstance(model['name'], str) and not is_cloud_model(model['name'])
+            }
+        except httpx.HTTPError as exc:
+            raise ExtractionFailedError(
+                'unreachable', f'Ollama is not running on this PC ({self._host}): start it, then check again'
+            ) from exc
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise ExtractionFailedError(
+                'failed', f'What answered at {self._host} is not an Ollama that lists its models'
+            ) from exc
 
     # ---- one request ----
 

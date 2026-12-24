@@ -1375,7 +1375,8 @@ export const ExtractionOutProvider = {
 } as const;
 
 /**
- * Model extraction for this import (#45): off, or which model would read it, and whether it is reading it now.
+ * Model extraction for this import (#45): off, or the default reader (`GET /api/readers` has them all), and whether
+ * one is reading it now.
  */
 export interface ExtractionOut {
   /** `off`: no provider is configured; `running`: a model is reading this import now */
@@ -1854,6 +1855,15 @@ export interface IngredientReplace {
 }
 
 /**
+ * A model Ollama has on this PC.
+ */
+export interface InstalledModelOut {
+  name: string;
+  /** Its size as Ollama gives it, in GB (10^9 bytes): at least the memory it needs, the graphics card's and RAM together. Null if Ollama does not say */
+  size_gb: number | null;
+}
+
+/**
  * 'us' or 'eu' (EU/UK); null for unset. Stored grams never change. Under metric weight, egg lines show as the kitchen's own eggs when a whole count is within 5 % ('≈ 3 medium'), and shopping-list egg totals to the nearest half or tenth where no whole count fits ('≈ 1½ medium'). On a shopping list, eggs of a recipe with no region are also taken as its sizes and summed in, the total saying so
  */
 export type KitchenRegionSettingRegion =
@@ -2192,7 +2202,7 @@ export const ModelUsageOutProvider = {
 } as const;
 
 /**
- * The configured model, and for a paid one this calendar month's spend (UTC) against its cap.
+ * The default reader, and Claude's cost this calendar month (UTC) against its cap, whichever is the default.
  */
 export interface ModelUsageOut {
   /** Null when model extraction is off */
@@ -2408,6 +2418,65 @@ export interface QuantityReadingOut {
   problem: string | null;
   /** When the text is refused for naming another unit than the line's ('200 g' with no unit): that unit, by its canonical name, for a form to offer as the line's; null otherwise */
   text_unit?: string | null;
+}
+
+export type ReaderOutProvider = (typeof ReaderOutProvider)[keyof typeof ReaderOutProvider];
+
+export const ReaderOutProvider = {
+  anthropic: 'anthropic',
+  ollama: 'ollama',
+} as const;
+
+/**
+ * One of the two readers: Claude, or the models on this PC.
+ */
+export interface ReaderOut {
+  provider: ReaderOutProvider;
+  /** The model that reads; on this PC, the one that reads pictures */
+  model: string;
+  /** On this PC, the model that reads and translates text (perhaps the same); null for Claude */
+  text_model: string | null;
+  /** True: runs on this machine, so nothing leaves it and nothing is charged */
+  local: boolean;
+  /** Used unless another is chosen for a reading */
+  default: boolean;
+  /** Why it cannot be used now, in plain words; null if it can */
+  problem: string | null;
+  /** What is not as set up, though it can be used; null if nothing */
+  note: string | null;
+}
+
+export type ReadersInReader = (typeof ReadersInReader)[keyof typeof ReadersInReader];
+
+export const ReadersInReader = {
+  anthropic: 'anthropic',
+  ollama: 'ollama',
+} as const;
+
+/**
+ * The default reader and the models on this PC. The server's own value, sent back, is stored as no choice.
+ */
+export interface ReadersIn {
+  reader: ReadersInReader;
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  image_model: string;
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  text_model: string;
+}
+
+/**
+ * The readers there are, the default first; none when model extraction is off.
+ */
+export interface ReadersOut {
+  readers: ReaderOut[];
+  /** The models Ollama on this PC has, by name; null when it does not answer, or when off */
+  installed: InstalledModelOut[] | null;
 }
 
 /**
@@ -3607,6 +3676,17 @@ export interface TagSuggestionOut {
 }
 
 /**
+ * The reader to ask (`GET /api/readers`); the default one if left out
+ */
+export type TagSuggestionsInReader =
+  (typeof TagSuggestionsInReader)[keyof typeof TagSuggestionsInReader] | null;
+
+export const TagSuggestionsInReader = {
+  anthropic: 'anthropic',
+  ollama: 'ollama',
+} as const;
+
+/**
  * One batch of an estimate.
  */
 export interface TagSuggestionsIn {
@@ -3615,6 +3695,8 @@ export interface TagSuggestionsIn {
    * @maxItems 30
    */
   recipe_ids: string[];
+  /** The reader to ask (`GET /api/readers`); the default one if left out */
+  reader?: TagSuggestionsInReader;
 }
 
 /**
@@ -4270,9 +4352,32 @@ export const SearchRecipesDerivedItem = {
   halal: 'halal',
 } as const;
 
+export type EstimateExtractionParams = {
+  /** The reader to use (`GET /api/readers`); the default one if left out */
+  reader?: EstimateExtractionReader;
+};
+
+export type EstimateExtractionReader =
+  (typeof EstimateExtractionReader)[keyof typeof EstimateExtractionReader] | null;
+
+export const EstimateExtractionReader = {
+  anthropic: 'anthropic',
+  ollama: 'ollama',
+} as const;
+
 export type ExtractImportParams = {
   replace?: boolean;
+  /** The reader to use (`GET /api/readers`); the default one if left out */
+  reader?: ExtractImportReader;
 };
+
+export type ExtractImportReader =
+  (typeof ExtractImportReader)[keyof typeof ExtractImportReader] | null;
+
+export const ExtractImportReader = {
+  anthropic: 'anthropic',
+  ollama: 'ollama',
+} as const;
 
 export type UpdateImportDraftParams = {
   /** The import's `updated_at` the edit began from; a draft stored since is a 409 */
@@ -4293,3 +4398,20 @@ export type GetImportStepPhotoParams = {
   /** The version the photo URL carries; only the current one may be cached for good */
   v?: string | null;
 };
+
+export type ListReadersParams = {
+  fresh?: boolean;
+};
+
+export type EstimateTagSuggestionsParams = {
+  /** The reader to use (`GET /api/readers`); the default one if left out */
+  reader?: EstimateTagSuggestionsReader;
+};
+
+export type EstimateTagSuggestionsReader =
+  (typeof EstimateTagSuggestionsReader)[keyof typeof EstimateTagSuggestionsReader] | null;
+
+export const EstimateTagSuggestionsReader = {
+  anthropic: 'anthropic',
+  ollama: 'ollama',
+} as const;

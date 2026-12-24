@@ -7,7 +7,7 @@ from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
-from model_fakes import FakeExtractor, ok, unreachable
+from model_fakes import FakeExtractor, OnlyReader, ok, unreachable
 
 from recipeasy.api.recipe_requests import RecipeReplace
 from recipeasy.domain.extractor import ExtractionFailedError
@@ -25,7 +25,7 @@ ACCEPT = '/api/tag-suggestions/accept'
 @pytest.fixture
 def app(tmp_path):
     app = create_app(data_dir=tmp_path / 'data')
-    app.state.extractor = FakeExtractor()
+    app.state.readers = OnlyReader(FakeExtractor())
     return app
 
 
@@ -37,7 +37,7 @@ def client(app):
 
 @pytest.fixture
 def model(app):
-    return app.state.extractor
+    return app.state.readers.get(None)
 
 
 def make(client, title='Invented toast', *tags):
@@ -84,7 +84,7 @@ def reply(*entries):
 
 
 def test_with_no_model_the_estimate_says_so_and_nothing_can_be_asked(client, app):
-    app.state.extractor = None
+    app.state.readers = OnlyReader()
     recipe = make(client)
     body = client.get(ESTIMATE).json()
     assert (body['provider'], body['model'], body['local'], body['likely_usd']) == (None, None, None, None)
@@ -95,20 +95,21 @@ def test_with_no_model_the_estimate_says_so_and_nothing_can_be_asked(client, app
 
 
 def test_a_local_model_costs_nothing_and_leaves_no_ledger_row(client, app):
-    app.state.extractor = FakeExtractor(provider='ollama', local=True, replies=[reply((1, []))])
+    app.state.readers = OnlyReader(FakeExtractor(provider='ollama', local=True, replies=[reply((1, []))]))
     recipe = make(client)
     body = client.get(ESTIMATE).json()
     assert body['local'] is True
     assert (body['likely_usd'], body['month_spent_usd'], body['monthly_cap_usd']) == (None, None, None)
     assert body['batches'] == [{'recipe_ids': [recipe], 'likely_usd': None}]
     assert suggest(client, recipe).json()['suggestions'][0]['tag_ids'] == []  # nothing suggested, said as that
-    assert app.state.extractor.counted == []
+    assert app.state.readers.get(None).counted == []
     assert rows(app) == []
 
 
 def test_the_model_named_is_the_one_that_takes_text(client, app):
-    app.state.extractor = FakeExtractor(provider='ollama', local=True)
-    app.state.extractor.text_model = 'invented-words'
+    model = FakeExtractor(provider='ollama', local=True)
+    model.text_model = 'invented-words'
+    app.state.readers = OnlyReader(model)
     assert client.get(ESTIMATE).json()['model'] == 'invented-words'
 
 

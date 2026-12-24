@@ -39,6 +39,7 @@ from recipeasy.domain.extractor import (
     ModelDocument,
     ModelReply,
     PaidExtractor,
+    Provider,
     cost_microusd,
 )
 from recipeasy.domain.html_text import page_text
@@ -82,28 +83,37 @@ class ChangedError(ConflictError):
     """The job changed (an edit, a save) while the model read it: the reply is not stored over the change."""
 
 
-def build_extractor(settings: Settings) -> Extractor | None:
-    """The provider configured in `RECIPEASY_EXTRACT_PROVIDER`; None when model extraction is off (`none`)."""
-    if settings.extract_provider == 'anthropic':
+def build_extractor(settings: Settings, provider: Provider) -> Extractor:
+    """One reader as the settings have it (`services.readers` keeps them); ExtractionFailedError if a price is missing.
+
+    `Settings` refuses a Claude model of no known price only when Claude is the server's own choice.
+    """
+    if provider == 'anthropic':
         from recipeasy.providers.anthropic import AnthropicExtractor
 
+        try:
+            price = settings.anthropic_price()
+        except KeyError:
+            raise ExtractionFailedError(
+                'failed',
+                f'No price is known for {settings.anthropic_model}: set RECIPEASY_ANTHROPIC_PRICE_INPUT_USD and '
+                '_OUTPUT_USD so the cost caps can work',
+            ) from None
         key = settings.anthropic_api_key
         return AnthropicExtractor(
             model=settings.anthropic_model,
-            price=settings.anthropic_price(),
+            price=price,
             api_key=key.get_secret_value() if key is not None else None,
             timeout_s=settings.model_timeout_s,
         )
-    if settings.extract_provider == 'ollama':
-        from recipeasy.providers.ollama import OllamaExtractor
+    from recipeasy.providers.ollama import OllamaExtractor
 
-        return OllamaExtractor(
-            model=settings.ollama_model,
-            text_model=settings.ollama_text_model,
-            host=settings.ollama_host,
-            timeout_s=settings.ollama_timeout_s,
-        )
-    return None
+    return OllamaExtractor(
+        model=settings.ollama_model,
+        text_model=settings.ollama_text_model,
+        host=settings.ollama_host,
+        timeout_s=settings.ollama_timeout_s,
+    )
 
 
 class ExtractionSlot:
