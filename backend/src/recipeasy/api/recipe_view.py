@@ -170,13 +170,17 @@ class PortionView(BaseModel):
 
 
 class StepView(BaseModel):
-    """A method step as written, with its scaling flags."""
+    """A method step ready to show: its temperatures in the chosen units, with its scaling flags."""
 
     id: Id
-    text: str
+    text: str = Field(
+        description="The step's text, its temperatures in the chosen units (°F in imperial, °C in metric), rounded "
+        "('Bake at 175°C' of 'Bake at 350°F'); as written under `as_entered`, where the text gives both scales, and "
+        'where a number may be a temperature the text does not plainly give'
+    )
     duration_s: int | None
-    temperature: float | None
-    temperature_unit: Literal['C', 'F'] | None
+    temperature: float | None = Field(description='In the chosen units, rounded; as entered under `as_entered`')
+    temperature_unit: Literal['C', 'F'] | None = Field(description='The scale `temperature` is shown in')
     input_line_ids: list[Id]
     input_step_ids: list[Id]
     portions: dict[str, PortionView] = Field(
@@ -191,10 +195,10 @@ class StepView(BaseModel):
         step = shown.step
         return cls(
             id=step.id,
-            text=step.text,
+            text=shown.text,
             duration_s=step.duration_s,
-            temperature=step.temperature,
-            temperature_unit=step.temperature_unit,
+            temperature=shown.temperature,
+            temperature_unit=shown.temperature_unit,
             input_line_ids=list(step.input_line_ids),
             input_step_ids=list(step.input_step_ids),
             portions={input_id: PortionView.from_domain(portion) for input_id, portion in shown.portions.items()},

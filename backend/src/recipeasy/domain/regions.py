@@ -24,6 +24,7 @@ from recipeasy.domain.catalogue import Region
 from recipeasy.domain.names import name_key
 from recipeasy.domain.ranges import words_after_number
 from recipeasy.domain.recipe import IngredientLine, Step
+from recipeasy.domain.temperatures import SCALE, scale_of
 from recipeasy.domain.units import UnitError, get_unit
 
 __all__ = ['RegionClue', 'RegionInference', 'infer_region']
@@ -73,19 +74,14 @@ _CELSIUS = RegionClue('eu', '°C')
 _GAS_MARK = RegionClue('eu', 'gas mark')
 _STEP_UNITS = {'F': _FAHRENHEIT, 'C': _CELSIUS}
 
-_DEGREE = '[°º˚]'
 # A temperature scale in a step's text, in any case. A bare letter ("350F", "180c") needs a three-digit
 # number, which only an oven temperature has: "2 c" is two cups, never two degrees. A gas mark needs its number.
 _TEMPERATURE = re.compile(
-    rf'(?i:{_DEGREE}\s*(?P<degree>[CF])\b'
-    r'|(?P<symbol>[\u2103\u2109])'
-    r'|\bdeg(?:ree)?s?\.?\s*(?P<word>[CF])\b'
-    r'|\b(?P<name>fahrenheit|celsius|centigrade)\b'
+    rf'(?i:{SCALE}'
     r'|\b\d{3}\s?(?P<bare>[CF])\b'
     r'|\b(?P<gas>gas(?:\s+mark)?)\s*(?:\d|[\u00bc\u00bd\u00be]))'
 )
 _BRACKETED = re.compile(r'\([^)]*\)')
-_SCALE_LETTER = {'\u2103': 'C', '\u2109': 'F', 'fahrenheit': 'F', 'celsius': 'C', 'centigrade': 'C'}
 
 # Ingredient names only one side uses, as a cook writes them. Matched as whole words of the name's
 # name key with hyphens and apostrophes read as spaces ("All purpose flour", "confectioners' sugar").
@@ -164,10 +160,9 @@ def _step_clues(step: Step) -> list[RegionClue]:
         if match['gas']:
             clues.append(_GAS_MARK)
             continue
-        letter = (match['degree'] or match['word'] or match['bare'] or '').upper() or None
-        if letter is None:
-            letter = _SCALE_LETTER[(match['symbol'] or match['name']).lower()]
-        clues.append(_STEP_UNITS[letter])
+        scale = scale_of(match)
+        if scale is not None:
+            clues.append(_STEP_UNITS[scale])
     return clues
 
 

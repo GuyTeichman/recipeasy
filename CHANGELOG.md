@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Temperatures in a recipe's steps are shown in °C or °F by the units you choose, as ingredient amounts are (#455): °C in both Metric choices, °F in Imperial, as written in "As entered". It covers the temperature beside a step and those in its text ("Bake at 325 to 350°F" reads "Bake at 165 to 175°C"), in variants, sub-recipes and the flow chart too. Oven temperatures are rounded to 5 degrees, all others to 1. A step is converted whole or not at all: one that gives both scales, a difference ("25°F lower") or a number that may be a temperature without a scale stays as written, and so does what you edit and export.
 - A recipe can be deleted, with "Delete recipe" at the bottom of its edit page (#340). It asks first, naming what goes with it: its photo, its step photos, and the import it came from with its stored original. While the recipe has variants, or another recipe or variant uses it, the button is off and says which. A recipe saved elsewhere since the page opened is shown again before it can be deleted.
 - A shopping list can be scaled to any of a recipe's yields, as the recipe page can (#342): "24 cupcakes" of a cake that makes 2 layers or 18 cupcakes, on the recipe's own list and for each recipe on the list across several. "Add to list" keeps such a target as it is, "makes 24 cupcakes", instead of turning it into a factor.
 
