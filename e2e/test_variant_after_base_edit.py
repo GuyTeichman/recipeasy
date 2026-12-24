@@ -30,7 +30,7 @@ def steps_of(page: Page):
 def pick_ingredient(page: Page, line: int, name: str) -> None:
     item = page.get_by_role('listitem', name=f'Ingredient {line}')
     item.get_by_placeholder('Search ingredients').fill(name)
-    page.get_by_role('list', name=f'Matches for line {line}').get_by_role('button', name=name, exact=True).click()
+    page.get_by_role('listbox', name=f'Matches for line {line}').get_by_role('option', name=name, exact=True).click()
 
 
 def add_line(page: Page, line: int, amount: str, name: str) -> None:

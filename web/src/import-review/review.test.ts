@@ -14,13 +14,13 @@ import {
   confirmedInputs,
   externalLink,
   markLabel,
-  markText,
   NOT_READ_ERROR,
   openSuggestions,
   progressDraft,
   reviewErrors,
   reviewFromImport,
   tied,
+  unreadText,
   valueAt,
 } from './review';
 import { captureError } from './capture';
@@ -270,7 +270,6 @@ describe('reviewFromImport', () => {
     );
     const key = draft.lines[0]!.key;
     expect(review.marks).toEqual({ [`lines.${key}.item`]: 'medium' });
-    expect(review.lines[key]?.nameUnsure).toBe(true);
     expect(review.lines[draft.lines[0]!.key]).toMatchObject({ unparsed: false });
   });
 
@@ -280,7 +279,6 @@ describe('reviewFromImport', () => {
     expect(pate).toEqual({
       text: '100 g pate',
       unparsed: false,
-      nameUnsure: false,
       name: 'pate',
       matchedId: null,
       candidates: [
@@ -485,17 +483,10 @@ describe('activeMarks and reviewErrors', () => {
 });
 
 describe('wording', () => {
-  it('says how sure the import is, in the confidence levels’ words', () => {
-    expect(markText('work_time_s', 'medium')).toMatch(
-      /^Medium confidence: read with an assumption/,
-    );
-    expect(markText('yield_unit', 'low')).toMatch(/^Low confidence: in the original but not read/);
-    expect(markText('lines.k.item', 'medium')).toMatch(/^Medium confidence: matched loosely/);
-    expect(markText('lines.k.item', 'low')).toBe(
+  it('says what was not read', () => {
+    expect(unreadText('yield_unit')).toMatch(/^Low confidence: in the original but not read/);
+    expect(unreadText('lines.k.item')).toBe(
       'Low confidence: no ingredient matched. Pick one, or create it.',
-    );
-    expect(markText('lines.k.item', 'medium', true)).toMatch(
-      /^Medium confidence: the name was read with an assumption/,
     );
   });
 

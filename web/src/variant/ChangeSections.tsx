@@ -206,7 +206,7 @@ export function VariantLines({
   const lineForm: FormTools = {
     ...form,
     update: (next, ...paths) =>
-      update(refollow({ draft, follow }, { draft: next, follow }), ...paths),
+      update(refollow({ draft: form.latest(), follow }, { draft: next, follow }), ...paths),
   };
   const words = (line: LineDraft) => lineWords(line, parts.units, variantNames);
   const baseLines = new Map(baseDraft.lines.map((line) => [line.key, line]));
@@ -277,17 +277,26 @@ export function VariantLines({
                 onClose={!changed && line.item !== null ? () => rows.closeRow(key) : undefined}
                 onRemove={added ? undefined : () => rows.leaveOut(key)}
               >
-                <LineFields form={lineForm} line={line} index={at.index} {...parts} />
-                {added && (
-                  <ItemActions
-                    idBase={inputId(`lines.${key}`)}
-                    label={`line ${at.index + 1}`}
-                    index={at.index}
-                    count={draft.lines.length}
-                    onMove={(delta) => move('lines', at.index, delta, key)}
-                    onRemove={() => rows.removeAdded(key)}
-                  />
-                )}
+                <LineFields
+                  form={lineForm}
+                  line={line}
+                  index={at.index}
+                  {...parts}
+                  group="shown"
+                  baseAmount={baseLine?.quantityText}
+                  actions={
+                    added && (
+                      <ItemActions
+                        idBase={inputId(`lines.${key}`)}
+                        label={`line ${at.index + 1}`}
+                        index={at.index}
+                        count={draft.lines.length}
+                        onMove={(delta) => move('lines', at.index, delta, key)}
+                        onRemove={() => rows.removeAdded(key)}
+                      />
+                    )
+                  }
+                />
               </ChangeCard>
             );
           }

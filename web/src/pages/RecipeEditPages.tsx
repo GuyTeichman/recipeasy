@@ -428,7 +428,7 @@ function RecipeEditor({
   const queryClient = useQueryClient();
   const units = useListUnits({ query: { staleTime: Infinity } });
   const unitsReady = useOpenedOnce('units', !units.isPending);
-  const catalogue = useCatalogue(excludeRecipeId);
+  const catalogue = useCatalogue(excludeRecipeId, { variants: true });
   const knownTags = useKnownTags();
   // Other recipes' titles and other names, so a name one of them has is refused as it is typed (#268).
   const recipes = useListRecipes();

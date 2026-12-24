@@ -127,6 +127,17 @@ describe('describeStale', () => {
           {
             op: 'replace_line',
             line_id: 'l-1',
+            line: { quantity_text: '120', unit: 'g', ingredient_id: 'i-margarine' },
+          },
+          'l-1',
+        ),
+        'Changes a line the base no longer has, to “120 g margarine”.',
+      ],
+      [
+        stale(
+          {
+            op: 'replace_line',
+            line_id: 'l-1',
             line: { quantity_text: '120 g', ingredient_id: 'i-deleted' },
           },
           'i-deleted',

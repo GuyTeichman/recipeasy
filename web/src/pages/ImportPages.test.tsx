@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Draft, ImportJobOut, RecipeOut } from '../api/generated/recipeasy.schemas';
 import { NOT_READ_ERROR } from '../import-review/review';
 import { type Call, fakeApi, type Routes } from '../test/fakeApi';
+import { editLine, openMore } from '../test/lines';
 import { renderApp, stubFetch } from '../test/render';
 import { settled } from '../test/settled';
 import { UNITS } from '../test/units';
@@ -215,7 +216,7 @@ describe('tags in the import review (#316)', () => {
     );
     renderApp('/imports/j1');
     await screen.findByText('Cuisine', { selector: '.tag-kind' });
-    fireEvent.click(screen.getByRole('button', { name: 'Save progress' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep for later' }));
     await waitFor(() =>
       expect(calls.find((c) => c.method === 'PUT')?.body).toMatchObject({
         tags: [{ name: 'french', kind: 'cuisine' }],
@@ -355,31 +356,29 @@ describe('import start page', () => {
 });
 
 describe('import review page', () => {
-  it('fills the recipe form, marking each field below high in the confidence’s words', async () => {
+  it('fills the recipe form, asking only what is in doubt and marking the small guesses', async () => {
     fakeApi(reviewRoutes());
     renderApp('/imports/j1');
 
     expect(await screen.findByLabelText('Title')).toHaveValue('Test oat bars');
     const workTime = screen.getByLabelText('Work time (min)');
     expect(workTime).toHaveValue('10');
-    expect(workTime).toHaveAccessibleDescription(
-      'Medium confidence: read with an assumption the original does not state. Check it.',
-    );
+    expect(workTime).toHaveAccessibleDescription('Read with a small guess.');
     expect(screen.getByLabelText('Title')).not.toHaveAccessibleDescription();
 
     const flour = ingredient(1);
-    expect(within(flour).getByText('2 cups plain flour')).toBeInTheDocument();
+    // Read as written: one row, with nothing to answer.
+    expect(within(flour).getByText('2 cups')).toBeInTheDocument();
     expect(within(flour).getByText('Plain flour')).toBeInTheDocument();
-    expect(within(flour).getByText('Matched by the import.')).toBeInTheDocument();
-    expect(
-      within(flour).getByText(/^Medium confidence: read with an assumption/),
-    ).toBeInTheDocument();
+    expect(within(flour).getAllByRole('button')).toHaveLength(1);
+    expect(within(flour).queryByLabelText('Amount')).toBeNull();
 
-    expect(
-      within(ingredient(3)).getByText(
-        'Low confidence: no ingredient matched. Pick one, or create it.',
-      ),
-    ).toBeInTheDocument();
+    expect(ingredient(3)).toHaveTextContent(
+      '1 dragonfruit, chopped matches nothing in your ingredients.',
+    );
+    const summary = screen.getByRole('region', { name: 'What needs you' });
+    expect(within(summary).getByRole('status')).toHaveTextContent('2 things need you');
+    expect(summary).toHaveTextContent('2 ingredients to pick: patedragonfruit');
     // The inferred region says so, and what it was inferred from.
     expect(screen.getByRole('radio', { name: 'US' })).toBeChecked();
     expect(
@@ -468,14 +467,15 @@ describe('import review page', () => {
     await screen.findByLabelText('Title');
     const pate = ingredient(2);
     expect(
-      within(pate).getByText(/“pate” matches each of these equally once spelling is set aside/),
+      within(pate).getByText(/matches each of these equally once spelling is set aside/),
     ).toBeInTheDocument();
     const choices = within(pate).getByRole('list', { name: 'Ingredients for “pate”' });
     fireEvent.click(within(choices).getByRole('button', { name: 'Pâté' }));
 
     expect(within(ingredient(2)).getByText('Pâté')).toBeInTheDocument();
-    expect(within(ingredient(2)).getByText('Picked by you.')).toBeInTheDocument();
-    expect(within(ingredient(2)).queryByText(/^Low confidence/)).toBeNull();
+    expect(within(ingredient(2)).queryByText(/matches each of these/)).toBeNull();
+    // Answered: the list went with its button, and focus stays on the line.
+    expect(within(ingredient(2)).getByRole('button', { name: 'Edit line 2: Pâté' })).toHaveFocus();
 
     // The similar one is offered with how alike it is; create the proposed one instead.
     const dragonfruit = ingredient(3);
@@ -483,6 +483,17 @@ describe('import review page', () => {
       'Caster sugar · 41% alike',
     );
     expect(calls.some((c) => c.path === '/api/ingredients' && c.method === 'POST')).toBe(false);
+  });
+
+  it('leaves an amount as typed: a variant’s card in the review says it by its words alone', async () => {
+    fakeApi(reviewRoutes());
+    renderApp('/imports/j1');
+    await screen.findByRole('heading', { name: 'Ingredients' });
+    const amount = within(editLine(1)).getByLabelText('Amount');
+    fireEvent.change(within(ingredient(1)).getByLabelText('Unit'), { target: { value: 'g' } });
+    fireEvent.change(amount, { target: { value: '80 g' } });
+    fireEvent.blur(amount);
+    expect(amount).toHaveValue('80 g');
   });
 
   it('shows an imported dual-unit amount as its precise measure, and sends an edit for the server to read in the line unit', async () => {
@@ -513,10 +524,14 @@ describe('import review page', () => {
     const { router } = renderApp('/imports/j1');
 
     await screen.findByLabelText('Title');
-    const line = ingredient(1);
+    expect(within(ingredient(1)).getByText('3 g')).toBeInTheDocument();
+    expect(within(ingredient(1)).getByText('From the original: 1/2 tsp (3g)')).toBeInTheDocument();
+    const line = editLine(1);
     expect(within(line).getByLabelText('Amount')).toHaveValue('3');
     expect(within(line).getByText('From the original: 1/2 tsp (3g)')).toBeInTheDocument();
-    expect(within(line).getByRole('status')).toHaveTextContent('= 3 g');
+    // "3" in g is what is stored: the note has nothing to add.
+    expect(within(line).getByLabelText('Unit')).toHaveValue('g');
+    expect(within(line).getByRole('status')).toBeEmptyDOMElement();
 
     fireEvent.change(within(line).getByLabelText('Amount'), {
       target: { value: '1/2 tsp (3 g)' },
@@ -594,9 +609,11 @@ describe('import review page', () => {
       within(ingredient(2)).getByRole('checkbox', { name: 'Remember “pate” as Pâte' }),
     );
     // Picked again: Pâté. The tick was for Pâte, so Pâté's offer starts unticked.
-    fireEvent.click(within(ingredient(2)).getByRole('button', { name: /^Change the ingredient/ }));
-    fireEvent.change(within(ingredient(2)).getByRole('searchbox'), { target: { value: 'pâté' } });
-    fireEvent.click(await within(ingredient(2)).findByRole('button', { name: 'Pâté' }));
+    fireEvent.click(within(editLine(2)).getByRole('button', { name: /^Change the ingredient/ }));
+    fireEvent.change(within(ingredient(2)).getByRole('combobox', { name: 'Ingredient' }), {
+      target: { value: 'pâté' },
+    });
+    fireEvent.click(await within(ingredient(2)).findByRole('option', { name: 'Pâté' }));
     expect(
       within(ingredient(2)).getByRole('checkbox', { name: 'Remember “pate” as Pâté' }),
     ).not.toBeChecked();
@@ -715,10 +732,18 @@ describe('import review page', () => {
 
     await screen.findByLabelText('Title');
     fireEvent.click(within(ingredient(2)).getByRole('button', { name: 'Pâte' }));
-    const proposed = within(ingredient(3)).getByLabelText('Or create a new ingredient');
-    expect(proposed).toHaveValue('Dragonfruit');
-    fireEvent.change(proposed, { target: { value: 'Dragon fruit' } });
-    fireEvent.click(within(ingredient(3)).getByRole('button', { name: 'Create' }));
+    // One tap creates it as proposed; the cook names it another way through the line's own inputs.
+    expect(
+      within(ingredient(3)).getByRole('button', { name: 'Create “Dragonfruit”' }),
+    ).toBeInTheDocument();
+    const name = within(editLine(3)).getByRole('combobox', { name: 'Ingredient' });
+    expect(name).toHaveFocus();
+    fireEvent.change(name, { target: { value: 'Dragon fruit' } });
+    fireEvent.click(
+      await within(ingredient(3)).findByRole('option', {
+        name: 'Create “Dragon fruit” as a new ingredient',
+      }),
+    );
     expect(await within(ingredient(3)).findByText('Dragon fruit')).toBeInTheDocument();
     expect(calls.find((c) => c.path === '/api/ingredients' && c.method === 'POST')?.body).toEqual({
       name: 'Dragon fruit',
@@ -785,7 +810,7 @@ describe('import review page', () => {
     );
   });
 
-  it('refuses to save a field the import could not read until it is filled in or checked', async () => {
+  it('refuses to save a field the import could not read until it is filled in or kept', async () => {
     const unread: Draft = {
       title: 'Test porridge',
       yield_unit: null,
@@ -806,133 +831,121 @@ describe('import review page', () => {
     const yieldUnit = screen.getByLabelText('Yield unit');
     await waitFor(() => expect(yieldUnit).toHaveAttribute('aria-invalid', 'true'));
     expect(yieldUnit).toHaveAccessibleDescription(
-      `${NOT_READ_ERROR} Low confidence: in the original but not read. Fill it in.`,
+      `${NOT_READ_ERROR} This is in the original, but could not be read surely.`,
     );
-    // An unread line: its amount and its ingredient are each marked, as written beside them.
-    const line = ingredient(1);
-    expect(within(line).getByLabelText('Amount')).toHaveAttribute('aria-invalid', 'true');
-    expect(
-      within(line).getByText(
-        'Not read: fill in the amount and the ingredient from the line as written.',
-      ),
-    ).toBeInTheDocument();
+    // An unread line says so, as the original writes it, and why nothing was saved.
+    expect(ingredient(1)).toHaveTextContent(
+      'oats, as many as you like and more could not be read.',
+    );
+    expect(ingredient(1)).toHaveTextContent('Choose an ingredient or recipe.');
     expect(calls.some((c) => c.path === '/api/imports/j1/save')).toBe(false);
 
-    // Checking a field answers its error at once, and keeps focus on that field.
-    fireEvent.click(screen.getByRole('button', { name: 'Mark yield unit as checked' }));
+    // Keeping a field answers its error at once, and keeps focus on that field.
+    fireEvent.click(screen.getByRole('button', { name: 'Keep yield unit as it is' }));
     expect(yieldUnit).not.toHaveAttribute('aria-invalid');
     expect(yieldUnit).toHaveFocus();
 
-    // Picking the ingredient alone leaves the amount to fill in.
+    // Still refused for the line, its inputs closed: focus goes to why.
     fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
     await waitFor(() =>
-      expect(within(ingredient(1)).getByLabelText('Amount')).toHaveAttribute(
-        'aria-invalid',
-        'true',
-      ),
+      expect(within(ingredient(1)).getByText(/^Not read from the original/)).toHaveFocus(),
     );
+    fireEvent.click(within(ingredient(1)).getByRole('button', { name: 'Fill it in' }));
+    expect(within(ingredient(1)).getByLabelText('Amount')).toHaveFocus();
+    expect(within(ingredient(1)).getByLabelText('Amount')).toHaveAttribute('aria-invalid', 'true');
     fireEvent.change(within(ingredient(1)).getByLabelText('Amount'), { target: { value: '80 g' } });
+    openMore(1);
     fireEvent.click(screen.getByRole('button', { name: 'Remove line 1' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
     await waitFor(() => expect(calls.some((c) => c.path === '/api/imports/j1/save')).toBe(true));
   });
 
-  it('says once that a line’s amount and unit were both read with an assumption', async () => {
-    // As a typed-text import reads every line: amount and unit each medium, side by side.
-    const typed: Draft = {
-      title: 'Test lemon bars',
-      lines: [
-        {
-          text: '200 g plain flour',
-          quantity_text: '200 g',
-          quantity: 200,
-          unit: 'g',
-          name: 'plain flour',
-          ingredient_id: 'i-flour',
-          confidence: { quantity: 'medium', unit: 'medium' },
-        },
-      ],
-    };
-    fakeApi(reviewRoutes({}, job({ draft: typed })));
+  /** Typed text's draft of one line of flour, as the import read it. */
+  const typedFlour = (line: Partial<NonNullable<Draft['lines']>[number]>) =>
+    job({
+      draft: {
+        title: 'Test lemon bars',
+        lines: [
+          {
+            text: '200 g plain flour',
+            quantity_text: '200 g',
+            quantity: 200,
+            unit: 'g',
+            name: 'plain flour',
+            ingredient_id: 'i-flour',
+            ...line,
+          },
+        ],
+      },
+    });
+
+  it('marks nothing on a line that loose text only caps at medium', async () => {
+    const confidence = { quantity: 'medium', unit: 'medium', name: 'medium', ingredient: 'medium' };
+    fakeApi(reviewRoutes({}, typedFlour({ confidence } as object)));
     renderApp('/imports/j1');
 
     await screen.findByLabelText('Title');
+    expect(screen.getByText('Nothing left to answer')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Read from the text by rules: compare it with the original before you save.',
+      ),
+    ).toBeInTheDocument();
     const line = ingredient(1);
-    const assumed =
-      'Medium confidence: read with an assumption the original does not state. Check it.';
-    expect(within(line).getAllByText(assumed)).toHaveLength(1);
-    // The one note describes both inputs, and its one button checks both.
-    const amount = within(line).getByLabelText('Amount');
-    const unit = within(line).getByLabelText('Unit');
-    expect(amount).toHaveAccessibleDescription(assumed);
-    expect(unit).toHaveAccessibleDescription(assumed);
-    expect(within(line).getAllByRole('button', { name: /as checked$/ })).toHaveLength(1);
+    expect(within(line).queryByRole('img')).toBeNull();
+    expect(within(editLine(1)).getByLabelText('Amount')).not.toHaveAccessibleDescription();
+  });
 
-    fireEvent.click(
-      within(line).getByRole('button', { name: 'Mark the amount and unit of line 1 as checked' }),
+  it('asks once of a line read whole but not surely, showing what was read', async () => {
+    const calls = fakeApi(
+      reviewRoutes(
+        { 'POST /api/imports/j1/save': () => [201, savedRecipe()] },
+        typedFlour({ confidence: { quantity: 'low', unit: 'low' } }),
+      ),
     );
-    expect(within(line).queryByText(assumed)).toBeNull();
-    expect(amount).not.toHaveAccessibleDescription();
-    expect(unit).not.toHaveAccessibleDescription();
-    expect(amount).toHaveFocus();
-  });
-
-  it('keeps a line’s amount and unit notes apart when they say different things', async () => {
-    const typed: Draft = {
-      title: 'Test lemon bars',
-      lines: [
-        {
-          text: '200 g plain flour',
-          quantity_text: '200 g',
-          quantity: 200,
-          unit: 'g',
-          name: 'plain flour',
-          ingredient_id: 'i-flour',
-          confidence: { quantity: 'medium', unit: 'low' },
-        },
-      ],
-    };
-    fakeApi(reviewRoutes({}, job({ draft: typed })));
     renderApp('/imports/j1');
 
     await screen.findByLabelText('Title');
-    const line = ingredient(1);
-    expect(within(line).getByLabelText('Amount')).toHaveAccessibleDescription(/^Medium confidence/);
-    expect(within(line).getByLabelText('Unit')).toHaveAccessibleDescription(/^Low confidence/);
-    expect(
-      within(line).getByRole('button', { name: 'Mark the amount of line 1 as checked' }),
-    ).toBeInTheDocument();
-    expect(
-      within(line).getByRole('button', { name: 'Mark the unit of line 1 as checked' }),
-    ).toBeInTheDocument();
+    expect(ingredient(1)).toHaveTextContent(
+      'The import was not sure of 200 g plain flour. Read as 200 g Plain flour.',
+    );
+    // As before: what the import doubts is never saved on its word.
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() => expect(within(ingredient(1)).getByText(NOT_READ_ERROR)).toHaveFocus());
+    expect(calls.some((c) => c.path === '/api/imports/j1/save')).toBe(false);
+
+    fireEvent.click(within(ingredient(1)).getByRole('button', { name: 'It is right' }));
+    expect(within(ingredient(1)).queryByText(NOT_READ_ERROR)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/imports/j1/save')).toBe(true));
   });
 
-  it('keeps an unread amount and an unread unit to be checked one by one', async () => {
+  it('keeps an unread amount and an unread unit to be answered one by one', async () => {
     // Low is "not read": each field is the cook's to fill in or vouch for, never both at one tap.
-    const typed: Draft = {
-      title: 'Test lemon bars',
-      lines: [
-        {
+    fakeApi(
+      reviewRoutes(
+        {},
+        typedFlour({
           text: 'some plain flour',
           quantity_text: 'some',
-          name: 'plain flour',
-          ingredient_id: 'i-flour',
+          quantity: null,
+          unit: null,
           confidence: { quantity: 'low', unit: 'low' },
-        },
-      ],
-    };
-    fakeApi(reviewRoutes({}, job({ draft: typed })));
+        }),
+      ),
+    );
     renderApp('/imports/j1');
 
     await screen.findByLabelText('Title');
     const line = ingredient(1);
-    const unread = 'Low confidence: in the original but not read. Fill it in.';
-    expect(within(line).getAllByText(unread)).toHaveLength(2);
-    fireEvent.click(
-      within(line).getByRole('button', { name: 'Mark the amount of line 1 as checked' }),
-    );
-    expect(within(line).getAllByText(unread)).toHaveLength(1);
-    expect(within(line).getByLabelText('Unit')).toHaveAccessibleDescription(unread);
+    expect(screen.getByText('2 things need you')).toBeInTheDocument();
+    fireEvent.click(within(line).getByRole('button', { name: 'Keep as written' }));
+    expect(line).not.toHaveTextContent('The amount in');
+    expect(line).toHaveTextContent('The unit in some plain flour could not be read.');
+    // Focus is on what is left to answer.
+    expect(within(line).getByRole('button', { name: 'Leave the unit as it is' })).toHaveFocus();
+    fireEvent.click(within(line).getByRole('button', { name: 'Set the unit' }));
+    expect(within(line).getByLabelText('Unit')).toHaveFocus();
   });
 
   it('places a refused save on the inputs it names', async () => {
@@ -959,8 +972,10 @@ describe('import review page', () => {
     fireEvent.click(within(ingredient(3)).getByRole('button', { name: /^Caster sugar/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
 
-    const amount = within(ingredient(1)).getByLabelText('Amount');
-    await waitFor(() => expect(amount).toHaveAttribute('aria-invalid', 'true'));
+    // On no question of the line's: its inputs open for it, and focus is on the one refused.
+    const amount = await within(ingredient(1)).findByLabelText('Amount');
+    expect(amount).toHaveAttribute('aria-invalid', 'true');
+    expect(amount).toHaveFocus();
     expect(within(ingredient(1)).getByText('2 cups does not agree.')).toBeInTheDocument();
   });
 
@@ -1231,13 +1246,13 @@ describe('saving progress on the import review (#220)', () => {
     fireEvent.change(await screen.findByLabelText('Title'), {
       target: { value: 'Test oat bars, chewy' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Mark work time as checked' }));
+    fireEvent.click(within(ingredient(2)).getByRole('button', { name: 'Pâte' }));
     // Unsaved: leaving asks, and staying keeps the form.
     await router.navigate('/imports');
     await waitFor(() => expect(confirm).toHaveBeenCalledWith(DISCARD_QUESTION));
     expect(screen.getByLabelText('Title')).toHaveValue('Test oat bars, chewy');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save progress' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep for later' }));
     expect(await screen.findByText('Progress saved. The import stays in review.')).toHaveAttribute(
       'role',
       'status',
@@ -1247,8 +1262,8 @@ describe('saving progress on the import review (#220)', () => {
     expect(sent.title).toBe('Test oat bars, chewy');
     // What the import read is kept as it read it; the cook's word sits beside it.
     expect(sent.confidence).toEqual({ work_time_s: 'medium' });
-    expect(sent.checked).toEqual(['title', 'work_time_s']);
-    expect(sent.lines?.map((line) => line.checked)).toEqual([[], [], []]);
+    expect(sent.checked).toEqual(['title']);
+    expect(sent.lines?.map((line) => line.checked)).toEqual([[], ['name', 'ingredient'], []]);
     expect(sent.lines?.[1]?.candidates).toHaveLength(2);
     // Nothing was saved as a recipe.
     expect(calls.some((c) => c.path === '/api/imports/j1/save')).toBe(false);
@@ -1273,13 +1288,15 @@ describe('saving progress on the import review (#220)', () => {
 
     expect(await screen.findByLabelText('Title')).toHaveValue('Test oat bars, chewy');
     expect(screen.getByLabelText('Work time (min)')).not.toHaveAccessibleDescription();
-    // The ingredient the cook picked is theirs, never "matched by the import".
-    expect(within(ingredient(2)).getByText('Picked by you.')).toBeInTheDocument();
-    expect(within(ingredient(2)).queryByText(/^Low confidence/)).toBeNull();
-    // What the cook has not answered is still marked.
-    expect(
-      within(ingredient(1)).getByText(/^Medium confidence: read with an assumption/),
-    ).toBeInTheDocument();
+    // The ingredient the cook picked is theirs: nothing asked, no dot.
+    expect(within(ingredient(2)).getByText('Pâte')).toBeInTheDocument();
+    expect(within(ingredient(2)).queryByText(/matches/)).toBeNull();
+    expect(within(ingredient(2)).queryByRole('img')).toBeNull();
+    // What the cook has not answered is still asked.
+    expect(ingredient(3)).toHaveTextContent('matches nothing in your ingredients');
+    expect(screen.getByRole('region', { name: 'What needs you' })).toHaveTextContent(
+      '1 thing needs you',
+    );
   });
 
   it('says why progress was not saved, and keeps asking before leaving', async () => {
@@ -1296,7 +1313,7 @@ describe('saving progress on the import review (#220)', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     const { router } = renderApp('/imports/j1');
     fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Changed' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save progress' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep for later' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Progress not saved: Must be at most 200 characters.',
     );
@@ -1322,7 +1339,7 @@ describe('saving progress on the import review (#220)', () => {
     );
     renderApp('/imports/j1');
     fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Changed' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save progress' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep for later' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Progress not saved: ingredient 2, prep note: Must be at most 200 characters.',
     );
@@ -1336,7 +1353,7 @@ describe('saving progress on the import review (#220)', () => {
     );
     renderApp('/imports/j1');
     fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Changed' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save progress' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep for later' }));
     expect(await screen.findByText('Progress saved. The import stays in review.')).toBeVisible();
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Changed again' } });
     expect(screen.queryByText('Progress saved. The import stays in review.')).toBeNull();
@@ -1630,8 +1647,9 @@ describe('quantity checks on the import review (#143)', () => {
     // Words only: the one button hides the note; nothing offers to change the amount.
     expect(within(note).getAllByRole('button')).toHaveLength(1);
     expect(within(note).getByRole('button')).toHaveTextContent('Looks right');
-    expect(within(ingredient(2)).getByLabelText('Amount')).toHaveValue('1');
-    expect(screen.getByText('1 amount to check.')).toBeInTheDocument();
+    const summary = screen.getByRole('region', { name: 'What needs you' });
+    expect(within(summary).getByRole('link')).toHaveTextContent('1 amount to check: Baking soda');
+    expect(within(editLine(2)).getByLabelText('Amount')).toHaveValue('1');
     // The check was sent the lines as the import read them.
     const sent = calls.find((c) => c.path === '/api/quantity-checks')!.body as {
       region: string;
@@ -1651,17 +1669,32 @@ describe('quantity checks on the import review (#143)', () => {
     renderApp('/imports/j1');
 
     await screen.findByRole('note', { name: 'Amount to check on line 2' });
-    fireEvent.change(within(ingredient(2)).getByLabelText('Amount'), { target: { value: '1/3' } });
+    fireEvent.change(within(editLine(2)).getByLabelText('Amount'), { target: { value: '1/3' } });
     // Retyped text goes with no number, for the server to read as saving would; its answer: no hint.
     await waitFor(() =>
       expect(calls.filter((c) => c.path === '/api/quantity-checks')).toHaveLength(2),
     );
     expect(screen.queryByRole('note')).toBeNull();
-    expect(screen.queryByText('1 amount to check.')).toBeNull();
+    expect(screen.getByText('Nothing left to answer')).toBeInTheDocument();
     const last = calls.filter((c) => c.path === '/api/quantity-checks').at(-1)!.body as {
       lines: CheckLine[];
     };
     expect(last.lines[1]).toMatchObject({ quantity: null, quantity_text: '1/3' });
+  });
+
+  it('asks again of an amount that looked right once its line is put back as it was read', async () => {
+    fakeApi(sodaRoutes());
+    renderApp('/imports/j1');
+    const note = await screen.findByRole('note', { name: 'Amount to check on line 2' });
+    fireEvent.click(within(note).getByRole('button'));
+    const summary = screen.getByRole('region', { name: 'What needs you' });
+    expect(summary).toHaveTextContent(
+      'Nothing left to answerEverything is as the page’s recipe data gives it, or as you answered.',
+    );
+    fireEvent.click(within(editLine(2)).getByRole('button', { name: 'Back to what was read' }));
+    expect(screen.getByRole('note', { name: 'Amount to check on line 2' })).toBeInTheDocument();
+    expect(summary).toHaveTextContent('1 thing needs you');
+    expect(summary).toHaveTextContent('Everything else is as the page’s recipe data gives it.');
   });
 
   it('hides a hint the cook says looks right, and saves the amount as it stands', async () => {
@@ -1675,9 +1708,11 @@ describe('quantity checks on the import review (#143)', () => {
       }),
     );
     expect(screen.queryByRole('note')).toBeNull();
-    expect(screen.queryByText('1 amount to check.')).toBeNull();
-    // The button went with its note: focus moves to the amount it was about.
-    expect(within(ingredient(2)).getByLabelText('Amount')).toHaveFocus();
+    expect(screen.getByText('Nothing left to answer')).toBeInTheDocument();
+    // The button went with its note: focus stays on the line it was about.
+    expect(
+      within(ingredient(2)).getByRole('button', { name: 'Edit line 2: Baking soda' }),
+    ).toHaveFocus();
 
     fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-new'));
@@ -1711,7 +1746,7 @@ describe('quantity checks on the import review (#143)', () => {
     );
     renderApp('/imports/j1');
 
-    expect(await screen.findByText('Amounts not checked: no flour weight.')).toBeInTheDocument();
+    expect(await screen.findByText(/Amounts not checked: no flour weight\.$/)).toBeInTheDocument();
     expect(screen.queryByRole('note')).toBeNull();
   });
 
@@ -1719,7 +1754,7 @@ describe('quantity checks on the import review (#143)', () => {
     fakeApi(sodaRoutes({ 'POST /api/quantity-checks': () => [500, { detail: 'boom' }] }));
     renderApp('/imports/j1');
 
-    expect(await screen.findByText('Amounts not checked: the check failed.')).toBeInTheDocument();
+    expect(await screen.findByText(/Amounts not checked: the check failed\.$/)).toBeInTheDocument();
   });
 
   it('judges a retyped amount again, even after "Looks right"', async () => {
@@ -1730,7 +1765,7 @@ describe('quantity checks on the import review (#143)', () => {
     fireEvent.click(within(note).getByRole('button', { name: /looks right/ }));
     expect(screen.queryByRole('note')).toBeNull();
     // "Looks right" vouched for 1 tbsp only: 2 tbsp is judged on its own.
-    fireEvent.change(within(ingredient(2)).getByLabelText('Amount'), { target: { value: '2' } });
+    fireEvent.change(within(editLine(2)).getByLabelText('Amount'), { target: { value: '2' } });
     expect(
       await screen.findByRole('note', { name: 'Amount to check on line 2' }),
     ).toBeInTheDocument();
@@ -1750,7 +1785,7 @@ describe('quantity checks on the import review (#143)', () => {
     renderApp('/imports/j1');
 
     await screen.findByRole('note', { name: 'Amount to check on line 2' });
-    fireEvent.change(within(ingredient(2)).getByLabelText('Amount'), { target: { value: '3' } });
+    fireEvent.change(within(editLine(2)).getByLabelText('Amount'), { target: { value: '3' } });
     // The answer about "1" no longer describes the line: its hint goes at once.
     expect(screen.queryByRole('note')).toBeNull();
     await waitFor(() => expect(calls).toBe(2));
@@ -1769,10 +1804,10 @@ describe('quantity checks on the import review (#143)', () => {
     renderApp('/imports/j1');
 
     expect(
-      await screen.findByText('1 amount not checked: its weight is unknown.'),
+      await screen.findByText(/1 amount not checked: its weight is unknown\.$/),
     ).toBeInTheDocument();
     expect(
-      within(ingredient(2)).getByText(/^Amount not checked: its weight is unknown/),
+      within(editLine(2)).getByText(/^Amount not checked: its weight is unknown/),
     ).toBeInTheDocument();
   });
 });
@@ -2154,13 +2189,11 @@ describe('recipes offered for an assembly line', () => {
 
     await screen.findByLabelText('Title');
     // Offered, not picked: each line starts with nothing picked.
-    expect(
-      within(ingredient(1)).getByText(/^Low confidence: no ingredient matched/),
-    ).toBeInTheDocument();
+    expect(ingredient(1)).toHaveTextContent('matches nothing in your ingredients');
     const cake = within(ingredient(1)).getByRole('list', { name: 'Recipes for “Chocolate Cake”' });
     fireEvent.click(within(cake).getByRole('button', { name: 'Chocolate cake' }));
-    expect(within(ingredient(1)).getByText('Picked by you.')).toBeInTheDocument();
-    expect(within(ingredient(1)).queryByText(/^Low confidence/)).toBeNull();
+    expect(within(ingredient(1)).getByText('Chocolate cake')).toBeInTheDocument();
+    expect(ingredient(1)).not.toHaveTextContent('matches nothing');
 
     // A draft cannot be linked yet: its import opens apart, with a word on saving it first.
     const filling = ingredient(2);
@@ -2171,9 +2204,9 @@ describe('recipes offered for an assembly line', () => {
     expect(within(filling).getByText(/then reload this page/)).toBeInTheDocument();
     expect(within(filling).queryByRole('button', { name: /German's/ })).toBeNull();
     // The new ingredient the line proposes is still there, beside the offer, created only on request.
-    expect(within(filling).getByLabelText('Or create a new ingredient')).toHaveValue(
-      'German Chocolate Filling/Icing',
-    );
+    expect(
+      within(filling).getByRole('button', { name: 'Create “German Chocolate Filling/Icing”' }),
+    ).toBeInTheDocument();
 
     // Nothing is saved for the filling on the offer's word: the line must be settled first.
     fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
@@ -2184,6 +2217,8 @@ describe('recipes offered for an assembly line', () => {
     );
     expect(calls.some((c) => c.path === '/api/imports/j1/save')).toBe(false);
 
+    editLine(2);
+    openMore(2);
     fireEvent.click(screen.getByRole('button', { name: 'Remove line 2' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-new'));

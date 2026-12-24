@@ -30,7 +30,7 @@ function imported() {
 
 const ids = (photos: { id: string }[]) => photos.map(({ id }) => id);
 
-/** What "Save progress" sends of each step's photos. */
+/** What "Keep for later" sends of each step's photos. */
 function sent(draft: ReturnType<typeof imported>['draft'], from = imported(), photos = {}) {
   const result = progressDraft(from.review, from.draft, draft, new Set(), {}, photos);
   if ('problem' in result) throw new Error(result.problem);

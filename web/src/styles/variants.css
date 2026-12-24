@@ -294,6 +294,11 @@
   align-items: center;
 }
 
+.change-card .line-main,
+.change-card .was-line {
+  margin-top: 0.375rem;
+}
+
 .was-line {
   margin: 0;
   font-size: 0.875rem;
@@ -345,12 +350,6 @@
 
 .change-detail-mark .mark-badge {
   margin: 0;
-}
-
-/* What is focused is scrolled clear of the sticky Save bar, as the tag results are: padding on the
-   page, not a margin on each input, as a text area is scrolled to by its caret. */
-html:has(.variant-form) {
-  scroll-padding-block: 1rem 6rem;
 }
 
 .variant-form .form-actions {

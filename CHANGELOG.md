@@ -9,6 +9,20 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 - Search filters are added one by one (#379): "Add a filter" asks what kind, then which, and each filter is a row that reads as a sentence ("Without hazelnuts") with a button to take it away. A diet filter reads "Can be dairy free", with a line saying that is the best case. This replaces the panel of seven look-alike boxes that pushed the results off the screen. Everything it could ask for is still there, and bookmarked searches keep working.
 - A search result says only what the recipe contains, and what is not known ("Contains: gluten, egg · Not known: soy"), instead of listing every diet and allergen tag; the recipe's page still has them all. A variant that needs review says "Contains: not known". The note above the results is one line, and the count says "results", since variants are counted too.
+- An import's review asks only what it must (#376). A summary at the top counts what needs you, each a link to its line. Every line is one row to read, with "Edit"; one the import could not settle (no ingredient matched, a range, an amount it could not read, an unusual amount) asks in a box, with one-tap answers. A line that says no amount, like "Salt", is not asked about. "Edit line" opens the ordinary inputs under the original's words, to name the ingredient or set the amount by hand, and "Back to what was read" undoes that. A small dot marks a small guess; "Mark as checked" is gone from it.
+- On a phone, "Original" opens the import's original as a sheet, at the line you are on (#376). "Save progress" is now "Keep for later", and "Discard import" is at the top.
+- An ingredient line in the recipe form, the variant editor and an import's review is a compact card of two rows (#375): amount, unit and ingredient, then the prep note and "Optional". About five lines fit on a phone's screen, where one did. Size, moving and removing are behind the line's "⋯"; a size you set there is said on the card.
+- "Add group heading" starts a group of ingredients, and headings stand above their lines in the recipe form, to rename or remove in place. Moving a line past a heading puts it in the group on the other side, and a new line joins the last group. A heading left without a name goes, and two in a row with one name become one, with a word on it where it stood (#375).
+- Typing "250 g" as an amount sets the unit, unless you chose one, and leaves "250" once you go on, the unit being beside it. The "= 250 g" under an amount shows only where it says something the amount does not (#375).
+- Ingredients can be entered by keyboard (#375): a new line takes the focus, the arrow keys go through the matches, and Enter picks one. Enter in the ingredient box no longer saves the recipe.
+- The ingredient search puts an exact name first, or another name that is exact, then names that start with what you typed, and says which other name matched: "milk" gives "Whole milk · also milk". A recipe's variants are found by its other names too (#375).
+
+### Fixed
+- What you type on a line while a new ingredient is still being created for it is no longer undone when it is.
+- A variant's change that needs review names the unit of an amount typed without it: "120 g margarine", not "120 margarine".
+- An import's similar ingredients read "Lemon juice · 75% alike"; the space after the name was missing.
+- Choosing what an ingredient line uses, in a recipe, a draft or a variant, now finds a recipe's variants: type "vegan ganache", or "ganache", and pick "Ganache (Vegan ganache)" for the line. Before, a variant could be chosen only after picking its base recipe, from the line's "Variant" list, and searching for it by name found nothing. Picking "Ganache (recipe)" there means the ganache itself: a line that used a variant no longer does.
+- The same search, and the one in an import's review, finds a recipe by its other names.
 
 ## [0.6.0] - 2026-12-23
 

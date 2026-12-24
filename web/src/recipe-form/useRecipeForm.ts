@@ -64,7 +64,14 @@ export function useRecipeForm({
    */
   topFields?: ReadonlySet<string>;
 }) {
-  const [draft, setDraft] = useState(initial);
+  const [draft, storeDraft] = useState(initial);
+  // Set with each change, not once it is rendered: focus moved by a change can itself bring one (an
+  // amount tidied as it is left), before the change is through.
+  const latest = useRef(initial);
+  const setDraft = (next: RecipeDraft) => {
+    latest.current = next;
+    storeDraft(next);
+  };
   const [errors, setErrors] = useState<FieldErrors>(() => initialErrors ?? {});
   const [saving, setSaving] = useState(false);
   // What to focus after the next render: ids, of which the first on the page is taken (a moved item's
@@ -142,7 +149,8 @@ export function useRecipeForm({
     focusTarget.current =
       neighbour === undefined
         ? `add-${section}`
-        : `${inputId(`${section}.${neighbour.key}.${FIRST_FIELD[section]}`)} add-${section}`;
+        : // Or the item itself, where the page shows it without its inputs (`lineRow`).
+          `${inputId(`${section}.${neighbour.key}.${FIRST_FIELD[section]}`)} ${inputId(`${section}.${neighbour.key}`)} add-${section}`;
   };
 
   /** Drop every step's "Uses" errors: they name steps by number, which a move or insert shifts. */
@@ -230,6 +238,7 @@ export function useRecipeForm({
     ...fields,
     draft,
     update,
+    latest: () => latest.current,
     focusNext: (id) => {
       focusTarget.current = id;
     },

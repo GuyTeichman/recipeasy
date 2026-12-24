@@ -7,7 +7,6 @@ import type { ImportedLine } from './review';
 const line = (overrides: Partial<ImportedLine> = {}): ImportedLine => ({
   text: '100 g unsalted butter',
   unparsed: false,
-  nameUnsure: false,
   name: 'unsalted butter',
   matchedId: null,
   candidates: [],

@@ -79,10 +79,18 @@ export function LineMatch({
                       pick({ kind: 'ingredient', id: candidate.id, name: candidate.name })
                     }
                   >
-                    <bdi>{candidate.name}</bdi>
-                    {candidate.score < 1 && (
-                      <span className="muted"> · {Math.floor(candidate.score * 100)}% alike</span>
-                    )}
+                    {/* One child: the button is a flex box, which drops the spaces between its children. */}
+                    <span>
+                      <bdi>{candidate.name}</bdi>
+                      {candidate.score < 1 && (
+                        <>
+                          {' '}
+                          <span className="muted">
+                            · {Math.floor(candidate.score * 100)}% alike
+                          </span>
+                        </>
+                      )}
+                    </span>
                   </button>
                 </li>
               ))}
@@ -104,29 +112,54 @@ export function LineMatch({
           <p ref={status} tabIndex={-1} className="muted">
             Picked by you.
           </p>
-          {alias !== null && (
-            <>
-              {/* Off by default: a name is learnt only when the cook says so. */}
-              <label className="remember-alias">
-                <input type="checkbox" checked={remembered} onChange={toggleRemember} />
-                Remember “{isolated(alias)}” as {isolated(line.item.name)}
-              </label>
-              {remembered && aliasError === null && (
-                <p className="field-hint">
-                  Saved as an alias of {isolated(line.item.name)} when the recipe is saved, so a
-                  later import matches it.
-                </p>
-              )}
-              {aliasError !== null && (
-                <p role="alert" className="inline-error">
-                  {aliasError}
-                </p>
-              )}
-            </>
-          )}
+          <AliasOffer
+            name={line.item.name}
+            alias={alias}
+            remembered={remembered}
+            error={aliasError}
+            toggle={toggleRemember}
+          />
         </>
       )}
     </div>
+  );
+}
+
+/** Offers to remember the line's name as an alias of the ingredient the cook picked for it (#177). */
+export function AliasOffer({
+  name,
+  alias,
+  remembered,
+  error,
+  toggle,
+}: {
+  /** The ingredient's. */
+  name: string;
+  alias: string | null;
+  remembered: boolean;
+  error: string | null;
+  toggle: () => void;
+}) {
+  if (alias === null) return null;
+  return (
+    <>
+      {/* Off by default: a name is learnt only when the cook says so. */}
+      <label className="remember-alias">
+        <input type="checkbox" checked={remembered} onChange={toggle} />
+        Remember “{isolated(alias)}” as {isolated(name)}
+      </label>
+      {remembered && error === null && (
+        <p className="field-hint">
+          Saved as an alias of {isolated(name)} when the recipe is saved, so a later import matches
+          it.
+        </p>
+      )}
+      {error !== null && (
+        <p role="alert" className="inline-error">
+          {error}
+        </p>
+      )}
+    </>
   );
 }
 
@@ -135,14 +168,16 @@ export function LineMatch({
  * with one tap; another import still in review cannot be used until it is saved, so it opens in a
  * new tab, with a word on saving it first. Once saved there, reloading this page offers its recipe.
  */
-function RecipeOffers({
+export function RecipeOffers({
   name,
   offers,
   pick,
+  disabled = false,
 }: {
   name: string;
   offers: readonly RecipeOffer[];
   pick: (item: LineItem) => void;
+  disabled?: boolean;
 }) {
   const anyDraft = offers.some((offer) => offer.kind === 'import');
   return (
@@ -154,6 +189,7 @@ function RecipeOffers({
             <li key={`r-${offer.id}`}>
               <button
                 type="button"
+                disabled={disabled}
                 onClick={() => pick({ kind: 'recipe', id: offer.id, name: offer.title })}
               >
                 <bdi>{offer.title}</bdi>

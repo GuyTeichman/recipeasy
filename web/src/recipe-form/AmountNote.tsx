@@ -16,8 +16,8 @@ export const READ_DELAY_MS = 300;
 const formatAmount = (quantity: number) => String(Number(quantity.toPrecision(6)));
 
 /**
- * A quiet note under a line's amount saying what the line will store ("= 3 g"), so the cook sees
- * the number behind text such as "1/2 tsp (3g)"; or that it stores no number ("a pinch"), so the
+ * A quiet note under a line's amount saying what the line will store ("= 3 g") where the text does
+ * not say just that itself, so the cook sees the number behind text such as "1/2 tsp (3g)"; or that it stores no number ("a pinch"), so the
  * line will not scale; or why the server would refuse the text. An unchanged amount's number is
  * the one already known (stored, or the import's). An edited one is the server's own reading
  * (domain/ranges.py), in the line's unit, so the form never guesses how the backend reads numbers.
@@ -30,12 +30,14 @@ export function AmountNote({
   subRecipe,
   unit,
   labelFor,
+  asTyped,
   known,
   readQuantity,
   chooseUnit,
   readAgain,
   onRead,
   quiet = false,
+  brief = false,
 }: {
   text: string;
   subRecipe: boolean;
@@ -43,6 +45,8 @@ export function AmountNote({
   unit: string | null;
   /** How the note names a unit ("g", "cup (US)"); null for a bare count. */
   labelFor: (unit: string | null) => string | null;
+  /** Whether the text already says this number, in the line's unit: then the note does not. */
+  asTyped: (quantity: number) => boolean;
   /** The number that goes with the text while it is unchanged; undefined once it is edited. */
   known: number | null | undefined;
   readQuantity: ReadQuantity;
@@ -54,6 +58,8 @@ export function AmountNote({
   onRead: (quantity: number) => void;
   /** Says nothing, while an error on the amount says it; a unit fix is still offered. */
   quiet?: boolean;
+  /** Leaves out that text such as "a pinch" has no number, for a line only shown. */
+  brief?: boolean;
 }) {
   // The last reading, with what it was read for: the same text reads differently in another unit.
   const [note, setNote] = useState<{
@@ -86,7 +92,7 @@ export function AmountNote({
   const unitLabel = labelFor(unit);
   const amount = (quantity: number) =>
     `${formatAmount(quantity)}${unitLabel === null ? '' : ` ${unitLabel}`}`;
-  const stores = (quantity: number) => `= ${amount(quantity)}`;
+  const stores = (quantity: number) => (asTyped(quantity) ? null : `= ${amount(quantity)}`);
   let message: string | null = null;
   let offered: string | null = null;
   let another: string | null = null; // what the text gives now, where that is not the known number
@@ -114,7 +120,9 @@ export function AmountNote({
       reading.problem !== null
         ? sentence(reading.problem)
         : reading.quantity === null
-          ? 'No number here: the line will be saved without a quantity and will not scale.'
+          ? brief
+            ? null
+            : 'No number here: the line will be saved without a quantity and will not scale.'
           : stores(reading.quantity);
   }
   return (

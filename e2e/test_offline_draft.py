@@ -66,7 +66,7 @@ def test_a_recipe_typed_offline_is_kept_on_the_device_and_uploaded_when_back(pag
     line.get_by_label('Amount').fill('180')
     line.get_by_label('Unit').select_option('g')
     line.get_by_placeholder('Search ingredients').fill('Test rye flour')
-    page.get_by_role('list', name='Matches for line 1').get_by_role('button', name='Test rye flour').click()
+    page.get_by_role('listbox', name='Matches for line 1').get_by_role('option', name='Test rye flour').click()
     # Done keeps the draft as typed and lists it with the device's drafts.
     page.get_by_role('button', name='Done').click()
     page.wait_for_url(re.compile(r'/drafts$'))

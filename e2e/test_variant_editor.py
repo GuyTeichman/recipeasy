@@ -20,9 +20,11 @@ def lines_of(page: Page) -> Locator:
     return page.locator('section.ingredients li.line')
 
 
-def pick(row: Locator, line: int, name: str) -> None:
+def pick(row: Locator, line: int, name: str, match: str | None = None) -> None:
+    """Search for `name` and pick the match shown as `match` (by default, as `name`)."""
     row.get_by_placeholder('Search ingredients').fill(name)
-    row.get_by_role('list', name=f'Matches for line {line}').get_by_role('button', name=name, exact=True).click()
+    matches = row.get_by_role('listbox', name=f'Matches for line {line}')
+    matches.get_by_role('option', name=match or name, exact=True).click()
 
 
 def test_a_variant_is_made_marked_and_partly_undone_in_its_editor(page: Page, server):
@@ -252,3 +254,156 @@ def test_a_step_shows_the_amount_the_server_resolves_under_a_rescale(page: Page,
         page.wait_for_url(VARIANT_PAGE)
         resolved = server.api.get(f'/api{variant}/resolved').json()['steps'][1]
         assert [portion['text'] for portion in resolved['portions'].values()] == [taken], name
+
+
+def test_a_sub_recipes_variant_is_found_by_its_name_and_a_recipe_by_another_name(page: Page, server):
+    """A cake of sub-recipes: its variant takes the vegan ganache, found by that name, and a buttercream found by its
+    other name; the page shows what is in them. Then the variant, and the cake itself, are edited the same way."""
+
+    def post(path: str, body: dict) -> dict:
+        created = server.api.post(path, json=body)
+        assert created.status_code == 201, created.text
+        return created.json()
+
+    names = ('Test cream', 'Test coconut milk', 'Test rum', 'Test butter', 'Test flour', 'Test jam')
+    ids = {name: post('/api/ingredients', {'name': name})['id'] for name in names}
+
+    def line(name: str, amount: str) -> dict:
+        return {'quantity_text': amount, 'unit': 'g', 'ingredient_id': ids[name]}
+
+    def once(recipe: dict) -> dict:
+        return {'quantity_text': '1', 'unit': 'x', 'sub_recipe_id': recipe['id']}
+
+    ganache = post(
+        '/api/recipes',
+        {
+            'title': 'Invented ganache',
+            'yield_quantity': 200,
+            'yield_unit': 'g',
+            'lines': [line('Test cream', '200')],
+        },
+    )
+    cream = ganache['lines'][0]['id']
+
+    def ganache_with(name: str, ingredient: str) -> str:
+        swap = {'op': 'replace_line', 'line_id': cream, 'line': line(ingredient, '200')}
+        return post(f'/api/recipes/{ganache["id"]}/variants', {'name': name, 'operations': [swap]})['id']
+
+    vegan, rum = ganache_with('Vegan ganache', 'Test coconut milk'), ganache_with('With rum', 'Test rum')
+    buttercream = post(
+        '/api/recipes',
+        {
+            'title': 'Invented buttercream',
+            'aliases': ['Test SMBC'],
+            'yield_quantity': 500,
+            'yield_unit': 'g',
+            'lines': [line('Test butter', '250')],
+        },
+    )
+    sponge = post('/api/recipes', {'title': 'Invented sponge', 'lines': [line('Test flour', '100')]})
+    cake = post(
+        '/api/recipes', {'title': 'Invented layer cake', 'lines': [once(sponge), once(ganache), line('Test jam', '50')]}
+    )
+    ganache_line, jam_line = cake['lines'][1]['id'], cake['lines'][2]['id']
+
+    def search(row: Locator, number: int, typed: str) -> Locator:
+        row.get_by_role('button', name=re.compile('^Change the ingredient')).click()
+        row.get_by_placeholder('Search ingredients').fill(typed)
+        return row.get_by_role('listbox', name=f'Matches for line {number}').get_by_role('option')
+
+    page.goto(f'{server.url}/recipes/{cake["id"]}')
+    choose(page, 'New variant')
+    page.get_by_label('Variant name').fill('Vegan ganache cake')
+    page.get_by_role('button', name='Change 1 × Invented ganache').click()
+    ganache_row = page.get_by_role('listitem', name='Ingredient 2')
+    matches = search(ganache_row, 2, 'vegan ganache')
+    expect(matches).to_have_text(['Invented ganache (Vegan ganache)', 'Create “vegan ganache” as a new ingredient'])
+    ganache_row.get_by_role('option', name='Invented ganache (Vegan ganache)', exact=True).click()
+    expect(ganache_row.get_by_label('Variant of Invented ganache on line 2')).to_have_value(vegan)
+    expect(ganache_row.get_by_text('Was: 1 × Invented ganache', exact=True)).to_be_visible()
+    # The jam becomes a buttercream, found by its other name.
+    page.get_by_role('button', name='Change 50 g Test jam').click()
+    matches = search(page.get_by_role('listitem', name='Ingredient 3'), 3, 'smbc')
+    expect(matches).to_have_text(
+        ['Invented buttercream (recipe) · also Test SMBC', 'Create “smbc” as a new ingredient']
+    )
+    matches.first.click()
+    page.get_by_role('button', name='Save variant · 2 changes').click()
+    page.wait_for_url(VARIANT_PAGE)
+
+    # The page: the ganache in the cake is made with coconut milk, and 50 g of buttercream replaces the jam.
+    changed = lines_of(page).filter(has_text='Changed')
+    expect(changed).to_have_count(2)
+    changed.nth(0).get_by_text('Show').click()
+    expect(changed.nth(0)).to_contain_text('test coconut milk')
+    expect(changed.nth(0)).not_to_contain_text('test cream')
+    expect(changed.nth(1)).to_contain_text('50 g Invented buttercream')
+
+    variant = f'/recipes/{cake["id"]}/variants/{page.url.split("?")[0].rsplit("/", 1)[1]}'
+    stored = server.api.get(f'/api{variant}').json()['operations']
+    assert stored[0] == {'op': 'switch_sub_variant', 'line_id': ganache_line, 'variant_id': vegan}
+    assert [(op['op'], op['line_id']) for op in stored[1:]] == [('replace_line', jam_line)]
+    assert stored[1]['line']['sub_recipe_id'] == buttercream['id']
+
+    # Edited: another variant of the ganache it has, picked beside the ganache itself, takes over.
+    choose(page, 'Edit variant')
+    page.wait_for_url(VARIANT_EDIT)
+    matches = search(ganache_row, 2, 'invented ganache')
+    # As shown, not only as in the page's source: a flex box drops the space before what follows a name.
+    assert ganache_row.get_by_role('button', name=re.compile('^Keep')).inner_text() == 'Keep Invented ganache'
+    assert matches.first.inner_text() == 'Invented ganache (recipe)'
+    expect(matches).to_have_text(
+        [
+            'Invented ganache (recipe)',
+            'Invented ganache (Vegan ganache)',
+            'Invented ganache (With rum)',
+            'Create “invented ganache” as a new ingredient',
+        ]
+    )
+    matches.nth(2).click()
+    # A variant is found by its name for a line of something else too, and for a new line.
+    search(page.get_by_role('listitem', name='Ingredient 3'), 3, 'vegan ganache').first.click()
+    page.get_by_role('button', name='Add an ingredient').click()
+    added = page.get_by_role('listitem', name='Ingredient 4')
+    added.get_by_label('Amount').fill('2')
+    pick(added, 4, 'With rum', 'Invented ganache (With rum)')
+    page.get_by_role('button', name='Save variant · 3 changes').click()
+    page.wait_for_url(VARIANT_PAGE)
+    stored = server.api.get(f'/api{variant}').json()['operations']
+    assert stored[0] == {'op': 'switch_sub_variant', 'line_id': ganache_line, 'variant_id': rum}
+    # Replacing or adding a line sets the sub-recipe; which variant of it is an operation of its own, after it.
+    replace, choose_vegan, add, choose_rum = stored[1:]
+    assert (replace['op'], replace['line_id']) == ('replace_line', jam_line)
+    assert replace['line']['sub_recipe_id'] == ganache['id']
+    assert choose_vegan == {'op': 'switch_sub_variant', 'line_id': jam_line, 'variant_id': vegan}
+    assert (add['op'], add['after_line_id']) == ('add_line', jam_line)
+    assert add['line']['sub_recipe_id'] == ganache['id']
+    assert choose_rum == {'op': 'switch_sub_variant', 'line_id': add['line']['id'], 'variant_id': rum}
+    # The page: 50 g of a 200 g batch made with 200 g of coconut milk has 50 g of it; two batches with rum, 400 g.
+    set_units(page, 'As entered')
+    replaced = lines_of(page).filter(has_text='Changed').nth(1)
+    replaced.get_by_text('Show').click()
+    expect(replaced).to_contain_text('50 g test coconut milk')
+    new = lines_of(page).filter(has_text='Added')
+    new.get_by_text('Show').click()
+    expect(new).to_contain_text('400 g test rum')
+
+    # The cake's own form finds it too, but never the cake's own variant.
+    page.goto(f'{server.url}/recipes/{cake["id"]}/edit')
+    matches = search(ganache_row, 2, 'vegan ganache')
+    expect(matches).to_have_text(['Invented ganache (Vegan ganache)', 'Create “vegan ganache” as a new ingredient'])
+    matches.first.click()
+    page.get_by_role('button', name='Save changes').click()
+    page.wait_for_url(re.compile(rf'/recipes/{ID}(\?.*)?$'))
+    lines = server.api.get(f'/api/recipes/{cake["id"]}').json()['lines']
+    assert [line['sub_recipe_variant_id'] for line in lines] == [None, vegan, None]
+
+    # The ganache itself, picked beside its variants, is the ganache without one.
+    page.goto(f'{server.url}/recipes/{cake["id"]}/edit')
+    expect(ganache_row.get_by_label('Variant of Invented ganache on line 2')).to_have_value(vegan)
+    search(ganache_row, 2, 'invented ganache').first.click()
+    expect(ganache_row.get_by_label('Variant of Invented ganache on line 2')).to_have_value('')
+    page.get_by_role('button', name='Save changes').click()
+    page.wait_for_url(re.compile(rf'/recipes/{ID}(\?.*)?$'))
+    lines = server.api.get(f'/api/recipes/{cake["id"]}').json()['lines']
+    assert [line['sub_recipe_variant_id'] for line in lines] == [None, None, None]

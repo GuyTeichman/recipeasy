@@ -72,7 +72,7 @@ describe('a variant whose base is saved already', () => {
     expect(section()).toHaveAttribute('open');
     expect(within(section()).getByLabelText('The recipe it was read beside')).toBeChecked();
     expect(screen.getByText(/^A variant of/)).toHaveTextContent(
-      'A variant of Invented sponge, already saved. Fix it here and save progress, then save it as a variant.',
+      'A variant of Invented sponge, already saved. Fix it here and press “Keep for later”, then save it as a variant.',
     );
     // Asked with no base: the draft's own.
     expect(calls.find((c) => c.path === '/api/imports/j-lemon/variant-proposal')?.body).toEqual({
@@ -152,7 +152,7 @@ describe('a variant whose base is saved already', () => {
     fireEvent.change(screen.getByLabelText('Variant name'), { target: { value: 'My lemon one' } });
     fireEvent.click(screen.getByLabelText(CHECKED));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save progress' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep for later' }));
     expect(await screen.findByRole('link', { name: 'Next: save it as a variant' })).toBeVisible();
     expect(await screen.findByText('Replaced')).toBeInTheDocument();
     expect(screen.getByLabelText('Variant name')).toHaveValue('My lemon one');
@@ -177,7 +177,7 @@ describe('a variant whose base is saved already', () => {
     const tick = await screen.findByLabelText(CHECKED);
     fireEvent.click(tick);
     expect(tick).toBeChecked();
-    fireEvent.click(screen.getByRole('button', { name: 'Save progress' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep for later' }));
     await waitFor(() => expect(screen.getByLabelText(CHECKED)).not.toBeChecked());
   });
 
@@ -265,7 +265,7 @@ describe('a variant whose base is still in review (#378)', () => {
     );
     expect(section()).not.toHaveAttribute('open');
     expect(within(section()).queryByLabelText('The recipe it was read beside')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Save progress' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Keep for later' })).toBeNull();
 
     // None picked yet: nothing is asked for.
     expect(calls.some((c) => c.path.endsWith('/variant-proposal'))).toBe(false);
@@ -307,9 +307,11 @@ it('changes nothing for an import without variants', async () => {
   await screen.findByRole('heading', { name: 'Review the import' });
   expect(section()).not.toHaveAttribute('open');
   const actions = screen.getByRole('button', { name: 'Save recipe' }).parentElement!;
-  expect(actions).toHaveTextContent(/^Save recipeSave progressDiscard import$/);
+  expect(actions).toHaveTextContent(/^OriginalSave recipeKeep for later$/);
+  expect(within(actions).queryByRole('button', { name: 'Discard import' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Discard import' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Save recipe' })).toHaveClass('primary');
-  fireEvent.click(screen.getByRole('button', { name: 'Save progress' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Keep for later' }));
   await screen.findByText('Progress saved. The import stays in review.');
   expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1);
 });

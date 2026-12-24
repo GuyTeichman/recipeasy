@@ -8,6 +8,7 @@ import type {
 } from '../api/generated/recipeasy.schemas';
 import { lineOut, recipeOut, recipeView, stepOut, tagOut } from '../test/builders';
 import { fakeApi } from '../test/fakeApi';
+import { openMore } from '../test/lines';
 import { renderApp } from '../test/render';
 import { RECIPE_FIELDS, RECIPE_PATHS } from '../recipe-form/fields';
 import { UNITS } from '../test/units';
@@ -101,6 +102,7 @@ async function open(
   const calls = fakeApi({
     'GET /api/units': () => [200, UNITS],
     'GET /api/recipes': () => [200, [biscuits()]],
+    'GET /api/variants': () => [200, []],
     'GET /api/ingredients': () => [
       200,
       [
@@ -149,8 +151,8 @@ function leaveOut(what: 'Ingredient' | 'Step', n: number) {
 }
 
 async function pick(item: ReturnType<typeof row>, name: string) {
-  type(item.getByRole('searchbox'), name);
-  fireEvent.click(await item.findByRole('button', { name }));
+  type(item.getByRole('combobox', { name: 'Ingredient' }), name);
+  fireEvent.click(await item.findByRole('option', { name }));
 }
 
 const add = (what: 'ingredient' | 'step') =>
@@ -167,6 +169,55 @@ describe('what a new variant sends', () => {
         line: { quantity_text: '250', unit: 'g', ingredient_id: 'i-oats' },
       },
     ]);
+  });
+
+  it('for an amount typed with its unit: the number, once the cook leaves it', async () => {
+    const save = await open();
+    const amount = row('Ingredient', 1).getByLabelText('Amount');
+    type(amount, '250 g');
+    fireEvent.blur(amount);
+    expect(await save()).toEqual([
+      {
+        op: 'replace_line',
+        line_id: 'oats',
+        line: { quantity_text: '250', unit: 'g', ingredient_id: 'i-oats' },
+      },
+    ]);
+  });
+
+  it('nothing for the base’s amount typed back, tidied or not', async () => {
+    // The base's oats are stored as "200 g", its butter as "110".
+    const base = biscuits();
+    base.lines[0] = { ...base.lines[0]!, quantity_text: '200 g' };
+    const more = gram('oats', 'Rolled oats', 300);
+    await open(
+      {
+        operations: [
+          {
+            op: 'replace_line',
+            line_id: 'oats',
+            line: { quantity_text: '300', quantity: 300, unit: 'g', ingredient_id: 'i-oats' },
+          } as VariantOut['operations'][number],
+        ],
+        resolved: { ...base, lines: [more, ...base.lines.slice(1)] },
+      },
+      base,
+    );
+    expect(wouldSend).toHaveLength(1);
+    const oats = row('Ingredient', 1).getByLabelText('Amount');
+    type(oats, '200 g');
+    fireEvent.blur(oats);
+    expect(oats).toHaveValue('200 g');
+    expect(wouldSend).toEqual([]);
+
+    const butter = row('Ingredient', 2).getByLabelText('Amount');
+    fireEvent.focus(butter);
+    fireEvent.blur(butter);
+    expect(wouldSend).toEqual([]);
+    type(butter, '110 g');
+    fireEvent.blur(butter);
+    expect(butter).toHaveValue('110');
+    expect(wouldSend).toEqual([]);
   });
 
   it('for a swapped ingredient: the line keeps its amount and prep note', async () => {
@@ -202,6 +253,7 @@ describe('what a new variant sends', () => {
     type(added.getByLabelText('Amount'), '20');
     type(added.getByLabelText('Unit'), 'g');
     await pick(added, 'Cocoa powder');
+    openMore(4);
     fireEvent.click(added.getByRole('button', { name: 'Move line 4 up' }));
     expect(await save()).toEqual([
       {
@@ -214,6 +266,21 @@ describe('what a new variant sends', () => {
           ingredient_id: 'i-cocoa',
         },
       },
+    ]);
+  });
+
+  it('for an added line put in a group, which this page has no heading to name', async () => {
+    await open();
+    add('ingredient');
+    const added = row('Ingredient', 4);
+    await pick(added, 'Cocoa powder');
+    openMore(4);
+    type(added.getByLabelText('Group'), 'Topping');
+    expect(wouldSend).toEqual([
+      expect.objectContaining({
+        op: 'add_line',
+        line: expect.objectContaining({ group_label: 'Topping' }),
+      }),
     ]);
   });
 
@@ -478,6 +545,7 @@ describe('the marks on the page (#377)', () => {
     fireEvent.click(button('Add an ingredient'));
     expect(within(rowOf('Ingredient 3')).getByLabelText('Amount')).toHaveFocus();
     expect(within(rowOf('Ingredient 3')).getByText('Added')).toBeInTheDocument();
+    openMore(3);
     fireEvent.click(button('Remove line 3'));
     expect(button('Change 90 g Brown sugar')).toHaveFocus();
   });
@@ -497,7 +565,7 @@ describe('the marks on the page (#377)', () => {
     fireEvent.click(button(/^Save variant/));
     const added = within(rowOf('Ingredient 4'));
     expect(await added.findByText('Choose an ingredient or recipe.')).toBeInTheDocument();
-    expect(added.getByRole('searchbox')).toHaveFocus();
+    expect(added.getByRole('combobox', { name: 'Ingredient' })).toHaveFocus();
   });
 
   it('has an input for every detail a variant can change', async () => {
@@ -866,13 +934,20 @@ describe('any run of edits, undone', () => {
   const elsewhere = (element: Element) =>
     !element.closest('li')?.textContent?.includes('scales the amount ×0.5');
   const anywhere = () => true;
-  const editButtons = (which: RegExp, on: (element: Element) => boolean) =>
-    screen
+  const editButtons = (which: RegExp, on: (element: Element) => boolean) => {
+    openEveryMore();
+    return screen
       .getAllByRole<HTMLButtonElement>('button')
       .filter(
         (b) =>
           !b.disabled && on(b) && which.test(b.getAttribute('aria-label') ?? b.textContent ?? ''),
       );
+  };
+  /** Opens every "⋯", so that what is behind it is among what is changed at random. */
+  const openEveryMore = () =>
+    screen
+      .queryAllByRole('button', { name: /^More for line/, expanded: false })
+      .forEach((more) => fireEvent.click(more));
 
   const seeds = [1, 2, 3, 4];
   const starts = [
@@ -907,6 +982,7 @@ describe('any run of edits, undone', () => {
       const seen: unknown[] = [];
       const expected: unknown[] = [];
       for (let n = 0; n < 80; n++) {
+        openEveryMore();
         const inputs = [
           ...document.querySelectorAll<HTMLInputElement>(
             '.change-card input[type=text], .change-card textarea, .change-details input',

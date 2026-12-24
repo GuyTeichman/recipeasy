@@ -617,6 +617,8 @@ def test_a_checked_mark_or_a_step_input_that_does_not_fit_is_refused(document, p
         ({'steps': [{'text': 'x', 'portions': [{}] * 701}]}, 'steps.0.portions: must hold at most 700 items'),
         # An unknown field at every level; `amount_in_brackets` is worked out when a draft is served, never stored.
         ({'lines': [{'text': 'x', 'amount_in_brackets': True}]}, 'lines.0.amount_in_brackets: is not a field'),
+        ({'lines': [{'text': 'x', 'assumed': ['unit']}]}, 'lines.0.assumed: is not a field'),
+        ({'lines': [{'text': 'x', 'range_low': 2}]}, 'lines.0.range_low: is not a field'),
         ({'steps': [{'text': 'x', 'colour': 1}]}, 'steps.0.colour: is not a field'),
         ({'tags': [{'name': 'x', 'kind': 'type', 'id': 1}]}, 'tags.0.id: is not a field'),
         ({'extra_yields': [{'label': 'x'}]}, 'extra_yields.0.label: is not a field'),

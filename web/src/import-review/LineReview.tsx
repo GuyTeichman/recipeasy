@@ -75,26 +75,24 @@ export function LineReview({
  * where that comes from, and the likely slip as a question. Words only: the cook retypes the amount
  * if the original says otherwise, and "Looks right" hides the note. Nothing is changed or blocked.
  */
-function QuantityHintNote({
+export function QuantityHintNote({
   hint,
   ingredientName,
   units,
   lineLabel,
   dismiss,
+  className = 'review-note quantity-hint',
 }: {
   hint: QuantityHintOut;
   ingredientName: string;
   units: readonly UnitOut[];
   lineLabel: string;
   dismiss: () => void;
+  className?: string;
 }) {
   const question = suggestionText(hint, units);
   return (
-    <div
-      className="review-note quantity-hint"
-      role="note"
-      aria-label={`Amount to check on ${lineLabel}`}
-    >
+    <div className={className} role="note" aria-label={`Amount to check on ${lineLabel}`}>
       <span>
         <strong>Check this amount.</strong> {hintText(hint, ingredientName)}
         {question && <> {question}</>}

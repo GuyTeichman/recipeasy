@@ -23,6 +23,20 @@ const visible = (text: string) =>
  */
 const key = (name: string) => visible(name.normalize('NFKC')).toUpperCase().toLowerCase();
 
+/** A name's key, and what it would be in the singular by the usual English endings. */
+function forms(name: string): string[] {
+  const whole = key(name);
+  const cut = (ending: string, to = '') =>
+    whole.endsWith(ending) ? [whole.slice(0, -ending.length) + to] : [];
+  return [whole, ...cut('s'), ...cut('es'), ...cut('ies', 'y'), ...cut('ves', 'f')];
+}
+
+/** Whether two names are one but for case, spacing and a plural: "eggs" and "Egg". */
+export function sameName(a: string, b: string): boolean {
+  const other = forms(b);
+  return forms(a).some((form) => other.includes(form));
+}
+
 /**
  * The alias to offer for an imported line: its name, when the cook picked an ingredient the import
  * did not match and the ingredient does not already answer to that name; null otherwise.

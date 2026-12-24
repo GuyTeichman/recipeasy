@@ -246,37 +246,227 @@
   background: #fff;
 }
 
-.line-fields {
+/* An ingredient line: a compact card of two rows, so that about five fit on a phone's screen. */
+.line-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.line-list {
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.line-card {
+  padding: 0.5rem;
+}
+
+.line-main {
   display: grid;
-  grid-template-columns: 6.5rem 1fr;
-  gap: 0 0.5rem;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  gap: 0.375rem;
+  align-items: start;
 }
 
-.line-fields .item {
+.line-main .field {
+  margin: 0;
+}
+
+/* As wide as what is in it, within limits: "g" and "250-300 ml" both leave the name what they can. */
+.recipe-form .line-main .qty input,
+.recipe-form .line-main .unit select {
+  width: 4.75rem;
+}
+
+.recipe-form .line-main .unit select {
+  padding-right: 0;
+  padding-left: 0.375rem;
+}
+
+@supports (field-sizing: content) {
+  .recipe-form .line-main .qty input,
+  .recipe-form .line-main .unit select {
+    field-sizing: content;
+    width: auto;
+    min-width: 4.5rem;
+    max-width: 7rem;
+  }
+}
+
+/* A typed unit takes the menu's place, which shrinks to its arrow. */
+.unit-picker {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.recipe-form .line-main .unit input {
+  width: 4.75rem;
+}
+
+.recipe-form .line-main .unit-picker:has(input) select {
+  width: 2.75rem;
+  min-width: 2.75rem;
+  padding: 0;
+  appearance: none;
+  color: transparent;
+  background: #fff
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232b1d17' stroke-width='3'%3E%3Cpath d='M5 8l7 7 7-7'/%3E%3C/svg%3E")
+    center / 1rem no-repeat;
+}
+
+.recipe-form .line-main .unit-picker option,
+.recipe-form .line-main .unit-picker optgroup {
+  color: var(--ink);
+}
+
+/* The search box is the name's column; what it finds takes the whole width under the row. */
+.line-main .item,
+.line-main .ingredient-picker {
+  display: contents;
+}
+
+.line-main .ingredient-picker > :not(input, .sr-only) {
   grid-column: 1 / -1;
-  /* As wide as the buttons leave it, never widening their columns. */
-  width: 0;
-  min-width: 100%;
 }
 
-.line-extras {
+.line-main .ingredient-picker input {
+  text-overflow: ellipsis;
+}
+
+.line-second {
+  display: flex;
+  gap: 0.375rem;
+  align-items: center;
+  margin-top: 0.375rem;
+}
+
+/* As wide as the row leaves it: an input's own width would widen the page around the card. */
+.recipe-form .line-second input[type='text'] {
+  flex: 1;
+  width: 0;
+}
+
+.line-second .check {
+  flex: none;
+  margin: 0 0.25rem;
+}
+
+.line-second .icon-button {
+  flex: none;
+}
+
+.line-second .icon-button[aria-expanded='true'] {
+  background: var(--paper);
+}
+
+.line-card .field-error,
+.line-card .field-note:not(:empty),
+.line-card .field-hint {
+  margin: 0.25rem 0 0;
+}
+
+/* Which variant of its recipe a line uses: a short label beside its menu. */
+.field.line-variant {
+  flex-direction: row;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.375rem 0 0;
+}
+
+.line-variant select {
+  flex: 1;
+  min-width: 0;
+}
+
+/* What is set behind "⋯", while it is closed. */
+.line-set {
+  margin: 0.25rem 0 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.line-more {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 0.5rem;
+  gap: 0.375rem;
   align-items: flex-end;
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px dashed var(--line);
 }
 
-.line-extras .field {
+.line-more .field {
   flex: 1 1 8rem;
+  margin: 0;
+}
+
+.line-more .field.size {
+  flex: 0 1 8.5rem;
+}
+
+.line-more .item-actions {
+  margin-left: auto;
+}
+
+/* The heading of a group of lines, typed in place. */
+.group-heading {
+  display: flex;
+  gap: 0.375rem;
+  align-items: center;
+  padding-top: 0.5rem;
+}
+
+/* Where a heading was that went as it was left: as tall, so that nothing moves under a tap. */
+.group-gone {
+  min-height: 3.25rem;
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.recipe-form .group-heading input {
+  flex: 1;
+  width: 0;
+  border-color: transparent;
+  border-bottom-color: var(--muted);
+  border-radius: 0;
+  font-weight: 600;
+  background: none;
+}
+
+.recipe-form .group-heading .icon-button {
+  flex: none;
+  border-color: transparent;
+  background: none;
+}
+
+.add-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
 }
 
 @media (min-width: 40rem) {
-  .line-fields {
-    grid-template-columns: 6.5rem 10rem 1fr;
+  .line-main {
+    grid-template-columns: 7rem 9rem minmax(0, 1fr);
   }
 
-  .line-fields .item {
-    grid-column: auto;
+  .recipe-form .line-main .qty input,
+  .recipe-form .line-main .unit select {
+    width: 100%;
+    max-width: none;
+  }
+
+  /* What is found lines up with the box it is typed in. */
+  .line-main .ingredient-picker > :not(input, .sr-only) {
+    grid-column: 3;
+  }
+
+  .recipe-form .line-main .unit input {
+    flex: 1;
+    width: 0;
   }
 }
 
@@ -319,22 +509,17 @@
   background: none;
 }
 
+/* What is picked, in a box as the search's: a tap on it searches again. */
 .picked {
   display: flex;
-  gap: 0.5rem;
-  align-items: center;
-  min-height: 2.75rem;
 }
 
-.picked-name {
-  font-weight: 600;
-}
-
-.ingredient-picker,
-.unit-picker {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
+.recipe-form .picked-name {
+  justify-content: flex-start;
+  width: 100%;
+  padding: 0.375rem 0.5rem;
+  text-align: start;
+  overflow-wrap: anywhere;
 }
 
 .picker-results {
@@ -346,18 +531,33 @@
   background: #fff;
 }
 
-.recipe-form .picker-results button {
+.recipe-form .picker-results button,
+.picker-results [role='option'] {
+  display: flex;
+  align-items: center;
   justify-content: flex-start;
   width: 100%;
-  border-color: transparent;
-  text-align: left;
+  min-height: 2.75rem;
+  padding: 0.25rem 1rem;
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
 }
 
-.recipe-form .picker-results button:hover {
+.recipe-form .picker-results button:hover,
+.picker-results [role='option']:hover {
   border-color: var(--accent);
 }
 
-.recipe-form .picker-results .create {
+/* What Enter picks: marked by more than its colour. */
+.picker-results [role='option'][aria-selected='true'] {
+  border-color: var(--muted);
+  background: var(--paper);
+}
+
+.picker-results .create {
   font-weight: 600;
   color: var(--accent);
 }
@@ -427,12 +627,16 @@
 
 /* In the flow and scrolling in itself; short enough to show under the box with a phone's keyboard
    open, and clear of the sticky Save bar when scrolled into view. */
-.tag-results {
+.tag-results,
+.line-main .picker-results {
   max-height: 12rem;
-  margin-top: 0.25rem;
   scroll-margin-bottom: 5rem;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+.tag-results {
+  margin-top: 0.25rem;
 }
 
 .recipe-form .tag-results button {
@@ -448,6 +652,12 @@
   padding: 0.75rem 0;
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
   background: var(--paper);
+}
+
+/* What is focused is scrolled clear of the sticky Save bar, as the tag results are: padding on the
+   page, not a margin on each input, as a text area is scrolled to by its caret. */
+html:has(.recipe-form > .form-actions) {
+  scroll-padding-block: 1rem 6rem;
 }
 
 /* A note above the buttons, which keep one row. */

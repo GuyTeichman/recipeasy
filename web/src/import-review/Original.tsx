@@ -1,6 +1,8 @@
+import { useId, useLayoutEffect, useRef } from 'react';
 import { Link } from 'react-router';
 import { useGetImportText } from '../api/generated/recipeasy';
 import type { ImportJobOut } from '../api/generated/recipeasy.schemas';
+import { findLine, type WrittenLine } from './originalLine';
 import { externalLink } from './review';
 
 /**
@@ -10,16 +12,26 @@ import { externalLink } from './review';
 export function Original({
   job,
   image,
+  line = null,
 }: {
   job: ImportJobOut;
   image: ReturnType<typeof externalLink>;
+  /** The ingredient line being looked at: marked in the text and scrolled to, else named above it. */
+  line?: WrittenLine | null;
 }) {
+  const headingId = useId();
   const isText = job.media_type !== 'application/pdf' && !job.media_type.startsWith('image/');
   const text = useGetImportText(job.id, { query: { enabled: isText, staleTime: Infinity } });
+  const readable = typeof text.data === 'string' ? text.data : '';
+  const found = line && isText ? findLine(readable, line) : null;
+  const mark = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    mark.current?.scrollIntoView?.({ block: 'center' });
+  }, [found?.start]);
   const page = externalLink(job.final_url ?? job.source_url);
   return (
-    <section className="original" aria-labelledby="original-heading">
-      <h2 id="original-heading">Original</h2>
+    <section className="original" aria-labelledby={headingId}>
+      <h2 id={headingId}>Original</h2>
       {page && (
         <p>
           From{' '}
@@ -33,6 +45,11 @@ export function Original({
           <bdi>{job.original_name}</bdi>
         </p>
       )}
+      {line && found === null && !(isText && text.isPending) && (
+        <p>
+          The line you are on: <mark dir="auto">{line.text}</mark>
+        </p>
+      )}
       {isText ? (
         text.isPending ? (
           <p role="status">Loading the original…</p>
@@ -40,9 +57,17 @@ export function Original({
           <p role="alert" className="error">
             Could not load the original’s text.
           </p>
-        ) : typeof text.data === 'string' && text.data.trim() !== '' ? (
+        ) : readable.trim() !== '' ? (
           <pre className="original-text" dir="auto" tabIndex={0} aria-label="The original’s text">
-            {text.data}
+            {found === null ? (
+              readable
+            ) : (
+              <>
+                {readable.slice(0, found.start)}
+                <mark ref={mark}>{readable.slice(found.start, found.end)}</mark>
+                {readable.slice(found.end)}
+              </>
+            )}
           </pre>
         ) : (
           // A page with no body text (#241); never anything but a string inside the <pre>.
