@@ -31,10 +31,10 @@ export function VariantLine({
   const listed = Array.isArray(variants.data) ? variants.data : [];
   if (listed.length === 0 && current === undefined && !variants.isError) return null;
   return (
-    <nav className="variant-line" aria-label="Base recipe and variants">
+    <nav className="variant-line" aria-label="Original and variants">
       <div className="variant-now">
         {current === undefined ? (
-          <strong>Base recipe</strong>
+          <strong>Original</strong>
         ) : (
           <span>
             <strong>
@@ -100,7 +100,7 @@ function VariantRows({
     <div id={id} className="variant-rows">
       <ul>
         <Row to={`/recipes/${recipeId}`} showing={currentId === undefined}>
-          Base recipe
+          Original
         </Row>
         {rows.map(({ variant, gained, lost }) => (
           <Row

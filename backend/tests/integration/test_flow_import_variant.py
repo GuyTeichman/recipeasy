@@ -405,3 +405,48 @@ def test_a_base_ingredient_not_matched_to_the_catalogue_is_shown_until_resolved_
         ('Granulated sugar', '150 g'),
     ]
     assert get(client, '/api/imports') == []
+
+
+def in_review(client, draft):
+    """A typed import whose draft the cook has kept as reviewed."""
+    job = post(client, '/api/imports/text', {'text': 'Invented bake\n\n100 g flour\n\nMix and bake.'})
+    return put(client, f'/api/imports/{job["id"]}/draft', draft)
+
+
+def test_amounts_kept_with_their_original_text_save_and_read_as_the_review_shows_them(client):
+    # The unit is only in its field on the flour, only in brackets on the butter: "1 stick (113g)" kept as 113 g.
+    flour = {'text': '175 g flour', 'quantity_text': '175', 'quantity': 175, 'unit': 'g', 'ingredient_id': FLOUR}
+    butter = {
+        'text': '1 stick (113g) butter',
+        'quantity_text': '1 stick (113g)',
+        'quantity': 113,
+        'unit': 'g',
+        'ingredient_id': BUTTER,
+    }
+    cocoa = {
+        'text': '1/2 tsp (3g) cocoa',
+        'quantity_text': '1/2 tsp (3g)',
+        'quantity': 3,
+        'unit': 'g',
+        'ingredient_id': COCOA,
+    }
+    steps = [{'text': 'Rub the butter into the flour and bake.'}]
+    base = in_review(client, {'title': 'Invented shortcrust', 'lines': [flour, butter], 'steps': steps})
+    dark = in_review(client, {'title': 'Invented dark shortcrust', 'lines': [flour, butter, cocoa], 'steps': steps})
+    assert base['draft']['lines'][1]['quantity_text'] == '1 stick (113g)'  # what the review shows as the original
+
+    proposal = post(client, f'/api/imports/{dark["id"]}/variant-proposal', {'base_import_id': base['id']}, status=200)
+    assert [line['text'] for line in proposal['base_lines']] == ['175 g All-purpose flour', '113 g Butter']
+
+    variation = {'import_id': dark['id'], 'name': 'Dark'}
+    saved = post(client, f'/api/imports/{base["id"]}/save-with-variations', {'variations': [variation]})
+    recipe, [variant] = saved['recipe'], saved['variants']
+    assert [(line['quantity_text'], line['quantity'], line['unit']) for line in recipe['lines']] == [
+        ('175', 175, 'g'),
+        ('113', 113, 'g'),
+    ]
+    [added] = variant['operations']
+    line = added['line']
+    assert (added['op'], line['quantity_text'], line['quantity'], line['unit']) == ('add_line', '3', 3, 'g')
+    view = get(client, f'/api/recipes/{recipe["id"]}/variants/{variant["id"]}/view', units='as_entered')
+    assert texts(view) == [('All-purpose flour', '175 g'), ('Butter', '113 g'), ('Cocoa powder', '3 g')]

@@ -8,6 +8,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 - A recipe can be deleted, with "Delete recipe" at the bottom of its edit page (#340). It asks first, naming what goes with it: its photo, its step photos, and the import it came from with its stored original. While the recipe has variants, or another recipe or variant uses it, the button is off and says which. A recipe saved elsewhere since the page opened is shown again before it can be deleted.
+### Changed
+- The recipe a variant changes is called "Original" or "the original recipe" on every screen and in messages, where it was "Base recipe" or "the base" (#388). Where a message about an import could mean either that recipe or what was imported, the second is now "the document".
+### Fixed
+- Changing a recipe's yield to or from a weight no longer silently changes how much of it another recipe takes when it also has a measured weight (#407): the edit is refused, saying the two weights that differ, the one that keeps the amounts if there is one, and the recipes that take it. Two weights within 1% count as the same. Setting or clearing a variant's measured weight is checked the same way.
+- An import saved with its variations, or as a variant of another import, no longer shows an amount like "1/2 tsp (3g)" beside the unit "g" when the recipe is edited (#403): it is saved as "3", as the review form does.
+- The review of an imported variant says the unit in "Was: 175 g flour" and "Now: 200 g flour", and in the lines it could not read, when the unit is only in the unit field (#429). An amount taken from brackets reads as that amount, "3 g" for "1/2 tsp (3g)".
 
 ## [0.7.1] - 2026-12-24
 

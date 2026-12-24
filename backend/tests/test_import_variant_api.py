@@ -371,11 +371,16 @@ def test_a_variant_of_a_base_still_in_review_defaults_to_its_stand_in(client):
 
 
 def test_a_base_line_is_named_with_the_sub_recipe_variant_it_uses(client):
-    icing = answer(client.post('/api/recipes', json={'title': 'Invented icing', 'lines': []}), 201)
+    icing = answer(
+        client.post('/api/recipes', json={'title': 'Invented icing', 'measured_weight_g': 600, 'lines': []}), 201
+    )
     path = f'/api/recipes/{icing["id"]}/variants'
     plain, dark = (answer(client.post(path, json={'name': name}), 201) for name in ('Plain', 'Dark'))
     iced = {'quantity_text': '1', 'sub_recipe_id': icing['id']}
     lines = [iced | {'sub_recipe_variant_id': plain['id']}, iced | {'group_label': 'Top', 'prep_note': 'warm'}]
+    # Its unit only in the unit field: said with the amount, before the variant (#429).
+    by_weight = {'quantity_text': '300', 'unit': 'g', 'sub_recipe_id': icing['id'], 'group_label': 'Side'}
+    lines.append(by_weight | {'sub_recipe_variant_id': dark['id']})
     base = answer(client.post('/api/recipes', json={'title': 'Invented bun', 'lines': lines}), 201)
     # The draft takes the dark icing where the base has the plain one.
     drafted = {'text': '1 icing', 'quantity_text': '1', 'quantity': 1, 'sub_recipe_id': icing['id']}
@@ -384,7 +389,7 @@ def test_a_base_line_is_named_with_the_sub_recipe_variant_it_uses(client):
     proposal = propose(client, job['id'], {'base_recipe_id': base['id'], 'draft_holds': 'changes_only'})
 
     texts = [line['text'] for line in proposal['base_lines']]
-    assert texts == ['1 Invented icing (Plain)', '1 Invented icing, warm']
+    assert texts == ['1 Invented icing (Plain)', '1 Invented icing, warm', '300 g Invented icing (Dark)']
     switched = base['lines'][0]['id']
     assert proposal['operations'] == [{'op': 'switch_sub_variant', 'line_id': switched, 'variant_id': dark['id']}]
 

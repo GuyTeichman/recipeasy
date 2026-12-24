@@ -330,7 +330,7 @@ function usedWords(step: StepDraft, baseDraft: RecipeDraft, units: readonly Unit
     }),
     ...step.inputStepKeys.flatMap((key) => {
       const index = baseDraft.steps.findIndex((other) => other.key === key);
-      return index === -1 ? [] : [portion(key, `the base’s step ${index + 1}`)];
+      return index === -1 ? [] : [portion(key, `the original’s step ${index + 1}`)];
     }),
   ];
   return used.length > 0 ? `uses ${used.join(', ')}` : 'uses nothing listed';
@@ -428,7 +428,7 @@ export function VariantSteps({
                 rows.pointedNote(key) ??
                 (changed &&
                   dependents.has(key) &&
-                  'Marked because it used what you left out: the variant keeps its own version of this step. Undo makes it follow the base.')
+                  'Marked because it used what you left out: the variant keeps its own version of this step. Undo makes it follow the original.')
               }
               onUndo={changed ? () => rows.undo(key) : undefined}
               onClose={!changed && step.text.trim() ? () => rows.closeRow(key) : undefined}
@@ -609,8 +609,8 @@ export function VariantDetails({
         </p>
       )}
       <p className="field-hint">
-        Makes: <strong>{makes ? <bdi>{makes}</bdi> : 'not set'}</strong>, as the base recipe says. A
-        variant cannot have a yield of its own yet.
+        Makes: <strong>{makes ? <bdi>{makes}</bdi> : 'not set'}</strong>, as the original recipe
+        says. A variant cannot have a yield of its own yet.
       </p>
       {children}
     </section>

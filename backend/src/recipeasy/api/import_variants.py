@@ -22,6 +22,7 @@ from recipeasy.api.recipe_fields import Id, Name, VariantName
 from recipeasy.api.recipe_responses import RecipeOut
 from recipeasy.api.variant_portions import OperationIn, stored_operations
 from recipeasy.api.variants import OPERATIONS_DESCRIPTION, VariantOut
+from recipeasy.domain.display import entered_amount
 from recipeasy.domain.draft import MAX_LINES, MAX_STEPS
 from recipeasy.domain.patch import Operation
 from recipeasy.domain.recipe import IngredientLine, Recipe
@@ -452,7 +453,7 @@ def save_import_with_variations(
 def _line_text(line: IngredientLine, sub_recipe_names: Mapping[str, str]) -> str:
     """A base line in a few words: "200 g All-purpose flour, sifted (optional)"."""
     what = line.ingredient_name or sub_recipe_names.get(line.id, 'a recipe')
-    text = ' '.join(part for part in (line.quantity_text, what) if part)
+    text = ' '.join(part for part in (entered_amount(line), what) if part)
     if line.prep_note:
         text += f', {line.prep_note}'
     return f'{text} (optional)' if line.optional else text
