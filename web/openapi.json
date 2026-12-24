@@ -15841,6 +15841,14 @@
             "title": "Yield Text",
             "description": "What the scaled recipe makes ('2 cakes'); null if none"
           },
+          "extra_yields": {
+            "items": {
+              "$ref": "#/components/schemas/TargetYieldView"
+            },
+            "type": "array",
+            "title": "Extra Yields",
+            "description": "The same batch in other terms, scaled, in order: a target yield may be in any of their units too"
+          },
           "measured_weight_g": {
             "anyOf": [
               {
@@ -15892,6 +15900,7 @@
           "yield_quantity",
           "yield_unit",
           "yield_text",
+          "extra_yields",
           "measured_weight_g",
           "targets_measured_weight",
           "items",
@@ -16052,6 +16061,14 @@
             "title": "Yield Text",
             "description": "What the scaled recipe makes ('24 cookies'); null if none"
           },
+          "extra_yields": {
+            "items": {
+              "$ref": "#/components/schemas/TargetYieldView"
+            },
+            "type": "array",
+            "title": "Extra Yields",
+            "description": "The same batch in other terms, scaled, in order: a target yield may be in any of their units too"
+          },
           "measured_weight_g": {
             "anyOf": [
               {
@@ -16079,6 +16096,7 @@
           "yield_quantity",
           "yield_unit",
           "yield_text",
+          "extra_yields",
           "measured_weight_g",
           "targets_measured_weight"
         ],
@@ -17915,6 +17933,26 @@
         ],
         "title": "TagUsageOut",
         "description": "How many recipes and variants use a manual tag, so a delete can say what it takes the tag off."
+      },
+      "TargetYieldView": {
+        "properties": {
+          "quantity": {
+            "type": "number",
+            "title": "Quantity",
+            "description": "Scaled"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "quantity",
+          "unit"
+        ],
+        "title": "TargetYieldView",
+        "description": "One of a recipe's extra yields, as something to scale its list to."
       },
       "TextImportIn": {
         "properties": {

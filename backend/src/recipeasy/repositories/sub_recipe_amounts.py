@@ -403,7 +403,7 @@ def check_variant_weight_still_serves_users(
 
     def weighed(operations: Sequence[Operation], grams: float | None) -> Yield:
         own = meta_overrides(operations).get('measured_weight_g') is not None
-        weight = _Weight(grams, "the variant's measured weight" if own else "the base recipe's measured weight")
+        weight = _Weight(grams, "the variant's measured weight" if own else "the original recipe's measured weight")
         return (*yield_, lambda _: weight, extras)
 
     def with_weight(grams: float) -> tuple[str, Yield]:

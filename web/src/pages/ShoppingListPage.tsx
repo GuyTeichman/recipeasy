@@ -115,6 +115,7 @@ export function ShoppingListPage() {
             factor={list.factor}
             yieldQuantity={list.yield_quantity}
             yieldUnit={list.yield_unit}
+            extraYields={list.extra_yields}
             measuredWeightG={list.measured_weight_g}
             targetsMeasuredWeight={list.targets_measured_weight}
             initialKind={scale?.kind}

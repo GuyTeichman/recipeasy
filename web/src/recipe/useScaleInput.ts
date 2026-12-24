@@ -84,7 +84,7 @@ export function useScaleInput({
   const canTargetWeight = baseWeight !== null;
   // The weight shown now, in grams.
   const shownWeight = baseWeight === null ? null : baseWeight * factor;
-  // A target in a yield this page does not offer (an extra yield's unit on a list without them) shows as a factor.
+  // A target in a yield this page does not offer (an extra yield since removed) shows as a factor.
   const startKind =
     (initialKind === 'yield' && (!canTargetYield || opened < 0)) ||
     (initialKind === 'weight' && !canTargetWeight)

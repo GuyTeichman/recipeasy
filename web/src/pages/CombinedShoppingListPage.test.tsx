@@ -326,6 +326,50 @@ describe('shopping list across several recipes', () => {
     expect(await rows.findByText('Scale: weighs 1.5 kg (1.25×)')).toBeInTheDocument();
   });
 
+  // A cake that makes 2 layers, or 18 cupcakes: 36 cupcakes is 36 / 18 = 2 cakes.
+  it('scales one recipe to an extra yield, kept in the URL (#342)', async () => {
+    const calls = api((body) => {
+      const shown = listFor(body);
+      const factor = body.recipes[0]!.yield_unit === 'cupcakes' ? 2 : 1;
+      shown.sources[0] = {
+        ...shown.sources[0]!,
+        factor,
+        yield_quantity: 2 * factor,
+        yield_unit: 'layers',
+        yield_text: `${2 * factor} layers`,
+        extra_yields: [{ quantity: 18 * factor, unit: 'cupcakes' }],
+      };
+      return [200, shown];
+    });
+    const { router, unmount } = renderApp(`/shopping-list?r=${CAKE}&r=${TART}`);
+
+    const rows = within(await screen.findByRole('region', { name: 'Recipes on the list' }));
+    fireEvent.click(await rows.findByText('Scale: 1×, makes 2 layers'));
+    const [cakeScale] = rows.getAllByRole('group', { name: 'Scale' });
+    fireEvent.click(within(cakeScale!).getByRole('radio', { name: 'To yield' }));
+    fireEvent.change(within(cakeScale!).getByRole('combobox', { name: 'Yield unit' }), {
+      target: { value: '1' },
+    });
+    const makes = within(cakeScale!).getByRole('textbox', { name: /Makes/ });
+    expect(makes).toHaveValue('18');
+    fireEvent.change(makes, { target: { value: '36' } });
+
+    await waitFor(() =>
+      expect(asked(calls).at(-1)!.recipes).toEqual([
+        { recipe_id: CAKE, variant_id: null, yield_amount: 36, yield_unit: 'cupcakes' },
+        { recipe_id: TART, variant_id: null },
+      ]),
+    );
+    expect(router.state.location.search).toContain(`r=${CAKE}_y36_ucupcakes`);
+    expect(await rows.findByText('Scale: makes 36 cupcakes (2×)')).toBeInTheDocument();
+
+    // Opened again from the header, the control is on the yield it was left at.
+    unmount();
+    renderApp('/shopping-list');
+    fireEvent.click(await screen.findByText('Scale: makes 36 cupcakes (2×)'));
+    expect(screen.getByRole('combobox', { name: 'Yield unit' })).toHaveDisplayValue('cupcakes');
+  });
+
   it('copies the list as plain text, and prints it', async () => {
     api(() => [200, list()]);
     const writeText = vi.fn<(text: string) => Promise<void>>(async () => {});

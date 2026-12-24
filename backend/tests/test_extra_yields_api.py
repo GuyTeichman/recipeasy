@@ -306,6 +306,33 @@ def test_the_shopping_list_takes_the_share(client, cream):
     assert body['flagged'] == []
 
 
+def test_the_shopping_lists_take_a_target_in_an_extra_yield_as_the_recipe_page_does(client, batter):
+    # 45 cupcakes of 18 is 2.5x: 180 g x 2.5 = 450 g of butter, and the same batch is 2 x 2.5 = 5 layers. The plain
+    # batter, chosen again at 1x on the list across recipes, adds its 180 g: 630 g in all.
+    path = f'/api/recipes/{batter["id"]}'
+    lighter = post(client, f'{path}/variants', {'name': 'Lighter', 'operations': [{'op': 'set_meta', 'complexity': 2}]})
+    target = {'yield_amount': 45, 'yield_unit': 'cupcakes'}
+
+    view = client.get(f'{path}/view', params=target).json()
+    assert view['factor'] == 2.5
+    assert view['lines'][0]['text'] == '450 g'
+
+    for page in (path, f'{path}/variants/{lighter["id"]}'):
+        listed = client.get(f'{page}/shopping-list', params=target).json()
+        assert [total['text'] for total in listed['items'][0]['required']['totals']] == ['450 g']
+        assert (listed['factor'], listed['yield_quantity'], listed['yield_unit']) == (2.5, 5, 'layers')
+        assert listed['extra_yields'] == [{'quantity': 45, 'unit': 'cupcakes'}]
+
+    chosen = [{'recipe_id': batter['id']} | target, {'recipe_id': batter['id']}]
+    combined = client.post('/api/shopping-list', json={'recipes': chosen}).json()
+    assert [total['text'] for total in combined['items'][0]['required']['totals']] == ['630 g']
+    assert [source['factor'] for source in combined['sources']] == [2.5, 1]
+    assert [source['extra_yields'] for source in combined['sources']] == [
+        [{'quantity': 45, 'unit': 'cupcakes'}],
+        [{'quantity': 18, 'unit': 'cupcakes'}],
+    ]
+
+
 def test_a_cupcake_line_of_a_batter_with_a_cupcake_extra_yield_is_the_whole_batch(client, batter):
     tray = post(
         client,
