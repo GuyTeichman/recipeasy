@@ -61,11 +61,17 @@ class Settings(BaseSettings):
     model_monthly_cap_usd: Decimal = Field(default=Decimal('20'), ge=0)
     model_import_cap_usd: Decimal = Field(default=Decimal('3'), ge=0)
     model_max_input_tokens: int = Field(default=200_000, ge=1)
-    # How long one model call may take before it is given up (a whole cookbook page range can take minutes).
+    # How long one call to Claude may take before it is given up (a whole cookbook page range can take minutes).
     model_timeout_s: float = Field(default=600, gt=0, le=3600)
     # The local provider: Ollama on this machine only (a model elsewhere would not be "on this PC").
     ollama_host: str = 'http://127.0.0.1:11434'
+    # Two models, since a small one is good at one of the two jobs (docs/model-extraction.md, *Quality*): reading
+    # pictures, and reading and translating text. The same name in both is one model, loaded once.
     ollama_model: str = 'qwen2.5vl:7b'
+    ollama_text_model: str = 'gemma3:12b'
+    # How long one local reading may take, all its requests together: a model too big for the graphics card runs partly
+    # on the processor, and may need many minutes.
+    ollama_timeout_s: float = Field(default=1800, gt=0, le=7200)
 
     @field_validator('anthropic_api_key', mode='before')
     @classmethod

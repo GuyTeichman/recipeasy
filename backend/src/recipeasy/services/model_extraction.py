@@ -5,9 +5,9 @@ fills the job with the first and gives each further one a sibling job sharing th
 (`extracted_from`); a variant names its base's job, and a line naming another recipe is offered it, never linked.
 
 What is sent is exactly the job's original, or its text: a photo as stored (re-encoded, its metadata already
-stripped), a PDF as uploaded (its own metadata included), a page's readable text (never its markup), or the typed
-text. Nothing else: no other recipe, no catalogue, no setting (the translation setting, #294, only picks which of
-the two prompts it is sent under). The reply is untrusted until
+stripped), a PDF as uploaded (its own metadata included; to a model on this PC its scanned pages or its text, #442), a
+page's readable text (never its markup), or the typed text. Nothing else: no other recipe, no catalogue, no setting
+(the translation setting, #294, only picks which of the two prompts it is sent under). The reply is untrusted until
 `model_draft.parse_reply` has checked it.
 """
 
@@ -20,6 +20,7 @@ import sqlite3
 import threading
 import time
 import traceback
+import unicodedata
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -97,7 +98,10 @@ def build_extractor(settings: Settings) -> Extractor | None:
         from recipeasy.providers.ollama import OllamaExtractor
 
         return OllamaExtractor(
-            model=settings.ollama_model, host=settings.ollama_host, timeout_s=settings.model_timeout_s
+            model=settings.ollama_model,
+            text_model=settings.ollama_text_model,
+            host=settings.ollama_host,
+            timeout_s=settings.ollama_timeout_s,
         )
     return None
 
@@ -303,8 +307,8 @@ def extract_job(
         before = imports_repo.draft_state(conn, job_id)
         # Read now, so a reading is sent under the prompt the setting names when it starts (#294).
         document = document_for(job, data_dir, translate=settings_repo.translate_imports(conn))
-        if _parts_by_size(extractor, document) == 1:
-            extractor.check(document)  # else each part is checked as it is split off
+        if _parts_by_size(extractor, document) == 1 and not (extractor.local and document.kind == 'pdf'):
+            extractor.check(document)  # else each part is checked as it is split off, or read out of the PDF
         parts = _parts(extractor, document, data_dir, budget)
         reads: list[tuple[Part, ReadReply]] = []
         stopped: str | None = None
@@ -406,19 +410,25 @@ class Part:
     first: int | None = None
     last: int | None = None
     tokens: int | None = None  # counted for a paid model; None for a local one
+    note: str | None = None  # what the cook must know of what was sent (#442), in the app's own words
 
 
 def _parts(
     extractor: Extractor, document: ModelDocument, data_dir: Path, budget: model_budget.Budget | None
 ) -> list[Part]:
-    """The calls to make: the whole document, or for a paid model a long PDF in parts; checked against the caps.
+    """The calls to make: the whole document, or for a paid model a long PDF in parts; checked against the caps. For a
+    local model a PDF goes as its text or its scanned pages (`local_part`).
 
     A PDF is opened (pdf_pages, in its own process) only when it must be: when it is over the input a request may
     send, or the API will not count it whole (over its page limit). Parts share their edge page, so a recipe running
     across it is whole in one of them. OverLimitError, unsent, if a part or all of them are over a per-import cap.
     """
     if extractor.local or budget is None:
-        return [Part(document)]
+        if document.kind != 'pdf':
+            return [Part(document)]
+        part = local_part(document, data_dir, max_scans=extractor.max_scan_pages)  # type: ignore[attr-defined]
+        extractor.check(part.document)
+        return [part]
     paid: PaidExtractor = extractor  # type: ignore[assignment]
     pricing = model_budget.CallPricing(paid.price, paid.fallback_price)
     whole: int | None = None
@@ -450,6 +460,60 @@ def _parts(
         raise DocumentRefusedError(f'{exc}, so it could not be sent in parts') from exc
     model_budget.check_parts(budget, pricing, [part.tokens or 0 for part in parts])
     return parts
+
+
+UNREAD_PICTURES = 'Read from the text of the PDF: anything written only in its pictures is not here.'
+
+
+def local_part(document: ModelDocument, data_dir: Path, *, max_scans: int) -> Part:
+    """A PDF as a model takes it that reads only pictures and text (#442): the picture each page is, when every page is
+    a scan, or its text, when every page has some. Read in the PDF worker; nothing is rendered.
+
+    Whole or not at all: DocumentRefusedError for a PDF of both kinds, or with a page that is neither (blank ones
+    aside), and for more than `max_scans` scanned pages, since a part of a recipe would pass for all of it.
+    """
+    try:
+        pages = pdf_pages.read_pages(document.data, data_dir, max_scans=max_scans + 1)
+    except pdf_pages.PdfPagesError as exc:
+        raise DocumentRefusedError(f'{exc}, so the local model was sent nothing') from exc
+    used = [(number, page) for number, page in enumerate(pages, 1) if not page.blank]
+    scans = [page.scan for _, page in used if page.scan is not None]
+    if len(scans) > max_scans:
+        raise DocumentRefusedError(
+            f'the local model takes at most {max_scans} scanned pages at once, and this PDF has more: read it with '
+            'Claude, or import it a recipe at a time'
+        )
+    if used and len(scans) == len(used):
+        try:
+            pictures = tuple(photos.prepare(scan).data for scan in scans)
+        except photos.PhotoError as exc:
+            raise DocumentRefusedError(f'a scanned page could not be read: {exc}') from exc
+        return Part(dataclasses.replace(document, kind='scan', data=b'', pages=pictures))
+    cut = sum(len(page.text) for _, page in used) >= pdf_pages.MAX_PAGE_TEXT  # far too long: `check` says so
+    unread = [str(number) for number, page in used if not page.text and not cut]
+    if unread or not used:
+        where = 'it has no page' if not used else f'page {", ".join(unread[:5])}{" and more" * (len(unread) > 5)}'
+        raise DocumentRefusedError(
+            'the local model reads a PDF whose pages are all scans or all text, and here '
+            + (f'{where} is neither' if unread else f'{where} with anything on it')
+            + ': read it with Claude, or import a photo of each page'
+        )
+    written = '\n\n'.join(page.text for _, page in used)
+    if _is_right_to_left(written):
+        raise DocumentRefusedError(
+            'the text of this PDF is written from right to left, and a PDF does not say where the numbers in such text '
+            'belong: import the web page by its address, or a photo of each page'
+        )
+    text = model_draft.wrap_text(draft_schema.clean_text(written))
+    note = UNREAD_PICTURES if any(page.pictures for _, page in used) else None
+    return Part(dataclasses.replace(document, kind='text', media_type='text/plain', data=b'', text=text), note=note)
+
+
+def _is_right_to_left(text: str) -> bool:
+    """Whether a tenth or more of the letters are Hebrew, Arabic or the like: a PDF holds those as they lie on the page,
+    in pieces, so "2 כוסות קמח (280 גרם)" can come out with its amounts moved."""
+    letters = [unicodedata.bidirectional(char) in ('R', 'AL') for char in text if char.isalpha()]
+    return sum(letters) * 10 >= max(len(letters), 1)
 
 
 def _parts_by_size(extractor: Extractor, document: ModelDocument) -> int:
@@ -583,6 +647,7 @@ def _read_part(
 
     def on_reply(reply: ModelReply) -> tuple[ReadReply, Outcome]:
         read = _on_whole_pages(read_reply(reply, translated=part.document.translate), part)
+        read = _with_notes(read, reply.note, part.note)
         return read, read.outcome
 
     reply, read, _ = charged_call(
@@ -598,6 +663,15 @@ def _read_part(
         where = '' if part.first is None else f' pages {part.first}-{part.last}'
         log.info('import %s%s: recipe %d: the %s photo box is refused: %s', job_id, where, recipe, what, why)
     return read
+
+
+def _with_notes(read: ReadReply, *said: str | None) -> ReadReply:
+    """The reading with what the app says of how it was done (#442) beside its first draft."""
+    said = tuple(note for note in said if note)
+    if not said or not read.notes:
+        return read
+    first = ' '.join(note for note in (read.notes[0], *said) if note)
+    return dataclasses.replace(read, notes=(first, *read.notes[1:]))
 
 
 def _on_whole_pages(read: ReadReply, part: Part) -> ReadReply:

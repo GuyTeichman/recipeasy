@@ -1,49 +1,83 @@
-"""The local provider (#45): a model served by Ollama on this machine, reading one document under a fixed prompt.
+"""The local provider (#45, #442): models served by Ollama on this machine, reading one document under a fixed prompt.
 
-What is sent, to `http://127.0.0.1:11434` or another address on this machine (config.py refuses any other): a photo
-as an image, or text as `document_for` cleaned and wrapped it in `<document>` delimiters; with
-`model_draft.system_prompt` as the system message and `model_draft.output_schema` as the required output (Ollama's
-structured `format`), each translating into English or not as the document says (#294); or, for a document with a
-`ModelTask` (#288), that task's prompt, schema and shorter reply limit. No tools. Nothing leaves the machine,
-and nothing is charged, so no cost caps apply: a time limit and size caps do instead. A PDF is refused: Ollama's
-vision models read images, and turning a PDF into page images would mean rendering an untrusted file here.
+What is sent, to `http://127.0.0.1:11434` or another address on this machine (config.py refuses any other): a photo or a
+scan's pages as images, or text as `document_for` cleaned and wrapped it in `<document>` delimiters, with
+`local_reading`'s prompt and schema (Ollama's structured `format`); or, for a document with a `ModelTask` (#288), that
+task's prompt, schema and shorter reply limit. No tools. Nothing leaves the machine, and nothing is charged, so no cost
+caps apply: a time limit and size caps do instead. A PDF as it is, is refused: `model_extraction` takes its text, or the
+pictures its pages are, out of it first.
+
+Pictures go to one model and text to another, or to one that does both. With translation on (#294), a document that is
+not in English is read as written, then what was read is translated by the text model, in requests of its own, every
+answer checked (`local_reading`). A text model that is not installed is stood in for by the image model, and the
+reply's note says so.
 
 The HTTP client is injected, so tests drive this over a mock transport and never reach the network.
 """
 
 import base64
+import json
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
 
-from recipeasy.domain import model_draft
+from recipeasy.domain import local_reading, model_draft
 from recipeasy.domain.extractor import DocumentRefusedError, ExtractionFailedError, ModelDocument, ModelReply
 
 MAX_IMAGE_BYTES = 10 * 1024 * 1024  # as a photo upload may be (photos.MAX_PHOTO_BYTES); a larger stored one is refused
 # Ollama's default context is 4 096 tokens on most PCs, and it drops what overflows without an error: ask for enough
-# room, and keep the document and the reply inside it. A recipe's reply is a few thousand tokens.
+# room, and keep the document and the reply inside it. A recipe's reply is a few thousand tokens. The same for every
+# request: another size would make Ollama load the model again.
 NUM_CTX = 32_768
 MAX_TOKENS = 8_000
 MAX_TEXT_CHARS = (
     40_000  # at 2 characters a token or more: at most 20 000 tokens, with the prompt and reply under NUM_CTX
 )
+# A page takes about 2 100 tokens, whatever its pixels: ten, the prompt and the reply are under NUM_CTX.
+MAX_SCAN_PAGES = 10
 
-PDF_REFUSED = (
-    'the local model reads photos and text, not PDFs: read a PDF with Claude (RECIPEASY_EXTRACT_PROVIDER=anthropic), '
-    'or import a photo of each page'
-)
+PDF_REFUSED = 'the local model reads pictures and text, not a PDF as it is'
+
+
+class _NotInstalled(ExtractionFailedError):
+    """The model asked for is not on this PC."""
+
+
+@dataclass(frozen=True)
+class _Answer:
+    """One request's answer: its text, whether it was cut at the reply limit, and its tokens."""
+
+    text: str
+    cut: bool
+    tokens_in: int | None
+    tokens_out: int | None
 
 
 class OllamaExtractor:
-    """A model on this machine, through Ollama's chat endpoint."""
+    """Models on this machine, through Ollama's chat endpoint."""
 
     provider = 'ollama'
     local = True
+    max_scan_pages = MAX_SCAN_PAGES
 
-    def __init__(self, *, model: str, host: str, timeout_s: float, http_client: httpx.Client | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        model: str,
+        host: str,
+        timeout_s: float,
+        text_model: str | None = None,
+        http_client: httpx.Client | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         self.model = model
+        self.text_model = text_model or model
         self._host = host.rstrip('/')
         self._timeout_s = timeout_s
+        self._clock = clock
         # No proxy from the environment or the system (one would carry the reading off this PC), and no redirects.
         self._client = http_client if http_client is not None else httpx.Client(trust_env=False, follow_redirects=False)
 
@@ -51,73 +85,205 @@ class OllamaExtractor:
         """Refuse, unsent, what the local model can't take."""
         if document.kind == 'pdf':
             raise DocumentRefusedError(PDF_REFUSED)
-        if document.kind == 'image' and document.size > MAX_IMAGE_BYTES:
+        pictures = (document.data,) if document.kind == 'image' else document.pages
+        if len(pictures) > MAX_SCAN_PAGES:
+            raise DocumentRefusedError(
+                f'the PDF is {len(pictures)} scanned pages; the local model takes at most {MAX_SCAN_PAGES} at once'
+            )
+        if any(len(picture) > MAX_IMAGE_BYTES for picture in pictures):
             raise DocumentRefusedError(
                 f'the photo is over {MAX_IMAGE_BYTES // (1024 * 1024)} MiB; the local model takes at most that'
             )
         if document.kind == 'text' and document.size > MAX_TEXT_CHARS:
-            raise DocumentRefusedError(f'the text is over {MAX_TEXT_CHARS:,} characters long')
+            raise DocumentRefusedError(
+                f'the text is over {MAX_TEXT_CHARS:,} characters long, more than the local model can hold: read it '
+                'with Claude, or import it a recipe at a time'
+            )
 
-    def _request(self, document: ModelDocument) -> dict[str, Any]:
-        task = document.task
-        system = task.system if task else model_draft.system_prompt(translate=document.translate)
-        instruction = task.instruction if task else model_draft.user_instruction(translate=document.translate)
-        schema = task.schema if task else model_draft.output_schema(translate=document.translate)
-        max_tokens = task.max_tokens if task else MAX_TOKENS
+    def extract(self, document: ModelDocument) -> ModelReply:
+        """Send the document for transcription, or its own task; the reply's text is untrusted until parsed."""
+        deadline = self._clock() + self._timeout_s
+        if document.task is not None:
+            task = document.task
+            user = {'role': 'user', 'content': f'{document.text}\n\n{task.instruction}'}
+            model, answer, stand_in = self._ask_text(task.system, user, task.schema, task.max_tokens, deadline)
+            return self._reply(answer.text, answer, model, note=stand_in)
+        return self._read(document, deadline)
+
+    def _read(self, document: ModelDocument, deadline: float) -> ModelReply:
+        language, stand_in = document.translate, None
+        schema, system = local_reading.schema(language=language), local_reading.SYSTEM_PROMPT
         if document.kind == 'text':  # cleaned and wrapped by document_for
-            user: dict[str, Any] = {'role': 'user', 'content': f'{document.text}\n\n{instruction}'}
+            text = local_reading.typographic_gershayim(document.text)
+            user: dict[str, Any] = {
+                'role': 'user',
+                'content': f'{text}\n\n{local_reading.instruction(language=language)}',
+            }
+            model, answer, stand_in = self._ask_text(system, user, schema, MAX_TOKENS, deadline)
         else:
-            image = base64.standard_b64encode(document.data).decode('ascii')
-            user = {'role': 'user', 'content': instruction, 'images': [image]}
-        return {
-            'model': self.model,
-            'stream': False,
+            pictures = (document.data,) if document.kind == 'image' else document.pages
+            user = {
+                'role': 'user',
+                'content': local_reading.instruction(language=language, pages=len(pictures)),
+                'images': [base64.standard_b64encode(picture).decode('ascii') for picture in pictures],
+            }
+            model, answer = self.model, self._ask(self.model, system, user, schema, MAX_TOKENS, deadline)
+        if answer.cut:
+            return self._reply(answer.text, answer, model, note=stand_in)
+        try:
+            read = local_reading.completed(answer.text, from_image=document.kind != 'text')
+        except model_draft.ModelReplyError:
+            return self._reply(answer.text, answer, model, note=stand_in)  # the parser says what is wrong with it
+        notes = [stand_in]
+        spoken = local_reading.document_language(read) if language else None
+        if spoken is None:
+            read.pop('source_language', None)
+        else:
+            read, said = self._translate(read, spoken, deadline)
+            notes += [note for note in said if note != stand_in]
+        note = ' '.join(note for note in notes if note) or None
+        return self._reply(json.dumps(read, ensure_ascii=False), answer, model, note=note)
+
+    def _translate(self, read: dict[str, Any], language: str, deadline: float) -> tuple[dict[str, Any], list[str]]:
+        """What was read, translated by the text model and checked, with what to tell the cook of it. A failure on the
+        way leaves the rest as written: the reading itself is not lost."""
+        items = local_reading.translation_items(read)
+        found: dict[local_reading.Item, str] = {}
+        notes: list[str] = []
+        for batch in local_reading.batches(items):
+            content = f'{local_reading.numbered(batch)}\n\n{local_reading.TRANSLATION_INSTRUCTION}'
+            try:
+                _, answer, stand_in = self._ask_text(
+                    local_reading.TRANSLATION_SYSTEM_PROMPT,
+                    {'role': 'user', 'content': content},
+                    local_reading.TRANSLATION_SCHEMA,
+                    MAX_TOKENS,
+                    deadline,
+                )
+            except ExtractionFailedError as exc:
+                notes.append(f'The translation stopped: {str(exc).rstrip(".")}.')
+                break
+            if stand_in is not None and stand_in not in notes:
+                notes.append(stand_in)
+            found |= local_reading.read_translations(answer.text, batch)
+        read, kept = local_reading.with_translations(read, items, found, language)
+        if kept:
+            notes.append(
+                f'{kept} of {len(items)} texts were left in {language}: their translation was missing or changed a '
+                'number or a unit. They are marked as unsure.'
+            )
+        return read, notes
+
+    def _ask_text(
+        self, system: str, user: dict[str, Any], schema: dict[str, Any], max_tokens: int, deadline: float
+    ) -> tuple[str, _Answer, str | None]:
+        """Ask the text model, or the image model if it is not installed: which answered, its answer, and a note."""
+        try:
+            return self.text_model, self._ask(self.text_model, system, user, schema, max_tokens, deadline), None
+        except _NotInstalled:
+            if self.text_model == self.model:
+                raise
+        answer = self._ask(self.model, system, user, schema, max_tokens, deadline)
+        note = (
+            f'The text model {self.text_model} is not on this PC, so {self.model} read or translated the text instead; '
+            f'`ollama pull {self.text_model}` installs it.'
+        )
+        return self.model, answer, note
+
+    def _reply(self, text: str, answer: _Answer, model: str, *, note: str | None) -> ModelReply:
+        return ModelReply(
+            text=text,
+            stop='max_tokens' if answer.cut else 'end',
+            model=model,  # the request names it; the server's word for it is not needed
+            input_tokens=answer.tokens_in,
+            output_tokens=answer.tokens_out,
+            note=note,
+        )
+
+    # ---- one request ----
+
+    def _ask(
+        self,
+        model: str,
+        system: str,
+        user: dict[str, Any],
+        schema: dict[str, Any],
+        max_tokens: int,
+        deadline: float,
+    ) -> _Answer:
+        """One request's answer, read as it is written, so that one that never ends is given up early."""
+        body = {
+            'model': model,
+            'stream': True,
+            'think': False,  # a model that can think aloud first is told not to; one that can't ignores it
             'format': schema,
             'options': {'temperature': 0, 'num_ctx': NUM_CTX, 'num_predict': max_tokens},
             'messages': [{'role': 'system', 'content': system}, user],
         }
-
-    def extract(self, document: ModelDocument) -> ModelReply:
-        """Send the document for transcription, or its own task; the reply's text is untrusted until parsed."""
+        slow = ExtractionFailedError(
+            'unreachable',
+            f'The local model did not finish within {self._timeout_s:g} s; try again, or allow it more time '
+            '(RECIPEASY_OLLAMA_TIMEOUT_S)',
+        )
+        left = deadline - self._clock()
+        if left <= 0:
+            raise slow
         try:
-            response = self._client.post(
-                f'{self._host}/api/chat', json=self._request(document), timeout=self._timeout_s
-            )
+            with self._client.stream('POST', f'{self._host}/api/chat', json=body, timeout=left) as response:
+                if response.status_code != 200:
+                    response.read()
+                    raise self._refusal(response, model)
+                return self._answer(response, deadline, slow, model)
         except httpx.TimeoutException as exc:
-            raise ExtractionFailedError(
-                'unreachable', f'The local model did not answer within {self._timeout_s:g} s; try again'
-            ) from exc
+            raise slow from exc
         except httpx.HTTPError as exc:
             raise ExtractionFailedError(
                 'unreachable', f'The local model could not be reached at {self._host}: is Ollama running?'
             ) from exc
-        # Never the body's own words in a message: it decides which one, at most.
-        if response.status_code == 404:
-            if 'not found' in _error_of(response):
-                raise ExtractionFailedError(
-                    'failed', f'The model {self.model} is not on this PC: run `ollama pull {self.model}`'
-                )
+
+    def _answer(self, response: httpx.Response, deadline: float, slow: ExtractionFailedError, model: str) -> _Answer:
+        parts: list[str] = []
+        length = checked = 0
+        thought = False
+        last: dict[str, Any] = {}
+        for line in response.iter_lines():
+            if self._clock() > deadline:
+                raise slow
+            try:
+                chunk = json.loads(line) if line.strip() else {}
+            except ValueError:
+                chunk = {}
+            if not isinstance(chunk, dict):
+                continue
+            if chunk.get('error'):  # after a 200, an error comes as a line of its own; never shown
+                raise ExtractionFailedError('failed', 'The local model stopped with an error; try again')
+            message = chunk.get('message')
+            content = message.get('content') if isinstance(message, dict) else None
+            thought = thought or (isinstance(message, dict) and bool(message.get('thinking')))
+            if isinstance(content, str):
+                parts.append(content)
+                length += len(content)
+            if chunk.get('done') is True:
+                last = chunk
+            if length - checked >= 1_000:
+                checked = length
+                if local_reading.is_looping(''.join(parts)):
+                    raise ExtractionFailedError(
+                        'failed',
+                        'The local model got stuck repeating itself, so nothing was kept. Read it with Claude, or '
+                        'import fewer pages at once',
+                    )
+        text = ''.join(parts)
+        cut = last.get('done_reason') == 'length'
+        if not text.strip() and (thought or cut):
             raise ExtractionFailedError(
                 'failed',
-                f'What answered at {self._host} is not an Ollama that reads chats (HTTP 404): is it Ollama, '
-                'and up to date?',
+                f'{model} spent its whole answer thinking and wrote nothing: choose a model that can answer without '
+                'thinking',
             )
-        if response.status_code == 503:
-            raise ExtractionFailedError('busy', 'The local model is busy with other work; try again in a moment')
-        if response.status_code == 413:
-            raise ExtractionFailedError('failed', 'The original is too large for the local model')
-        if response.status_code != 200:
-            raise ExtractionFailedError('failed', f'The local model refused the request (HTTP {response.status_code})')
-        try:
-            body = response.json()
-        except ValueError:
-            body = {}
-        message = body.get('message') if isinstance(body, dict) else None
-        content = message.get('content') if isinstance(message, dict) else None
-        text = content if isinstance(content, str) else ''
-        counted = (body.get('prompt_eval_count'), body.get('eval_count')) if isinstance(body, dict) else (None, None)
-        tokens_in = counted[0] if isinstance(counted[0], int) else None
-        tokens_out = counted[1] if isinstance(counted[1], int) else None
+        tokens_in, tokens_out = (
+            count if isinstance(count := last.get(name), int) else None for name in ('prompt_eval_count', 'eval_count')
+        )
         if (tokens_in or 0) + (tokens_out or 0) >= NUM_CTX:
             # The context filled up: Ollama may have dropped part of the original, and a draft of part of a recipe
             # would pass for the whole of it.
@@ -126,13 +292,23 @@ class OllamaExtractor:
                 'The original is too long for the local model: it could read only part of it, so nothing '
                 'was kept. Read it with Claude, or import it in parts',
             )
-        return ModelReply(
-            text=text,
-            stop='max_tokens' if isinstance(body, dict) and body.get('done_reason') == 'length' else 'end',
-            model=self.model,  # the request names it; the server's word for it is not needed
-            input_tokens=tokens_in,
-            output_tokens=tokens_out,
-        )
+        return _Answer(text, cut, tokens_in, tokens_out)
+
+    def _refusal(self, response: httpx.Response, model: str) -> ExtractionFailedError:
+        """What an answer other than 200 means. Never the body's own words: it decides which one, at most."""
+        if response.status_code == 404:
+            if 'not found' in _error_of(response):
+                return _NotInstalled('failed', f'The model {model} is not on this PC: run `ollama pull {model}`')
+            return ExtractionFailedError(
+                'failed',
+                f'What answered at {self._host} is not an Ollama that reads chats (HTTP 404): is it Ollama, '
+                'and up to date?',
+            )
+        if response.status_code == 503:
+            return ExtractionFailedError('busy', 'The local model is busy with other work; try again in a moment')
+        if response.status_code == 413:
+            return ExtractionFailedError('failed', 'The original is too large for the local model')
+        return ExtractionFailedError('failed', f'The local model refused the request (HTTP {response.status_code})')
 
 
 def _error_of(response: httpx.Response) -> str:

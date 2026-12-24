@@ -714,3 +714,108 @@ def test_a_page_outside_the_pdf_an_index_past_its_images_or_an_unreadable_pdf_gi
     assert pdf_pages.image_data(photo_pdf(), 1, 1, tmp_path) is None
     assert pdf_pages.page_images(b'not a pdf', 1, tmp_path) is None
     assert pdf_pages.image_data(b'not a pdf', 1, 0, tmp_path) is None
+
+
+# ---- each page as its text or the picture it is, for a model that takes no PDF (#442) ----
+
+
+def joined(*parts: bytes) -> bytes:
+    writer = PdfWriter()
+    for part in parts:
+        writer.append(io.BytesIO(part))
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def with_font(data: bytes) -> bytes:
+    """The PDF with /F1 a plain Helvetica on each page, so its text can be read."""
+    writer = PdfWriter()
+    writer.append(io.BytesIO(data))
+    for page in writer.pages:
+        page['/Resources'][NameObject('/Font')] = DictionaryObject({NameObject('/F1'): plain_font()})
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+WHOLE = b'q 300 0 0 400 0 0 cm /Im0 Do Q '
+WORDS = b'BT /F1 11 Tf 20 200 Td (200 g invented flour) Tj ET '
+HIDDEN = b'q BT 3 Tr /F1 11 Tf 20 200 Td (2OO g flovr) Tj ET Q '
+
+
+def read(data: bytes, tmp_path, max_scans=10) -> list[pdf_pages.ReadPage]:
+    pages = pdf_pages.read_pages(data, tmp_path, max_scans=max_scans)
+    assert list(tmp_path.iterdir()) == []
+    return pages
+
+
+def test_a_scanned_page_is_its_picture_and_a_blank_one_is_blank(tmp_path):
+    scan, blank = read(joined(photo_pdf(), pdf(1)), tmp_path)
+    assert image_size(scan.scan) == (300, 400)
+    assert (scan.text, scan.blank) == ('', False)
+    assert blank == pdf_pages.ReadPage(text='', scan=None, blank=True, pictures=False)
+
+
+@pytest.mark.parametrize('content', [HIDDEN + WHOLE, WHOLE + HIDDEN, WORDS + WHOLE])
+def test_a_scan_with_the_text_a_scanner_recognised_unseen_is_still_a_scan(tmp_path, content):
+    # Hidden by its render mode wherever it is drawn, or lying under the picture.
+    [page] = read(with_font(drawing(content)), tmp_path)
+    assert image_size(page.scan) == (300, 400)
+
+
+@pytest.mark.parametrize(
+    'content',
+    [
+        WHOLE + WORDS,  # words over the picture, which alone would lack them
+        WHOLE + b'1 1 1 rg 0 0 300 100 re f',  # part of it painted over
+        b'q 300 0 0 200 0 200 cm /Im0 Do Q',  # half the page
+        b'q 0 400 -300 0 300 0 cm /Im0 Do Q',  # turned on its side
+        b'q 300 0 0 200 0 200 cm /Im0 Do Q q 300 0 0 200 0 0 cm /Im1 Do Q',  # in two strips
+    ],
+)
+def test_a_page_that_is_more_than_one_upright_picture_is_no_scan(tmp_path, content):
+    [page] = read(with_font(drawing(content, copies=2)), tmp_path)
+    assert page.scan is None and page.pictures and not page.blank
+
+
+def test_a_turned_page_is_no_scan(tmp_path):
+    writer = PdfWriter()
+    writer.append(io.BytesIO(photo_pdf()))
+    writer.pages[0].rotate(90)
+    out = io.BytesIO()
+    writer.write(out)
+    [page] = read(out.getvalue(), tmp_path)
+    assert page.scan is None and not page.blank
+
+
+def test_a_page_of_text_gives_its_text_and_says_if_it_has_pictures(tmp_path):
+    plain, illustrated = read(
+        joined(with_font(drawing(WORDS)), with_font(drawing(WORDS + b'q 150 0 0 200 0 200 cm /Im0 Do Q'))), tmp_path
+    )
+    assert (plain.text, plain.scan, plain.pictures) == ('200 g invented flour', None, False)
+    assert (illustrated.text, illustrated.scan, illustrated.pictures) == ('200 g invented flour', None, True)
+
+
+def test_a_small_picture_such_as_a_logo_is_not_worth_a_word(tmp_path):
+    # 40 x 40 of 300 x 400: 1.3% of the page.
+    [page] = read(with_font(drawing(WORDS + b'q 40 0 0 40 0 0 cm /Im0 Do Q')), tmp_path)
+    assert not page.pictures
+
+
+def test_text_in_a_font_whose_characters_cannot_be_told_is_no_text(tmp_path):
+    [page] = read(with_font(drawing(b'BT /F1 11 Tf 20 200 Td <0102030405060708> Tj ET')), tmp_path)
+    assert (page.text, page.blank) == ('', False)
+
+
+def test_only_so_many_scans_are_read_out(tmp_path):
+    pages = read(joined(photo_pdf(), photo_pdf(), photo_pdf()), tmp_path, max_scans=2)
+    assert [page.scan is not None for page in pages] == [True, True, False]
+
+
+def test_reading_the_pages_refuses_what_splitting_refuses(tmp_path):
+    for data in (b'%PDF-1.7 broken', pdf(1, password='x')):
+        with pytest.raises(pdf_pages.PdfPagesError):
+            read(data, tmp_path)
+    with pytest.raises(pdf_pages.PdfPagesError):
+        pdf_pages.read_pages(pdf(3), tmp_path, max_pages=2, max_scans=1)

@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- The model on this PC reads PDFs (#442): scanned pages as pictures, and a PDF with text as its text. One it could read only partly is refused with the reason.
+- The model on this PC translates into English in a second pass, and every number, amount and unit is checked against the original (#442). A line that does not pass keeps its original words and is marked unsure.
+- A second model for text on this PC, `RECIPEASY_OLLAMA_TEXT_MODEL` (#442), beside the one that reads pictures. By default it is `gemma3:12b`: run `ollama pull gemma3:12b`, or the picture model does its work and the draft says so.
+
+### Changed
+- A reading on this PC may take up to 30 minutes, set by `RECIPEASY_OLLAMA_TIMEOUT_S`; `RECIPEASY_MODEL_TIMEOUT_S` is now for Claude only (#442). It is asked for less than Claude, stops when it starts repeating itself, and marks every amount that rests on a small fraction in a picture as unsure.
+
 ## [0.7.1] - 2026-12-24
 
 ### Added

@@ -20,6 +20,7 @@ VALUES = {
     'model_import_cap_usd': '7',
     'model_max_input_tokens': '7',
     'model_timeout_s': '7',
+    'ollama_timeout_s': '7',
     'ollama_host': 'http://127.0.0.1:7777',
 }
 

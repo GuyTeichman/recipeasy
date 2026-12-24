@@ -67,6 +67,7 @@ __all__ = [
     'Transcription',
     'draft_from_recipe',
     'drafts_from_reply',
+    'language_name',
     'offer_recipes',
     'output_schema',
     'parse_reply',
@@ -376,7 +377,7 @@ class Reply:
     """A validated reply: every recipe the model found, in the document's order; none if it found none."""
 
     recipes: tuple[Transcription, ...]
-    # The language a translating reading (#294) says it translated from, as `_language` kept it; None if the reading
+    # The language a translating reading (#294) says it translated from, as `language_name` kept it; None if the reading
     # did not translate, the document was in English, or the model gave nothing that holds.
     source_language: str | None = None
 
@@ -403,7 +404,7 @@ def parse_reply(text: str, *, translated: bool = False) -> Reply:
     """A model's reply checked against `OUTPUT_SCHEMA`, strictly; ModelReplyError if it is not one.
 
     `source_language` (#294) may be there or not: it is read only when the reading was `translated`, and kept only
-    if it holds (`_language`), so it never fails a reply.
+    if it holds (`language_name`), so it never fails a reply.
     """
     if len(text) > MAX_REPLY_CHARS:
         raise ModelReplyError(f'the reply is longer than {MAX_REPLY_CHARS:,} characters')
@@ -417,7 +418,7 @@ def parse_reply(text: str, *, translated: bool = False) -> Reply:
     recipes = _keep_bases(_list(document, 'recipes', MAX_RECIPES, _recipe))
     return Reply(
         tuple(_check_variant(recipe, index, recipes) for index, recipe in enumerate(recipes)),
-        source_language=_language(document.get('source_language')) if translated else None,
+        source_language=language_name(document.get('source_language')) if translated else None,
     )
 
 
@@ -429,7 +430,7 @@ _LANGUAGE = re.compile(r"[^\W\d_]+(?:[ '-][^\W\d_]+)*")
 _NOT_A_LANGUAGE = frozenset({'none', 'null', 'unknown'})
 
 
-def _language(value: Any) -> str | None:
+def language_name(value: Any) -> str | None:
     """The language a translating model says it read (#294), or None: untrusted, so only a short language name is
     kept, capitalised, and English in any form ("British English") is none, since nothing was translated."""
     if not isinstance(value, str):

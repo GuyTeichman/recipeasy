@@ -76,6 +76,7 @@ class FakeExtractor:
     max_pdf_pages: int = 100
     # The most PDF bytes one request may carry (Claude's 32 MB request, base64); None for no limit.
     max_pdf_bytes: int | None = None
+    max_scan_pages: int = 10  # a local provider's side (local=True)
 
     def count_input_tokens(self, document: ModelDocument) -> int:
         self.counted.append(document)

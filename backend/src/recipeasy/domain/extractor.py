@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import Any, Literal, Protocol
 
-DocumentKind = Literal['image', 'pdf', 'text']
+DocumentKind = Literal['image', 'pdf', 'text', 'scan']
 Stop = Literal['end', 'max_tokens', 'refusal']
 FailureKind = Literal['unreachable', 'busy', 'auth', 'failed']
 
@@ -31,12 +31,14 @@ class ModelTask:
 
 @dataclass(frozen=True)
 class ModelDocument:
-    """What is sent: a photo or a PDF as stored, or text (a page's readable text, or the typed text)."""
+    """What is sent: a photo or a PDF as stored, or text (a page's readable text, or the typed text). For a local model
+    a PDF becomes its text, or a `scan`: the picture each of its pages is (#442)."""
 
     kind: DocumentKind
     media_type: str
     data: bytes = b''
     text: str = ''
+    pages: tuple[bytes, ...] = ()  # a scan's pictures, a page each, in order
     # Whether to translate it into English as it is read (#294): it picks `model_draft`'s prompt and schema.
     translate: bool = False
     # None: transcribe it. Otherwise what to do with it instead (then `translate` means nothing).
@@ -44,7 +46,9 @@ class ModelDocument:
 
     @property
     def size(self) -> int:
-        """Bytes of a photo or PDF, characters of text."""
+        """Bytes of a photo, a PDF or a scan's pictures, characters of text."""
+        if self.kind == 'scan':
+            return sum(len(page) for page in self.pages)
         return len(self.text) if self.kind == 'text' else len(self.data)
 
 
@@ -62,6 +66,9 @@ class ModelReply:
     # Whether the token counts above are the whole of what the call is charged at one model's price; when not (a
     # fallback, several attempts, cache tokens), the cost caps keep the call's reservation as its cost.
     usage_exact: bool = True
+    # What the cook must know of how it was read, in the app's own words (never the model's): shown beside the first
+    # draft (#442: another model stood in, or some of it could not be translated).
+    note: str | None = None
 
 
 class DocumentRefusedError(Exception):
@@ -117,6 +124,12 @@ class Extractor(Protocol):
     def extract(self, document: ModelDocument) -> ModelReply:
         """Send `document` for transcription, or its own task; the reply, or ExtractionFailedError if there is none."""
         ...
+
+
+class LocalExtractor(Extractor, Protocol):
+    """A provider on this machine. It takes no PDF: `model_extraction` gives it the text or the scanned pages (#442)."""
+
+    max_scan_pages: int  # the most pictures of pages one reading may take
 
 
 class PaidExtractor(Extractor, Protocol):
