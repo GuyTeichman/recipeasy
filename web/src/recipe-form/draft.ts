@@ -189,12 +189,20 @@ export function reserveKeys(draft: RecipeDraft): void {
 
 /**
  * The item a line has once `picked` is chosen in its picker. A variant picked with its recipe is the
- * one it has. Picking only the recipe it already has keeps that recipe's variant; any other choice
- * starts without one, since a variant belongs to one recipe.
+ * one it has. Picking the recipe alone means the recipe itself where its variants are offered beside
+ * it (`variantsOffered`); where they are not, picking the recipe the line already has keeps its
+ * variant. Any other choice starts without one, since a variant belongs to one recipe.
  */
-export function pickedItem(previous: LineItem | null, picked: LineItem): LineItem {
+export function pickedItem(
+  previous: LineItem | null,
+  picked: LineItem,
+  variantsOffered = false,
+): LineItem {
   const same = previous?.kind === 'recipe' && picked.kind === 'recipe' && previous.id === picked.id;
-  return same && picked.variantId === undefined && previous.variantId !== undefined
+  return !variantsOffered &&
+    same &&
+    picked.variantId === undefined &&
+    previous.variantId !== undefined
     ? { ...picked, variantId: previous.variantId }
     : picked;
 }

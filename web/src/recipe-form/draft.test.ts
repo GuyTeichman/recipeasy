@@ -369,7 +369,7 @@ describe('toRequest', () => {
     expect(toRequest(switched).lines[0]?.sub_recipe_variant_id).toBeNull();
   });
 
-  it('keeps the variant when the same recipe is picked again, and drops it for any other item', () => {
+  it('keeps the variant when the same recipe is picked where variants are not offered, and drops it for any other item', () => {
     const curd = { kind: 'recipe' as const, id: 'r-curd', name: 'Lemon curd', variantId: 'v-lime' };
     expect(pickedItem(curd, { kind: 'recipe', id: 'r-curd', name: 'Lemon curd' })).toEqual(curd);
     expect(pickedItem(curd, { kind: 'recipe', id: 'r-jam', name: 'Jam' })).toEqual({
@@ -388,6 +388,12 @@ describe('toRequest', () => {
       id: 'r-curd',
       name: 'Lemon curd',
     });
+  });
+
+  it('drops the variant when the recipe itself is picked beside its variants', () => {
+    const curd = { kind: 'recipe' as const, id: 'r-curd', name: 'Lemon curd', variantId: 'v-lime' };
+    const plain = { kind: 'recipe' as const, id: 'r-curd', name: 'Lemon curd' };
+    expect(pickedItem(curd, plain, true)).toEqual(plain);
   });
 
   it('takes the variant picked with a recipe over the one the line had', () => {

@@ -101,7 +101,7 @@ export function LineFields({
   const choose = (item: LineItem) =>
     change(
       {
-        item: pickedItem(line.item, item),
+        item: pickedItem(line.item, item, catalogue.offersVariants),
         itemSize: item.kind === 'ingredient' ? line.itemSize : null,
         // A known quantity was read for the other kind of line (a sub-recipe line refuses ranges),
         // so the server reads the text afresh.

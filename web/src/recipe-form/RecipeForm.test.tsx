@@ -786,6 +786,26 @@ describe('RecipeForm: sub-recipe lines', () => {
       throw Object.assign(new Error(), { status, info });
     });
 
+  it.each([
+    ['switches the line to the recipe itself where its variants are offered too', true, null],
+    ['keeps the line’s variant where they are not', false, 'v-vegan'],
+  ])('picking the recipe a line has %s', async (_what, offersVariants, sent) => {
+    const cake = layerCake('x', '1', 1);
+    cake.lines[0]!.item!.variantId = 'v-vegan';
+    const onSubmit = renderForm(cake, undefined, { catalogue: { ...recipes, offersVariants } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Change the ingredient of line 1' }));
+    fireEvent.change(screen.getByLabelText('Ingredient'), { target: { value: 'spon' } });
+    fireEvent.click(await screen.findByRole('button', { name: /^Hazelnut sponge/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    expect(saved(onSubmit).lines[0]).toMatchObject({
+      sub_recipe_id: 'r-sponge',
+      sub_recipe_variant_id: sent,
+    });
+  });
+
   it('sends a picked recipe with the unit as chosen, and says how much a number means', async () => {
     const onSubmit = renderForm({ ...emptyDraft(), title: 'Layer cake' }, undefined, {
       catalogue: recipes,

@@ -60,6 +60,7 @@ export function useCatalogue(
   const queryClient = useQueryClient();
   return useMemo(
     () => ({
+      offersVariants: withVariants,
       search: async (query: string): Promise<SearchResult[]> => {
         const [ingredients, recipes, variants] = await Promise.all([
           queryClient.fetchQuery({
@@ -73,11 +74,16 @@ export function useCatalogue(
             staleTime: STALE_MS,
           }),
           withVariants
-            ? queryClient.fetchQuery({
-                queryKey: getListAllVariantsQueryKey(),
-                queryFn: ({ signal }) => listAllVariants({ signal }),
-                staleTime: STALE_MS,
-              })
+            ? queryClient
+                .fetchQuery({
+                  queryKey: getListAllVariantsQueryKey(),
+                  queryFn: ({ signal }) => listAllVariants({ signal }),
+                  staleTime: STALE_MS,
+                  // Not tried again: the other results would wait for it.
+                  retry: false,
+                })
+                // Without the variants, the ingredients and recipes are still worth offering.
+                .catch(() => [])
             : [],
         ]);
         const ingredientItems = rank(

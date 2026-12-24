@@ -4,7 +4,7 @@ import { type IDBPDatabase, openDB } from 'idb';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { RecipeOut } from '../api/generated/recipeasy.schemas';
 import { reportReachable } from '../offline/connection';
-import { draftFromRecipe, emptyDraft } from '../recipe-form/draft';
+import { draftFromRecipe, emptyDraft, emptyLine } from '../recipe-form/draft';
 import { fakeApi, type Routes } from '../test/fakeApi';
 import { renderApp } from '../test/render';
 import { UNITS } from '../test/units';
@@ -18,7 +18,13 @@ import {
   putDraftPhoto,
 } from './store';
 import { DRAFT_SAVE_DELAY_MS } from './DraftEditPage';
-import { lineOut, recipeOut, recipeSummary, variantListEntry } from '../test/builders';
+import {
+  lineOut,
+  recipeOut,
+  recipeSummary,
+  variantListEntry,
+  variantSummary,
+} from '../test/builders';
 
 /** An invented recipe as the server stores it. */
 function soda(revision = 3, overrides: Partial<RecipeOut> = {}): RecipeOut {
@@ -122,6 +128,30 @@ describe('offline, the recipe editors keep a draft on the device', () => {
     await waitFor(async () =>
       expect((await getDraft(ID))?.form.tags).toMatchObject([{ name: 'French', kind: 'cuisine' }]),
     );
+  });
+
+  it('finds a recipe’s variant by name for a line, and keeps it in the draft', async () => {
+    const ganache = recipeSummary({ id: 'r-ganache', title: 'Ganache' });
+    const vegan = { id: 'v-vegan', name: 'Vegan ganache', recipe_id: 'r-ganache' };
+    api({
+      'GET /api/recipes': () => [200, [ganache]],
+      'GET /api/variants': () => [200, [variantListEntry({ ...vegan, base_title: 'Ganache' })]],
+      'GET /api/recipes/r-ganache/variants': () => [200, [variantSummary(vegan)]],
+    });
+    await stored({ form: { ...emptyDraft(), title: 'Layer cake', lines: [emptyLine()] } });
+    renderApp(`/drafts/${ID}`);
+    fireEvent.change(await screen.findByLabelText('Ingredient'), {
+      target: { value: 'vegan ganache' },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Ganache (Vegan ganache)' }));
+
+    const select = await screen.findByLabelText('Variant of Ganache on line 1');
+    await waitFor(() => expect(select).toHaveDisplayValue('Vegan ganache'));
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(await screen.findByRole('link', { name: 'Open Layer cake' })).toBeInTheDocument();
+    expect((await getDraft(ID))?.form.lines.map((line) => line.item)).toEqual([
+      { kind: 'recipe', id: 'r-ganache', name: 'Ganache', variantId: 'v-vegan' },
+    ]);
   });
 
   it('opening a refused draft keeps its error; "Done" keeps the tag with the kind shown (#316)', async () => {

@@ -17,6 +17,8 @@ export interface Catalogue {
   search: (query: string) => Promise<SearchResult[]>;
   /** Add an ingredient by name; rejects with the server's error (409 when the name is taken). */
   createIngredient: (name: string) => Promise<LineItem>;
+  /** Whether `search` offers recipes' variants: a recipe picked without one is then the recipe itself. */
+  offersVariants?: boolean;
 }
 
 /** How long typing must pause before the catalogue is searched. */
@@ -189,7 +191,10 @@ export function IngredientPicker({
       />
       {value !== null && (
         <button type="button" className="link-button" onClick={stopEditing}>
-          Keep <bdi>{value.name}</bdi>
+          {/* One child, as for the matches below: a flex box drops the space between two. */}
+          <span>
+            Keep <bdi>{value.name}</bdi>
+          </span>
         </button>
       )}
       <span role="status" className="sr-only">
