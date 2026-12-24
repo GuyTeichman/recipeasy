@@ -74,7 +74,7 @@ describe('an import with its variants', () => {
     // The lemon sponge's original says something in words: that is checked against what is shown.
     const lemon = await card(LEMON);
     const save = screen.getByRole('button', { name: 'Save recipe and 2 variants' });
-    expect(lemon).toHaveTextContent('The original says: “Add the zest of 2 lemons.”');
+    expect(lemon).toHaveTextContent('The document says: “Add the zest of 2 lemons.”');
     expect(save).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: `${LEMON}: check 1 point` }));
     expect(lemon).toHaveFocus();

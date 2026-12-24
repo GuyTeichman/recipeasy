@@ -45,6 +45,8 @@ MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_REQUEST_BYTES = 32 * 1000 * 1000
 MAX_PDF_BYTES = (MAX_REQUEST_BYTES - 1_000_000) * 3 // 4
 MAX_TEXT_CHARS = 500_000
+# Statuses that say the request timed out, perhaps while it was being answered (524 is the API's proxy, Cloudflare).
+TIMEOUT_STATUSES = frozenset({408, 504, 524})
 # The API's page limit for one PDF; a longer one goes in parts (services/model_extraction.py).
 MAX_PDF_PAGES = 100
 
@@ -241,10 +243,18 @@ def _failure(exc: 'anthropic.APIError') -> ExtractionFailedError:
         retry = _retry_after(exc)
         wait = f' in {retry} s' if retry is not None else ' later'
         return ExtractionFailedError('busy', f'The model is busy; try again{wait}', retry_after_s=retry)
-    if isinstance(exc, anthropic.APIConnectionError):  # a timeout too
-        return ExtractionFailedError('unreachable', 'The model could not be reached; try again')
-    if isinstance(exc, anthropic.APIStatusError) and exc.status_code >= 500:
-        return ExtractionFailedError('unreachable', 'The model could not be reached; try again')
+    if isinstance(exc, anthropic.APIConnectionError):
+        # The SDK raises one error for all of these; its cause says whether a connection was made at all. Without one
+        # nothing was sent; with one (a read time-out, a reply cut off) the document may have been read and charged.
+        unsent = isinstance(exc.__cause__, httpx2.ConnectError | httpx2.ConnectTimeout | httpx2.PoolTimeout)
+        kind = 'unavailable' if unsent else 'unreachable'
+        return ExtractionFailedError(kind, 'The model could not be reached; try again')
+    if isinstance(exc, anthropic.APIStatusError):
+        # "Timed out while processing", which the API may also say with another status, such as 500.
+        if exc.type == 'timeout_error' or exc.status_code in TIMEOUT_STATUSES:
+            return ExtractionFailedError('unreachable', 'The model did not answer in time; try again')
+        if exc.status_code >= 500:
+            return ExtractionFailedError('unavailable', 'The model had a failure of its own; try again')
     status = getattr(exc, 'status_code', None)
     return ExtractionFailedError('failed', f'The model refused the request (HTTP {status}); nothing was read')
 

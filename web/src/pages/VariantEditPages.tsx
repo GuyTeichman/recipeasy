@@ -89,8 +89,8 @@ const INEXPRESSIBLE_LABELS: Record<Inexpressible, string> = {
   tin_size: 'the tin size',
   source: 'the source',
   notes: 'the notes',
-  line_order: 'the order of the base’s ingredients',
-  step_order: 'the order of the base’s steps',
+  line_order: 'the order of the original’s ingredients',
+  step_order: 'the order of the original’s steps',
 };
 
 function NotFound({ what }: { what: string }) {
@@ -202,7 +202,7 @@ export function EditVariantPage() {
             : checkServer('Could not load the variant', 'reload')}
         </p>
         <p>
-          <Link to={`/recipes/${recipeId}`}>Open the base recipe</Link>
+          <Link to={`/recipes/${recipeId}`}>Open the original recipe</Link>
         </p>
       </div>
     );
@@ -598,7 +598,8 @@ function VariantEditor({
               onChange={(event) => setSource(event.target.value)}
             />
             <span id="variant-source-hint" className="field-hint">
-              Who or where this variant comes from, shown beside the base recipe’s source. Optional.
+              Who or where this variant comes from, shown beside the original recipe’s source.
+              Optional.
             </span>
           </div>
         </VariantDetails>
@@ -680,8 +681,8 @@ function BrokenOperations({
       <h2 id="broken-heading">Needs review</h2>
       <p>
         {broken.length === 1
-          ? 'This change no longer applies, because the base recipe changed. Remove it, or point it at another line or step. Kept as it is, it stays unapplied and the variant still needs review.'
-          : 'These changes no longer apply, because the base recipe changed. Remove them, or point them at another line or step. Kept as they are, they stay unapplied and the variant still needs review.'}
+          ? 'This change no longer applies, because the original recipe changed. Remove it, or point it at another line or step. Kept as it is, it stays unapplied and the variant still needs review.'
+          : 'These changes no longer apply, because the original recipe changed. Remove them, or point them at another line or step. Kept as they are, they stay unapplied and the variant still needs review.'}
       </p>
       <ul className="broken-list">
         {broken.map((item, index) => {

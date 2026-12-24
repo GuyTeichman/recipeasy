@@ -73,7 +73,9 @@ function baseOf(
   return {
     to: saved ? `/recipes/${job.recipe_id}` : `/imports/${job.id}`,
     title:
-      (job.recipe_id && recipeTitles.get(job.recipe_id)) || job.draft?.title || 'its base recipe',
+      (job.recipe_id && recipeTitles.get(job.recipe_id)) ||
+      job.draft?.title ||
+      'its original recipe',
     saved,
   };
 }
@@ -532,18 +534,8 @@ export function ImportReview({
               initialErrors={startErrors}
               submitSecondary={saveRecipeNote !== null}
               beforeActions={saveRecipeNote !== null && <p>{saveRecipeNote}</p>}
-              actionsNote={
-                (grouped || saveRecipeNote !== null) && (
-                  <>
-                    {progressNote}
-                    {baseInReview && back !== null && (
-                      <Link to={back} className="button-link primary">
-                        Done
-                      </Link>
-                    )}
-                  </>
-                )
-              }
+              actionsNote={(grouped || saveRecipeNote !== null) && progressNote}
+              doneTo={baseInReview && back !== null ? back : undefined}
               onDirtyChange={setDirty}
               onDraftChange={setCurrent}
               fieldNotes={unplaced === null ? notes : { ...notes, step_photos: { text: unplaced } }}

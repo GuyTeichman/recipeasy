@@ -25,7 +25,7 @@ export function NeedsReview({
     <section className="needs-review" aria-labelledby="needs-review-heading">
       <h2 id="needs-review-heading">Needs review</h2>
       <p>
-        The base recipe has changed since this variant was saved, so{' '}
+        The original recipe has changed since this variant was saved, so{' '}
         {stale.length === 1
           ? 'one of its changes no longer applies'
           : 'some of its changes no longer apply'}

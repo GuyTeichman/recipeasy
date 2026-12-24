@@ -110,6 +110,7 @@ async function open(
         { id: 'i-cocoa', name: 'Cocoa powder', aliases: [] },
       ],
     ],
+    'GET /api/tags': () => [200, base.tags.map((tag) => ({ ...tag, parents: [] }))],
     'GET /api/recipes/r1': () => [200, base],
     'GET /api/recipes/r1/variants/v1': () => [200, variant],
     'GET /api/recipes/r1/variants/v1/resolved': () => [200, stored?.resolved],
@@ -863,7 +864,7 @@ describe('what counts as unsaved', () => {
     fireEvent.click(button('Leave out the tag Biscuit'));
     fireEvent.click(button('Add a tag'));
     type(screen.getByRole('textbox', { name: 'Tag 1' }), 'biscuit');
-    expect(button('Save variant')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Save variant' })).toBeInTheDocument();
     expect(screen.queryByText('Left out')).toBeNull();
   });
 
@@ -873,6 +874,7 @@ describe('what counts as unsaved', () => {
     await open(undefined, base);
     fireEvent.click(button('Add a tag'));
     type(screen.getByRole('textbox', { name: 'Tag 2' }), 'Pâté');
+    fireEvent.click(button('Create tag “Pâté”'));
     expect(button('Save variant · 1 change')).toBeInTheDocument();
     // The same tag in other capitals is the base's.
     type(screen.getByRole('textbox', { name: 'Tag 2' }), 'PATE');
