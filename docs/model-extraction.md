@@ -176,15 +176,16 @@ Blank pages are left out. Anything else is refused with a reason and nothing is 
 partly text, a page that is neither, a turned scan. Text a scanner recognised, hidden behind or under the picture, never
 counts as a page's text, so a scan with a page number stamped on it, or made of several strips, is refused too. So is a
 PDF with a character it gives no meaning for on a line with a number or a unit, because that is often a fraction, and
-"1½ cups" would read "1 cups". Elsewhere such a character is an icon, and left out. So is a PDF whose text is in
-Hebrew or another right-to-left script, because a PDF doesn't keep the order of such text and its amounts could end up
-on the wrong ingredient. Import the web page by its address, or photos of the pages. A scan in Hebrew is fine.
+"1½ cups" would read "1 cups". Elsewhere such a character is taken for an icon and left out, as is one before a label
+and its number, such as a clock before "Prep 20 minutes". A PDF whose text is in Hebrew or another right-to-left script
+is refused as well, because a PDF doesn't keep the order of such text and its amounts could end up on the wrong
+ingredient. Import the web page by its address, or photos of the pages. A scan in Hebrew is fine.
 
 Some fractions in a text PDF can still be lost with nothing to show for it: one drawn as lines, one whose font gives it
 the wrong character, or a small ½ set as separate figures that come out as "1 2". One that comes out as 11/2, which 1½
 does, is marked unsure. An amount of one lost sign alone, before a word that is no unit ("½ onion"), comes out with no
-amount. A scanner's text drawn in white, on a page that is not one picture, is taken for the page's own. Compare the
-amounts with the PDF.
+amount, and the draft says that one may be missing. A scanner's text drawn in white, on a page that is not one picture,
+is taken for the page's own. Compare the amounts with the PDF.
 
 **Ingredients broken over rows.** A narrow column breaks one ingredient over several rows, and a model may copy each row
 as an ingredient. Recipeasy joins two of them only where the second can't stand alone, such as "(9 oz / 250g)" or

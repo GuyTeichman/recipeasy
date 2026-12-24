@@ -195,7 +195,7 @@ def values(text: str) -> frozenset[Fraction]:
 
 
 def may_be_amount(text: str) -> bool:
-    """Whether a line has a number, in digits or words, or a unit of an ingredient."""
+    """Whether a line has a number, in digits or words, or a unit, one of time or heat included."""
     tokens = _tokens(text)
     words = [token.text for token in tokens if token.text]
     numbers = (_ENGLISH, _ENGLISH_PARTS, _HEBREW, _HEBREW_PARTS, _HEBREW_AND_PART, _OTHERS, _OTHERS_PARTS)
@@ -203,13 +203,13 @@ def may_be_amount(text: str) -> bool:
 
 
 def starts_with_unit(text: str) -> bool:
-    """Whether a line begins with an ingredient's unit: "cups sugar"."""
+    """Whether a line begins with a unit: "cups sugar", "hour"."""
     tokens = _tokens(text)
     return bool(tokens) and _is_unit(tokens[0].text)
 
 
 def _is_unit(word: str) -> bool:
-    return len(word) > 1 and _ingredient_unit(word) is not None
+    return len(word) > 1 and (word in _SOURCE_UNITS or word in _ENGLISH_UNITS or _ingredient_unit(word) is not None)
 
 
 def _digits(match: re.Match[str]) -> Fraction:
@@ -408,6 +408,12 @@ class _Reader:
         for bare, may_drop in ((_BARE_TIMES, False), (_BARE_TOOLS, True)):
             name = self._look({word: word for word in bare}, at)
             if name is not None:
+                if (
+                    bare is _BARE_TIMES
+                    and self._text(at + 1) in ('או', '-')
+                    and self._text(at + 2) in ('שתיים', 'שתים')
+                ):
+                    return _Measure(Fraction(2), self._units[str(name)]), at + 3  # "a minute or two"
                 more, end = self._and_a_part(at + 1)  # "שעה וחצי"
                 unit_name = self._units.get(str(name)) or _ingredient_unit(str(name))
                 unless = _FINE if name == 'דקה' and not more else frozenset()

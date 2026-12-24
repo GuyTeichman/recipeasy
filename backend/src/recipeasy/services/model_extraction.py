@@ -472,6 +472,10 @@ def _parts(
     return parts
 
 
+DROPPED_CHARACTER = (
+    'The PDF does not say what one of its characters is. It was taken for an icon, but may be a fraction: check for an '
+    'ingredient with no amount.'
+)
 UNREAD_PICTURES = (
     'Read from the text of the PDF: anything written only in its pictures is not here, and a small one may be a '
     'fraction. Check the amounts.'
@@ -524,7 +528,10 @@ def local_part(document: ModelDocument, data_dir: Path, *, max_scans: int) -> Pa
             'belong: import the web page by its address, or a photo of each page'
         )
     text = model_draft.wrap_text(draft_schema.clean_text(written))
-    note = UNREAD_PICTURES if any(page.pictures for _, page in used) else None
+    notes = [UNREAD_PICTURES] if any(page.pictures for _, page in used) else []
+    if any(page.dropped for _, page in used):
+        notes.append(DROPPED_CHARACTER)
+    note = ' '.join(notes) or None
     return Part(dataclasses.replace(document, kind='text', media_type='text/plain', data=b'', text=text), note=note)
 
 

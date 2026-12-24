@@ -511,11 +511,12 @@ def _count(text: str) -> int:
 
 
 def _is_long_enough(text: str, english: str) -> bool:
-    """Whether a translation is not far shorter than its original. English runs longer than Hebrew, which writes no
-    vowels: 1.05 times or more in every correct step tried, and 0.74 in a short line. Other languages run longer."""
-    if len(text) < 15:
-        return True
-    return len(english) >= len(text) * (0.9 if len(text) >= 40 and _script(text) is not None else 0.6)
+    """Whether a translation is not far shorter than its original. English runs longer than Hebrew or Arabic, which
+    write few vowels: 1.05 times or more in every correct step tried, and 0.74 in a short line. In other languages a
+    short name may be far longer ("pommes de terre"), so only a longer text is held to it."""
+    if _script(text) in ('Hebrew', 'Arabic'):
+        return len(text) < 15 or len(english) >= len(text) * (0.9 if len(text) >= 40 else 0.6)
+    return len(text) < 40 or len(english) >= len(text) * 0.6
 
 
 def _is_whole(text: str, english: str) -> bool:

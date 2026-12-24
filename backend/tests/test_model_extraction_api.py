@@ -1392,6 +1392,13 @@ def test_a_pdf_of_text_goes_to_a_local_model_as_its_text(client, local):
     assert 'pictures' not in (response.json()['draft']['notes'] or '')
 
 
+def test_a_character_dropped_from_a_pdf_s_text_is_told_of_in_the_draft(client, local):
+    said = 'may be a fraction: check for an ingredient with no amount.'
+    assert said in extract_pdf(client, pdf_page(words('\\001 onion, chopped'))).text
+    assert 'onion, chopped' in local.sent[0].text
+    assert said not in extract_pdf(client, pdf_page(words('onion, chopped'))).text
+
+
 def test_a_pdf_of_text_and_pictures_is_read_by_its_text_and_the_draft_says_so(client, local):
     response = extract_pdf(client, pdf_page(words('200 g flour'), picture=True))
     assert local.sent[0].kind == 'text'
