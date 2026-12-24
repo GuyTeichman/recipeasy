@@ -501,7 +501,7 @@ def test_one_sentence_that_does_not_hold_refuses_the_piece(wrong):
         ('נשמר כיומיים במקרר.', 'Keeps for a day or two in the refrigerator.', True),
         ('נשמר כיומיים במקרר.', 'Keeps for a day or three in the refrigerator.', False),
         ('שוברים שתי ביצים.', 'Break both eggs.', True),
-        ('אופים שני בצקים. השני דק, והאחד עבה.', 'Bake two doughs. The second is thin, and the one is thick.', True),
+        ('אופים שני בצקים. השני קטן, והאחד גדול.', 'Bake two doughs. The second is small, and the one is big.', True),
         ('שוברים שלוש ביצים.', 'Break both eggs.', False),
     ],
 )

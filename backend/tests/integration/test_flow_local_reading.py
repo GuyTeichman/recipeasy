@@ -96,7 +96,8 @@ def test_a_hebrew_scan_read_on_this_pc_saves_as_the_english_recipe_with_its_own_
 
     draft = post(client, f'/api/imports/{job["id"]}/extract', None, status=200)['draft']
 
-    reading, translating = ollama.asked
+    reading, translating, again = ollama.asked
+    assert '<document>\n1: שוקולד 70%\n</document>' in again['messages'][1]['content']  # only what was refused
     [picture] = reading['messages'][1]['images']
     with Image.open(io.BytesIO(base64.b64decode(picture))) as image:
         assert image.size == (600, 800)  # the page's own picture
