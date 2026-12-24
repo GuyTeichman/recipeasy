@@ -409,6 +409,23 @@ def test_a_shared_original_is_deleted_only_with_its_last_import(client, extracto
     assert not path.exists()
 
 
+def test_an_original_said_to_stay_is_not_deleted_once_its_other_import_is_gone(client, extractor, data_dir):
+    extractor.replies = [ok(recipes(VANILLA, LAYER))]
+    job = upload(client)
+    client.post(f'/api/imports/{job["id"]}/extract')
+    path = data_dir / job_row(data_dir, job['id'])['original_path']
+    recipe = client.post(f'/api/imports/{job["id"]}/save', json={'title': 'Vanilla chiffon cake'}).json()
+    asked = client.get(f'/api/recipes/{recipe["id"]}/deletion').json()
+    assert (asked['originals'], asked['originals_kept']) == (0, 1)
+    [sibling] = [item['id'] for item in client.get('/api/imports').json()]
+    assert client.delete(f'/api/imports/{sibling}').status_code == 204
+
+    refused = client.delete(f'/api/recipes/{recipe["id"]}', params={'expected_fingerprint': asked['fingerprint']})
+
+    assert (refused.status_code, refused.json()['code']) == (409, 'deletion_changed')
+    assert path.is_file()
+
+
 def test_deleting_a_recipe_saved_from_one_sibling_keeps_the_shared_original(client, extractor, data_dir):
     extractor.replies = [ok(recipes(VANILLA, LAYER))]
     job = upload(client)
@@ -417,7 +434,8 @@ def test_deleting_a_recipe_saved_from_one_sibling_keeps_the_shared_original(clie
     recipe = client.post(f'/api/imports/{job["id"]}/save', json={'title': 'Vanilla chiffon cake'}).json()
     asked = client.get(f'/api/recipes/{recipe["id"]}/deletion').json()
     assert (len(asked['imports']), asked['originals'], asked['originals_kept']) == (1, 0, 1)
-    assert client.delete(f'/api/recipes/{recipe["id"]}').status_code == 204
+    fingerprint = {'expected_fingerprint': asked['fingerprint']}
+    assert client.delete(f'/api/recipes/{recipe["id"]}', params=fingerprint).status_code == 204
     assert path.is_file()  # the layer cake's import still refers to it
     [sibling] = [item['id'] for item in client.get('/api/imports').json()]
     recipe = client.post(f'/api/imports/{sibling}/save', json={'title': 'Invented layer cake'}).json()

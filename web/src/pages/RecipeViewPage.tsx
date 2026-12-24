@@ -863,6 +863,7 @@ function failureText(error: unknown, offline: boolean): string {
       ? `This recipe cannot be scaled that way: ${stopped(reason)}`
       : 'This recipe cannot be scaled that way.';
   }
+  if (status === 404) return 'This is no longer on the server: it was deleted.';
   return checkServer('Could not load the recipe', 'reload');
 }
 

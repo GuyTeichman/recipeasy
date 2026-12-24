@@ -47,7 +47,9 @@ def photo_file(color='red'):
 
 def test_a_plain_recipe_takes_nothing_with_it(client):
     recipe = post(client, '/api/recipes', {'title': 'Invented oat bake'})
-    assert deletion(client, recipe['id']) == NOTHING | {'revision': 1}
+    found = deletion(client, recipe['id'])
+    assert found.pop('fingerprint')
+    assert found == NOTHING | {'revision': 1}
 
 
 def test_an_imported_recipe_with_photos_names_them_and_the_delete_takes_just_those(client, data_dir):
@@ -65,7 +67,9 @@ def test_an_imported_recipe_with_photos_names_them_and_the_delete_takes_just_tho
             assert client.post(f'{path}/steps/{step["id"]}/photos', files=photo_file()).status_code == 201
     # Its photo, 1 + 2 step photos and the original: 5 files. Revision: 1, and one more for each of the 4 photos.
     assert len(files(data_dir)) == len(others) + 5
-    assert deletion(client, recipe['id']) == {
+    found = deletion(client, recipe['id'])
+    fingerprint = found.pop('fingerprint')
+    assert found == {
         'revision': 5,
         'photo': True,
         'step_photos': 3,
@@ -75,7 +79,7 @@ def test_an_imported_recipe_with_photos_names_them_and_the_delete_takes_just_tho
         'refusal': None,
     }
 
-    assert client.delete(path, params={'expected_revision': 5}).status_code == 204
+    assert client.delete(path, params={'expected_fingerprint': fingerprint}).status_code == 204
     assert files(data_dir) == others
     assert jobs(data_dir) == 0
     assert client.get(f'{path}/deletion').status_code == 404
@@ -123,15 +127,46 @@ def test_a_recipe_others_use_says_the_refusal_the_delete_gives(client):
     assert (refused.status_code, refused.json()['detail']) == (409, refusal)
 
 
-def test_a_recipe_changed_since_it_was_asked_about_is_not_deleted(client, data_dir):
+def import_file(client, name='card.jpg', color='green'):
+    file = (name, photo_file(color)['file'][1], 'image/jpeg')
+    response = client.post('/api/imports/file', files={'file': file})
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def import_a_variant_and_delete_it(client, recipe_id):
+    """What leaves an import with a recipe and no variant: one saved as its variant, the variant then deleted."""
+    job = import_file(client)
+    body = {'base_recipe_id': recipe_id, 'name': 'Rye bake', 'operations': [{'op': 'set_meta', 'complexity': 2}]}
+    response = client.post(f'/api/imports/{job["id"]}/save-as-variant', json=body)
+    assert response.is_success, response.text
+    [variant] = client.get(f'/api/recipes/{recipe_id}/variants').json()
+    assert client.delete(f'/api/recipes/{recipe_id}/variants/{variant["id"]}').status_code == 204
+
+
+def add_a_photo(client, recipe_id):
+    assert client.put(f'/api/recipes/{recipe_id}/photo', files=photo_file()).is_success
+
+
+@pytest.mark.parametrize('change', [add_a_photo, import_a_variant_and_delete_it])
+def test_a_recipe_that_would_take_more_than_was_asked_about_is_not_deleted(client, data_dir, change):
     recipe = post(client, '/api/recipes', {'title': 'Oat bake'})
     path = f'/api/recipes/{recipe["id"]}'
     asked = deletion(client, recipe['id'])
-    assert client.put(f'{path}/photo', files=photo_file()).is_success
-    refused = client.delete(path, params={'expected_revision': asked['revision']})
-    assert (refused.status_code, refused.json()['code']) == (409, 'revision_changed')
-    assert client.get(path).json()['photo_url'] is not None
-    assert len(files(data_dir)) == 1
+    change(client, recipe['id'])
+    kept = files(data_dir)
+    assert len(kept) == 1  # the photo, or the variant's import's original
+
+    refused = client.delete(path, params={'expected_fingerprint': asked['fingerprint']})
+
+    assert (refused.status_code, refused.json()['code']) == (409, 'deletion_changed')
+    assert client.get(path).status_code == 200
+    assert files(data_dir) == kept
+    # Asked again, it names what came since, and goes.
+    now = deletion(client, recipe['id'])
+    assert (now['photo'], len(now['imports'])) in [(True, 0), (False, 1)]
+    assert client.delete(path, params={'expected_fingerprint': now['fingerprint']}).status_code == 204
+    assert files(data_dir) == []
 
 
 def test_a_missing_recipe_is_not_found(client):

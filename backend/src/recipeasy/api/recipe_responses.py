@@ -324,7 +324,11 @@ class DeletedImportOut(BaseModel):
 class RecipeDeletionOut(BaseModel):
     """What deleting a recipe deletes with it, counted as the delete itself counts, or why it is refused."""
 
-    revision: int = Field(description='Send it as the `expected_revision` of the delete, so only this is deleted')
+    revision: int = Field(description=REVISION_DESCRIPTION)
+    fingerprint: str = Field(
+        description='Changes with the recipe and with anything here. Send it as the `expected_fingerprint` of the '
+        'delete, so that nothing but this is deleted'
+    )
     photo: bool
     step_photos: int
     imports: list[DeletedImportOut] = Field(description='What it, or a variant it once had, was imported from')
@@ -337,6 +341,7 @@ class RecipeDeletionOut(BaseModel):
         """Describe a deletion."""
         return cls(
             revision=found.revision,
+            fingerprint=found.fingerprint,
             photo=found.photo is not None,
             step_photos=len(found.step_photos),
             imports=[DeletedImportOut(source_kind=job.source_kind, name=job.name) for job in found.imports],

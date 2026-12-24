@@ -203,9 +203,14 @@ A variant is resolved by applying its patch to the base, then resolving each sub
 - A recipe is deleted from its edit page (#340): owners only, off while offline and while it would be
   refused, with the server's reason. The question names what goes with it, as `GET /api/recipes/{id}/deletion`
   counts it from the same lookup the delete uses: its photo, its step photos, and every import that recorded it
-  (its own, and those of variants it once had), with their stored originals unless another import shares them. The
-  delete sends the revision that answer had, so a recipe changed since is not deleted (`revision_changed`). A
-  local draft of it on the device stays.
+  (its own, and those of variants it once had), with their stored originals unless another import shares them. A
+  recipe saved elsewhere since the page opened is not asked about: the page says so and shows it as it is now (an
+  edit not saved is compared with it, as a refused save is). The delete sends the answer's `fingerprint`, a hash
+  of the recipe's revision and of exactly the photos, imports and originals listed, those that stay included, so
+  if any of them changed since, nothing is deleted (`deletion_changed`). When no answer to the delete comes, the
+  page asks the server whether the recipe is still there before saying how it ended. A cook who has gone to
+  another page is not asked and not moved: a delete already sent says there how it ended. A local draft of it on
+  the device stays.
 - A line a patch adds or replaces obeys the same rules as a recipe's own lines, and cannot make the
   variant contain its own base. Saving is also refused if a recipe would contain itself through a variant
   a line chooses (what its patch adds or switches to).

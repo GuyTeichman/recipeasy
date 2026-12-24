@@ -1681,7 +1681,7 @@
           "recipes"
         ],
         "summary": "Delete Recipe",
-        "description": "Delete a recipe with its lines, steps, tag links and photos, and the import it was saved from, with its original.\n\n409 while it has variants, or another recipe or a variant's patch uses it as a sub-recipe.",
+        "description": "Delete a recipe with its lines, steps, tag links and photos, and the import it was saved from, with its original.\n\n409 while it has variants, or another recipe or a variant's patch uses it as a sub-recipe; `deletion_changed` if\nit would not delete what `expected_fingerprint` was read for.",
         "operationId": "delete_recipe",
         "parameters": [
           {
@@ -1694,24 +1694,22 @@
             }
           },
           {
-            "name": "expected_revision",
+            "name": "expected_fingerprint",
             "in": "query",
             "required": false,
             "schema": {
               "anyOf": [
                 {
-                  "type": "integer",
-                  "maximum": 9007199254740992,
-                  "minimum": 1
+                  "type": "string"
                 },
                 {
                   "type": "null"
                 }
               ],
-              "description": "Write only if the recipe is still at this revision; otherwise 409 `revision_changed`, with the recipe as it is now, and nothing is written. Omitted, the write is unconditional",
-              "title": "Expected Revision"
+              "description": "Delete only what `GET .../deletion` listed when it gave this `fingerprint`; otherwise 409 `deletion_changed`, and nothing is deleted. Omitted, the delete is unconditional",
+              "title": "Expected Fingerprint"
             },
-            "description": "Write only if the recipe is still at this revision; otherwise 409 `revision_changed`, with the recipe as it is now, and nothing is written. Omitted, the write is unconditional"
+            "description": "Delete only what `GET .../deletion` listed when it gave this `fingerprint`; otherwise 409 `deletion_changed`, and nothing is deleted. Omitted, the delete is unconditional"
           }
         ],
         "responses": {
@@ -1729,13 +1727,13 @@
             }
           },
           "409": {
-            "description": "`revision_changed` (the recipe was saved since `expected_revision`), or another conflict",
+            "description": "`deletion_changed` (it would not delete what `expected_fingerprint` was read for), or in use",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/RevisionChangedOut"
+                      "$ref": "#/components/schemas/CodedMessage"
                     },
                     {
                       "$ref": "#/components/schemas/ErrorMessage"
@@ -13122,7 +13120,12 @@
           "revision": {
             "type": "integer",
             "title": "Revision",
-            "description": "Send it as the `expected_revision` of the delete, so only this is deleted"
+            "description": "Which state of the recipe this is: 1 when created, one more with each write to the recipe's own data (a save, its region, its photo, a step photo added, changed or removed). Not changed by edits elsewhere, such as an ingredient or a sub-recipe. Send it back as `expected_revision` to save only if nothing changed meanwhile"
+          },
+          "fingerprint": {
+            "type": "string",
+            "title": "Fingerprint",
+            "description": "Changes with the recipe and with anything here. Send it as the `expected_fingerprint` of the delete, so that nothing but this is deleted"
           },
           "photo": {
             "type": "boolean",
@@ -13166,6 +13169,7 @@
         "type": "object",
         "required": [
           "revision",
+          "fingerprint",
           "photo",
           "step_photos",
           "imports",

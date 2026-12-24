@@ -1,11 +1,20 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { apiError, describeError } from '../api/errors';
 import { LoadError } from '../api/LoadError';
 import {
   createRecipe,
   getGetRecipeQueryKey,
+  getGetRecipeQueryOptions,
   updateRecipe,
   useGetRecipe,
   useListRecipes,
@@ -180,6 +189,17 @@ function OnlineEditRecipe({ recipeId }: { recipeId: string }) {
   );
   const [start, setStart] = useState<EditStart | null>(null);
   const [conflict, setConflict] = useState<Conflict | null>(null);
+  // A delete was asked for on a version since replaced: it is shown as it is now instead.
+  const [notDeleted, setNotDeleted] = useState(false);
+  // The form as it is now, not as it was at the click: typing goes on while the server is asked.
+  const typed = useRef<RecipeDraft | null>(null);
+  const dirty = useRef(false);
+  const keepDirty = useCallback((now: boolean) => {
+    dirty.current = now;
+  }, []);
+  const keepTyped = useCallback((form: RecipeDraft) => {
+    typed.current = form;
+  }, []);
   // A draft of this recipe kept on the device, which this edit would not include.
   const localDraft = useDrafts()?.find((draft) => draft.recipeId === recipeId);
   // Photo changes saved while the form is open: each adds one to the revision (PhotoWriteContext).
@@ -221,27 +241,48 @@ function OnlineEditRecipe({ recipeId }: { recipeId: string }) {
   }
   if (start === null || recipe.data === undefined) return <p role="status">Loading recipe…</p>;
 
+  /** Before a delete: the recipe as saved elsewhere since, compared with what was typed, if anything. */
+  const showAsItIsNow = async () => {
+    const current = await queryClient.fetchQuery({
+      ...getGetRecipeQueryOptions(recipeId),
+      staleTime: 0,
+    });
+    setNotDeleted(true);
+    if (dirty.current) return setConflict({ mine: typed.current ?? start.initial, current });
+    photoWrites.current = 0;
+    setStart({
+      base: current,
+      initial: draftFromRecipe(current, titles),
+      yours: [],
+      round: start.round + 1,
+    });
+  };
+
   if (conflict !== null) {
     return (
-      <EditConflict
-        recipeId={recipeId}
-        base={start.base}
-        conflict={conflict}
-        onConflictAgain={setConflict}
-        onEditOnTop={(yours) => {
-          photoWrites.current = 0;
-          setStart({
-            base: conflict.current,
-            initial: draftFromRecipe(conflict.current, titles),
-            yours,
-            round: start.round + 1,
-          });
-          setConflict(null);
-          // The cached recipe is the server's now, for the photo editors under the new form.
-          queryClient.setQueryData(getGetRecipeQueryKey(recipeId), conflict.current);
-        }}
-        onDone={(state) => navigate(`/recipes/${recipeId}`, { state })}
-      />
+      <>
+        {notDeleted && <NotDeleted />}
+        <EditConflict
+          recipeId={recipeId}
+          base={start.base}
+          conflict={conflict}
+          onConflictAgain={setConflict}
+          onEditOnTop={(yours) => {
+            photoWrites.current = 0;
+            setStart({
+              base: conflict.current,
+              initial: draftFromRecipe(conflict.current, titles),
+              yours,
+              round: start.round + 1,
+            });
+            setConflict(null);
+            setNotDeleted(false);
+            // The cached recipe is the server's now, for the photo editors under the new form.
+            queryClient.setQueryData(getGetRecipeQueryKey(recipeId), conflict.current);
+          }}
+          onDone={(state) => navigate(`/recipes/${recipeId}`, { state })}
+        />
+      </>
     );
   }
 
@@ -257,6 +298,7 @@ function OnlineEditRecipe({ recipeId }: { recipeId: string }) {
         excludeRecipeId={recipeId}
         before={
           <>
+            {notDeleted && <NotDeleted />}
             {localDraft && (
               <p className="draft-note" role="note">
                 This device also has a{' '}
@@ -287,12 +329,16 @@ function OnlineEditRecipe({ recipeId }: { recipeId: string }) {
             />
           );
         }}
+        onTyped={keepTyped}
+        onDirty={keepDirty}
         after={(allowLeaving) => (
           <DeleteRecipe
             recipeId={recipeId}
-            title={stored.title}
+            title={start.base.title}
+            shownRevision={() => start.base.revision + photoWrites.current}
             draftKept={localDraft !== undefined}
             allowLeaving={allowLeaving}
+            onChanged={showAsItIsNow}
           />
         )}
         keepAsDraft={(form) =>
@@ -316,6 +362,18 @@ function OnlineEditRecipe({ recipeId }: { recipeId: string }) {
         }}
       />
     </PhotoWriteContext.Provider>
+  );
+}
+
+/** Says why a delete asked nothing, focused as the form it was asked from is replaced. */
+function NotDeleted() {
+  const notice = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => notice.current?.focus(), []);
+  return (
+    <p className="save-notice" role="status" tabIndex={-1} ref={notice}>
+      Not deleted: this recipe has changed since you opened it. Look at it as it is now before
+      deleting it.
+    </p>
   );
 }
 
@@ -414,6 +472,8 @@ function RecipeEditor({
   confirmRemoveStep,
   before,
   after,
+  onTyped,
+  onDirty,
   save,
   keepAsDraft,
 }: {
@@ -431,6 +491,10 @@ function RecipeEditor({
   before?: ReactNode;
   /** Shown under the form; `allowLeaving` lets it leave without the question about unsaved changes. */
   after?: (allowLeaving: () => void) => ReactNode;
+  /** Told the form as typed, on each change; stable, as the form's own callback is. */
+  onTyped?: (form: RecipeDraft) => void;
+  /** Told when the form gets or loses unsaved changes; stable too. */
+  onDirty?: (dirty: boolean) => void;
   /** Save the body; resolves null when the page has taken over (a conflict), so nothing opens. */
   save: (body: RecipeReplace, draft: RecipeDraft) => Promise<RecipeOut | null>;
   /** Keep the form as typed as a draft on this device, when the server is out of reach; its id. */
@@ -449,13 +513,24 @@ function RecipeEditor({
     [recipes.data, excludeRecipeId],
   );
   const [dirty, setDirty] = useState(false);
+  const keepDirty = useCallback(
+    (now: boolean) => {
+      setDirty(now);
+      onDirty?.(now);
+    },
+    [onDirty],
+  );
   const allowLeaving = useUnsavedChangesWarning(dirty);
   const offline = useOffline();
   // The form as typed, for keeping it as a draft.
   const typed = useRef(initial);
-  const keepTyped = useCallback((form: RecipeDraft) => {
-    typed.current = form;
-  }, []);
+  const keepTyped = useCallback(
+    (form: RecipeDraft) => {
+      typed.current = form;
+      onTyped?.(form);
+    },
+    [onTyped],
+  );
   // A new version of the app waits for the editor to close before reloading the page.
   useEffect(() => editorOpened(), []);
   // One draft per tap: a second tap while the first is kept would make a second recipe on upload.
@@ -527,7 +602,7 @@ function RecipeEditor({
         readQuantity={readQuantity}
         onSubmit={onSubmit}
         submitLabel={submitLabel}
-        onDirtyChange={setDirty}
+        onDirtyChange={keepDirty}
         stepPhotos={stepPhotos}
         confirmRemoveStep={confirmRemoveStep}
         takenNames={taken}

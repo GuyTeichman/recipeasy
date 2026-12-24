@@ -4,6 +4,7 @@ import { deletionQuestion } from './deletion';
 
 const NOTHING: RecipeDeletionOut = {
   revision: 1,
+  fingerprint: 'f1',
   photo: false,
   step_photos: 0,
   imports: [],

@@ -2520,8 +2520,10 @@ export interface RecipeCreate {
  * What deleting a recipe deletes with it, counted as the delete itself counts, or why it is refused.
  */
 export interface RecipeDeletionOut {
-  /** Send it as the `expected_revision` of the delete, so only this is deleted */
+  /** Which state of the recipe this is: 1 when created, one more with each write to the recipe's own data (a save, its region, its photo, a step photo added, changed or removed). Not changed by edits elsewhere, such as an ingredient or a sub-recipe. Send it back as `expected_revision` to save only if nothing changed meanwhile */
   revision: number;
+  /** Changes with the recipe and with anything here. Send it as the `expected_fingerprint` of the delete, so that nothing but this is deleted */
+  fingerprint: string;
   photo: boolean;
   step_photos: number;
   /** What it, or a variant it once had, was imported from */
@@ -4132,8 +4134,8 @@ export type ReadQuantityTextParams = {
 };
 
 export type DeleteRecipeParams = {
-  /** Write only if the recipe is still at this revision; otherwise 409 `revision_changed`, with the recipe as it is now, and nothing is written. Omitted, the write is unconditional */
-  expected_revision?: number | null;
+  /** Delete only what `GET .../deletion` listed when it gave this `fingerprint`; otherwise 409 `deletion_changed`, and nothing is deleted. Omitted, the delete is unconditional */
+  expected_fingerprint?: string | null;
 };
 
 export type GetScaledRecipeParams = {

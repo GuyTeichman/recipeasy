@@ -3703,7 +3703,8 @@ export const getDeleteRecipeUrl = (recipeId: string, params?: DeleteRecipeParams
 /**
  * Delete a recipe with its lines, steps, tag links and photos, and the import it was saved from, with its original.
  *
- * 409 while it has variants, or another recipe or a variant's patch uses it as a sub-recipe.
+ * 409 while it has variants, or another recipe or a variant's patch uses it as a sub-recipe; `deletion_changed` if
+ * it would not delete what `expected_fingerprint` was read for.
  * @summary Delete Recipe
  */
 export const deleteRecipe = async (
@@ -3720,7 +3721,7 @@ export const deleteRecipe = async (
 export const getDeleteRecipeMutationKey = () => ['deleteRecipe'] as const;
 
 export const getDeleteRecipeMutationOptions = <
-  TError = ErrorType<ErrorMessage | RevisionChangedOut | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -3758,18 +3759,19 @@ export const getDeleteRecipeMutationOptions = <
 export type DeleteRecipeMutationResult = NonNullable<Awaited<ReturnType<typeof deleteRecipe>>>;
 
 export type DeleteRecipeMutationError = ErrorType<
-  ErrorMessage | RevisionChangedOut | HTTPValidationError
+  ErrorMessage | CodedMessage | HTTPValidationError
 >;
 export type DeleteRecipeMutationVariables = { recipeId: string; params?: DeleteRecipeParams };
 
 /**
  * Delete a recipe with its lines, steps, tag links and photos, and the import it was saved from, with its original.
  *
- * 409 while it has variants, or another recipe or a variant's patch uses it as a sub-recipe.
+ * 409 while it has variants, or another recipe or a variant's patch uses it as a sub-recipe; `deletion_changed` if
+ * it would not delete what `expected_fingerprint` was read for.
  * @summary Delete Recipe
  */
 export const useDeleteRecipe = <
-  TError = ErrorType<ErrorMessage | RevisionChangedOut | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {

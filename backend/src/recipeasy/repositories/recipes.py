@@ -7,6 +7,7 @@ stored with unit 'x', however it was spelled ("batch", "×", or a bare number), 
 The checks before a save are in `recipe_checks` and `sub_recipe_amounts`, the photos in `recipe_photos`.
 """
 
+import hashlib
 import json
 import sqlite3
 from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -16,7 +17,14 @@ from urllib.parse import urlsplit
 
 from recipeasy import db
 from recipeasy.domain.catalogue import Region, Tag
-from recipeasy.domain.errors import IdTakenError, InUseError, InvalidFieldError, NotFoundError, RevisionChangedError
+from recipeasy.domain.errors import (
+    DeletionChangedError,
+    IdTakenError,
+    InUseError,
+    InvalidFieldError,
+    NotFoundError,
+    RevisionChangedError,
+)
 from recipeasy.domain.names import name_key
 from recipeasy.domain.recipe import (
     ExtraYield,
@@ -252,6 +260,7 @@ class Deletion(NamedTuple):
     imports: tuple[DeletedImport, ...]  # what it, and any variant it had, was imported from
     originals: tuple[str, ...]
     originals_kept: int  # of those imports, for an import of something else that shares them
+    fingerprint: str  # of the recipe's revision and exactly these photos, imports and originals, the kept ones too
     refusal: str | None
 
 
@@ -262,41 +271,48 @@ def deletion(conn: sqlite3.Connection, recipe_id: str) -> Deletion:
         # An original is deleted with its job, unless another job drafted from it still uses it (#45). A job going with
         # this recipe too (a variant's import records its base, #275) keeps nothing: it is deleted in the same cascade.
         jobs = conn.execute(
-            'SELECT source_kind, original_name, coalesce(final_url, source_url) AS url, original_path, EXISTS '
+            'SELECT id, source_kind, original_name, coalesce(final_url, source_url) AS url, original_path, EXISTS '
             '(SELECT 1 FROM import_job AS other '
             'WHERE other.original_path = job.original_path AND other.id != job.id '
             'AND other.recipe_id IS NOT job.recipe_id) AS shared '
             'FROM import_job AS job WHERE recipe_id = ? ORDER BY created_at, rowid',
             (recipe_id,),
         ).fetchall()
+        step_photos = tuple(photo.path for step in recipe.steps for photo in step.photos)
+        originals = tuple(dict.fromkeys(job['original_path'] for job in jobs if not job['shared']))
+        kept = tuple(dict.fromkeys(job['original_path'] for job in jobs if job['shared']))
+        # The revision alone would miss the imports: one saved as a variant deleted since, or gone from an original.
+        listed = [recipe.id, recipe.revision, recipe.photo, step_photos, [job['id'] for job in jobs], originals, kept]
         return Deletion(
             revision=recipe.revision,
             photo=recipe.photo,
-            step_photos=tuple(photo.path for step in recipe.steps for photo in step.photos),
+            step_photos=step_photos,
             imports=tuple(
                 DeletedImport(
                     job['source_kind'], job['original_name'] or (job['url'] and urlsplit(job['url']).hostname)
                 )
                 for job in jobs
             ),
-            originals=tuple(dict.fromkeys(job['original_path'] for job in jobs if not job['shared'])),
-            originals_kept=len({job['original_path'] for job in jobs if job['shared']}),
+            originals=originals,
+            originals_kept=len(kept),
+            fingerprint=hashlib.sha256(json.dumps(listed).encode()).hexdigest(),
             refusal=_deletion_refusal(conn, recipe),
         )
 
 
-def delete_recipe(conn: sqlite3.Connection, recipe_id: str, *, expected_revision: int | None = None) -> list[str]:
+def delete_recipe(conn: sqlite3.Connection, recipe_id: str, *, expected_fingerprint: str | None = None) -> list[str]:
     """Delete a recipe and what it owns; refused with InUseError while it has variants, or a recipe or patch uses it.
 
     Its import job, if it was imported, goes with it (ON DELETE CASCADE). Returns the stored paths of its photo,
-    its step photos and its import original, for the caller to delete once this has committed. RevisionChangedError
-    if it is not at `expected_revision`.
+    its step photos and its import original, for the caller to delete once this has committed. DeletionChangedError
+    if it would not delete what `expected_fingerprint` was read for (`deletion`).
     """
     with db.transaction(conn):
         gone = deletion(conn, recipe_id)
-        check_revision(conn, recipe_id, expected_revision)
         if gone.refusal is not None:
             raise InUseError(gone.refusal)
+        if expected_fingerprint not in (None, gone.fingerprint):
+            raise DeletionChangedError('the recipe, or what would be deleted with it, has changed since it was read')
         conn.execute('DELETE FROM recipe WHERE id = ?', (recipe_id,))
         resolved.rebuild_all(conn)
         return [*([] if gone.photo is None else [gone.photo]), *gone.step_photos, *gone.originals]

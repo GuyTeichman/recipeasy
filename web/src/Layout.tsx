@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet } from 'react-router';
 import { useCanWrite } from './auth/session';
 import { BackupBanner } from './backup/BackupBanner';
 import { useDrafts } from './drafts/start';
+import { LateNoticeLine } from './LateNoticeLine';
 import { OfflineBanner } from './offline/OfflineParts';
 import { usePageHeading } from './usePageHeading';
 
@@ -43,6 +44,7 @@ export function Layout() {
       <OfflineBanner />
       <main className="page" ref={main}>
         {owner && <BackupBanner />}
+        <LateNoticeLine />
         <Outlet />
       </main>
     </>

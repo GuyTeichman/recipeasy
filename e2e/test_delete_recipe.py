@@ -77,7 +77,8 @@ def test_a_recipe_is_deleted_with_what_it_owns_and_a_refusal_leaves_everything(p
     choose(page, 'Edit')
     answer(False)
     delete.click()
-    expect(delete).to_be_enabled()
+    expect(delete).to_have_text('Delete recipe')
+    expect(delete).to_be_focused()  # the keyboard stays where it was
     assert len(stored_files(server)) == 4
     assert server.api.get(f'/api/recipes/{cake["id"]}').status_code == 200
     wait_until_answered_offline(page, '/api/recipes')  # the device's own copy lists it so far
@@ -92,6 +93,15 @@ def test_a_recipe_is_deleted_with_what_it_owns_and_a_refusal_leaves_everything(p
         ]
         * 2
     )
+
+    # Back goes to the page the edit was opened from, which has gone: neither the form nor the recipe as last shown.
+    page.go_back()
+    expect(page.get_by_role('heading', name='Recipe not found')).to_be_visible()
+    expect(page.get_by_text('Check that the server is running')).to_have_count(0)
+    expect(page.get_by_role('heading', name='Edit Invented layer cake')).to_have_count(0)
+    page.go_forward()
+    expect(page.get_by_role('heading', name='Recipes', exact=True)).to_be_visible()
+    expect(page.get_by_text('Deleted Invented layer cake.')).to_have_count(0)
 
     # Gone from the shelves, the list, search, its own page and the server; the sponge is not.
     main = page.get_by_role('main')
@@ -123,3 +133,52 @@ def test_a_recipe_is_deleted_with_what_it_owns_and_a_refusal_leaves_everything(p
     expect(page.get_by_text('No recipes yet.')).to_be_visible()
     assert questions[-1] == 'Delete “Invented plain sponge”? This cannot be undone.'
     assert server.api.get('/api/recipes').json() == []
+
+
+def test_a_recipe_saved_elsewhere_since_the_page_opened_is_shown_again_before_it_can_be_deleted(
+    page: Page, server, sponge
+):
+    path = f'/api/recipes/{sponge["id"]}'
+    delete = page.get_by_role('button', name='Delete recipe')
+    questions = []
+    page.on('dialog', lambda dialog: (questions.append(dialog.message), dialog.accept()))
+    page.goto(f'{server.url}/recipes/{sponge["id"]}/edit')
+    expect(delete).to_be_enabled()
+    other = page.context.new_page()  # another tab, where it is renamed
+    other.goto(f'{server.url}/recipes/{sponge["id"]}/edit')
+    other.get_by_label('Title', exact=True).fill('Family sponge')
+    other.get_by_role('button', name='Save').click()
+    expect(other.get_by_role('heading', name='Family sponge')).to_be_visible()
+    other.close()
+    page.bring_to_front()
+
+    delete.click()
+    expect(page.get_by_text('Not deleted: this recipe has changed since you opened it.')).to_be_focused()
+    expect(page.get_by_label('Title', exact=True)).to_have_value('Family sponge')
+    assert (questions, server.api.get(path).status_code) == ([], 200)
+
+    delete.click()
+    expect(page.get_by_text('Deleted Family sponge.')).to_be_visible()
+    assert questions == ['Delete “Family sponge”? This cannot be undone.']
+    assert server.api.get(path).status_code == 404
+
+
+def test_cancel_while_what_goes_with_it_is_read_asks_nothing(page: Page, server, sponge):
+    questions, held = [], []
+    page.on('dialog', lambda dialog: (questions.append(dialog.message), dialog.accept()))
+    page.goto(f'{server.url}/recipes/{sponge["id"]}/edit')
+    delete = page.get_by_role('button', name='Delete recipe')
+    expect(delete).to_be_enabled()
+    page.wait_for_load_state('networkidle')
+    page.context.route('**/deletion', held.append)  # the service worker sends it, so not `page.route`
+    delete.click()
+    expect(page.get_by_role('button', name='Checking…')).to_be_visible()
+    page.get_by_role('link', name='Cancel').click()
+    expect(page.get_by_role('heading', name='Invented plain sponge')).to_be_visible()
+
+    with page.context.expect_event('response', lambda response: response.url.endswith('/deletion')):
+        held[0].continue_()
+    page.wait_for_timeout(500)  # nothing is to happen, so there is nothing else to wait for
+
+    assert questions == []
+    assert server.api.get(f'/api/recipes/{sponge["id"]}').status_code == 200
