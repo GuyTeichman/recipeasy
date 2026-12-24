@@ -236,6 +236,8 @@ _ONE_CONTAINER = re.compile(
     r'(?:\s+(?:אחד|אחת|קטן|קטנה|בינוני|בינונית|גדול|גדולה))*(?=\s)',
     re.IGNORECASE,
 )
+# One container's size right after its count, with no bracket: "1 x 400 g can", "a 400 g tin".
+_ONE_OF_SIZE = re.compile(r'(?P<one>1|an?|one)\s*(?:[x×]\s*|(?<=\s))(?=\d)', re.IGNORECASE)
 # "And a half", "and a quarter", after a unit ("כוס ורבע": a cup and a quarter) or before it ("2 ורבע כוסות").
 _AND_A_PART = re.compile(
     r'\s+ו\s*[-–־]?\s*(?P<part>חצי|רבע|שליש|שלושת\s+רבעי|שני\s+שלישי?|\d+[/\u2044]\d+|[¼½¾⅓⅔])(?![^\W_])'
@@ -608,9 +610,10 @@ class _Parser:
     def _one_container(self) -> dict | None:
         """One can, tub or other container with its metric amount: "1 can tomatoes (400 g)" is 400 g of tomatoes.
 
-        Wherever the bracket stands ("1 (400 g) can tomatoes"), or with none, at the end ("מיכל שמנת 250 מ"ל"). None
-        for several, for any other amount, or for two of them. The container stays in the amount's text; amount and
-        unit are medium, and with no number before the container ("can tomatoes") so is the name.
+        Wherever the bracket stands ("1 (400 g) can tomatoes"), or with none, after the count ("1 x 400 g can") or at
+        the end ("מיכל שמנת 250 מ"ל"). None for several, for any other amount, or for two of them. The container stays
+        in the amount's text; amount and unit are medium, and with no count before the container so is the name. An
+        English one with neither a count nor an "of" may be the food's own word ("pack choi"), so it is not read here.
         """
         brackets = [
             (start, end, amount)
@@ -623,9 +626,18 @@ class _Parser:
         if brackets:
             [(start, end, amount)] = brackets
             line = _without_bracket(line, start, end)
+        elif (count := _ONE_OF_SIZE.match(line)) is not None and (sized := self._amount_at(count.end())) is not None:
+            amount, end = sized
+            if not _is_one_metric(amount):
+                return None
+            line = f'{count["one"]} {line[end:].lstrip()}'
+            brackets = [(0, end, amount)]
         if (container := _ONE_CONTAINER.match(line)) is None:
             return None
         rest = line[container.end() :].strip()
+        word = container['word'].casefold()
+        if container['one'] is None and word.isascii() and word != 'tasse' and _OF.match(rest) is None:
+            return None
         if not brackets:
             parts = _Parser(rest.lstrip(_NAME_SEPARATORS), self.customary)._name_first()
             return parts if parts is not None and parts['unit'] in _METRIC_NAMES else None
@@ -688,6 +700,8 @@ class _Parser:
         parts = self._amount_then_name(amount, rest)
         if parts is not None:
             parts['only_in_bracket'] = True
+            if _ONE_CONTAINER.match(rest) is not None:
+                _assume(parts['confidence'], 'name')  # "can tomatoes (400 g)": a can, or the food's own word
         return parts
 
     def _hebrew_unit_lead(self) -> _Lead | None:

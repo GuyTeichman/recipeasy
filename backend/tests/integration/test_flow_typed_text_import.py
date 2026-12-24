@@ -184,3 +184,23 @@ def test_equipment_with_its_size_in_a_bracket_is_no_ingredient(client):
     text = 'Tart\nEquipment:\nLoaf tin (900 g)\nSaucepan (2 l)\n\nIngredients:\n200 g flour\n2 eggs\nMethod:\nMix it.'
     draft = post(client, '/api/imports/text', {'text': text})['draft']
     assert [line['text'] for line in draft['lines']] == ['200 g flour', '2 eggs']
+
+
+@pytest.mark.parametrize(
+    'step',
+    [
+        'Season with salt (5 g)',
+        'Dissolve fresh yeast (7 g) in water (50 ml)',
+        'Chop onions finely (200 g)',
+        'Grease with soft butter (20 g)',
+        'מתבלים במלח ופלפל (5 גרם)',
+        'הוסיפו חמאה מומסת (50 גרם)',
+        'להוסיף חמאה מומסת (50 גרם)',
+    ],
+)
+def test_a_first_step_right_under_the_list_is_no_ingredient(client, step):
+    # Neither a blank line nor a method heading ends the list: only the step's verb does.
+    text = f'Invented tart\nIngredients\n200 g flour\n2 eggs\n{step}\nBake it all for an hour.'
+    draft = post(client, '/api/imports/text', {'text': text})['draft']
+    assert [line['text'] for line in draft['lines']] == ['200 g flour', '2 eggs']
+    assert [line['text'] for line in draft['steps']] == [step, 'Bake it all for an hour.']

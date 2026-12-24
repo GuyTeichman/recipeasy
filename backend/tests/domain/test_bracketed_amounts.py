@@ -280,8 +280,13 @@ def test_other_amounts_that_contradict_each_other_are_not_chosen_between(text):
         ('1 פחית קרם קוקוס (400 מ"ל)', ('1 פחית (400 מ"ל)', 400, 'ml', 'קרם קוקוס', None), ('1 פחית', 1, 'פחית')),
         ('1 מיכל שמנת (200 מ"ל)', ('1 מיכל (200 מ"ל)', 200, 'ml', 'שמנת', None), ('1 מיכל', 1, 'מיכל')),
         ('1 מיכל (200 מ"ל) שמנת', ('1 מיכל (200 מ"ל)', 200, 'ml', 'שמנת', None), ('1 מיכל', 1, 'מיכל')),
-        # With no number the container could be part of the name, so the name is to check too.
-        ('can tomatoes (400 g)', ('can (400 g)', 400, 'g', 'tomatoes', None), ('can', 1, 'can')),
+        # The size beside the count, with no bracket.
+        ('1 x 400 g can tomatoes', ('1 can (400 g)', 400, 'g', 'tomatoes', None), ('1 can', 1, 'can')),
+        ('1 x 400g tin chopped tomatoes', ('1 tin (400g)', 400, 'g', 'chopped tomatoes', None), ('1 tin', 1, 'tin')),
+        ('1 400 g can tomatoes', ('1 can (400 g)', 400, 'g', 'tomatoes', None), ('1 can', 1, 'can')),
+        ('a 400 g can of tomatoes', ('a can (400 g)', 400, 'g', 'tomatoes', None), ('a can', 1, 'can')),
+        # With no number the name is to check too.
+        ('can of tomatoes (400 g)', ('can (400 g)', 400, 'g', 'tomatoes', None), ('can', 1, 'can')),
         ('פחית קרם קוקוס (400 מ"ל)', ('פחית (400 מ"ל)', 400, 'ml', 'קרם קוקוס', None), ('פחית', 1, 'פחית')),
         ('מיכל שמנת (200 מ"ל)', ('מיכל (200 מ"ל)', 200, 'ml', 'שמנת', None), ('מיכל', 1, 'מיכל')),
         ('גביע (150 גרם) יוגורט', ('גביע (150 גרם)', 150, 'g', 'יוגורט', None), ('גביע', 1, 'גביע')),
@@ -295,6 +300,23 @@ def test_one_container_with_its_metric_amount_is_that_much(text, expected, alter
     assert_asked_and_saved_as_read(text)
     if not text.startswith(('1', 'a ')):
         assert parsed.confidence['name'] is Confidence.MEDIUM
+
+
+@pytest.mark.parametrize(
+    ('text', 'expected'),
+    [
+        ('Pack choi (200 g)', ('200 g', 200, 'g', 'Pack choi', None)),
+        ('bottle gourd (200 g)', ('200 g', 200, 'g', 'bottle gourd', None)),
+        ('can tomatoes (400 g)', ('400 g', 400, 'g', 'can tomatoes', None)),
+        ('Large tub yogurt (500 g)', ('500 g', 500, 'g', 'Large tub yogurt', None)),
+        ('tub cream 200 ml', ('200 ml', 200, 'ml', 'tub cream', None)),
+    ],
+)
+def test_an_english_container_word_with_no_count_stays_in_the_name_to_check(text, expected):
+    # "Pack choi" is a cabbage: only a count or an "of" says the word is a container.
+    assert read(text) == expected
+    assert parse_ingredient_line(text).confidence['name'] is Confidence.MEDIUM
+    assert_asked_and_saved_as_read(text)
 
 
 @pytest.mark.parametrize(
@@ -330,6 +352,9 @@ def test_a_container_with_its_amount_after_the_name_keeps_the_amount(text, expec
         ('1 can beans (400-425 g)', ('1 can', 1, 'can', 'beans', '400-425 g'), set()),
         ('1 can beans (400 g) (240 g)', ('1 can', 1, 'can', 'beans (400 g)', '240 g'), {'name'}),
         ('1 can beans plus 2 tbsp oil (400 g)', ('1 can', 1, 'can', 'beans plus 2 tbsp oil', '400 g'), {'name'}),
+        ('2 x 400 g cans tomatoes', ('2 x 400 g cans', 2, 'cans', 'tomatoes', None), set()),
+        ('1 x 14 oz can tomatoes', ('1 x 14 oz can', 1, 'can', 'tomatoes', None), set()),
+        ('1 x 400 g can beans (240 g)', ('1 x 400 g can', 1, 'can', 'beans', '240 g'), set()),  # which of the two?
         # A tub with no amount beside it is no unit: its word may be the food's, or no ingredient at all.
         ('3 גביעי גלידה', ('3', 3, None, 'גביעי גלידה', None), {'unit', 'name'}),
         ('גביע קינוח', (None, None, None, 'גביע קינוח', None), {'quantity'}),
