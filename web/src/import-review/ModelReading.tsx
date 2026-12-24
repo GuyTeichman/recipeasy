@@ -90,11 +90,11 @@ export function ModelReading({
       void queryClient.invalidateQueries({ queryKey: importKey });
     }
   };
-  // The connection may drop in a reading of many minutes, which the server then goes on with.
-  const failed = failure !== null && !(failure.dropped && elsewhere) ? failure : null;
+  // The connection may drop in a reading of many minutes, which the server then goes on with: no failure, then or after.
+  if (failure?.dropped && elsewhere) setFailure(null);
   const instead =
-    failed !== null && failed.code !== null && ANOTHER_MAY_DO.has(failed.code)
-      ? insteadText(failed.reader, readers)
+    failure !== null && failure.code !== null && ANOTHER_MAY_DO.has(failure.code)
+      ? insteadText(failure.reader, readers)
       : null;
   return (
     <div className="model-reading">
@@ -134,9 +134,9 @@ export function ModelReading({
           )}
         </p>
       )}
-      {failed && (
+      {failure && (
         <div role="alert" className="inline-error">
-          <p>{failed.message}</p>
+          <p>{failure.message}</p>
           {instead !== null && <p>{instead}</p>}
         </div>
       )}

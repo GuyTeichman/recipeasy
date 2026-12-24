@@ -2260,8 +2260,9 @@ describe('choosing the reader (#442)', () => {
     },
   );
 
-  it('keeps waiting when the connection drops while the server reads on', async () => {
+  it('keeps waiting when the connection drops while the server reads on, and never calls it a failure', async () => {
     let reading = false;
+    let read = false;
     fakeApi(
       reviewRoutes(
         {
@@ -2273,7 +2274,9 @@ describe('choosing the reader (#442)', () => {
           },
           'GET /api/imports/j1': () => [
             200,
-            photoJob({ extraction: { ...CLAUDE, state: reading ? 'running' : 'available' } }),
+            read
+              ? photoJob({ draft: honeyCake() })
+              : photoJob({ extraction: { ...CLAUDE, state: reading ? 'running' : 'available' } }),
           ],
         },
         photoJob(),
@@ -2283,7 +2286,12 @@ describe('choosing the reader (#442)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Read with the local model' }));
     expect(await screen.findByText(/^Being read in another window/)).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
-  });
+    read = true; // found by the next look, some seconds later
+    await waitFor(() => expect(screen.queryByText(/^Being read in another window/)).toBeNull(), {
+      timeout: 7000,
+    });
+    expect(screen.queryByText(/^Could not read it/)).toBeNull();
+  }, 12_000);
 
   it('shows how long a reading on this PC has gone on', async () => {
     fakeApi(
