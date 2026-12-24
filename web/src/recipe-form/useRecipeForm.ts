@@ -197,8 +197,11 @@ export function useRecipeForm({
     event.preventDefault();
     const title = titleProblem(draft.title, initial.title);
     // The form's own message wins on an input both check.
+    // A draft kept unfinished still says so of a tag box holding no tag: its text is not in the draft.
     const found = unchecked
-      ? {}
+      ? Object.fromEntries(
+          Object.entries(validateDraft(draft)).filter(([path]) => path.startsWith('tags.')),
+        )
       : {
           ...validate?.(draft),
           ...own({ ...(title !== null && { title }), ...validateDraft(draft, takenNames) }),

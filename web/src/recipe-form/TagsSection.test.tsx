@@ -45,8 +45,10 @@ function renderTags(tags: TagDraft[] = [], knownTags: KnownTags | undefined = KN
 
 const box = (n = 1) => screen.getByRole('textbox', { name: `Tag ${n}` });
 const type = (text: string, n = 1) => fireEvent.change(box(n), { target: { value: text } });
+const create = (name: string) =>
+  fireEvent.click(screen.getByRole('button', { name: `Create tag “${name}”` }));
 const add = () => fireEvent.click(screen.getByRole('button', { name: 'Add tag' }));
-const list = () => screen.queryByRole('list', { name: /^Existing tags/ });
+const list = () => screen.queryByRole('list', { name: /^Tags offered/ });
 const offered = () =>
   within(list()!)
     .getAllByRole('button')
@@ -65,7 +67,7 @@ describe('the tag box (#316)', () => {
     const { savedTags } = renderTags();
     add();
     type('fre');
-    expect(offered()).toEqual(['French Cuisine']);
+    expect(offered()).toEqual(['French Cuisine', 'Create tag “fre”']);
     fireEvent.click(screen.getByRole('button', { name: 'French Cuisine' }));
 
     expect(box()).toHaveValue('French');
@@ -92,11 +94,16 @@ describe('the tag box (#316)', () => {
     const { savedTags } = renderTags();
     add();
     type('Ganaches');
+    expect(offered()).toEqual(['Ganache under Frostings', 'Create tag “Ganaches”']);
+    expect(screen.queryByText(/New tag/)).toBeNull(); // not one yet
+    create('Ganaches');
+    expect(box()).toHaveValue('Ganaches');
+    expect(box()).toHaveFocus();
+    expect(list()).toBeNull();
     // A new type tag has nothing above it (#317); the other kinds make no shelf.
     expect(box()).toHaveAccessibleDescription(
       'New tag: a shelf of its own until you place it in Settings › Categories and tags.',
     );
-    expect(offered()).toEqual(['Ganache under Frostings']);
     fireEvent.change(screen.getByLabelText('Kind of tag 1'), { target: { value: 'other' } });
     expect(box()).toHaveAccessibleDescription('New tag: none has this name yet.');
     expect(await savedTags()).toEqual([{ name: 'Ganaches', kind: 'other' }]);
@@ -106,7 +113,8 @@ describe('the tag box (#316)', () => {
     const { savedTags } = renderTags([], { ...KNOWN, complete: false });
     add();
     type('Fr');
-    expect(offered()).toHaveLength(2);
+    expect(offered()).toEqual(['Frostings Type', 'French Cuisine', 'Use tag “Fr”']);
+    fireEvent.click(screen.getByRole('button', { name: 'Use tag “Fr”' }));
     expect(screen.queryByText(/New tag/)).toBeNull();
     expect(await savedTags()).toEqual([{ name: 'Fr', kind: 'type' }]);
   });
@@ -116,7 +124,7 @@ describe('the tag box (#316)', () => {
     add();
     fireEvent.focus(box());
     type('French');
-    expect(list()).toBeNull();
+    expect(offered()).toEqual(['Use tag “French”']);
     expect(screen.getByLabelText('Kind of tag 1')).toHaveValue('type');
 
     load(KNOWN);
@@ -177,10 +185,10 @@ describe('the tag box (#316)', () => {
     type('fr');
     expect(enter()).toBe(false);
     expect(box()).toHaveValue('fr');
-    expect(offered()).toHaveLength(2);
+    expect(offered()).toEqual(['Frostings Type', 'French Cuisine', 'Create tag “fr”']);
     // Typed on past an existing name, it is the cook's own: never cut back to "Ganache".
     type('Ganache tart');
-    expect(offered()).toEqual(['Ganache under Frostings']);
+    expect(offered()).toEqual(['Ganache under Frostings', 'Create tag “Ganache tart”']);
     expect(enter()).toBe(false);
     expect(box()).toHaveValue('Ganache tart');
     // An empty box asks for nothing.
@@ -232,6 +240,39 @@ describe('the tag box (#316)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
     expect(onSubmit.mock.lastCall?.[0].tags).toEqual([{ name: 'Ganache', kind: 'other' }]);
+  });
+
+  it('text left in the box is an error on it, never a tag, until it is created (#383)', async () => {
+    const { onSubmit, savedTags } = renderTags();
+    add();
+    type('cak');
+    fireEvent.keyDown(box(), { key: 'Enter' }); // "Cakes" is the only match: taken, as before
+    expect(box()).toHaveValue('Cakes');
+    type('Plaited');
+    fireEvent.keyDown(box(), { key: 'Enter' }); // nothing matches: Enter creates nothing
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(box()).toHaveAttribute('aria-invalid', 'true'));
+    expect(box()).toHaveAccessibleDescription(
+      'Pick a tag from the list or create it, or remove this one.',
+    );
+    expect(box()).toHaveFocus();
+    expect(box()).toHaveValue('Plaited');
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    create('Plaited');
+    expect(box()).not.toHaveAttribute('aria-invalid');
+    expect(await savedTags()).toEqual([{ name: 'Plaited', kind: 'type' }]);
+  });
+
+  it('a created tag typed on is text again, and no tag', async () => {
+    const { onSubmit } = renderTags();
+    add();
+    type('Plaited');
+    create('Plaited');
+    type('Plaited bre');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(box()).toHaveAttribute('aria-invalid', 'true'));
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 
   it('says when the tags could not be loaded', () => {

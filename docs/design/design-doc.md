@@ -68,7 +68,7 @@ Recipes are stored once as a base; variants are stored as patches; a separate re
 - Deleting a tag puts its children under its parents, keeping the ones they have; refused (409) if a child would pass 3 parents. No path grows and no cycle can form.
 - Merging A into B moves A's parents onto B and A's children under B, dropping, and returning as `dropped_links`, any link that would be B under itself (A and B were linked), a duplicate, a cycle, or on a B that is not a type tag; refused (409) if the result would pass a cap.
 - Renaming keeps the links (they are by id).
-- Wherever a tag is typed, the form suggests the existing ones with the top tags each is under (#316). A name equal to a tag's by name key is that tag and takes its kind; one that matches none is marked new, but only against a tag list just read from the server.
+- Wherever a tag is typed, the form suggests the existing ones with the top tags each is under (#316). A name equal to a tag's by name key is that tag and takes its kind. Any other text is no tag until the cook presses "Create tag" under the box ("Use tag" when the list was not just read from the server, as whether it is new is then not known): saving with such text is an error on the box, and a local draft does not keep it (#383). A tag created so is marked new, but only against a tag list just read from the server. The tags an import read from its source are already on the form as tags, marked the same.
 
 `GET /api/tags` gives each tag's `parents`, so one call holds the whole graph; `PUT /api/tags/{id}` sets them (left out, they are kept), with a 422 at `parents` (and the index) naming the rule a value breaks.
 

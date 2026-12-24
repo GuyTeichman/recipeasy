@@ -517,6 +517,9 @@ export function aliasProblem(
   return null;
 }
 
+/** A tag box left empty, or with text that is no tag: the box keeps such text out of the draft (#383). */
+const NO_TAG = 'Pick a tag from the list or create it, or remove this one.';
+
 /**
  * The form's own checks before saving. `taken` names other recipes' titles and aliases, so a name
  * another recipe has is caught here as well as by the server.
@@ -616,7 +619,7 @@ export function validateDraft(draft: RecipeDraft, taken?: TakenNames): FieldErro
   });
 
   draft.tags.forEach((tag) => {
-    if (blank(tag.name)) errors[`tags.${tag.key}.name`] = 'Name the tag, or remove it.';
+    if (blank(tag.name)) errors[`tags.${tag.key}.name`] = NO_TAG;
   });
   return {
     ...errors,

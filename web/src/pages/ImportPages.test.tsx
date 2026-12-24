@@ -200,6 +200,18 @@ describe('tags in the import review (#316)', () => {
     expect(confirm).not.toHaveBeenCalled();
   });
 
+  it('text left in a tag box stops the save, and is no tag (#383)', async () => {
+    const calls = fakeApi(reviewRoutes({ 'GET /api/tags': () => [200, []] }));
+    renderApp('/imports/j1');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add tag' }));
+    const tag = screen.getAllByRole('textbox', { name: /^Tag \d+$/ }).at(-1)!;
+    fireEvent.change(tag, { target: { value: 'Cris' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() => expect(tag).toHaveAttribute('aria-invalid', 'true'));
+    expect(tag).toHaveValue('Cris');
+    expect(changes(calls)).toEqual([]);
+  });
+
   it('stores the tag with its own kind when progress is saved', async () => {
     const stored = job({ draft: { ...draft(), tags: [{ name: 'french', kind: 'type' }] } });
     const calls = fakeApi(

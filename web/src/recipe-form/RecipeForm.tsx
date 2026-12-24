@@ -94,8 +94,8 @@ export interface RecipeFormProps {
   /** Checks of the page's own, run with the form's on submit; their errors also stop the save. */
   validate?: (draft: RecipeDraft) => FieldErrors;
   /**
-   * Submit without the form's checks: a draft kept on the device may be unfinished (#106). The
-   * server checks it when it is uploaded.
+   * Submit without the form's checks, but for a tag box holding no tag (#383): a draft kept on the
+   * device may be unfinished (#106). The server checks it when it is uploaded.
    */
   unchecked?: boolean;
   /** Errors to show from the start: the server's refusal of an uploaded draft. */
