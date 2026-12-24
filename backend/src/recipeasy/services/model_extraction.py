@@ -556,8 +556,8 @@ def charged_call[Read](
         reply = extractor.extract(document)
     except ExtractionFailedError as exc:
         if usage_id is not None:
-            # Refused at the door (key, rate limit, a bad request): not charged. Unreachable or timed out: it
-            # may have been read and charged, so its reservation stands as its cost.
+            # Refused at the door (key, rate limit, a bad request), or failed before any output: not charged. No
+            # answer (a time-out, a reply cut off): it may have been read and charged, so its reservation stands.
             cost = None if exc.kind == 'unreachable' else 0
             model_budget.settle(conn, usage_id, cost_microusd=cost, input_tokens=None, output_tokens=None,
                                 outcome='error')  # fmt: skip

@@ -7,7 +7,13 @@ from recipeasy.api.errors import CodedError
 from recipeasy.domain.extractor import DocumentRefusedError, ExtractionFailedError
 from recipeasy.services import model_budget, model_extraction
 
-_FAILURES = {'unreachable': 'model_unreachable', 'auth': 'model_auth', 'failed': 'model_failed', 'busy': 'model_busy'}
+_FAILURES = {
+    'unavailable': 'model_unreachable',  # differs only in what it costs: the cook tries again either way
+    'unreachable': 'model_unreachable',
+    'auth': 'model_auth',
+    'failed': 'model_failed',
+    'busy': 'model_busy',
+}
 
 
 @contextmanager

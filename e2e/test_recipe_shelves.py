@@ -31,15 +31,24 @@ def tag_in_the_form(page: Page, server, recipe_id):
     page.get_by_role('button', name='Add tag').click()
     box = page.get_by_role('textbox', name='Tag 1')
     box.click()
-    suggestions = page.get_by_role('list', name='Existing tags for tag 1').get_by_role('button')
+    suggestions = page.get_by_role('list', name='Tags offered for tag 1').get_by_role('button')
     expect(suggestions).to_have_count(len(stored))
-    # A plural of its own would be a new tag, and says so with the real one still in sight.
+    # A plural of its own would be a new tag, made only on request, with the real one still in sight.
     box.fill('ganaches')
+    offered = ['Ganache under Fillings, Frostings, Glazes & syrups', 'Create tag “ganaches”']
+    expect(suggestions).to_have_text(offered)
+    # Left in the box, it is no tag: saving points at the box and stores nothing (#383).
+    page.get_by_role('button', name='Save changes').click()
+    expect(box).to_be_focused()
+    expect(box).to_have_accessible_description('Pick a tag from the list or create it, or remove this one.')
+    expect(box).to_have_value('ganaches')
+    assert server.api.get('/api/tags').json() == stored
+    # Created on request, it is marked new; typed over, it is text again.
+    page.get_by_role('button', name='Create tag “ganaches”').click()
     expect(page.get_by_text('New tag')).to_be_visible()
-    expect(suggestions).to_have_text(['Ganache under Fillings, Frostings, Glazes & syrups'])
     # Enter never saves the form while tags are suggested: with several to choose from, it does nothing.
     box.fill('butter')
-    expect(suggestions).not_to_have_count(1)
+    expect(suggestions).not_to_have_count(2)  # one tag, and Create
     box.press('Enter')
     expect(box).to_have_value('butter')
     box.fill('gan')

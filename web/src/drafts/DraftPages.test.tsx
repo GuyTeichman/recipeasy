@@ -130,6 +130,25 @@ describe('offline, the recipe editors keep a draft on the device', () => {
     );
   });
 
+  it('text left in a tag box is no tag, in the draft kept or its upload (#383)', async () => {
+    const calls = api({ 'GET /api/tags': () => [200, []] });
+    await stored({ form: { ...emptyDraft(), title: 'Rye crackers' } });
+    const { router } = renderApp(`/drafts/${ID}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add tag' }));
+    const tag = screen.getByRole('textbox', { name: 'Tag 1' });
+    fireEvent.change(tag, { target: { value: 'Cris' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(tag).toHaveAttribute('aria-invalid', 'true'));
+    expect(router.state.location.pathname).toBe(`/drafts/${ID}`);
+
+    // Left without Done: the draft kept as typed holds no such tag, and is not sent.
+    fireEvent.click(screen.getByRole('link', { name: 'All drafts' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Upload Rye crackers' }));
+    expect(await screen.findByText(/open it to see what to fix/)).toBeInTheDocument();
+    expect((await getDraft(ID))?.form.tags).toMatchObject([{ name: '' }]);
+    expect(calls.filter((call) => call.method === 'POST')).toEqual([]);
+  });
+
   it('finds a recipe’s variant by name for a line, and keeps it in the draft', async () => {
     const ganache = recipeSummary({ id: 'r-ganache', title: 'Ganache' });
     const vegan = { id: 'v-vegan', name: 'Vegan ganache', recipe_id: 'r-ganache' };

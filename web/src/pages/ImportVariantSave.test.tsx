@@ -84,7 +84,7 @@ describe('a variant whose base is saved already', () => {
       .filter((li) => li.classList.contains('proposal-row'));
     expect(rows).toHaveLength(6);
     expect(rows[0]).toHaveTextContent('Added · where it goes is a guess2 Lemon');
-    expect(rows[1]).toHaveTextContent('Kept from the base200 g Plain flour');
+    expect(rows[1]).toHaveTextContent('Kept from the original recipe200 g Plain flour');
     expect(section()).toHaveTextContent(
       'The source says "Add the zest of 2 lemons.": check the proposal does this.',
     );
@@ -140,7 +140,7 @@ describe('a variant whose base is saved already', () => {
     );
     renderApp('/imports/j-lemon');
     await screen.findByText('Added');
-    fireEvent.change(screen.getByLabelText('In the base, this ingredient is'), {
+    fireEvent.change(screen.getByLabelText('In the original recipe, this ingredient is'), {
       target: { value: 'b-butter' },
     });
     const row = (await screen.findByText('Replaced')).closest('li')!;
@@ -269,7 +269,7 @@ describe('a variant whose base is still in review (#378)', () => {
 
     // None picked yet: nothing is asked for.
     expect(calls.some((c) => c.path.endsWith('/variant-proposal'))).toBe(false);
-    fireEvent.change(screen.getByLabelText('Saved recipe to be its base'), {
+    fireEvent.change(screen.getByLabelText('Saved recipe to be the original recipe'), {
       target: { value: 'r-old' },
     });
     fireEvent.click(await within(section()).findByRole('button', { name: 'Save as a variant' }));
@@ -277,6 +277,38 @@ describe('a variant whose base is still in review (#378)', () => {
     expect(
       calls.find((c) => c.path === '/api/imports/j-lemon/save-as-variant')?.body,
     ).toMatchObject({ base_recipe_id: 'r-old', updated_at: LEMON_AT });
+  });
+
+  it('“Done” stops at text left in a tag box, and no blank tag is stored (#383)', async () => {
+    const calls = fakeApi(
+      routes({
+        'GET /api/tags': () => [200, []],
+        'PUT /api/imports/j-lemon/draft': (body) => [
+          200,
+          { ...job('j-lemon', body as Draft), updated_at: '2026-12-01T11:00:00Z' },
+        ],
+      }),
+    );
+    const { router } = renderApp('/imports/j-lemon');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add tag' }));
+    const tag = screen.getAllByRole('textbox', { name: /^Tag \d+$/ }).at(-1)!;
+    fireEvent.change(tag, { target: { value: 'Citrus thing' } });
+    fireEvent.click(screen.getByRole('link', { name: 'Done' }));
+    await waitFor(() => expect(tag).toHaveAttribute('aria-invalid', 'true'));
+    expect(tag).toHaveFocus();
+    expect(tag).toHaveValue('Citrus thing');
+    expect(router.state.location.pathname).toBe('/imports/j-lemon');
+
+    // Kept by itself meanwhile, without a tag of no name.
+    await screen.findByText('Progress kept.');
+    const kept = calls.filter((c) => c.method === 'PUT').map((c) => (c.body as Draft).tags ?? []);
+    expect(kept.flat().map((t) => t.name)).not.toContain('');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Create tag “Citrus thing”' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Done' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/imports/j-base'));
+    const last = calls.filter((c) => c.method === 'PUT').at(-1)?.body as Draft;
+    expect(last.tags?.map((t) => t.name)).toContain('Citrus thing');
   });
 
   it('keeps what is typed by itself', async () => {

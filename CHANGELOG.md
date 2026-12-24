@@ -7,7 +7,19 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- A recipe can be deleted, with "Delete recipe" at the bottom of its edit page (#340). It asks first, naming what goes with it: its photo, its step photos, and the import it came from with its stored original. While the recipe has variants, or another recipe or variant uses it, the button is off and says which. A recipe saved elsewhere since the page opened is shown again before it can be deleted.
 - A shopping list can be scaled to any of a recipe's yields, as the recipe page can (#342): "24 cupcakes" of a cake that makes 2 layers or 18 cupcakes, on the recipe's own list and for each recipe on the list across several. "Add to list" keeps such a target as it is, "makes 24 cupcakes", instead of turning it into a factor.
+
+### Changed
+- The recipe a variant changes is called "Original" or "the original recipe" on every screen and in messages, where it was "Base recipe" or "the base" (#388). Where a message about an import could mean either that recipe or what was imported, the second is now "the document".
+
+### Fixed
+- Text left in a tag box when you save no longer becomes a tag, and with it a shelf: saving, or "Done" in a draft or an import's review, points at the box. Text is taken as a new tag only when you press "Create tag" under it (#383).
+- A draft's photo is no longer stuck on the device when its recipe was saved elsewhere before the photo was uploaded. A photo the recipe was given meanwhile is replaced only if you try again after being told (#404).
+- A server error at Claude, or no connection to it, no longer counts against the monthly cap: only a call that may have been charged (a time-out, a reply cut off) does (#361).
+- Changing a recipe's yield to or from a weight no longer silently changes how much of it another recipe takes when it also has a measured weight (#407): the edit is refused, saying the two weights that differ, the one that keeps the amounts if there is one, and the recipes that take it. Two weights within 1% count as the same. Setting or clearing a variant's measured weight is checked the same way.
+- An import saved with its variations, or as a variant of another import, no longer shows an amount like "1/2 tsp (3g)" beside the unit "g" when the recipe is edited (#403): it is saved as "3", as the review form does.
+- The review of an imported variant says the unit in "Was: 175 g flour" and "Now: 200 g flour", and in the lines it could not read, when the unit is only in the unit field (#429). An amount taken from brackets reads as that amount, "3 g" for "1/2 tsp (3g)".
 
 ## [0.7.1] - 2026-12-24
 

@@ -168,7 +168,7 @@ export function RecipeViewPage() {
         )}
         {variantId !== undefined && (
           <p>
-            <Link to={`/recipes/${recipeId}`}>Open the base recipe</Link>
+            <Link to={`/recipes/${recipeId}`}>Open the original recipe</Link>
           </p>
         )}
         {view.error.status === 409 && variantId === undefined && (
@@ -314,7 +314,7 @@ export function RecipeViewPage() {
           url={recipe.photo_url}
           title={asVariant?.photo_is_base ? recipe.title : title}
           // The variant has no photo of its own: the base's stands in, and says so (#176).
-          caption={asVariant?.photo_is_base ? 'Photo of the base recipe' : null}
+          caption={asVariant?.photo_is_base ? 'Photo of the original recipe' : null}
         />
         <div className="recipe-title">
           <h1 dir="auto">{title}</h1>
@@ -861,6 +861,7 @@ function failureText(error: unknown, offline: boolean): string {
       ? `This recipe cannot be scaled that way: ${stopped(reason)}`
       : 'This recipe cannot be scaled that way.';
   }
+  if (status === 404) return 'This is no longer on the server: it was deleted.';
   return checkServer('Could not load the recipe', 'reload');
 }
 
