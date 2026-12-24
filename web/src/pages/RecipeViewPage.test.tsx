@@ -1506,9 +1506,9 @@ describe('extra yields (#257)', () => {
     expect(
       await screen.findByRole('button', { name: 'Scale: to 36 cupcakes' }),
     ).toBeInTheDocument();
-    const last = viewRequests(fetchMock).at(-1)!;
-    expect(last.get('yield_amount')).toBe('36');
-    expect(last.get('yield_unit')).toBe('cupcakes');
+    // The button is named from what was typed, before the request for it goes out: wait for that request.
+    await waitFor(() => expect(viewRequests(fetchMock).at(-1)?.get('yield_amount')).toBe('36'));
+    expect(viewRequests(fetchMock).at(-1)?.get('yield_unit')).toBe('cupcakes');
     const menu = await openMenu('More actions');
     expect(menu.getByRole('menuitem', { name: 'Shopping list for this recipe' })).toHaveAttribute(
       'href',
