@@ -240,7 +240,7 @@ class DeletedImport(NamedTuple):
     """An import job deleted with a recipe: 'url', 'file' or 'text', and its file's name or its page's host."""
 
     source_kind: str
-    name: str | None  # none for typed text
+    name: str | None  # none for typed text or an unnamed file
 
 
 class Deletion(NamedTuple):

@@ -12,7 +12,9 @@ export function deletionQuestion(
   if (step_photos > 0) goes.push(plural(step_photos, 'step photo'));
   if (imports.length > 0) {
     // More than one: a variant it had was imported too, and that import is kept with the recipe.
-    const names = imports.map((one) => (one.name === null ? 'typed text' : isolated(one.name)));
+    const names = imports.map((one) =>
+      one.name !== null ? isolated(one.name) : one.source_kind === 'text' ? 'typed text' : 'a file',
+    );
     const what = imports.length === 1 ? 'its import' : `its ${imports.length} imports`;
     goes.push(`${what} (${names.join(', ')})`);
   }

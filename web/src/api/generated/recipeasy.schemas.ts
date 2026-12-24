@@ -745,7 +745,7 @@ export const DeletedImportOutSourceKind = {
  */
 export interface DeletedImportOut {
   source_kind: DeletedImportOutSourceKind;
-  /** Its file's name, or its page's host; null for typed text */
+  /** Its file's name, or its page's host; null for typed text or an unnamed file */
   name: string | null;
 }
 

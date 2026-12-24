@@ -7726,7 +7726,7 @@
               }
             ],
             "title": "Name",
-            "description": "Its file's name, or its page's host; null for typed text"
+            "description": "Its file's name, or its page's host; null for typed text or an unnamed file"
           }
         },
         "type": "object",

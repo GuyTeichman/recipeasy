@@ -318,7 +318,7 @@ class DeletedImportOut(BaseModel):
     """An import deleted with a recipe."""
 
     source_kind: Literal['url', 'file', 'text']
-    name: str | None = Field(description="Its file's name, or its page's host; null for typed text")
+    name: str | None = Field(description="Its file's name, or its page's host; null for typed text or an unnamed file")
 
 
 class RecipeDeletionOut(BaseModel):

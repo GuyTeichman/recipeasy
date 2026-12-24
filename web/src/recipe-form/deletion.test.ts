@@ -62,6 +62,13 @@ describe('the question before deleting a recipe (#340)', () => {
     );
   });
 
+  it('calls a file that came without a name a file', () => {
+    const imports: RecipeDeletionOut['imports'] = [{ source_kind: 'file', name: null }];
+    expect(deletionQuestion('Oat bake', { ...NOTHING, imports, originals: 1 }, false)).toContain(
+      '• its import (a file)',
+    );
+  });
+
   it('counts several imports, of the recipe and of variants it had, and their originals', () => {
     const imports: RecipeDeletionOut['imports'] = [
       { source_kind: 'url', name: 'example.com' },
