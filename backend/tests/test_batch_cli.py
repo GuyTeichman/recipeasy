@@ -30,6 +30,11 @@ RECIPE_PAGE = (
 )
 # The drizzle again, naming its photo the way schema.org pages do (#220).
 PHOTO_PAGE = RECIPE_PAGE.replace(b'"name":', b'"image": "https://cdn.cakes.example/drizzle.jpg", "name":')
+# Without recipe data, naming its photo only in og:image (#433).
+OG_PAGE = (
+    b'<html><head><meta property="og:image" content="https://cdn.cakes.example/plain.jpg"></head>'
+    b'<body><h1>Invented plain cake</h1><p>Mix and bake.</p></body></html>'
+)
 BLOG_PAGE = b'<html><body><h1>Invented news</h1><p>Nothing to cook here.</p></body></html>'
 
 
@@ -45,7 +50,7 @@ def no_real_network(monkeypatch):
 
 
 def site(request: httpx.Request) -> httpx.Response:
-    pages = {'/recipe': RECIPE_PAGE, '/blog': BLOG_PAGE, '/photo-recipe': PHOTO_PAGE}
+    pages = {'/recipe': RECIPE_PAGE, '/blog': BLOG_PAGE, '/photo-recipe': PHOTO_PAGE, '/og': OG_PAGE}
     if request.url.path in pages:
         body = httpx.ByteStream(pages[request.url.path])
         return httpx.Response(200, headers={'content-type': 'text/html; charset=utf-8'}, stream=body)
@@ -333,6 +338,22 @@ def test_a_captured_page_offers_the_photo_it_names(data_dir):
     assert json.loads(row['draft'])['title'] == 'Invented lemon drizzle'
     assert row['suggested_photo_note'] is None
     assert row['photo'] is None  # offered, never applied
+    with Image.open(data_dir / row['suggested_photo']) as kept:
+        assert kept.size == (60, 40)
+
+
+def test_a_captured_page_without_recipe_data_offers_its_photo_too(data_dir):
+    asked = []
+
+    def fake_image(url):
+        asked.append(url)
+        return FetchedPage(url, 'image/jpeg', None, jpeg())
+
+    capture_with(data_dir, 'https://cakes.example/og', fetch_image=fake_image)
+
+    assert asked == ['https://cdn.cakes.example/plain.jpg']
+    (row,) = jobs(data_dir)
+    assert row['draft'] is None and row['suggested_photo_note'] is None
     with Image.open(data_dir / row['suggested_photo']) as kept:
         assert kept.size == (60, 40)
 

@@ -13,9 +13,11 @@ a photo the app wrote. It is only ever offered: the cook accepts it (it becomes 
   over no image, or over one drawn turned, gives no suggestion.
 - **A page's step photos (a URL import, #310):** those its recipe data names for a step, or its article shows beside the
   step's words (`domain/article.py`), fetched the same way, a few at once, all within one time limit.
-- **A page's own photo (a URL import):** the `image_url` its schema.org data or og:image names, fetched when the page
-  is captured, through the same fetcher and its rules (public addresses only, each redirect checked again, bytes and
-  time limited). A fetch that fails gives no suggestion and a quiet note; it never holds up the import.
+- **A page's own photo (a URL import):** the one its schema.org Recipe data names (the draft's `image_url`), else the
+  one the page names or shows as its own (`domain/page_photo.py`, #433: its link preview tags such as `og:image`, its
+  Article or WebPage data, then the first photo in its article). Fetched when the page is captured, through the same
+  fetcher and its rules (public addresses only, each redirect checked again, bytes and time limited). A fetch that
+  fails gives no suggestion and a quiet note; it never holds up the import.
 
 When a box was given but no photo is cut, `NoSuggestion` says why in a line for the log (never the image, never the
 reply's text): the cook sees nothing, but a re-read that offers nothing can be diagnosed.

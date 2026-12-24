@@ -7,6 +7,7 @@ The happy paths are flows (`integration/test_flow_import_step_photos.py`); these
 import io
 import json
 import threading
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
@@ -420,7 +421,7 @@ def test_photos_never_go_to_another_recipe_the_model_lists_first(client, extract
 
 @pytest.mark.parametrize('data', [True, False])
 def test_a_page_read_again_keeps_photos_where_the_cook_moved_them(client, extractor, conn, data_dir, data):
-    page = web_page(told('one', 'two'))
+    page = web_page(told('one', 'two'), image=DISH)
     if not data:  # drafted from its readable text instead
         lines = '<h2>Ingredients</h2><ul><li>200 g flour</li><li>3 eggs</li><li>100 g honey</li></ul>'
         method = ''.join(f'<p>{text}</p>' for text in WORDS)
@@ -564,6 +565,7 @@ def test_a_reading_that_cannot_be_stored_leaves_no_file(client, extractor, data_
 # ---- a web page's own (its recipe data, its article) ----
 
 SITE = 'https://kitchen.example/'
+DISH = f'{SITE}dish.png'  # so that the article's first photo is not offered as the dish's (#433)
 WORDS = ['Whisk the eggs with the honey until pale.', 'Fold in the flour and bake for 40 minutes.']
 
 
@@ -602,11 +604,11 @@ def picture(url) -> FetchedPage:
 def test_a_steps_own_photo_in_the_recipe_data_is_used_before_the_articles(client, conn, data_dir):
     asked = []
     own = {'@type': 'HowToStep', 'text': WORDS[0], 'image': {'@type': 'ImageObject', 'url': f'{SITE}own.png'}}
-    page = web_page(told('one', 'two'), [own, WORDS[1]])
+    page = web_page(told('one', 'two'), [own, WORDS[1]], image=DISH)
 
     job = captured(conn, data_dir, page, lambda url: asked.append(url) or picture(url))
 
-    assert sorted(asked) == [f'{SITE}own.png', f'{SITE}two.png']
+    assert sorted(asked) == [DISH, f'{SITE}own.png', f'{SITE}two.png']
     assert [len(step['photos']) for step in job.draft['steps']] == [1, 1]
     assert not any(photo.best_guess or photo.accepted for photo in job.step_photos)
 
@@ -635,6 +637,35 @@ def test_no_photo_named_for_the_dish_is_a_step_photo(client, conn, data_dir, nam
     assert [len(step['photos']) for step in job.draft['steps']] == [0, 1]
 
 
+@pytest.mark.parametrize('preview', [True, False])
+def test_the_photo_offered_as_the_dishs_when_the_recipe_data_names_none_is_no_step_photo(
+    client, conn, data_dir, preview
+):
+    # The first step's photo is what the page previews itself with, or the first its article shows (#433).
+    asked = []
+    own = {'@type': 'HowToStep', 'text': WORDS[0], 'image': f'{SITE}one.png'}
+    page = web_page(told('one', 'two'), [own, WORDS[1]])
+    if preview:
+        page = replace(page, body=f'<meta property="og:image" content="{SITE}one.png">'.encode() + page.body)
+
+    job = captured(conn, data_dir, page, lambda url: asked.append(url) or picture(url))
+
+    assert sorted(asked) == [f'{SITE}one.png', f'{SITE}two.png']
+    assert job.suggested_photo is not None
+    assert [len(step['photos']) for step in job.draft['steps']] == [0, 1]
+
+
+def test_a_page_whose_photo_cannot_be_looked_for_is_still_captured(client, conn, data_dir, monkeypatch):
+    def fail(*args):
+        raise RuntimeError('invented')
+
+    monkeypatch.setattr(import_capture, 'page_photo', fail)
+    job = captured(conn, data_dir, web_page(told('one', 'two')), picture)
+    assert job.draft['title'] == 'Invented honey cake'
+    assert (job.suggested_photo, job.suggested_photo_note) == (None, None)
+    assert [len(step['photos']) for step in job.draft['steps']] == [1, 1]
+
+
 def test_a_step_made_of_directions_keeps_its_own_photo(client, conn, data_dir):
     asked = []
     parts = [{'@type': 'HowToDirection', 'text': text} for text in WORDS]
@@ -654,10 +685,10 @@ def test_a_step_photo_that_fails_costs_only_itself(client, conn, data_dir):
             raise FetchError('the site answered with status 404')
         return picture(url)
 
-    job = captured(conn, data_dir, web_page(told('one', 'two')), fetch)
+    job = captured(conn, data_dir, web_page(told('one', 'two'), image=DISH), fetch)
 
     assert [len(step['photos']) for step in job.draft['steps']] == [0, 1]
-    assert job.suggested_photo_note is None and files(data_dir) == 1
+    assert job.suggested_photo_note is None and files(data_dir) == 2  # and the dish's
 
 
 def test_a_slow_site_holds_a_capture_only_so_long(client, conn, data_dir, monkeypatch):
@@ -670,7 +701,7 @@ def test_a_slow_site_holds_a_capture_only_so_long(client, conn, data_dir, monkey
         return picture(url)
 
     try:
-        job = captured(conn, data_dir, web_page(told('one', 'two')), fetch)
+        job = captured(conn, data_dir, web_page(told('one', 'two'), image=DISH), fetch)
         assert not release.is_set() and [len(step['photos']) for step in job.draft['steps']] == [0, 1]
     finally:
         release.set()
@@ -682,8 +713,9 @@ def test_an_article_that_cannot_be_read_never_fails_the_capture(client, conn, da
         raise RuntimeError('invented')
 
     monkeypatch.setattr(import_capture, broken, fail)
-    job = captured(conn, data_dir, web_page(told('one', 'two')), picture)
-    assert job.draft['title'] == 'Invented honey cake' and job.step_photos == () and files(data_dir) == 0
+    job = captured(conn, data_dir, web_page(told('one', 'two'), image=DISH), picture)
+    assert job.draft['title'] == 'Invented honey cake' and job.step_photos == ()
+    assert files(data_dir) == 1  # the dish's
 
 
 def test_photos_are_not_put_on_a_draft_changed_while_they_were_fetched(client, conn, data_dir):
@@ -694,8 +726,9 @@ def test_photos_are_not_put_on_a_draft_changed_while_they_were_fetched(client, c
             answer(client.put(f'/api/imports/{job["id"]}/draft', json=draft | {'steps': draft['steps'][1:]}))
         return picture(url)
 
-    job = captured(conn, data_dir, web_page(told('one', 'two')), fetch)
-    assert len(job.draft['steps']) == 1 and job.step_photos == () and files(data_dir) == 0
+    job = captured(conn, data_dir, web_page(told('one', 'two'), image=DISH), fetch)
+    assert len(job.draft['steps']) == 1 and job.step_photos == ()
+    assert files(data_dir) == 1  # the dish's
 
 
 def test_a_private_address_in_an_article_is_never_reached(client, conn, data_dir):
@@ -711,5 +744,5 @@ def test_a_private_address_in_an_article_is_never_reached(client, conn, data_dir
         refused.append(str(error.value))
         raise error.value
 
-    job = captured(conn, data_dir, web_page(article), fetch)
+    job = captured(conn, data_dir, web_page(article, image=DISH), fetch)
     assert len(refused) == 1 and [len(step['photos']) for step in job.draft['steps']] == [0, 1]
