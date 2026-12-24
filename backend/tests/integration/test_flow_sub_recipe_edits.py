@@ -386,6 +386,68 @@ def test_a_yield_and_a_measured_weight_within_a_scales_rounding_are_one_weight(
     assert taken(client, pie) == (pytest.approx(takes[0], rel=1e-5), takes[1])
 
 
+def weighing(name, grams):
+    return {'name': name, 'operations': [{'op': 'set_meta', 'measured_weight_g': grams}]}
+
+
+def test_no_weight_is_suggested_that_the_variant_a_line_takes_would_not_follow(client):
+    # 250 g of the 500 g yield is half. The variant's own 1000 g stays whatever the recipe's is: a quarter.
+    dough = weighed_dough(client, **IN_GRAMS, measured_weight_g=1000)
+    path = f'/api/recipes/{dough["id"]}'
+    variant = post(client, f'{path}/variants', weighing('Rye', 1000))
+    pie = pie_of(client, dough, '250 g', variant['id'])
+    refused = put(client, path, replace_body(dough, **IN_LAYERS), status=409)
+    assert refused['detail'] == (
+        "'Invented pie' takes an amount of 'Invented dough' that would not mean the same with its new yield: the whole "
+        "recipe counted as 500 g (its yield) and would count as 1000 g (the variant's measured weight). Change that "
+        'recipe first (a multiple, unit "x", works with any yield)'
+    )
+    put(client, path, replace_body(dough, **IN_LAYERS, measured_weight_g=500), status=409)
+    assert taken(client, pie) == (0.5, '240 g')
+
+
+def test_no_weight_is_suggested_when_no_one_weight_keeps_every_amount(client):
+    # 250 g is half of the recipe, weighed at 500 g, and a quarter of its variant, weighed at 1000 g.
+    dough = weighed_dough(client, **IN_LAYERS, measured_weight_g=500)
+    path = f'/api/recipes/{dough["id"]}'
+    variant = post(client, f'{path}/variants', weighing('Rye', 1000))
+    of_base = pie_of(client, dough, '250 g')
+    line = {'sub_recipe_id': dough['id'], 'quantity_text': '250 g', 'unit': 'g', 'sub_recipe_variant_id': variant['id']}
+    of_variant = post(client, '/api/recipes', {'title': 'Invented rye pie', 'lines': [line]})
+    for grams, refused_title, cause in (
+        (500, 'Invented rye pie', "1000 g (the variant's measured weight) and would count as 500 g (its yield)"),
+        (1000, 'Invented pie', '500 g (its measured weight) and would count as 1000 g (its yield)'),
+    ):
+        refused = put(client, path, replace_body(dough, yield_quantity=grams, yield_unit='g'), status=409)
+        assert refused['detail'] == (
+            f"'{refused_title}' takes an amount of 'Invented dough' that would not mean the same with its new yield: "
+            f'the whole recipe counted as {cause}. Change that recipe first (a multiple, unit "x", works with any '
+            'yield)'
+        )
+    assert (taken(client, of_base), taken(client, of_variant)) == ((0.5, '240 g'), (0.25, '120 g'))
+
+
+@pytest.mark.parametrize(
+    ('base_grams', 'status', 'takes'),
+    [
+        # 300 g of the variant's 1000 g is 0.3; of 1004 g 0.2988, 143.4 g of flour; of 1010 g 0.99% less, 142.6 g.
+        (1004, 200, (300 / 1004, '143 g')),
+        (1010, 200, (300 / 1010, '143 g')),
+        (1011, 409, (0.3, '144 g')),  # 1.09% less
+        (992, 200, (300 / 992, '145 g')),  # 0.8% more: 145.2 g
+        (989, 409, (0.3, '144 g')),  # 1.1% more
+    ],
+)
+def test_a_variants_weight_cleared_onto_the_bases_within_a_scales_rounding_is_saved(client, base_grams, status, takes):
+    dough = weighed_dough(client, **IN_LAYERS, measured_weight_g=base_grams)
+    variants = f'/api/recipes/{dough["id"]}/variants'
+    variant = post(client, variants, weighing('Rye', 1000))
+    pie = pie_of(client, dough, '300 g', variant['id'])
+    assert taken(client, pie) == (0.3, '144 g')
+    put(client, f'{variants}/{variant["id"]}', {'name': 'Rye', 'operations': []}, status=status)
+    assert taken(client, pie) == takes
+
+
 def test_clearing_a_variants_own_weight_is_refused_when_its_bases_would_change_what_a_line_takes(client):
     # 300 g of the variant's own 1000 g is 0.3 of it, 144 g of flour; of the base's 800 g it is 0.375, 180 g.
     dough = weighed_dough(client, **IN_LAYERS, measured_weight_g=800)
@@ -400,7 +462,8 @@ def test_clearing_a_variants_own_weight_is_refused_when_its_bases_would_change_w
     refused = put(client, f'{variants}/{weighed["id"]}', body(), status=409)
     assert refused['detail'] == (
         "'Invented pie' takes an amount of variant 'Weighed' of 'Invented dough' that would not mean the same with its "
-        'new measured weight: the whole recipe counted as 1000 g (its measured weight) and would count as 800 g (the '
+        "new measured weight: the whole recipe counted as 1000 g (the variant's measured weight) and would count as "
+        '800 g (the '
         "base recipe's measured weight). A measured weight of 1000 g keeps the amounts; or change that recipe first "
         '(a multiple, unit "x", works with any yield)'
     )
@@ -432,7 +495,8 @@ def test_a_variants_weight_set_or_cleared_beside_an_extra_weight_is_refused_when
     refused = put(client, f'{variants}/{weighed["id"]}', body('Weighed'), status=409)
     assert refused['detail'] == (
         "'Invented pie' takes an amount of variant 'Weighed' of 'Invented dough' that would not mean the same with its "
-        'new measured weight: the whole recipe counted as 1000 g (its measured weight) and would count as 900 g (its '
+        "new measured weight: the whole recipe counted as 1000 g (the variant's measured weight) and would count as "
+        '900 g (its '
         'yield). A measured weight of 1000 g keeps the amounts; or change that recipe first (a multiple, unit "x", '
         'works with any yield)'
     )
