@@ -361,7 +361,7 @@ export function SaveAsVariant({
         {base !== 'linked' && (
           <>
             <label htmlFor={`${id}-recipe`} className="sr-only">
-              Saved recipe to be the original
+              Saved recipe to be the original recipe
             </label>
             <select
               id={`${id}-recipe`}

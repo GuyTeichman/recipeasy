@@ -269,7 +269,7 @@ describe('a variant whose base is still in review (#378)', () => {
 
     // None picked yet: nothing is asked for.
     expect(calls.some((c) => c.path.endsWith('/variant-proposal'))).toBe(false);
-    fireEvent.change(screen.getByLabelText('Saved recipe to be the original'), {
+    fireEvent.change(screen.getByLabelText('Saved recipe to be the original recipe'), {
       target: { value: 'r-old' },
     });
     fireEvent.click(await within(section()).findByRole('button', { name: 'Save as a variant' }));

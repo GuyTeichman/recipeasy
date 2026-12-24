@@ -365,7 +365,7 @@ def _base(
         except NotFoundError:
             raise InvalidFieldError(
                 ('base_recipe_id',),
-                'the import this draft was read as a variant of is gone: pick a saved recipe as the original',
+                'the import this draft was read as a variant of is gone: pick a saved recipe as the original recipe',
             ) from None
         if base_job.status == 'saved' and base_job.recipe_id is not None:
             base_recipe_id, base_import_id = base_job.recipe_id, None
