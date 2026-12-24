@@ -66,10 +66,14 @@ def test_a_step_photo_of_the_finished_dish_becomes_the_recipes_photo(page: Page,
     expect(page.get_by_role('button', name='Remove photo 1 of step 4')).to_be_visible()
 
     page.get_by_label('Where to move photo 1 of step 4').select_option(label='Use as the recipe’s photo')
+    # The page's own photo is still only suggested (#433): it goes, so the cook is asked first.
+    asked = []
+    page.once('dialog', lambda dialog: (asked.append(dialog.message), dialog.accept()))
     page.get_by_role('button', name='Move photo 1 of step 4', exact=True).click()
 
-    own = page.get_by_role('img', name='Photo of Invented seeded honey bread')
+    own = page.get_by_role('img', name='Photo of Invented seeded honey bread', exact=True)
     expect(own).to_be_visible()
+    assert asked == ['Use this as the recipe’s photo? The one suggested for it is deleted, not kept anywhere.']
     expect(page.get_by_role('img', name='Suggested photo 1 of step 4')).to_have_count(0)
     expect(page.get_by_role('group', name='Photos for step 4')).to_be_focused()
     expect(page.get_by_role('textbox', name='Step 4')).to_have_value(re.compile('sounds hollow'))
