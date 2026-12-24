@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { RecipeReplace } from '../api/generated/recipeasy.schemas';
 import { openMore } from '../test/lines';
@@ -1226,13 +1226,14 @@ describe('RecipeForm: the ingredient line card', () => {
     expect(oats.getByRole('group', { name: 'Ingredient' })).toHaveTextContent('oats');
     const more = oats.getByRole('button', { name: 'More for line 1' });
     expect(more).toHaveAttribute('aria-expanded', 'false');
-    for (const label of ['Size', 'Group']) expect(oats.queryByLabelText(label)).toBeNull();
+    expect(oats.queryByLabelText('Size')).toBeNull();
     expect(oats.queryByRole('button', { name: /^(Move|Remove) line/ })).toBeNull();
 
     fireEvent.click(more);
     expect(more).toHaveAttribute('aria-expanded', 'true');
     const panel = within(oats.getByRole('group', { name: 'More for line 1' }));
-    for (const label of ['Size', 'Group']) expect(panel.getByLabelText(label)).toBeVisible();
+    expect(panel.getByLabelText('Size')).toBeVisible();
+    expect(panel.queryByLabelText('Group')).toBeNull(); // its heading names it
     expect(panel.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
       'Move line 1 up',
       'Move line 1 down',
@@ -1258,16 +1259,44 @@ describe('RecipeForm: the ingredient line card', () => {
         status: 422,
         info: {
           detail: [
-            { type: 'value_error', loc: ['body', 'lines', 1, 'group_label'], msg: 'too long' },
+            { type: 'value_error', loc: ['body', 'lines', 1, 'item_size'], msg: 'not a size' },
           ],
         },
       });
     });
     renderForm(flapjack(), onSubmit);
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    const group = await lineOf(2).findByLabelText('Group');
-    await waitFor(() => expect(group).toHaveFocus());
-    expect(group).toHaveAccessibleDescription('Too long.');
+    const size = await lineOf(2).findByLabelText('Size');
+    await waitFor(() => expect(size).toHaveFocus());
+    expect(size).toHaveAccessibleDescription('Not a size.');
+    // It cannot be closed on an error, and its button says so.
+    const more = lineOf(2).getByRole('button', { name: 'More for line 2' });
+    expect(more).toHaveAttribute('aria-expanded', 'true');
+    expect(more).toBeDisabled();
+    // Answered, it stays open under the cook's hands, and closes again.
+    type(size, 'l');
+    expect(size).toBeVisible();
+    expect(more).toBeEnabled();
+    fireEvent.click(more);
+    expect(lineOf(2).queryByLabelText('Size')).toBeNull();
+  });
+
+  it('shows what was refused of a group’s name at its heading', async () => {
+    const onSubmit = vi.fn<Submit>(async () => {
+      throw Object.assign(new Error(), {
+        status: 422,
+        info: {
+          detail: [
+            { type: 'value_error', loc: ['body', 'lines', 1, 'group_label'], msg: 'too long' },
+          ],
+        },
+      });
+    });
+    renderForm(grouped(), onSubmit);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const heading = screen.getByRole('textbox', { name: 'Group heading above line 1' });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(heading).toHaveAccessibleDescription('Too long.');
   });
 
   it('puts the cook in a new line’s amount', () => {
@@ -1425,9 +1454,8 @@ describe('RecipeForm: the ingredient line card', () => {
   it('moves a line past a heading into the group on its other side, and says so', async () => {
     const onSubmit = renderForm(grouped());
     openMore(2);
-    const down = screen.getByRole('button', { name: 'Move line 2 down' });
-    fireEvent.click(down);
-    expect(down).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Move line 2 down' }));
+    expect(screen.getByRole('button', { name: 'Move line 2 down' })).toHaveFocus();
     expect(screen.getByText('Line 2 is now in Topping.')).toHaveAttribute('role', 'status');
     expect((await save(onSubmit)).map((l) => [l.id, l.group_label])).toEqual([
       ['a', 'Base'],
@@ -1436,11 +1464,78 @@ describe('RecipeForm: the ingredient line card', () => {
     ]);
   });
 
-  it('sets one line’s group behind its ⋯', async () => {
-    const onSubmit = renderForm(flapjack());
-    openMore(2);
-    type(lineOf(2).getByLabelText('Group'), 'Topping');
-    expect(headings()).toEqual(['Topping']);
-    expect((await save(onSubmit)).map((l) => l.group_label)).toEqual([null, 'Topping']);
+  it('keeps ⋯ open on a line moved into another group', () => {
+    renderForm(grouped());
+    openMore(3);
+    fireEvent.click(screen.getByRole('button', { name: 'Move line 3 up' }));
+    expect(screen.getByRole('button', { name: 'Move line 3 up' })).toHaveFocus();
+    expect(headings()).toEqual(['Base']);
+  });
+
+  it('puts each group’s lines in a list of their own, named after it, its heading outside', () => {
+    const draft = grouped();
+    draft.lines.unshift({ ...draft.lines[0]!, key: 'z', id: 'z', groupLabel: '' });
+    renderForm(draft);
+    const lists = ['Ingredients', 'Base', 'Topping'].map((name) =>
+      screen.getByRole('list', { name }),
+    );
+    expect(lists.map((list) => within(list).getAllByRole('listitem').length)).toEqual([1, 2, 1]);
+    expect(lists.map((list) => within(list).queryAllByRole('textbox', { name: /^Group/ }))).toEqual(
+      [[], [], []],
+    );
+    expect(lists.map((list) => list.getAttribute('start'))).toEqual(['1', '2', '4']);
+  });
+
+  it('removes a heading left without a name, and says where its lines are', async () => {
+    const onSubmit = renderForm(grouped());
+    fireEvent.click(screen.getByRole('button', { name: 'Add group heading' }));
+    const heading = screen.getByRole('textbox', { name: 'Group heading above line 4' });
+    expect(heading).toHaveFocus();
+    // Not while its own ✕ is gone to, only once it is left.
+    act(() =>
+      screen.getByRole('button', { name: 'Remove the group heading above line 4' }).focus(),
+    );
+    expect(headings()).toEqual(['Base', 'Topping', '']);
+    act(() => amount(4).focus());
+    expect(headings()).toEqual(['Base', 'Topping']);
+    expect(amount(4)).toHaveFocus();
+    expect(
+      screen.getAllByText('A heading needs a name. The lines under it are in Topping now.'),
+    ).toHaveLength(2); // where it stood, and said to who cannot see that
+    type(lineOf(4).getByRole('combobox', { name: 'Ingredient' }), 'oat');
+    fireEvent.click(await lineOf(4).findByRole('option', { name: 'oats' }));
+    expect((await save(onSubmit)).map((l) => l.group_label)).toEqual([
+      'Base',
+      'Base',
+      'Topping',
+      'Topping',
+    ]);
+  });
+
+  it('makes one group of two headings in a row with one name, and says so', async () => {
+    const onSubmit = renderForm(grouped());
+    const topping = screen.getByRole('textbox', { name: 'Group heading above line 3' });
+    act(() => topping.focus());
+    type(topping, 'Base');
+    expect(headings()).toEqual(['Base', 'Base']); // it may become another name yet
+    expect(fireEvent.keyDown(topping, { key: 'Enter' })).toBe(false);
+    expect(headings()).toEqual(['Base']);
+    expect(amount(3)).toHaveFocus();
+    expect(screen.getAllByText('Two headings in a row were Base: they are one now.')).toHaveLength(
+      2,
+    );
+    expect((await save(onSubmit)).map((l) => l.group_label)).toEqual(['Base', 'Base', 'Base']);
+  });
+
+  it('changes nothing of a stored recipe whose last lines are in no group, looked at', async () => {
+    const draft = grouped();
+    draft.lines[2]!.groupLabel = '';
+    const onDirtyChange = vi.fn<(dirty: boolean) => void>();
+    renderForm(draft, undefined, { onDirtyChange });
+    expect(headings()).toEqual(['Base', '']);
+    act(() => screen.getByRole('textbox', { name: 'Group heading above line 3' }).focus());
+    act(() => amount(3).focus());
+    expect(headings()).toEqual(['Base', '']);
+    expect(onDirtyChange).not.toHaveBeenCalledWith(true);
   });
 });

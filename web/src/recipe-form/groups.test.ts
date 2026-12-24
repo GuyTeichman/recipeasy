@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { emptyLine, type LineDraft } from './draft';
-import { headedLines, moveLine, nameGroup, passHeading, removeHeading } from './groups';
+import {
+  headedLines,
+  lineGroups,
+  moveLine,
+  nameGroup,
+  removeHeading,
+  settleHeading,
+} from './groups';
 
 const line = (key: string, groupLabel = ''): LineDraft => ({ ...emptyLine(), key, groupLabel });
 const words = (lines: readonly LineDraft[]) => lines.map((l) => `${l.key}:${l.groupLabel}`);
@@ -23,6 +30,17 @@ describe('headedLines', () => {
   it('keeps a heading being typed, blank or the same as the one above it', () => {
     const lines = [line('a', 'Cake'), line('b', 'Cake'), line('c')];
     expect([...headedLines(lines, new Set(['b']))]).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('lineGroups', () => {
+  it('parts the lines at each heading, the first ones having none', () => {
+    const keys = (heads: string[]) =>
+      lineGroups(cake, new Set(heads)).map((group) => group.map((l) => l.key).join(''));
+    expect(keys(['a', 'c'])).toEqual(['ab', 'cd']);
+    expect(keys(['c'])).toEqual(['ab', 'cd']);
+    expect(keys([])).toEqual(['abcd']);
+    expect(lineGroups([], none)).toEqual([]);
   });
 });
 
@@ -52,39 +70,75 @@ describe('removeHeading', () => {
 
 describe('moveLine', () => {
   it('swaps two lines of one group', () => {
-    const moved = moveLine(cake, 1, -1, none);
+    const moved = moveLine(cake, 1, -1);
     expect(words(moved.lines)).toEqual(['b:Cake', 'a:Cake', 'c:Icing', 'd:Icing']);
     expect(moved.joined).toBeNull();
   });
 
   it('takes a line past a heading into the group on its other side, in its place', () => {
-    const up = moveLine(cake, 2, -1, none);
+    const up = moveLine(cake, 2, -1);
     expect(words(up.lines)).toEqual(['a:Cake', 'b:Cake', 'c:Cake', 'd:Icing']);
     expect(up.joined).toBe('Cake');
 
-    const down = moveLine(cake, 1, 1, none);
+    const down = moveLine(cake, 1, 1);
     expect(words(down.lines)).toEqual(['a:Cake', 'b:Icing', 'c:Icing', 'd:Icing']);
     expect(down.joined).toBe('Icing');
   });
-
-  it('keeps a heading not named yet where it stands', () => {
-    const lines = [line('a'), line('b'), line('c')];
-    // The heading is above b: b moved up leaves it above c; a moved down takes it.
-    const up = moveLine(lines, 1, -1, new Set(['b']));
-    expect([words(up.lines), [...up.added]]).toEqual([['a:', 'b:', 'c:'], ['c']]);
-    const down = moveLine(lines, 0, 1, new Set(['b']));
-    expect([words(down.lines), [...down.added]]).toEqual([['a:', 'b:', 'c:'], ['a']]);
-    // Within its group, the heading stays above whichever line is first.
-    const within = moveLine(lines, 2, -1, new Set(['b']));
-    expect([words(within.lines), [...within.added]]).toEqual([['a:', 'c:', 'b:'], ['c']]);
-  });
 });
 
-describe('passHeading', () => {
-  it('hands a removed line’s heading to the next line of its group', () => {
-    const lines = [line('a'), line('b'), line('c')];
-    expect([...passHeading(lines, 'b', new Set(['b']))]).toEqual(['c']);
-    expect([...passHeading(lines, 'c', new Set(['c']))]).toEqual([]);
-    expect([...passHeading(lines, 'b', new Set(['b', 'c']))]).toEqual(['c']);
+describe('settleHeading', () => {
+  /** What leaving the heading above `key` does, once it reads `name`; it read `from` before. */
+  const left = (lines: LineDraft[], key: string, name: string, from: string | null = 'Old') => {
+    const headed = new Set([...headedLines(lines, none), key]);
+    const settled = settleHeading(nameGroup(lines, key, name, headed), { key, from, headed });
+    return { ...settled, lines: words(settled.lines) };
+  };
+
+  it('keeps a heading with a name of its own', () => {
+    expect(left(cake, 'c', 'Glaze')).toEqual({
+      lines: ['a:Cake', 'b:Cake', 'c:Glaze', 'd:Glaze'],
+      gone: [],
+      why: null,
+      name: 'Glaze',
+    });
+  });
+
+  it('gives the lines of a heading left without a name to the group above, or to none', () => {
+    expect(left(cake, 'c', ' ')).toEqual({
+      lines: ['a:Cake', 'b:Cake', 'c:Cake', 'd:Cake'],
+      gone: ['c'],
+      why: 'unnamed',
+      name: 'Cake',
+    });
+    expect(left(cake, 'a', '')).toMatchObject({
+      lines: ['a:', 'b:', 'c:Icing', 'd:Icing'],
+      gone: ['a'],
+      name: '',
+    });
+    // One just added in the middle of a group.
+    expect(left(cake, 'd', '', null)).toMatchObject({
+      lines: ['a:Cake', 'b:Cake', 'c:Icing', 'd:Icing'],
+      gone: ['d'],
+      why: 'unnamed',
+      name: 'Icing',
+    });
+  });
+
+  it('makes one group of two in a row with one name, above or below', () => {
+    expect(left(cake, 'c', 'Cake ')).toMatchObject({ gone: ['c'], why: 'same', name: 'Cake' });
+    expect(left(cake, 'a', 'Icing')).toMatchObject({ gone: ['c'], why: 'same', name: 'Icing' });
+    const three = [line('a', 'Cake'), line('b', 'Icing'), line('c', 'Cake')];
+    expect(left(three, 'b', 'Cake')).toMatchObject({ gone: ['b', 'c'], why: 'same' });
+    expect(left(three, 'b', '')).toMatchObject({ gone: ['b', 'c'], why: 'unnamed' });
+  });
+
+  it('leaves the end of a group as it was stored: lines after it that are in none', () => {
+    const lines = [line('a', 'Cake'), line('b')];
+    expect(left(lines, 'b', '', '')).toEqual({
+      lines: ['a:Cake', 'b:'],
+      gone: [],
+      why: null,
+      name: '',
+    });
   });
 });

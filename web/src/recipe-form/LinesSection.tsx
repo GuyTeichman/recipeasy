@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
 import { ItemSize } from '../api/generated/recipeasy.schemas';
 import { SIZE_LABELS } from './lineLabel';
 import { AmountNote } from './AmountNote';
@@ -13,33 +13,62 @@ import {
   typedAmount,
 } from './draft';
 import { type FormTools, inputId } from './formTools';
-import { headedLines, moveLine, nameGroup, passHeading, removeHeading } from './groups';
+import {
+  headedLines,
+  lineGroups,
+  moveLine,
+  nameGroup,
+  type Naming,
+  removeHeading,
+  type Settled,
+  settleHeading,
+} from './groups';
 import { IngredientPicker } from './IngredientPicker';
 import { ItemActions } from './ItemActions';
 import type { RecipeFormProps } from './RecipeForm';
 import { UnitPicker } from './UnitPicker';
 import { findUnit, isMultiple } from './units';
+import { isolated } from '../text';
 
 export type LineParts = Pick<
   RecipeFormProps,
   'units' | 'catalogue' | 'readQuantity' | 'subRecipeVariant' | 'lineHint' | 'amountsAsTyped'
 >;
 
+/** What is said of a heading that went as the cook left it, until the next change to the groups. */
+interface Gone {
+  /** The lines it stood above, still a list of their own: none is drawn anew under a click. */
+  keys: readonly string[];
+  text: string;
+}
+
+function goneText({ why, name }: Settled): string {
+  if (why === 'same') return `Two headings in a row were ${isolated(name)}: they are one now.`;
+  const where = name === '' ? 'in no group' : `in ${isolated(name)}`;
+  return `A heading needs a name. The lines under it are ${where} now.`;
+}
+
+const NONE: ReadonlySet<string> = new Set();
+
 /**
- * The ingredient lines, each a card, under the headings of their groups; adding a line or a heading.
- * A group is only its lines' labels (groups.ts), so a new heading comes with a line under it.
+ * The ingredient lines, each a card, in a list for each group under its heading; adding a line or a
+ * heading. A group is only its lines' labels (groups.ts), so a new heading comes with a line under it.
  */
 export function LinesSection({
   form,
   note,
   ...parts
 }: { form: FormTools; note: ReactNode } & LineParts) {
-  const { draft, update, focusNext, removeItem, move } = form;
+  const { draft, errors, update, focusNext, removeItem, move } = form;
   const { lines } = draft;
-  const [added, setAdded] = useState<ReadonlySet<string>>(new Set());
+  const [naming, setNaming] = useState<Naming | null>(null);
+  const [gone, setGone] = useState<Gone | null>(null);
+  // The lines whose "⋯" is open: kept here, as a line moved to another group is drawn anew there.
+  const [open, setOpen] = useState<ReadonlySet<string>>(NONE);
   // Moving past a heading leaves a line where it was: what changed is said to who cannot see it.
-  const [moved, setMoved] = useState('');
-  const headed = headedLines(lines, added);
+  const [said, setSaid] = useState('');
+  const headed = headedLines(lines, naming?.headed ?? NONE);
+  const groups = lineGroups(lines, new Set([...headed, ...(gone?.keys ?? [])]));
   const amountId = (line: LineDraft) => inputId(`lines.${line.key}.quantity_text`);
 
   const relabel = (next: LineDraft[]) =>
@@ -55,22 +84,40 @@ export function LinesSection({
       ...emptyLine(),
       groupLabel: withHeading ? '' : (lines.at(-1)?.groupLabel ?? ''),
     };
-    if (withHeading) setAdded(new Set([...added, line.key]));
+    setGone(null);
+    if (withHeading)
+      setNaming({ key: line.key, from: null, headed: new Set([...headed, line.key]) });
     focusNext(withHeading ? headingId(line.key) : amountId(line));
     update({ ...draft, lines: [...lines, line] });
   };
   const moveBy = (index: number, delta: -1 | 1) => {
     const { key } = lines[index]!;
-    const next = moveLine(lines, index, delta, added);
-    setAdded(next.added);
+    const next = moveLine(lines, index, delta);
+    setGone(null);
     if (next.joined === null) {
-      setMoved('');
+      setSaid('');
       move('lines', index, delta, key);
     } else {
-      setMoved(`Line ${index + 1} is now in ${next.joined || 'no group'}.`);
+      setSaid(`Line ${index + 1} is now in ${next.joined || 'no group'}.`);
       relabel(next.lines);
       focusNext(`${inputId(`lines.${key}`)}-${delta < 0 ? 'up' : 'down'}`);
     }
+  };
+  const nameHeading = (line: LineDraft, name: string) => {
+    // Every heading stays one of its own while it is typed, whatever it reads on the way.
+    if (naming?.key !== line.key) setNaming({ key: line.key, from: line.groupLabel, headed });
+    setGone(null);
+    relabel(nameGroup(lines, line.key, name, headed));
+  };
+  const leaveHeading = (line: LineDraft) => {
+    if (naming?.key !== line.key) return;
+    setNaming(null);
+    const settled = settleHeading(lines, naming);
+    if (settled.why === null) return;
+    const text = goneText(settled);
+    setGone({ keys: settled.gone, text });
+    setSaid(text);
+    relabel(settled.lines);
   };
 
   return (
@@ -78,53 +125,91 @@ export function LinesSection({
       <h2 id="ingredients-heading">Ingredients</h2>
       {note}
       {lines.length === 0 && <p className="muted">No ingredients yet.</p>}
-      <ol className="edit-list line-list">
-        {lines.map((line, index) => (
-          <Fragment key={line.key}>
-            {headed.has(line.key) && (
-              <GroupHeading
-                line={line}
-                index={index}
-                onName={(name) => {
-                  // Each stays a heading of its own whatever is typed: blank, or the name of its neighbour.
-                  setAdded(headed);
-                  relabel(nameGroup(lines, line.key, name, headed));
-                }}
-                onDone={() => document.getElementById(amountId(line))?.focus()}
-                onRemove={() => {
-                  setAdded(new Set([...added].filter((key) => key !== line.key)));
-                  relabel(removeHeading(lines, line.key, headed));
-                  focusNext(amountId(line));
-                }}
-              />
-            )}
-            <li className="edit-item line-card" aria-label={`Ingredient ${index + 1}`}>
-              <LineFields
-                form={form}
-                line={line}
-                index={index}
-                {...parts}
-                groupShown
-                actions={
-                  <ItemActions
-                    idBase={inputId(`lines.${line.key}`)}
-                    label={`line ${index + 1}`}
-                    index={index}
-                    count={lines.length}
-                    onMove={(delta) => moveBy(index, delta < 0 ? -1 : 1)}
-                    onRemove={() => {
-                      setAdded(passHeading(lines, line.key, added));
-                      removeItem('lines', index, removeLine(draft, line.key));
-                    }}
-                  />
-                }
-              />
-            </li>
-          </Fragment>
-        ))}
-      </ol>
+      <div className="line-groups">
+        {groups.map((group) => {
+          const first = group[0]!;
+          const start = lines.indexOf(first);
+          const name = first.groupLabel.trim();
+          const hasHeading = headed.has(first.key);
+          return (
+            <Fragment key={first.key}>
+              {hasHeading && (
+                <GroupHeading
+                  form={form}
+                  line={first}
+                  index={start}
+                  isNew={naming?.key === first.key && naming.from === null}
+                  errorPath={group
+                    .map((line) => `lines.${line.key}.group_label`)
+                    .find((path) => path in errors)}
+                  onName={(typed) => nameHeading(first, typed)}
+                  onLeave={() => leaveHeading(first)}
+                  onDone={() => document.getElementById(amountId(first))?.focus()}
+                  onRemove={() => {
+                    setNaming(null);
+                    setGone(null);
+                    relabel(removeHeading(lines, first.key, headed));
+                    focusNext(amountId(first));
+                  }}
+                />
+              )}
+              {gone?.keys[0] === first.key && (
+                <p className="group-heading group-gone" aria-hidden="true">
+                  {gone.text}
+                </p>
+              )}
+              <ol
+                className="edit-list line-list"
+                start={start + 1}
+                aria-label={name || (hasHeading ? 'No group' : 'Ingredients')}
+              >
+                {group.map((line, place) => {
+                  const index = start + place;
+                  return (
+                    <li
+                      key={line.key}
+                      className="edit-item line-card"
+                      aria-label={`Ingredient ${index + 1}`}
+                    >
+                      <LineFields
+                        form={form}
+                        line={line}
+                        index={index}
+                        {...parts}
+                        group="heading"
+                        open={open.has(line.key)}
+                        onOpen={(now) =>
+                          setOpen((current) => {
+                            const next = new Set(current);
+                            if (now) next.add(line.key);
+                            else next.delete(line.key);
+                            return next;
+                          })
+                        }
+                        actions={
+                          <ItemActions
+                            idBase={inputId(`lines.${line.key}`)}
+                            label={`line ${index + 1}`}
+                            index={index}
+                            count={lines.length}
+                            onMove={(delta) => moveBy(index, delta < 0 ? -1 : 1)}
+                            onRemove={() => {
+                              setGone(null);
+                              removeItem('lines', index, removeLine(draft, line.key));
+                            }}
+                          />
+                        }
+                      />
+                    </li>
+                  );
+                })}
+              </ol>
+            </Fragment>
+          );
+        })}
+      </div>
       <span role="status" className="sr-only">
-        {moved}
+        {said}
       </span>
       <div className="add-buttons">
         <button type="button" id="add-lines" className="add" onClick={() => add(false)}>
@@ -142,45 +227,68 @@ const headingId = (key: string) => `${inputId(`lines.${key}`)}-heading`;
 
 /** The heading of a group of lines, named in place. */
 function GroupHeading({
+  form,
   line,
   index,
+  isNew,
+  errorPath,
   onName,
+  onLeave,
   onDone,
   onRemove,
 }: {
+  form: FormTools;
   /** The first line under it. */
   line: LineDraft;
   index: number;
+  /** Just added: it is to be named. A blank one that is not ends the group above. */
+  isNew: boolean;
+  /** The path of the error on the group's name, as one of its lines has it. */
+  errorPath: string | undefined;
   onName: (name: string) => void;
+  /** Focus went on, past the heading's own button. */
+  onLeave: () => void;
   onDone: () => void;
   onRemove: () => void;
 }) {
   return (
-    <li className="group-heading">
-      <input
-        type="text"
-        id={headingId(line.key)}
-        dir="auto"
-        aria-label={`Group heading above line ${index + 1}`}
-        placeholder="Heading, e.g. Icing"
-        value={line.groupLabel}
-        onChange={(event) => onName(event.target.value)}
-        onKeyDown={(event) => {
-          // Enter goes on to the line under it; it must not submit the whole recipe.
-          if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
-          event.preventDefault();
-          onDone();
+    <>
+      <div
+        className="group-heading"
+        onBlur={({ currentTarget, relatedTarget }) => {
+          // Still in it when only the window was left, for the name to copy.
+          const within = [relatedTarget, document.activeElement];
+          if (!within.some((element) => currentTarget.contains(element))) onLeave();
         }}
-      />
-      <button
-        type="button"
-        className="icon-button remove"
-        aria-label={`Remove the group heading above line ${index + 1}`}
-        onClick={onRemove}
       >
-        ✕
-      </button>
-    </li>
+        <input
+          type="text"
+          id={headingId(line.key)}
+          dir="auto"
+          aria-label={`Group heading above line ${index + 1}`}
+          aria-invalid={errorPath !== undefined || undefined}
+          aria-describedby={errorPath && form.describedBy(errorPath)}
+          placeholder={isNew ? 'Heading, e.g. Icing' : 'No group'}
+          value={line.groupLabel}
+          onChange={(event) => onName(event.target.value)}
+          onKeyDown={(event) => {
+            // Enter goes on to the line under it; it must not submit the whole recipe.
+            if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            onDone();
+          }}
+        />
+        <button
+          type="button"
+          className="icon-button remove"
+          aria-label={`Remove the group heading above line ${index + 1}`}
+          onClick={onRemove}
+        >
+          ✕
+        </button>
+      </div>
+      {errorPath && form.errorFor(errorPath)}
+    </>
   );
 }
 
@@ -198,15 +306,23 @@ export function LineFields({
   subRecipeVariant,
   lineHint,
   amountsAsTyped = false,
-  groupShown = false,
+  group = 'field',
+  open: openNow,
+  onOpen,
   baseAmount,
   actions,
 }: {
   form: FormTools;
   line: LineDraft;
   index: number;
-  /** The page shows the line's group itself, as a heading. */
-  groupShown?: boolean;
+  /**
+   * Where the line's group is: a field behind "⋯" ('field'); that, and shown by the page above the
+   * line ('shown'); or only the page's heading, which names it ('heading').
+   */
+  group?: 'field' | 'shown' | 'heading';
+  /** Whether "⋯" is open, where the page keeps it; else the line does. */
+  open?: boolean;
+  onOpen?: (open: boolean) => void;
   /** The base's amount for a variant's line, as typed: typed back, it is no change, so it stays so. */
   baseAmount?: string;
   /** Moving or removing the line, where the page does not do it elsewhere. */
@@ -227,14 +343,21 @@ export function LineFields({
       ...fields.map((f) => `${path}.${f}`),
     );
 
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = openNow ?? ownOpen;
+  const setOpen = onOpen ?? setOwnOpen;
   const panelId = `${inputId(path)}-more`;
-  const more =
-    open || [`${path}.item_size`, `${path}.group_label`].some((p) => p in errors || noted(p));
+  // An error or a note behind "⋯" holds it open. Once answered it stays so, under the cook's hands.
+  const behind = [`${path}.item_size`, ...(group === 'heading' ? [] : [`${path}.group_label`])];
+  const held = behind.some((p) => p in errors || noted(p));
+  useEffect(() => {
+    if (held && !open) setOpen(true);
+  }, [held, open, setOpen]);
+  const more = open || held;
   // What is set behind "⋯", in words while it is closed.
   const set = [
     line.itemSize !== null && line.item?.kind !== 'recipe' && `Size: ${SIZE_LABELS[line.itemSize]}`,
-    !groupShown && line.groupLabel.trim() !== '' && `Group: ${line.groupLabel.trim()}`,
+    group === 'field' && line.groupLabel.trim() !== '' && `Group: ${line.groupLabel.trim()}`,
   ].filter(Boolean);
 
   // The unit the amount's text gave the line, so that it follows the text until the cook picks one.
@@ -405,6 +528,7 @@ export function LineFields({
           aria-label={`More for ${label}`}
           aria-expanded={more}
           aria-controls={more ? panelId : undefined}
+          disabled={held}
           onClick={() => setOpen(!more)}
         >
           <span aria-hidden="true">⋯</span>
@@ -443,17 +567,19 @@ export function LineFields({
               {errorFor(`${path}.item_size`)}
             </div>
           )}
-          <div className="field">
-            <label htmlFor={inputId(`${path}.group_label`)}>Group</label>
-            <input
-              type="text"
-              {...field(`${path}.group_label`)}
-              placeholder="e.g. Icing"
-              value={line.groupLabel}
-              onChange={(event) => change({ groupLabel: event.target.value }, 'group_label')}
-            />
-            {errorFor(`${path}.group_label`)}
-          </div>
+          {group !== 'heading' && (
+            <div className="field">
+              <label htmlFor={inputId(`${path}.group_label`)}>Group</label>
+              <input
+                type="text"
+                {...field(`${path}.group_label`)}
+                placeholder="e.g. Icing"
+                value={line.groupLabel}
+                onChange={(event) => change({ groupLabel: event.target.value }, 'group_label')}
+              />
+              {errorFor(`${path}.group_label`)}
+            </div>
+          )}
           {actions}
         </div>
       )}

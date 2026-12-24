@@ -2,8 +2,9 @@ import { type LineDraft, moveItem } from './draft';
 
 /*
  * Group headings over the ingredient lines. A group is only its lines' labels: a heading stands where
- * the label changes. One the cook just added has no name yet, so the form remembers those by the key
- * of the line under them (`added`); they are not part of the recipe.
+ * the label changes. One being named may be blank, or read as its neighbour does, on the way: the
+ * form keeps those headings by the key of the line under them (`kept`), until the cook leaves it
+ * (`settleHeading`). So no heading stays that saving the recipe would lose.
  */
 
 type Keys = ReadonlySet<string>;
@@ -11,12 +12,22 @@ type Keys = ReadonlySet<string>;
 const label = (line: LineDraft | undefined) => line?.groupLabel.trim() ?? '';
 
 /** The keys of the lines with a heading above them. */
-export function headedLines(lines: readonly LineDraft[], added: Keys): Set<string> {
+export function headedLines(lines: readonly LineDraft[], kept: Keys): Set<string> {
   return new Set(
     lines
-      .filter((line, index) => added.has(line.key) || label(line) !== label(lines[index - 1]))
+      .filter((line, index) => kept.has(line.key) || label(line) !== label(lines[index - 1]))
       .map((line) => line.key),
   );
+}
+
+/** The lines parted before each of `starts`, a list for each group; the first may have no heading. */
+export function lineGroups(lines: readonly LineDraft[], starts: Keys): LineDraft[][] {
+  const groups: LineDraft[][] = [];
+  for (const line of lines) {
+    if (groups.length === 0 || starts.has(line.key)) groups.push([]);
+    groups.at(-1)!.push(line);
+  }
+  return groups;
 }
 
 /** The keys of the lines under the heading above `key`: down to the next heading. */
@@ -43,19 +54,48 @@ export function removeHeading(lines: readonly LineDraft[], key: string, headed: 
   return nameGroup(lines, key, above?.groupLabel ?? '', headed);
 }
 
-/** `added` once `from` is no longer first under its heading, and `to`, if any, is. */
-function handOver(added: Keys, from: string, to: string | undefined): Keys {
-  if (!added.has(from)) return added;
-  const next = new Set(added);
-  next.delete(from);
-  if (to !== undefined) next.add(to);
-  return next;
+/** A heading being named: above which line, its name before (null for a new one), and those shown. */
+export interface Naming {
+  key: string;
+  from: string | null;
+  headed: Keys;
 }
 
-/** `added` once the line `key` is removed: the next line of its group is under its heading then. */
-export function passHeading(lines: readonly LineDraft[], key: string, added: Keys): Keys {
-  const next = linesUnder(lines, key, headedLines(lines, added))[1];
-  return handOver(added, key, next);
+/** What became of a heading once left. */
+export interface Settled {
+  lines: LineDraft[];
+  /** The lines whose headings are gone. */
+  gone: string[];
+  /** Why, if any is: it was left without a name, or one next to it has the same. */
+  why: 'unnamed' | 'same' | null;
+  /** The name of the group its lines are in now. */
+  name: string;
+}
+
+/**
+ * What leaving a heading makes of it. Without a name it goes, and its lines join the group above, or
+ * none; with the name of the heading above or below, the two are one, as they would be once saved.
+ * Lines in no group after a group are stored so: their blank heading, not touched, stays.
+ */
+export function settleHeading(lines: readonly LineDraft[], naming: Naming): Settled {
+  const { key, from, headed } = naming;
+  const start = lines.findIndex((line) => line.key === key);
+  const named = label(lines[start]);
+  if (start === -1 || (named === '' && from?.trim() === ''))
+    return { lines: [...lines], gone: [], why: null, name: named };
+  const next = named === '' ? removeHeading(lines, key, headed) : [...lines];
+  const name = label(next[start]);
+  const below = next[start + linesUnder(lines, key, headed).length];
+  const gone = [
+    ...(named === '' || (start > 0 && label(next[start - 1]) === name) ? [key] : []),
+    ...(below !== undefined && label(below) === name ? [below.key] : []),
+  ];
+  return {
+    lines: next,
+    gone,
+    why: named === '' ? 'unnamed' : gone.length > 0 ? 'same' : null,
+    name,
+  };
 }
 
 /**
@@ -66,27 +106,14 @@ export function moveLine(
   lines: readonly LineDraft[],
   index: number,
   delta: -1 | 1,
-  added: Keys,
-): { lines: LineDraft[]; added: Keys; joined: string | null } {
+): { lines: LineDraft[]; joined: string | null } {
   const line = lines[index]!;
   const other = lines[index + delta];
-  if (other === undefined) return { lines: [...lines], added, joined: null };
-  const headed = headedLines(lines, added);
-  const [upper, lower] = delta < 0 ? [other, line] : [line, other];
-  if (headed.has(lower.key)) {
-    const { groupLabel } = other;
-    return {
-      lines: lines.map((each) => (each === line ? { ...each, groupLabel } : each)),
-      added:
-        delta < 0
-          ? handOver(added, line.key, linesUnder(lines, line.key, headed)[1])
-          : handOver(added, other.key, line.key),
-      joined: groupLabel.trim(),
-    };
-  }
+  if (other === undefined || label(other) === label(line))
+    return { lines: moveItem(lines, index, delta), joined: null };
+  const { groupLabel } = other;
   return {
-    lines: moveItem(lines, index, delta),
-    added: handOver(added, upper.key, lower.key),
-    joined: null,
+    lines: lines.map((each) => (each === line ? { ...each, groupLabel } : each)),
+    joined: groupLabel.trim(),
   };
 }

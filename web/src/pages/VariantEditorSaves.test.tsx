@@ -269,6 +269,21 @@ describe('what a new variant sends', () => {
     ]);
   });
 
+  it('for an added line put in a group, which this page has no heading to name', async () => {
+    await open();
+    add('ingredient');
+    const added = row('Ingredient', 4);
+    await pick(added, 'Cocoa powder');
+    openMore(4);
+    type(added.getByLabelText('Group'), 'Topping');
+    expect(wouldSend).toEqual([
+      expect.objectContaining({
+        op: 'add_line',
+        line: expect.objectContaining({ group_label: 'Topping' }),
+      }),
+    ]);
+  });
+
   it('for an edited step, with its time and temperature', async () => {
     const save = await open();
     const heat = row('Step', 1);

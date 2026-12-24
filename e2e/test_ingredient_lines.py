@@ -146,6 +146,55 @@ def test_a_recipe_is_entered_by_keyboard_and_read_back(page: Page, server):
     ]
 
 
+def test_headings_and_matches_left_by_mouse_end_as_they_are_saved(page: Page, server):
+    names = ('Test plain flour', 'Test butter', 'Test icing sugar')
+    ids = [server.api.post('/api/ingredients', json={'name': name}).json()['id'] for name in names]
+    lines = [
+        {'quantity_text': '100', 'unit': 'g', 'ingredient_id': id, 'group_label': group}
+        for id, group in zip(ids, ('Base', 'Base', 'Topping'), strict=True)
+    ]
+    recipe = server.api.post('/api/recipes', json={'title': 'Invented bars', 'lines': lines}).json()['id']
+    page.goto(f'{server.url}/recipes/{recipe}/edit')
+    headings = page.get_by_role('textbox', name=re.compile('^Group heading'))
+    lists = page.locator('.line-groups').get_by_role('list')
+    expect(headings).to_have_count(2)
+    expect(lists.nth(0).get_by_role('listitem')).to_have_count(2)
+
+    # Named as the group above: one group as soon as the cook clicks on, and the click still lands.
+    headings.nth(1).fill('Base')
+    card(page, 3).get_by_label('Optional').click()
+    expect(headings).to_have_count(1)
+    expect(card(page, 3).get_by_label('Optional')).to_be_checked()
+    expect(page.locator('.group-gone')).to_have_text('Two headings in a row were Base: they are one now.')
+
+    # A new heading left without a name goes, and the button pressed meanwhile adds its line.
+    page.get_by_role('button', name='Add group heading').click()
+    expect(headings).to_have_count(2)
+    page.get_by_role('button', name='Add ingredient').click()
+    expect(headings).to_have_count(1)
+    expect(card(page, 5).get_by_label('Amount')).to_be_focused()
+
+    # The matches close when something else is clicked, under them too, and that click lands.
+    card(page, 5).get_by_label('Ingredient', exact=True).fill('test')
+    expect(matches(page, 5)).to_have_count(4)
+    page.get_by_role('button', name='Add ingredient').click()
+    expect(page.get_by_role('listbox')).to_have_count(0)
+    expect(card(page, 6).get_by_label('Amount')).to_be_focused()
+
+    for number in (6, 5, 4):
+        card(page, number).get_by_role('button', name=f'More for line {number}').click()
+        card(page, number).get_by_role('button', name=f'Remove line {number}').click()
+    page.get_by_role('button', name='Save changes').click()
+    page.wait_for_url(RECIPE_PAGE)
+    saved = server.api.get(f'/api/recipes/{recipe}').json()['lines']
+    assert [(line['group_label'], line['optional']) for line in saved] == [
+        ('Base', False),
+        ('Base', False),
+        ('Base', True),
+    ]
+    assert page.locator('section.ingredients h3').all_text_contents() == ['Base']
+
+
 def test_about_five_lines_fit_a_phones_screen_with_controls_large_enough_to_tap(page: Page, server):
     names = ('Test plain flour', 'Test salt', 'Test butter', 'Test sugar', 'Test cocoa')
     ids = [server.api.post('/api/ingredients', json={'name': name}).json()['id'] for name in names]

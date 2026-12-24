@@ -7,8 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
-- An ingredient line in the recipe form, the variant editor and an import's review is a compact card of two rows (#375): amount, unit and ingredient, then the prep note and "Optional". About five lines fit on a phone's screen, where one did. Size, group, moving and removing are behind the line's "⋯"; a size you set there is said on the card.
-- "Add group heading" starts a group of ingredients, and headings stand above their lines in the recipe form, to rename or remove in place. Moving a line past a heading puts it in the group on the other side, and a new line joins the last group (#375).
+- An ingredient line in the recipe form, the variant editor and an import's review is a compact card of two rows (#375): amount, unit and ingredient, then the prep note and "Optional". About five lines fit on a phone's screen, where one did. Size, moving and removing are behind the line's "⋯"; a size you set there is said on the card.
+- "Add group heading" starts a group of ingredients, and headings stand above their lines in the recipe form, to rename or remove in place. Moving a line past a heading puts it in the group on the other side, and a new line joins the last group. A heading left without a name goes, and two in a row with one name become one, with a word on it where it stood (#375).
 - Typing "250 g" as an amount sets the unit, unless you chose one, and leaves "250" once you go on, the unit being beside it. The "= 250 g" under an amount shows only where it says something the amount does not (#375).
 - Ingredients can be entered by keyboard (#375): a new line takes the focus, the arrow keys go through the matches, and Enter picks one. Enter in the ingredient box no longer saves the recipe.
 - The ingredient search puts an exact name first, or another name that is exact, then names that start with what you typed, and says which other name matched: "milk" gives "Whole milk · also milk". A recipe's variants are found by its other names too (#375).
