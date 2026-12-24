@@ -65,7 +65,7 @@ function ProposalView({
       <p className="muted small">
         Against {isolated(proposal.base.title)}.{' '}
         {proposal.draft_holds === 'changes_only'
-          ? 'The page lists only what changes: anything it leaves out is kept from the base.'
+          ? 'The page lists only what changes: anything it leaves out is kept from the original recipe.'
           : 'The page lists the whole recipe: anything it leaves out is removed.'}
         {guesses > 0 &&
           ` ${guesses === 1 ? 'One pairing is a guess' : `${guesses} pairings are guesses`}: check ${guesses === 1 ? 'it' : 'them'}.`}
@@ -169,7 +169,9 @@ export function PairSelect({
   const id = useId();
   return (
     <>
-      <label htmlFor={id}>In the base, this {kind === 'line' ? 'ingredient' : 'step'} is</label>
+      <label htmlFor={id}>
+        In the original recipe, this {kind === 'line' ? 'ingredient' : 'step'} is
+      </label>
       <select
         id={id}
         value={picked === undefined ? AS_PROPOSED : (picked ?? PAIR_NONE)}
@@ -335,7 +337,7 @@ export function SaveAsVariant({
         {baseInReview ? 'Save as a variant of another recipe instead' : 'Save as a variant'}
       </summary>
       <fieldset className="variant-base">
-        <legend>Its base recipe</legend>
+        <legend>The original recipe</legend>
         {linked !== null && (
           <label className="radio">
             <input
@@ -359,7 +361,7 @@ export function SaveAsVariant({
         {base !== 'linked' && (
           <>
             <label htmlFor={`${id}-recipe`} className="sr-only">
-              Saved recipe to be its base
+              Saved recipe to be the original
             </label>
             <select
               id={`${id}-recipe`}

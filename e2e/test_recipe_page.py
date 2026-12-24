@@ -94,14 +94,14 @@ def test_cooking_from_a_phone(page: Page, server):
     expect(thumbnail).to_be_focused()
 
     # The variant with oil says what it changes, and its tags are its own: no dairy (#338).
-    variants = page.get_by_role('navigation', name='Base recipe and variants')
+    variants = page.get_by_role('navigation', name='Original and variants')
     variants.get_by_role('button', name='2 variants').click()
     expect(variants.get_by_role('listitem').filter(has_text='With oil')).to_contain_text('Dairy free · 1 change')
     variants.get_by_role('link', name='With oil', exact=True).click()
     expect(page.get_by_role('heading', level=1)).to_have_text('With oil')
     expect(amounts).to_have_text(['160 g', '4', '240 g'])
     expect(contains).to_have_text('Contains: gluten, egg')
-    open_version(page, 'Base recipe')
+    open_version(page, 'Original')
     expect(page.get_by_role('heading', level=1)).to_have_text('Invented brown butter pound cake')
     expect(contains).to_have_text('Contains: gluten, dairy, egg')
 

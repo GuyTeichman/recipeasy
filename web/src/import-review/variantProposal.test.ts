@@ -212,7 +212,7 @@ describe('a proposal as the review shows it', () => {
       {
         key: 'line-b-butter',
         status: 'kept',
-        label: 'Kept from the base',
+        label: 'Kept from the original recipe',
         before: '100 g Butter',
         after: null,
         guess: false,
@@ -223,7 +223,7 @@ describe('a proposal as the review shows it', () => {
       {
         key: 'line-b-sugar',
         status: 'kept',
-        label: 'Kept from the base',
+        label: 'Kept from the original recipe',
         before: '150 g Caster sugar',
         after: null,
         guess: true,
@@ -235,7 +235,7 @@ describe('a proposal as the review shows it', () => {
     expect(rows.steps.map((row) => [row.label, row.before, row.after, row.guess])).toEqual([
       ['Added', null, 'Sift the cocoa with the flour.', true],
       ['Changed', 'Bake for 30 minutes.', 'Bake for 35 minutes.', true],
-      ['Kept from the base', 'Cream the butter and sugar.', null, false],
+      ['Kept from the original recipe', 'Cream the butter and sugar.', null, false],
     ]);
   });
 
@@ -314,14 +314,14 @@ describe('base ingredients that could not be compared yet (#318)', () => {
   it('lists each in its place in the base, with why, as no change of any kind', () => {
     const rows = proposalRows(proposal, cocoaDraft(), NAMES, TITLES, VARIANTS).lines;
     expect(rows.map((row) => [row.label, row.before ?? row.after])).toEqual([
-      ['Still to check in the base', '1 jar of something'],
+      ['Still to check in the original recipe', '1 jar of something'],
       ['Amount changed (×1.25)', '200 g Plain flour'],
       ['Not matched to your catalogue yet', '120 g plum puree'],
       ['Not matched to your catalogue yet', '80 g fig paste'],
       ['Added', '30 g Cocoa powder, sifted'],
-      ['Kept from the base', '100 g Butter'],
+      ['Kept from the original recipe', '100 g Butter'],
       ['Not matched to your catalogue yet', '9 g dust'],
-      ['Kept from the base', '150 g Caster sugar'],
+      ['Kept from the original recipe', '150 g Caster sugar'],
     ]);
     expect(rows[2]).toMatchObject({
       status: 'unread',
@@ -336,8 +336,8 @@ describe('base ingredients that could not be compared yet (#318)', () => {
     const choices = pairChoices(proposal, 'line');
     expect(choices.map((choice) => [choice.label, choice.disabled ?? false])).toEqual([
       ['As proposed', false],
-      ['Nothing in the base: a new one', false],
-      ['1 jar of something (still to check in the base)', true],
+      ['Nothing in the original recipe: a new one', false],
+      ['1 jar of something (still to check in the original recipe)', true],
       ['200 g Plain flour', false],
       ['120 g plum puree (not matched to your catalogue yet)', true],
       ['80 g fig paste (not matched to your catalogue yet)', true],
@@ -355,14 +355,14 @@ describe('fixing a pairing', () => {
   it('offers each base line, nothing, or the proposal as it was', () => {
     expect(pairChoices(cocoaProposal(), 'line')).toEqual([
       { value: '', label: 'As proposed' },
-      { value: 'none', label: 'Nothing in the base: a new one' },
+      { value: 'none', label: 'Nothing in the original recipe: a new one' },
       { value: 'b-flour', label: '200 g Plain flour' },
       { value: 'b-butter', label: '100 g Butter' },
       { value: 'b-sugar', label: '150 g Caster sugar' },
     ]);
     expect(pairChoices(cocoaProposal(), 'step').map((choice) => choice.label)).toEqual([
       'As proposed',
-      'Nothing in the base: a new one',
+      'Nothing in the original recipe: a new one',
       'Step 1: Cream the butter and sugar.',
       'Step 2: Bake for 30 minutes.',
     ]);
@@ -481,10 +481,10 @@ describe('what the variant will not hold', () => {
   it('lists what the patch cannot store, as kept from the base', () => {
     expect(notExpressedText([])).toBeNull();
     expect(notExpressedText(['notes'])).toBe(
-      'Not saved on the variant: the notes. A variant cannot change these yet; it keeps the base’s.',
+      'Not saved on the variant: the notes. A variant cannot change these yet; it keeps the original recipe’s.',
     );
     expect(notExpressedText(['yield', 'tin_size', 'line_order'])).toBe(
-      'Not saved on the variant: the yield, the tin size and the order of the ingredients. A variant cannot change these yet; it keeps the base’s.',
+      'Not saved on the variant: the yield, the tin size and the order of the ingredients. A variant cannot change these yet; it keeps the original recipe’s.',
     );
   });
 });

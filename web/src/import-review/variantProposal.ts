@@ -42,7 +42,7 @@ type Pairing = VariantProposalOut['lines'][number] | VariantProposalOut['steps']
 
 const LABELS: Record<Pairing['change'], [RowStatus, string]> = {
   same: ['kept', 'Same'],
-  kept: ['kept', 'Kept from the base'],
+  kept: ['kept', 'Kept from the original recipe'],
   rescale: ['changed', 'Amount changed'],
   replace: ['changed', 'Changed'],
   swap: ['replaced', 'Replaced'],
@@ -55,7 +55,7 @@ type UnreadLine = VariantProposalOut['base']['unread_lines'][number];
 const unreadLabel = (line: UnreadLine) =>
   line.reason === 'no_ingredient'
     ? 'Not matched to your catalogue yet'
-    : 'Still to check in the base';
+    : 'Still to check in the original recipe';
 
 /** A draft line in a few words: its amount and what it names, as the cook has picked it. */
 export function draftLineText(
@@ -214,7 +214,7 @@ export function pairChoices(proposal: VariantProposalOut, kind: 'line' | 'step')
         }));
   return [
     { value: AS_PROPOSED, label: 'As proposed' },
-    { value: PAIR_NONE, label: 'Nothing in the base: a new one' },
+    { value: PAIR_NONE, label: 'Nothing in the original recipe: a new one' },
     ...base,
   ];
 }
@@ -511,7 +511,7 @@ export function notExpressedText(fields: readonly string[]): string | null {
   const words = fields.map(fieldWords);
   const list =
     words.length === 1 ? words[0] : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
-  return `Not saved on the variant: ${list}. A variant cannot change these yet; it keeps the base’s.`;
+  return `Not saved on the variant: ${list}. A variant cannot change these yet; it keeps the original recipe’s.`;
 }
 
 /** The body to save an import as a variant of a saved recipe. */
@@ -738,7 +738,7 @@ export function failureText(error: unknown, place: (index: number) => string = (
     at >= 0 && typeof index === 'number'
       ? place(index)
       : loc.includes('base_import')
-        ? 'The base: '
+        ? 'The original recipe: '
         : '';
   return `${where}${sentence(reason)}`;
 }
