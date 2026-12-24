@@ -176,7 +176,7 @@ class StepView(BaseModel):
     text: str = Field(
         description="The step's text, its temperatures in the chosen units (°F in imperial, °C in metric), rounded "
         "('Bake at 175°C' of 'Bake at 350°F'); as written under `as_entered`, where the text gives both scales, and "
-        'where it is not plain that a number is a temperature'
+        'where a number may be a temperature the text does not plainly give'
     )
     duration_s: int | None
     temperature: float | None = Field(description='In the chosen units, rounded; as entered under `as_entered`')

@@ -37,7 +37,7 @@ from recipeasy.domain.recipe import (
     asks_for_multiple,
 )
 from recipeasy.domain.scaling import FlagReason, FlagTarget, ScaledTree
-from recipeasy.domain.temperatures import Scale, convert_text, shown_temperature, temperature_scale
+from recipeasy.domain.temperatures import Scale, show_step, temperature_scale
 from recipeasy.domain.translation import Translation, count_text, region_tag, translate_line
 from recipeasy.domain.units import Quantity, UnknownUnitError, get_unit
 from recipeasy.domain.variant import sub_recipe_name
@@ -228,12 +228,12 @@ def _shown_step(
     step: Step, scale: Scale | None, portions: dict[str, ShownPortion], flags: tuple[FlagReason, ...]
 ) -> ShownStep:
     """A step with the temperatures of its text and its field in `scale` (as written when None)."""
-    temperature, unit = shown_temperature(step.temperature, step.temperature_unit, step.text, scale)
+    shown = show_step(step.text, step.temperature, step.temperature_unit, scale)
     return ShownStep(
         step=step,
-        text=convert_text(step.text, scale),
-        temperature=temperature,
-        temperature_unit=unit,
+        text=shown.text,
+        temperature=shown.temperature,
+        temperature_unit=shown.unit,
         portions=portions,
         flags=flags,
     )
