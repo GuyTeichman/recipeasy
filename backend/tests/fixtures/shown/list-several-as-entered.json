@@ -3,17 +3,20 @@
   "sources": [
     {
       "recipe_id": "layers", "title": "Sample layer cake", "variant": null, "factor": 0.5, "yield_quantity": 6.0,
-      "yield_unit": "slices", "yield_text": "6 slices", "measured_weight_g": null, "targets_measured_weight": false
+      "yield_unit": "slices", "yield_text": "6 slices", "extra_yields": [], "measured_weight_g": null,
+      "targets_measured_weight": false
     },
     {
       "recipe_id": "sponge", "title": "Sample sponge",
       "variant": {"id": "oily", "name": "Oily", "status": "ok"},
       "factor": 2.0, "yield_quantity": 2.0, "yield_unit": "layer", "yield_text": "2 layer",
+      "extra_yields": [{"quantity": 10.0, "unit": "cupcakes"}],
       "measured_weight_g": 800.0, "targets_measured_weight": true
     },
     {
       "recipe_id": "flan", "title": "Sample flan", "variant": null, "factor": 1.0, "yield_quantity": null,
-      "yield_unit": null, "yield_text": null, "measured_weight_g": null, "targets_measured_weight": false
+      "yield_unit": null, "yield_text": null, "extra_yields": [], "measured_weight_g": null,
+      "targets_measured_weight": false
     }
   ],
   "items": [
