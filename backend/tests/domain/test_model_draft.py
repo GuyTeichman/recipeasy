@@ -128,6 +128,27 @@ def test_steps_the_document_numbers_in_order_lose_their_own_numbers(steps, texts
     assert [s['text'] for s in draft_of(steps=steps, unsure=[])['steps']] == texts
 
 
+@pytest.mark.parametrize('heading', ['Method of preparation:', 'INSTRUCTIONS', 'אופן ההכנה:'])
+def test_a_first_step_that_only_heads_the_method_is_dropped_and_what_names_a_step_moves(heading):
+    steps = [heading, 'Whip the cream.', 'Fold in the cream.']
+    uses = [
+        {'step': 2, 'uses': 1, 'words': 'the cream', 'fraction': None},
+        {'step': 1, 'uses': 0, 'words': 'the cream', 'fraction': None},  # of the heading: goes with it
+    ]
+    d = draft_of(steps=steps, unsure=['steps.2', 'steps.0', 'title'], step_uses=uses)
+    assert [(s['text'], s['confidence']['text']) for s in d['steps']] == [
+        ('Whip the cream.', 'medium'),
+        ('Fold in the cream.', 'low'),
+    ]
+    assert [[use['steps'] for use in s['suggested_inputs']] for s in d['steps']] == [[], [[0]]]
+    assert d['confidence']['title'] == 'low'
+
+
+@pytest.mark.parametrize('steps', [['For the dough:', 'Knead.'], ['Method:'], ['Prepare the tin:', 'Bake.']])
+def test_any_other_first_step_stays(steps):
+    assert [s['text'] for s in draft_of(steps=steps, unsure=[])['steps']] == steps
+
+
 def test_steps_cut_off_at_the_start_may_be_numbered_on_from_there():
     d = draft_of(steps=['4. Mix.', '5. Bake.'], starts_before_document=True, unsure=['steps.1'])
     assert [(s['text'], s['confidence']['text']) for s in d['steps']] == [('Mix.', 'medium'), ('Bake.', 'low')]

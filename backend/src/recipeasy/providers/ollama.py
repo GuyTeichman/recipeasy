@@ -20,7 +20,7 @@ import json
 import queue
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -150,8 +150,31 @@ class OllamaExtractor:
         """What was read, translated by the text model and checked, with what to tell the cook of it. A failure on the
         way leaves the rest as written: the reading itself is not lost."""
         items = local_reading.translation_items(read)
-        found: dict[local_reading.Item, str] = {}
         notes: list[str] = []
+        found, failed = self._translations(items, deadline, notes)
+        # What does not hold, such as a step that lost a sentence, is asked for once more, sentence by sentence.
+        parts = {} if failed else local_reading.parts_to_ask_again(items, found)
+        again: dict[local_reading.Item, str] = {}
+        if parts:
+            again, failed = self._translations([part for each in parts.values() for part in each], deadline, notes)
+        whole = local_reading.put_together(parts, again)
+        read, kept = local_reading.with_translations(read, items, found, language, by_sentence=whole)
+        if failed:
+            notes.append(f'The translation stopped: {str(failed).rstrip(".")}.')
+        if kept:
+            notes.append(
+                f'{kept} of {len(items)} texts were left in {language}: their translation was missing or too short, or '
+                'did not match in its numbers, units or lines. They are marked as unsure.'
+            )
+        if kept < len(items):
+            notes.append('Only the numbers, units and length of the translation are checked, never its wording.')
+        return read, notes
+
+    def _translations(
+        self, items: Sequence[local_reading.Item], deadline: float, notes: list[str]
+    ) -> tuple[dict[local_reading.Item, str], ExtractionFailedError | None]:
+        """What the text model says of each piece, unchecked, and the failure that stopped it, if one did."""
+        found: dict[local_reading.Item, str] = {}
         # An answer whose lines cannot be told apart is asked for once more, in two halves: the same request again would
         # get the same answer.
         waiting = [(batch, True) for batch in local_reading.batches(items)]
@@ -167,8 +190,7 @@ class OllamaExtractor:
                     deadline,
                 )
             except ExtractionFailedError as exc:
-                notes.append(f'The translation stopped: {str(exc).rstrip(".")}.')
-                break
+                return found, exc
             if stand_in is not None and stand_in not in notes:
                 notes.append(stand_in)
             said = local_reading.read_translations(answer.text, batch)
@@ -177,13 +199,7 @@ class OllamaExtractor:
             elif again and len(batch) > 1:
                 middle = len(batch) // 2
                 waiting[:0] = [(batch[:middle], False), (batch[middle:], False)]
-        read, kept = local_reading.with_translations(read, items, found, language)
-        if kept:
-            notes.append(
-                f'{kept} of {len(items)} texts were left in {language}: their translation was missing, or did '
-                'not match in its numbers, units or lines. They are marked as unsure.'
-            )
-        return read, notes
+        return found, None
 
     def _ask_text(
         self, system: str, user: dict[str, Any], schema: dict[str, Any], max_tokens: int, deadline: float

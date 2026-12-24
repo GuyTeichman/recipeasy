@@ -12,7 +12,7 @@ All notable changes to this project are documented here. The format follows
 - A second model for text on this PC, `RECIPEASY_OLLAMA_TEXT_MODEL` (#442), beside the one that reads pictures. By default it is `gemma3:12b`: run `ollama pull gemma3:12b`, or the picture model does its work and the draft says so.
 
 ### Changed
-- Steps a document numbers itself ("1. Heat the oven") come in without their numbers when a model reads it, so they no longer show as "1. 1. Heat the oven" (#442).
+- Steps a document numbers itself ("1. Heat the oven") come in without their numbers, and without a "Method:" heading as the first step, when a model reads it, so they no longer show as "1. 1. Heat the oven" (#442).
 - A reading on this PC may take up to 30 minutes, set by `RECIPEASY_OLLAMA_TIMEOUT_S`; `RECIPEASY_MODEL_TIMEOUT_S` is now for Claude only (#442). It is asked for less than Claude, stops when it starts repeating itself, and marks every amount or step that rests on a small fraction in a picture as unsure. A model that runs on Ollama's own servers (`…-cloud`) is refused.
 
 ## [0.7.1] - 2026-12-24

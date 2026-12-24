@@ -140,6 +140,7 @@ _BARE_ENGLISH = frozenset(
     {'hour', 'minute', 'cup', 'teaspoon', 'tablespoon', 'tbsp', 'tsp', 'gram', 'kilo', 'kilogram', 'liter', 'litre'}
 )
 _BARE_TIMES = frozenset({'שעה', 'דקה'})
+_TIME_UNITS = frozenset({'hour', 'minute', 'day', 'week', 'month'})
 _SECOND = frozenset({'second'})
 _FINE = frozenset({'fine', 'finely', 'thin', 'thinly'})
 _BARE_TOOLS = frozenset({'כוס', 'כף', 'כפית'})
@@ -325,7 +326,7 @@ class _Reader:
             if whole is None:
                 return None
             value, end = whole, at + 1  # type: ignore[assignment]
-            may_drop = value == 1
+            may_drop = value == 1 or self._is_both_and(at)
             if 20 <= value < 100:  # twenty-five, עשרים וחמש
                 step = end + (self._text(end) == '-')
                 more = self._look(self._numbers, step)
@@ -342,6 +343,10 @@ class _Reader:
                 value, end = value * 100, end + 1
         more, end = self._and_a_part(end)
         return value + more, end, may_drop and not more
+
+    def _is_both_and(self, at: int) -> bool:
+        """Whether it is "both the milk and the oil", which counts nothing; "both eggs" are two."""
+        return self._text(at) == 'both' and 'and' in (self._text(at + n) for n in range(2, 8))
 
     def _and_a_part(self, at: int) -> tuple[Fraction, int]:
         """ "and a half" after a number or its unit."""
@@ -389,6 +394,9 @@ class _Reader:
         if self._english:
             if word == 'twice':
                 return _Measure(Fraction(2), 'times'), at + 1
+            # "a day or two" is up to two days.
+            if self._text(at + 1) == 'or' and self._text(at + 2) == 'two' and self._units.get(word) in _TIME_UNITS:
+                return _Measure(Fraction(2), self._units[word]), at + 3
             unit = self._unit_at(at) if word in _BARE_ENGLISH else None
             if unit is None:
                 return None
@@ -444,7 +452,10 @@ def same_measures(before: str, after: str) -> bool:
         for measures in (old, new)
     )
     said = {token.text for token in _tokens(after)}
-    old = [replace(measure, may_drop=measure.may_drop or not said.isdisjoint(measure.unless)) for measure in old]
+    old = [
+        replace(measure, may_drop=True) if not said.isdisjoint(measure.unless) else replace(measure, unless=frozenset())
+        for measure in old
+    ]
     kinds = {measure.kind for measure in (*old, *new)}
     return all(_aligned([m for m in old if m.kind == kind], [m for m in new if m.kind == kind]) for kind in kinds)
 
@@ -455,7 +466,7 @@ def _aligned(old: list[_Measure], new: list[_Measure]) -> bool:
     while i < len(old) or j < len(new):
         if i < len(old) and j < len(new) and (old[i].value, old[i].unit) == (new[j].value, new[j].unit):
             i, j = i + 1, j + 1
-        elif i < len(old) and j < len(new) and old[i].may_drop and new[j].may_drop:
+        elif i < len(old) and j < len(new) and old[i].may_drop and new[j].may_drop and not old[i].unless:
             return False  # both may be no amount, but they are two that differ
         elif i < len(old) and old[i].may_drop:
             i += 1
@@ -478,12 +489,19 @@ _SIZES = {
 _EGG = r'(?:ביצ(?:ה|ים)|חלבו(?:ן|נים)|חלמו(?:ן|נים)|eggs?(?:\s+(?:whites?|yolks?))?|yolks?)'
 _LETTER_BEFORE = re.compile(rf'(?<![^\W_])([SML])(?=(?:[- ]sized?)?\s+{_EGG}(?![^\W_]))')
 _LETTER_AFTER = re.compile(rf'(?<![^\W_])({_EGG}[\s,]+(?:בגודל\s+|size\s+)?\(?)([SML])(?![^\W_])')
+_ENGLISH_LETTER_AFTER = re.compile(
+    r'(?<![^\W_])(eggs?(?: (?:whites?|yolks?))?|yolks?),? (?:\((?:size )?([SML])\)|(?:size )?([SML]))(?![^\W_])',
+    re.IGNORECASE,
+)
 _LETTERS = {'S': 'small', 'M': 'medium', 'L': 'large'}
 
 
 def sizes_in_words(text: str) -> str:
-    """The text with an egg size before the egg as a word: "3 L eggs", as a Hebrew recipe's size is translated, would
-    be read as 3 litres."""
+    """The text with an English egg's size as a word before it: "3 L eggs", as a Hebrew recipe's size is translated,
+    would be read as 3 litres, and the size of "3 eggs L" not at all."""
+    text = _ENGLISH_LETTER_AFTER.sub(
+        lambda match: f'{_LETTERS[(match[2] or match[3]).upper()]} {match[1].lower()}', text
+    )
     return _LETTER_BEFORE.sub(lambda match: _LETTERS[match[1]], text)
 
 

@@ -458,6 +458,7 @@ def _recipe(value: Any, where: str) -> Transcription:
         f'{where}.',
         optional=('photo', 'aliases', 'complete', 'step_photos'),
     )
+    value = without_method_heading(value)
     groups = _list(value, 'ingredient_groups', MAX_GROUPS, _group, where)
     if sum(len(group.lines) for group in groups) > draft_schema.MAX_LINES:
         raise ModelReplyError(f'{where}.ingredient_groups: must hold at most {draft_schema.MAX_LINES} lines in all')
@@ -497,6 +498,38 @@ def _recipe(value: Any, where: str) -> Transcription:
         step_photos=step_photos,
         step_photo_problems=step_photo_problems,
     )
+
+
+_METHOD_HEADING = re.compile(
+    r'\s*(?:method(?: of preparation)?|preparation(?: method| steps)?|instructions|directions|steps'
+    r'|(?:אופן|הוראות|דרך|שלבי) ה?הכנה|ה?הכנה)\s*:?\s*',
+    re.IGNORECASE,
+)
+
+
+def without_method_heading(recipe: dict[str, Any]) -> dict[str, Any]:
+    """A recipe of a reply without a first step that is only the heading over them all ("Method:"), and with what names
+    a step by its place moved along. A heading of a part ("For the dough:") says something, and stays."""
+    steps = recipe.get('steps')
+    if not isinstance(steps, list) or len(steps) < 2 or not isinstance(steps[0], str):
+        return recipe
+    if _METHOD_HEADING.fullmatch(steps[0]) is None:
+        return recipe
+    recipe = recipe | {'steps': steps[1:]}
+    if isinstance(unsure := recipe.get('unsure'), list):
+        moved = {f'steps.{at}': f'steps.{at - 1}' for at in range(1, len(steps))}
+        recipe['unsure'] = [
+            moved.get(path, path) if isinstance(path, str) else path for path in unsure if path != 'steps.0'
+        ]
+    for name in ('step_uses', 'step_photos'):
+        if isinstance(entries := recipe.get(name), list):  # one of the heading itself gets -1, no step, and is dropped
+            recipe[name] = [
+                entry | {key: entry[key] - 1 for key in ('step', 'uses') if _index(entry.get(key))}
+                if isinstance(entry, dict)
+                else entry
+                for entry in entries
+            ]
+    return recipe
 
 
 _STEP_NUMBER = re.compile(r'\s*(\d{1,2})\s*[.)]\s+(?=\S)')

@@ -319,6 +319,11 @@ def test_a_line_that_does_not_say_how_it_starts_is_left_out_alone():
     assert local_reading.read_translations(reply, found) == {found[0]: 'flour', found[3]: 'yeast'}
 
 
+def test_a_heading_over_the_method_is_no_step_to_translate():
+    reading, found = items(steps=['אופן ההכנה:', '1. מקציפים שמנת.', '2. מקררים היטב.'])
+    assert reading['recipes'][0]['steps'] == ['מקציפים שמנת.', 'מקררים היטב.'] and len(found) == 2
+
+
 def test_the_number_a_line_was_sent_under_is_no_part_of_its_translation():
     """A model may copy "2: " from the line it was sent, or write it as "2. "."""
     _, found = items('3 כוסות קמח', '100 גרם סוכר', '3 ביצים')
@@ -349,7 +354,9 @@ def test_a_number_a_line_has_of_its_own_stays(text, starts, english, kept):
         ('3 חלמונים L, קרים', 'L egg yolks, chilled', '3 large egg yolks, chilled'),
         ('3 ביצים L', 'L eggs', '3 large eggs'),
         ('3 ביצים L', 'large eggs', '3 large eggs'),
-        ('3 ביצים L', 'eggs (L)', '3 eggs (L)'),
+        ('3 ביצים L', 'eggs (L), beaten', '3 large eggs, beaten'),
+        ('3 ביצים L', 'Eggs L', '3 large eggs'),
+        ('3 חלבונים L', 'egg whites, size L', '3 large egg whites'),
         ('3 ביצים בגודל M', 'M eggs', '3 medium eggs'),
         ('3 ביצים XL', 'XL eggs', '3 XL eggs'),
         ('3 ביצים XL', 'extra large eggs', '3 extra large eggs'),
@@ -421,6 +428,85 @@ def test_a_packet_with_its_weight_in_brackets_is_translated_whole():
 @pytest.mark.parametrize('english', ['cloves garlic', 'cloves of garlic', 'garlic cloves'])
 def test_a_clove_of_garlic_is_one_whichever_way_it_is_said(english):
     assert translated('3 שיני שום', english) == (f'3 {english}', [], 0)
+
+
+GREASE = 'מחממים מחבת על להבה נמוכה. משמנים את המחבת בחמאה מומסת. מוזגים מצקת בלילה.'
+
+
+@pytest.mark.parametrize(
+    'english',
+    [
+        'Heat a pan over low heat. Pour in a ladle of batter.',  # the greasing is gone
+        'Heat a pan over low heat, then grease it.',
+        'Heat it. Grease it. Pour in.',  # as many sentences, but not what they say
+    ],
+)
+def test_a_step_that_lost_a_sentence_keeps_its_original(english):
+    assert translated(GREASE, english, step=True) == (GREASE, ['steps.0'], 1)
+
+
+@pytest.mark.parametrize(
+    ('step', 'english'),
+    [
+        (GREASE, 'Heat a pan over low heat. Grease the pan with melted butter. Pour in a ladle of batter.'),
+        (
+            'לקרם:\nמקציפים שמנת.\nמקררים היטב.',
+            'For the cream: Whip the cream. Chill well.',
+        ),  # a heading is no sentence
+        ('מקררים את הבצק. (עדיף לילה שלם!) מרדדים.', 'Chill the dough. (Overnight is best!) Roll it out.'),
+        ('Faire fondre le beurre. Ajouter le sucre.', 'Melt the butter. Add the sugar.'),  # English may be shorter
+    ],
+)
+def test_a_whole_translation_holds(step, english):
+    assert translated(step, english, step=True)[2] == 0
+
+
+def test_a_piece_that_was_refused_is_asked_for_sentence_by_sentence():
+    reading, found = items('3 ביצים', steps=['לבלילה:\n' + GREASE])
+    line, step = found
+    refused = {line: 'eggs', step: 'For the batter: Heat a pan over low heat.'}
+    parts = local_reading.parts_to_ask_again(found, refused)
+    assert list(parts) == [step]  # the line holds
+    assert [part.text for part in parts[step]] == [
+        'לבלילה:',
+        'מחממים מחבת על להבה נמוכה.',
+        'משמנים את המחבת בחמאה מומסת.',
+        'מוזגים מצקת בלילה.',
+    ]
+    said = ['For the batter:', 'Heat a pan over low heat.', 'Grease the pan with melted butter.', 'Pour in batter.']
+    answers = dict(zip(parts[step], said, strict=True))
+    whole = local_reading.put_together(parts, answers)
+    assert whole == {step: 'For the batter:\n' + ' '.join(said[1:])}
+    read, kept = local_reading.with_translations(reading, found, refused, 'Hebrew', by_sentence=whole)
+    assert read['recipes'][0]['steps'] == [whole[step]] and kept == 0
+
+
+@pytest.mark.parametrize('wrong', [None, 'Grease.', 'Grease 2 pans with melted butter.', 'משמנים את המחבת'])
+def test_one_sentence_that_does_not_hold_refuses_the_piece(wrong):
+    _, [step] = items(steps=[GREASE])
+    parts = local_reading.parts_to_ask_again([step], {})
+    said = ['Heat a pan over low heat.', wrong, 'Pour in a ladle of batter.']
+    answers = {part: text for part, text in zip(parts[step], said, strict=True) if text is not None}
+    assert local_reading.put_together(parts, answers) == {}
+
+
+@pytest.mark.parametrize(
+    ('step', 'english', 'holds'),
+    [
+        (
+            'אפשר לדלל את הרוטב, את החלב ואת השמן, במעט מים.',
+            'Thin both the milk and the oil of the sauce with water.',
+            True,
+        ),
+        ('נשמר כיומיים במקרר.', 'Keeps for a day or two in the refrigerator.', True),
+        ('נשמר כיומיים במקרר.', 'Keeps for a day or three in the refrigerator.', False),
+        ('שוברים שתי ביצים.', 'Break both eggs.', True),
+        ('אופים שני בצקים. השני דק, והאחד עבה.', 'Bake two doughs. The second is thin, and the one is thick.', True),
+        ('שוברים שלוש ביצים.', 'Break both eggs.', False),
+    ],
+)
+def test_both_and_a_day_or_two_are_no_other_amount(step, english, holds):
+    assert (translated(step, english, step=True)[2] == 0) is holds
 
 
 def test_a_correct_translation_of_a_whole_recipe_has_nothing_marked():

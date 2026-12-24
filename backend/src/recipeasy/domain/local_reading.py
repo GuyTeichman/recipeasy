@@ -45,6 +45,8 @@ __all__ = [
     'instruction',
     'is_looping',
     'numbered',
+    'parts_to_ask_again',
+    'put_together',
     'read_translations',
     'schema',
     'translation_items',
@@ -169,6 +171,7 @@ def completed(text: str, *, from_image: bool) -> dict[str, Any]:
             if isinstance(recipe, dict):
                 _complete(recipe, index)
     model_draft.parse_reply(json.dumps(reply, ensure_ascii=False))  # its shape is checked before anything reads it
+    reply['recipes'] = [model_draft.without_method_heading(recipe) for recipe in reply['recipes']]
     for recipe in reply['recipes']:
         # Now, before they are translated: a number of its own beside the piece's confuses the model.
         recipe['steps'] = list(
@@ -494,21 +497,91 @@ def _likeness(said: str, text: str) -> float:
 _ARTICLE = re.compile(r'^an?\s+(?=\w)', re.IGNORECASE)  # "1 " was held back, and "1 A packet" is unread
 
 
+_SENTENCE = re.compile(r'(?:[^\n.!?]|[.!?](?![)\]"\'\u05f4\u201d]*(?:\s|$)))+(?:[.!?]+[)\]"\'\u05f4\u201d]*)?')
+_WORD = re.compile(r'[^\W\d_]{2}')
+
+
+def _sentences(text: str) -> list[re.Match[str]]:
+    """The sentences of a text, a line of its own being one, with where each is."""
+    return [match for match in _SENTENCE.finditer(text) if _WORD.search(match.group())]
+
+
+def _count(text: str) -> int:
+    return sum(not match.group().rstrip().endswith(':') for match in _sentences(text))  # a heading may join the next
+
+
+def _is_long_enough(text: str, english: str) -> bool:
+    """Whether a translation is not far shorter than its original. English runs longer than Hebrew, which writes no
+    vowels: 1.05 times or more in every correct step tried, and 0.74 in a short line. Other languages run longer."""
+    if len(text) < 15:
+        return True
+    return len(english) >= len(text) * (0.9 if len(text) >= 40 and _script(text) is not None else 0.6)
+
+
+def _is_whole(text: str, english: str) -> bool:
+    """Whether nothing seems left out: a small model may drop a sentence, and its other numbers all still match."""
+    return _is_long_enough(text, english) and _count(english) >= _count(text)
+
+
+def _fitted(item: Item, english: str) -> str:
+    """A translation as it reads after the amount held back: "L eggs" is large eggs, and "1 A packet" one packet."""
+    english = sizes_in_words(english)
+    return english if leading_amount(item.amount) is None else _ARTICLE.sub('', english)
+
+
+def parts_to_ask_again(items: Sequence[Item], found: Mapping[Item, str]) -> dict[Item, list[Item]]:
+    """The pieces whose translation is missing or does not hold, each with its sentences as pieces of their own: under
+    numbers of their own, none can be left out unseen."""
+    return {
+        item: [Item((*item.path, at), '', match.group().strip()) for at, match in enumerate(_sentences(item.text))]
+        for item in items
+        if item not in found or not (_holds(item, _fitted(item, found[item])) and _is_whole(item.text, found[item]))
+    }
+
+
+def put_together(parts: Mapping[Item, Sequence[Item]], found: Mapping[Item, str]) -> dict[Item, str]:
+    """The pieces translated sentence by sentence, each whole again; one with a sentence that does not hold is left
+    out."""
+    whole = {}
+    for item, sentences in parts.items():
+        said = [found.get(sentence, '') for sentence in sentences]
+        if not said or not all(
+            english and _holds(sentence, _fitted(sentence, english)) and _is_long_enough(sentence.text, english)
+            for sentence, english in zip(sentences, said, strict=True)
+        ):
+            continue
+        # The text between them, a line's end above all, stays as it is.
+        text, end = '', 0
+        for match, english in zip(_sentences(item.text), said, strict=True):
+            text += item.text[end : match.start()] + (' ' if match.group()[0] == ' ' and text else '') + english
+            end = match.end()
+        whole[item] = (text + item.text[end:]).strip()
+    return whole
+
+
 def with_translations(
-    reply: dict[str, Any], items: Sequence[Item], found: Mapping[Item, str], language: str
+    reply: dict[str, Any],
+    items: Sequence[Item],
+    found: Mapping[Item, str],
+    language: str,
+    *,
+    by_sentence: Mapping[Item, str] | None = None,
 ) -> tuple[dict[str, Any], int]:
     """The reading with each piece's translation in its place, and how many pieces kept their original text instead.
 
     A piece is kept as it was, and marked unsure, if it was not translated, is still mostly in another script, or its
-    numbers and their units changed (`translated_measures`); an ingredient also if its size changed ("large eggs") or
+    numbers and their units changed (`translated_measures`), or it lost a sentence, unless it was translated
+    `by_sentence`; an ingredient also if its size changed ("large eggs") or
     the line parser would read another amount or unit from it.
     """
     reply = json.loads(json.dumps(reply, ensure_ascii=False))
     kept = 0
+    checked = by_sentence or {}
     for item in items:
-        english = sizes_in_words(found[item]) if item in found else None
-        if english is not None and leading_amount(item.amount) is not None:
-            english = _ARTICLE.sub('', english)
+        said = checked.get(item, found.get(item))
+        if said is not None and item not in checked and not _is_whole(item.text, said):
+            said = None
+        english = _fitted(item, said) if said is not None else None
         if english is None or not _holds(item, english):
             kept += 1
             _doubt(reply, item)

@@ -181,9 +181,12 @@ language. If that isn't English, the text model then translates it piece by piec
   match too, and one given as a letter is written out ("3 L eggs" would be read as 3 litres);
 - a piece that doesn't pass, or that is still not in Latin letters, keeps its original words and is marked unsure. The
   draft says how many were kept;
+- a piece with fewer sentences than its original, or much shorter, may have lost one, and is refused;
+- each refused piece is asked for once more, sentence by sentence, every sentence under a number of its own so that none
+  can be left out unseen;
 - if the translation fails half way, what was read is kept.
 
-This checks numbers and their units, not words. A wrong ingredient name can still get through, and so can two names
+**The wording is not checked**, only numbers, units, sentences and length, and the draft says so. A wrong ingredient name can still get through, and so can two names
 swapped within one step ("200 g sugar and 100 g flour" for flour and sugar). Number words are understood in Hebrew and,
 less fully, in French, German, Spanish and Italian. In another language more pieces keep their original.
 
@@ -311,7 +314,7 @@ were imported. If you changed, moved or replaced a step first, or the page was a
 for you to place.
 
 Where a document numbers all its steps in order ("1. Heat the oven"), the numbers are left out, whichever model read it:
-Recipeasy numbers the steps itself.
+Recipeasy numbers the steps itself. So is a first step that is only the heading over them ("Method:").
 
 **Settings** has a *Reading imports with a model* line: which model reads imports and, for Claude, this month's
 spend against the cap. Both come from `GET /api/model-usage` and `GET /api/imports/{id}/extract/estimate`.

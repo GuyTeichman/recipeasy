@@ -309,6 +309,9 @@ def english(*lines: str, starts=HEBREW_STARTS) -> str:
     return json.dumps({'lines': [{'n': n, 'starts': start, 'english': line} for n, (start, line) in pairs]})
 
 
+NOT_CHECKED = 'Only the numbers, units and length of the translation are checked, never its wording.'
+
+
 def test_a_hebrew_reading_is_copied_first_then_translated_with_its_amounts_held_back():
     recorder = Recorder(
         reply(hebrew_card()),
@@ -330,26 +333,40 @@ def test_a_hebrew_reading_is_copied_first_then_translated_with_its_amounts_held_
     assert recipe['title'] == 'Invented honey cake'
     assert recipe['ingredient_groups'][0]['lines'] == ['2 כוסות flour', '3 eggs', '100 גרם honey']
     assert recipe['steps'] == ['Bake 40 minutes at 180°.']
-    assert recipe['unsure'] == [] and out.note is None
+    assert recipe['unsure'] == [] and out.note == NOT_CHECKED and len(recorder.requests) == 2
 
 
 def test_a_translation_that_changes_a_number_is_not_used_and_the_note_says_so():
     recorder = Recorder(
         reply(hebrew_card()),
         reply(english('Invented honey cake', 'flour', 'eggs', 'honey', 'Bake 40 minutes at 350°.')),
+        reply(english('Bake 40 minutes at 350°.', starts=HEBREW_STARTS[4:])),  # asked again, and wrong again
     )
     out = extractor(recorder).extract(HEBREW)
     [recipe] = json.loads(out.text)['recipes']
     assert recipe['steps'] == ['לאפות 40 דקות ב-180 מעלות.']
     assert recipe['unsure'] == ['steps.0']
     assert out.note == (
-        '1 of 5 texts were left in Hebrew: their translation was missing, or did not match in its numbers, units or '
-        'lines. They are marked as unsure.'
+        '1 of 5 texts were left in Hebrew: their translation was missing or too short, or did not match in its '
+        f'numbers, units or lines. They are marked as unsure. {NOT_CHECKED}'
     )
 
 
 MERGED = ('Invented honey cake', 'flour and eggs', 'honey', 'Bake 40 minutes at 180°.')
 MERGED_STARTS = ('עוגת דבש מומצאת', 'קמח', 'דבש', 'לאפות 40 דקות')
+
+
+def test_a_step_whose_translation_lost_a_sentence_is_asked_for_again_sentence_by_sentence():
+    card = hebrew_card(steps=['מחממים מחבת על להבה נמוכה. משמנים את המחבת בחמאה מומסת.'])
+    starts = (*HEBREW_STARTS[:4], 'מחממים מחבת')
+    first = reply(english('Invented honey cake', 'flour', 'eggs', 'honey', 'Heat a pan over low heat.', starts=starts))
+    sentences = ('Heat a pan over low heat.', 'Grease the pan with melted butter.')
+    recorder = Recorder(reply(card), first, reply(english(*sentences, starts=('מחממים מחבת', 'משמנים את המחבת'))))
+    out = extractor(recorder).extract(HEBREW)
+    [recipe] = json.loads(out.text)['recipes']
+    assert recipe['steps'] == [' '.join(sentences)] and recipe['unsure'] == [] and out.note == NOT_CHECKED
+    asked = recorder.body(2)['messages'][1]['content']
+    assert '1: מחממים מחבת על להבה נמוכה.\n2: משמנים את המחבת בחמאה מומסת.\n<' in asked  # and nothing else again
 
 
 def test_a_translation_with_two_lines_merged_is_asked_for_again_in_halves():
@@ -362,7 +379,7 @@ def test_a_translation_with_two_lines_merged_is_asked_for_again_in_halves():
     out = extractor(recorder).extract(HEBREW)
     [recipe] = json.loads(out.text)['recipes']
     assert recipe['ingredient_groups'][0]['lines'] == ['2 כוסות flour', '3 eggs', '100 גרם honey']
-    assert recipe['unsure'] == [] and out.note is None
+    assert recipe['unsure'] == [] and out.note == NOT_CHECKED
     assert '1: ביצים\n2: דבש' in recorder.body(3)['messages'][1]['content']
 
 
@@ -370,7 +387,15 @@ def test_one_merged_again_leaves_its_lines_as_written_and_marked():
     bad = reply(english(*MERGED, starts=MERGED_STARTS))
     good = reply(english('Invented honey cake', 'flour', starts=HEBREW_STARTS[:2]))
     out = extractor(
-        Recorder(reply(hebrew_card()), bad, good, reply(english('eggs', starts=HEBREW_STARTS[2:3])))
+        Recorder(
+            reply(hebrew_card()),
+            bad,
+            good,
+            reply(english('eggs', starts=HEBREW_STARTS[2:3])),
+            reply('{}'),
+            reply('{}'),
+            reply('{}'),
+        )
     ).extract(HEBREW)
     [recipe] = json.loads(out.text)['recipes']
     assert recipe['ingredient_groups'][0]['lines'] == ['2 כוסות flour', '3 ביצים', '100 גרם דבש']
