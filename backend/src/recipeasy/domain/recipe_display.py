@@ -39,6 +39,7 @@ from recipeasy.domain.recipe import (
 from recipeasy.domain.scaling import FlagReason, FlagTarget, ScaledTree
 from recipeasy.domain.translation import Translation, count_text, region_tag, translate_line
 from recipeasy.domain.units import Quantity, UnknownUnitError, get_unit
+from recipeasy.domain.variant import sub_recipe_name
 
 __all__ = [
     'BAKER_UNITS',
@@ -84,7 +85,8 @@ class ShownLine:
     text: str | None  # the number alone when the name follows it; None if unmeasured
     weight_text: str | None  # in brackets after the name
     name: str | None  # as the catalogue has it, or the sub-recipe's title
-    display_name: str | None  # as the line shows it: 'eggs' after 3, lower case unless a proper name
+    # As the line shows it: 'eggs' after 3, lower case unless a proper name; 'Ganache (Vegan)' for a variant
+    display_name: str | None
     note: DisplayNote | None  # why the amount is not in the chosen units, or lost its range
     region_tag: Region | None  # the region a count's size means, when not the kitchen's
     translation: ShownTranslation | None
@@ -138,6 +140,8 @@ class ShownSubRecipe:
     """A sub-recipe as its line asks for it, scaled by `factor`: None when unknown, and then shown as stored."""
 
     recipe: Recipe
+    variant_id: str | None  # the variant of it the line uses; None for the recipe itself
+    variant_name: str | None
     factor: float | None
     factor_text: str | None
     has_flags: bool  # on anything in it, or in a sub-recipe below it
@@ -242,6 +246,8 @@ def _shown_sub_recipe(
     )
     return ShownSubRecipe(
         recipe=node.recipe,
+        variant_id=node.variant_id,
+        variant_name=node.variant_name,
         factor=node.factor,
         factor_text=None if node.factor is None else display_multiple(node.factor).text,
         has_flags=flagged,
@@ -379,7 +385,8 @@ def _display_name(
 ) -> str | None:
     """The name as the line shows it: inflected for `count` when it follows one, lower case unless a proper name."""
     if line.ingredient_id is None:
-        return sub_recipe and sub_recipe.recipe.title  # a title is the cook's own words: shown as written
+        # A title, and a variant's name, are the cook's own words: shown as written.
+        return sub_recipe and sub_recipe_name(sub_recipe.recipe.title, sub_recipe.variant_name)
     name = ingredient.name if ingredient is not None else line.ingredient_name
     if name is None:
         return None

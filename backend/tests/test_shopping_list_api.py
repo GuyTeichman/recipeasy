@@ -172,6 +172,54 @@ def test_a_variant_shops_for_the_sub_recipe_variant_it_switches_to(client, cake)
     assert totals(body, 'Sample oil') == ['2 cups']
 
 
+def test_the_list_names_the_sub_recipe_variant_a_line_or_a_problem_is_in(client):
+    salt = ingredient(client, 'Sample salt')
+    flour = ingredient(client, 'Sample flour')
+    sauce = post(
+        client,
+        '/api/recipes',
+        {'title': 'Sample sauce', 'lines': [{'ingredient_id': salt, 'quantity_text': 'to taste'}]},
+    )
+    variants = f'/api/recipes/{sauce["id"]}/variants'
+    hot = post(client, variants, {'name': 'Hot'})
+    no_salt = {'op': 'remove_line', 'line_id': sauce['lines'][0]['id']}
+    bare = post(client, variants, {'name': 'Bare', 'operations': [no_salt]})
+
+    def uses(variant_id, **amount):
+        return {'sub_recipe_id': sauce['id'], 'sub_recipe_variant_id': variant_id, **amount}
+
+    dish = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Sample dish',
+            'lines': [
+                {'ingredient_id': flour, 'quantity': 100, 'unit': 'g'},
+                uses(None, quantity=1),
+                uses(hot['id'], quantity=1),
+                uses(hot['id']),  # as needed
+                uses(bare['id'], quantity=1),
+            ],
+        },
+    )
+    body = shopping(client, f'/api/recipes/{dish["id"]}')
+    found = item(body, 'Sample salt')
+    assert [part['recipe_title'] for part in found['required']['others']] == [
+        'Sample sauce',
+        'Sample sauce (Hot)',
+        'Sample sauce (Hot)',
+    ]
+    assert [(flag['title'], flag['problem']) for flag in body['flagged']] == [
+        ('Sample sauce (Hot)', 'amount_unknown'),
+        ('Sample sauce (Bare)', 'no_lines'),
+    ]
+    # What a tick on the item is kept against stays as it was: a list ticked before this is still ticked.
+    assert {need['what']: need['amount'] for need in found['needs']} == {'line Sample sauce: to taste': 3}
+    # The recipe chosen is named by the page's heading, so its own lines name it alone, a variant of it too.
+    own = shopping(client, f'{variants}/{hot["id"]}')
+    assert [part['recipe_title'] for part in item(own, 'Sample salt')['required']['others']] == ['Sample sauce']
+
+
 def test_kitchen_region_translates_the_summed_eggs(client, cake):
     assert client.put('/api/settings/kitchen-region', json={'region': 'eu'}).status_code == 200
     body = shopping(client, f'/api/recipes/{cake["cake"]["id"]}', factor=1.5)

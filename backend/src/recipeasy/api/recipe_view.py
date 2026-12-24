@@ -89,7 +89,8 @@ class LineView(BaseModel):
     name: str | None = Field(description='The ingredient as the catalogue names it, or the sub-recipe title')
     display_name: str | None = Field(
         description="The name as the line shows it: plural after a count above 1 ('eggs'), lower case unless it "
-        "is a proper name ('butter', 'Granny Smith apple'); a sub-recipe's title as it is"
+        "is a proper name ('butter', 'Granny Smith apple'); a sub-recipe's title as it is, with the variant the line "
+        "uses in brackets: 'Ganache (Vegan ganache)'"
     )
     ingredient_id: Id | None
     sub_recipe_id: Id | None
@@ -228,11 +229,21 @@ class ExtraYieldView(BaseModel):
         )
 
 
+class SubRecipeVariantRef(BaseModel):
+    """Which variant of its sub-recipe a line uses."""
+
+    id: Id
+    name: str
+
+
 class SubRecipeView(BaseModel):
     """A sub-recipe as its line asks for it: scaled by `factor`, its lines in the same units, with its own flags."""
 
     id: Id
-    title: str
+    title: str = Field(description="The recipe's own, whichever variant of it this is")
+    variant: SubRecipeVariantRef | None = Field(
+        description='The variant of it the line uses, whose lines and steps these are; null for the recipe itself'
+    )
     factor: float | None = Field(
         description='How many times it is made, counted from the top recipe as viewed. Null when that cannot be '
         "worked out or its line has no quantity ('as needed'): it is then shown as stored"
@@ -252,9 +263,13 @@ class SubRecipeView(BaseModel):
     def from_domain(cls, shown: ShownSubRecipe) -> 'SubRecipeView':
         """Describe a sub-recipe as its line shows it."""
         recipe, contents = shown.recipe, shown.contents
+        variant = None
+        if shown.variant_id is not None and shown.variant_name is not None:
+            variant = SubRecipeVariantRef(id=shown.variant_id, name=shown.variant_name)
         return cls(
             id=recipe.id,
             title=recipe.title,
+            variant=variant,
             factor=shown.factor,
             factor_text=shown.factor_text,
             has_flags=shown.has_flags,

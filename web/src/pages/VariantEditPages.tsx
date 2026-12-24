@@ -11,7 +11,6 @@ import {
   useGetRecipe,
   useGetResolvedVariant,
   useGetVariant,
-  useListAllVariants,
   useListRecipes,
   useListUnits,
   useViewVariant,
@@ -63,6 +62,7 @@ import {
 } from '../variant/patch';
 import { countChanges, metaChanges, refollow } from '../variant/rows';
 import { SubRecipeVariantSelect } from '../variant/SubRecipeVariantSelect';
+import { useVariantNames } from '../variant/useVariantNames';
 import { useNames } from '../variant/useNames';
 import { NewVariantPhoto, type PhotoNotSaved, VariantPhotoEditor } from '../variant/VariantPhoto';
 import { readQuantity } from '../recipe-form/readQuantity';
@@ -481,11 +481,7 @@ function VariantEditor({
   const usesVariants =
     base.lines.some((line) => line.sub_recipe_variant_id !== null) ||
     draft.lines.some((line) => line.item?.variantId !== undefined);
-  const variants = useListAllVariants({ query: { enabled: usesVariants, staleTime: 30_000 } });
-  const variantNames = useMemo(
-    () => new Map((variants.data ?? []).map((v) => [v.id, v.name])),
-    [variants.data],
-  );
+  const variantNames = useVariantNames(usesVariants);
 
   if (!unitsReady) return <p role="status">Loading…</p>;
 

@@ -562,7 +562,7 @@ export interface SourcedPartView {
   note: DisplayNote | null;
   /** Why it is not summed: 'unmeasured' (no amount, or none of the amount words: 'to taste'), or 'sub_recipe_amount_unknown' (in a sub-recipe whose share is unknown: as written) */
   excluded: Excluded;
-  /** The recipe (or sub-recipe) the line is in */
+  /** The recipe the line is in, a sub-recipe's with its variant: 'Ganache (Vegan ganache)' */
   recipe_title: string;
   /** Its chosen recipe: an index into `sources` */
   source: number;
@@ -697,6 +697,7 @@ export const SubRecipeProblem = {
 export interface SourcedFlagView {
   /** The line asking for it */
   line_id: string;
+  /** Its title, and in brackets the variant the line uses: 'Ganache (Vegan ganache)' */
   title: string;
   /** 'amount_unknown': its share cannot be worked out or its line asks for none, so its lines are listed as written and not summed; 'no_lines': it has no ingredient lines, so what it needs is unknown */
   problem: SubRecipeProblem;
@@ -1406,6 +1407,7 @@ export const FlagTarget = {
 export interface FlaggedSubRecipeView {
   /** The line asking for it */
   line_id: string;
+  /** Its title, and in brackets the variant the line uses: 'Ganache (Vegan ganache)' */
   title: string;
   /** 'amount_unknown': its share cannot be worked out or its line asks for none, so its lines are listed as written and not summed; 'no_lines': it has no ingredient lines, so what it needs is unknown */
   problem: SubRecipeProblem;
@@ -2042,6 +2044,15 @@ export const LineViewRegionTag = {
   eu: 'eu',
 } as const;
 
+/**
+ * Which variant of its sub-recipe a line uses.
+ */
+export interface SubRecipeVariantRef {
+  /** A lowercase uuid */
+  id: string;
+  name: string;
+}
+
 export type StepViewTemperatureUnit =
   (typeof StepViewTemperatureUnit)[keyof typeof StepViewTemperatureUnit] | null;
 
@@ -2115,7 +2126,10 @@ export interface StepView {
 export interface SubRecipeView {
   /** A lowercase uuid */
   id: string;
+  /** The recipe's own, whichever variant of it this is */
   title: string;
+  /** The variant of it the line uses, whose lines and steps these are; null for the recipe itself */
+  variant: SubRecipeVariantRef | null;
   /** How many times it is made, counted from the top recipe as viewed. Null when that cannot be worked out or its line has no quantity ('as needed'): it is then shown as stored */
   factor: number | null;
   /** The factor to show ('2×', '0.75×', '<0.01×'); null with no factor */
@@ -2148,7 +2162,7 @@ export interface LineView {
   quantity_text: string | null;
   /** The ingredient as the catalogue names it, or the sub-recipe title */
   name: string | null;
-  /** The name as the line shows it: plural after a count above 1 ('eggs'), lower case unless it is a proper name ('butter', 'Granny Smith apple'); a sub-recipe's title as it is */
+  /** The name as the line shows it: plural after a count above 1 ('eggs'), lower case unless it is a proper name ('butter', 'Granny Smith apple'); a sub-recipe's title as it is, with the variant the line uses in brackets: 'Ganache (Vegan ganache)' */
   display_name: string | null;
   ingredient_id: string | null;
   sub_recipe_id: string | null;
@@ -3319,7 +3333,7 @@ export interface ShoppingPartView {
   note: DisplayNote | null;
   /** Why it is not summed: 'unmeasured' (no amount, or none of the amount words: 'to taste'), or 'sub_recipe_amount_unknown' (in a sub-recipe whose share is unknown: as written) */
   excluded: Excluded;
-  /** The recipe (or sub-recipe) the line is in */
+  /** The recipe the line is in, a sub-recipe's with its variant: 'Ganache (Vegan ganache)' */
   recipe_title: string;
 }
 

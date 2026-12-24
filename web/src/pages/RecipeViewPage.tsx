@@ -36,6 +36,7 @@ import {
   portionText,
   REGION_LABELS,
   creditedSource,
+  subRecipePath,
   yieldWithAside,
 } from '../recipe/format';
 import { baseScale, type Scale, scaleFromParams, scaleToParams, viewParams } from '../recipe/scale';
@@ -561,7 +562,8 @@ function Line({ line, mark }: { line: LineView; mark?: Mark }) {
   // An unmeasured line shows its typed text ("a pinch"); `text` is the backend's display string.
   const amount = line.text ?? line.quantity_text;
   const size = itemSizeLabel(line.item_size);
-  // The name as the line shows it: "3 large eggs", "200 g butter" (#124); a sub-recipe's title as is.
+  // The name as the line shows it: "3 large eggs", "200 g butter" (#124); a sub-recipe's title
+  // as is, with the variant of it the line uses: "Ganache (Vegan ganache)".
   const name = line.display_name ?? line.name ?? 'Unnamed';
   // A removed line is the base's, shown struck through; it opens nothing.
   const sub = mark === 'removed' ? null : line.sub_recipe;
@@ -590,7 +592,7 @@ function Line({ line, mark }: { line: LineView; mark?: Mark }) {
         </>
       )}
       {line.sub_recipe_id && mark !== 'removed' ? (
-        <Link to={`/recipes/${line.sub_recipe_id}`}>{name}</Link>
+        <Link to={subRecipePath(line)}>{name}</Link>
       ) : (
         shownName
       )}

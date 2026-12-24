@@ -16,6 +16,7 @@ import {
   NOTE_LABELS,
   portionText,
   REGION_LABELS,
+  subRecipePath,
 } from './format';
 import { isolated, listed } from '../text';
 
@@ -190,7 +191,7 @@ function LineLabel({ line }: { line: LineView }) {
     <span className="flow-line" dir="auto">
       {amount && <bdi className="amount">{amount}</bdi>} {sized && <bdi>{sized}</bdi>}
       {sized && ' '}
-      {line.sub_recipe_id ? <Link to={`/recipes/${line.sub_recipe_id}`}>{name}</Link> : name}
+      {line.sub_recipe_id ? <Link to={subRecipePath(line)}>{name}</Link> : name}
       {weight && (
         <>
           {' '}
@@ -269,7 +270,7 @@ function Oven({ step }: { step: StepView }) {
   return oven.length > 0 && <span className="flow-oven">{oven.join(' · ')}</span>;
 }
 
-/** The name as the line shows it: "3 duck eggs", "200 g butter" (#124); a sub-recipe's title as is. */
+/** The name as the line shows it: "3 duck eggs", "200 g butter" (#124); a sub-recipe's title as is, with its variant. */
 function lineName(line: LineView): string {
   return line.display_name ?? line.name ?? 'Unnamed';
 }

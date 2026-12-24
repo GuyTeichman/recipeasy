@@ -60,6 +60,8 @@ import { IMPORT_CHANGED, useSaveProgress } from './useSaveProgress';
 import { useStepPhotos } from './useStepPhotos';
 import { SaveAsVariant, VARIANT_SAVE_ID } from './VariantSave';
 import { isolated } from '../text';
+import { SubRecipeVariantSelect } from '../variant/SubRecipeVariantSelect';
+import { useVariantNames } from '../variant/useVariantNames';
 
 /** Where a variant's base is now: the page it is saved with its variants on, or the recipe it was saved as; null if that is gone. */
 function baseOf(
@@ -139,7 +141,7 @@ export function ImportReview({
 }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const catalogue = useCatalogue();
+  const catalogue = useCatalogue(undefined, { variants: true });
   const knownTags = useKnownTags();
   // Built once: the form keeps its own draft, and lines are known by the keys made here.
   const [{ draft: initial, review }] = useState(() =>
@@ -254,7 +256,10 @@ export function ImportReview({
   const amounts = useQuantityChecks(current);
   // Photos the cook chose to use that no step has: said by the steps, and never dropped in silence (#310).
   const unplaced = unplacedText(onNoStep(stepPhotos.placement, stepPhotos.photos, current.steps));
-  const facts: Facts = { review, initial, checked, hints: amounts.hints, known };
+  const variantNames = useVariantNames(
+    current.lines.some((line) => line.item?.variantId !== undefined),
+  );
+  const facts: Facts = { review, initial, checked, hints: amounts.hints, known, variantNames };
   const reader = readBy(job);
   // At most medium throughout, so no field of it stands out.
   const byModel = reader === 'model' || reader === 'before';
@@ -550,6 +555,9 @@ export function ImportReview({
                 ...(unplaced !== null && { step_photos: PLACE_BEFORE_SAVING }),
               })}
               amountsAsTyped
+              subRecipeVariant={(line, label, onChange) => (
+                <SubRecipeVariantSelect line={line} label={label} onChange={onChange} />
+              )}
               lineRow={(row) => (
                 <div
                   onFocus={() => {

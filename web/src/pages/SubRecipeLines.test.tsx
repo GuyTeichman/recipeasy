@@ -233,3 +233,50 @@ describe('sub-recipe lines on the recipe view', () => {
     expect(screen.getByRole('link', { name: 'Hazelnut sponge' })).toBeInTheDocument();
   });
 });
+
+describe('a line that uses a variant of its sub-recipe (#343)', () => {
+  const nutty = subRecipeView({
+    ...brownButter,
+    variant: { id: 'v-nutty', name: 'Extra nutty' },
+    steps: [{ ...step('bb-1', 'Cook until nutty.'), input_line_ids: ['bb-butter'] }],
+  });
+  const named = { display_name: 'Brown butter (Extra nutty)' };
+  const view = recipeView({
+    id: 'r1',
+    title: 'Test bun',
+    lines: [
+      { ...subLine('l-nutty', '50 g', nutty), ...named },
+      { ...subLine('l-plain', '20 g', brownButter), display_name: 'Brown butter' },
+    ],
+    steps: [{ ...step('s1', 'Brush the bun.'), input_line_ids: ['l-nutty', 'l-plain'] }],
+  });
+  const links = async () => {
+    const found = await screen.findAllByRole('link', { name: /^Brown butter/ });
+    return found.map((link) => [link.textContent, link.getAttribute('href')]);
+  };
+  const expected = [
+    ['Brown butter (Extra nutty)', '/recipes/r-bb/variants/v-nutty'],
+    ['Brown butter', '/recipes/r-bb'],
+  ];
+
+  beforeEach(() => {
+    stubApi(withoutVariants(() => [200, view]));
+  });
+
+  it('names it, and links to the variant', async () => {
+    renderApp('/recipes/r1');
+    expect(await links()).toEqual(expected);
+    expect(screen.getByRole('button', { name: 'Show Brown butter (Extra nutty)' })).toBeVisible();
+  });
+
+  it('is named so in the flow chart too, its own steps included once opened', async () => {
+    renderApp('/recipes/r1?view=chart');
+    expect(await links()).toEqual(expected);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Show steps of Brown butter (Extra nutty)' }),
+    );
+    expect(screen.getByText('Cook until nutty.').closest('td')).toHaveTextContent(
+      /Brown butter \(Extra nutty\)\W*, step 1/,
+    );
+  });
+});

@@ -133,7 +133,9 @@ class ShoppingPartView(BaseModel):
         description="Why it is not summed: 'unmeasured' (no amount, or none of the amount words: 'to taste'), "
         "or 'sub_recipe_amount_unknown' (in a sub-recipe whose share is unknown: as written)"
     )
-    recipe_title: str = Field(description='The recipe (or sub-recipe) the line is in')
+    recipe_title: str = Field(
+        description="The recipe the line is in, a sub-recipe's with its variant: 'Ganache (Vegan ganache)'"
+    )
 
     @classmethod
     def from_domain(cls, shown: ShownPart) -> 'ShoppingPartView':
@@ -219,7 +221,7 @@ class FlaggedSubRecipeView(BaseModel):
     """A sub-recipe the list cannot fully account for."""
 
     line_id: Id = Field(description='The line asking for it')
-    title: str
+    title: str = Field(description="Its title, and in brackets the variant the line uses: 'Ganache (Vegan ganache)'")
     problem: SubRecipeProblem = Field(
         description="'amount_unknown': its share cannot be worked out or its line asks for none, so its lines are "
         "listed as written and not summed; 'no_lines': it has no ingredient lines, so what it needs is unknown"
@@ -552,5 +554,5 @@ def _part_fields(shown: ShownPart) -> dict[str, object]:
         'item_size': line.item_size,
         'note': shown.note,
         'excluded': shown.excluded,
-        'recipe_title': shown.part.recipe_title,
+        'recipe_title': shown.part.place,
     }
