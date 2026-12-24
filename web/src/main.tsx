@@ -8,7 +8,7 @@ import { handleSessionChanges } from './auth/device';
 import { followOtherTabs, setSession } from './auth/session';
 import './index.css';
 import { askToBeClaimed } from './offline/claim';
-import { observeFetch, watchReachability } from './offline/connection';
+import { askServer, observeFetch, watchReachability } from './offline/connection';
 import { noteChanged, refreshOfflineNow, startOffline } from './offline/controller';
 import { OFFLINE_CACHE } from './offline/swFetch';
 import { reloadWhenSafe } from './offline/update';
@@ -19,7 +19,7 @@ import { routes } from './routes';
 // Every API request reports whether the server answered; a saved change refreshes the offline copy.
 observeFetch(window, { onChange: noteChanged });
 // While the server is out of reach, ask now and then whether it is back (with or without a worker).
-watchReachability(() => fetch('/api/health', { cache: 'no-store' }));
+watchReachability(() => askServer(window));
 
 // The service worker (src/sw.ts) holds the app shell and answers the API from the offline copy.
 // "autoUpdate": a new version takes over at once and the page reloads into it, so no old version
