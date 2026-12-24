@@ -81,12 +81,21 @@ function contained(no: Badges): string[] {
   });
 }
 
+const NOTHING_KNOWN = 'Contains: not known';
+
 /**
  * A search result's one line: "Contains: gluten, egg · Not known: soy". Null when it is known to
  * contain none of them: a plain "contains nothing" would read as a promise. What is not known is said,
- * so that an allergen it leaves out is never taken for absent.
+ * so that an allergen it leaves out is never taken for absent. Hidden tags (null: a patch needs review,
+ * or it could not be worked out) are all not known, which claims nothing and so needs no guide; what
+ * tags do say needs the guide, whose caveat goes with it.
  */
-export function containsLine(derived: DerivedTagsOut, guide: DerivedTagGuideOut): string | null {
+export function containsLine(
+  derived: DerivedTagsOut | null,
+  guide: DerivedTagGuideOut | undefined,
+): string | null {
+  if (derived === null) return NOTHING_KNOWN;
+  if (guide === undefined) return null;
   const badges = new Map(
     (derivedBadges(derived, guide, true) ?? []).map((badge) => [badge.key, badge]),
   );
@@ -94,7 +103,7 @@ export function containsLine(derived: DerivedTagsOut, guide: DerivedTagGuideOut)
   const unknown = Object.entries(CONTENTS).flatMap(([key, word]) =>
     (badges.get(key)?.value ?? 'unknown') === 'unknown' ? [word] : [],
   );
-  if (unknown.length === Object.keys(CONTENTS).length) return 'Contains: not known';
+  if (unknown.length === Object.keys(CONTENTS).length) return NOTHING_KNOWN;
   const parts = [
     contains.length > 0 ? `Contains: ${contains.join(', ')}` : null,
     unknown.length > 0 ? `Not known: ${fewOf(unknown, 2)}` : null,

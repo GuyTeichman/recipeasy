@@ -182,6 +182,13 @@ describe('containsLine', () => {
     expect(line('unknown')).toBe('Contains: not known');
   });
 
+  it('says hidden tags are not known, never the silence of a recipe that contains none', () => {
+    expect(containsLine(null, GUIDE)).toBe('Contains: not known');
+    expect(containsLine(null, undefined)).toBe('Contains: not known');
+    // Without the guide a claim could not carry its caveat, so none is made.
+    expect(containsLine(derived('no'), undefined)).toBeNull();
+  });
+
   it('says nothing when it contains none, rather than claim it is free of all', () => {
     expect(line('yes')).toBeNull();
   });

@@ -160,7 +160,7 @@ describe('search page', () => {
       'href',
       '/recipes/pound',
     );
-    expect(screen.getByRole('heading', { level: 2, name: '2 recipes' })).toBeVisible();
+    expect(screen.getByRole('heading', { level: 2, name: '2 results' })).toBeVisible();
     // No words and no filters: the whole library.
     expect(searches(fetchMock)[0]!.search).toBe('');
   });
@@ -193,7 +193,7 @@ describe('search page', () => {
     expect(screen.getByRole('searchbox', { name: 'Search recipes' })).toHaveValue('cake');
     await waitFor(() =>
       expect(filters()).toEqual([
-        'Is Vegan',
+        'Can be Vegan',
         'Tagged Cake',
         'Without Hazelnut',
         'Work time at most 30 min',
@@ -224,7 +224,7 @@ describe('search page', () => {
     await screen.findByRole('link', { name: 'Pound cake' });
     await addFilter('Diet: vegan, gluten free…', 'veg', 'Vegan');
     await waitFor(() => expect(router.state.location.search).toBe('?q=cake&derived=vegan'));
-    expect(filters()).toEqual(['Is Vegan']);
+    expect(filters()).toEqual(['Can be Vegan']);
 
     await act(() => router.navigate(-1));
     expect(router.state.location.search).toBe('?q=cake');
@@ -311,7 +311,7 @@ describe('search page', () => {
 
     await addFilter('Diet: vegan, gluten free…', '', 'Vegan');
     expect(screen.getByRole('button', { name: 'Add a filter' })).toHaveFocus();
-    expect(screen.getByText('Added: Is Vegan.')).toBeInTheDocument();
+    expect(screen.getByText('Added: Can be Vegan.')).toBeInTheDocument();
     await waitFor(() => expect(filters()).toHaveLength(3));
 
     // To the next row, the one before once there is none, and the button once no row is left.
@@ -320,9 +320,9 @@ describe('search page', () => {
     expect(screen.getByText('Removed: Tagged Cake.')).toBeInTheDocument();
     await waitFor(() => expect(filters()).toHaveLength(2));
     fireEvent.click(await remove('With Hazelnut'));
-    expect(await remove('Is Vegan')).toHaveFocus();
+    expect(await remove('Can be Vegan')).toHaveFocus();
     await waitFor(() => expect(filters()).toHaveLength(1));
-    fireEvent.click(await remove('Is Vegan'));
+    fireEvent.click(await remove('Can be Vegan'));
     expect(screen.getByRole('button', { name: 'Add a filter' })).toHaveFocus();
     await waitFor(() => expect(filters()).toEqual([]));
   });
@@ -338,13 +338,47 @@ describe('search page', () => {
     renderApp(`/search?exclude_tag=${CAKE_TAG}&ingredient=${HAZELNUT}&derived=vegan`);
     await waitFor(() =>
       expect(filters()).toEqual([
-        'Is (name not loaded)',
+        'Can be (name not loaded)',
         'Not tagged A deleted tag',
         'With (name not loaded)',
       ]),
     );
     openPicker('With ingredient…');
     expect(await screen.findByText('Could not load ingredients.')).toBeVisible();
+  });
+
+  it('tells filters apart by their place while their names load', async () => {
+    const other = '0b6c1d2e-0000-4000-8000-0000000000a2';
+    let answerTags = () => {};
+    const tags = new Promise<void>((resolve) => (answerTags = resolve));
+    const answer = stubSearch([POUND]).getMockImplementation()!;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (...args: Parameters<typeof answer>) => {
+        if (String(args[0] instanceof Request ? args[0].url : args[0]).includes('/api/tags'))
+          await tags;
+        return answer(...args);
+      }),
+    );
+    renderApp(`/search?tag=${CAKE_TAG}&tag=${other}&max_work=30`);
+    const names = () =>
+      within(screen.getByRole('list', { name: 'Filters' }))
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label'));
+    await screen.findByRole('link', { name: 'Pound cake' });
+    expect(names()).toEqual([
+      'Remove filter 1 of 3: Tagged (name loading)',
+      'Remove filter 2 of 3: Tagged (name loading)',
+      'Remove filter: Work time at most 30 min',
+    ]);
+    answerTags();
+    await waitFor(() =>
+      expect(names()).toEqual([
+        'Remove filter: Tagged Cake',
+        'Remove filter 2 of 3: Tagged A deleted tag',
+        'Remove filter: Work time at most 30 min',
+      ]),
+    );
   });
 
   describe('derived tags', () => {
@@ -372,13 +406,43 @@ describe('search page', () => {
       expect(screen.getByText('Contains: not known')).toBeVisible();
     });
 
-    it('shows nothing for a result whose derived tags are hidden', async () => {
-      stubSearch([POUND]);
+    it('says a result whose tags are hidden is not known, unlike one known to contain none', async () => {
+      stubSearch([
+        { ...LEMON, derived_tags: null }, // its patch needs review
+        hit({ variant_id: 'v9', variant_name: 'Future', problem: 'unreadable' }),
+        { ...SOUP, derived_tags: derived('yes') },
+      ]);
       renderApp('/search');
-      const card = (await screen.findByRole('link', { name: 'Pound cake' })).closest('article')!;
-      expect(within(card).queryByText(/Contains|Not known/)).not.toBeInTheDocument();
-      // No derived tags on the page, so no disclaimer either.
+      await screen.findByText(BEST_CASE);
+      const card = (name: string) => within(screen.getByRole('link', { name }).closest('article')!);
+      expect(card('Lemon drizzle').getByText('Contains: not known')).toBeVisible();
+      expect(card('Future').getByText('Contains: not known')).toBeVisible();
+      expect(card('Leek soup').queryByText(/Contains|Not known/)).not.toBeInTheDocument();
+    });
+
+    it('says hidden tags are not known even without the tag guide: it claims nothing', async () => {
+      stubSearch([POUND], [500, { detail: 'boom' }]);
+      renderApp('/search');
+      expect(await screen.findByText('Contains: not known')).toBeVisible();
+      // Nothing on the page is a best case, so no caveat.
       expect(screen.queryByText(BEST_CASE)).not.toBeInTheDocument();
+    });
+
+    it('qualifies a diet filter as the best case whatever it finds, and once', async () => {
+      stubSearch([]);
+      renderApp('/search?derived=dairy_free');
+      await screen.findByText('No recipe matches. Try fewer words or filters.');
+      expect(screen.getByText(BEST_CASE)).toBeVisible();
+      await waitFor(() => expect(filters()).toEqual(['Can be Dairy free']));
+      fireEvent.click(screen.getByRole('button', { name: 'Remove filter: Can be Dairy free' }));
+      await waitFor(() => expect(screen.queryByText(BEST_CASE)).not.toBeInTheDocument());
+    });
+
+    it('says the caveat once when a diet filter finds results with tags', async () => {
+      stubSearch([{ ...POUND, derived_tags: derived('yes', { egg_free: 'no' }) }]);
+      renderApp('/search?derived=dairy_free');
+      await screen.findByText('Contains: egg');
+      expect(screen.getAllByText(BEST_CASE)).toHaveLength(1);
     });
 
     it('hides every derived tag, and says so, when the tag guide cannot be loaded', async () => {
@@ -426,8 +490,16 @@ describe('search page', () => {
           '* Assumes suitably sourced ingredients.',
       );
       fireEvent.click(await screen.findByRole('option', { name: 'Kosher*' }));
-      await waitFor(() => expect(filters()).toEqual(['Is Kosher*']));
-      expect(screen.getByText('* Assumes suitably sourced ingredients.')).toBeVisible();
+      await waitFor(() => expect(filters()).toEqual(['Can be Kosher*']));
+      const note = '* Assumes suitably sourced ingredients.';
+      expect(screen.getByText(note)).toBeVisible();
+      // Still there while another filter is chosen, as the row's asterisk is.
+      openPicker('Tagged…');
+      expect(screen.getByText(note)).toBeVisible();
+      // While a diet is chosen its box says it, once.
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      openPicker('Diet: vegan, gluten free…');
+      expect(screen.getAllByText(/Assumes suitably sourced/)).toHaveLength(1);
     });
   });
 

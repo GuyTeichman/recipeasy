@@ -7,8 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
-- Search filters are added one by one (#379): "Add a filter" asks what kind, then which, and each filter is a row that reads as a sentence ("Without hazelnuts") with a button to take it away. This replaces the panel of seven look-alike boxes that pushed the results off the screen. Everything it could ask for is still there, and bookmarked searches keep working.
-- A search result says only what the recipe contains, and what is not known ("Contains: gluten, egg · Not known: soy"), instead of listing every diet and allergen tag; the recipe's page still has them all. The note above the results is one line.
+- Search filters are added one by one (#379): "Add a filter" asks what kind, then which, and each filter is a row that reads as a sentence ("Without hazelnuts") with a button to take it away. A diet filter reads "Can be dairy free", with a line saying that is the best case. This replaces the panel of seven look-alike boxes that pushed the results off the screen. Everything it could ask for is still there, and bookmarked searches keep working.
+- A search result says only what the recipe contains, and what is not known ("Contains: gluten, egg · Not known: soy"), instead of listing every diet and allergen tag; the recipe's page still has them all. A variant that needs review says "Contains: not known". The note above the results is one line, and the count says "results", since variants are counted too.
 
 ## [0.6.0] - 2026-12-23
 

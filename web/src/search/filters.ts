@@ -30,6 +30,12 @@ export interface FilterKind {
   hint?: string;
 }
 
+/**
+ * The caveat in one line (CLAUDE.md rule 7), on screen whenever a diet filter is in force or a result
+ * says what it contains.
+ */
+export const BEST_CASE = 'Best case, with suitable products: check brands and traces.';
+
 const ANYWHERE = 'Anywhere in the recipe, sub-recipes and optional lines too. Other names work.';
 const WHOLE_KIND = 'Includes every kind under it.';
 const RECORDED = 'A recipe without this recorded is left out.';
@@ -41,7 +47,7 @@ export const FILTER_KINDS: readonly FilterKind[] = [
     source: 'diet',
     name: 'Diet',
     menu: 'Diet: vegan, gluten free…',
-    reads: 'Is',
+    reads: 'Can be',
     // CLAUDE.md rule 7: the best case, and unknown is never a yes.
     hint: 'What a recipe can be with suitable products. One not known to be is left out.',
   },

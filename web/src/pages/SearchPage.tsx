@@ -13,7 +13,7 @@ import { EditLink } from '../offline/OfflineParts';
 import { containsLine } from '../diet/diet';
 import { formatDuration } from '../recipe/format';
 import { groupHits } from '../search/results';
-import { focusAddFilter } from '../search/filters';
+import { BEST_CASE, focusAddFilter } from '../search/filters';
 import { SearchFilters } from '../search/SearchFilters';
 import {
   activeFilterCount,
@@ -28,9 +28,6 @@ import { isolated } from '../text';
 
 /** How long typing must pause before the words are searched. */
 export const SEARCH_DELAY_MS = 300;
-
-/** The caveat over every result's "Contains" line, in one line (CLAUDE.md rule 7). */
-const BEST_CASE = 'Best case, with suitable products: check brands and traces.';
 
 /**
  * Search every recipe and variant by words and filters. The whole search lives in the address, so
@@ -185,13 +182,14 @@ function Results({
           {search.isFetching
             ? 'Searching…'
             : hits.length === 1
-              ? '1 recipe'
-              : `${hits.length} recipes`}
+              ? '1 result'
+              : `${hits.length} results`}
         </span>
       </h2>
       {showsDerived &&
         (guideData !== undefined ? (
-          <p className="muted search-caveat">{BEST_CASE}</p>
+          // A diet filter already has it, beside the filters.
+          state.derived.length === 0 && <p className="muted search-caveat">{BEST_CASE}</p>
         ) : guide.isError ? (
           <p role="alert" className="error">
             Diet and allergen tags could not be loaded, so they are not shown.
@@ -253,8 +251,7 @@ function ResultCard({ hit, guide }: { hit: SearchHitOut; guide?: DerivedTagGuide
   const href = isVariant
     ? `/recipes/${hit.recipe_id}/variants/${hit.variant_id}`
     : `/recipes/${hit.recipe_id}`;
-  const contains =
-    guide !== undefined && hit.derived_tags !== null ? containsLine(hit.derived_tags, guide) : null;
+  const contains = containsLine(hit.derived_tags, guide);
   const facts = [
     hit.work_time_s !== null ? `Work ${formatDuration(hit.work_time_s)}` : null,
     hit.total_time_s !== null ? `Total ${formatDuration(hit.total_time_s)}` : null,

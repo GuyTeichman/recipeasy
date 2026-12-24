@@ -124,8 +124,48 @@ describe('Combobox', () => {
     expect(box).toHaveAttribute('aria-expanded', 'true');
   });
 
-  it('says why there is nothing to choose, as a status a screen reader hears', () => {
-    renderCombo([]);
+  it('says why nothing is left as a change of text in a region already there', () => {
+    const { box } = renderCombo();
+    // Many screen readers skip a region that appears already filled.
+    const status = screen.getByRole('status');
+    expect(status).toBeEmptyDOMElement();
+    fireEvent.change(box, { target: { value: 'zz' } });
+    expect(screen.getByRole('status')).toBe(status);
+    expect(status).toHaveTextContent('Nothing matches.');
+    fireEvent.change(box, { target: { value: 'c' } });
+    expect(screen.getByRole('status')).toBe(status);
+    expect(status).toBeEmptyDOMElement();
+  });
+
+  it('describes the box by why it opens with nothing to choose, heard as it takes focus', () => {
+    const { box } = renderCombo([]);
     expect(screen.getByRole('status')).toHaveTextContent('No recipe has a tag yet.');
+    expect(box).toHaveAccessibleDescription('No recipe has a tag yet.');
+  });
+
+  it('leaves the keys to an input method while it composes', () => {
+    const { box, onPick } = renderCombo();
+    fireEvent.change(box, { target: { value: 'c' } });
+    fireEvent.keyDown(box, { key: 'Enter', isComposing: true });
+    fireEvent.keyDown(box, { key: 'Escape', isComposing: true });
+    // Safari ends the composition first; only the old key code still tells.
+    fireEvent.keyDown(box, { key: 'Enter', keyCode: 229 });
+    expect(onPick).not.toHaveBeenCalled();
+    expect(box).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(onPick.mock.calls).toEqual([[TAGS[1]]]);
+  });
+
+  it('goes to the last and first option with End and Home, until there is text to move in', () => {
+    const { box } = renderCombo();
+    const active = () => document.getElementById(box.getAttribute('aria-activedescendant')!);
+    fireEvent.keyDown(box, { key: 'End' });
+    expect(active()).toHaveTextContent('Soup');
+    fireEvent.keyDown(box, { key: 'Home' });
+    expect(active()).toHaveTextContent('Bread');
+    fireEvent.change(box, { target: { value: 'c' } });
+    // True: not prevented, so the caret moves.
+    expect(fireEvent.keyDown(box, { key: 'End' })).toBe(true);
+    expect(active()).toHaveTextContent('Cake');
   });
 });

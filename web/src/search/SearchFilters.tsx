@@ -9,6 +9,7 @@ import { MenuButton } from '../recipe/Menu';
 import { Combobox } from './Combobox';
 import type { ComboOption } from './combo';
 import {
+  BEST_CASE,
   COMPLEXITY_OPTIONS,
   FILTER_KINDS,
   focusAddFilter,
@@ -55,6 +56,12 @@ export function SearchFilters({ ref, state, onChange, onClear }: SearchFiltersPr
   /** A filter as its row reads: "Without Hazelnut". */
   const words = ({ kind, value }: Row) => `${kind.reads} ${lists.nameOf(kind.source, value)}`;
 
+  /** A remove button's name: by its place too while the value has no name, as two may read alike. */
+  const removeLabel = (row: Row, index: number) =>
+    lists.isNamed(row.kind.source, row.value)
+      ? `Remove filter: ${words(row)}`
+      : `Remove filter ${index + 1} of ${rows.length}: ${words(row)}`;
+
   function stopPicking() {
     backToButton.current = true;
     setPicking(null);
@@ -80,7 +87,7 @@ export function SearchFilters({ ref, state, onChange, onClear }: SearchFiltersPr
     <div ref={ref} className="search-filters">
       {rows.length > 0 && (
         <ul className="filter-rows" aria-label="Filters">
-          {rows.map((row) => (
+          {rows.map((row, index) => (
             <li key={`${row.kind.id} ${row.value}`}>
               <span className="filter-text">
                 <span className="filter-reads">{row.kind.reads}</span>{' '}
@@ -89,7 +96,7 @@ export function SearchFilters({ ref, state, onChange, onClear }: SearchFiltersPr
               <button
                 type="button"
                 className="filter-remove"
-                aria-label={`Remove filter: ${words(row)}`}
+                aria-label={removeLabel(row, index)}
                 onClick={(event) => remove(row, event.currentTarget)}
               >
                 <span aria-hidden="true">×</span>
@@ -98,9 +105,12 @@ export function SearchFilters({ ref, state, onChange, onClear }: SearchFiltersPr
           ))}
         </ul>
       )}
+      {/* Whatever the search finds, even nothing, a diet filter never stands unqualified. */}
+      {state.derived.length > 0 && <p className="muted filter-note">{BEST_CASE}</p>}
+      {/* With every asterisk on screen; the box that chooses a diet says it itself. */}
       {lists.sourcingNote !== null &&
         state.derived.some((key) => lists.sourced.has(key)) &&
-        picking === null && <p className="muted filter-note">* {lists.sourcingNote}</p>}
+        picking?.source !== 'diet' && <p className="muted filter-note">* {lists.sourcingNote}</p>}
       {picking === null ? (
         <div className="add-filter">
           <MenuButton
@@ -202,6 +212,14 @@ function useLists(used: ReadonlySet<Source>) {
     sourced: new Set(
       (guide.data?.tags ?? []).filter((tag) => tag.assumes_sourcing).map((tag) => tag.key),
     ),
+    /** Whether a value has a name of its own to show. */
+    isNamed(source: Source, value: string): boolean {
+      return (
+        source === 'minutes' ||
+        source === 'complexity' ||
+        lists[source].options.some((option) => option.id === value)
+      );
+    },
     /** A value's name, or plain words for one that is gone, still loading or could not be loaded. */
     nameOf(source: Source, value: string): string {
       // The address may hold a limit the list does not offer.
@@ -209,7 +227,7 @@ function useLists(used: ReadonlySet<Source>) {
       const { options, status, gone } = lists[source];
       const name = options.find((option) => option.id === value)?.label;
       if (name !== undefined) return name;
-      return { pending: 'Loading…', error: '(name not loaded)', success: gone }[status];
+      return { pending: '(name loading)', error: '(name not loaded)', success: gone }[status];
     },
     /** What a kind offers now: nothing the search already asks for, with or without. */
     offer(kind: FilterKind, state: SearchState) {
