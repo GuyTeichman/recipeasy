@@ -68,12 +68,13 @@ export function IngredientPicker({
   const [creating, setCreating] = useState(false);
   // Where focus goes after the next render: the input after "Change", the Change button after a pick.
   const focusNext = useRef<'input' | 'change' | null>(null);
+  const wrapperRef = useRef<HTMLSpanElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const changeRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   // The match the arrow keys are on, for the search they were used in; null until then: the best one.
   const [moved, setMoved] = useState<{ query: string; index: number } | null>(null);
-  // Closed by Escape or Tab, until the box is used again.
+  // Closed by Escape or Tab, or a click elsewhere, until the box is used again.
   const [closed, setClosed] = useState(false);
   const trimmed = query.trim();
 
@@ -113,6 +114,18 @@ export function IngredientPicker({
       clearTimeout(timer);
     };
   }, [catalogue, editing, trimmed]);
+
+  // Left by mouse or touch: closed once the click is done. On the blur before it, the matches going
+  // would move what is under them away from the pointer, and the click would miss it.
+  const searching = editing && trimmed !== '';
+  useEffect(() => {
+    if (!searching) return;
+    const onClick = (event: MouseEvent) => {
+      if (!wrapperRef.current?.contains(event.target as Node)) setClosed(true);
+    };
+    document.addEventListener('click', onClick);
+    return () => document.removeEventListener('click', onClick);
+  }, [searching]);
 
   const stopEditing = () => {
     setEditing(false);
@@ -237,7 +250,7 @@ export function IngredientPicker({
   }
 
   return (
-    <span className="ingredient-picker">
+    <span ref={wrapperRef} className="ingredient-picker">
       <input
         ref={inputRef}
         id={id}

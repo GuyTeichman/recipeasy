@@ -498,6 +498,19 @@ describe('IngredientPicker', () => {
     ).toHaveFocus();
   });
 
+  it('closes the matches once something else is clicked, not before: they would move it away', async () => {
+    const { input } = await oats();
+    fireEvent.click(input);
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    fireEvent.mouseDown(document.body);
+    fireEvent.blur(input);
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    fireEvent.click(document.body);
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    fireEvent.click(input);
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+  });
+
   it('says which other name matched', async () => {
     const search = async () => [
       { kind: 'ingredient' as const, id: 'i-milk', name: 'Whole milk', matchedAlias: 'milk' },
