@@ -9,6 +9,8 @@ import re
 
 from playwright.sync_api import Page, expect
 
+from import_review import edit_line
+
 ID = '[0-9a-f-]{36}'
 
 
@@ -24,11 +26,13 @@ def test_a_page_with_no_text_still_opens_its_review(page: Page, server):
     job_id = page.url.rsplit('/', 1)[-1]
     served = server.api.get(f'/api/imports/{job_id}/text')
     assert (served.status_code, served.text) == (200, '')
-    original = page.get_by_role('region', name='Original')
+    page.get_by_role('button', name='Original').click()
+    original = page.get_by_role('dialog', name='Original')
     expect(original.get_by_text('No readable text on this page.')).to_be_visible()
     expect(page.get_by_label('The original’s text')).to_have_count(0)
+    page.keyboard.press('Escape')
     # The draft read from the page's data is all there to review.
     expect(page.get_by_label('Title')).to_have_value('Invented lentil soup')
-    expect(page.get_by_role('listitem', name='Ingredient 1').get_by_label('Amount')).to_have_value('200 g')
-    expect(page.get_by_role('listitem', name='Ingredient 2').get_by_label('Amount')).to_have_value('1 l')
+    expect(edit_line(page, 1).get_by_label('Amount')).to_have_value('200 g')
+    expect(edit_line(page, 2).get_by_label('Amount')).to_have_value('1 l')
     assert errors == []

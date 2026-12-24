@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
-import { ItemSize } from '../api/generated/recipeasy.schemas';
+import { ItemSize, type UnitOut } from '../api/generated/recipeasy.schemas';
 import { SIZE_LABELS } from './lineLabel';
-import { AmountNote } from './AmountNote';
+import { AmountNote, type ReadQuantity } from './AmountNote';
 import { amountAsTyped, tidyAmount, unitAfterTyping } from './amountText';
 import {
   emptyLine,
@@ -23,7 +23,7 @@ import {
   type Settled,
   settleHeading,
 } from './groups';
-import { IngredientPicker } from './IngredientPicker';
+import { type Catalogue, IngredientPicker } from './IngredientPicker';
 import { ItemActions } from './ItemActions';
 import type { RecipeFormProps } from './RecipeForm';
 import { UnitPicker } from './UnitPicker';
@@ -57,8 +57,9 @@ const NONE: ReadonlySet<string> = new Set();
 export function LinesSection({
   form,
   note,
+  lineRow,
   ...parts
-}: { form: FormTools; note: ReactNode } & LineParts) {
+}: { form: FormTools; note: ReactNode } & Pick<RecipeFormProps, 'lineRow'> & LineParts) {
   const { draft, errors, update, focusNext, removeItem, move } = form;
   const { lines } = draft;
   const [naming, setNaming] = useState<Naming | null>(null);
@@ -165,41 +166,71 @@ export function LinesSection({
               >
                 {group.map((line, place) => {
                   const index = start + place;
-                  return (
+                  const editor = (
+                    <LineFields
+                      form={form}
+                      line={line}
+                      index={index}
+                      {...parts}
+                      group="heading"
+                      open={open.has(line.key)}
+                      onOpen={(now) =>
+                        setOpen((current) => {
+                          const next = new Set(current);
+                          if (now) next.add(line.key);
+                          else next.delete(line.key);
+                          return next;
+                        })
+                      }
+                      actions={
+                        <ItemActions
+                          idBase={inputId(`lines.${line.key}`)}
+                          label={`line ${index + 1}`}
+                          index={index}
+                          count={lines.length}
+                          onMove={(delta) => moveBy(index, delta < 0 ? -1 : 1)}
+                          onRemove={() => {
+                            setGone(null);
+                            removeItem('lines', index, removeLine(draft, line.key));
+                          }}
+                        />
+                      }
+                    />
+                  );
+                  const tools = lineTools(form, line, parts.catalogue);
+                  return lineRow === undefined ? (
                     <li
                       key={line.key}
                       className="edit-item line-card"
                       aria-label={`Ingredient ${index + 1}`}
                     >
-                      <LineFields
-                        form={form}
-                        line={line}
-                        index={index}
-                        {...parts}
-                        group="heading"
-                        open={open.has(line.key)}
-                        onOpen={(now) =>
-                          setOpen((current) => {
-                            const next = new Set(current);
-                            if (now) next.add(line.key);
-                            else next.delete(line.key);
-                            return next;
-                          })
-                        }
-                        actions={
-                          <ItemActions
-                            idBase={inputId(`lines.${line.key}`)}
-                            label={`line ${index + 1}`}
-                            index={index}
-                            count={lines.length}
-                            onMove={(delta) => moveBy(index, delta < 0 ? -1 : 1)}
-                            onRemove={() => {
-                              setGone(null);
-                              removeItem('lines', index, removeLine(draft, line.key));
-                            }}
+                      {editor}
+                    </li>
+                  ) : (
+                    <li
+                      key={line.key}
+                      id={inputId(`lines.${line.key}`)}
+                      tabIndex={-1}
+                      className="line-item"
+                      aria-label={`Ingredient ${index + 1}`}
+                    >
+                      {lineRow({
+                        line,
+                        index,
+                        errors: lineErrors(errors, line.key),
+                        editor,
+                        amountNote: parts.readQuantity && (
+                          <LineAmountNote
+                            brief
+                            line={line}
+                            units={parts.units}
+                            readQuantity={parts.readQuantity}
+                            change={tools.change}
+                            chooseUnit={(unit) => tools.change({ unit }, 'unit', 'quantity_text')}
                           />
-                        }
-                      />
+                        ),
+                        ...tools,
+                      })}
                     </li>
                   );
                 })}
@@ -222,6 +253,15 @@ export function LinesSection({
     </section>
   );
 }
+
+/** The errors on a line, by its field; one on the line itself is by ''. */
+const lineErrors = (errors: FormTools['errors'], key: string) =>
+  Object.fromEntries(
+    Object.entries(errors).flatMap(([path, message]) => {
+      const [section, item, field = ''] = path.split('.');
+      return section === 'lines' && item === key ? [[field, message]] : [];
+    }),
+  );
 
 const headingId = (key: string) => `${inputId(`lines.${key}`)}-heading`;
 
@@ -292,6 +332,116 @@ function GroupHeading({
   );
 }
 
+/** Changing one line of the form: its fields, naming those an error may be on, and what it uses. */
+export interface LineTools {
+  change: (patch: Partial<LineDraft>, ...fields: string[]) => void;
+  /** Pick what the line uses, from its picker or from the page. */
+  choose: (item: LineItem) => void;
+}
+
+function lineTools(
+  { latest, update }: FormTools,
+  line: LineDraft,
+  catalogue: Catalogue,
+): LineTools {
+  const change: LineTools['change'] = (patch, ...fields) => {
+    // As it is now: what was typed while an ingredient was being created stays.
+    const draft = latest();
+    update(
+      {
+        ...draft,
+        lines: draft.lines.map((other) =>
+          other.key === line.key ? { ...other, ...patch } : other,
+        ),
+      },
+      ...fields.map((f) => `lines.${line.key}.${f}`),
+    );
+  };
+  const choose: LineTools['choose'] = (item) => {
+    const now = latest().lines.find((other) => other.key === line.key) ?? line;
+    change(
+      {
+        item: pickedItem(now.item, item, catalogue.offersVariants),
+        itemSize: item.kind === 'ingredient' ? now.itemSize : null,
+        // A known quantity was read for the other kind of line (a sub-recipe line refuses ranges),
+        // so the server reads the text afresh.
+        known: item.kind === now.item?.kind ? now.known : undefined,
+        // "× the recipe" means nothing for an ingredient. A recipe picked with no unit keeps none:
+        // the server stores a bare number as a multiple, and refuses text naming a unit ("400 g")
+        // rather than guess, which a "×" set here would hide.
+        unit:
+          item.kind === 'ingredient' && now.unit !== null && isMultiple(now.unit) ? null : now.unit,
+      },
+      'item',
+      'item_size',
+      'unit',
+      'quantity_text', // a range may be fine on an ingredient line, not on a recipe one
+    );
+  };
+  return { change, choose };
+}
+
+/** What a line's amount will store, where its text does not say just that (`AmountNote`). */
+function LineAmountNote({
+  line,
+  units,
+  readQuantity,
+  change,
+  chooseUnit,
+  ...rest
+}: {
+  line: LineDraft;
+  units: readonly UnitOut[];
+  readQuantity: ReadQuantity;
+  change: LineTools['change'];
+  chooseUnit: (unit: string) => void;
+  quiet?: boolean;
+  brief?: boolean;
+}) {
+  /** How the note names a line's unit: its label ("cup (US)"), a multiple, or as typed. */
+  const labelFor = (unit: string | null) =>
+    unit === null || !unit.trim()
+      ? null
+      : isMultiple(unit)
+        ? '× the recipe'
+        : (findUnit(units, unit)?.label ?? unit.trim());
+  return (
+    <AmountNote
+      text={line.quantityText}
+      subRecipe={line.item?.kind === 'recipe'}
+      unit={line.unit}
+      labelFor={labelFor}
+      asTyped={(quantity) => amountAsTyped(line.quantityText, quantity, line.unit, units)}
+      known={textUnchanged(line) ? line.known?.quantity : undefined}
+      readQuantity={readQuantity}
+      chooseUnit={chooseUnit}
+      readAgain={() => change({ known: undefined }, 'quantity_text')}
+      onRead={(quantity) => {
+        const { quantityText, unit, reading } = line;
+        if (
+          reading?.quantityText !== quantityText ||
+          reading.unit !== unit ||
+          reading.quantity !== quantity
+        )
+          change({ reading: { quantityText, quantity, unit } });
+      }}
+      {...rest}
+    />
+  );
+}
+
+/** What a page that shows the lines its own way (`lineRow`) is given for each. */
+export interface LineRowProps extends LineTools {
+  line: LineDraft;
+  index: number;
+  /** The errors on it, by field ("unit"); one on the line itself is by ''. */
+  errors: Readonly<Record<string, string>>;
+  /** The line's inputs, as the form shows them; nothing of them is on the page until this is. */
+  editor: ReactNode;
+  /** What its amount will store, where the text does not say just that. */
+  amountNote: ReactNode;
+}
+
 /**
  * A line's inputs in two rows: its amount, unit and ingredient, then its prep note and Optional. What
  * is seldom set, and `actions`, are behind "⋯", which opens by itself on an error in there.
@@ -328,20 +478,11 @@ export function LineFields({
   /** Moving or removing the line, where the page does not do it elsewhere. */
   actions?: ReactNode;
 } & LineParts) {
-  const { draft, errors, noted, update, field, describedBy, errorFor, itemErrors } = form;
+  const { errors, noted, field, describedBy, errorFor, itemErrors } = form;
   const path = `lines.${line.key}`;
   const label = `line ${index + 1}`;
 
-  const change = (patch: Partial<LineDraft>, ...fields: string[]) =>
-    update(
-      {
-        ...draft,
-        lines: draft.lines.map((other) =>
-          other.key === line.key ? { ...other, ...patch } : other,
-        ),
-      },
-      ...fields.map((f) => `${path}.${f}`),
-    );
+  const { change, choose } = lineTools(form, line, catalogue);
 
   const [ownOpen, setOwnOpen] = useState(false);
   const open = openNow ?? ownOpen;
@@ -387,37 +528,6 @@ export function LineFields({
     typedUnit.current = null;
     change({ unit }, 'unit', ...fields);
   };
-
-  /** Pick what a line uses, from its picker or from the page (`lineHint`). */
-  const choose = (item: LineItem) =>
-    change(
-      {
-        item: pickedItem(line.item, item, catalogue.offersVariants),
-        itemSize: item.kind === 'ingredient' ? line.itemSize : null,
-        // A known quantity was read for the other kind of line (a sub-recipe line refuses ranges),
-        // so the server reads the text afresh.
-        known: item.kind === line.item?.kind ? line.known : undefined,
-        // "× the recipe" means nothing for an ingredient. A recipe picked with no unit keeps none:
-        // the server stores a bare number as a multiple, and refuses text naming a unit ("400 g")
-        // rather than guess, which a "×" set here would hide.
-        unit:
-          item.kind === 'ingredient' && line.unit !== null && isMultiple(line.unit)
-            ? null
-            : line.unit,
-      },
-      'item',
-      'item_size',
-      'unit',
-      'quantity_text', // a range may be fine on an ingredient line, not on a recipe one
-    );
-
-  /** How the amount note names a line's unit: its label ("cup (US)"), a multiple, or as typed. */
-  const amountUnitLabel = (unit: string | null) =>
-    unit === null || !unit.trim()
-      ? null
-      : isMultiple(unit)
-        ? '× the recipe'
-        : (findUnit(units, unit)?.label ?? unit.trim());
 
   return (
     <>
@@ -468,27 +578,14 @@ export function LineFields({
       </div>
       {errorFor(`${path}.quantity_text`)}
       {readQuantity && (
-        <AmountNote
+        <LineAmountNote
+          line={line}
+          units={units}
+          readQuantity={readQuantity}
+          change={change}
+          chooseUnit={(unit) => chooseUnit(unit, 'quantity_text')}
           // The amount's own error says it already; the note keeps only its unit fix.
           quiet={`${path}.quantity_text` in errors}
-          text={line.quantityText}
-          subRecipe={line.item?.kind === 'recipe'}
-          unit={line.unit}
-          labelFor={amountUnitLabel}
-          asTyped={(quantity) => amountAsTyped(line.quantityText, quantity, line.unit, units)}
-          known={textUnchanged(line) ? line.known?.quantity : undefined}
-          readQuantity={readQuantity}
-          chooseUnit={(unit) => chooseUnit(unit, 'quantity_text')}
-          readAgain={() => change({ known: undefined }, 'quantity_text')}
-          onRead={(quantity) => {
-            const { quantityText, unit, reading } = line;
-            if (
-              reading?.quantityText !== quantityText ||
-              reading.unit !== unit ||
-              reading.quantity !== quantity
-            )
-              change({ reading: { quantityText, quantity, unit } });
-          }}
         />
       )}
       {errorFor(`${path}.unit`)}

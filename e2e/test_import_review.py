@@ -9,6 +9,7 @@ import re
 
 from playwright.sync_api import Page, expect
 
+from import_review import edit_line, line
 from recipe_page import set_units
 
 ID = '[0-9a-f-]{36}'
@@ -21,9 +22,10 @@ def test_an_amount_edited_in_review_is_the_amount_the_recipe_page_shows(page: Pa
 
     # The review: three lines read from the page, each matched in the seeded catalogue.
     page.wait_for_url(re.compile(rf'/imports/{ID}$'))
-    butter = page.get_by_role('listitem', name='Ingredient 1')
+    expect(line(page, 1)).to_contain_text('225 g')
+    expect(line(page, 3)).to_contain_text('250 g')
+    butter = edit_line(page, 1)
     expect(butter.get_by_label('Amount')).to_have_value('225 g')
-    expect(page.get_by_role('listitem', name='Ingredient 3').get_by_label('Amount')).to_have_value('250 g')
     # The cook reads 240 g of butter on the page, not 225 g: an amount no other line has.
     butter.get_by_label('Amount').fill('240 g')
     page.get_by_role('button', name='Save recipe').click()

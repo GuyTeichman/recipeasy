@@ -10,6 +10,7 @@ import {
   currentLines,
   dismissKey,
   openHints,
+  uncheckedSummary,
   unweighedLines,
 } from './quantityChecks';
 
@@ -19,13 +20,22 @@ export interface QuantityChecks {
   /** The keys of lines whose amount has no weight to check. */
   unweighed: string[];
   summary: ReturnType<typeof checkSummary>;
+  /** Of the summary, only the amounts that were not checked. */
+  unchecked: string | null;
   dismiss: (hint: QuantityHintOut) => void;
+  /** Whether the cook said that a hint on this line looks right. */
+  dismissed: (lineKey: string) => boolean;
+  /** Take that back: the hints on this line are shown again. */
+  askAgain: (lineKey: string) => void;
 }
 
 /** Unusual amounts (#143): checked by the server as the cook edits, shown as hints, never applied. */
 export function useQuantityChecks(current: RecipeDraft): QuantityChecks {
   const [quantityCheck, setQuantityCheck] = useState<CheckState | 'failed' | null>(null);
-  const [dismissedHints, setDismissedHints] = useState<ReadonlySet<string>>(new Set());
+  // Each by what it was dismissed for, with the lines it is on.
+  const [dismissedHints, setDismissedHints] = useState<ReadonlyMap<string, readonly string[]>>(
+    new Map(),
+  );
   const checkBody = JSON.stringify(checkRequest(current));
   useEffect(() => {
     let live = true;
@@ -44,13 +54,17 @@ export function useQuantityChecks(current: RecipeDraft): QuantityChecks {
   const checkState = quantityCheck === 'failed' ? null : quantityCheck;
   const hints = openHints(checkState, current, dismissedHints);
   const unweighed = unweighedLines(checkState, current);
-  const summary =
-    quantityCheck === 'failed'
-      ? 'Amounts not checked: the check failed.'
-      : checkSummary(checkState?.result ?? null, hints, unweighed.length);
+  const result = checkState?.result ?? null;
+  const failed = quantityCheck === 'failed' ? 'Amounts not checked: the check failed.' : null;
+  const summary = failed ?? checkSummary(result, hints, unweighed.length);
+  const unchecked = failed ?? uncheckedSummary(result, unweighed.length);
   const dismiss = (hint: QuantityHintOut) => {
     const key = dismissKey(hint, currentLines(current));
-    setDismissedHints((was) => new Set([...was, key]));
+    setDismissedHints((was) => new Map(was).set(key, hint.keys));
   };
-  return { hints, unweighed, summary, dismiss };
+  const dismissed = (lineKey: string) =>
+    [...dismissedHints.values()].some((keys) => keys.includes(lineKey));
+  const askAgain = (lineKey: string) =>
+    setDismissedHints((was) => new Map([...was].filter(([, keys]) => !keys.includes(lineKey))));
+  return { hints, unweighed, summary, unchecked, dismiss, dismissed, askAgain };
 }

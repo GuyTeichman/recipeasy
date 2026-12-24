@@ -5,7 +5,7 @@ import { DetailsSection } from './DetailsSection';
 import type { FieldErrors, LineDraft, LineItem, RecipeDraft, StepDraft } from './draft';
 import { type FieldNote, inputId } from './formTools';
 import type { Catalogue } from './IngredientPicker';
-import { LinesSection } from './LinesSection';
+import { type LineRowProps, LinesSection } from './LinesSection';
 import type { TakenNames } from './names';
 import { StepsSection } from './StepsSection';
 import { TagsSection } from './TagsSection';
@@ -36,6 +36,8 @@ export interface RecipeFormProps {
   onDirtyChange?: (dirty: boolean) => void;
   /** Told the draft after every change, for a page that shows something derived from it. */
   onDraftChange?: (draft: RecipeDraft) => void;
+  /** A button before the one that saves. */
+  beforeSubmit?: ReactNode;
   /** Where "Cancel" goes; omitted, there is no Cancel. */
   cancel?: ReactNode;
   /**
@@ -61,6 +63,11 @@ export interface RecipeFormProps {
    * uses, as its ingredient picker would (an import's review offers its candidates this way).
    */
   lineHint?: (line: LineDraft, choose: (item: LineItem) => void) => ReactNode;
+  /**
+   * Shows each line the page's own way, around or instead of its inputs (an import's review shows a
+   * line read, and its inputs when asked); omitted, every line is its inputs.
+   */
+  lineRow?: (props: LineRowProps) => ReactNode;
   /**
    * Keep amounts as typed, never tidied to their number ("175 g" → "175"): an import's review says its
    * lines by their amount's text alone, beside the variants that change them.
@@ -121,12 +128,14 @@ export function RecipeForm({
   actionsNote,
   onDirtyChange,
   onDraftChange,
+  beforeSubmit,
   cancel,
   stepPhotos,
   confirmRemoveStep,
   sectionNotes = {},
   subRecipeVariant,
   lineHint,
+  lineRow,
   amountsAsTyped,
   stepHint,
   fieldNotes,
@@ -170,6 +179,7 @@ export function RecipeForm({
         readQuantity={readQuantity}
         subRecipeVariant={subRecipeVariant}
         lineHint={lineHint}
+        lineRow={lineRow}
         amountsAsTyped={amountsAsTyped}
       />
       <StepsSection
@@ -207,6 +217,7 @@ export function RecipeForm({
       {beforeActions && <div className="field-hint">{beforeActions}</div>}
       <div className="form-actions">
         {actionsNote && <div className="actions-note">{actionsNote}</div>}
+        {beforeSubmit}
         <button type="submit" className={submitSecondary ? undefined : 'primary'} disabled={saving}>
           {saving ? 'Saving…' : submitLabel}
         </button>

@@ -23,7 +23,7 @@ const NO_PHOTOS: ImportStepPhotoOut[] = [];
 /**
  * The photos suggested for an import's steps (#310). Using or dismissing one is stored at once, and only
  * `step_photos` is taken from the answer, so what the cook has typed stands. Which step a photo is on
- * is part of the review: stored with "Save progress" and "Save recipe".
+ * is part of the review: stored with "Keep for later" and "Save recipe".
  */
 export function useStepPhotos(job: ImportJobOut, initial: Placement) {
   const queryClient = useQueryClient();

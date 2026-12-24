@@ -206,7 +206,7 @@ export function VariantLines({
   const lineForm: FormTools = {
     ...form,
     update: (next, ...paths) =>
-      update(refollow({ draft, follow }, { draft: next, follow }), ...paths),
+      update(refollow({ draft: form.latest(), follow }, { draft: next, follow }), ...paths),
   };
   const words = (line: LineDraft) => lineWords(line, parts.units, variantNames);
   const baseLines = new Map(baseDraft.lines.map((line) => [line.key, line]));

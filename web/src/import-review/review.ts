@@ -67,11 +67,6 @@ export interface ImportedLine {
   text: string;
   /** Not read at all: every part is left for the cook to fill in. */
   unparsed: boolean;
-  /**
-   * The name itself was read with an assumption (a bare count, digits left in it), so a match on it
-   * is no surer than the name, however exact.
-   */
-  nameUnsure: boolean;
   /** The ingredient as the original names it. */
   name: string | null;
   /** The catalogue ingredient the import matched, if any. */
@@ -416,7 +411,6 @@ function importLine(
     review.lines[key] = {
       text: line.text,
       unparsed,
-      nameUnsure: below(line.confidence?.name) !== null,
       name: line.name ?? null,
       // An ingredient the cook picked or confirmed in an earlier visit (#220) is theirs, never "matched
       // by the import": the review says they picked it, and offers its name as an alias as for a pick.
@@ -551,7 +545,7 @@ export function activeMarks(
   );
 }
 
-export const NOT_READ_ERROR = 'Not read from the original: fill it in, or mark it checked.';
+export const NOT_READ_ERROR = 'Not read from the original: fill it in, or say that it is right.';
 
 /**
  * What saving refuses: a field the import could not read (low) is left empty or wrong until the
@@ -591,21 +585,11 @@ export function savingErrors(
   };
 }
 
-/**
- * What a mark says, in the confidence's own words. `nameUnsure`: the line's name was itself read
- * with an assumption, so a medium match says that, not that the match was loose.
- */
-export function markText(path: string, level: Level, nameUnsure = false): string {
-  if (path.split('.')[2] === 'item') {
-    if (level === 'low') return 'Low confidence: no ingredient matched. Pick one, or create it.';
-    return nameUnsure
-      ? 'Medium confidence: the name was read with an assumption (it may still hold part of the amount), so the match may be off. Check it is the right ingredient.'
-      : 'Medium confidence: matched loosely, with accents or words such as “chopped” left out. Check it is the right ingredient.';
-  }
-  return level === 'medium'
-    ? 'Medium confidence: read with an assumption the original does not state. Check it.'
+/** What is said of a field the import could not read. */
+export const unreadText = (path: string): string =>
+  path.split('.')[2] === 'item'
+    ? 'Low confidence: no ingredient matched. Pick one, or create it.'
     : 'Low confidence: in the original but not read. Fill it in.';
-}
 
 /**
  * An address safe to link to, and the host to show for it: http(s) only, so a "javascript:" or
@@ -663,7 +647,7 @@ const nonNegative: Fits = (value) =>
   value === null || value === undefined || (Number.isFinite(value) && value >= 0);
 
 /**
- * The import's draft as the review stands (#220), to store with "Save progress": the form's values,
+ * The import's draft as the review stands (#220), to store with "Keep for later": the form's values,
  * what the import read that the form does not show, the suggestions still open, and the parts the
  * cook has confirmed. A number the draft cannot hold (not a number, below zero, or not whole where
  * it must be) is named in `problem` instead, for the cook to fix or clear first.

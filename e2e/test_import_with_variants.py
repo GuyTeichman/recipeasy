@@ -11,6 +11,7 @@ import re
 
 from playwright.sync_api import Locator, Page, expect
 
+from import_review import edit_line
 from recipe_page import open_version, set_units
 
 ID = '[0-9a-f-]{36}'
@@ -98,9 +99,9 @@ def test_a_base_and_its_variants_are_reviewed_and_saved_on_one_page(page: Page, 
     # The recipe's own review: an edit is kept without asking, and "Done" is back at "Review".
     page.get_by_role('link', name='Review the recipe').click()
     page.wait_for_url(f'{base_url}/recipe')
-    sugar = page.get_by_role('listitem', name='Ingredient 3').get_by_role('textbox', name='Amount')
+    sugar = edit_line(page, 3).get_by_role('textbox', name='Amount')
     sugar.fill('160 g')
-    page.get_by_role('button', name='Done').click()
+    page.get_by_role('button', name='Done', exact=True).click()
     page.wait_for_url(f'{base_url}#the-recipe')
     expect(page.get_by_role('link', name='Review the recipe')).to_be_focused()
 
@@ -223,10 +224,11 @@ def test_a_base_ingredient_not_matched_to_the_catalogue_is_shown_then_resolved_a
     # Resolved in the recipe's review, which opens at it.
     page.get_by_role('link', name='Review the recipe').click()
     puree = page.get_by_role('listitem', name='Ingredient 2')
-    expect(puree.get_by_label('Ingredient', exact=True)).to_be_focused()
-    puree.get_by_role('button', name='Create', exact=True).click()
-    expect(puree.get_by_label('Or create a new ingredient')).to_have_count(0)
-    page.get_by_role('button', name='Done').click()
+    expect(puree).to_be_focused()
+    expect(puree).to_contain_text('matches nothing in your ingredients')
+    puree.get_by_role('button', name='Create “').click()
+    expect(puree).not_to_contain_text('matches nothing in your ingredients')
+    page.get_by_role('button', name='Done', exact=True).click()
     page.wait_for_url(f'{base_url}#the-recipe')
     expect(page.get_by_text('1 thing needs you')).to_have_count(0)
 
@@ -335,7 +337,7 @@ def test_an_older_amount_can_be_read_again_and_a_long_name_must_be_shortened(pag
     row = page.get_by_role('listitem', name='Ingredient 2')
     expect(row.get_by_text('Read as 1 lb when it was saved.')).to_be_visible()
     row.get_by_role('button', name='Read as 1 lb 2 oz (1.125 lb)').click()
-    page.get_by_role('button', name='Done').click()
+    page.get_by_role('button', name='Done', exact=True).click()
 
     # So does the variant's, edited in place.
     cocoa = card(page, 'Invented cocoa sponge')

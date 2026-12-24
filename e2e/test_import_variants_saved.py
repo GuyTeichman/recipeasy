@@ -11,6 +11,8 @@ import re
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
+from import_review import edit_line
+
 ID = '[0-9a-f-]{36}'
 
 # In the shape `model_draft.OUTPUT_SCHEMA` asks for.
@@ -75,15 +77,16 @@ class Cook:
 
     def edit_base(self, ingredient: int, amount: str) -> None:
         self.page.get_by_role('link', name='Review the recipe').click()
-        line = self.page.get_by_role('listitem', name=f'Ingredient {ingredient}')
+        line = edit_line(self.page, ingredient)
         line.get_by_role('textbox', name='Amount').fill(amount)
-        self.page.get_by_role('button', name='Done').click()
+        self.page.get_by_role('button', name='Done', exact=True).click()
 
     def take_out_of_base(self, ingredient: int) -> None:
         self.page.get_by_role('link', name='Review the recipe').click()
+        edit_line(self.page, ingredient)
         self.page.get_by_role('button', name=f'More for line {ingredient}').click()
         self.page.get_by_role('button', name=f'Remove line {ingredient}').click()
-        self.page.get_by_role('button', name='Done').click()
+        self.page.get_by_role('button', name='Done', exact=True).click()
 
     def edit_variant(self, title: str, words: str, amount: str) -> None:
         card = self.card(title)

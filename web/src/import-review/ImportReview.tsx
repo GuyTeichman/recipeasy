@@ -12,6 +12,7 @@ import type {
 import type { SavedState } from '../pages/RecipeViewPage';
 import { type RecipeDraft, sentence } from '../recipe-form/draft';
 import type { TakenNames } from '../recipe-form/names';
+import { inputId } from '../recipe-form/formTools';
 import { readQuantity } from '../recipe-form/readQuantity';
 import { RecipeForm } from '../recipe-form/RecipeForm';
 import { useCatalogue } from '../recipe-form/useCatalogue';
@@ -21,10 +22,21 @@ import { ChangedElsewhere } from './ChangedElsewhere';
 import { useFocusAfter } from './focusInput';
 import { forgetChoices } from './choices';
 import { ImportPhoto } from './ImportPhoto';
-import { LineReview } from './LineReview';
 import { ModelReading } from './ModelReading';
 import { Duplicates, Original } from './Original';
+import { type WrittenLine } from './originalLine';
+import { OriginalSheet } from './OriginalSheet';
 import { withVariantsPath } from './paths';
+import {
+  assumedMeasures,
+  type Facts,
+  guessedFields,
+  lineGuesses,
+  lineQuestions,
+  openFields,
+  openThings,
+  readBy,
+} from './questions';
 import {
   activeMarks,
   confirmedInputs,
@@ -35,7 +47,9 @@ import {
   savingErrors,
   titleErrors,
 } from './review';
-import { reviewNotes } from './reviewNotes';
+import { type LineOpen, ReviewLine } from './ReviewLine';
+import { questionNotes } from './reviewNotes';
+import { ReviewSummary } from './ReviewSummary';
 import { importSaveBody, onNoStep, PLACE_BEFORE_SAVING, unplacedText } from './stepPhotos';
 import { StepPhotosNote, StepPhotoSuggestions } from './StepPhotoSuggestions';
 import { StepSuggestions, SuggestionsNote } from './StepSuggestions';
@@ -62,8 +76,25 @@ function baseOf(
   };
 }
 
-/** What the form marks as refused, in order. */
-const FIRST_ERROR = '[aria-invalid="true"], .item-error, .form-errors';
+/** What needs the cook, in order: what the form marks as refused, or a line with a question. */
+const FIRST_TO_FIX = '[aria-invalid="true"], .item-error, .form-errors, li:has(.line-asked)';
+
+/** The ingredient line looked at: the one last worked on while it is on screen, else the one nearest its middle. */
+function lineOnScreen(page: HTMLElement | null, last: string | null): string | null {
+  const middle = window.innerHeight / 2;
+  let nearest: { id: string; far: number } | null = null;
+  for (const item of page?.querySelectorAll('.line-item') ?? []) {
+    const { top, bottom } = item.getBoundingClientRect();
+    if (bottom <= 0 || top >= window.innerHeight) continue;
+    if (item.id === last) return last;
+    const far =
+      top <= middle && bottom >= middle
+        ? 0
+        : Math.min(Math.abs(top - middle), Math.abs(bottom - middle));
+    if (nearest === null || far < nearest.far) nearest = { id: item.id, far };
+  }
+  return nearest?.id ?? null;
+}
 
 /**
  * An import's draft in the recipe form, beside its original: what the import was unsure of is marked,
@@ -163,15 +194,33 @@ export function ImportReview({
   const allowLeaving = useUnsavedChangesWarning(unsaved, grouped ? progress.flush : undefined);
   useEffect(() => onUnsavedChange?.(unsaved), [unsaved, onUnsavedChange]);
   const { discarding, error: discardError, discard } = useDiscardImport(job.id, allowLeaving);
-  // What would keep it from being saved, shown at once on a page that does not save it itself (#378).
+  // The lines whose inputs the cook has opened, and those closed (#376).
+  const [opened, setOpened] = useState<ReadonlyMap<string, LineOpen>>(new Map());
+  // The line the original is shown at, while it is open as a sheet; `at` null for none.
+  const [sheet, setSheet] = useState<{ at: WrittenLine | null } | null>(null);
+  /** The line last worked on, for the original to open at when none is on screen. */
+  const lastLine = useRef<string | null>(null);
+  // What would keep it from being saved, shown at once on a page that does not save it itself (#378):
+  // but for what a line's box asks anyway.
   const [startErrors] = useState(() =>
     isBase
-      ? savingErrors(
-          review,
-          initial,
-          initial,
-          { placement: review.photos, suggested: job.step_photos ?? [] },
-          taken,
+      ? Object.fromEntries(
+          Object.entries(
+            savingErrors(
+              review,
+              initial,
+              initial,
+              { placement: review.photos, suggested: job.step_photos ?? [] },
+              taken,
+            ),
+          ).filter(
+            ([path]) =>
+              !initial.lines.some((line) =>
+                lineQuestions(line, { review, initial, checked: new Set(), hints: [], known }).some(
+                  (question) => question.paths.includes(path),
+                ),
+              ),
+          ),
         )
       : // Said at once, not only on saving: an imported title is never cut to fit.
         titleErrors(initial.title),
@@ -185,7 +234,7 @@ export function ImportReview({
     const section =
       hash === `#${VARIANT_SAVE_ID}` ? document.getElementById(VARIANT_SAVE_ID) : null;
     // A base opened to be fixed starts at what needs the cook.
-    const toFix = isBase ? page.current?.querySelector<HTMLElement>(FIRST_ERROR) : null;
+    const toFix = isBase ? page.current?.querySelector<HTMLElement>(FIRST_TO_FIX) : null;
     if (section === null && !isBase && !isVariant && !reloaded) return;
     const target =
       section === null
@@ -205,9 +254,35 @@ export function ImportReview({
   const amounts = useQuantityChecks(current);
   // Photos the cook chose to use that no step has: said by the steps, and never dropped in silence (#310).
   const unplaced = unplacedText(onNoStep(stepPhotos.placement, stepPhotos.photos, current.steps));
-  const notes = reviewNotes(review, initial, current, checked, (paths) =>
-    setChecked((was) => new Set([...was, ...paths])),
-  );
+  const facts: Facts = { review, initial, checked, hints: amounts.hints, known };
+  const reader = readBy(job);
+  // At most medium throughout, so no field of it stands out.
+  const byModel = reader === 'model' || reader === 'before';
+  /** The form as it is now, for what an answer waited for. */
+  const latest = useRef(current);
+  useEffect(() => {
+    latest.current = current;
+  }, [current]);
+  const keep = (paths: readonly string[]) => setChecked((was) => new Set([...was, ...paths]));
+  const notes = questionNotes(current, facts, byModel, keep);
+  /** Open the original as a sheet, at the line being looked at. */
+  const showOriginal = () => {
+    const last = lastLine.current;
+    const id = lineOnScreen(page.current, last && inputId(`lines.${last}`));
+    const key = Object.keys(review.lines).find((k) => inputId(`lines.${k}`) === id) ?? last;
+    const text = review.lines[key ?? '']?.text;
+    const written = Object.entries(review.lines);
+    const before = written.slice(
+      0,
+      written.findIndex(([k]) => k === key),
+    );
+    setSheet({
+      at:
+        text === undefined
+          ? null
+          : { text, nth: before.filter(([, other]) => other.text === text).length },
+    });
+  };
 
   const onSubmit = async (body: RecipeReplace, draft: RecipeDraft) => {
     setSaving(true);
@@ -305,7 +380,7 @@ export function ImportReview({
 
   const image = externalLink(job.draft?.image_url);
   return (
-    <div ref={page}>
+    <div ref={page} className="review-page">
       <p className="back">
         {back === null ? (
           <Link to="/imports">All imports</Link>
@@ -317,6 +392,21 @@ export function ImportReview({
           </Link>
         )}
       </p>
+      <div className="review-discard" inert={busy || photoBusy}>
+        <button
+          type="button"
+          className="link-button"
+          disabled={discarding}
+          onClick={() => void discard()}
+        >
+          {discarding ? 'Discarding…' : 'Discard import'}
+        </button>
+      </div>
+      {discardError && (
+        <p role="alert" className="inline-error">
+          {discardError}
+        </p>
+      )}
       <h1 ref={heading} tabIndex={-1}>
         {isBase ? 'Review the recipe' : 'Review the import'}
       </h1>
@@ -325,8 +415,8 @@ export function ImportReview({
       )}
       {variantsFound && (
         <p className="save-notice">
-          Variants were found with this recipe. Save progress to go on to them, or save this recipe
-          alone: they stay in review.
+          Variants were found with this recipe. Press “Keep for later” to go on to them, or save
+          this recipe alone: they stay in review.
         </p>
       )}
       {base && (
@@ -336,9 +426,21 @@ export function ImportReview({
             <bdi>{base.title}</bdi>
           </Link>
           {base.saved
-            ? ', already saved. Fix it here and save progress, then save it as a variant.'
+            ? ', already saved. Fix it here and press “Keep for later”, then save it as a variant.'
             : ', to be saved with it there. What you change here is kept as you go.'}
         </p>
+      )}
+      {job.draft !== null && (
+        <ReviewSummary
+          things={openThings(current, facts, openFields(current, facts, unplaced !== null))}
+          readBy={reader}
+          guesses={
+            guessedFields(current, facts, byModel).length > 0 ||
+            current.lines.some((line) => lineGuesses(line, facts).length > 0)
+          }
+          measures={assumedMeasures(current, facts)}
+          unchecked={amounts.unchecked}
+        />
       )}
       <ModelReading
         job={job}
@@ -347,9 +449,11 @@ export function ImportReview({
         setReading={setReading}
         onRead={onRead}
       />
-      <p aria-live="polite" className={amounts.summary ? 'save-notice' : undefined}>
-        {amounts.summary}
-      </p>
+      {job.draft === null && (
+        <p aria-live="polite" className={amounts.summary ? 'save-notice' : undefined}>
+          {amounts.summary}
+        </p>
+      )}
       <Duplicates job={job} />
       {job.draft_problem && <p className="save-notice">{sentence(job.draft_problem)}</p>}
       {job.draft?.source_language && (
@@ -446,18 +550,35 @@ export function ImportReview({
                 ...(unplaced !== null && { step_photos: PLACE_BEFORE_SAVING }),
               })}
               amountsAsTyped
-              lineHint={(line, choose) => (
-                <LineReview
-                  line={line}
-                  choose={choose}
-                  current={current}
-                  review={review}
-                  amounts={amounts}
-                  aliases={aliases}
-                  names={names}
-                  units={units}
-                  catalogue={catalogue}
-                />
+              lineRow={(row) => (
+                <div
+                  onFocus={() => {
+                    lastLine.current = row.line.key;
+                  }}
+                >
+                  <ReviewLine
+                    {...row}
+                    facts={facts}
+                    units={units}
+                    names={names}
+                    amounts={amounts}
+                    aliases={aliases}
+                    catalogue={catalogue}
+                    opened={opened.get(row.line.key)}
+                    setOpened={(now) => setOpened((was) => new Map(was).set(row.line.key, now))}
+                    keep={keep}
+                    askAgain={() => {
+                      const own = `lines.${row.line.key}.`;
+                      setChecked(
+                        (was) => new Set([...was].filter((path) => !path.startsWith(own))),
+                      );
+                      amounts.askAgain(row.line.key);
+                    }}
+                    hasNoItem={() =>
+                      latest.current.lines.find(({ key }) => key === row.line.key)?.item === null
+                    }
+                  />
+                </div>
               )}
               sectionNotes={{
                 steps: (
@@ -508,32 +629,32 @@ export function ImportReview({
                   disabled={photosHeld}
                 />
               )}
+              beforeSubmit={
+                <button type="button" className="show-original" onClick={showOriginal}>
+                  Original
+                </button>
+              }
               cancel={
-                <>
-                  {!grouped && (
-                    <button
-                      type="button"
-                      disabled={progress.saving || discarding}
-                      onClick={() => void progress.save()}
-                    >
-                      {progress.saving ? 'Saving progress…' : 'Save progress'}
-                    </button>
-                  )}
-                  <button type="button" disabled={discarding} onClick={() => void discard()}>
-                    {discarding ? 'Discarding…' : 'Discard import'}
+                !grouped && (
+                  <button
+                    type="button"
+                    disabled={progress.saving || discarding}
+                    onClick={() => void progress.save()}
+                  >
+                    {progress.saving ? 'Keeping…' : 'Keep for later'}
                   </button>
-                </>
+                )
               }
             />
           </div>
           {!grouped && saveRecipeNote === null && progressNote}
-          {discardError && (
-            <p role="alert" className="inline-error">
-              {discardError}
-            </p>
-          )}
         </div>
       </div>
+      {sheet !== null && (
+        <OriginalSheet onClose={() => setSheet(null)}>
+          <Original job={job} image={image} line={sheet.at} />
+        </OriginalSheet>
+      )}
     </div>
   );
 }
