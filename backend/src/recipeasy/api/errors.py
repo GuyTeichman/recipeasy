@@ -16,6 +16,7 @@ from pydantic import BaseModel
 from recipeasy import logs
 from recipeasy.domain.errors import (
     ConflictError,
+    DeletionChangedError,
     IdTakenError,
     ImportChangedError,
     InvalidFieldError,
@@ -206,6 +207,10 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(ImportChangedError)
     async def _import_changed(request: Request, exc: ImportChangedError) -> JSONResponse:
         return JSONResponse(status_code=409, content={'detail': str(exc), 'code': 'import_changed'})
+
+    @app.exception_handler(DeletionChangedError)
+    async def _deletion_changed(request: Request, exc: DeletionChangedError) -> JSONResponse:
+        return JSONResponse(status_code=409, content={'detail': str(exc), 'code': 'deletion_changed'})
 
     @app.exception_handler(RevisionChangedError)
     async def _revision_changed(request: Request, exc: RevisionChangedError) -> JSONResponse:

@@ -590,4 +590,182 @@ describe('a draft’s photos, when things go wrong', () => {
     expect(calls.addStepPhoto).not.toHaveBeenCalled();
     expect((await listDraftPhotos(ID))[0]?.problem).toBe('Its step is no longer in this draft.');
   });
+
+  /** A server whose recipe is `current`, refusing a photo sent for any other revision. */
+  const photoServer = (current: { recipe: RecipeOut }) =>
+    api({
+      putPhoto: vi.fn<UploadApi['putPhoto']>(async (_id, _file, revision) => {
+        if (revision !== current.recipe.revision) {
+          throw httpError(409, {
+            detail: 'changed',
+            code: 'revision_changed',
+            current: current.recipe,
+          });
+        }
+        return scone(revision + 1, { id: ID, photo_url: '/photo?v=mine' });
+      }),
+    });
+  const revisionsSent = (calls: UploadApi) =>
+    vi.mocked(calls.putPhoto).mock.calls.map(([, , revision]) => revision);
+
+  it('the recipe’s photo goes to the recipe as it is now, when only its text moved on (#404)', async () => {
+    await savedWithPhoto({ kind: 'recipe' });
+    const calls = photoServer({ recipe: scone(4, { id: ID, notes: 'Typed elsewhere.' }) });
+    expect((await uploadDraft(ID, calls)).kind).toBe('sent');
+    expect(revisionsSent(calls)).toEqual([1, 4]);
+    expect(calls.replace).not.toHaveBeenCalled(); // the text saved elsewhere is not touched
+    expect(await listDraftPhotos(ID)).toEqual([]);
+  });
+
+  it('a photo stuck by an earlier version goes when tried again (#404)', async () => {
+    await savedWithPhoto(
+      { kind: 'recipe' },
+      { problem: 'The recipe was saved elsewhere meanwhile.' },
+    );
+    const calls = photoServer({ recipe: scone(4, { id: ID }) });
+    await retryPhotos(ID);
+    expect((await uploadDraft(ID, calls)).kind).toBe('sent');
+  });
+
+  it('never replaces a photo set elsewhere meanwhile, until the cook is told and tries again', async () => {
+    await savedWithPhoto({ kind: 'recipe' });
+    const current = { recipe: scone(4, { id: ID, photo_url: '/photo?v=theirs' }) };
+    const calls = photoServer(current);
+    expect((await uploadDraft(ID, calls)).kind).toBe('kept');
+    expect(revisionsSent(calls)).toEqual([1]);
+    expect((await listDraftPhotos(ID))[0]?.problem).toBe(
+      'The recipe has another photo now, perhaps this one from an earlier try. Try again to replace it with this one.',
+    );
+
+    // A third photo since: the cook has not been told of that one either.
+    current.recipe = scone(6, { id: ID, photo_url: '/photo?v=third' });
+    await retryPhotos(ID);
+    expect((await uploadDraft(ID, calls)).kind).toBe('kept');
+    expect(revisionsSent(calls)).toEqual([1, 4]);
+
+    await retryPhotos(ID);
+    expect((await uploadDraft(ID, calls)).kind).toBe('sent');
+    expect(revisionsSent(calls)).toEqual([1, 4, 6]);
+  });
+
+  it('replaces the photo the edit started from, as the cook meant to', async () => {
+    const theirs = { id: ID, photo_url: '/photo?v=old' };
+    await savedWithPhoto({ kind: 'recipe' });
+    const stored = (await getDraft(ID))!;
+    await putDraft({
+      ...stored,
+      kind: 'edit',
+      recipeId: ID,
+      baseRevision: 1,
+      base: scone(1, theirs),
+    });
+    const calls = photoServer({ recipe: scone(4, theirs) });
+    expect((await uploadDraft(ID, calls)).kind).toBe('sent');
+    expect(revisionsSent(calls)).toEqual([1, 4]);
+  });
+
+  it('reads the revision again once only: a recipe that keeps changing leaves the photo to try again', async () => {
+    await savedWithPhoto({ kind: 'recipe' });
+    let revision = 4;
+    const calls = api({
+      putPhoto: vi.fn<UploadApi['putPhoto']>(async () => {
+        throw httpError(409, {
+          detail: 'changed',
+          code: 'revision_changed',
+          current: scone(revision++, { id: ID }),
+        });
+      }),
+    });
+    expect((await uploadDraft(ID, calls)).kind).toBe('kept');
+    expect(revisionsSent(calls)).toEqual([1, 4]);
+    expect((await listDraftPhotos(ID))[0]?.problem).toMatch(/keeps being saved elsewhere/);
+    expect((await getDraft(ID))?.saved?.revision).toBe(5);
+  });
+
+  /** A server with a recipe others change, keeping the rules of revisions; `replaced` lists the photos lost. */
+  function liveServer(start: RecipeOut) {
+    const state = { recipe: start, replaced: [] as string[], stepPhotosDown: false };
+    const calls = api({
+      create: vi.fn<UploadApi['create']>(async () => {
+        throw httpError(409, { detail: 'taken', code: 'id_taken' });
+      }),
+      get: vi.fn<UploadApi['get']>(async () => state.recipe),
+      putPhoto: vi.fn<UploadApi['putPhoto']>(async (_id, _file, revision) => {
+        const { recipe } = state;
+        if (revision !== recipe.revision) {
+          throw httpError(409, { detail: 'c', code: 'revision_changed', current: recipe });
+        }
+        if (recipe.photo_url !== null) state.replaced.push(recipe.photo_url);
+        state.recipe = { ...recipe, revision: revision + 1, photo_url: '/photo?v=mine' };
+        return state.recipe;
+      }),
+      addStepPhoto: vi.fn<UploadApi['addStepPhoto']>(async () => {
+        if (state.stepPhotosDown) throw httpError(502, 'Bad Gateway');
+        state.recipe = { ...state.recipe, revision: state.recipe.revision + 1 };
+        return state.recipe;
+      }),
+    });
+    return { state, calls };
+  }
+  const recipeProblem = async () =>
+    (await listDraftPhotos(ID)).find((photo) => photo.target.kind === 'recipe')?.problem;
+  const alsoStepPhoto = () =>
+    putDraftPhoto({
+      id: 'ph-2',
+      draftId: ID,
+      target: { kind: 'step', stepKey: 's-bake' },
+      position: 0,
+      caption: null,
+      bytes: new Uint8Array([8]).buffer,
+      type: 'image/jpeg',
+    });
+
+  it('tells of a photo set elsewhere after a create whose answer was lost', async () => {
+    await savedWithPhoto({ kind: 'recipe' });
+    const { saved: _saved, ...stored } = (await getDraft(ID))!;
+    await putDraft({ ...stored, state: 'unsent' });
+    const { state, calls } = liveServer(scone(3, { id: ID, steps, photo_url: '/photo?v=theirs' }));
+    expect((await uploadDraft(ID, calls)).kind).toBe('kept');
+    expect(state.replaced).toEqual([]);
+    expect(await recipeProblem()).toMatch(/has another photo now/);
+
+    await retryPhotos(ID);
+    expect((await uploadDraft(ID, calls)).kind).toBe('sent');
+    expect(state.replaced).toEqual(['/photo?v=theirs']);
+  });
+
+  it('a step photo sent after a cut-off one does not hide a photo set elsewhere', async () => {
+    await savedWithPhoto({ kind: 'recipe' }, { sending: true });
+    await alsoStepPhoto();
+    const { state, calls } = liveServer(scone(4, { id: ID, steps, photo_url: '/photo?v=theirs' }));
+    await uploadDraft(ID, calls);
+    expect(await recipeProblem()).toMatch(/may already be on the server/);
+
+    await retryPhotos(ID);
+    expect((await uploadDraft(ID, calls)).kind).toBe('kept');
+    expect(state.replaced).toEqual([]);
+    expect(await recipeProblem()).toMatch(/has another photo now/);
+  });
+
+  it('having told of one photo is not leave to replace the next, whatever was sent between', async () => {
+    await savedWithPhoto({ kind: 'recipe' });
+    await alsoStepPhoto();
+    const { state, calls } = liveServer(scone(4, { id: ID, steps, photo_url: '/photo?v=second' }));
+    state.stepPhotosDown = true;
+    await uploadDraft(ID, calls);
+    expect(await recipeProblem()).toMatch(/has another photo now/);
+
+    state.recipe = { ...state.recipe, revision: 6, photo_url: '/photo?v=third' };
+    state.stepPhotosDown = false;
+    await uploadDraft(ID, calls); // the step's photo goes
+    await retryPhotos(ID);
+    expect((await uploadDraft(ID, calls)).kind).toBe('kept');
+    expect(state.replaced).toEqual([]);
+
+    // Told of the third; then only the text moves on, which is nothing to tell again.
+    state.recipe = { ...state.recipe, revision: 9 };
+    await retryPhotos(ID);
+    expect((await uploadDraft(ID, calls)).kind).toBe('sent');
+    expect(state.replaced).toEqual(['/photo?v=third']);
+  });
 });

@@ -172,19 +172,20 @@ export function describeStale(stale: StaleOperationOut, names: Names): string {
         `Changes the line ${quoted}, but a step’s amount of it would then be too large or too small`,
       );
     }
-    if (op.op === 'replace_line') return end(`Changes a line the base no longer has, to ${quoted}`);
+    if (op.op === 'replace_line')
+      return end(`Changes a line the original no longer has, to ${quoted}`);
     if (reason === 'already_present') {
-      return end(`Adds ${quoted}, but the base already has a line with the same id`);
+      return end(`Adds ${quoted}, but the original already has a line with the same id`);
     }
-    return end(`Adds ${quoted} after a line the base no longer has`);
+    return end(`Adds ${quoted} after a line the original no longer has`);
   }
   switch (op.op) {
     case 'remove_line':
-      return 'Removes a line the base no longer has.';
+      return 'Removes a line the original no longer has.';
     case 'rescale_line':
       return reason === 'out_of_range'
         ? `Scales a line ×${op.factor}, beyond the largest amount Recipeasy can hold.`
-        : `Scales a line the base no longer has (×${op.factor}).`;
+        : `Scales a line the original no longer has (×${op.factor}).`;
     case 'switch_sub_variant':
       if (reason === 'not_a_sub_recipe_line') {
         return 'Picks a sub-recipe variant for a line that no longer uses a sub-recipe.';
@@ -193,14 +194,14 @@ export function describeStale(stale: StaleOperationOut, names: Names): string {
         return 'Picks a variant of another recipe than the one the line uses.';
       }
       return missing === op.line_id
-        ? 'Picks a sub-recipe variant for a line the base no longer has.'
+        ? 'Picks a sub-recipe variant for a line the original no longer has.'
         : 'Picks a sub-recipe variant that has been deleted.';
     case 'replace_step':
     case 'add_step': {
       const quoted = `“${shorten(op.step.text)}”`;
       const target = op.op === 'replace_step' ? op.step_id : op.after_step_id;
       if (reason === 'already_present') {
-        return end(`Adds the step ${quoted}, but the base already has a step with the same id`);
+        return end(`Adds the step ${quoted}, but the original already has a step with the same id`);
       }
       if (reason === 'amount_not_convertible' || reason === 'out_of_range') {
         const amount =
@@ -218,19 +219,19 @@ export function describeStale(stale: StaleOperationOut, names: Names): string {
       }
       if (missing === target) {
         return op.op === 'replace_step'
-          ? end(`Changes a step the base no longer has, to ${quoted}`)
-          : end(`Adds the step ${quoted} after a step the base no longer has`);
+          ? end(`Changes a step the original no longer has, to ${quoted}`)
+          : end(`Adds the step ${quoted} after a step the original no longer has`);
       }
       return op.op === 'replace_step'
-        ? end(`Changes the step ${quoted} to use a line or step the base no longer has`)
-        : end(`Adds the step ${quoted}, using a line or step the base no longer has`);
+        ? end(`Changes the step ${quoted} to use a line or step the original no longer has`)
+        : end(`Adds the step ${quoted}, using a line or step the original no longer has`);
     }
     case 'remove_step':
-      return 'Removes a step the base no longer has.';
+      return 'Removes a step the original no longer has.';
     case 'add_tag':
       return 'Adds a tag that has been deleted.';
     default:
-      return 'Cannot be applied to the base as it is now.';
+      return 'Cannot be applied to the original as it is now.';
   }
 }
 

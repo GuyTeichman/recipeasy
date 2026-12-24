@@ -10,10 +10,16 @@ from pydantic import BaseModel, ConfigDict, Field
 from recipeasy import db, imports, photos
 from recipeasy.api.auth import Owner, Reader
 from recipeasy.api.deps import Connection, DataDir
-from recipeasy.api.errors import CONFLICT, ID_TAKEN, NOT_FOUND
+from recipeasy.api.errors import CONFLICT, ID_TAKEN, NOT_FOUND, CodedMessage, ErrorMessage
 from recipeasy.api.recipe_fields import ExpectedRevision
 from recipeasy.api.recipe_requests import RecipeCreate, RecipeReplace
-from recipeasy.api.recipe_responses import REVISION_CONFLICT, RecipeOut, RecipeSummaryOut, ScaledRecipeOut
+from recipeasy.api.recipe_responses import (
+    REVISION_CONFLICT,
+    RecipeDeletionOut,
+    RecipeOut,
+    RecipeSummaryOut,
+    ScaledRecipeOut,
+)
 from recipeasy.domain.catalogue import RegionKey
 from recipeasy.domain.limits import MAX_SCALE_FACTOR, MIN_SCALE_FACTOR
 from recipeasy.domain.scaling import ScalingError
@@ -120,13 +126,40 @@ def set_recipe_region(
     return RecipeOut.from_domain(saved.recipe)
 
 
-@router.delete('/recipes/{recipe_id}', dependencies=[Owner], status_code=204, responses=NOT_FOUND | CONFLICT)
-def delete_recipe(conn: Connection, data_dir: DataDir, recipe_id: str) -> Response:
+# A delete that names what it was asked about: its 409 is that, or a recipe still in use.
+DELETION_CONFLICT = {
+    409: {
+        'model': CodedMessage | ErrorMessage,
+        'description': '`deletion_changed` (it would not delete what `expected_fingerprint` was read for), or in use',
+    }
+}
+ExpectedFingerprint = Annotated[
+    str | None,
+    Query(
+        description='Delete only what `GET .../deletion` listed when it gave this `fingerprint`; otherwise 409 '
+        '`deletion_changed`, and nothing is deleted. Omitted, the delete is unconditional'
+    ),
+]
+
+
+@router.get('/recipes/{recipe_id}/deletion', dependencies=[Owner], responses=NOT_FOUND)
+def get_recipe_deletion(conn: Connection, recipe_id: str) -> RecipeDeletionOut:
+    """What deleting the recipe would delete with it, or why it would be refused: to ask before deleting it."""
+    return RecipeDeletionOut.from_domain(repo.deletion(conn, recipe_id))
+
+
+@router.delete('/recipes/{recipe_id}', dependencies=[Owner], status_code=204, responses=NOT_FOUND | DELETION_CONFLICT)
+def delete_recipe(
+    conn: Connection, data_dir: DataDir, recipe_id: str, expected_fingerprint: ExpectedFingerprint = None
+) -> Response:
     """Delete a recipe with its lines, steps, tag links and photos, and the import it was saved from, with its original.
 
-    409 while it has variants, or another recipe or a variant's patch uses it as a sub-recipe.
+    409 while it has variants, or another recipe or a variant's patch uses it as a sub-recipe; `deletion_changed` if
+    it would not delete what `expected_fingerprint` was read for.
     """
-    for stored in repo.delete_recipe(conn, recipe_id):  # only now that the delete has committed
+    for stored in repo.delete_recipe(
+        conn, recipe_id, expected_fingerprint=expected_fingerprint
+    ):  # only now that the delete has committed
         if imports.is_stored_path(stored):
             imports.remove(data_dir, stored)
         else:
