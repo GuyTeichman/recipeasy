@@ -20,7 +20,8 @@ def wait_until_answered_offline(page: Page, path: str) -> None:
     """Wait until `path` would be answered offline: the app has saved it, and its service worker answers this page.
 
     Both, in either order: the page fills the copy itself while the worker is still installing, and until the worker
-    controls the page a request made offline just fails, however full the copy (#238).
+    controls the page a request made offline just fails, however full the copy (#238). A page the worker missed as it
+    took over asks to be claimed (web/src/offline/claim.ts), so this needs no second load.
     Polled from here: `wait_for_function` takes the promise of an async predicate for a true answer, and never waits.
     """
     ready = """async (path) => navigator.serviceWorker.controller !== null
@@ -44,6 +45,25 @@ def test_an_offline_copy_of_another_version_is_dropped(page: Page, server):
     names = page.evaluate('() => caches.keys()')
     assert 'recipeasy-offline-v0' not in names
     assert {'recipeasy-offline-v1', 'not-the-offline-copy'} <= set(names)
+
+
+def test_a_page_the_worker_missed_is_answered_offline_without_another_load(page: Page, server):
+    """The worker claims the open pages once, as it takes over, and a page can miss that: one opened at that moment
+    loads without a worker, and stayed without one. Here a forced reload makes such a page every time."""
+    page.goto(server.url)
+    wait_until_answered_offline(page, '/api/recipes')
+    page.add_init_script("""
+        window.startedWithoutWorker = navigator.serviceWorker.controller === null;
+        sessionStorage.setItem('loads', 1 + Number(sessionStorage.getItem('loads') ?? 0));
+    """)
+    with page.expect_event('load'):
+        page.context.new_cdp_session(page).send('Page.reload', {'ignoreCache': True})
+    assert page.evaluate('() => window.startedWithoutWorker')
+    wait_until_answered_offline(page, '/api/recipes')
+    page.context.set_offline(True)
+    assert page.evaluate("async () => (await fetch('/api/recipes')).headers.get('X-Recipeasy-Offline')")
+    # Being claimed is not a new version of the app: the page did not reload for it.
+    assert page.evaluate("() => sessionStorage.getItem('loads')") == '1'
 
 
 def test_a_recipe_typed_offline_is_kept_on_the_device_and_uploaded_when_back(page: Page, server):

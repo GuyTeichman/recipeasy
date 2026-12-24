@@ -1667,6 +1667,8 @@ describe('deleting a recipe (#340)', () => {
     await act(() => router.navigate('/recipes/r-soda/edit'));
     fireEvent.click(await button());
     await screen.findByText(/^Deleted/);
+    // The page then clears the notice from its history entry; a Back before that is overwritten by it.
+    await waitFor(() => expect(router.state.location.state).toBeNull());
     await act(() => router.navigate(-1));
     expect(router.state.location.pathname).toBe('/recipes/r-soda'); // not the form
     expect(await screen.findByRole('heading', { name: 'Recipe not found' })).toBeInTheDocument();

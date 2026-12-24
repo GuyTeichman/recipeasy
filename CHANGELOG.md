@@ -14,6 +14,7 @@ All notable changes to this project are documented here. The format follows
 - The recipe a variant changes is called "Original" or "the original recipe" on every screen and in messages, where it was "Base recipe" or "the base" (#388). Where a message about an import could mean either that recipe or what was imported, the second is now "the document".
 
 ### Fixed
+- A page opened or reloaded just as Recipeasy was setting itself up on a device works offline too. Until it was loaded again, it could not open recipes without a connection.
 - Text left in a tag box when you save no longer becomes a tag, and with it a shelf: saving, or "Done" in a draft or an import's review, points at the box. Text is taken as a new tag only when you press "Create tag" under it (#383).
 - A draft's photo is no longer stuck on the device when its recipe was saved elsewhere before the photo was uploaded. A photo the recipe was given meanwhile is replaced only if you try again after being told (#404).
 - A server error at Claude, or no connection to it, no longer counts against the monthly cap: only a call that may have been charged (a time-out, a reply cut off) does (#361).
