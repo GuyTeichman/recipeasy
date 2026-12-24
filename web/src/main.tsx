@@ -7,6 +7,7 @@ import { getSession } from './api/generated/recipeasy';
 import { handleSessionChanges } from './auth/device';
 import { followOtherTabs, setSession } from './auth/session';
 import './index.css';
+import { askToBeClaimed } from './offline/claim';
 import { observeFetch, watchReachability } from './offline/connection';
 import { noteChanged, refreshOfflineNow, startOffline } from './offline/controller';
 import { OFFLINE_CACHE } from './offline/swFetch';
@@ -28,6 +29,9 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator && 'caches' in window) 
   registerSW({
     immediate: true,
     onNeedReload: () => reloadWhenSafe(() => window.location.reload()),
+    // Only once registered: a page claimed before that would take a first install for an update,
+    // and reload.
+    onRegisteredSW: () => void askToBeClaimed(navigator.serviceWorker),
   });
   // Ask the browser not to clear the copy under storage pressure; it may still say no.
   void navigator.storage?.persist?.();

@@ -2094,6 +2094,9 @@ export interface SubRecipeVariantRef {
   name: string;
 }
 
+/**
+ * The scale `temperature` is shown in
+ */
 export type StepViewTemperatureUnit =
   (typeof StepViewTemperatureUnit)[keyof typeof StepViewTemperatureUnit] | null;
 
@@ -2143,14 +2146,17 @@ export interface StepPhotoOut {
 export type StepViewPortions = { [key: string]: PortionView };
 
 /**
- * A method step as written, with its scaling flags.
+ * A method step ready to show: its temperatures in the chosen units, with its scaling flags.
  */
 export interface StepView {
   /** A lowercase uuid */
   id: string;
+  /** The step's text, its temperatures in the chosen units (°F in imperial, °C in metric), rounded ('Bake at 175°C' of 'Bake at 350°F'); as written under `as_entered`, where the text gives both scales, and where a number may be a temperature the text does not plainly give */
   text: string;
   duration_s: number | null;
+  /** In the chosen units, rounded; as entered under `as_entered` */
   temperature: number | null;
+  /** The scale `temperature` is shown in */
   temperature_unit: StepViewTemperatureUnit;
   input_line_ids: string[];
   input_step_ids: string[];

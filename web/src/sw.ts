@@ -7,6 +7,7 @@ import {
   type PrecacheEntry,
 } from 'workbox-precaching';
 import { NavigationRoute, registerRoute } from 'workbox-routing';
+import { CLAIM_PAGES } from './offline/claim';
 import { deleteOldCaches, isOfflinePath, networkThenCache, OFFLINE_CACHE } from './offline/swFetch';
 
 declare const self: ServiceWorkerGlobalScope & {
@@ -17,6 +18,10 @@ declare const self: ServiceWorkerGlobalScope & {
 // keeps serving a stale shell; outdated precaches are deleted.
 void self.skipWaiting();
 clientsClaim();
+// A page that opened just as it did so was missed, and asks (offline/claim.ts).
+self.addEventListener('message', (event) => {
+  if (event.data === CLAIM_PAGES) event.waitUntil(self.clients.claim());
+});
 precacheAndRoute(self.__WB_MANIFEST);
 cleanupOutdatedCaches();
 
