@@ -100,7 +100,7 @@ def test_a_variant_inherits_a_later_base_edit_and_saves_after_it(page: Page, ser
     page.wait_for_url(VARIANT_PAGE)
 
     # The base is edited: notes, a salt line and a step that uses it.
-    open_version(page, 'Base recipe')
+    open_version(page, 'Original')
     page.wait_for_url(RECIPE_PAGE)
     choose(page, 'Edit')
     page.get_by_role('textbox', name='Notes').fill('Rest the dough overnight.')

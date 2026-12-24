@@ -866,7 +866,7 @@ def test_a_changes_only_version_is_not_asked_about_twice_or_with_nothing_kept():
     assert proposal_for(nothing_kept, whole=False).problems == ()
 
 
-@pytest.mark.parametrize(('whole', 'fate'), [(True, 'removed'), (False, 'kept from the base')])
+@pytest.mark.parametrize(('whole', 'fate'), [(True, 'removed'), (False, 'kept from the original recipe')])
 def test_a_version_cut_off_at_the_documents_edge_is_for_the_cook_to_check(whole, fate):
     document = draft(VEGAN_LINES, BASE_STEPS, variant_of_import=LINKED, variant_cut_off=True)
     [problem] = proposal_for(document, whole=whole).problems

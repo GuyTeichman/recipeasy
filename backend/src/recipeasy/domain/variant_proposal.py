@@ -565,8 +565,8 @@ def _may_miss_parts(base: Recipe, draft: DraftReading, whole: bool) -> list[Prob
     """
     found = []
     if draft.cut_off:
-        fate = 'removed' if whole else 'kept from the base'
-        message = f'the document cuts this version off, so what it does not show is {fate}: check the original'
+        fate = 'removed' if whole else 'kept from the original recipe'
+        message = f'the document cuts this version off, so what it does not show is {fate}: check the document'
         found.append(Problem('recipe', None, ProblemReason.CUT_OFF, message))
     if whole and draft.from_model:
         for field_name, one, has, had in (
@@ -575,7 +575,9 @@ def _may_miss_parts(base: Recipe, draft: DraftReading, whole: bool) -> list[Prob
         ):
             if had and 2 * has <= had:
                 count = f'{has or "no"} {one}{"" if has == 1 else "s"}'
-                message = f'this version has {count} where the base has {had}: check the original gives them all'
+                message = (
+                    f'this version has {count} where the original recipe has {had}: check the document gives them all'
+                )
                 found.append(Problem('recipe', None, ProblemReason.MOSTLY_REMOVED, message, field=field_name))
     return found
 
@@ -590,7 +592,7 @@ def _kept_unsaid(draft: DraftReading, whole: bool, pairings: Sequence[LinePairin
     if whole or not draft.from_model or draft.changes or draft.cut_off or not kept:
         return []
     count = f'{kept} ingredient{"" if kept == 1 else "s"}'
-    message = f'{count} it does not list would be kept from the base: check the original uses them'
+    message = f'{count} it does not list would be kept from the original recipe: check the document uses them'
     return [Problem('recipe', None, ProblemReason.KEPT_UNSAID, message, field='lines')]
 
 

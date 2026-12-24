@@ -16,8 +16,8 @@ import { photoErrorText } from '../recipe-form/photoChanges';
 import { RecipePhoto } from '../recipe/RecipePhoto';
 
 const REMOVE_QUESTION =
-  'Remove this variant’s photo? It is deleted, not kept anywhere; the base recipe’s shows instead.';
-const NO_PHOTO = 'No photo of its own: it shows the base recipe’s.';
+  'Remove this variant’s photo? It is deleted, not kept anywhere; the original recipe’s shows instead.';
+const NO_PHOTO = 'No photo of its own: it shows the original recipe’s.';
 
 /**
  * Record a change of a variant's own photo. The cached variant is updated in place: refetching it
@@ -67,7 +67,7 @@ export function VariantPhotoEditor({
       title={title}
       url={url}
       noPhoto={NO_PHOTO}
-      hint="JPEG, PNG or WebP. Photo changes are saved straight away. The step photos are the base recipe’s."
+      hint="JPEG, PNG or WebP. Photo changes are saved straight away. The step photos are the original recipe’s."
       removeQuestion={REMOVE_QUESTION}
       offline={offline}
       save={async (file) => {
@@ -192,7 +192,7 @@ export function VariantPhotoNotSaved({
     <div role="alert" className="photo-not-saved inline-error">
       <p>
         The variant was created, but its photo was not saved. {reason} Until it has one, it shows
-        the base recipe’s.
+        the original recipe’s.
       </p>
       <p className="photo-actions">
         <button type="button" onClick={() => void retry()} disabled={busy || offline}>

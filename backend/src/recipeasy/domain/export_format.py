@@ -610,7 +610,7 @@ class _Checks:
             key = (variant.base_recipe_id, name_key(variant.name))
             names[key] += 1
             if names[key] > 1:
-                raise invalid((*loc, 'name'), f'its base already has a variant named {variant.name!r}')
+                raise invalid((*loc, 'name'), f'its original recipe already has a variant named {variant.name!r}')
             # Line bodies name ingredients and sub-recipes by id, as recipe lines do; a patch cannot keep one that
             # is gone (deleting it is refused while a patch uses it), so the export must hold it.
             for o, op in enumerate(variant.operations):
