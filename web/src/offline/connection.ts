@@ -91,13 +91,22 @@ interface FetchHooks {
   onChange: () => void;
 }
 
+/** Asks the server whether it is there; `observeFetch` reads the answer. */
+export const askServer = (target: { fetch: typeof fetch }) =>
+  target.fetch('/api/health', { cache: 'no-store' });
+
+// Requests are numbered as they are sent; this is the last one sent of those that failed.
+let sent = 0;
+let lastFailed = 0;
+
 const isApi = (url: URL) => url.origin === location.origin && /^\/api(\/|$)/.test(url.pathname);
 
 /**
  * Wrap `fetch` so every API request tells the connection state how it went: an answer from the
  * offline copy (marked by the service worker), a network error or a proxy's word that the server is
- * down means offline, any other answer means the server was reached. A saved change is reported too,
- * so the offline copy can follow it.
+ * down means offline, any other answer means the server was reached. But not an answer to a request
+ * sent before one that failed: it may be from before the server went, so the server is asked anew.
+ * A saved change is reported too, so the offline copy can follow it.
  */
 export function observeFetch(target: { fetch: typeof fetch }, hooks: FetchHooks) {
   const original = target.fetch.bind(target);
@@ -108,17 +117,24 @@ export function observeFetch(target: { fetch: typeof fetch }, hooks: FetchHooks)
       init?.method ?? (input instanceof Request ? input.method : 'GET')
     ).toUpperCase();
     if (!isApi(url)) return original(input, init);
+    const number = ++sent;
+    const failed = () => {
+      lastFailed = Math.max(lastFailed, number);
+      reportReachable(false);
+    };
     try {
       const response = await original(input, init);
       const fromCopy = response.headers.has(OFFLINE_HEADER);
-      reportReachable(!fromCopy && !isGatewayError(response));
+      if (fromCopy || isGatewayError(response)) failed();
+      else if (number > lastFailed) reportReachable(true);
+      else if (isOffline()) void askServer(target).catch(() => undefined);
       if (!fromCopy && response.ok && method !== 'GET' && method !== 'HEAD') {
         hooks.onChange();
       }
       return response;
     } catch (error) {
       // An abort is the caller's choice, not a sign of the network.
-      if (!(error instanceof DOMException && error.name === 'AbortError')) reportReachable(false);
+      if (!(error instanceof DOMException && error.name === 'AbortError')) failed();
       throw error;
     }
   };

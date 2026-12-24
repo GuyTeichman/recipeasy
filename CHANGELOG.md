@@ -23,6 +23,7 @@ All notable changes to this project are documented here. The format follows
 - A reading on this PC may take up to 30 minutes, set by `RECIPEASY_OLLAMA_TIMEOUT_S`; `RECIPEASY_MODEL_TIMEOUT_S` is now for Claude only (#442). It is asked for less than Claude, stops when it starts repeating itself, and marks every amount or step that rests on a small fraction in a picture as unsure. A model that runs on Ollama's own servers (`…-cloud`) is refused.
 
 ### Fixed
+- When the server goes out of reach just as a page is loading, the app no longer takes a late answer for the server being back. What was on screen, such as a shopping list, could then stay as last loaded for up to 10 seconds once the server really was back.
 - A page opened or reloaded just as Recipeasy was setting itself up on a device works offline too. Until it was loaded again, it could not open recipes without a connection.
 - Text left in a tag box when you save no longer becomes a tag, and with it a shelf: saving, or "Done" in a draft or an import's review, points at the box. Text is taken as a new tag only when you press "Create tag" under it (#383).
 - A draft's photo is no longer stuck on the device when its recipe was saved elsewhere before the photo was uploaded. A photo the recipe was given meanwhile is replaced only if you try again after being told (#404).
