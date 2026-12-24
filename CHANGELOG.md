@@ -10,6 +10,9 @@ All notable changes to this project are documented here. The format follows
 - An import's review can make a step's photo the recipe's own (#437): "Use as the recipe’s photo", under the photo's "Move to…". It asks first when the import already has a photo, or one suggested, since that one is deleted.
 ### Fixed
 - An import from a web page whose recipe data names no photo, or that has no recipe data, now offers the page's own (#433): the one the page names for link previews or in its article's data, else the first photo in the article above the method. A photo that shows a step is not taken for the dish's.
+- Changing a recipe's yield to or from a weight no longer silently changes how much of it another recipe takes when it also has a measured weight (#407): the edit is refused, naming the recipes to change first. Setting or clearing a variant's measured weight is checked the same way, and the message suggests a measured weight only where one would help.
+- An import saved with its variations, or as a variant of another import, no longer shows an amount like "1/2 tsp (3g)" beside the unit "g" when the recipe is edited (#403): it is saved as "3", as the review form does.
+- The review of an imported variant says the unit in "Was: 175 g flour", and in the lines it could not read, when the unit is only in the unit field (#429).
 
 ## [0.7.0] - 2026-12-24
 
