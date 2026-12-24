@@ -2255,7 +2255,7 @@ describe('a line using a variant of a recipe (#425)', () => {
       await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-new'));
       return calls.find((c) => c.path === '/api/imports/j1/save')?.body;
     };
-    return { saved };
+    return { saved, calls };
   };
   const line = {
     text: '1 ganache',
@@ -2278,6 +2278,27 @@ describe('a line using a variant of a recipe (#425)', () => {
     fireEvent.change(select, { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: 'Done with line 1' }));
     expect(ingredient(1)).toHaveTextContent('Test ganache (recipe)');
+    expect(await saved()).toMatchObject({
+      lines: [{ sub_recipe_id: 'r-ganache', sub_recipe_variant_id: null }],
+    });
+  });
+
+  it('asks about a line whose variant was deleted, and holds the save until answered', async () => {
+    // As the server reads such a draft: the recipe itself is left, unsure and unchecked.
+    const { saved, calls } = open({
+      ...line,
+      sub_recipe_id: 'r-ganache',
+      sub_recipe_variant_id: null,
+      confidence: { ingredient: 'low' },
+      checked: [],
+    });
+    await screen.findByLabelText('Title');
+    expect(ingredient(1)).toHaveTextContent('The import was not sure of 1 ganache.');
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() => expect(within(ingredient(1)).getByText(NOT_READ_ERROR)).toHaveFocus());
+    expect(calls.some((c) => c.path === '/api/imports/j1/save')).toBe(false);
+
+    fireEvent.click(within(ingredient(1)).getByRole('button', { name: 'It is right' }));
     expect(await saved()).toMatchObject({
       lines: [{ sub_recipe_id: 'r-ganache', sub_recipe_variant_id: null }],
     });

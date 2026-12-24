@@ -62,6 +62,7 @@ import {
 } from '../variant/patch';
 import { countChanges, metaChanges, refollow } from '../variant/rows';
 import { SubRecipeVariantSelect } from '../variant/SubRecipeVariantSelect';
+import { recipeWithVariant } from '../recipe-form/lineLabel';
 import { useVariantNames } from '../variant/useVariantNames';
 import { useNames } from '../variant/useNames';
 import { NewVariantPhoto, type PhotoNotSaved, VariantPhotoEditor } from '../variant/VariantPhoto';
@@ -520,6 +521,7 @@ function VariantEditor({
           base={base}
           broken={broken}
           touched={changes.touched}
+          variantNames={variantNames}
           describe={(b) => describeStale(b.stale, names)}
           onChange={(next) => {
             setBroken(next);
@@ -634,12 +636,19 @@ function stepLabel(step: RecipeOut['steps'][number], index: number) {
   return `Step ${index + 1}: ${step.text.length > 40 ? `${step.text.slice(0, 40)}…` : step.text}`;
 }
 
-/** "200 g butter" for a base line, to choose a new target by. */
-function lineLabel(line: RecipeOut['lines'][number], titles: (id: string) => string | null) {
+/** "200 g butter" or "1 Ganache (Vegan)" for a base line, to choose a new target by. */
+function lineLabel(
+  line: RecipeOut['lines'][number],
+  titles: (id: string) => string | null,
+  variantNames: ReadonlyMap<string, string>,
+) {
   const typed = line.quantity_text ?? (line.quantity !== null ? String(line.quantity) : '');
   const amount = typed && amountInWords(typed, line.unit);
+  const title = line.sub_recipe_id ? titles(line.sub_recipe_id) : null;
   const name =
-    line.ingredient_name ?? (line.sub_recipe_id ? titles(line.sub_recipe_id) : null) ?? 'a line';
+    line.ingredient_name ??
+    (title && recipeWithVariant(title, line.sub_recipe_variant_id, variantNames)) ??
+    'a line';
   return [amount.trim(), name].filter(Boolean).join(' ');
 }
 
@@ -651,6 +660,7 @@ function BrokenOperations({
   base,
   broken,
   touched,
+  variantNames,
   describe,
   onChange,
 }: {
@@ -658,6 +668,7 @@ function BrokenOperations({
   broken: BrokenOp[];
   /** Lines and steps the form's edits change: not offered as targets. */
   touched: ReadonlySet<string>;
+  variantNames: ReadonlyMap<string, string>;
   describe: (op: BrokenOp) => string;
   onChange: (next: BrokenOp[]) => void;
 }) {
@@ -719,7 +730,7 @@ function BrokenOperations({
                           .filter((line) => !touched.has(line.id) || line.id === target)
                           .map((line) => (
                             <option key={line.id} value={line.id}>
-                              {lineLabel(line, names.recipe)}
+                              {lineLabel(line, names.recipe, variantNames)}
                             </option>
                           ))
                       : base.steps

@@ -901,11 +901,13 @@ function SaveNotice({ names }: { names: string[] }) {
   );
 }
 
-/** A flagged line or step as the view names it: "the wholemeal flour", "the Pound cake", "step 2". */
+/** A flagged line or step as the view names it: "the wholemeal flour", "the Pound cake (Lemon)", "step 2". */
 function overusedName(flag: ScalingFlagOut, recipe: RecipeView): string {
   if (flag.target === 'step') {
     return `step ${recipe.steps.findIndex((step) => step.id === flag.target_id) + 1}`;
   }
   const line = recipe.lines.find((l) => l.id === flag.target_id);
-  return line?.name ? `the ${line.name}` : 'a line';
+  // A sub-recipe with its variant; an ingredient by its own name, which its line's display name inflects.
+  const name = line?.sub_recipe ? (line.display_name ?? line.name) : line?.name;
+  return name ? `the ${name}` : 'a line';
 }

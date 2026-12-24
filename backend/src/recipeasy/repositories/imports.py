@@ -796,7 +796,8 @@ def _read_draft(
 def _unmatch_missing(conn: sqlite3.Connection, draft: dict[str, Any]) -> dict[str, Any]:
     """The draft with every ingredient, sub-recipe or sub-recipe variant id that no longer exists set to null.
 
-    An ingredient match lost this way reads as unmatched, low; a candidate since deleted is no longer offered.
+    An ingredient match lost this way reads as unmatched, low; a candidate since deleted is no longer offered. A line
+    that lost only its variant is left on the recipe itself, which the cook did not choose: low, and no longer checked.
     """
     lines = draft['lines']
     for column, table in (('ingredient_id', 'ingredient'), ('sub_recipe_id', 'recipe')):
@@ -831,4 +832,6 @@ def _unmatch_missing(conn: sqlite3.Connection, draft: dict[str, Any]) -> dict[st
             is None
         ):
             line['sub_recipe_variant_id'] = None
+            line['confidence']['ingredient'] = 'low'
+            line['checked'] = [part for part in line['checked'] if part != 'ingredient']
     return draft
