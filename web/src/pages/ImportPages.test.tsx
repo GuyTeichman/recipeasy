@@ -2394,6 +2394,37 @@ describe('choosing the reader (#442)', () => {
     expect(title()).toHaveValue('Typed meanwhile');
   }, 20_000);
 
+  it('says a reading failed that went on after the drop, and asks again before typed text is replaced', async () => {
+    let state: 'running' | 'failed' | 'read' = 'running';
+    dropped(() =>
+      state === 'read'
+        ? readIt()
+        : photoJob({
+            extraction: { ...CLAUDE, state: state === 'running' ? 'running' : 'available' },
+          }),
+    );
+    const asked = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderApp('/imports/j1');
+    await screen.findByRole('button', { name: 'Read with the local model' });
+    fireEvent.change(title(), { target: { value: 'Typed before' } });
+    await pressRead();
+    expect(asked).toHaveBeenCalledTimes(1);
+    await screen.findByText(/^Being read in another window/);
+    await settled();
+    expect(screen.queryByRole('alert')).toBeNull();
+    state = 'failed';
+    const alert = await screen.findByRole('alert', undefined, { timeout: 12_000 });
+    expect(alert).toHaveTextContent(/^The reading failed/);
+    expect(screen.getByRole('button', { name: 'Read with the local model' })).toBeEnabled();
+    expect(title()).toHaveValue('Typed before');
+
+    // Read later from another device: what the cook agreed to was the reading that failed.
+    state = 'read';
+    window.dispatchEvent(new Event('visibilitychange'));
+    await screen.findByText(/^A model has read this import since/);
+    expect(title()).toHaveValue('Typed before');
+  }, 20_000);
+
   it('says it could not be read once the server shows that no reading went on', async () => {
     dropped(() => photoJob());
     renderApp('/imports/j1');

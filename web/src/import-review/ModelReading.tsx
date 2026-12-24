@@ -26,6 +26,7 @@ import {
   costText,
   extractFailure,
   extractLabel,
+  FAILED_UNSEEN,
   replaceQuestion,
   REPLACE_TYPED_QUESTION,
   whereText,
@@ -64,33 +65,42 @@ export function ModelReading({
   } | null>(null);
   /** The connection dropped in this reading, and what became of it is not known yet. */
   const [lost, setLost] = useState<{ reader: Reader; readAt: string | null } | null>(null);
-  // Looked for until the server answers: it goes on with a reading of many minutes, and may have ended it.
+  // Looked for until it is seen to have ended: the server goes on with a reading of many minutes.
   const look = useEffectEvent(async (sent: { reader: Reader; readAt: string | null }) => {
     const found = await queryClient.fetchQuery({
       ...getGetImportQueryOptions(job.id),
       staleTime: 0,
       retry: false,
     });
-    return found.extraction.state === 'running' || found.model_read_at !== sent.readAt;
+    if (found.model_read_at !== sent.readAt) return 'read';
+    return found.extraction.state === 'running' ? 'running' : 'nothing';
   });
-  const settle = useEffectEvent((sent: { reader: Reader }, wentOn: boolean) => {
+  const settle = useEffectEvent((sent: { reader: Reader }, message: string | null) => {
     setLost(null);
-    if (wentOn) return; // the page starts afresh from its draft, now or when it ends
+    if (message === null) return; // read: the page starts afresh from its draft
     setReplaceable(false);
-    setFailure({ message: extractFailure(null), reader: sent.reader, code: null });
+    setFailure({ message, reader: sent.reader, code: null });
   });
   useEffect(() => {
     if (lost === null) return;
     let here = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let seen = false; // reading, after the connection was lost
+    const later = () => {
+      timer = setTimeout(() => void again(), LOOK_AGAIN_MS);
+    };
     const again = async () => {
       try {
-        const wentOn = await look(lost);
-        if (here) settle(lost, wentOn);
+        const now = await look(lost);
+        if (!here) return;
+        if (now === 'running') {
+          seen = true;
+          later();
+        } else settle(lost, now === 'read' ? null : seen ? FAILED_UNSEEN : extractFailure(null));
       } catch (error) {
         const { status } = apiError(error);
-        if (here && status !== undefined && status < 500) settle(lost, false);
-        else if (here) timer = setTimeout(() => void again(), LOOK_AGAIN_MS);
+        if (here && status !== undefined && status < 500) settle(lost, extractFailure(null));
+        else if (here) later();
       }
     };
     void again();
