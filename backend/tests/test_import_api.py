@@ -658,14 +658,24 @@ def test_a_linked_sub_recipe_variant_is_kept_until_it_or_its_recipe_is_deleted(c
     lime = client.post(f'/api/recipes/{curd["id"]}/variants', json={'name': 'Lime'}).json()
     job = import_text(client)
     linked = {'text': '1 lime curd', 'sub_recipe_id': curd['id'], 'sub_recipe_variant_id': lime['id']}
+    linked |= {'checked': ['quantity', 'ingredient'], 'confidence': {'quantity': 'medium', 'ingredient': 'high'}}
 
     stored = put_draft(client, job['id'], {'lines': [linked]})['draft']['lines'][0]
     assert (stored['sub_recipe_id'], stored['sub_recipe_variant_id']) == (curd['id'], lime['id'])
+    assert stored['checked'] == ['quantity', 'ingredient'] and stored['confidence']['ingredient'] == 'high'
 
-    # The variant deleted: the line stays linked to the recipe itself.
+    # The variant deleted: the line stays linked to the recipe itself, which is not what the cook chose: to check.
     assert client.delete(f'/api/recipes/{curd["id"]}/variants/{lime["id"]}').status_code == 204
     read = client.get(f'/api/imports/{job["id"]}').json()['draft']['lines'][0]
     assert (read['sub_recipe_id'], read['sub_recipe_variant_id']) == (curd['id'], None)
+    assert read['checked'] == ['quantity']
+    assert read['confidence'] == {'quantity': 'medium', 'ingredient': 'low'}
+
+    # Kept for later unanswered, it is still to check; answered, the plain recipe is the cook's choice.
+    kept = put_draft(client, job['id'], {'lines': [read]})['draft']['lines'][0]
+    assert (kept['checked'], kept['confidence']['ingredient']) == (['quantity'], 'low')
+    answered = put_draft(client, job['id'], {'lines': [read | {'checked': ['ingredient']}]})['draft']['lines'][0]
+    assert (answered['sub_recipe_id'], answered['checked']) == (curd['id'], ['ingredient'])
 
 
 def test_a_variant_of_another_recipe_or_of_none_is_not_kept(client):

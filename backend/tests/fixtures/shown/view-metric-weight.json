@@ -110,8 +110,8 @@
       "item_size": null, "optional": false, "prep_note": null, "note": null, "region_tag": null,
       "translation": null, "flags": [],
       "sub_recipe": {
-        "id": "sponge", "title": "Sample sponge", "factor": 2.0, "factor_text": "2×", "has_flags": true,
-        "yield_text": "2 layer", "tin_size": "20 cm round",
+        "id": "sponge", "title": "Sample sponge", "variant": null, "factor": 2.0, "factor_text": "2×",
+        "has_flags": true, "yield_text": "2 layer", "tin_size": "20 cm round",
         "extra_yields": [
           {
             "quantity": 10.0, "unit": "cupcakes", "note": "to share", "tin": "muffin tin", "text": "10 cupcakes",
@@ -198,8 +198,8 @@
       "item_size": null, "optional": false, "prep_note": null, "note": null, "region_tag": null,
       "translation": null, "flags": [],
       "sub_recipe": {
-        "id": "jam", "title": "Sample jam", "factor": 0.5, "factor_text": "0.5×", "has_flags": true,
-        "yield_text": "100 g", "tin_size": null, "extra_yields": [], "flags": [],
+        "id": "jam", "title": "Sample jam", "variant": null, "factor": 0.5, "factor_text": "0.5×",
+        "has_flags": true, "yield_text": "100 g", "tin_size": null, "extra_yields": [], "flags": [],
         "lines": [
           {
             "id": "jam/lines/0", "group_label": null, "text": "150 g", "weight_text": null, "quantity_text": "300",
@@ -267,8 +267,8 @@
       "item_size": null, "optional": false, "prep_note": null, "note": null, "region_tag": null,
       "translation": null, "flags": [],
       "sub_recipe": {
-        "id": "jam", "title": "Sample jam", "factor": null, "factor_text": null, "has_flags": false,
-        "yield_text": "200 g", "tin_size": null, "extra_yields": [], "flags": [],
+        "id": "jam", "title": "Sample jam", "variant": null, "factor": null, "factor_text": null,
+        "has_flags": false, "yield_text": "200 g", "tin_size": null, "extra_yields": [], "flags": [],
         "lines": [
           {
             "id": "jam/lines/0", "group_label": null, "text": "300 g", "weight_text": null, "quantity_text": "300",

@@ -370,6 +370,45 @@ def test_a_variant_of_a_base_still_in_review_defaults_to_its_stand_in(client):
     assert proposal['draft_holds'] == 'whole_recipe'
 
 
+def test_a_base_line_is_named_with_the_sub_recipe_variant_it_uses(client):
+    icing = answer(client.post('/api/recipes', json={'title': 'Invented icing', 'lines': []}), 201)
+    path = f'/api/recipes/{icing["id"]}/variants'
+    plain, dark = (answer(client.post(path, json={'name': name}), 201) for name in ('Plain', 'Dark'))
+    iced = {'quantity_text': '1', 'sub_recipe_id': icing['id']}
+    lines = [iced | {'sub_recipe_variant_id': plain['id']}, iced | {'group_label': 'Top', 'prep_note': 'warm'}]
+    base = answer(client.post('/api/recipes', json={'title': 'Invented bun', 'lines': lines}), 201)
+    # The draft takes the dark icing where the base has the plain one.
+    drafted = {'text': '1 icing', 'quantity_text': '1', 'quantity': 1, 'sub_recipe_id': icing['id']}
+    job = new_import(client, {'title': 'Dark bun', 'lines': [drafted | {'sub_recipe_variant_id': dark['id']}]})
+
+    proposal = propose(client, job['id'], {'base_recipe_id': base['id'], 'draft_holds': 'changes_only'})
+
+    texts = [line['text'] for line in proposal['base_lines']]
+    assert texts == ['1 Invented icing (Plain)', '1 Invented icing, warm']
+    switched = base['lines'][0]['id']
+    assert proposal['operations'] == [{'op': 'switch_sub_variant', 'line_id': switched, 'variant_id': dark['id']}]
+
+
+def test_a_drafted_sub_recipe_variant_since_deleted_is_a_problem_not_a_variant_that_changes_nothing(client):
+    icing = answer(client.post('/api/recipes', json={'title': 'Invented icing', 'lines': []}), 201)
+    path = f'/api/recipes/{icing["id"]}/variants'
+    dark = answer(client.post(path, json={'name': 'Dark'}), 201)
+    iced = {'quantity_text': '1', 'sub_recipe_id': icing['id']}
+    base = answer(client.post('/api/recipes', json={'title': 'Invented bun', 'lines': [iced]}), 201)
+    drafted = {'text': '1 icing', 'quantity_text': '1', 'quantity': 1, 'sub_recipe_id': icing['id']}
+    drafted |= {'sub_recipe_variant_id': dark['id'], 'checked': ['ingredient']}
+    job = new_import(client, {'title': 'Dark bun', 'lines': [drafted]})
+    asked = {'base_recipe_id': base['id'], 'draft_holds': 'changes_only'}
+    assert propose(client, job['id'], asked)['complete'] is True
+
+    assert client.delete(f'{path}/{dark["id"]}').status_code == 204
+
+    proposal = propose(client, job['id'], asked)
+    assert (proposal['complete'], proposal['operations']) == (False, [])
+    problems = [(p['part'], p['index'], p['reason'], p['field']) for p in proposal['problems']]
+    assert problems == [('line', 0, 'unsure', 'ingredient')]
+
+
 # ---- saving as a variant of a saved recipe ----
 
 

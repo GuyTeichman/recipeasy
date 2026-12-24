@@ -6,8 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-24
+
 ### Added
 - An import's review can make a step's photo the recipe's own (#437): "Use as the recipe’s photo", under the photo's "Move to…". It asks first when the import already has a photo, or one suggested, since that one is deleted.
+- An import's review shows which variant of a recipe a line uses, and can change it (#343, #425): the "Variant" choice the recipe editor has is under such a line, in the ordinary review and in a variant's changes, and the ingredient search there finds variants by name. A line whose variant was deleted while the import waited is asked about before saving.
+
+### Changed
+- A line that uses a variant of another recipe says so, "Ganache (Vegan ganache)", and links to that variant (#343, #424): on the recipe page and a variant's page, in the flow chart and a step's amounts. The shopping list's notes on where a line is from, the notice after saving a method that uses more than all of a line, and the list for pointing a variant's broken change at another line name it too. All of these named only the base recipe before.
+
 ### Fixed
 - Text left in a tag box when you save no longer becomes a tag, and with it a shelf: saving, or "Done" in a draft or an import's review, points at the box. Text is taken as a new tag only when you press "Create tag" under it (#383).
 - A draft's photo is no longer stuck on the device when its recipe was saved elsewhere before the photo was uploaded. A photo the recipe was given meanwhile is replaced only if you try again after being told (#404).

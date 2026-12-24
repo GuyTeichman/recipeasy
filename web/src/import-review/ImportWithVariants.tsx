@@ -16,6 +16,7 @@ import { withTagKinds } from '../recipe-form/tagChoices';
 import { useKnownTags } from '../recipe-form/useKnownTags';
 import { useUnsavedChangesWarning } from '../recipe-form/useUnsavedChangesWarning';
 import { isolated } from '../text';
+import { useVariantNames } from '../variant/useVariantNames';
 import { FRESH, forgetChoices, useChoices } from './choices';
 import { RECIPE_CARD_ID, recipeReviewPath, variantCardId } from './paths';
 import { reviewFromImport, savingErrors } from './review';
@@ -35,6 +36,7 @@ import {
   pairQuestions,
   problemText,
   proposalSignature,
+  usesVariants,
 } from './variantProposal';
 
 /** The import and the card the cook last went to a review from: coming back, they are where they left. */
@@ -104,6 +106,7 @@ export function ImportWithVariants({
   const drafts = useQueries({
     queries: variants.map((variant) => getGetImportQueryOptions(variant.id)),
   });
+  const variantNames = useVariantNames(drafts.some(({ data }) => usesVariants(data?.draft)));
   const proposals = useProposals(
     variants.map(({ id }, i) => {
       const draft = drafts[i]?.data;
@@ -127,7 +130,7 @@ export function ImportWithVariants({
     const loading = working || (drafts[i]?.isFetching ?? false);
     const questions =
       current && plain?.draft_updated_at === data.draft_updated_at && variantJob?.draft
-        ? pairQuestions(plain, data, pairs, variantJob.draft, names, recipeTitles)
+        ? pairQuestions(plain, data, pairs, variantJob.draft, names, recipeTitles, variantNames)
         : [];
     const item: BatchItem = {
       id: variant.id,

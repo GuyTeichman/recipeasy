@@ -64,6 +64,7 @@ class ResolvedTree:
     variant_id: str | None
     stale: tuple[StaleOperation, ...]
     sub_recipes: tuple['ResolvedTree', ...]
+    variant_name: str | None = None  # `variant_id`'s name
 
     def stale_by_variant(self) -> dict[str, tuple[StaleOperation, ...]]:
         """Every variant resolved anywhere in the tree, once, with its stale operations (empty when there are none)."""
@@ -141,7 +142,8 @@ def _resolve(
         sub = _recipe(library, line.sub_recipe_id)
         sub_variant = library.variant(line.sub_recipe_variant_id) if line.sub_recipe_variant_id is not None else None
         subs.append(_resolve(sub, sub_variant, line.id, library, walk, path))
-    return ResolvedTree(line_id, recipe, None if variant is None else variant.id, stale, tuple(subs))
+    variant_id, variant_name = (None, None) if variant is None else (variant.id, variant.name)
+    return ResolvedTree(line_id, recipe, variant_id, stale, tuple(subs), variant_name)
 
 
 def _recipe(library: Library, recipe_id: str) -> Recipe:

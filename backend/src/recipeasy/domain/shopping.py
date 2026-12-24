@@ -72,6 +72,7 @@ from recipeasy.domain.recipe import IngredientLine
 from recipeasy.domain.scaling import ScaledTree, ScalingError
 from recipeasy.domain.translation import Translation, kitchen_weights, translate_total
 from recipeasy.domain.units import Dimension, Unit, UnknownUnitError, get_unit
+from recipeasy.domain.variant import sub_recipe_name
 
 __all__ = [
     'Amounts',
@@ -118,6 +119,12 @@ class ShoppingPart:
     region: Region | None  # its recipe's region, which its counts are weighed in
     excluded: Excluded | None  # None when it is in a total
     source: int = 0  # which chosen recipe it is under: its place in the selection (0 for one recipe's list)
+    variant_name: str | None = None  # the variant of `recipe_title` a sub-recipe line uses; None for a chosen recipe's
+
+    @property
+    def place(self) -> str:
+        """The recipe the line is in, as a line using it names it: "Ganache (Vegan ganache)"."""
+        return sub_recipe_name(self.recipe_title, self.variant_name)
 
 
 @dataclass(frozen=True)
@@ -313,11 +320,12 @@ def _walk(
         is_optional = optional or line.optional
         if line.id in subs:
             child = subs[line.id]
+            name = sub_recipe_name(child.recipe.title, child.variant_name)
             # Flagged where the amount is lost, not again for every sub-recipe below it.
             if child.factor is None and amount_known:
-                flagged.append(FlaggedSubRecipe(line.id, child.recipe.title, SubRecipeProblem.AMOUNT_UNKNOWN, source))
+                flagged.append(FlaggedSubRecipe(line.id, name, SubRecipeProblem.AMOUNT_UNKNOWN, source))
             if not child.recipe.lines:
-                flagged.append(FlaggedSubRecipe(line.id, child.recipe.title, SubRecipeProblem.NO_LINES, source))
+                flagged.append(FlaggedSubRecipe(line.id, name, SubRecipeProblem.NO_LINES, source))
             yield from _walk(
                 child,
                 ingredient,
@@ -328,7 +336,8 @@ def _walk(
             )
         elif line.ingredient_id is not None:
             excluded = Excluded.SUB_RECIPE_AMOUNT_UNKNOWN if not amount_known else _excluded(line)
-            part = ShoppingPart(line, node.recipe.title, node.recipe.region, excluded, source)
+            variant_name = None if node.line_id is None else node.variant_name  # a chosen one is the list's own
+            part = ShoppingPart(line, node.recipe.title, node.recipe.region, excluded, source, variant_name)
             yield _Found(part, is_optional)
 
 

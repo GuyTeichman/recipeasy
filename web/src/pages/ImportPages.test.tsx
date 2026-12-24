@@ -1,7 +1,7 @@
 import { QueryClient } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Draft, ImportJobOut, RecipeOut } from '../api/generated/recipeasy.schemas';
+import type { Draft, DraftLine, ImportJobOut, RecipeOut } from '../api/generated/recipeasy.schemas';
 import { NOT_READ_ERROR } from '../import-review/review';
 import { type Call, fakeApi, type Routes } from '../test/fakeApi';
 import { editLine, openMore } from '../test/lines';
@@ -12,7 +12,7 @@ import { REPLACE_QUESTION, REPLACE_TYPED_QUESTION } from '../import-review/extra
 import { REMOVE_IMPORT_PHOTO_QUESTION } from '../import-review/ImportPhoto';
 import { DISCARD_IMPORT_QUESTION } from './ImportReviewPage';
 import { DISCARD_QUESTION } from '../recipe-form/useUnsavedChangesWarning';
-import { importJob } from '../test/builders';
+import { importJob, variantListEntry, variantSummary } from '../test/builders';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -2237,6 +2237,101 @@ describe('recipes offered for an assembly line', () => {
     const save = calls.find((c) => c.path === '/api/imports/j1/save');
     expect(save?.body).toMatchObject({
       lines: [{ quantity_text: '1', sub_recipe_id: 'r-cake', ingredient_id: null }],
+    });
+  });
+});
+
+describe('a line using a variant of a recipe (#425)', () => {
+  const GANACHE = { id: 'r-ganache', title: 'Test ganache', aliases: [] };
+  const vegan = variantListEntry({
+    id: 'v-vegan',
+    recipe_id: 'r-ganache',
+    name: 'Vegan',
+    base_title: 'Test ganache',
+  });
+  const open = (line: DraftLine) => {
+    const calls = fakeApi(
+      reviewRoutes(
+        {
+          'GET /api/recipes': () => [200, [GANACHE]],
+          'GET /api/variants': () => [200, [vegan]],
+          'GET /api/recipes/r-ganache/variants': () => [200, [variantSummary(vegan)]],
+          'POST /api/imports/j1/save': () => [201, savedRecipe()],
+        },
+        job({ draft: { title: 'Test torte', lines: [line], steps: [] } }),
+      ),
+    );
+    const { router } = renderApp('/imports/j1');
+    const saved = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+      await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-new'));
+      return calls.find((c) => c.path === '/api/imports/j1/save')?.body;
+    };
+    return { saved, calls };
+  };
+  const line = {
+    text: '1 ganache',
+    quantity_text: '1',
+    quantity: 1,
+    name: 'ganache',
+    checked: ['ingredient' as const],
+  };
+
+  it('names the one kept, and the select changes it', async () => {
+    const { saved } = open({
+      ...line,
+      sub_recipe_id: 'r-ganache',
+      sub_recipe_variant_id: 'v-vegan',
+    });
+    expect(await screen.findByText('Test ganache (Vegan)')).toBeVisible();
+    editLine(1);
+    const select = await screen.findByLabelText('Variant of Test ganache on line 1');
+    await waitFor(() => expect(select).toHaveDisplayValue('Vegan'));
+    fireEvent.change(select, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Done with line 1' }));
+    expect(ingredient(1)).toHaveTextContent('Test ganache (recipe)');
+    expect(await saved()).toMatchObject({
+      lines: [{ sub_recipe_id: 'r-ganache', sub_recipe_variant_id: null }],
+    });
+  });
+
+  it('asks about a line whose variant was deleted, and holds the save until answered', async () => {
+    // As the server reads such a draft: the recipe itself is left, unsure and unchecked.
+    const { saved, calls } = open({
+      ...line,
+      sub_recipe_id: 'r-ganache',
+      sub_recipe_variant_id: null,
+      confidence: { ingredient: 'low' },
+      checked: [],
+    });
+    await screen.findByLabelText('Title');
+    expect(ingredient(1)).toHaveTextContent('The import was not sure of 1 ganache.');
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() => expect(within(ingredient(1)).getByText(NOT_READ_ERROR)).toHaveFocus());
+    expect(calls.some((c) => c.path === '/api/imports/j1/save')).toBe(false);
+
+    fireEvent.click(within(ingredient(1)).getByRole('button', { name: 'It is right' }));
+    expect(await saved()).toMatchObject({
+      lines: [{ sub_recipe_id: 'r-ganache', sub_recipe_variant_id: null }],
+    });
+  });
+
+  it('is found by the variant’s name, and saved with it', async () => {
+    const { saved } = open({ ...line, sub_recipe_id: 'r-ganache' });
+    await screen.findByLabelText('Title');
+    editLine(1);
+    fireEvent.click(screen.getByRole('button', { name: /^Change the ingredient of line 1/ }));
+    fireEvent.change(screen.getByPlaceholderText('Search ingredients'), {
+      target: { value: 'vegan' },
+    });
+    fireEvent.click(await screen.findByRole('option', { name: 'Test ganache (Vegan)' }));
+    expect(await screen.findByLabelText('Variant of Test ganache on line 1')).toHaveValue(
+      'v-vegan',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Done with line 1' }));
+    await waitFor(() => expect(ingredient(1)).toHaveTextContent('Test ganache (Vegan)'));
+    expect(await saved()).toMatchObject({
+      lines: [{ sub_recipe_id: 'r-ganache', sub_recipe_variant_id: 'v-vegan' }],
     });
   });
 });

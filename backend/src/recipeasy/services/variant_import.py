@@ -25,7 +25,7 @@ from recipeasy.domain.patch import Operation
 from recipeasy.domain.recipe import Recipe
 from recipeasy.domain.regions import infer_region
 from recipeasy.domain.resolution import stale_operations
-from recipeasy.domain.variant import Variant
+from recipeasy.domain.variant import Variant, sub_recipe_name
 from recipeasy.domain.variant_proposal import (
     DraftReading,
     Problem,
@@ -87,7 +87,7 @@ class ProposalResult:
     proposal: Proposal
     draft_updated_at: str  # the import's draft as compared: a save with these operations names it
     base_recipe: Recipe  # the base as compared (a stand-in for an import), to show its lines and steps by id
-    sub_recipe_titles: Mapping[str, str] = field(default_factory=dict)  # each sub-recipe its lines name, by id
+    sub_recipe_names: Mapping[str, str] = field(default_factory=dict)  # what each line naming one uses, by line id
 
 
 def propose_variant(
@@ -123,11 +123,13 @@ def propose_variant(
             base_unread=base_ref.unread_lines,
         )
         library = resolution_repo.library(conn)
-        titles = {}
+        # By name alone, so that a variant whose patch cannot be read is named too.
+        variant_names = {row['id']: row['name'] for row in conn.execute('SELECT id, name FROM variant')}
+        used = {}
         for line in base.lines:
             if line.sub_recipe_id is not None and (sub := library.recipe(line.sub_recipe_id)) is not None:
-                titles[line.sub_recipe_id] = sub.title
-    return ProposalResult(base_ref, holds, proposal, job.updated_at, base, titles)
+                used[line.id] = sub_recipe_name(sub.title, variant_names.get(line.sub_recipe_variant_id or ''))
+    return ProposalResult(base_ref, holds, proposal, job.updated_at, base, used)
 
 
 def save_as_variant(

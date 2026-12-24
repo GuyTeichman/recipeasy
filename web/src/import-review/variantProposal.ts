@@ -11,6 +11,7 @@ import type {
   VariantProposalOut,
 } from '../api/generated/recipeasy.schemas';
 import { MAX_TITLE, minutes, sentence, titleProblem } from '../recipe-form/draft';
+import { recipeWithVariant } from '../recipe-form/lineLabel';
 import { nameKey } from '../recipe-form/names';
 
 /**
@@ -61,10 +62,12 @@ export function draftLineText(
   line: DraftLine,
   names: ReadonlyMap<string, string>,
   recipeTitles: ReadonlyMap<string, string>,
+  variantNames: ReadonlyMap<string, string>,
 ): string {
+  const title = line.sub_recipe_id ? recipeTitles.get(line.sub_recipe_id) : undefined;
   const what =
     (line.ingredient_id ? names.get(line.ingredient_id) : undefined) ??
-    (line.sub_recipe_id ? recipeTitles.get(line.sub_recipe_id) : undefined) ??
+    (title && recipeWithVariant(title, line.sub_recipe_variant_id, variantNames)) ??
     line.name ??
     null;
   if (what === null) return line.text;
@@ -82,6 +85,7 @@ export function proposalRows(
   draft: Draft,
   names: ReadonlyMap<string, string>,
   recipeTitles: ReadonlyMap<string, string>,
+  variantNames: ReadonlyMap<string, string>,
 ): { lines: ProposalRow[]; steps: ProposalRow[] } {
   const baseLines = new Map(proposal.base_lines.map((line) => [line.id, line.text]));
   const baseSteps = new Map(proposal.base_steps.map((step) => [step.id, step.text]));
@@ -115,7 +119,7 @@ export function proposalRows(
   const draftSteps = draft.steps ?? [];
   const lineText = (index: number | null) => {
     const line = index === null ? undefined : draftLines[index];
-    return line === undefined ? null : draftLineText(line, names, recipeTitles);
+    return line === undefined ? null : draftLineText(line, names, recipeTitles, variantNames);
   };
   const unreadAfter = (baseId: string | null): ProposalRow[] =>
     proposal.base.unread_lines
@@ -544,6 +548,10 @@ export interface DetailRow {
 const seconds = (value: number | null | undefined) =>
   value == null ? 'none' : `${minutes(value)} min`;
 
+/** Whether a line of a draft uses a variant of its sub-recipe, whose name is then needed to show it. */
+export const usesVariants = (draft: Draft | null | undefined): boolean =>
+  (draft?.lines ?? []).some((line) => line.sub_recipe_variant_id != null);
+
 /** The times, servings, weight and tags the proposal sets, which its rows do not show. */
 export function detailRows(proposal: VariantProposalOut, draft: Draft): DetailRow[] {
   const rows: DetailRow[] = [];
@@ -602,11 +610,12 @@ export function pairQuestions(
   draft: Draft,
   names: ReadonlyMap<string, string>,
   recipeTitles: ReadonlyMap<string, string>,
+  variantNames: ReadonlyMap<string, string>,
 ): PairQuestion[] {
   if (proposal.draft_holds !== 'changes_only') return [];
   const guessed = new Map<string, { kind: 'line' | 'step'; row: ProposalRow }>();
   for (const from of [plain, proposal]) {
-    const rows = proposalRows(from, draft, names, recipeTitles);
+    const rows = proposalRows(from, draft, names, recipeTitles, variantNames);
     for (const kind of ['line', 'step'] as const) {
       for (const row of kind === 'line' ? rows.lines : rows.steps) {
         const answered = (kind === 'line' ? pairs.lines : pairs.steps).has(row.draftIndex ?? -1);

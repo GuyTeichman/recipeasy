@@ -27,8 +27,10 @@ import {
   proposalSignature,
   rePaired,
   saveAsVariantBody,
+  usesVariants,
 } from './variantProposal';
 import { isolated } from '../text';
+import { useVariantNames } from '../variant/useVariantNames';
 
 /** The part of the page that saves the variant, for a link from the end of the form. */
 export const VARIANT_SAVE_ID = 'variant-save';
@@ -55,7 +57,8 @@ function ProposalView({
   pairs: Pairs;
   onPair: (kind: 'line' | 'step', draftIndex: number, choice: string) => void;
 }) {
-  const rows = proposalRows(proposal, draft, names, recipeTitles);
+  const variantNames = useVariantNames(usesVariants(draft));
+  const rows = proposalRows(proposal, draft, names, recipeTitles, variantNames);
   const guesses = [...rows.lines, ...rows.steps].filter((row) => row.guess).length;
   return (
     <div className="proposal">
