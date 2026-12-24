@@ -12,7 +12,7 @@ written for all agents despite its name. Read it; the short version follows.
 2. **PRs only into `main`** (or stacked on an open parent PR), from an `issue-<N>-<slug>` branch.
    No direct or force pushes to `main`; a feature branch only as `docs/design/workflow.md` allows. Agents never merge.
 3. **TDD for logic.** Failing test first; the `test`, `secrets`, `web` and `e2e` CI checks must pass (all four
-   run on every PR; the ruleset enforces only the first two today).
+   run on every PR, and the ruleset on `main` requires them).
    A change that crosses a boundary (parser → draft → form → API → database) also needs each flow
    it touches covered by a golden-path test that runs the flow end to end — add or extend one if
    none covers it; unit tests of each piece alone are not enough (see *Testing habits* in
