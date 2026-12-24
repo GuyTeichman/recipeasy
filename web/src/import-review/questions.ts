@@ -236,17 +236,19 @@ export function assumedMeasures(draft: RecipeDraft, facts: Facts): string[] {
 
 /**
  * Who read the draft, for what can be said of the parts no question is on. model: a model. before: the
- * last reading by a model failed and left what was there, a model's or our rules', which the import does
- * not record. rules: ours, from typed text or a page's. data: the page's own recipe data.
+ * last reading by a model failed and left what was there: a model's, if the import says which (#462), or one
+ * from before that was recorded, or our rules'. rules: ours, from typed text or a page's. data: the page's own recipe data.
  */
 export type ReadBy = 'model' | 'before' | 'rules' | 'data';
 
 export function readBy({
   source_kind,
   model_outcome,
+  read_by,
   draft,
-}: Pick<ImportJobOut, 'source_kind' | 'model_outcome' | 'draft'>): ReadBy {
+}: Pick<ImportJobOut, 'source_kind' | 'model_outcome' | 'read_by' | 'draft'>): ReadBy {
   if (model_outcome === 'ok') return 'model';
+  if (read_by !== null) return 'before';
   if (source_kind === 'url' && !isLoose(draft)) return 'data';
   return model_outcome === null ? 'rules' : 'before';
 }

@@ -2332,7 +2332,14 @@ describe('choosing the reader (#442)', () => {
     );
   }
   const readIt = () =>
-    photoJob({ draft: honeyCake(), model_outcome: 'ok', model_read_at: AT, updated_at: AT });
+    photoJob({
+      draft: honeyCake(),
+      model_outcome: 'ok',
+      model_read_at: AT,
+      read_by: { provider: 'ollama', models: ['llava'], translated_by: ['gemma'] },
+      updated_at: AT,
+    });
+  const needs = () => screen.getByRole('region', { name: 'What needs you' });
   const title = () => screen.getByLabelText('Title');
   const pressRead = async () =>
     fireEvent.click(await screen.findByRole('button', { name: 'Read with the local model' }));
@@ -2343,6 +2350,7 @@ describe('choosing the reader (#442)', () => {
     await pressRead();
     await waitFor(() => expect(title()).toHaveValue('Invented honey cake'));
     await settled();
+    expect(needs()).toHaveTextContent('Read by llava and translated by gemma, both on this PC:');
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByRole('button', { name: 'Read again with the local model' })).toBeEnabled();
   });
@@ -2372,6 +2380,44 @@ describe('choosing the reader (#442)', () => {
     expect(screen.queryByText(/^The connection was lost/)).toBeNull();
     fireEvent.click(within(alert).getByRole('button', { name: 'Reload' }));
     await waitFor(() => expect(title()).toHaveValue('Invented honey cake'));
+  }, 12_000);
+
+  it('names who read the draft shown, not the one that waits, until the cook takes that one', async () => {
+    let sent = false;
+    const claudes = photoJob({
+      draft: { ...honeyCake(), title: 'Invented by Claude' } as Draft,
+      model_outcome: 'ok',
+      model_read_at: '2026-12-24T17:00:00.000Z',
+      read_by: { provider: 'anthropic', models: ['claude-opus-5-5'], translated_by: [] },
+    });
+    fakeApi(
+      reviewRoutes(
+        {
+          'GET /api/readers': () => [200, READERS],
+          'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE],
+          'POST /api/imports/j1/extract': () => {
+            sent = true;
+            throw new TypeError('connection lost');
+          },
+          'GET /api/imports/j1': () => {
+            if (sent && title().getAttribute('value') !== 'Typed meanwhile')
+              throw new TypeError('no answer');
+            return [200, sent ? readIt() : claudes];
+          },
+        },
+        claudes,
+      ),
+    );
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderApp('/imports/j1');
+    fireEvent.click(await screen.findByRole('button', { name: 'Read again with the local model' }));
+    await screen.findByText(/^The connection was lost/);
+    fireEvent.change(title(), { target: { value: 'Typed meanwhile' } });
+    const alert = await screen.findByRole('alert', undefined, { timeout: 7000 });
+    expect(needs()).toHaveTextContent('Read by Claude (claude-opus-5-5):');
+    fireEvent.click(within(alert).getByRole('button', { name: 'Reload' }));
+    await waitFor(() => expect(needs()).toHaveTextContent('Read by llava and translated by gemma'));
+    expect(title()).toHaveValue('Invented honey cake');
   }, 12_000);
 
   it('keeps what was typed after the drop when the reading ends only later', async () => {
@@ -2665,6 +2711,70 @@ describe('other names the import read (#270)', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-new'));
     const save = calls.find((c) => c.path === '/api/imports/j1/save');
     expect((save?.body as RecipeOut | undefined)?.aliases).toEqual(['Flapjacks']);
+  });
+});
+
+describe('who read the draft (#462)', () => {
+  const local = (models: string[], translated_by: string[] = []) => ({
+    provider: 'ollama' as const,
+    models,
+    translated_by,
+  });
+  it.each<[string, Partial<ImportJobOut>, string]>([
+    [
+      'Claude',
+      { read_by: { provider: 'anthropic', models: ['claude-opus-5-5'], translated_by: [] } },
+      'Read by Claude (claude-opus-5-5): compare it with the original before you save.',
+    ],
+    [
+      'one model on this PC',
+      { read_by: local(['qwen3.6:35b']) },
+      'Read by qwen3.6:35b on this PC: compare it with the original before you save.',
+    ],
+    [
+      'one for the picture and one for the translation',
+      { read_by: local(['llava'], ['gemma']) },
+      'Read by llava and translated by gemma, both on this PC: compare it with the original before you save.',
+    ],
+    [
+      'one that did both, named once',
+      { read_by: local(['llava'], ['llava']) },
+      'Read by llava on this PC: compare it with the original before you save.',
+    ],
+    [
+      'an import from before it was recorded',
+      { read_by: null },
+      'A model read this: compare it with the original before you save.',
+    ],
+    [
+      'a draft a failed reading left as it was',
+      { model_outcome: 'no_recipe', read_by: local(['llava']) },
+      'The last reading by a model failed, so this is what was read before it. Read by llava on this PC: compare it with the original before you save.',
+    ],
+    [
+      'one from before it was recorded, after a failed reading',
+      { model_outcome: 'no_recipe', read_by: null },
+      'The last reading by a model failed, so this is what was read before it: compare it with the original before you save.',
+    ],
+  ])('is said of %s', async (_, fields, says) => {
+    fakeApi(reviewRoutes({}, photoJob({ draft: honeyCake(), model_outcome: 'ok', ...fields })));
+    renderApp('/imports/j1');
+    const summary = await screen.findByRole('region', { name: 'What needs you' });
+    expect(summary).toHaveTextContent(says);
+  });
+
+  it('shows a model name as text, whatever is in it', async () => {
+    const name = '<img src=x onerror=alert(1)>:7b';
+    fakeApi(
+      reviewRoutes(
+        {},
+        photoJob({ draft: honeyCake(), model_outcome: 'ok', read_by: local([name]) }),
+      ),
+    );
+    renderApp('/imports/j1');
+    const summary = await screen.findByRole('region', { name: 'What needs you' });
+    expect(within(summary).getByText(name).tagName).toBe('BDI');
+    expect(summary.querySelector('img')).toBeNull();
   });
 });
 

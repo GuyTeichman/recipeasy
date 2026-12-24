@@ -72,6 +72,17 @@ class ModelReply:
     # What the cook must know of how it was read, in the app's own words (never the model's): shown beside the first
     # draft (#442: another model stood in, or some of it could not be translated).
     note: str | None = None
+    # The models that then translated what `model` read, on this PC (#442); empty if nothing was translated apart.
+    translated_by: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class ReadBy:
+    """Who read an import's draft (#462): the models that were used, whatever is set now."""
+
+    provider: Provider
+    models: tuple[str, ...]
+    translated_by: tuple[str, ...] = ()  # as `ModelReply` has it
 
 
 class DocumentRefusedError(Exception):

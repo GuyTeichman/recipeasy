@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- An import's review says which model read it (#462): "Read by Claude" with the model's name, or the model on this PC, and the one that translated it if that was another. An import read before this still says "A model read this".
 - Choose who reads an import, Claude or a model on this PC (#442): the review offers both, with where the original goes and what it costs, and says why one cannot be used. Without its model for pictures, the one on this PC still reads text. When Claude cannot read it, for want of credits for example, the page says the model on this PC can; the app never switches by itself. "Suggest tags" and `recipeasy-batch-import --reader claude|local` have the same choice.
 - Settings has the default reader, and which of the models installed on this PC read pictures and text, one for each or one for both, with the size of each (#442). `RECIPEASY_EXTRACT_PROVIDER` is the default until you choose, and `none` still turns both off.
 - A reading shows how long it has been going on (#442). You can leave the page meanwhile, and the draft is there when it is done, also if the connection dropped; what you typed since then is kept until you choose.

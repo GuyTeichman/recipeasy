@@ -266,7 +266,8 @@ describe('what is asked and guessed beside the lines (#376)', () => {
       source_kind: 'url' | 'file' | 'text',
       draft: Draft,
       model_outcome: Parameters<typeof readBy>[0]['model_outcome'] = null,
-    ) => readBy({ source_kind, draft, model_outcome });
+      read_by: Parameters<typeof readBy>[0]['read_by'] = null,
+    ) => readBy({ source_kind, draft, model_outcome, read_by });
     expect(by('url', data)).toBe('data');
     expect(by('text', typed)).toBe('rules');
     expect(by('url', typed)).toBe('rules');
@@ -277,6 +278,10 @@ describe('what is asked and guessed beside the lines (#376)', () => {
     expect(by('text', typed, 'refused')).toBe('before');
     expect(by('file', typed, 'truncated')).toBe('before');
     expect(by('url', data, 'refused')).toBe('data');
+    // Unless the import says a model read it (#462): then it is no page's data, whatever the cook changed since.
+    expect(
+      by('url', data, 'refused', { provider: 'ollama', models: ['llava'], translated_by: [] }),
+    ).toBe('before');
   });
 });
 

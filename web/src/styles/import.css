@@ -154,6 +154,7 @@
 
 .review-summary .muted {
   font-size: 0.875rem;
+  overflow-wrap: anywhere;
 }
 
 /* A field read with a small guess: a dot, and beside the field itself what the guess is. */

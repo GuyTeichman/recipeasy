@@ -1515,3 +1515,56 @@ def test_what_the_provider_says_of_its_reading_stands_beside_the_draft(client, l
     local.replies = [ok(note='The text model invented is not on this PC.')]
     response = extract_pdf(client, scanned_pdf('red'))
     assert 'The text model invented is not on this PC.' in response.text
+
+
+# ---- who read it (#462) ----
+
+
+def claude(*models):
+    return {'provider': 'anthropic', 'models': list(models), 'translated_by': []}
+
+
+def test_every_recipe_found_in_an_original_names_the_model_that_read_it(client, extractor):
+    extractor.replies = [ok(recipes(VANILLA, LAYER))]
+    job = upload(client)
+    client.post(f'/api/imports/{job["id"]}/extract?reader=anthropic')
+    found = [client.get(f'/api/imports/{item["id"]}').json() for item in client.get('/api/imports').json()]
+    assert [each['read_by'] for each in found] == [claude('invented-model')] * 2
+
+
+def test_a_recipe_from_another_part_of_a_pdf_names_the_model_that_read_that_part(app, client, extractor):
+    caps(app, max_input=500)
+    extractor.tokens_per_page = 100
+    # Claude declined the second part, and the model behind it answered.
+    second = ModelReply(text=recipes(honey('Rye')), stop='end', model='invented-stand-in', fallback=True)
+    extractor.replies = [ok(recipes(honey('Invented scones'))), second]
+    job = upload(client, long_pdf(9), 'book.pdf', 'application/pdf')
+    assert client.post(f'/api/imports/{job["id"]}/extract?reader=anthropic').status_code == 200
+    found = [client.get(f'/api/imports/{item["id"]}').json() for item in client.get('/api/imports').json()]
+    assert {each['draft']['title']: each['read_by'] for each in found} == {
+        'Invented scones': claude('invented-model'),
+        'Rye': claude('invented-stand-in'),
+    }
+
+
+@pytest.mark.parametrize(
+    ('name', 'kept'),
+    [
+        ('<b>big</b>\u202e\x07:7b', claude('<b>big</b>:7b')),  # text, whatever it looks like: the review escapes it
+        ('m' * 300, claude('m' * 200)),
+        ('\u202e', None),  # nothing left to name
+    ],
+)
+def test_a_model_name_is_cleaned_and_cut(client, extractor, name, kept):
+    extractor.replies = [ModelReply(text=card(), stop='end', model=name)]
+    job = upload(client)
+    out = client.post(f'/api/imports/{job["id"]}/extract?reader=anthropic').json()
+    assert (out['model_outcome'], out['read_by']) == ('ok', kept)
+
+
+def test_a_reading_of_no_known_model_does_not_leave_the_last_ones_name(client, extractor):
+    extractor.replies = [ok(), ModelReply(text=card(title='Read again'), stop='end', model='')]
+    job = upload(client)
+    client.post(f'/api/imports/{job["id"]}/extract?reader=anthropic')
+    out = client.post(f'/api/imports/{job["id"]}/extract?reader=anthropic&replace=true').json()
+    assert (out['draft']['title'], out['read_by']) == ('Read again', None)

@@ -61,7 +61,9 @@ def test_a_cook_answers_what_the_review_asks_and_saves_what_it_shows(page: Page,
     # Three of the seven lines are asked about. A model's draft is medium throughout: that alone marks nothing.
     summary = page.get_by_role('region', name='What needs you')
     count = summary.get_by_role('status')
-    expect(summary).to_contain_text('A model read this: compare the rest with the original.', timeout=20_000)
+    expect(summary).to_contain_text(
+        'Read by qwen2.5vl:7b on this PC: compare the rest with the original.', timeout=20_000
+    )
     expect(count).to_have_text('3 things need you')
     expect(summary.get_by_role('link')).to_have_text(
         [

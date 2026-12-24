@@ -271,7 +271,9 @@ export function ImportReview({
     current.lines.some((line) => line.item?.variantId !== undefined),
   );
   const facts: Facts = { review, initial, checked, hints: amounts.hints, known, variantNames };
-  const reader = readBy(job);
+  // As they were when the form was opened: a reading since then left another draft, not the one shown here.
+  const [{ model_outcome, read_by }] = useState(job);
+  const reader = readBy({ ...job, model_outcome, read_by });
   // At most medium throughout, so no field of it stands out.
   const byModel = reader === 'model' || reader === 'before';
   /** The form as it is now, for what an answer waited for. */
@@ -455,6 +457,7 @@ export function ImportReview({
         <ReviewSummary
           things={openThings(current, facts, openFields(current, facts, unplaced !== null))}
           readBy={reader}
+          models={read_by}
           guesses={
             guessedFields(current, facts, byModel).length > 0 ||
             current.lines.some((line) => lineGuesses(line, facts).length > 0)
