@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Searching a variant's name finds the recipes that use that variant as a sub-recipe (#447): a torte covered with the "Zesty" variant of a ganache is found by "zesty", as it already was by "ganache". Existing libraries are indexed again at the first start.
+
 ## [0.7.1] - 2026-12-24
 
 ### Added
