@@ -268,7 +268,10 @@ def test_a_web_pages_article_photos_are_offered_kept_through_translation_and_sav
 
     job = post(client, '/api/imports/url', {'url': 'https://example.com/gateau'})
 
-    assert sorted(asked) == ['/blue.png', '/green.png', '/yellow.png']  # never the dish's: it shows no step
+    # The recipe data names no photo, so the first the article shows is offered as the dish's (#433), and for no step.
+    assert sorted(asked) == ['/blue.png', '/green.png', '/red.png', '/yellow.png']
+    dish = job['suggested_photo_url']
+    assert look(client, dish) == ((90, 60), RED)
     assert [[look(client, p['url'])[1] for p in photos] for photos in on_steps(job)] == [[GREEN], [BLUE], [YELLOW]]
     assert [(p['accepted'], p['best_guess']) for p in job['step_photos']] == [(False, False)] * 3
 
@@ -279,6 +282,7 @@ def test_a_web_pages_article_photos_are_offered_kept_through_translation_and_sav
     base = f'/api/imports/{job["id"]}'
     job = post(client, f'{base}/extract?replace=true', None, status=200)
     assert [step['text'] for step in job['draft']['steps']] == english['steps']
+    assert job['suggested_photo_url'] == dish
     [green], [blue], [yellow] = on_steps(job)
     assert [look(client, p['url'])[1] for p in (green, blue, yellow)] == [GREEN, BLUE, YELLOW]
 

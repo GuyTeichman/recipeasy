@@ -8,6 +8,7 @@ import io
 import json
 import sqlite3
 import threading
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
@@ -732,6 +733,45 @@ def test_no_photo_named_for_the_dish_is_a_step_photo(client, conn, data_dir, nam
 
     assert sorted(asked) == sorted([f'{SITE}{names[0]}', f'{SITE}two.png'])  # the dish's own, and the second step's
     assert [len(step['photos']) for step in job.draft['steps']] == [0, 1]
+
+
+def test_the_photo_a_page_previews_itself_with_is_offered_as_the_dishs_and_for_no_step(client, conn, data_dir):
+    asked = []
+    own = {'@type': 'HowToStep', 'text': WORDS[0], 'image': f'{SITE}one.png'}
+    page = web_page(told('one', 'two'), [own, WORDS[1]])
+    page = replace(page, body=f'<meta property="og:image" content="{SITE}one.png">'.encode() + page.body)
+
+    job = captured(conn, data_dir, page, lambda url: asked.append(url) or picture(url))
+
+    assert sorted(asked) == [f'{SITE}one.png', f'{SITE}two.png']
+    assert job.suggested_photo is not None
+    assert [len(step['photos']) for step in job.draft['steps']] == [0, 1]
+
+
+@pytest.mark.parametrize('heading', [True, False])
+def test_an_articles_photo_of_a_step_is_never_offered_as_the_dishs(client, conn, data_dir, heading):
+    # Nothing names a photo of the dish, and the first the article shows is the first step's, whether a heading says
+    # where the method is or only the words beside the photo do (#433).
+    asked = []
+    article = told('one', 'two')
+    page = web_page(article if heading else article.replace('<h2>How to make it</h2>', ''))
+
+    job = captured(conn, data_dir, page, lambda url: asked.append(url) or picture(url))
+
+    assert sorted(asked) == [f'{SITE}one.png', f'{SITE}two.png']
+    assert (job.suggested_photo, job.suggested_photo_note) == (None, None)
+    assert [len(step['photos']) for step in job.draft['steps']] == [1, 1]
+
+
+def test_a_page_whose_photo_cannot_be_looked_for_is_still_captured(client, conn, data_dir, monkeypatch):
+    def fail(*args):
+        raise RuntimeError('invented')
+
+    monkeypatch.setattr(import_capture, 'page_photo', fail)
+    job = captured(conn, data_dir, web_page(told('one', 'two')), picture)
+    assert job.draft['title'] == 'Invented honey cake'
+    assert (job.suggested_photo, job.suggested_photo_note) == (None, None)
+    assert [len(step['photos']) for step in job.draft['steps']] == [1, 1]
 
 
 def test_a_step_made_of_directions_keeps_its_own_photo(client, conn, data_dir):
