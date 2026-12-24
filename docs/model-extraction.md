@@ -163,6 +163,12 @@ does, is marked unsure. An amount of one lost sign alone, before a word that is 
 amount. A scanner's text drawn in white, on a page that is not one picture, is taken for the page's own. Compare the
 amounts with the PDF.
 
+**Ingredients broken over rows.** A narrow column breaks one ingredient over several rows, and a model may copy each row
+as an ingredient. Recipeasy joins two of them only where the second can't stand alone, such as "(9 oz / 250g)" or
+"melted and cooled" after a comma, or the first can't end there, as after "or". Otherwise they stay two lines, for you to
+join: a wrong join would hide an ingredient. A joined line with two amounts or none is marked unsure, and so is one that
+starts with a sign that is no number, a fraction the model could not read.
+
 **Translation.** With *Translate imported recipes into English* on, a local model first copies the recipe in its own
 language. If that isn't English, the text model then translates it piece by piece, and Recipeasy checks each piece:
 

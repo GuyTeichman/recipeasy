@@ -7,7 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
-- The model on this PC reads PDFs (#442): scanned pages as pictures, and a PDF with text as its text. One it could read only partly, or whose text may have lost a fraction, is refused with the reason.
+- The model on this PC reads PDFs (#442): scanned pages as pictures, and a PDF with text as its text. One it could read only partly, or whose text may have lost a fraction, is refused with the reason. An ingredient the page broke over several rows is one line again, where that is certain.
 - The model on this PC translates into English in a second pass (#442). An ingredient's amount and unit are kept as written, and the other numbers are checked against the original with the unit after each, as are egg sizes. A line that does not pass keeps its original words and is marked unsure. Names are not checked.
 - A second model for text on this PC, `RECIPEASY_OLLAMA_TEXT_MODEL` (#442), beside the one that reads pictures. By default it is `gemma3:12b`: run `ollama pull gemma3:12b`, or the picture model does its work and the draft says so.
 

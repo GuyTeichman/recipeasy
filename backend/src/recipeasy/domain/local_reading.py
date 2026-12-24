@@ -26,8 +26,9 @@ from recipeasy.domain import draft as draft_schema
 from recipeasy.domain import model_draft
 from recipeasy.domain.ranges import UNIT_NAME_WORD, leading_amount
 from recipeasy.domain.schema_org import draft_line
-from recipeasy.domain.translated_measures import same_measures, same_sizes, sizes_in_words, values
+from recipeasy.domain.translated_measures import same_measures, same_sizes, sizes_in_words, starts_with_unit, values
 from recipeasy.domain.units import Dimension, UnitError, get_unit
+from recipeasy.domain.wrapped_lines import joined
 
 __all__ = [
     'INSTRUCTION',
@@ -40,6 +41,7 @@ __all__ = [
     'batches',
     'completed',
     'document_language',
+    'has_lost_amount',
     'instruction',
     'is_looping',
     'numbered',
@@ -62,6 +64,9 @@ INSTRUCTION = (
     'Transcribe every recipe in this document into the JSON schema, in the order they appear.\n'
     '- Text on a page is broken into short rows to fit its column. Join the rows: an ingredient or a paragraph that '
     'runs over several rows is one item, never one item a row.\n'
+    '- One ingredient is one item even when the page breaks it over several rows: a row that starts with a bracket '
+    '("(9 oz / 250g), sifted"), or follows a row that ends with "or", "and" or an open bracket, goes on with the '
+    'ingredient before it.\n'
     '- "equipment": the tools and tins the recipe lists ("Special equipment"), as written, else null.\n'
     '- "ingredient_groups": every ingredient, whole and exactly as written: amount, unit, name, the weights in '
     'brackets and what follows the comma, such as "1 stick butter (4 oz / 113g), cut into pieces, chilled". "label" '
@@ -169,7 +174,10 @@ def completed(text: str, *, from_image: bool) -> dict[str, Any]:
         recipe['steps'] = list(
             model_draft.without_numbers(tuple(recipe['steps']), cut=recipe['starts_before_document'] is True)
         )
-        recipe['unsure'] += _doubtful_fractions(recipe, _has_fraction if from_image else _has_improper_fraction)
+        if not recipe['unsure']:  # the places it gives would move
+            _join_wrapped(recipe)
+        paths = _doubtful_fractions(recipe, _has_fraction if from_image else _has_improper_fraction)
+        recipe['unsure'] += [path for path in paths if path not in recipe['unsure']]
     return reply
 
 
@@ -193,8 +201,21 @@ def _complete(recipe: dict[str, Any], index: int) -> None:
         recipe['kind'] = 'variant'
 
 
+def _join_wrapped(recipe: dict[str, Any]) -> None:
+    for g, group in enumerate(recipe['ingredient_groups']):
+        whole = joined(group['lines'])
+        group['lines'] = [text for text, _ in whole]
+        recipe['unsure'] += [f'ingredient_groups.{g}.lines.{i}' for i, (_, doubtful) in enumerate(whole) if doubtful]
+
+
 def _has_fraction(text: str) -> bool:
-    return _FRACTION.search(text) is not None
+    return _FRACTION.search(text) is not None or has_lost_amount(text)
+
+
+def has_lost_amount(text: str) -> bool:
+    """Whether a line starts with a lone sign that is no number, before a unit: a fraction the model could not read."""
+    sign, _, rest = text.strip().partition(' ')
+    return len(sign) == 1 and sign not in 'aA' and not sign.isnumeric() and starts_with_unit(rest)
 
 
 def _has_improper_fraction(text: str) -> bool:
@@ -212,7 +233,7 @@ def _doubtful_fractions(recipe: Mapping[str, Any], doubtful: Callable[[str], boo
         for i, text in enumerate(group['lines']):
             line = draft_line(text, None)
             written = text if line['status'] != 'parsed' else _in_use(line['quantity'], line['quantity_text'] or '')
-            if doubtful(written):
+            if doubtful(written) or (doubtful is _has_fraction and line['quantity'] is None and has_lost_amount(text)):
                 paths.append(f'ingredient_groups.{g}.lines.{i}')
     if doubtful(recipe['yield_text'] or ''):
         paths.append('yield_text')
