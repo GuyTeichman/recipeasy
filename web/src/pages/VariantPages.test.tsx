@@ -28,6 +28,7 @@ import {
   stepOut,
   stepView,
   tagOut,
+  variantListEntry,
   variantSummary,
 } from '../test/builders';
 
@@ -1440,6 +1441,35 @@ describe('edit variant page', () => {
         ...veganOps.slice(2),
       ],
     });
+  });
+
+  it('names the sub-recipe variant a line it can be pointed at uses', async () => {
+    const curd = {
+      ...storedLine('curd', 'curd', '1', 1),
+      ingredient_id: null,
+      ingredient_name: null,
+      unit: null,
+      sub_recipe_id: 'r-curd',
+      sub_recipe_variant_id: 'v-lime',
+    };
+    const lime = variantListEntry({ id: 'v-lime', recipe_id: 'r-curd', name: 'Lime' });
+    const base = shortbread();
+    editApi({
+      'GET /api/recipes/r1': () => [200, { ...base, lines: [...base.lines, curd] }],
+      'GET /api/recipes/r1/variants/v-vegan/resolved': () => [
+        200,
+        { ...resolved(), lines: [...resolved().lines, curd] },
+      ],
+      'GET /api/recipes': () => [200, [{ id: 'r-curd', title: 'Test curd', aliases: [] }]],
+      'GET /api/variants': () => [200, [lime]],
+    });
+    renderApp('/recipes/r1/variants/v-vegan/edit');
+
+    const panel = await screen.findByRole('region', { name: 'Needs review' });
+    const target = within(panel).getByLabelText('Apply to the line');
+    expect(
+      await within(target).findByRole('option', { name: '1 Test curd (Lime)' }),
+    ).toBeInTheDocument();
   });
 
   it('keeps a broken change unless told otherwise, so a save never loses it', async () => {

@@ -155,7 +155,7 @@ function layout(
             expanded,
             `${key}/`,
             depth + 1,
-            line.sub_recipe.title,
+            line.display_name ?? line.sub_recipe.title, // with the variant used, if any
           )
         : null;
     return {

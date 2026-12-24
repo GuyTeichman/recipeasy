@@ -42,6 +42,7 @@ const NAMES = new Map([
   ['i-lemon', 'Lemon'],
 ]);
 const TITLES = new Map([['r-curd', 'Invented lemon curd']]);
+const VARIANTS = new Map([['v-lime', 'Lime']]);
 
 /** The invented cocoa sponge, read as its changes only beside the invented sponge. */
 function cocoaDraft(): Draft {
@@ -174,8 +175,22 @@ function cocoaProposal(overrides: Partial<VariantProposalOut> = {}): VariantProp
 }
 
 describe('a proposal as the review shows it', () => {
+  it('names the variant of a recipe a line uses, and never the recipe alone when it cannot', () => {
+    const curd = { text: '2 tbsp curd', quantity_text: '2 tbsp', sub_recipe_id: 'r-curd' };
+    const text = (variant: string | null) =>
+      draftLineText({ ...curd, sub_recipe_variant_id: variant }, NAMES, TITLES, VARIANTS);
+    expect(text(null)).toBe('2 tbsp Invented lemon curd');
+    expect(text('v-lime')).toBe('2 tbsp Invented lemon curd (Lime)');
+    expect(text('v-gone')).toBe('2 tbsp Invented lemon curd (one of its variants)');
+    // With the unit when only the unit field has it, as the base's line beside it (#429).
+    const weighed = { ...curd, quantity_text: '300', quantity: 300, unit: 'g' };
+    expect(
+      draftLineText({ ...weighed, sub_recipe_variant_id: 'v-lime' }, NAMES, TITLES, VARIANTS),
+    ).toBe('300 g Invented lemon curd (Lime)');
+  });
+
   it('names each line and step as kept, changed, replaced, added or removed, beside the base', () => {
-    const rows = proposalRows(cocoaProposal(), cocoaDraft(), NAMES, TITLES);
+    const rows = proposalRows(cocoaProposal(), cocoaDraft(), NAMES, TITLES, VARIANTS);
 
     expect(rows.lines).toEqual([
       {
@@ -246,7 +261,7 @@ describe('a proposal as the review shows it', () => {
       ],
     });
 
-    const rows = proposalRows(proposal, cocoaDraft(), NAMES, TITLES).lines;
+    const rows = proposalRows(proposal, cocoaDraft(), NAMES, TITLES, VARIANTS).lines;
 
     expect(rows.map((row) => [row.status, row.label, row.before, row.after, row.byCook])).toEqual([
       ['kept', 'Same', '200 g Plain flour', '250 g Plain flour', false],
@@ -277,7 +292,7 @@ describe('a proposal as the review shows it', () => {
       steps: [],
     });
 
-    const rows = proposalRows(proposal, draft, NAMES, TITLES).lines;
+    const rows = proposalRows(proposal, draft, NAMES, TITLES, VARIANTS).lines;
 
     expect(rows.map((row) => row.after)).toEqual([
       '2 tbsp Invented lemon curd',
@@ -303,7 +318,7 @@ describe('base ingredients that could not be compared yet (#318)', () => {
   const proposal = cocoaProposal({ base });
 
   it('lists each in its place in the base, with why, as no change of any kind', () => {
-    const rows = proposalRows(proposal, cocoaDraft(), NAMES, TITLES).lines;
+    const rows = proposalRows(proposal, cocoaDraft(), NAMES, TITLES, VARIANTS).lines;
     expect(rows.map((row) => [row.label, row.before ?? row.after])).toEqual([
       ['Still to check in the base', '1 jar of something'],
       ['Amount changed (×1.25)', '200 g Plain flour'],
@@ -641,7 +656,7 @@ describe('the questions a proposal leaves open (#378)', () => {
     steps: new Map(),
   });
   const asked = (proposal: VariantProposalOut, chosen: Pairs) =>
-    pairQuestions(plain, proposal, chosen, cocoaDraft(), NAMES, TITLES);
+    pairQuestions(plain, proposal, chosen, cocoaDraft(), NAMES, TITLES, VARIANTS);
 
   it('asks only about a pairing that is a guess, in its two readings', () => {
     expect(asked(plain, NO_PAIRS)).toEqual([
@@ -669,12 +684,16 @@ describe('the questions a proposal leaves open (#378)', () => {
   it('asks nothing of one paired by hand with another line, nor where only its place is a guess', () => {
     expect(asked(guess('cook', 'b-sugar', true), pairs('b-sugar'))).toEqual([]);
     const place = guess(null, null, false);
-    expect(pairQuestions(place, place, NO_PAIRS, cocoaDraft(), NAMES, TITLES)).toEqual([]);
+    expect(pairQuestions(place, place, NO_PAIRS, cocoaDraft(), NAMES, TITLES, VARIANTS)).toEqual(
+      [],
+    );
   });
 
   it('asks nothing of a whole recipe: what it does not list is left out either way', () => {
     const whole = { ...plain, draft_holds: 'whole_recipe' as const };
-    expect(pairQuestions(whole, whole, NO_PAIRS, cocoaDraft(), NAMES, TITLES)).toEqual([]);
+    expect(pairQuestions(whole, whole, NO_PAIRS, cocoaDraft(), NAMES, TITLES, VARIANTS)).toEqual(
+      [],
+    );
   });
 });
 
@@ -819,7 +838,7 @@ describe('draftLineText', () => {
         amount_in_brackets: in_brackets,
         ingredient_id: 'i-butter',
       };
-      expect(draftLineText(line, NAMES, TITLES)).toBe(`${words} Butter`.trim());
+      expect(draftLineText(line, NAMES, TITLES, VARIANTS)).toBe(`${words} Butter`.trim());
     },
   );
 });

@@ -181,6 +181,7 @@ export function subRecipeView(fields: Partial<SubRecipeView> = {}): SubRecipeVie
   return {
     id: 'r-sub',
     title: 'Test sub-recipe',
+    variant: null,
     factor: 1,
     factor_text: '1×',
     has_flags: false,

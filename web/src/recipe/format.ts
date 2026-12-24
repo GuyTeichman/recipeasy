@@ -96,6 +96,14 @@ export const UNIT_LABELS: Record<DisplayPreference, string> = {
   imperial: 'Imperial',
 };
 
+/** The page of the sub-recipe a line uses: the variant's, when the line uses one. */
+export function subRecipePath(line: Pick<LineView, 'sub_recipe_id' | 'sub_recipe'>): string {
+  // A view in the offline copy from before the variant was sent has none.
+  const variantId = line.sub_recipe?.variant?.id;
+  const recipe = `/recipes/${line.sub_recipe_id}`;
+  return variantId === undefined ? recipe : `${recipe}/variants/${variantId}`;
+}
+
 export interface LineGroup {
   label: string | null;
   lines: LineView[];

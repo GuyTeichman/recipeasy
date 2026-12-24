@@ -110,8 +110,8 @@
       "item_size": null, "optional": false, "prep_note": null, "note": null, "region_tag": null,
       "translation": null, "flags": [],
       "sub_recipe": {
-        "id": "sponge", "title": "Sample sponge", "factor": 4.0, "factor_text": "4×", "has_flags": true,
-        "yield_text": "4 layer", "tin_size": "20 cm round",
+        "id": "sponge", "title": "Sample sponge", "variant": null, "factor": 4.0, "factor_text": "4×",
+        "has_flags": true, "yield_text": "4 layer", "tin_size": "20 cm round",
         "extra_yields": [
           {
             "quantity": 20.0, "unit": "cupcakes", "note": "to share", "tin": "muffin tin", "text": "20 cupcakes",
@@ -198,7 +198,7 @@
       "item_size": null, "optional": false, "prep_note": null, "note": null, "region_tag": null,
       "translation": null, "flags": [],
       "sub_recipe": {
-        "id": "jam", "title": "Sample jam", "factor": 1.0, "factor_text": "1×", "has_flags": false,
+        "id": "jam", "title": "Sample jam", "variant": null, "factor": 1.0, "factor_text": "1×", "has_flags": false,
         "yield_text": "200 g", "tin_size": null, "extra_yields": [], "flags": [],
         "lines": [
           {
@@ -268,8 +268,8 @@
       "translation": null,
       "flags": ["unknown_sub_recipe_factor"],
       "sub_recipe": {
-        "id": "jam", "title": "Sample jam", "factor": null, "factor_text": null, "has_flags": false,
-        "yield_text": "200 g", "tin_size": null, "extra_yields": [], "flags": [],
+        "id": "jam", "title": "Sample jam", "variant": null, "factor": null, "factor_text": null,
+        "has_flags": false, "yield_text": "200 g", "tin_size": null, "extra_yields": [], "flags": [],
         "lines": [
           {
             "id": "jam/lines/0", "group_label": null, "text": "10.6 oz", "weight_text": null,

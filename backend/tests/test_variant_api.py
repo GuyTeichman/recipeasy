@@ -691,6 +691,44 @@ def test_a_line_names_a_sub_recipe_variant_and_a_put_round_trips_it(client, curd
     assert [line['name'] for line in view['lines'][0]['sub_recipe']['lines']] == ['Lime zest', 'Muscovado']
 
 
+def test_the_view_names_the_sub_recipe_variant_a_line_uses(client, curd):
+    recipe, lime = curd
+    body = tart_body(recipe['id'], lime['id'])
+    body['lines'].append({'sub_recipe_id': recipe['id'], 'quantity': 1})
+    body['steps'] = [{'text': 'Fill.', 'input_lines': [0], 'portions': [{'line': 0, 'text': '1/2'}]}]
+    tart = post(client, '/api/recipes', body)
+    view = client.get(f'/api/recipes/{tart["id"]}/view').json()
+    limed, plain = view['lines']
+    assert (limed['name'], limed['display_name']) == ('Lemon curd', 'Lemon curd (Lime)')
+    assert (limed['sub_recipe']['id'], limed['sub_recipe']['title']) == (recipe['id'], 'Lemon curd')
+    assert limed['sub_recipe']['variant'] == {'id': lime['id'], 'name': 'Lime'}
+    # The step takes half of the curd as the line names it.
+    [portion] = view['steps'][0]['portions'].values()
+    assert (portion['text'], portion['display_name']) == ('½', 'Lemon curd (Lime)')
+    # The same recipe on a line without a variant is itself.
+    assert (plain['name'], plain['display_name']) == ('Lemon curd', 'Lemon curd')
+    assert plain['sub_recipe']['variant'] is None
+
+
+def test_the_view_names_a_sub_recipe_variant_at_every_level_and_one_a_variant_switches_to(client, curd):
+    recipe, lime = curd
+    tart = post(client, '/api/recipes', tart_body(recipe['id'], None))
+    line_id = tart['lines'][0]['id']
+    switch = {'op': 'switch_sub_variant', 'line_id': line_id, 'variant_id': lime['id']}
+    limed = post(client, variants_path(tart), {'name': 'Limed', 'operations': [switch]})
+    [line] = client.get(f'{variants_path(tart)}/{limed["id"]}/view').json()['lines']
+    assert line['display_name'] == 'Lemon curd (Lime)'
+    assert line['sub_recipe']['variant'] == {'id': lime['id'], 'name': 'Lime'}
+    # A platter of that variant: the tart is named as it is, and so is the curd inside it.
+    platter = {'title': 'Platter', 'lines': tart_body(tart['id'], limed['id'])['lines']}
+    platter = post(client, '/api/recipes', platter)
+    [line] = client.get(f'/api/recipes/{platter["id"]}/view').json()['lines']
+    assert line['display_name'] == 'Curd tart (Limed)'
+    assert line['sub_recipe']['variant'] == {'id': limed['id'], 'name': 'Limed'}
+    [inner] = line['sub_recipe']['lines']
+    assert (inner['id'], inner['display_name']) == (line_id, 'Lemon curd (Lime)')
+
+
 def test_a_line_without_a_variant_reads_null(client, curd):
     recipe, _ = curd
     tart = post(
@@ -913,6 +951,15 @@ def test_an_unreadable_variant_a_recipe_line_uses_still_cannot_be_deleted(client
     assert error_of(response, 409) == (
         "variant 'Lime' of 'Lemon curd' is used by 'Curd tart'; switch them to another variant first"
     )
+
+
+@pytest.mark.parametrize('page', ['view', 'shopping-list'])
+def test_a_page_using_an_unreadable_variant_says_so_and_never_shows_the_plain_recipe(client, curd, database, page):
+    recipe, lime = curd
+    tart = post(client, '/api/recipes', tart_body(recipe['id'], lime['id']))
+    store_future_patch(database, lime['id'])
+    message = error_of(client.get(f'/api/recipes/{tart["id"]}/{page}'), 409)
+    assert message.startswith("variant 'Lime' cannot be read: ")
 
 
 # ---- the resolved form, for the variant editor ----

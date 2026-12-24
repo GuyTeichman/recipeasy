@@ -9280,7 +9280,8 @@
           },
           "title": {
             "type": "string",
-            "title": "Title"
+            "title": "Title",
+            "description": "Its title, and in brackets the variant the line uses: 'Ganache (Vegan ganache)'"
           },
           "problem": {
             "$ref": "#/components/schemas/SubRecipeProblem",
@@ -11387,7 +11388,7 @@
               }
             ],
             "title": "Display Name",
-            "description": "The name as the line shows it: plural after a count above 1 ('eggs'), lower case unless it is a proper name ('butter', 'Granny Smith apple'); a sub-recipe's title as it is"
+            "description": "The name as the line shows it: plural after a count above 1 ('eggs'), lower case unless it is a proper name ('butter', 'Granny Smith apple'); a sub-recipe's title as it is, with the variant the line uses in brackets: 'Ganache (Vegan ganache)'"
           },
           "ingredient_id": {
             "anyOf": [
@@ -15423,7 +15424,7 @@
           "recipe_title": {
             "type": "string",
             "title": "Recipe Title",
-            "description": "The recipe (or sub-recipe) the line is in"
+            "description": "The recipe the line is in, a sub-recipe's with its variant: 'Ganache (Vegan ganache)'"
           }
         },
         "type": "object",
@@ -15751,7 +15752,8 @@
           },
           "title": {
             "type": "string",
-            "title": "Title"
+            "title": "Title",
+            "description": "Its title, and in brackets the variant the line uses: 'Ganache (Vegan ganache)'"
           },
           "problem": {
             "$ref": "#/components/schemas/SubRecipeProblem",
@@ -15847,7 +15849,7 @@
           "recipe_title": {
             "type": "string",
             "title": "Recipe Title",
-            "description": "The recipe (or sub-recipe) the line is in"
+            "description": "The recipe the line is in, a sub-recipe's with its variant: 'Ganache (Vegan ganache)'"
           },
           "source": {
             "type": "integer",
@@ -16688,6 +16690,26 @@
         "title": "SubRecipeProblem",
         "description": "Why a sub-recipe in the tree is flagged on the list."
       },
+      "SubRecipeVariantRef": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "A lowercase uuid"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "SubRecipeVariantRef",
+        "description": "Which variant of its sub-recipe a line uses."
+      },
       "SubRecipeView": {
         "properties": {
           "id": {
@@ -16697,7 +16719,19 @@
           },
           "title": {
             "type": "string",
-            "title": "Title"
+            "title": "Title",
+            "description": "The recipe's own, whichever variant of it this is"
+          },
+          "variant": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SubRecipeVariantRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The variant of it the line uses, whose lines and steps these are; null for the recipe itself"
           },
           "factor": {
             "anyOf": [
@@ -16786,6 +16820,7 @@
         "required": [
           "id",
           "title",
+          "variant",
           "factor",
           "factor_text",
           "has_flags",

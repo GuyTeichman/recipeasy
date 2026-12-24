@@ -18,6 +18,7 @@ import {
   titleProblem,
 } from '../recipe-form/draft';
 import { inputId } from '../recipe-form/formTools';
+import { recipeWithVariant } from '../recipe-form/lineLabel';
 import { LineFields } from '../recipe-form/LinesSection';
 import { readQuantity } from '../recipe-form/readQuantity';
 import { StepFields } from '../recipe-form/StepsSection';
@@ -27,6 +28,8 @@ import { useRecipeForm } from '../recipe-form/useRecipeForm';
 import { ChangeCard, LeftOutRow, ReadRow, type RowMark } from '../variant/ChangeRows';
 import { changeButtonId } from '../variant/rowIds';
 import { lineWords } from '../variant/rows';
+import { SubRecipeVariantSelect } from '../variant/SubRecipeVariantSelect';
+import { useVariantNames } from '../variant/useVariantNames';
 import { ChangedElsewhere } from './ChangedElsewhere';
 import { useFocusAfter } from './focusInput';
 import { FRESH, storedChoices, updateChoices } from './choices';
@@ -46,6 +49,7 @@ import {
   rePaired,
   type RowStatus,
   type StoredPair,
+  usesVariants,
 } from './variantProposal';
 import { PairSelect } from './VariantSave';
 
@@ -56,8 +60,8 @@ export type EditorState = 'kept' | 'saving' | 'refused' | 'changed';
 export type PairChoice = (kind: 'line' | 'step', draftIndex: number, choice: string) => void;
 
 type Section = 'lines' | 'steps';
-const FIRST_FIELD = { lines: 'quantity_text', steps: 'text' } as const;
 const NO_NAMES: ReadonlyMap<string, string> = new Map();
+const FIRST_FIELD = { lines: 'quantity_text', steps: 'text' } as const;
 
 const MARKS: Partial<Record<RowStatus, RowMark>> = {
   changed: 'changed',
@@ -114,7 +118,7 @@ export function VariantDraftEditor({
   onReload: () => Promise<boolean>;
   onOpenReview: () => void;
 }) {
-  const catalogue = useCatalogue();
+  const catalogue = useCatalogue(undefined, { variants: true });
   const knownTags = useKnownTags();
   const [{ draft: initial, review }] = useState(() => {
     const read = reviewFromImport(job.draft, names, job.offered_recipes, recipeTitles);
@@ -123,6 +127,9 @@ export function VariantDraftEditor({
     return { ...read, review: { ...read.review, marks: Object.fromEntries(marks) } };
   });
   const [current, setCurrent] = useState(initial);
+  const variantNames = useVariantNames(
+    usesVariants(latest.draft) || current.lines.some((line) => line.item?.variantId !== undefined),
+  );
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const { form } = useRecipeForm({
     initial,
@@ -253,7 +260,7 @@ export function VariantDraftEditor({
     setOpen((was) => new Set(now ? [...was, key] : [...was].filter((other) => other !== key)));
 
   const whole = shown.proposal.draft_holds !== 'changes_only';
-  const rows = proposalRows(shown.proposal, shown.draft, names, recipeTitles);
+  const rows = proposalRows(shown.proposal, shown.draft, names, recipeTitles, variantNames);
   const baseLines = useMemo(() => {
     const unread = new Set(shown.proposal.base.unread_lines.map((line) => line.index));
     const read = base.lines.filter((_, i) => !unread.has(i));
@@ -379,7 +386,9 @@ export function VariantDraftEditor({
           const index = draft[section].findIndex((item) => item.key === key);
           const item = draft[section][index]!;
           const words =
-            section === 'lines' ? lineText(item as LineDraft, units) : (item as StepDraft).text;
+            section === 'lines'
+              ? lineText(item as LineDraft, units, variantNames)
+              : (item as StepDraft).text;
           const isAdded = from === null || from.status === 'added';
           const mark = from === null ? 'added' : MARKS[from.status];
           const empty =
@@ -429,6 +438,9 @@ export function VariantDraftEditor({
                   units={units}
                   catalogue={catalogue}
                   readQuantity={readQuantity}
+                  subRecipeVariant={(line, label, onChange) => (
+                    <SubRecipeVariantSelect line={line} label={label} onChange={onChange} />
+                  )}
                   amountsAsTyped
                   lineHint={(line, choose) => (
                     <LineReview
@@ -542,7 +554,17 @@ const keysOf = (draft: RecipeDraft): Record<Section, string[]> => ({
 });
 
 /** A line in a few words: its amount, what it uses, and the rest. */
-function lineText(line: LineDraft, units: readonly UnitOut[]): string {
-  const { amount, name, note } = lineWords(line, units, NO_NAMES);
+function lineText(
+  line: LineDraft,
+  units: readonly UnitOut[],
+  variantNames: ReadonlyMap<string, string>,
+): string {
+  // Named as the proposal's own lines beside it are: "Ganache (Vegan ganache)".
+  const item = line.item && {
+    kind: line.item.kind,
+    id: line.item.id,
+    name: recipeWithVariant(line.item.name, line.item.variantId, variantNames),
+  };
+  const { amount, name, note } = lineWords({ ...line, item }, units, NO_NAMES);
   return [[amount, name].filter(Boolean).join(' '), note].filter(Boolean).join(', ');
 }

@@ -319,7 +319,7 @@ def propose_import_variant(conn: Connection, job_id: str, body: VariantProposalI
         base_lines=[
             BaseLineOut(
                 id=line.id,
-                text=_line_text(line, result.sub_recipe_titles),
+                text=_line_text(line, result.sub_recipe_names),
                 group_label=line.group_label,
                 ingredient_id=line.ingredient_id,
                 sub_recipe_id=line.sub_recipe_id,
@@ -450,9 +450,9 @@ def save_import_with_variations(
     )
 
 
-def _line_text(line: IngredientLine, sub_recipe_titles: Mapping[str, str]) -> str:
+def _line_text(line: IngredientLine, sub_recipe_names: Mapping[str, str]) -> str:
     """A base line in a few words: "200 g All-purpose flour, sifted (optional)"."""
-    what = line.ingredient_name or (sub_recipe_titles.get(line.sub_recipe_id or '') or 'a recipe')
+    what = line.ingredient_name or sub_recipe_names.get(line.id, 'a recipe')
     text = ' '.join(part for part in (entered_amount(line), what) if part)
     if line.prep_note:
         text += f', {line.prep_note}'

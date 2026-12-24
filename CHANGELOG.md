@@ -8,6 +8,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 - An import's review can make a step's photo the recipe's own (#437): "Use as the recipe’s photo", under the photo's "Move to…". It asks first when the import already has a photo, or one suggested, since that one is deleted.
+- An import's review shows which variant of a recipe a line uses, and can change it (#343, #425): the "Variant" choice the recipe editor has is under such a line, in the ordinary review and in a variant's changes, and the ingredient search there finds variants by name. A line whose variant was deleted while the import waited is asked about before saving.
+
+### Changed
+- A line that uses a variant of another recipe says so, "Ganache (Vegan ganache)", and links to that variant (#343, #424): on the recipe page and a variant's page, in the flow chart and a step's amounts. The shopping list's notes on where a line is from, the notice after saving a method that uses more than all of a line, and the list for pointing a variant's broken change at another line name it too. All of these named only the base recipe before.
+
 ### Fixed
 - An import from a web page whose recipe data names no photo, or that has no recipe data, now offers the page's own (#433): the one the page names for link previews or in its article's data, else the first photo in the article above the method. A photo that shows a step is not taken for the dish's.
 - Changing a recipe's yield to or from a weight no longer silently changes how much of it another recipe takes when it also has a measured weight (#407): the edit is refused, saying the two weights that differ, the one that keeps the amounts if there is one, and the recipes that take it. Two weights within 1% count as the same. Setting or clearing a variant's measured weight is checked the same way.

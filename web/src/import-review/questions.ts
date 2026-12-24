@@ -13,7 +13,7 @@ import type {
   UnitOut,
 } from '../api/generated/recipeasy.schemas';
 import { type LineDraft, type RecipeDraft, titleProblem } from '../recipe-form/draft';
-import { lineParts, SIZE_LABELS } from '../recipe-form/lineLabel';
+import { lineParts, recipeWithVariant, SIZE_LABELS } from '../recipe-form/lineLabel';
 import { findUnit, isMultiple } from '../recipe-form/units';
 import { sameName } from './alias';
 import { activeMarks, type ImportedLine, markLabel, type Review } from './review';
@@ -31,7 +31,11 @@ export interface Facts {
     string,
     { name: string; aliases: readonly string[]; plural_name?: string | null }
   >;
+  /** The names of recipes' variants, by id: read once a line uses one. */
+  variantNames?: ReadonlyMap<string, string>;
 }
+
+const NO_NAMES: ReadonlyMap<string, string> = new Map();
 
 /** One thing to ask about a line. `paths`: the form's fields it is about, all settled by one answer. */
 export type LineQuestion = { paths: string[] } & (
@@ -123,8 +127,13 @@ export function lineQuestions(line: LineDraft, facts: Facts): LineQuestion[] {
  * ingredient, then the rest. The unit is named too, unless the amount is written in just that one: "2 T"
  * and "2 cups (500 ml)" do not say which was read.
  */
-export function readAs(line: LineDraft, units: readonly UnitOut[]): string[] {
-  const { amount, name } = lineParts(line, units);
+export function readAs(
+  line: LineDraft,
+  units: readonly UnitOut[],
+  variantNames: ReadonlyMap<string, string> = NO_NAMES,
+): string[] {
+  const { amount, name: title } = lineParts(line, units);
+  const name = recipeWithVariant(title, line.item?.variantId, variantNames);
   const words = line.quantityText.match(/\p{L}+/gu)?.join(' ') ?? '';
   const unsaid =
     amount === '' || (words !== '' && (findUnit(units, words)?.name ?? words) !== line.unit);
@@ -292,9 +301,11 @@ const WHAT: Record<LineQuestion['kind'], string> = {
 };
 
 /** What to call a line: what is picked for it, else what the original calls it. */
-export function lineName(line: LineDraft, review: Review): string {
+export function lineName(line: LineDraft, { review, variantNames = NO_NAMES }: Facts): string {
   const imported = review.lines[line.key];
-  return line.item?.name ?? imported?.name ?? imported?.text ?? 'a line with no ingredient';
+  const { item } = line;
+  if (item !== null) return recipeWithVariant(item.name, item.variantId, variantNames);
+  return imported?.name ?? imported?.text ?? 'a line with no ingredient';
 }
 
 /** Everything that needs the cook, grouped, in the order the page has it. */
@@ -315,7 +326,7 @@ export function openThings(
       const things = group(WHAT[question.kind]);
       const path = `lines.${line.key}`;
       if (!things.items.some((item) => item.path === path))
-        things.items.push({ path, name: lineName(line, facts.review) });
+        things.items.push({ path, name: lineName(line, facts) });
       if (question.kind === 'unusual') {
         if (hinted.has(question.hint)) continue;
         hinted.add(question.hint);

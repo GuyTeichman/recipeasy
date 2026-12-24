@@ -554,7 +554,7 @@ class ScaledTree:
     ``flags`` are this recipe's own, in recipe order (lines, yield, tin, each extra yield by index, steps).
     ``sub_recipes`` follow the sub-recipe lines in line order, each naming its line in ``line_id``
     (None only at the top), so a sub-recipe used twice appears twice. ``variant_id`` is the variant of the
-    recipe shown, None for the recipe itself.
+    recipe shown and ``variant_name`` its name, None for the recipe itself.
     """
 
     line_id: str | None
@@ -563,6 +563,7 @@ class ScaledTree:
     flags: tuple[ScalingFlag, ...]
     sub_recipes: tuple['ScaledTree', ...]
     variant_id: str | None = None
+    variant_name: str | None = None
 
 
 class RecipeNode(Protocol):
@@ -579,6 +580,9 @@ class RecipeNode(Protocol):
 
     @property
     def variant_id(self) -> str | None: ...
+
+    @property
+    def variant_name(self) -> str | None: ...
 
     @property
     def sub_recipes(self) -> Sequence['RecipeNode']: ...
@@ -612,6 +616,7 @@ class _Loaded:
     recipe: Recipe
     sub_recipes: tuple['_Loaded', ...]
     variant_id: str | None = None
+    variant_name: str | None = None
 
 
 def scale_tree(
@@ -698,7 +703,15 @@ def _scale_node(node: RecipeNode, factor: float | None, leavening_ids: Collectio
         nodes.append(_scale_node(subs[line.id], child_factor, leavening_ids))
     # On the recipe as resolved (a variant's own steps included), whatever the factor: over-use is wrong unscaled too.
     flags.extend(overuse_flags(recipe))
-    return ScaledTree(node.line_id, scaled, factor, _in_recipe_order(flags, lines), tuple(nodes), node.variant_id)
+    return ScaledTree(
+        node.line_id,
+        scaled,
+        factor,
+        _in_recipe_order(flags, lines),
+        tuple(nodes),
+        node.variant_id,
+        node.variant_name,
+    )
 
 
 def _line_factor(line: IngredientLine) -> float | None:
