@@ -73,7 +73,9 @@ function baseOf(
   return {
     to: saved ? `/recipes/${job.recipe_id}` : `/imports/${job.id}`,
     title:
-      (job.recipe_id && recipeTitles.get(job.recipe_id)) || job.draft?.title || 'its base recipe',
+      (job.recipe_id && recipeTitles.get(job.recipe_id)) ||
+      job.draft?.title ||
+      'its original recipe',
     saved,
   };
 }

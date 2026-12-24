@@ -120,7 +120,7 @@ describe('describeStale', () => {
           },
           'l-1',
         ),
-        'Changes a line the base no longer has, to “120 g margarine”.',
+        'Changes a line the original no longer has, to “120 g margarine”.',
       ],
       [
         stale(
@@ -131,7 +131,7 @@ describe('describeStale', () => {
           },
           'l-1',
         ),
-        'Changes a line the base no longer has, to “120 g margarine”.',
+        'Changes a line the original no longer has, to “120 g margarine”.',
       ],
       [
         stale(
@@ -153,7 +153,7 @@ describe('describeStale', () => {
           },
           'l-0',
         ),
-        'Adds “30 g cocoa nibs” after a line the base no longer has.',
+        'Adds “30 g cocoa nibs” after a line the original no longer has.',
       ],
       [
         stale(
@@ -164,11 +164,11 @@ describe('describeStale', () => {
       ],
       [
         stale({ op: 'remove_line', line_id: 'l-1' }, 'l-1'),
-        'Removes a line the base no longer has.',
+        'Removes a line the original no longer has.',
       ],
       [
         stale({ op: 'rescale_line', line_id: 'l-1', factor: 0.5 }, 'l-1'),
-        'Scales a line the base no longer has (×0.5).',
+        'Scales a line the original no longer has (×0.5).',
       ],
       [
         stale({ op: 'rescale_line', line_id: 'l-1', factor: 1000 }, 'l-1', 'out_of_range'),
@@ -196,18 +196,18 @@ describe('describeStale', () => {
       ],
       [
         stale({ op: 'switch_sub_variant', line_id: 'l-1', variant_id: 'v' }, 'l-1'),
-        'Picks a sub-recipe variant for a line the base no longer has.',
+        'Picks a sub-recipe variant for a line the original no longer has.',
       ],
       [
         stale({ op: 'replace_step', step_id: 's-1', step: { text: 'Bake 25 min.' } }, 's-1'),
-        'Changes a step the base no longer has, to “Bake 25 min.”',
+        'Changes a step the original no longer has, to “Bake 25 min.”',
       ],
       [
         stale(
           { op: 'replace_step', step_id: 's-1', step: { text: 'Bake.', input_line_ids: ['l-9'] } },
           'l-9',
         ),
-        'Changes the step “Bake.” to use a line or step the base no longer has.',
+        'Changes the step “Bake.” to use a line or step the original no longer has.',
       ],
       [
         stale(
@@ -219,11 +219,11 @@ describe('describeStale', () => {
       ],
       [
         stale({ op: 'add_step', after_step_id: 's-0', step: { id: 'a', text: 'Rest.' } }, 's-0'),
-        'Adds the step “Rest.” after a step the base no longer has.',
+        'Adds the step “Rest.” after a step the original no longer has.',
       ],
       [
         stale({ op: 'remove_step', step_id: 's-1' }, 's-1'),
-        'Removes a step the base no longer has.',
+        'Removes a step the original no longer has.',
       ],
       [stale({ op: 'add_tag', tag_id: 't' }, 't'), 'Adds a tag that has been deleted.'],
       [
@@ -232,7 +232,7 @@ describe('describeStale', () => {
           'a',
           'already_present',
         ),
-        'Adds “Lemon curd”, but the base already has a line with the same id.',
+        'Adds “Lemon curd”, but the original already has a line with the same id.',
       ],
     ];
     for (const [input, expected] of cases) expect(describeStale(input, names)).toBe(expected);
@@ -273,11 +273,13 @@ describe('describeStale', () => {
   it('shortens a long step text', () => {
     const text = 'Whisk the eggs with the sugar until pale, thick and tripled in volume.';
     expect(describeStale(stale({ op: 'remove_step', step_id: 's' }, 's'), names)).toBe(
-      'Removes a step the base no longer has.',
+      'Removes a step the original no longer has.',
     );
     expect(
       describeStale(stale({ op: 'replace_step', step_id: 's', step: { text } }, 's'), names),
-    ).toBe('Changes a step the base no longer has, to “Whisk the eggs with the sugar until pale…”');
+    ).toBe(
+      'Changes a step the original no longer has, to “Whisk the eggs with the sugar until pale…”',
+    );
   });
 });
 

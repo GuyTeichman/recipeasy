@@ -233,10 +233,10 @@ describe('switching between the base and its variants', () => {
     api();
     renderApp('/recipes/r1');
 
-    const nav = await screen.findByRole('navigation', { name: 'Base recipe and variants' });
+    const nav = await screen.findByRole('navigation', { name: 'Original and variants' });
     const button = await within(nav).findByRole('button', { name: '3 variants' });
     // One line until it is opened.
-    expect(nav).toHaveTextContent(/^Base recipe · 3 variants ▾$/);
+    expect(nav).toHaveTextContent(/^Original · 3 variants ▾$/);
     expect(button).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(button);
     expect(button).toHaveAttribute('aria-expanded', 'true');
@@ -244,12 +244,12 @@ describe('switching between the base and its variants', () => {
     const list = within(nav).getByRole('list');
     const rows = within(list).getAllByRole('listitem');
     expect(rows.map((row) => row.textContent)).toEqual([
-      'Base recipeShowing',
+      'OriginalShowing',
       'chewy (needs review)1 change',
       'future (cannot be read)patch format version 9 is newer than this Recipeasy knows',
       `vegan${veganOps.length} changes`,
     ]);
-    expect(within(rows[0]!).getByText('Base recipe')).toHaveAttribute('aria-current', 'page');
+    expect(within(rows[0]!).getByText('Original')).toHaveAttribute('aria-current', 'page');
     expect(within(rows[0]!).queryByRole('link')).toBeNull();
     const chewy = within(list).getByRole('link', { name: 'chewy (needs review)' });
     expect(chewy).toHaveAttribute('href', '/recipes/r1/variants/v-chewy');
@@ -270,7 +270,7 @@ describe('switching between the base and its variants', () => {
     renderApp('/recipes/r1');
     await screen.findByRole('heading', { level: 1, name: 'Shortbread' });
     await settled();
-    expect(screen.queryByRole('navigation', { name: 'Base recipe and variants' })).toBeNull();
+    expect(screen.queryByRole('navigation', { name: 'Original and variants' })).toBeNull();
   });
 
   it('closes the list on the variant it led to, which says whose variant it is', async () => {
@@ -279,7 +279,7 @@ describe('switching between the base and its variants', () => {
     fireEvent.click(await screen.findByRole('button', { name: '3 variants' }));
     fireEvent.click(screen.getByRole('link', { name: 'vegan' }));
     await screen.findByRole('heading', { level: 1, name: 'vegan' });
-    const nav = screen.getByRole('navigation', { name: 'Base recipe and variants' });
+    const nav = screen.getByRole('navigation', { name: 'Original and variants' });
     expect(within(nav).queryByRole('list')).toBeNull();
     expect(nav).toHaveTextContent(/^vegan · a variant of Shortbread · 3 variants ▾$/);
     expect(within(nav).getByRole('link', { name: 'Shortbread' })).toHaveAttribute(
@@ -397,7 +397,7 @@ describe('variant view', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: 'vegan' })).toBeInTheDocument();
     expect(screen.queryByText(/Shortbread · vegan/)).toBeNull();
-    const nav = screen.getByRole('navigation', { name: 'Base recipe and variants' });
+    const nav = screen.getByRole('navigation', { name: 'Original and variants' });
     expect(within(nav).getByRole('link', { name: 'Shortbread' })).toHaveAttribute(
       'href',
       '/recipes/r1',
@@ -411,7 +411,7 @@ describe('variant view', () => {
     const showing = within(nav).getByText('Showing').closest('li')!;
     expect(showing).toHaveTextContent(/^vegan/);
     expect(showing.querySelector('[aria-current="page"]')).toHaveTextContent('vegan');
-    expect(within(nav).getByRole('link', { name: 'Base recipe' })).toHaveAttribute(
+    expect(within(nav).getByRole('link', { name: 'Original' })).toHaveAttribute(
       'href',
       '/recipes/r1',
     );
@@ -683,7 +683,7 @@ describe('variant view', () => {
     const banner = await screen.findByRole('region', { name: 'Needs review' });
     expect(
       await within(banner).findByText(
-        'Changes a line the base no longer has, to “2 tbsp Coconut oil”.',
+        'Changes a line the original no longer has, to “2 tbsp Coconut oil”.',
       ),
     ).toBeInTheDocument();
     expect(within(banner).getByRole('link', { name: 'Fix in the editor' })).toHaveAttribute(
@@ -703,7 +703,7 @@ describe('variant view', () => {
     renderApp('/recipes/r1/variants/v-vegan');
 
     expect(await screen.findByRole('img', { name: 'Photo of vegan' })).toHaveAttribute('src', own);
-    expect(screen.queryByText('Photo of the base recipe')).toBeNull();
+    expect(screen.queryByText('Photo of the original recipe')).toBeNull();
   });
 
   it('shows the base’s photo, marked as the base’s, when the variant has none (#176)', async () => {
@@ -718,7 +718,7 @@ describe('variant view', () => {
 
     const photo = await screen.findByRole('img', { name: 'Photo of Shortbread' });
     expect(photo).toHaveAttribute('src', base);
-    expect(photo.closest('button')).toHaveAccessibleName(/\(Photo of the base recipe\)$/);
+    expect(photo.closest('button')).toHaveAccessibleName(/\(Photo of the original recipe\)$/);
   });
 
   it('deletes the variant after asking, and opens the base', async () => {
@@ -785,7 +785,7 @@ describe('new variant page', () => {
     expect(screen.queryByRole('group', { name: /Region/ })).toBeNull();
     // The yield is the base's, and the page says why it is not to be changed here.
     expect(screen.getByText(/^Makes:/)).toHaveTextContent(
-      'Makes: 12 fingers, as the base recipe says. A variant cannot have a yield of its own yet.',
+      'Makes: 12 fingers, as the original recipe says. A variant cannot have a yield of its own yet.',
     );
     // The base's lines keep the base's order: they have no buttons to move them.
     expect(within(openRow('Ingredient 2')).queryByRole('button', { name: /^Move/ })).toBeNull();
@@ -999,7 +999,7 @@ describe('new variant page', () => {
       renderApp('/recipes/r1/variants/new');
 
       expect(
-        await screen.findByText('No photo of its own: it shows the base recipe’s.'),
+        await screen.findByText('No photo of its own: it shows the original recipe’s.'),
       ).toBeInTheDocument();
       fireEvent.change(screen.getByLabelText('Variant name'), { target: { value: 'vegan' } });
       const file = jpeg();
@@ -1030,7 +1030,7 @@ describe('new variant page', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Remove photo' }));
 
       expect(
-        await screen.findByText('No photo of its own: it shows the base recipe’s.'),
+        await screen.findByText('No photo of its own: it shows the original recipe’s.'),
       ).toBeInTheDocument();
       expect(screen.queryByRole('img', { name: /Photo of/ })).toBeNull();
       expect(screen.getByLabelText('Add a photo')).toBeInTheDocument();
@@ -1080,7 +1080,7 @@ describe('new variant page', () => {
         'src',
         OWN,
       );
-      expect(screen.queryByText('Photo of the base recipe')).toBeNull();
+      expect(screen.queryByText('Photo of the original recipe')).toBeNull();
       expect(screen.queryByRole('alert')).toBeNull();
       const writes = calls.filter((c) => c.method !== 'GET');
       expect(writes.map((c) => `${c.method} ${c.path}`)).toEqual([
@@ -1154,12 +1154,12 @@ describe('new variant page', () => {
       expect(await screen.findByRole('heading', { level: 1, name: 'vegan' })).toBeInTheDocument();
       const alert = await screen.findByRole('alert');
       expect(alert).toHaveTextContent(
-        'The variant was created, but its photo was not saved. Could not upload the photo: the file is not a JPEG, PNG or WebP image. Until it has one, it shows the base recipe’s.',
+        'The variant was created, but its photo was not saved. Could not upload the photo: the file is not a JPEG, PNG or WebP image. Until it has one, it shows the original recipe’s.',
       );
       // Its photo is still the base's, and says so.
       const shown = await screen.findByRole('img', { name: 'Photo of Shortbread' });
       expect(shown).toHaveAttribute('src', BASE_PHOTO);
-      expect(shown.closest('button')).toHaveAccessibleName(/\(Photo of the base recipe\)$/);
+      expect(shown.closest('button')).toHaveAccessibleName(/\(Photo of the original recipe\)$/);
 
       fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
 
@@ -1168,7 +1168,7 @@ describe('new variant page', () => {
         OWN,
       );
       expect(screen.queryByRole('alert')).toBeNull();
-      expect(screen.queryByText('Photo of the base recipe')).toBeNull();
+      expect(screen.queryByText('Photo of the original recipe')).toBeNull();
       const puts = calls.filter((c) => c.method === 'PUT');
       expect(puts.map((c) => c.path)).toEqual([
         '/api/recipes/r1/variants/v-new/photo',
@@ -1205,7 +1205,7 @@ describe('new variant page', () => {
       fireEvent.click(within(alert).getByRole('button', { name: 'Dismiss' }));
       expect(screen.queryByRole('alert')).toBeNull();
       expect(
-        screen.getByRole('button', { name: /\(Photo of the base recipe\)$/ }),
+        screen.getByRole('button', { name: /\(Photo of the original recipe\)$/ }),
       ).toBeInTheDocument();
     });
   });
@@ -1410,7 +1410,7 @@ describe('edit variant page', () => {
     const panel = await screen.findByRole('region', { name: 'Needs review' });
     expect(
       await within(panel).findByText(
-        'Changes a line the base no longer has, to “2 tbsp Coconut oil”.',
+        'Changes a line the original no longer has, to “2 tbsp Coconut oil”.',
       ),
     ).toBeInTheDocument();
     expect(screen.getByLabelText('Variant name')).toHaveValue('vegan');
@@ -1580,7 +1580,7 @@ describe('edit variant page', () => {
       renderApp('/recipes/r1/variants/v-vegan/edit');
 
       expect(
-        await screen.findByText('No photo of its own: it shows the base recipe’s.'),
+        await screen.findByText('No photo of its own: it shows the original recipe’s.'),
       ).toBeInTheDocument();
       fireEvent.change(screen.getByLabelText('Add a photo'), { target: { files: [jpeg()] } });
 
@@ -1602,10 +1602,10 @@ describe('edit variant page', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Remove photo' }));
 
       expect(
-        await screen.findByText('No photo of its own: it shows the base recipe’s.'),
+        await screen.findByText('No photo of its own: it shows the original recipe’s.'),
       ).toBeInTheDocument();
       expect(confirm).toHaveBeenCalledWith(
-        'Remove this variant’s photo? It is deleted, not kept anywhere; the base recipe’s shows instead.',
+        'Remove this variant’s photo? It is deleted, not kept anywhere; the original recipe’s shows instead.',
       );
       expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual([
         '/api/recipes/r1/variants/v-vegan/photo',

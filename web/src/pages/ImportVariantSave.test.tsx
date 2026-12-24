@@ -84,7 +84,7 @@ describe('a variant whose base is saved already', () => {
       .filter((li) => li.classList.contains('proposal-row'));
     expect(rows).toHaveLength(6);
     expect(rows[0]).toHaveTextContent('Added · where it goes is a guess2 Lemon');
-    expect(rows[1]).toHaveTextContent('Kept from the base200 g Plain flour');
+    expect(rows[1]).toHaveTextContent('Kept from the original recipe200 g Plain flour');
     expect(section()).toHaveTextContent(
       'The source says "Add the zest of 2 lemons.": check the proposal does this.',
     );
@@ -140,7 +140,7 @@ describe('a variant whose base is saved already', () => {
     );
     renderApp('/imports/j-lemon');
     await screen.findByText('Added');
-    fireEvent.change(screen.getByLabelText('In the base, this ingredient is'), {
+    fireEvent.change(screen.getByLabelText('In the original recipe, this ingredient is'), {
       target: { value: 'b-butter' },
     });
     const row = (await screen.findByText('Replaced')).closest('li')!;
@@ -269,7 +269,7 @@ describe('a variant whose base is still in review (#378)', () => {
 
     // None picked yet: nothing is asked for.
     expect(calls.some((c) => c.path.endsWith('/variant-proposal'))).toBe(false);
-    fireEvent.change(screen.getByLabelText('Saved recipe to be its base'), {
+    fireEvent.change(screen.getByLabelText('Saved recipe to be the original recipe'), {
       target: { value: 'r-old' },
     });
     fireEvent.click(await within(section()).findByRole('button', { name: 'Save as a variant' }));

@@ -1,5 +1,5 @@
-import { type ReactNode, useEffect } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { LoadError } from '../api/LoadError';
 import { EditLink } from '../offline/OfflineParts';
 import {
@@ -71,8 +71,33 @@ function listEntries(
   return entries.sort((a, b) => compare(sortKey.get(a)!, sortKey.get(b)!) || compare(a.key, b.key));
 }
 
+/** What the edit page hands this one after deleting a recipe. */
+export type DeletedNotice = { deleted: string };
+
 const NO_TAGS: TagNodeOut[] = [];
 const NO_LAYOUT: ShelfLayoutSetting = { order: [], hidden: [] };
+
+/**
+ * Says once which recipe was just deleted: the history entry is cleared, so a reload or coming back
+ * does not say it again. Focused, so a screen reader reads it.
+ */
+function Deleted() {
+  const { state, pathname, search } = useLocation();
+  const navigate = useNavigate();
+  const [title] = useState(() => (state as DeletedNotice | null)?.deleted ?? null);
+  const notice = useRef<HTMLParagraphElement>(null);
+  // In the step that shows it: after a paint, the page's heading would have taken focus first.
+  useLayoutEffect(() => notice.current?.focus(), []);
+  useEffect(() => {
+    if (state !== null) void navigate(pathname + search, { replace: true, state: null });
+  }, [state, navigate, pathname, search]);
+  if (title === null) return null;
+  return (
+    <p className="save-status" role="status" tabIndex={-1} ref={notice}>
+      Deleted <bdi>{title}</bdi>.
+    </p>
+  );
+}
 
 /**
  * Every recipe and every variant: the start page. Shelves by type tag (#285) or a list by name, as
@@ -121,6 +146,7 @@ export function RecipeListPage() {
           </EditLink>
         </div>
       </div>
+      <Deleted />
       <ViewSwitch current={view} />
       {loading ? (
         <p role="status">Loading recipes…</p>

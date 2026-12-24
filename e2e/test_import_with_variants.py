@@ -124,7 +124,7 @@ def test_a_base_and_its_variants_are_reviewed_and_saved_on_one_page(page: Page, 
     lemon = card(page, 'Lemon zest sponge')
     lemon.get_by_role('button', name='Change Grate the lemon zest').click()
     lemon.get_by_text('Instead of one of the recipe’s?').click()
-    lemon.get_by_label('In the base, this step is').select_option(
+    lemon.get_by_label('In the original recipe, this step is').select_option(
         label='Step 1: Cream the butter and sugar until pale.'
     )
     expect(lemon.get_by_text('Was: Cream the butter and sugar until pale.')).to_be_visible()
@@ -148,7 +148,7 @@ def test_a_base_and_its_variants_are_reviewed_and_saved_on_one_page(page: Page, 
     # The base recipe, with both variants.
     page.wait_for_url(re.compile(rf'/recipes/{ID}(\?.*)?$'))
     expect(page.get_by_role('heading', level=1)).to_have_text('Invented sponge')
-    switcher = page.get_by_role('navigation', name='Base recipe and variants')
+    switcher = page.get_by_role('navigation', name='Original and variants')
     switcher.get_by_role('button', name='2 variants').click()
     expect(switcher.get_by_role('link', name='Lemon zest sponge')).to_be_visible()
     expect(switcher.get_by_role('link', name='Invented cocoa sponge')).to_be_visible()
@@ -264,7 +264,7 @@ def test_a_base_ingredient_not_matched_to_the_catalogue_is_shown_then_resolved_a
     plain.get_by_role('button', name='Edit this variant').click()
     plain.get_by_role('button', name='Change 110 ml Water').click()
     plain.get_by_text('Instead of one of the recipe’s?').click()
-    plain.get_by_label('In the base, this ingredient is').select_option(label='120 g Invented plum puree')
+    plain.get_by_label('In the original recipe, this ingredient is').select_option(label='120 g Invented plum puree')
     plain.get_by_role('button', name='Done editing').click()
     expect(plain).to_contain_text('Was: 120 g Invented plum puree')
     plain.get_by_label(WORDS_CHECKED).check()
@@ -323,7 +323,7 @@ def test_later_keeps_everything_and_a_variant_left_out_stays_in_review(page: Pag
     page.get_by_role('button', name='Save recipe and 1 variant').click()
 
     page.wait_for_url(re.compile(rf'/recipes/{ID}(\?.*)?$'))
-    switcher = page.get_by_role('navigation', name='Base recipe and variants')
+    switcher = page.get_by_role('navigation', name='Original and variants')
     expect(switcher.get_by_role('button', name='1 variant')).to_be_visible()
     open_version(page, 'Invented cocoa sponge')
     page.wait_for_url(re.compile(rf'/recipes/{ID}/variants/{ID}(\?.*)?$'))

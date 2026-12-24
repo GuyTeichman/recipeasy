@@ -16,6 +16,7 @@ import {
   type ImportStepPhotoOut,
   type OfferedRecipeOut,
 } from '../api/generated/recipeasy.schemas';
+import { preciseMeasure } from '../recipe-form/amountText';
 import {
   emptyAlias,
   emptyDraft,
@@ -395,16 +396,8 @@ function importLine(
     if (item === null) mark(review.marks, `${path}.item`, 'low');
   }
 
-  // The import kept the text's bracketed amount in the line's unit, not its leading number ("1/2
-  // tsp (3g)" as 3 g): the precise measure becomes the amount, the text a note beside it. Only a
-  // number that writes short and exactly ("3", "113.4"); "⅓ cup" kept as 0.3333… stays as written.
-  const precise =
-    line.amount_in_brackets &&
-    line.quantity !== null &&
-    line.quantity !== undefined &&
-    Number(line.quantity.toPrecision(6)) === line.quantity
-      ? line.quantity
-      : null;
+  // A bracketed amount the import kept becomes the amount, the text a note beside it.
+  const precise = preciseMeasure(line);
 
   // A line the cook added in an earlier visit has nothing as written, so nothing is shown beside it.
   if (line.text !== '')

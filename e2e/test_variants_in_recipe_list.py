@@ -41,7 +41,7 @@ def test_a_new_variant_is_listed_beside_its_base_and_its_page_goes_by_its_own_na
     page.wait_for_url(VARIANT_PAGE)
     assert page.url.removeprefix(server.url).split('?')[0] == variant_path
     expect(page.get_by_role('heading', level=1)).to_have_text('Invented pandan ice cream')
-    variant_of = page.get_by_role('navigation', name='Base recipe and variants')
+    variant_of = page.get_by_role('navigation', name='Original and variants')
     expect(variant_of).to_contain_text('a variant of Invented vanilla ice cream')
     variant_of.get_by_role('link', name='Invented vanilla ice cream').click()
     page.wait_for_url(f'{server.url}/recipes/{base["id"]}')
