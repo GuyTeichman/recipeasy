@@ -283,6 +283,7 @@ export function VariantLines({
                   index={at.index}
                   {...parts}
                   groupShown
+                  baseAmount={baseLine?.quantityText}
                   actions={
                     added && (
                       <ItemActions

@@ -486,6 +486,17 @@ describe('import review page', () => {
     expect(calls.some((c) => c.path === '/api/ingredients' && c.method === 'POST')).toBe(false);
   });
 
+  it('leaves an amount as typed: a variant’s card in the review says it by its words alone', async () => {
+    fakeApi(reviewRoutes());
+    renderApp('/imports/j1');
+    await screen.findByRole('heading', { name: 'Ingredients' });
+    const amount = within(ingredient(1)).getByLabelText('Amount');
+    fireEvent.change(within(ingredient(1)).getByLabelText('Unit'), { target: { value: 'g' } });
+    fireEvent.change(amount, { target: { value: '80 g' } });
+    fireEvent.blur(amount);
+    expect(amount).toHaveValue('80 g');
+  });
+
   it('shows an imported dual-unit amount as its precise measure, and sends an edit for the server to read in the line unit', async () => {
     // The line as the parser drafts "Salt 1/2 tsp (3g)": the bracketed 3 g kept in g, its leading number ½.
     const salt = {

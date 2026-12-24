@@ -1,0 +1,28 @@
+{
+  "same": [
+    {"text": "175 g", "unit": "g", "number": "175"},
+    {"text": "1 kg", "unit": "kg", "number": "1"},
+    {"text": "0.5 l", "unit": "l", "number": "0.5"},
+    {"text": "2 oz", "unit": "oz", "number": "2"},
+    {"text": "1/2 lb", "unit": "lb", "number": "1/2"},
+    {"text": "1½ tsp", "unit": "us_tsp", "number": "1½"},
+    {"text": "2 tbsp", "unit": "us_tbsp", "number": "2"},
+    {"text": "4 fl oz", "unit": "us_fl_oz", "number": "4"},
+    {"text": "2 cups", "unit": "us_cup", "number": "2"},
+    {"text": "1 1/2 cups", "unit": "us_cup", "number": "1 1/2"},
+    {"text": "½ cup", "unit": "us_cup", "number": "½"},
+    {"text": "1 cup", "unit": "us_cup", "number": "1"},
+    {"text": "2 UK pints", "unit": "uk_pint", "number": "2"}
+  ],
+  "differs": [
+    {"text": "175g", "unit": "g", "number": "175"},
+    {"text": "175 grams", "unit": "g", "number": "175"},
+    {"text": "2 pounds", "unit": "lb", "number": "2"},
+    {"text": "2 lbs", "unit": "lb", "number": "2"},
+    {"text": "2 cup", "unit": "us_cup", "number": "2"},
+    {"text": "1 cups", "unit": "us_cup", "number": "1"},
+    {"text": "2 tablespoons", "unit": "us_tbsp", "number": "2"},
+    {"text": "2 uk pints", "unit": "uk_pint", "number": "2"},
+    {"text": "2 כפות", "unit": "il_tbsp", "number": "2"}
+  ]
+}

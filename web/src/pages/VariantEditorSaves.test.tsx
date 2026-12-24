@@ -171,6 +171,55 @@ describe('what a new variant sends', () => {
     ]);
   });
 
+  it('for an amount typed with its unit: the number, once the cook leaves it', async () => {
+    const save = await open();
+    const amount = row('Ingredient', 1).getByLabelText('Amount');
+    type(amount, '250 g');
+    fireEvent.blur(amount);
+    expect(await save()).toEqual([
+      {
+        op: 'replace_line',
+        line_id: 'oats',
+        line: { quantity_text: '250', unit: 'g', ingredient_id: 'i-oats' },
+      },
+    ]);
+  });
+
+  it('nothing for the base’s amount typed back, tidied or not', async () => {
+    // The base's oats are stored as "200 g", its butter as "110".
+    const base = biscuits();
+    base.lines[0] = { ...base.lines[0]!, quantity_text: '200 g' };
+    const more = gram('oats', 'Rolled oats', 300);
+    await open(
+      {
+        operations: [
+          {
+            op: 'replace_line',
+            line_id: 'oats',
+            line: { quantity_text: '300', quantity: 300, unit: 'g', ingredient_id: 'i-oats' },
+          } as VariantOut['operations'][number],
+        ],
+        resolved: { ...base, lines: [more, ...base.lines.slice(1)] },
+      },
+      base,
+    );
+    expect(wouldSend).toHaveLength(1);
+    const oats = row('Ingredient', 1).getByLabelText('Amount');
+    type(oats, '200 g');
+    fireEvent.blur(oats);
+    expect(oats).toHaveValue('200 g');
+    expect(wouldSend).toEqual([]);
+
+    const butter = row('Ingredient', 2).getByLabelText('Amount');
+    fireEvent.focus(butter);
+    fireEvent.blur(butter);
+    expect(wouldSend).toEqual([]);
+    type(butter, '110 g');
+    fireEvent.blur(butter);
+    expect(butter).toHaveValue('110');
+    expect(wouldSend).toEqual([]);
+  });
+
   it('for a swapped ingredient: the line keeps its amount and prep note', async () => {
     const save = await open();
     const butter = row('Ingredient', 2);

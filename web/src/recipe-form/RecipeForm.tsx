@@ -62,6 +62,11 @@ export interface RecipeFormProps {
    */
   lineHint?: (line: LineDraft, choose: (item: LineItem) => void) => ReactNode;
   /**
+   * Keep amounts as typed, never tidied to their number ("175 g" → "175"): an import's review says its
+   * lines by their amount's text alone, beside the variants that change them.
+   */
+  amountsAsTyped?: boolean;
+  /**
    * Extra content under a step, before its photos (an import's review shows its suggested inputs
    * this way). `change` replaces the step's own fields, as its controls would; `lineLabel` names a
    * line by its key as the step's "Uses" list does.
@@ -122,6 +127,7 @@ export function RecipeForm({
   sectionNotes = {},
   subRecipeVariant,
   lineHint,
+  amountsAsTyped,
   stepHint,
   fieldNotes,
   validate,
@@ -164,6 +170,7 @@ export function RecipeForm({
         readQuantity={readQuantity}
         subRecipeVariant={subRecipeVariant}
         lineHint={lineHint}
+        amountsAsTyped={amountsAsTyped}
       />
       <StepsSection
         form={form}

@@ -1,6 +1,6 @@
 import type { UnitOut } from '../api/generated/recipeasy.schemas';
-import type { LineDraft } from './draft';
-import { findUnit, isMultiple } from './units';
+import { ambiguousSeparator, type LineDraft } from './draft';
+import { findUnit, isMultiple, unitKey } from './units';
 
 /*
  * What the form tells from an amount's text by itself, as it is typed: the unit it names, and whether
@@ -83,6 +83,48 @@ function plainNumber(text: string): number | null {
     /^(\d+(?:\.\d+)?)?\s*(?:(?<=^|\s)(\d+)\s*[/⁄]\s*(\d+))?$/u.exec(spaced.trim()) ?? [];
   if (whole === undefined && top === undefined) return null;
   return Number(whole ?? 0) + (top === undefined ? 0 : Number(top) / Number(bottom));
+}
+
+/**
+ * A unit's word after `quantity` of it, as the server writes one (`_LABELS`, domain/display.py):
+ * "cups" for 2 us_cup, "UK pint" for 1 uk_pint; free text is its own word.
+ */
+function unitWord(unit: string, quantity: number): string {
+  const [, system, name] = /^(us|uk|il)_(.+)$/.exec(unit) ?? [null, null, unit];
+  const word = name!.replaceAll('_', ' ');
+  const plural = quantity > 1 && /^(cup|pint|quart|gallon)$/.test(word) ? 's' : '';
+  const whose = system === 'uk' ? 'UK ' : system === 'il' && word === 'cup' ? 'Israeli ' : '';
+  return `${whose}${word}${plural}`;
+}
+
+const COUNTS = new Set(['piece', 'clove', 'egg', 'stick']);
+
+/**
+ * A stored amount with its unit, to say it in a few words: "175" in g is "175 g". Text that has words
+ * is said as it is, and so is a count ("3" of eggs), a multiple, and an amount with no unit.
+ */
+export function amountInWords(text: string, unit: string | null | undefined): string {
+  if (!unit?.trim() || hasWords(text) || isMultiple(unit) || COUNTS.has(unitKey(unit))) return text;
+  return `${text} ${unitWord(unit.trim(), plainNumber(text) ?? 2)}`;
+}
+
+/**
+ * An amount that is one number and the line's unit ("175 g" in g) without the unit ("175"), which
+ * stands beside it; any other text as it is. Only where nothing changes by it: the number stored, and
+ * the amount as shown and exported. An export writes an amount as typed, so "175 grams" is left, as is
+ * "175g". The table `backend/tests/fixtures/amounts/tidied.json` holds this and the server together.
+ */
+export function tidyAmount(text: string, unit: string | null, units: readonly UnitOut[]): string {
+  const number = numberPart(text);
+  const quantity = plainNumber(number);
+  const known = unit === null ? null : findUnit(units, unit);
+  if (known === null || quantity === null || !(quantity > 0 && Number.isFinite(quantity)))
+    return text;
+  if (ambiguousSeparator(number) !== null) return text;
+  const word = unitWord(known.name, quantity);
+  if (known.dimension === 'count' || text.trim() !== `${number} ${word}`) return text;
+  // The word alone may name another unit: "2 tbsp" is the US spoon, also beside the 15 ml one.
+  return findUnit(units, word) === known ? number : text;
 }
 
 /** Whether an amount's text already says `quantity` in the line's unit, so there is nothing to add. */

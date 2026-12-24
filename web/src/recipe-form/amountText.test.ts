@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import table from '../../../backend/tests/fixtures/amounts/tidied.json';
+import type { UnitOut } from '../api/generated/recipeasy.schemas';
 import { UNITS } from '../test/units';
-import { amountAsTyped, unitAfterTyping, unitInAmount } from './amountText';
+import {
+  amountAsTyped,
+  amountInWords,
+  tidyAmount,
+  unitAfterTyping,
+  unitInAmount,
+} from './amountText';
 
 describe('unitInAmount', () => {
   it.each([
@@ -79,6 +87,80 @@ describe('unitAfterTyping', () => {
   it('goes with an amount typed over, so 2 eggs are not 2 g', () => {
     expect(typing(null, '250 g', '2')).toEqual(['g', null]);
     expect(typing(null, '250 g', '', '2')).toEqual(['g', null, null]);
+  });
+});
+
+describe('tidyAmount', () => {
+  const unit = (
+    name: string,
+    label: string,
+    dimension: UnitOut['dimension'],
+    ...aliases: string[]
+  ): UnitOut => ({ name, label, system: null, dimension, aliases });
+  /** The units of the table, labelled as GET /api/units labels them. */
+  const units = [
+    ...UNITS.filter(({ name }) => !['g', 'lb', 'uk_pint'].includes(name)),
+    unit('g', 'g', 'mass', 'grams'),
+    unit('kg', 'kg', 'mass'),
+    unit('lb', 'lb', 'mass', 'lbs', 'pounds'),
+    unit('oz', 'oz', 'mass'),
+    unit('l', 'l', 'volume'),
+    unit('us_tsp', 'tsp (US)', 'volume', 'tsp'),
+    unit('us_tbsp', 'tbsp (US)', 'volume', 'tbsp', 'tablespoons'),
+    unit('us_fl_oz', 'fl oz (US)', 'volume', 'fl oz'),
+    unit('uk_pint', 'pint (UK)', 'volume', 'uk pint', 'uk pints'),
+    unit('il_tbsp', 'tbsp (15 ml)', 'volume', 'כפות'),
+  ];
+
+  // The server's side of the table: backend/tests/integration/test_flow_tidied_amount.py.
+  it.each(table.same)('takes the unit out of $text', ({ text, unit, number }) => {
+    expect(tidyAmount(text, unit, units)).toBe(number);
+    expect(tidyAmount(` ${text} `, unit, units)).toBe(number);
+  });
+
+  it.each(table.differs)('leaves $text, which an export writes otherwise', ({ text, unit }) => {
+    expect(tidyAmount(text, unit, units)).toBe(text);
+  });
+
+  it.each([
+    ['175 g', 'kg'],
+    ['175 g', null],
+    ['2 cups', 'uk_cup'],
+    ['1 lb 2 oz', 'lb'],
+    ['250 g (about 1 cup)', 'g'],
+    ['250 g flour', 'g'],
+    ['2-3 cups', 'us_cup'],
+    ['2 to 3 cups', 'us_cup'],
+    ['1,5 kg', 'kg'],
+    ['1.125 kg', 'kg'], // may be 1125: the server asks
+    ['0 g', 'g'],
+    ['1/0 g', 'g'],
+    ['2 eggs', 'egg'], // a count's word says what is counted
+    ['2 tbsp (15 ml)', 'il_tbsp'],
+    ['3 medium', null],
+    ['3 jar', 'jar'],
+    ['a pinch', null],
+    ['175', 'g'],
+    ['', 'g'],
+  ])('leaves %s in %s', (text, unit) => {
+    expect(tidyAmount(text, unit, units)).toBe(text);
+  });
+});
+
+describe('amountInWords', () => {
+  it.each([
+    ['175', 'g', '175 g'], // as "175 g" is, which the form tidies to this
+    ['175 g', 'g', '175 g'],
+    ['2', 'us_cup', '2 cups'],
+    ['½', 'us_cup', '½ cup'],
+    ['1-2', 'uk_pint', '1-2 UK pints'],
+    ['2', 'jar', '2 jar'],
+    ['2', null, '2'],
+    ['2', 'x', '2'],
+    ['3', 'egg', '3'], // of eggs: the name says it
+    ['a pinch', 'g', 'a pinch'],
+  ])('%s in %s is %s', (text, unit, words) => {
+    expect(amountInWords(text, unit)).toBe(words);
   });
 });
 

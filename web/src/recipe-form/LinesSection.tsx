@@ -2,7 +2,7 @@ import { Fragment, type ReactNode, useRef, useState } from 'react';
 import { ItemSize } from '../api/generated/recipeasy.schemas';
 import { SIZE_LABELS } from './lineLabel';
 import { AmountNote } from './AmountNote';
-import { amountAsTyped, unitAfterTyping } from './amountText';
+import { amountAsTyped, tidyAmount, unitAfterTyping } from './amountText';
 import {
   emptyLine,
   type LineDraft,
@@ -22,7 +22,7 @@ import { findUnit, isMultiple } from './units';
 
 export type LineParts = Pick<
   RecipeFormProps,
-  'units' | 'catalogue' | 'readQuantity' | 'subRecipeVariant' | 'lineHint'
+  'units' | 'catalogue' | 'readQuantity' | 'subRecipeVariant' | 'lineHint' | 'amountsAsTyped'
 >;
 
 /**
@@ -197,7 +197,9 @@ export function LineFields({
   readQuantity,
   subRecipeVariant,
   lineHint,
+  amountsAsTyped = false,
   groupShown = false,
+  baseAmount,
   actions,
 }: {
   form: FormTools;
@@ -205,6 +207,8 @@ export function LineFields({
   index: number;
   /** The page shows the line's group itself, as a heading. */
   groupShown?: boolean;
+  /** The base's amount for a variant's line, as typed: typed back, it is no change, so it stays so. */
+  baseAmount?: string;
   /** Moving or removing the line, where the page does not do it elsewhere. */
   actions?: ReactNode;
 } & LineParts) {
@@ -235,11 +239,24 @@ export function LineFields({
 
   // The unit the amount's text gave the line, so that it follows the text until the cook picks one.
   const typedUnit = useRef<string | null>(null);
+  // Whether the cook changed the amount here: one only looked at stays as it was loaded.
+  const amountEdited = useRef(false);
   const typeAmount = (text: string) => {
+    amountEdited.current = true;
     const { unit, typed } = unitAfterTyping(line, text, units, typedUnit.current);
     typedUnit.current = typed;
     if (unit === line.unit) change(typedAmount(line, text), 'quantity_text');
     else change({ ...typedAmount(line, text), unit }, 'quantity_text', 'unit');
+  };
+
+  /** Leaves the number alone in an amount typed with its unit, but for one typed back as it was. */
+  const leaveAmount = () => {
+    if (!amountEdited.current || amountsAsTyped) return;
+    amountEdited.current = false;
+    const text = line.quantityText.trim();
+    if (text === line.known?.quantityText.trim() || text === baseAmount?.trim()) return;
+    const tidied = tidyAmount(text, line.unit, units);
+    if (tidied !== text) change(typedAmount(line, tidied), 'quantity_text');
   };
 
   /** A unit the cook chose: the amount's text no longer changes it. */
@@ -292,6 +309,7 @@ export function LineFields({
             placeholder="Amount"
             value={line.quantityText}
             onChange={(event) => typeAmount(event.target.value)}
+            onBlur={leaveAmount}
           />
         </div>
         <div className="field unit">

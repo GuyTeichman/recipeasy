@@ -48,6 +48,8 @@ def test_a_recipe_is_entered_by_keyboard_and_read_back(page: Page, server):
     keys.type('250 g')
     expect(card(page, 1).get_by_label('Unit')).to_have_value('g')
     keys.press('Tab')
+    # Left, the amount is the number alone: its unit is beside it.
+    expect(card(page, 1).get_by_label('Amount')).to_have_value('250')
     keys.press('Tab')
     keys.type('test spelt')
     expect(matches(page, 1)).to_have_text(
@@ -120,9 +122,9 @@ def test_a_recipe_is_entered_by_keyboard_and_read_back(page: Page, server):
     recipe = f'/api/recipes/{page.url.split("?")[0].rsplit("/", 1)[1]}'
     fields = ('quantity_text', 'quantity', 'unit', 'prep_note', 'optional', 'group_label')
     assert [tuple(line[field] for field in fields) for line in server.api.get(recipe).json()['lines']] == [
-        ('250 g', 250, 'g', 'sifted', False, None),
-        ('2 tbsp', 2, 'us_tbsp', None, True, 'Topping'),
-        ('1 1/2 cups', 1.5, 'us_cup', None, False, 'Topping'),
+        ('250', 250, 'g', 'sifted', False, None),
+        ('2', 2, 'us_tbsp', None, True, 'Topping'),
+        ('1 1/2', 1.5, 'us_cup', None, False, 'Topping'),
         ('1', 1, 'flick', None, False, 'Topping'),
     ]
 

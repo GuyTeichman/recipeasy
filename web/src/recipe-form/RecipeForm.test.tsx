@@ -878,7 +878,7 @@ describe('RecipeForm: sub-recipe lines', () => {
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
     expect(saved(onSubmit).lines[0]).toMatchObject({
-      quantity_text: '400 g',
+      quantity_text: '400', // tidied as the amount was left
       unit: 'g',
       sub_recipe_id: 'r-sponge',
     });
@@ -1295,6 +1295,49 @@ describe('RecipeForm: the ingredient line card', () => {
     expect(await save(onSubmit)).toEqual([
       expect.objectContaining({ quantity_text: '250 g', unit: 'g', ingredient_id: 'i-oats' }),
     ]);
+  });
+
+  it('leaves the number alone in the amount once the cook leaves it, its unit being beside it', async () => {
+    const onSubmit = renderForm({ ...emptyDraft(), title: 'Porridge' });
+    fireEvent.click(screen.getByRole('button', { name: 'Add ingredient' }));
+    type(amount(1), '175 g');
+    expect(amount(1)).toHaveValue('175 g'); // not while typing
+    fireEvent.blur(amount(1));
+    expect(amount(1)).toHaveValue('175');
+    expect(lineOf(1).getByLabelText('Unit')).toHaveValue('g');
+    // Gone back to, the unit still follows what is typed.
+    type(amount(1), '2 cups');
+    expect(lineOf(1).getByLabelText('Unit')).toHaveValue('us_cup');
+    type(amount(1), '2 cups, packed');
+    fireEvent.blur(amount(1));
+    expect(amount(1)).toHaveValue('2 cups, packed');
+    type(amount(1), '175 g');
+    fireEvent.blur(amount(1));
+
+    type(lineOf(1).getByRole('combobox', { name: 'Ingredient' }), 'oat');
+    fireEvent.click(await lineOf(1).findByRole('option', { name: 'oats' }));
+    expect(await save(onSubmit)).toEqual([
+      expect.objectContaining({ quantity_text: '175', unit: 'g' }),
+    ]);
+    expect(saved(onSubmit).lines[0]).not.toHaveProperty('quantity'); // the server reads it
+  });
+
+  it('never tidies a loaded amount the cook did not change, or typed back', async () => {
+    const draft = flapjack();
+    draft.lines[0] = {
+      ...draft.lines[0]!,
+      quantityText: '200 g',
+      known: { quantityText: '200 g', quantity: 200, unit: 'g' },
+    };
+    const onSubmit = renderForm(draft);
+    fireEvent.focus(amount(1));
+    fireEvent.blur(amount(1));
+    expect(amount(1)).toHaveValue('200 g');
+    type(amount(1), '200');
+    type(amount(1), '200 g');
+    fireEvent.blur(amount(1));
+    expect(amount(1)).toHaveValue('200 g');
+    expect((await save(onSubmit))[0]).toMatchObject({ quantity_text: '200 g', quantity: 200 });
   });
 
   it('never takes a unit chosen by hand for one the amount set', () => {
