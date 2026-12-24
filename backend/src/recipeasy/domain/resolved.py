@@ -16,7 +16,8 @@ and every sub-recipe line resolved. Only then may an exclusion ("without hazelnu
 absent; lines beside an empty sub-recipe are not the whole recipe.
 
 Each row also holds its search text (#36, ``domain.search``): its own title, aliases (#268), variant name, tags,
-notes and steps, and the whole tree's ingredients (sub-recipe titles, ingredient names and aliases).
+notes and steps, and the whole tree's ingredients (sub-recipe titles, aliases and the names of the
+variants used, ingredient names and aliases).
 
 A tree that cannot be resolved still gets a row (``problem_row``), holding only its names, so it
 stays findable by title and is never guessed at; derived tags are hidden for it, and it indexes only
@@ -107,9 +108,10 @@ def _search_text(
     """The row's indexed text (``domain.search``): its own title, tags, notes and steps; the whole tree's ingredients.
 
     The title column holds the base's aliases (#268) too, weighted as its title is; a variant's row has them, as it
-    has the base's title. Ingredients are every sub-recipe's title and aliases, at any depth, then each flattened
-    ingredient's catalogue name and aliases; an ingredient not in the catalogue has no name to find it by. A
-    sub-recipe's own steps, notes and tags stay with its own row.
+    has the base's title. Ingredients are every sub-recipe's title, aliases and, where a line uses one of its variants,
+    that variant's name (#447), at any depth, then each flattened ingredient's catalogue name and aliases; an
+    ingredient not in the catalogue has no name to find it by. A sub-recipe's own steps, notes and tags stay with its
+    own row.
     """
     recipe = tree.recipe
     words: dict[str, None] = {}  # each once, in tree order
@@ -119,6 +121,8 @@ def _search_text(
             words.setdefault(sub.recipe.title)
             for alias in sub.recipe.aliases:  # a sub-recipe's other names find the recipe using it, as its title does
                 words.setdefault(alias)
+            if sub.variant_name is not None:
+                words.setdefault(sub.variant_name)
             walk(sub)
 
     walk(tree)
