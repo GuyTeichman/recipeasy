@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 - A recipe can be deleted, with "Delete recipe" at the bottom of its edit page (#340). It asks first, naming what goes with it: its photo, its step photos, and the import it came from with its stored original. While the recipe has variants, or another recipe or variant uses it, the button is off and says which. A recipe saved elsewhere since the page opened is shown again before it can be deleted.
+- A shopping list can be scaled to any of a recipe's yields, as the recipe page can (#342): "24 cupcakes" of a cake that makes 2 layers or 18 cupcakes, on the recipe's own list and for each recipe on the list across several. "Add to list" keeps such a target as it is, "makes 24 cupcakes", instead of turning it into a factor.
 
 ### Changed
 - The recipe a variant changes is called "Original" or "the original recipe" on every screen and in messages, where it was "Base recipe" or "the base" (#388). Where a message about an import could mean either that recipe or what was imported, the second is now "the document".

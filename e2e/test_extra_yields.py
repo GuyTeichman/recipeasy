@@ -1,4 +1,4 @@
-"""Give a recipe another yield in the form, then read and scale it on the recipe page, in the browser (#258).
+"""Give a recipe another yield in the form, then read and scale it and its shopping lists, in the browser (#258, #342).
 
 The cake is set up through the API (setting it up is not the flow under test). Expected amounts are worked out by
 hand in comments.
@@ -6,7 +6,7 @@ hand in comments.
 
 from playwright.sync_api import Page, expect
 
-from recipe_page import set_scale
+from recipe_page import choose, set_scale
 
 
 def test_another_yield_is_added_in_the_form_shown_and_scaled(page: Page, server):
@@ -46,3 +46,29 @@ def test_another_yield_is_added_in_the_form_shown_and_scaled(page: Page, server)
     # Both tins are to check at a new size; 36 is a whole number of cupcakes.
     expect(makes.locator('.yield').nth(1)).to_contain_text('Check the tin size for the new amount')
     expect(makes.locator('.yield').nth(1)).not_to_contain_text('Not a whole number')
+
+    # Its shopping list opens at the same target, with the same yields to choose from: 600 g of flour again.
+    choose(page, 'Shopping list for this recipe')
+    flour_row = page.locator('.shopping-row label', has_text='Test cake flour')
+    expect(flour_row).to_contain_text('600 g')
+    page.get_by_text('Scale and units').click()
+    yield_unit = page.get_by_role('combobox', name='Yield unit')
+    expect(yield_unit.locator('option')).to_have_text(['layers', 'cupcakes'])
+    expect(yield_unit.locator('option:checked')).to_have_text('cupcakes')
+    # 45 cupcakes are 45 / 18 = 2.5x the batch: 300 g x 2.5 = 750 g, on the list and on the recipe page alike.
+    page.get_by_role('textbox', name='Makes').fill('45')
+    expect(flour_row).to_contain_text('750 g')
+    page.get_by_role('link', name='Back to the recipe').click()
+    expect(page.locator('section.ingredients li.line .amount').first).to_have_text('750 g')
+
+    # Onto the list across recipes at that target, where 9 cupcakes are half a batch: 150 g, there after a reload too.
+    page.get_by_role('link', name='Add to list').click()
+    expect(flour_row).to_contain_text('750 g')
+    page.get_by_text('Recipes, scales and units').click()
+    page.get_by_text('Scale: makes 45 cupcakes (2.5×)').click()
+    page.get_by_role('textbox', name='Makes').fill('9')
+    expect(flour_row).to_contain_text('150 g')
+    page.reload()
+    expect(flour_row).to_contain_text('150 g')
+    page.get_by_text('Recipes, scales and units').click()
+    expect(page.get_by_text('Scale: makes 9 cupcakes (0.5×)')).to_be_visible()

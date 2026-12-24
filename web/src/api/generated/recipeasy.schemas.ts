@@ -661,6 +661,15 @@ export interface ShoppingVariantRef {
 }
 
 /**
+ * One of a recipe's extra yields, as something to scale its list to.
+ */
+export interface TargetYieldView {
+  /** Scaled */
+  quantity: number;
+  unit: string;
+}
+
+/**
  * A chosen recipe as listed: what it is, and the scale it was listed at.
  */
 export interface ShoppingSourceView {
@@ -675,6 +684,8 @@ export interface ShoppingSourceView {
   yield_unit: string | null;
   /** What the scaled recipe makes ('24 cookies'); null if none */
   yield_text: string | null;
+  /** The same batch in other terms, scaled, in order: a target yield may be in any of their units too */
+  extra_yields: TargetYieldView[];
   /** What the whole recipe weighs, scaled; null if not weighed. With it, a target weight (`yield_amount` in a weight `yield_unit`) scales through it when the yield is not a weight */
   measured_weight_g: number | null;
   /** Whether a target weight (`yield_amount` in a weight `yield_unit`) is taken against `measured_weight_g`: it was weighed and its yield is not a weight, by the unit table with every alias. False when never weighed, or when its yield is a weight, which scales by the yield instead */
@@ -3418,6 +3429,8 @@ export interface ShoppingListView {
   yield_unit: string | null;
   /** What the scaled recipe makes ('2 cakes'); null if none */
   yield_text: string | null;
+  /** The same batch in other terms, scaled, in order: a target yield may be in any of their units too */
+  extra_yields: TargetYieldView[];
   /** What the whole recipe weighs, scaled; null if not weighed. With it, a target weight (`yield_amount` in a weight `yield_unit`) scales through it when the yield is not a weight */
   measured_weight_g: number | null;
   /** Whether a target weight (`yield_amount` in a weight `yield_unit`) is taken against `measured_weight_g`: it was weighed and its yield is not a weight, by the unit table with every alias. False when never weighed, or when its yield is a weight, which scales by the yield instead */

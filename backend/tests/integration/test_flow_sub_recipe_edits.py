@@ -562,8 +562,8 @@ def test_clearing_a_variants_own_weight_is_refused_when_its_bases_would_change_w
     assert refused['detail'] == (
         "'Invented pie' takes an amount of variant 'Weighed' of 'Invented dough' that would not mean the same with its "
         "new measured weight: the whole recipe counted as 1000 g (the variant's measured weight) and would count as "
-        '800 g (the '
-        "base recipe's measured weight). A measured weight of 1000 g keeps the amounts; or change that recipe first "
+        '800 g (the original '
+        "recipe's measured weight). A measured weight of 1000 g keeps the amounts; or change that recipe first "
         '(a multiple, unit "x", works with any yield)'
     )
     assert taken(client, pie) == (0.3, '144 g')
