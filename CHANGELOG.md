@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- An import's review can make a step's photo the recipe's own (#437): "Use as the recipe’s photo", under the photo's "Move to…". It asks first when the import already has a photo, or one suggested, since that one is deleted.
 ### Fixed
 - An import from a web page whose recipe data names no photo, or that has no recipe data, now offers the page's own (#433): the one the page names for link previews or in its article's data, else the first photo in the article above the method. A photo that shows a step is not taken for the dish's.
 - An import reads more amounts written in brackets (#438). "Cream (200 ml)" is 200 ml of cream; it used to come in with no amount. "1 cup cream (200 ml)", where the two do not match, is 200 ml, since the metric figure is the more precise one; it used to come in with neither. "1 can tomatoes (400 g)" is 400 g of tomatoes, not 1 can, and so is one tub, packet or other container (מיכל, גביע, פחית), with the amount in a bracket or right after the name; two cans are still counted. All of these are marked to check. "3⅓ cups flour (14.6 oz / 423 g)" is 423 g: a bracket that says one amount in two units that agree gives its metric one, where it used to go to the note.

@@ -11535,6 +11535,105 @@ export const useAcceptImportStepPhoto = <
   return useMutation(getAcceptImportStepPhotoMutationOptions(options), queryClient);
 };
 
+export const getMakeStepPhotoImportPhotoUrl = (jobId: string, photoId: string) => {
+  return `/api/imports/${jobId}/step-photos/${photoId}/make-import-photo`;
+};
+
+/**
+ * Use a photo suggested for a step, accepted or not, as the import's photo instead (#437): it is saved with the
+ * recipe, and is on no step any more. The photo the import had, and one still offered for it, are deleted.
+ *
+ * As accepting one, it leaves the draft and `updated_at` alone: edits not yet saved stand. 404 if there is none; 409
+ * once saved.
+ * @summary Make Step Photo Import Photo
+ */
+export const makeStepPhotoImportPhoto = async (
+  jobId: string,
+  photoId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ImportJobOut> => {
+  return apiFetch<ImportJobOut>(getMakeStepPhotoImportPhotoUrl(jobId, photoId), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getMakeStepPhotoImportPhotoMutationKey = () => ['makeStepPhotoImportPhoto'] as const;
+
+export const getMakeStepPhotoImportPhotoMutationOptions = <
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof makeStepPhotoImportPhoto>>,
+    TError,
+    MakeStepPhotoImportPhotoMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof makeStepPhotoImportPhoto>>,
+  TError,
+  MakeStepPhotoImportPhotoMutationVariables,
+  TContext
+> => {
+  const mutationKey = getMakeStepPhotoImportPhotoMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof makeStepPhotoImportPhoto>>,
+    MakeStepPhotoImportPhotoMutationVariables
+  > = (props) => {
+    const { jobId, photoId } = props ?? {};
+
+    return makeStepPhotoImportPhoto(jobId, photoId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type MakeStepPhotoImportPhotoMutationResult = NonNullable<
+  Awaited<ReturnType<typeof makeStepPhotoImportPhoto>>
+>;
+
+export type MakeStepPhotoImportPhotoMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
+export type MakeStepPhotoImportPhotoMutationVariables = { jobId: string; photoId: string };
+
+/**
+ * Use a photo suggested for a step, accepted or not, as the import's photo instead (#437): it is saved with the
+ * recipe, and is on no step any more. The photo the import had, and one still offered for it, are deleted.
+ *
+ * As accepting one, it leaves the draft and `updated_at` alone: edits not yet saved stand. 404 if there is none; 409
+ * once saved.
+ * @summary Make Step Photo Import Photo
+ */
+export const useMakeStepPhotoImportPhoto = <
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof makeStepPhotoImportPhoto>>,
+      TError,
+      MakeStepPhotoImportPhotoMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof makeStepPhotoImportPhoto>>,
+  TError,
+  MakeStepPhotoImportPhotoMutationVariables,
+  TContext
+> => {
+  return useMutation(getMakeStepPhotoImportPhotoMutationOptions(options), queryClient);
+};
+
 export const getProposeImportVariantUrl = (jobId: string) => {
   return `/api/imports/${jobId}/variant-proposal`;
 };

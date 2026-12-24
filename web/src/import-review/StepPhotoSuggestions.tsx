@@ -72,7 +72,9 @@ export function StepPhotosNote({ stepPhotos, steps, disabled }: Shared) {
         <strong>Photos on no step</strong>{' '}
         <span className="muted">
           Their step was removed, or the recipe was read again.{' '}
-          {steps.length > 0 ? 'Move each to the step it shows.' : 'Add a step to put them on.'}
+          {steps.length > 0
+            ? 'Move each to the step it shows, or use it as the recipe’s photo.'
+            : 'Add a step to put them on, or use one as the recipe’s photo.'}
         </span>
       </PhotoGroup>
     </div>
@@ -135,16 +137,14 @@ function PhotoGroup({
                     {photo.accepted ? 'Remove' : 'No thanks'}
                   </button>
                 </div>
-                {steps.some((step) => step.key !== place) && (
-                  <MovePhoto
-                    photoId={photo.id}
-                    which={which}
-                    place={place}
-                    stepPhotos={stepPhotos}
-                    steps={steps}
-                    disabled={disabled}
-                  />
-                )}
+                <MovePhoto
+                  photoId={photo.id}
+                  which={which}
+                  place={place}
+                  stepPhotos={stepPhotos}
+                  steps={steps}
+                  disabled={disabled}
+                />
               </div>
             </li>
           );
@@ -155,7 +155,10 @@ function PhotoGroup({
   );
 }
 
-/** Choosing a step and moving there are two acts: with a keyboard, a select changes on each arrow press. */
+/** The choice in "Move to…" that is no step: the recipe's own photo (#437). */
+const AS_MAIN = 'recipe-photo';
+
+/** Choosing a place and moving there are two acts: with a keyboard, a select changes on each arrow press. */
 function MovePhoto({
   photoId,
   which,
@@ -172,15 +175,21 @@ function MovePhoto({
   }));
   // The step chosen may have been removed or filled since.
   const target = options.find((step) => step.key === chosen && !step.full);
+  const asMain = chosen === AS_MAIN;
+  const move = () => {
+    if (asMain) void stepPhotos.makeMain(photoId, which, place);
+    else if (target) stepPhotos.move(photoId, which, target.key, target.number);
+  };
   return (
     <div className="photo-actions">
       <select
         aria-label={`Where to move ${which}`}
         disabled={disabled}
-        value={target?.key ?? ''}
+        value={asMain ? AS_MAIN : (target?.key ?? '')}
         onChange={(event) => setChosen(event.target.value)}
       >
         <option value="">Move to…</option>
+        <option value={AS_MAIN}>Use as the recipe’s photo</option>
         {options
           .filter((step) => step.key !== place)
           .map((step) => (
@@ -193,8 +202,8 @@ function MovePhoto({
       <button
         type="button"
         aria-label={`Move ${which}`}
-        disabled={disabled || target === undefined}
-        onClick={() => target && stepPhotos.move(photoId, which, target.key, target.number)}
+        disabled={disabled || (!asMain && target === undefined)}
+        onClick={move}
       >
         Move
       </button>

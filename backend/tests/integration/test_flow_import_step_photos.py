@@ -173,6 +173,46 @@ def test_a_base_keeps_its_step_photos_and_its_variant_none(client, extractor, da
     assert files(data_dir) == {file_of(blue), file_of(yellow)}
 
 
+def test_a_variants_step_photo_made_its_photo_is_the_variants_own_once_saved(client, extractor, data_dir):
+    plain = READING | {'ingredient_groups': [], 'servings_text': None, 'photo': None, 'step_photos': [], 'unsure': []}
+    variant = plain | {
+        'kind': 'variant',
+        'variant_of': 0,
+        'title': 'Invented lemon cake',
+        'steps': ['Grate the lemon zest.', 'Bake until golden.'],
+        'step_photos': [step_photo(box(BLUE), 0), step_photo(box(GREEN), 1)],
+    }
+    extractor.replies = [ok(recipes(plain, variant))]
+    base_job = post(client, f'/api/imports/{upload(client)["id"]}/extract', None, status=200)
+    [variant_id] = [item['id'] for item in get(client, '/api/imports') if item['id'] != base_job['id']]
+    [[_], [dish]] = on_steps(get(client, f'/api/imports/{variant_id}'))
+
+    path = f'/api/imports/{variant_id}/step-photos/{dish["id"]}/make-import-photo'
+    made = post(client, path, None, status=200)
+
+    assert look(client, made['photo_url']) == ((120, 100), GREEN)
+    assert [len(photos) for photos in on_steps(made)] == [1, 0]
+    assert get(client, f'/api/imports/{base_job["id"]}') == base_job  # the base's import is not touched
+
+    proposal = post(client, f'/api/imports/{variant_id}/variant-proposal', {}, status=200)
+    saved = post(
+        client,
+        f'/api/imports/{variant_id}/save-with-base',
+        {
+            'base_import_id': base_job['id'],
+            'operations': proposal['operations'],
+            'base_updated_at': proposal['base']['import_updated_at'],
+        },
+    )
+
+    recipe_id = saved['recipe']['id']
+    [own] = get(client, f'/api/recipes/{recipe_id}/variants')
+    assert own['name'] == 'Invented lemon cake'
+    assert look(client, own['photo_url']) == ((120, 100), GREEN)
+    assert get(client, f'/api/recipes/{recipe_id}')['photo_url'] is None  # its own, not the base's
+    assert files(data_dir) == {file_of(dish['url'])}  # blue, which a variant can't hold, is gone
+
+
 def test_reading_the_page_again_replaces_the_photos_and_leaves_no_file(client, extractor, data_dir):
     again = CARD | {
         'steps': ['Whisk it all together.'],

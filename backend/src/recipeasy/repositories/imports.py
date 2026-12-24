@@ -482,7 +482,8 @@ def accepted_by_step(
     lost = sum(photo.accepted and photo.id not in seen for photo in own.values())
     if lost:
         what = 'a photo you chose to use is' if lost == 1 else f'{lost} photos you chose to use are'
-        raise InvalidFieldError(('step_photos',), f'{what} on no step: move it to a step or remove it')
+        way_out = "move it to a step, use it as the recipe's photo, or remove it"
+        raise InvalidFieldError(('step_photos',), f'{what} on no step: {way_out}')
     return kept
 
 
@@ -681,6 +682,22 @@ def dismiss_step_photo(conn: sqlite3.Connection, job_id: str, photo_id: str) -> 
             'DELETE FROM import_step_photo WHERE id = ? AND import_job_id = ? RETURNING path', (photo_id, job_id)
         ).fetchone()
         return None if row is None else row['path']
+
+
+def make_step_photo_main(conn: sqlite3.Connection, job_id: str, photo_id: str) -> list[str]:
+    """Make one step photo, accepted or not, the job's own photo, and no step's (#437): the same file, so it has one
+    owner at every moment. Return the paths it replaces (the job's photo, and one still offered for it), to delete once
+    this has committed. Like `dismiss_step_photo`, it leaves the draft and `updated_at` alone. NotFoundError if the job
+    has none of that id; ConflictError once saved."""
+    with db.transaction(conn):
+        row = _in_review(conn, job_id)
+        photo = get_step_photo(conn, job_id, photo_id)
+        conn.execute('DELETE FROM import_step_photo WHERE id = ?', (photo_id,))
+        conn.execute(
+            'UPDATE import_job SET photo = ?, suggested_photo = NULL, suggested_photo_note = NULL WHERE id = ?',
+            (photo.path, job_id),
+        )
+        return [path for path in (row['photo'], row['suggested_photo']) if path is not None]
 
 
 def _step_photos(conn: sqlite3.Connection, job_id: str) -> tuple[ImportStepPhoto, ...]:
