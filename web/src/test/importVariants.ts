@@ -26,7 +26,7 @@ const line = (text: string, quantity: string, ingredient: string) => ({
   text,
   quantity_text: quantity,
   quantity: Number.parseFloat(quantity),
-  unit: 'g',
+  unit: quantity.endsWith(' g') ? 'g' : null, // "2" lemons have none
   name: text.split(' ').at(-1),
   ingredient_id: ingredient,
   checked: ['ingredient' as const],

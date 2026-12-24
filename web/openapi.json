@@ -1681,7 +1681,7 @@
           "recipes"
         ],
         "summary": "Delete Recipe",
-        "description": "Delete a recipe with its lines, steps, tag links and photos, and the import it was saved from, with its original.\n\n409 while it has variants, or another recipe or a variant's patch uses it as a sub-recipe.",
+        "description": "Delete a recipe with its lines, steps, tag links and photos, and the import it was saved from, with its original.\n\n409 while it has variants, or another recipe or a variant's patch uses it as a sub-recipe; `deletion_changed` if\nit would not delete what `expected_fingerprint` was read for.",
         "operationId": "delete_recipe",
         "parameters": [
           {
@@ -1692,6 +1692,24 @@
               "type": "string",
               "title": "Recipe Id"
             }
+          },
+          {
+            "name": "expected_fingerprint",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Delete only what `GET .../deletion` listed when it gave this `fingerprint`; otherwise 409 `deletion_changed`, and nothing is deleted. Omitted, the delete is unconditional",
+              "title": "Expected Fingerprint"
+            },
+            "description": "Delete only what `GET .../deletion` listed when it gave this `fingerprint`; otherwise 409 `deletion_changed`, and nothing is deleted. Omitted, the delete is unconditional"
           }
         ],
         "responses": {
@@ -1709,11 +1727,19 @@
             }
           },
           "409": {
-            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "description": "`deletion_changed` (it would not delete what `expected_fingerprint` was read for), or in use",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorMessage"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedMessage"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorMessage"
+                    }
+                  ],
+                  "title": "Response 409 Delete Recipe"
                 }
               }
             }
@@ -1891,6 +1917,59 @@
                     }
                   ],
                   "title": "Response 409 Set Recipe Region"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/recipes/{recipe_id}/deletion": {
+      "get": {
+        "tags": [
+          "recipes"
+        ],
+        "summary": "Get Recipe Deletion",
+        "description": "What deleting the recipe would delete with it, or why it would be refused: to ask before deleting it.",
+        "operationId": "get_recipe_deletion",
+        "parameters": [
+          {
+            "name": "recipe_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recipe Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeDeletionOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
                 }
               }
             }
@@ -7624,6 +7703,38 @@
         "title": "CombinedShoppingListView",
         "description": "One shopping list for several recipes, each scaled on its own, its amounts in `units`."
       },
+      "DeletedImportOut": {
+        "properties": {
+          "source_kind": {
+            "type": "string",
+            "enum": [
+              "url",
+              "file",
+              "text"
+            ],
+            "title": "Source Kind"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name",
+            "description": "Its file's name, or its page's host; null for typed text or an unnamed file"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_kind",
+          "name"
+        ],
+        "title": "DeletedImportOut",
+        "description": "An import deleted with a recipe."
+      },
       "DeniedOut": {
         "properties": {
           "detail": {
@@ -13003,6 +13114,71 @@
         ],
         "title": "RecipeCreate",
         "description": "A new recipe (POST), optionally under an id the client minted."
+      },
+      "RecipeDeletionOut": {
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "title": "Revision",
+            "description": "Which state of the recipe this is: 1 when created, one more with each write to the recipe's own data (a save, its region, its photo, a step photo added, changed or removed). Not changed by edits elsewhere, such as an ingredient or a sub-recipe. Send it back as `expected_revision` to save only if nothing changed meanwhile"
+          },
+          "fingerprint": {
+            "type": "string",
+            "title": "Fingerprint",
+            "description": "Changes with the recipe and with anything here. Send it as the `expected_fingerprint` of the delete, so that nothing but this is deleted"
+          },
+          "photo": {
+            "type": "boolean",
+            "title": "Photo"
+          },
+          "step_photos": {
+            "type": "integer",
+            "title": "Step Photos"
+          },
+          "imports": {
+            "items": {
+              "$ref": "#/components/schemas/DeletedImportOut"
+            },
+            "type": "array",
+            "title": "Imports",
+            "description": "What it, or a variant it once had, was imported from"
+          },
+          "originals": {
+            "type": "integer",
+            "title": "Originals",
+            "description": "How many of the imports' stored originals are deleted"
+          },
+          "originals_kept": {
+            "type": "integer",
+            "title": "Originals Kept",
+            "description": "How many stay, as an import of another recipe still uses them"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refusal",
+            "description": "Why the delete would be refused now, naming what uses it; null if not"
+          }
+        },
+        "type": "object",
+        "required": [
+          "revision",
+          "fingerprint",
+          "photo",
+          "step_photos",
+          "imports",
+          "originals",
+          "originals_kept",
+          "refusal"
+        ],
+        "title": "RecipeDeletionOut",
+        "description": "What deleting a recipe deletes with it, counted as the delete itself counts, or why it is refused."
       },
       "RecipeOut": {
         "properties": {

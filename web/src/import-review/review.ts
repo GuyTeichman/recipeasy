@@ -16,6 +16,7 @@ import {
   type ImportStepPhotoOut,
   type OfferedRecipeOut,
 } from '../api/generated/recipeasy.schemas';
+import { preciseMeasure } from '../recipe-form/amountText';
 import {
   emptyAlias,
   emptyDraft,
@@ -395,16 +396,8 @@ function importLine(
     if (item === null) mark(review.marks, `${path}.item`, 'low');
   }
 
-  // The import kept the text's bracketed amount in the line's unit, not its leading number ("1/2
-  // tsp (3g)" as 3 g): the precise measure becomes the amount, the text a note beside it. Only a
-  // number that writes short and exactly ("3", "113.4"); "⅓ cup" kept as 0.3333… stays as written.
-  const precise =
-    line.amount_in_brackets &&
-    line.quantity !== null &&
-    line.quantity !== undefined &&
-    Number(line.quantity.toPrecision(6)) === line.quantity
-      ? line.quantity
-      : null;
+  // A bracketed amount the import kept becomes the amount, the text a note beside it.
+  const precise = preciseMeasure(line);
 
   // A line the cook added in an earlier visit has nothing as written, so nothing is shown beside it.
   if (line.text !== '')
@@ -704,7 +697,10 @@ export function progressDraft(
     source_language: imported?.source_language ?? null,
     confidence: imported?.confidence ?? {},
     checked: checkedParts(imported?.checked, RECIPE_PARTS, '', initial, current, checked),
-    tags: body.tags.map((tag) => ({ name: tag.name, kind: tag.kind })),
+    // A tag box holding no tag has no name (#383): nothing to keep.
+    tags: body.tags
+      .filter((tag) => tag.name !== '')
+      .map((tag) => ({ name: tag.name, kind: tag.kind })),
     aliases: body.aliases ?? [],
     // As the cook left them; an amount not yet a number (a range to set) is kept empty, never guessed.
     extra_yields: (current.extraYields ?? []).map((extra): DraftExtraYield => {

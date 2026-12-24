@@ -248,7 +248,8 @@ def save_with_variations(
                 )
             if base_updated_at != base_job.updated_at:
                 raise ConflictError(
-                    f'the base import {base_import_id} has changed since the operations were proposed: propose again'
+                    f"the original recipe's import {base_import_id} has changed since the operations were proposed: "
+                    'propose again'
                 )
         reading = _stand_in(conn, base_job)
         _refuse_problems(reading.problems, reading.unsure, ('base_import',))
@@ -363,7 +364,8 @@ def _base(
             base_job = imports_repo.get_job(conn, base_import_id)
         except NotFoundError:
             raise InvalidFieldError(
-                ('base_recipe_id',), 'the import this draft was read as a variant of is gone: give a base'
+                ('base_recipe_id',),
+                'the import this draft was read as a variant of is gone: pick a saved recipe as the original recipe',
             ) from None
         if base_job.status == 'saved' and base_job.recipe_id is not None:
             base_recipe_id, base_import_id = base_job.recipe_id, None
@@ -379,7 +381,7 @@ def _base(
     base_job = _job_in_review(conn, base_import_id, field='base_import_id')
     reading = _stand_in(conn, base_job)
     problems = _base_problems(conn, base_job, reading)
-    unread = unread_lines(_draft(base_job, 'base import'), reading)
+    unread = unread_lines(_draft(base_job, "original recipe's import"), reading)
     ref = BaseRef('import', reading.recipe.id, reading.recipe.title, base_job.id, base_job.updated_at, problems, unread)
     return reading.recipe, ref
 
@@ -412,12 +414,12 @@ def _minted_ids(reading: DraftReading) -> set[str]:
 
 def _step_photos(base_job: ImportJob, reading: DraftReading) -> list[list[str]]:
     """The ids of the photos on each step the reading kept."""
-    return [_draft(base_job, 'base import')['steps'][index]['photos'] for index in reading.step_index]
+    return [_draft(base_job, "original recipe's import")['steps'][index]['photos'] for index in reading.step_index]
 
 
 def _stand_in(conn: sqlite3.Connection, base_job: ImportJob) -> DraftReading:
     """The recipe a base import's draft would save, under the ids it keeps if saved with its variant."""
-    draft = _draft(base_job, 'base import')
+    draft = _draft(base_job, "original recipe's import")
     reading = read_draft(
         draft,
         recipe_id=stand_in_id(base_job.id, 'recipe', 0),
@@ -488,7 +490,7 @@ def _propose(
             'recipe',
             None,
             ProblemReason.DOES_NOT_APPLY,
-            f'operation {found.index + 1} ({found.operation.op}) does not apply to the base: {found.reason}',
+            f'operation {found.index + 1} ({found.operation.op}) does not apply to the original recipe: {found.reason}',
         )
         for found in stale
     )
@@ -511,9 +513,9 @@ def _checked_pairs(
         if draft_index in found:
             raise InvalidFieldError((*at, f'draft_{kind}'), f'{kind} {draft_index + 1} is paired twice')
         if base_id is not None and base_id not in base_ids:
-            raise InvalidFieldError((*at, f'base_{kind}_id'), f'the base has no {kind} {base_id}')
+            raise InvalidFieldError((*at, f'base_{kind}_id'), f'the original recipe has no {kind} {base_id}')
         if base_id is not None and base_id in taken:
-            raise InvalidFieldError((*at, f'base_{kind}_id'), f'the base {kind} {base_id} is paired twice')
+            raise InvalidFieldError((*at, f'base_{kind}_id'), f"the original recipe's {kind} {base_id} is paired twice")
         found[draft_index] = base_id
         if base_id is not None:
             taken.add(base_id)

@@ -9,7 +9,6 @@ left by a crash in between.
 
 import dataclasses
 import logging
-import math
 import uuid
 from typing import Annotated, Literal
 
@@ -40,7 +39,7 @@ from recipeasy.domain.errors import InvalidFieldError, NotFoundError
 from recipeasy.domain.html_text import page_text
 from recipeasy.domain.ingredient_parser import assumed_parts
 from recipeasy.domain.limits import MAX_URL
-from recipeasy.domain.ranges import QuantityTextError, quantity_from_text, range_low_end
+from recipeasy.domain.ranges import amount_in_brackets, range_low_end
 from recipeasy.domain.recipe import MAX_STEP_PHOTOS
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories import settings as settings_repo
@@ -98,19 +97,7 @@ class OfferedRecipeOut(BaseModel):
 
 def _amount_in_brackets(line: DraftLine) -> bool:
     """Whether the line's quantity is its text's bracketed amount in its unit, where the leading number says other."""
-    if line.quantity is None or not line.quantity_text:
-        return False
-    try:
-        in_unit = quantity_from_text(line.quantity_text, unit=line.unit)
-        alone = quantity_from_text(line.quantity_text)
-    except QuantityTextError:
-        return False
-    # Only text that gives the quantity in the line's unit backs it: a stale number beside edited text is no measure.
-    return (
-        in_unit is not None
-        and math.isclose(in_unit, line.quantity, rel_tol=1e-6)
-        and (alone is None or not math.isclose(alone, line.quantity, rel_tol=1e-6))
-    )
+    return amount_in_brackets(line.quantity_text, line.quantity, line.unit)
 
 
 def _range_low(line: DraftLine) -> float | None:

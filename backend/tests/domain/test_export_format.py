@@ -215,7 +215,7 @@ def test_a_name_and_an_alias_share_one_namespace():
 def test_two_variants_of_one_base_cannot_share_a_name():
     doc = document()
     doc['variants'].append(doc['variants'][0] | {'id': '15151515-1515-4515-8515-151515151515', 'name': ' light '})
-    assert refusal(doc) == "variants.1.name: its base already has a variant named ' light '"
+    assert refusal(doc) == "variants.1.name: its original recipe already has a variant named ' light '"
 
 
 def test_flags_are_checked_as_a_save_checks_them():

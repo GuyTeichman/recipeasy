@@ -37,13 +37,15 @@ describe('RecipePhotoButton', () => {
     expect(thumbnail()).toHaveFocus();
   });
 
-  it('says whose photo it is when it is the base recipe’s', () => {
-    render(<RecipePhotoButton url={URL} title="Shortbread" caption="Photo of the base recipe" />);
+  it('says whose photo it is when it is the original recipe’s', () => {
+    render(
+      <RecipePhotoButton url={URL} title="Shortbread" caption="Photo of the original recipe" />,
+    );
     expect(thumbnail()).toHaveAccessibleName(
-      'Enlarge: Photo of Shortbread (Photo of the base recipe)',
+      'Enlarge: Photo of Shortbread (Photo of the original recipe)',
     );
     fireEvent.click(thumbnail());
-    expect(screen.getByRole('dialog')).toHaveTextContent('Photo of the base recipe');
+    expect(screen.getByRole('dialog')).toHaveTextContent('Photo of the original recipe');
   });
 
   it('shows nothing without a photo, or when it fails to load', () => {

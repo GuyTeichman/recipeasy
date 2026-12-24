@@ -172,7 +172,7 @@ describe('the cook’s pairings, while a variant is edited in place', () => {
     await screen.findByText('Your changes are kept.');
     fireEvent.click(await within(card).findByRole('button', { name: 'Change 30 g Cocoa powder' }));
     const row = (await within(card).findByDisplayValue('30 g')).closest('li')!;
-    const base = () => within(row).getByLabelText('In the base, this ingredient is');
+    const base = () => within(row).getByLabelText('In the original recipe, this ingredient is');
     fireEvent.change(base(), { target: { value: 'none' } });
     expect(base()).toHaveValue('none');
     fireEvent.click(within(card).getByRole('button', { name: 'Done editing' }));
@@ -191,9 +191,12 @@ describe('the cook’s pairings, while a variant is edited in place', () => {
     const card = await open();
     await edit(card);
     fireEvent.click(await within(card).findByRole('button', { name: 'Change 250 g Plain flour' }));
-    fireEvent.change(await within(card).findByLabelText('In the base, this ingredient is'), {
-      target: { value: 'b-flour' },
-    });
+    fireEvent.change(
+      await within(card).findByLabelText('In the original recipe, this ingredient is'),
+      {
+        target: { value: 'b-flour' },
+      },
+    );
     fireEvent.click(within(card).getByRole('button', { name: 'Done editing' }));
     await waitFor(() => expect(save()).toBeEnabled());
   });

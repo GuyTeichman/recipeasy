@@ -298,6 +298,55 @@ def test_a_draft_says_which_lines_it_was_read_without_and_where_they_sit():
     )
 
 
+@pytest.mark.parametrize(
+    ('amount', 'text'),
+    [
+        # The unit in the text, or only in its own field: one text.
+        ({'quantity_text': '175 g', 'quantity': 175, 'unit': 'g'}, '175 g plum puree'),
+        ({'quantity_text': '175g', 'quantity': 175, 'unit': 'g'}, '175g plum puree'),
+        ({'quantity_text': '175', 'quantity': 175, 'unit': 'g'}, '175 g plum puree'),
+        ({'quantity_text': '175', 'unit': 'g'}, '175 g plum puree'),
+        ({'quantity_text': '2-3', 'quantity': 3, 'unit': 'us_cup'}, '2-3 cups plum puree'),
+        ({'quantity_text': '2', 'quantity': 2, 'unit': 'jars'}, '2 jars plum puree'),
+        ({'quantity_text': '2 jars', 'quantity': 2, 'unit': 'jars'}, '2 jars plum puree'),
+        # No unit, no number, an amount that cannot be read, or none at all: as it is written.
+        ({'quantity_text': '3', 'quantity': 3}, '3 plum puree'),
+        ({'quantity_text': 'a dollop'}, 'a dollop plum puree'),
+        ({'quantity_text': '3-2', 'unit': 'g'}, '3-2 plum puree'),
+        ({}, 'plum puree'),
+    ],
+)
+def test_a_line_not_read_says_its_amount_with_its_unit(amount, text):
+    document = draft([{'text': 'plum puree', 'name': 'plum puree', **amount}])
+    [unread] = unread_lines(validate_draft(document), reading(document))
+    assert (unread.text, unread.reason) == (text, ProblemReason.NO_INGREDIENT)
+
+
+@pytest.mark.parametrize(
+    ('text', 'quantity', 'unit', 'kept'),
+    [
+        # The bracket is the quantity: the plain number, as the review form saves it (`reviewFromImport`).
+        ('1/2 tsp (3g)', 3, 'g', '3'),
+        ('1/2 tsp (3g)', None, 'g', '3'),
+        ('1 stick (113.4 g)', 113.4, 'g', '113.4'),
+        # The leading number is, or both are.
+        ('2 cups (475 ml)', 2, 'us_cup', '2 cups (475 ml)'),
+        ('100 g (100 g)', 100, 'g', '100 g (100 g)'),
+        ('200 g', 200, 'g', '200 g'),
+        ('a pinch', None, None, 'a pinch'),
+        # Not a number that writes short and exactly.
+        ('1 stick (113.39809 g)', 113.39809, 'g', '1 stick (113.39809 g)'),
+    ],
+)
+def test_a_bracketed_amount_taken_as_the_quantity_is_read_as_the_plain_number(text, quantity, unit, kept):
+    raw = {'text': f'{text} sugar', 'quantity_text': text, 'quantity': quantity, 'unit': unit, 'ingredient_id': SUGAR}
+    read = reading(draft([raw]))
+    assert read.problems == ()
+    [found] = read.recipe.lines
+    assert (found.quantity_text, found.unit) == (kept, unit)
+    assert found.quantity == (3 if kept == '3' else quantity)
+
+
 @pytest.mark.parametrize('after', [None, L_FLOUR, L_BUTTER, L_SUGAR])
 @pytest.mark.parametrize(('group', 'paired'), [(None, False), ('For the icing', True)])
 def test_no_swap_is_guessed_by_place_while_a_base_line_of_its_group_is_not_read(after, group, paired):
@@ -552,6 +601,14 @@ def test_a_tag_the_library_has_is_added_by_id_and_a_new_one_reported():
     assert proposal.operations == (AddTag(op='add_tag', tag_id=CHOCOLATE_TAG),)
     [problem] = proposal.problems
     assert (problem.part, problem.reason, problem.field) == ('tag', ProblemReason.NEW_TAG, 'Invented party')
+
+
+def test_a_tag_of_no_name_is_neither_added_nor_asked_for():
+    # A tag row left empty in the import's review, as a draft stored before #383 may hold.
+    proposal = proposal_for(draft(tags=[{'name': '', 'kind': 'type'}, {'name': '\u200f', 'kind': 'type'}]))
+
+    assert proposal.operations == ()
+    assert proposal.problems == ()
 
 
 def test_a_draft_with_no_title_reports_it():
@@ -817,7 +874,7 @@ def test_a_changes_only_version_is_not_asked_about_twice_or_with_nothing_kept():
     assert proposal_for(nothing_kept, whole=False).problems == ()
 
 
-@pytest.mark.parametrize(('whole', 'fate'), [(True, 'removed'), (False, 'kept from the base')])
+@pytest.mark.parametrize(('whole', 'fate'), [(True, 'removed'), (False, 'kept from the original recipe')])
 def test_a_version_cut_off_at_the_documents_edge_is_for_the_cook_to_check(whole, fate):
     document = draft(VEGAN_LINES, BASE_STEPS, variant_of_import=LINKED, variant_cut_off=True)
     [problem] = proposal_for(document, whole=whole).problems

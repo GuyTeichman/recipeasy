@@ -22,7 +22,7 @@ def set_units(page: Page, choice: str) -> None:
 
 
 def open_version(page: Page, name: str) -> None:
-    """Open the list of variants and go to one of them, or to "Base recipe"."""
-    nav = page.get_by_role('navigation', name='Base recipe and variants')
+    """Open the list of variants and go to one of them, or to "Original"."""
+    nav = page.get_by_role('navigation', name='Original and variants')
     nav.get_by_role('button', name='variant').click()
     nav.get_by_role('link', name=name, exact=True).click()

@@ -10,6 +10,7 @@ import type {
   StepPairIn,
   VariantProposalOut,
 } from '../api/generated/recipeasy.schemas';
+import { amountInWords, preciseMeasure } from '../recipe-form/amountText';
 import { MAX_TITLE, minutes, sentence, titleProblem } from '../recipe-form/draft';
 import { recipeWithVariant } from '../recipe-form/lineLabel';
 import { nameKey } from '../recipe-form/names';
@@ -42,7 +43,7 @@ type Pairing = VariantProposalOut['lines'][number] | VariantProposalOut['steps']
 
 const LABELS: Record<Pairing['change'], [RowStatus, string]> = {
   same: ['kept', 'Same'],
-  kept: ['kept', 'Kept from the base'],
+  kept: ['kept', 'Kept from the original recipe'],
   rescale: ['changed', 'Amount changed'],
   replace: ['changed', 'Changed'],
   swap: ['replaced', 'Replaced'],
@@ -55,7 +56,7 @@ type UnreadLine = VariantProposalOut['base']['unread_lines'][number];
 const unreadLabel = (line: UnreadLine) =>
   line.reason === 'no_ingredient'
     ? 'Not matched to your catalogue yet'
-    : 'Still to check in the base';
+    : 'Still to check in the original recipe';
 
 /** A draft line in a few words: its amount and what it names, as the cook has picked it. */
 export function draftLineText(
@@ -71,7 +72,12 @@ export function draftLineText(
     line.name ??
     null;
   if (what === null) return line.text;
-  let text = [line.quantity_text, what].filter(Boolean).join(' ');
+  // As the server says the base's line, so that "Was" and "Now" compare.
+  const precise = preciseMeasure(line);
+  const typed = precise === null ? line.quantity_text : null;
+  const amount = typed || (line.quantity == null ? '' : String(line.quantity));
+  const said = amount && amountInWords(amount, line.unit, line.quantity);
+  let text = [said, what].filter(Boolean).join(' ');
   if (line.prep_note) text += `, ${line.prep_note}`;
   return line.optional ? `${text} (optional)` : text;
 }
@@ -214,7 +220,7 @@ export function pairChoices(proposal: VariantProposalOut, kind: 'line' | 'step')
         }));
   return [
     { value: AS_PROPOSED, label: 'As proposed' },
-    { value: PAIR_NONE, label: 'Nothing in the base: a new one' },
+    { value: PAIR_NONE, label: 'Nothing in the original recipe: a new one' },
     ...base,
   ];
 }
@@ -511,7 +517,7 @@ export function notExpressedText(fields: readonly string[]): string | null {
   const words = fields.map(fieldWords);
   const list =
     words.length === 1 ? words[0] : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
-  return `Not saved on the variant: ${list}. A variant cannot change these yet; it keeps the base’s.`;
+  return `Not saved on the variant: ${list}. A variant cannot change these yet; it keeps the original recipe’s.`;
 }
 
 /** The body to save an import as a variant of a saved recipe. */
@@ -576,7 +582,7 @@ export function detailRows(proposal: VariantProposalOut, draft: Draft): DetailRo
   const added = proposal.operations.filter((op) => op.op === 'add_tag').length;
   if (added > 0) {
     // The operation has only the tag's id: the draft's tags name those it may be.
-    const names = (draft.tags ?? []).map((tag) => tag.name).join(', ');
+    const names = (draft.tags ?? []).flatMap((tag) => tag.name || []).join(', ');
     rows.push({ key: 'tags', text: `${counted(added, 'tag')} added, of: ${names}` });
   }
   return rows;
@@ -738,7 +744,7 @@ export function failureText(error: unknown, place: (index: number) => string = (
     at >= 0 && typeof index === 'number'
       ? place(index)
       : loc.includes('base_import')
-        ? 'The base: '
+        ? 'The original recipe: '
         : '';
   return `${where}${sentence(reason)}`;
 }

@@ -27,7 +27,8 @@
 }
 
 .region-actions button:disabled,
-.delete-variant button:disabled {
+.delete-variant button:disabled,
+.delete-variant button[aria-disabled='true'] {
   cursor: default;
   opacity: 0.45;
 }

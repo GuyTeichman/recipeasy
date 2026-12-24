@@ -1,5 +1,5 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
-import { TagInKind, type TagNodeOut } from '../api/generated/recipeasy.schemas';
+import { TagInKind } from '../api/generated/recipeasy.schemas';
 import { emptyTag, type TagDraft } from './draft';
 import type { FormTools } from './formTools';
 import { nameKey } from './names';
@@ -48,8 +48,10 @@ export function TagsSection({
 
 /**
  * One tag: its name, with the existing tags suggested as it is typed (#316), and its kind. A name an
- * existing tag has is that tag, so its kind is shown, not asked. Suggestions are plain buttons, as
- * the ingredient picker's; Down and Up move through them, Enter completes the name and Escape closes them.
+ * existing tag has is that tag, so its kind is shown, not asked. Any other text is no tag until its
+ * "Create tag" row is pressed: the draft's name stays empty, which no save accepts (#383).
+ * Suggestions are plain buttons, as the ingredient picker's; Down and Up move through them, Enter
+ * completes an existing name and Escape closes them.
  */
 export function TagRow({
   form,
@@ -62,31 +64,39 @@ export function TagRow({
   index: number;
   knownTags: KnownTags;
 }) {
-  const { draft, update, removeItem, field, describedBy, errorFor, itemErrors } = form;
+  const { draft, update, latest, removeItem, field, describedBy, errorFor, itemErrors } = form;
   const path = `tags.${tag.key}`;
   const nameField = field(`${path}.name`);
   const listId = `${nameField.id}-existing`;
   const newId = `${nameField.id}-new`;
   const [open, setOpen] = useState(false);
+  /** What was last typed that is no tag. It is in the box only while the draft's name is empty. */
+  const [typed, setTyped] = useState('');
+  const text = tag.name === '' ? typed : tag.name;
+  const noTagYet = tag.name === '' && nameKey(typed) !== '';
   // The kind a new tag gets: the cook's choice, kept while the typed name passes through an existing tag's.
   const [newKind, setNewKind] = useState(tag.kind);
   const row = useRef<HTMLLIElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
 
-  const change = (patch: Partial<TagDraft>) =>
+  const change = (patch: Partial<TagDraft>) => {
+    const now = latest();
     update(
-      { ...draft, tags: draft.tags.map((t) => (t.key === tag.key ? { ...t, ...patch } : t)) },
+      { ...now, tags: now.tags.map((t) => (t.key === tag.key ? { ...t, ...patch } : t)) },
       path,
     );
+  };
 
-  const existing = findTag(tags, tag.name);
+  const existing = findTag(tags, text);
   const isNew = complete && tag.name.trim() !== '' && existing === undefined;
   const added = new Set(draft.tags.filter((t) => t !== tag).map((t) => nameKey(t.name)));
   const choices = open
-    ? matchTags(tagChoices(tags), tag.name).filter((c) => !added.has(nameKey(c.tag.name)))
+    ? matchTags(tagChoices(tags), text).filter((c) => !added.has(nameKey(c.tag.name)))
     : [];
-  const showList = choices.length > 0;
+  // Offered as long as its text stops a save, wherever the cook went meanwhile.
+  const canCreate = noTagYet && (open || nameField['aria-invalid'] === true);
+  const showList = choices.length > 0 || canCreate;
 
   // Closed by a finished tap or a key pressed elsewhere, not on blur: that would move the button
   // being tapped below the list before the tap lands.
@@ -103,12 +113,19 @@ export function TagRow({
     };
   }, [open]);
 
+  // The tags came after the text was typed, and one of them has that name: it is that tag.
+  const arrived = noTagYet ? existing : undefined;
+  useEffect(() => {
+    if (arrived !== undefined) change({ name: typed, kind: arrived.kind });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, as the tag arrives
+  }, [arrived]);
+
   // Above the phone's keyboard and the form's Save bar.
   useEffect(() => {
     if (showList) list.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [showList, tag.name]);
+  }, [showList, text]);
 
-  const pick = (picked: TagNodeOut) => {
+  const pick = (picked: Pick<TagDraft, 'name' | 'kind'>) => {
     change({ name: picked.name, kind: picked.kind });
     input.current?.focus(); // before closing: focusing an empty box opens it
     setOpen(false);
@@ -120,7 +137,7 @@ export function TagRow({
       setOpen(false);
     } else if (event.key === 'Enter' && showList && event.target === input.current) {
       event.preventDefault(); // Enter never saves the form with tags on offer
-      const completed = completion(choices, tag.name);
+      const completed = completion(choices, text);
       if (completed) pick(completed);
     } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       const stops = [input.current, ...(list.current?.querySelectorAll('button') ?? [])];
@@ -145,12 +162,14 @@ export function TagRow({
             [describedBy(`${path}.name`), isNew && newId].filter(Boolean).join(' ') || undefined
           }
           aria-controls={showList ? listId : undefined}
-          value={tag.name}
+          value={text}
           onFocus={() => tag.name.trim() === '' && setOpen(true)}
           onClick={() => setOpen(true)}
           onChange={(event) => {
             const name = event.target.value;
-            change({ name, kind: findTag(tags, name)?.kind ?? newKind });
+            const found = findTag(tags, name);
+            setTyped(name);
+            change({ name: found === undefined ? '' : name, kind: found?.kind ?? newKind });
             setOpen(true);
           }}
         />
@@ -197,14 +216,14 @@ export function TagRow({
               : 'New tag: none has this name yet.'}
           </span>
         )}
-        {showList && <span className="sr-only"> {choices.length} found</span>}
+        {choices.length > 0 && <span className="sr-only"> {choices.length} found</span>}
       </span>
       {showList && (
         <ul
           ref={list}
           id={listId}
           className="picker-results tag-results"
-          aria-label={`Existing tags for tag ${index + 1}`}
+          aria-label={`Tags offered for tag ${index + 1}`}
           // Keep focus in the box, so a phone's keyboard stays up and the list still.
           onMouseDown={(event) => event.preventDefault()}
         >
@@ -215,6 +234,20 @@ export function TagRow({
               </button>
             </li>
           ))}
+          {canCreate && (
+            <li className="tag-create">
+              <button
+                type="button"
+                className="create"
+                onClick={() => pick({ name: typed.trim(), kind: tag.kind })}
+              >
+                {/* Without the whole list, whether a tag has this name is not known. */}
+                <span>
+                  {complete ? 'Create tag' : 'Use tag'} “<bdi>{typed.trim()}</bdi>”
+                </span>
+              </button>
+            </li>
+          )}
         </ul>
       )}
     </li>
