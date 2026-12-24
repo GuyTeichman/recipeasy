@@ -49,7 +49,70 @@ const rumGanache = { ...ganache, variantId: 'v-rum', variantName: 'With rum' };
 describe('useCatalogue', () => {
   it('finds a recipe by another name it is known by', async () => {
     const { search } = searching();
-    expect(await search('truffle')).toEqual([ganache]);
+    expect(await search('truffle')).toEqual([{ ...ganache, matchedAlias: 'Truffle glaze' }]);
+  });
+
+  const ingredient = (id: string, name: string, aliases: string[] = []) => ({ id, name, aliases });
+  const found = (items: Awaited<ReturnType<ReturnType<typeof searching>['search']>>) =>
+    items.map(({ name, variantName, matchedAlias }) =>
+      [name, variantName && `(${variantName})`, matchedAlias && `also ${matchedAlias}`]
+        .filter(Boolean)
+        .join(' '),
+    );
+
+  it('puts an exact name or alias first, then what starts with it, then what contains it', async () => {
+    const { search } = searchingWith({
+      'GET /api/ingredients': () => [
+        200,
+        [
+          ingredient('i-butter', 'Buttermilk'),
+          ingredient('i-choc', 'Milk chocolate'),
+          ingredient('i-whole', 'Whole milk', ['Milk', 'full-fat milk']),
+          ingredient('i-oat', 'Oat drink', ['oat milk']),
+          ingredient('i-flour', 'Plain flour'),
+        ],
+      ],
+    });
+    expect(found(await search('milk'))).toEqual([
+      'Whole milk also Milk',
+      'Milk chocolate',
+      'Buttermilk',
+      'Oat drink also oat milk',
+    ]);
+    // The name says it as well as the alias does: nothing to add.
+    expect(found(await search('whole'))).toEqual(['Whole milk']);
+  });
+
+  it('ranks ingredients, recipes and variants together', async () => {
+    const { search } = searchingWith(
+      {
+        'GET /api/ingredients': () => [
+          200,
+          [ingredient('i-gum', 'Vegan ganache gum'), ingredient('i-mix', 'Ganache mix')],
+        ],
+      },
+      undefined,
+      { variants: true },
+    );
+    expect(found(await search('vegan ganache'))).toEqual([
+      'Ganache (Vegan ganache)',
+      'Vegan ganache gum',
+    ]);
+    expect(found(await search('ganache')).slice(0, 3)).toEqual([
+      'Ganache',
+      'Ganache mix',
+      'Ganache (Deep one)',
+    ]);
+  });
+
+  it('finds a recipe’s variants by the recipe’s other name, which it says', async () => {
+    const { search } = searching(undefined, { variants: true });
+    expect(found(await search('truffle glaze'))).toEqual([
+      'Ganache also Truffle glaze',
+      'Ganache (Deep one) also Truffle glaze',
+      'Ganache (Vegan ganache) also Truffle glaze',
+      'Ganache (With rum) also Truffle glaze',
+    ]);
   });
 
   it('finds a variant by its name, as its base recipe with that variant', async () => {
@@ -91,8 +154,8 @@ describe('useCatalogue', () => {
       { variants: true },
     );
     expect(await search('ganache')).toEqual([
-      { kind: 'ingredient', id: 'i-gum', name: 'Ganache gum', aliases: [] },
       ganache,
+      { kind: 'ingredient', id: 'i-gum', name: 'Ganache gum', aliases: [] },
     ]);
     // Asked once: retrying would hold back the results it has.
     expect(calls.filter((call) => call.path === '/api/variants')).toHaveLength(1);

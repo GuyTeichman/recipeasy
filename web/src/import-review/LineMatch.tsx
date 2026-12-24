@@ -79,10 +79,18 @@ export function LineMatch({
                       pick({ kind: 'ingredient', id: candidate.id, name: candidate.name })
                     }
                   >
-                    <bdi>{candidate.name}</bdi>
-                    {candidate.score < 1 && (
-                      <span className="muted"> · {Math.floor(candidate.score * 100)}% alike</span>
-                    )}
+                    {/* One child: the button is a flex box, which drops the spaces between its children. */}
+                    <span>
+                      <bdi>{candidate.name}</bdi>
+                      {candidate.score < 1 && (
+                        <>
+                          {' '}
+                          <span className="muted">
+                            · {Math.floor(candidate.score * 100)}% alike
+                          </span>
+                        </>
+                      )}
+                    </span>
                   </button>
                 </li>
               ))}

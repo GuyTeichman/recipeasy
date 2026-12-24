@@ -31,6 +31,7 @@ import {
   titleProblem,
   validateDraft,
 } from '../recipe-form/draft';
+import { amountInWords } from '../recipe-form/amountText';
 import { RECIPE_FIELDS, RECIPE_PATHS } from '../recipe-form/fields';
 import { photoErrorText } from '../recipe-form/photoChanges';
 import { FormErrors } from '../recipe-form/RecipeForm';
@@ -639,8 +640,8 @@ function stepLabel(step: RecipeOut['steps'][number], index: number) {
 
 /** "200 g butter" for a base line, to choose a new target by. */
 function lineLabel(line: RecipeOut['lines'][number], titles: (id: string) => string | null) {
-  const amount =
-    line.quantity_text ?? (line.quantity !== null ? `${line.quantity} ${line.unit ?? ''}` : '');
+  const typed = line.quantity_text ?? (line.quantity !== null ? String(line.quantity) : '');
+  const amount = typed && amountInWords(typed, line.unit);
   const name =
     line.ingredient_name ?? (line.sub_recipe_id ? titles(line.sub_recipe_id) : null) ?? 'a line';
   return [amount.trim(), name].filter(Boolean).join(' ');

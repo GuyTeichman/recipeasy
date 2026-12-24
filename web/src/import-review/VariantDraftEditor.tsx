@@ -429,6 +429,7 @@ export function VariantDraftEditor({
                   units={units}
                   catalogue={catalogue}
                   readQuantity={readQuantity}
+                  amountsAsTyped
                   lineHint={(line, choose) => (
                     <LineReview
                       line={line}

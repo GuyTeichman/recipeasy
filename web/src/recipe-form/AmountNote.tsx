@@ -16,8 +16,8 @@ export const READ_DELAY_MS = 300;
 const formatAmount = (quantity: number) => String(Number(quantity.toPrecision(6)));
 
 /**
- * A quiet note under a line's amount saying what the line will store ("= 3 g"), so the cook sees
- * the number behind text such as "1/2 tsp (3g)"; or that it stores no number ("a pinch"), so the
+ * A quiet note under a line's amount saying what the line will store ("= 3 g") where the text does
+ * not say just that itself, so the cook sees the number behind text such as "1/2 tsp (3g)"; or that it stores no number ("a pinch"), so the
  * line will not scale; or why the server would refuse the text. An unchanged amount's number is
  * the one already known (stored, or the import's). An edited one is the server's own reading
  * (domain/ranges.py), in the line's unit, so the form never guesses how the backend reads numbers.
@@ -30,6 +30,7 @@ export function AmountNote({
   subRecipe,
   unit,
   labelFor,
+  asTyped,
   known,
   readQuantity,
   chooseUnit,
@@ -43,6 +44,8 @@ export function AmountNote({
   unit: string | null;
   /** How the note names a unit ("g", "cup (US)"); null for a bare count. */
   labelFor: (unit: string | null) => string | null;
+  /** Whether the text already says this number, in the line's unit: then the note does not. */
+  asTyped: (quantity: number) => boolean;
   /** The number that goes with the text while it is unchanged; undefined once it is edited. */
   known: number | null | undefined;
   readQuantity: ReadQuantity;
@@ -86,7 +89,7 @@ export function AmountNote({
   const unitLabel = labelFor(unit);
   const amount = (quantity: number) =>
     `${formatAmount(quantity)}${unitLabel === null ? '' : ` ${unitLabel}`}`;
-  const stores = (quantity: number) => `= ${amount(quantity)}`;
+  const stores = (quantity: number) => (asTyped(quantity) ? null : `= ${amount(quantity)}`);
   let message: string | null = null;
   let offered: string | null = null;
   let another: string | null = null; // what the text gives now, where that is not the known number

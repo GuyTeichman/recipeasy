@@ -31,6 +31,8 @@ export interface FieldTools {
   /** The ids that describe an input: its error, then its note. */
   describedBy: (path: string) => string | undefined;
   noteFor: (path: string) => ReactNode;
+  /** Whether an input has a note. */
+  noted: (path: string) => boolean;
   /** Under an input: its error, then its note. */
   errorFor: (path: string) => ReactNode;
   /** An item's errors that have no input of their own: on the item itself, or on a field not shown. */
@@ -122,5 +124,7 @@ export function fieldTools(
     ) : null;
   };
 
-  return { errors, field, describedBy, noteFor, errorFor, itemErrors };
+  const noted = (path: string) => path in fieldNotes;
+
+  return { errors, field, describedBy, noteFor, noted, errorFor, itemErrors };
 }

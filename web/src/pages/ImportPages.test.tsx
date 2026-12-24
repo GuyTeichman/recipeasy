@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Draft, ImportJobOut, RecipeOut } from '../api/generated/recipeasy.schemas';
 import { NOT_READ_ERROR } from '../import-review/review';
 import { type Call, fakeApi, type Routes } from '../test/fakeApi';
+import { openMore } from '../test/lines';
 import { renderApp, stubFetch } from '../test/render';
 import { settled } from '../test/settled';
 import { UNITS } from '../test/units';
@@ -485,6 +486,17 @@ describe('import review page', () => {
     expect(calls.some((c) => c.path === '/api/ingredients' && c.method === 'POST')).toBe(false);
   });
 
+  it('leaves an amount as typed: a variant’s card in the review says it by its words alone', async () => {
+    fakeApi(reviewRoutes());
+    renderApp('/imports/j1');
+    await screen.findByRole('heading', { name: 'Ingredients' });
+    const amount = within(ingredient(1)).getByLabelText('Amount');
+    fireEvent.change(within(ingredient(1)).getByLabelText('Unit'), { target: { value: 'g' } });
+    fireEvent.change(amount, { target: { value: '80 g' } });
+    fireEvent.blur(amount);
+    expect(amount).toHaveValue('80 g');
+  });
+
   it('shows an imported dual-unit amount as its precise measure, and sends an edit for the server to read in the line unit', async () => {
     // The line as the parser drafts "Salt 1/2 tsp (3g)": the bracketed 3 g kept in g, its leading number ½.
     const salt = {
@@ -516,7 +528,9 @@ describe('import review page', () => {
     const line = ingredient(1);
     expect(within(line).getByLabelText('Amount')).toHaveValue('3');
     expect(within(line).getByText('From the original: 1/2 tsp (3g)')).toBeInTheDocument();
-    expect(within(line).getByRole('status')).toHaveTextContent('= 3 g');
+    // "3" in g is what is stored: the note has nothing to add.
+    expect(within(line).getByLabelText('Unit')).toHaveValue('g');
+    expect(within(line).getByRole('status')).toBeEmptyDOMElement();
 
     fireEvent.change(within(line).getByLabelText('Amount'), {
       target: { value: '1/2 tsp (3 g)' },
@@ -595,8 +609,10 @@ describe('import review page', () => {
     );
     // Picked again: Pâté. The tick was for Pâte, so Pâté's offer starts unticked.
     fireEvent.click(within(ingredient(2)).getByRole('button', { name: /^Change the ingredient/ }));
-    fireEvent.change(within(ingredient(2)).getByRole('searchbox'), { target: { value: 'pâté' } });
-    fireEvent.click(await within(ingredient(2)).findByRole('button', { name: 'Pâté' }));
+    fireEvent.change(within(ingredient(2)).getByRole('combobox', { name: 'Ingredient' }), {
+      target: { value: 'pâté' },
+    });
+    fireEvent.click(await within(ingredient(2)).findByRole('option', { name: 'Pâté' }));
     expect(
       within(ingredient(2)).getByRole('checkbox', { name: 'Remember “pate” as Pâté' }),
     ).not.toBeChecked();
@@ -832,6 +848,7 @@ describe('import review page', () => {
       ),
     );
     fireEvent.change(within(ingredient(1)).getByLabelText('Amount'), { target: { value: '80 g' } });
+    openMore(1);
     fireEvent.click(screen.getByRole('button', { name: 'Remove line 1' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
     await waitFor(() => expect(calls.some((c) => c.path === '/api/imports/j1/save')).toBe(true));
@@ -2184,6 +2201,7 @@ describe('recipes offered for an assembly line', () => {
     );
     expect(calls.some((c) => c.path === '/api/imports/j1/save')).toBe(false);
 
+    openMore(2);
     fireEvent.click(screen.getByRole('button', { name: 'Remove line 2' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-new'));

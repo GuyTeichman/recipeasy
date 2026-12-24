@@ -10,7 +10,7 @@ export const UNITS: UnitOut[] = [
     label: 'cup (US)',
     system: 'us',
     dimension: 'volume',
-    aliases: ['cup', 'cups', 'us cup'],
+    aliases: ['cup', 'cups', 'c', 'us cup'],
   },
   {
     name: 'us_pint',

@@ -4,6 +4,7 @@
  * (stale) operation in plain words. Pure: names are looked up through the functions passed in.
  */
 import type { StaleOperationOut } from '../api/generated/recipeasy.schemas';
+import { amountInWords } from '../recipe-form/amountText';
 import type { Operation } from './patch';
 
 /** How an item of the variant differs from the base. */
@@ -131,15 +132,10 @@ interface Body {
 
 const shorten = (text: string) => (text.length > 40 ? `${text.slice(0, 40).trimEnd()}…` : text);
 
-/** "“120 g margarine”": a line body as typed, with its ingredient or sub-recipe named if known. */
+/** "“120 g margarine”": a line body's amount and unit, with its ingredient or sub-recipe named if known. */
 function lineWords(body: Body, names: Names): string {
-  const amount =
-    body.quantity_text ??
-    (body.quantity != null && body.unit && body.unit !== 'x'
-      ? `${body.quantity} ${body.unit}`
-      : body.quantity != null
-        ? String(body.quantity)
-        : null);
+  const typed = body.quantity_text ?? (body.quantity != null ? String(body.quantity) : null);
+  const amount = typed && amountInWords(typed, body.unit);
   const name =
     body.ingredient_id != null
       ? names.ingredient(body.ingredient_id)

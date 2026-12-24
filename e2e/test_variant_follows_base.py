@@ -23,7 +23,7 @@ def lines_of(page: Page):
 def pick_ingredient(page: Page, line: int, name: str) -> None:
     item = page.get_by_role('listitem', name=f'Ingredient {line}')
     item.get_by_placeholder('Search ingredients').fill(name)
-    page.get_by_role('list', name=f'Matches for line {line}').get_by_role('button', name=name, exact=True).click()
+    page.get_by_role('listbox', name=f'Matches for line {line}').get_by_role('option', name=name, exact=True).click()
 
 
 def test_a_variant_made_in_its_editor_follows_a_later_base_edit(page: Page, server):

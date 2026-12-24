@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { UnitOut } from '../api/generated/recipeasy.schemas';
 import { findUnit, groupUnits, isMultiple, MULTIPLE } from './units';
 
@@ -35,7 +35,25 @@ export function UnitPicker({
   const known = value === null ? null : findUnit(units, value);
   // Only a sub-recipe line offers the multiple; on any other line it is just typed text.
   const multiple = allowMultiple && value !== null && isMultiple(value);
-  const [typing, setTyping] = useState(value !== null && known === null && !multiple);
+  const freeText = value !== null && known === null && !multiple;
+  const [typing, setTyping] = useState(freeText);
+  // Set from outside (by the amount's text): show that unit, not a box opened for typing another.
+  const [shown, setShown] = useState(value);
+  if (value !== shown) {
+    setShown(value);
+    setTyping(freeText);
+  }
+  const change = (unit: string | null) => {
+    setShown(unit);
+    onChange(unit);
+  };
+  // Choosing "Other" goes on to typing it.
+  const typedInput = useRef<HTMLInputElement>(null);
+  const focusTyped = useRef(false);
+  useLayoutEffect(() => {
+    if (focusTyped.current) typedInput.current?.focus();
+    focusTyped.current = false;
+  });
   const selected = typing
     ? OTHER
     : value === null
@@ -56,11 +74,12 @@ export function UnitPicker({
           if (next === OTHER) {
             // Start the typed unit empty rather than with the canonical name just left.
             setTyping(true);
-            onChange(null);
+            focusTyped.current = true;
+            change(null);
             return;
           }
           setTyping(false);
-          onChange(next === '' ? null : next);
+          change(next === '' ? null : next);
         }}
       >
         <option value="">No unit</option>
@@ -78,12 +97,13 @@ export function UnitPicker({
       </select>
       {typing && (
         <input
+          ref={typedInput}
           type="text"
           dir="auto"
           aria-label={`Unit of ${lineLabel}, typed`}
           value={value ?? ''}
-          placeholder="e.g. handful"
-          onChange={(event) => onChange(event.target.value === '' ? null : event.target.value)}
+          placeholder="e.g. jar"
+          onChange={(event) => change(event.target.value === '' ? null : event.target.value)}
         />
       )}
     </span>

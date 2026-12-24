@@ -27,7 +27,7 @@ export function SubRecipeVariantSelect({
   const id = `f-lines-${line.key}-variant`;
   const known = listed.some((variant) => variant.id === item.variantId);
   return (
-    <div className="field">
+    <div className="field line-variant">
       <label htmlFor={id}>Variant</label>
       <select
         id={id}

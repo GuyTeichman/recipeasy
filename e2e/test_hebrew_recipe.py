@@ -30,7 +30,7 @@ def add_line(page: Page, number: int, amount: str, unit: str, name: str, *, type
     else:
         line.get_by_label('Unit').select_option(unit)
     line.get_by_placeholder('Search ingredients').fill(name)
-    page.get_by_role('list', name=f'Matches for line {number}').get_by_role('button', name=name, exact=True).click()
+    page.get_by_role('listbox', name=f'Matches for line {number}').get_by_role('option', name=name, exact=True).click()
 
 
 def test_a_hebrew_recipe_reads_from_the_right_with_its_amounts_in_order(page: Page, server):

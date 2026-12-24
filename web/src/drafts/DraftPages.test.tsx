@@ -143,7 +143,7 @@ describe('offline, the recipe editors keep a draft on the device', () => {
     fireEvent.change(await screen.findByLabelText('Ingredient'), {
       target: { value: 'vegan ganache' },
     });
-    fireEvent.click(await screen.findByRole('button', { name: 'Ganache (Vegan ganache)' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Ganache (Vegan ganache)' }));
 
     const select = await screen.findByLabelText('Variant of Ganache on line 1');
     await waitFor(() => expect(select).toHaveDisplayValue('Vegan ganache'));

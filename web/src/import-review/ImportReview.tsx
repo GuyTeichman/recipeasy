@@ -445,6 +445,7 @@ export function ImportReview({
                 ...reviewErrors(activeMarks(review.marks, initial, draft, checked)),
                 ...(unplaced !== null && { step_photos: PLACE_BEFORE_SAVING }),
               })}
+              amountsAsTyped
               lineHint={(line, choose) => (
                 <LineReview
                   line={line}
