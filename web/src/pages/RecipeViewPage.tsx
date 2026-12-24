@@ -211,7 +211,6 @@ export function RecipeViewPage() {
     : `/recipes/${recipe.id}/edit`;
   const scaleQuery = scaleToParams(scale, new URLSearchParams()).toString();
   const extraTarget = scale?.kind === 'yield' && scale.unit !== undefined;
-  const showsScale = loaded && !view.isError;
   const shoppingPath = `${pagePath(recipe.id, asVariant?.variant.id)}/shopping-list${scaleQuery ? `?${scaleQuery}` : ''}`;
 
   const showChart = (view: View) =>
@@ -293,14 +292,13 @@ export function RecipeViewPage() {
       <header className="recipe-header">
         <div className="recipe-actions">
           {/* Onto the list across several recipes, at the scale shown, keeping what is on it already.
-              The list keeps a target in the main yield only: one in an extra yield goes as the factor
-              shown, so only once the page shows that target (not while it loads, nor once refused). */}
-          {!(extraTarget && !showsScale) && (
+              Not a target in an extra yield that this page could not use: the list could not either. */}
+          {!(extraTarget && view.isError) && (
             <Link
               to={addPath({
                 recipeId: recipe.id,
                 variantId: asVariant?.variant.id ?? null,
-                scale: extraTarget ? { kind: 'factor', value: recipe.factor } : scale,
+                scale,
               })}
               state={{ title }}
               className="button-link"

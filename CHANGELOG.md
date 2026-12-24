@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- A shopping list can be scaled to any of a recipe's yields, as the recipe page can (#342): "24 cupcakes" of a cake that makes 2 layers or 18 cupcakes, on the recipe's own list and for each recipe on the list across several. "Add to list" keeps such a target as it is, "makes 24 cupcakes", instead of turning it into a factor.
+
 ## [0.7.1] - 2026-12-24
 
 ### Added

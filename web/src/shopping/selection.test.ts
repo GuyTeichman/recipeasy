@@ -71,6 +71,33 @@ describe('one chosen recipe in a URL', () => {
   });
 });
 
+describe('a target in one of the extra yields (#342)', () => {
+  const target = (unit: string): Chosen => ({
+    recipeId: R1,
+    variantId: V1,
+    scale: { kind: 'yield', value: 36, unit },
+  });
+
+  it('is kept with its unit, whatever the unit is written with', () => {
+    expect(encodeChosen(target('cupcakes'))).toBe(`${R1}_${V1}_y36_ucupcakes`);
+    for (const unit of ['cupcakes', 'big cookies', '9_inch_x2', '8″ layers', 'עוגיות', V1]) {
+      const params = chosenToParams([target(unit), dip], new URLSearchParams());
+      expect(chosenFromParams(new URLSearchParams(params.toString()))).toEqual([target(unit), dip]);
+    }
+    expect(toRequest([target('cupcakes')], 'metric_weight').recipes).toEqual([
+      { recipe_id: R1, variant_id: V1, yield_amount: 36, yield_unit: 'cupcakes' },
+    ]);
+  });
+
+  it('is refused when it is not whole, never read as the main yield', () => {
+    expect(decodeChosen(`${R1}_y36_u`)).toBeNull();
+    expect(decodeChosen(`${R1}_y36_u `)).toBeNull();
+    expect(decodeChosen(`${R1}_y36_cupcakes`)).toBeNull();
+    expect(decodeChosen(`${R1}_x2_ucupcakes`)).toBeNull(); // a unit for a factor
+    expect(decodeChosen(`${R1}_ucupcakes`)).toBeNull();
+  });
+});
+
 describe('the chosen recipes in a page URL', () => {
   it('keeps their order and repeats, and drops only the unreadable ones', () => {
     const params = new URLSearchParams();
