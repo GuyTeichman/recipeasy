@@ -196,6 +196,9 @@ def test_equipment_with_its_size_in_a_bracket_is_no_ingredient(client):
         'מתבלים במלח ופלפל (5 גרם)',
         'הוסיפו חמאה מומסת (50 גרם)',
         'להוסיף חמאה מומסת (50 גרם)',
+        'ומוסיפים סוכר (50 גרם)',
+        'יש להוסיף סוכר לבן (50 גרם)',
+        'שוברים שוקולד מריר (100 גרם)',
     ],
 )
 def test_a_first_step_right_under_the_list_is_no_ingredient(client, step):
@@ -204,3 +207,14 @@ def test_a_first_step_right_under_the_list_is_no_ingredient(client, step):
     draft = post(client, '/api/imports/text', {'text': text})['draft']
     assert [line['text'] for line in draft['lines']] == ['200 g flour', '2 eggs']
     assert [line['text'] for line in draft['steps']] == [step, 'Bake it all for an hour.']
+
+
+@pytest.mark.parametrize(
+    'line', ['Glaze for the cake', 'Grease and flour', 'Chop suey mix for serving', 'Crush nuts for the top']
+)
+def test_a_line_with_no_amount_that_starts_like_a_step_stays_in_the_list(client, line):
+    # The verbs that tell a step with a bracketed amount do not end a list where there is none.
+    text = f'Invented cake\nIngredients\n200 g flour\n2 eggs\n{line}\nsalt\n\nBake it all for an hour.'
+    draft = post(client, '/api/imports/text', {'text': text})['draft']
+    assert [read['text'] for read in draft['lines']] == ['200 g flour', '2 eggs', line, 'salt']
+    assert [step['text'] for step in draft['steps']] == ['Bake it all for an hour.']

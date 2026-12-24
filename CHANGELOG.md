@@ -7,7 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
-- An import reads more amounts written in brackets (#438). "Cream (200 ml)" is 200 ml of cream; it used to come in with no amount. "1 cup cream (200 ml)", where the two do not match, is 200 ml, since the metric figure is the more precise one; it used to come in with neither. "1 can tomatoes (400 g)" is 400 g of tomatoes, not 1 can, and so is one tub, packet or other container (מיכל, גביע, פחית), wherever its amount stands; two cans are still counted. All of these are marked to check. "3⅓ cups flour (14.6 oz / 423 g)" is 423 g: a bracket that says one amount in two units that agree gives its metric one, where it used to go to the note.
+- An import reads more amounts written in brackets (#438). "Cream (200 ml)" is 200 ml of cream; it used to come in with no amount. "1 cup cream (200 ml)", where the two do not match, is 200 ml, since the metric figure is the more precise one; it used to come in with neither. "1 can tomatoes (400 g)" is 400 g of tomatoes, not 1 can, and so is one tub, packet or other container (מיכל, גביע, פחית), with the amount in a bracket or right after the name; two cans are still counted. All of these are marked to check. "3⅓ cups flour (14.6 oz / 423 g)" is 423 g: a bracket that says one amount in two units that agree gives its metric one, where it used to go to the note.
 - An import reads Hebrew units written without their marks, or with a single one: מל, מ'ל, גר, קג, ק'ג and ל' (#438).
 
 ## [0.7.0] - 2026-12-24

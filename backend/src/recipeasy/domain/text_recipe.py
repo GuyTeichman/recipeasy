@@ -174,34 +174,24 @@ _STEP_VERBS = frozenset(
             'serve',
             'sift',
         ),
-        *('simmer', 'sprinkle', 'stir', 'transfer', 'whisk', 'brush', 'dust', 'glaze'),
-        # Not "slice", "line", "peel", "squeeze", "spread" or "garnish", which start ingredients too ("slice of bread").
-        *('season', 'dissolve', 'toss', 'grease', 'chop', 'scatter', 'coat', 'soak', 'strain', 'arrange', 'marinate'),
-        *('mash', 'crush', 'grate', 'return'),
-        # Hebrew steps say "we add", "add" or "to add".
-        *('מוסיפים', 'מערבבים', 'יוצקים', 'שופכים', 'מקציפים', 'טורפים', 'ממיסים', 'מקפלים', 'לשים', 'מחממים'),
-        *('מבשלים', 'מרתיחים', 'אופים', 'מפזרים', 'מניחים', 'מורחים', 'מנפים', 'מכניסים', 'מעבירים', 'מברישים'),
-        *('מתבלים', 'מכסים', 'מסננים', 'משמנים', 'קוצצים', 'חותכים', 'פורסים', 'מגררים', 'מגישים', 'מטגנים', 'מקררים'),
-        *(
-            'הוסיפו',
-            'ערבבו',
-            'יצקו',
-            'שפכו',
-            'הקציפו',
-            'טרפו',
-            'המיסו',
-            'קפלו',
-            'חממו',
-            'בשלו',
-            'הרתיחו',
-            'אפו',
-            'פזרו',
-        ),
-        *('הניחו', 'מרחו', 'נפו', 'הכניסו', 'העבירו', 'הברישו', 'תבלו', 'כסו', 'סננו', 'שמנו', 'קצצו', 'חתכו', 'הגישו'),
-        *('להוסיף', 'לערבב', 'ליצוק', 'לשפוך', 'להקציף', 'לטרוף', 'להמיס', 'לקפל', 'לחמם', 'לבשל', 'להרתיח', 'לאפות'),
-        *('לפזר', 'להניח', 'למרוח', 'לנפות', 'להכניס', 'להעביר', 'להבריש', 'לתבל', 'לכסות', 'לסנן', 'לשמן', 'לקצוץ'),
-        *('לחתוך', 'להגיש', 'ללוש'),
+        *('simmer', 'sprinkle', 'stir', 'transfer', 'whisk'),
     }
+)
+# More of them, asked only of a line whose one amount is in a bracket ("Season with salt (5 g)"): without an amount,
+# "Glaze for the cake" is a line of the list. Not "slice", "peel" or "spread", which start ingredients too.
+_BRACKET_STEP_VERBS = _STEP_VERBS | frozenset(
+    (
+        'brush dust glaze season dissolve toss grease chop scatter coat soak strain arrange marinate mash crush grate '
+        'return '
+        # Hebrew steps say "we add", "add" or "to add".
+        'מוסיפים מערבבים יוצקים שופכים מקציפים טורפים ממיסים מקפלים לשים מחממים מבשלים מרתיחים אופים מפזרים מניחים '
+        'מורחים מנפים מכניסים מעבירים מברישים מתבלים מכסים מסננים משמנים קוצצים חותכים פורסים מגררים מגישים מטגנים '
+        'מקררים שוברים '
+        'הוסיפו ערבבו יצקו שפכו הקציפו טרפו המיסו קפלו חממו בשלו הרתיחו אפו פזרו הניחו מרחו נפו הכניסו העבירו הברישו '
+        'תבלו כסו סננו שמנו קצצו חתכו הגישו שברו '
+        'להוסיף לערבב ליצוק לשפוך להקציף לטרוף להמיס לקפל לחמם לבשל להרתיח לאפות לפזר להניח למרוח לנפות להכניס '
+        'להעביר להבריש לתבל לכסות לסנן לשמן לקצוץ לחתוך להגיש ללוש לשבור'
+    ).split()
 )
 _STEP_WORDS = frozenset(
     {
@@ -383,9 +373,16 @@ def _is_instruction(line: str) -> bool:
 
 
 def _starts_with_verb(line: str) -> bool:
-    """Whether a line starts as a step does: "Dust with flour (20 g)", not "Blend of spices (20 g)"."""
+    """Whether a line starts as a step does: "Dust with flour (20 g)", not "Blend of spices (20 g)".
+
+    Hebrew writes "and" onto the verb ("ומוסיפים"), and "one should" before it ("יש להוסיף").
+    """
     words = re.findall(r'[^\W\d_]+', line.casefold())
-    return bool(words) and words[0] in _STEP_VERBS and not (len(words) > 1 and words[1] in _NOT_STEP_SECOND)
+    if words[:1] == ['יש']:
+        words = words[1:]
+    if not words or (len(words) > 1 and words[1] in _NOT_STEP_SECOND):
+        return False
+    return words[0] in _BRACKET_STEP_VERBS or words[0].removeprefix('ו') in _BRACKET_STEP_VERBS
 
 
 def _is_heading(line: str) -> bool:

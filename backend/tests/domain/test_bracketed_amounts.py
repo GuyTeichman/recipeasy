@@ -173,7 +173,7 @@ def test_a_bracket_saying_one_amount_twice_follows_the_other_rules_too(text, exp
     'bracket',
     [
         '200 g / 1 cup',  # a weight and a volume
-        '7 oz / 200 ml',
+        '7 oz / 400 ml',  # neither a weight and a volume, nor 7 fl oz (207 ml)
         '14 oz / 1 lb',  # neither is metric
         '100 g or 150 g',  # a choice, not one amount said twice
         '1 kg, 200 g',  # a sum
@@ -285,6 +285,28 @@ def test_other_amounts_that_contradict_each_other_are_not_chosen_between(text):
         ('1 x 400g tin chopped tomatoes', ('1 tin (400g)', 400, 'g', 'chopped tomatoes', None), ('1 tin', 1, 'tin')),
         ('1 400 g can tomatoes', ('1 can (400 g)', 400, 'g', 'tomatoes', None), ('1 can', 1, 'can')),
         ('a 400 g can of tomatoes', ('a can (400 g)', 400, 'g', 'tomatoes', None), ('a can', 1, 'can')),
+        ('1 x 400g/14oz tin tomatoes', ('1 tin (400g)', 400, 'g', 'tomatoes', None), ('1 tin', 1, 'tin')),
+        ('1 400g/14oz can tomatoes', ('1 can (400g)', 400, 'g', 'tomatoes', None), ('1 can', 1, 'can')),
+        # An "oz" beside millilitres is a fluid ounce where that agrees: 13.5 x 29.57 = 399 ml.
+        (
+            '1 can coconut milk (13.5 oz / 400 ml)',
+            ('1 can (400 ml)', 400, 'ml', 'coconut milk', None),
+            ('1 can', 1, 'can'),
+        ),
+        ('1 can tomatoes (400 g).', ('1 can (400 g)', 400, 'g', 'tomatoes', None), ('1 can', 1, 'can')),
+        # Name first, with a note in a bracket of its own.
+        (
+            'Coconut milk 1 can (400 ml) (full fat)',
+            ('1 can (400 ml)', 400, 'ml', 'Coconut milk', 'full fat'),
+            ('1 can', 1, 'can'),
+        ),
+        ('Butter 1 pack (250 g) (softened)', ('1 pack (250 g)', 250, 'g', 'Butter', 'softened'), ('1 pack', 1, 'pack')),
+        ('Beans 1 can (drained) (400 g)', ('1 can (400 g)', 400, 'g', 'Beans', 'drained'), ('1 can', 1, 'can')),
+        (
+            'עגבניות 1 פחית (400 גרם) (קצוצות)',
+            ('1 פחית (400 גרם)', 400, 'g', 'עגבניות', 'קצוצות'),
+            ('1 פחית', 1, 'פחית'),
+        ),
         # With no number the name is to check too.
         ('can of tomatoes (400 g)', ('can (400 g)', 400, 'g', 'tomatoes', None), ('can', 1, 'can')),
         ('פחית קרם קוקוס (400 מ"ל)', ('פחית (400 מ"ל)', 400, 'ml', 'קרם קוקוס', None), ('פחית', 1, 'פחית')),
@@ -310,9 +332,11 @@ def test_one_container_with_its_metric_amount_is_that_much(text, expected, alter
         ('can tomatoes (400 g)', ('400 g', 400, 'g', 'can tomatoes', None)),
         ('Large tub yogurt (500 g)', ('500 g', 500, 'g', 'Large tub yogurt', None)),
         ('tub cream 200 ml', ('200 ml', 200, 'ml', 'tub cream', None)),
+        ('cans tomatoes (400 g)', ('400 g', 400, 'g', 'cans tomatoes', None)),
+        ('גביעים יוגורט (150 גרם)', ('150 גרם', 150, 'g', 'גביעים יוגורט', None)),
     ],
 )
-def test_an_english_container_word_with_no_count_stays_in_the_name_to_check(text, expected):
+def test_a_container_word_with_no_count_stays_in_the_name_to_check(text, expected):
     # "Pack choi" is a cabbage: only a count or an "of" says the word is a container.
     assert read(text) == expected
     assert parse_ingredient_line(text).confidence['name'] is Confidence.MEDIUM
@@ -322,12 +346,14 @@ def test_an_english_container_word_with_no_count_stays_in_the_name_to_check(text
 @pytest.mark.parametrize(
     ('text', 'expected'),
     [
-        ('מיכל שמנת מתוקה 250 מ"ל', ('250 מ"ל', 250, 'ml', 'שמנת מתוקה', None)),
-        ('גביע שמנת חמוצה 200 מ"ל', ('200 מ"ל', 200, 'ml', 'שמנת חמוצה', None)),
-        ('גביע יוגורט 150 גרם', ('150 גרם', 150, 'g', 'יוגורט', None)),
-        ('מיכל שמנת מתוקה - 250 מ"ל', ('250 מ"ל', 250, 'ml', 'שמנת מתוקה', None)),
-        ("גביע קוטג' 250 גרם", ('250 גרם', 250, 'g', "קוטג'", None)),
-        ('חבילה חמאה 200 גרם', ('200 גרם', 200, 'g', 'חמאה', None)),
+        ('מיכל שמנת מתוקה 250 מ"ל', ('מיכל (250 מ"ל)', 250, 'ml', 'שמנת מתוקה', None)),
+        ('גביע שמנת חמוצה 200 מ"ל', ('גביע (200 מ"ל)', 200, 'ml', 'שמנת חמוצה', None)),
+        ('גביע יוגורט 150 גרם', ('גביע (150 גרם)', 150, 'g', 'יוגורט', None)),
+        ('מיכל שמנת מתוקה - 250 מ"ל', ('מיכל (250 מ"ל)', 250, 'ml', 'שמנת מתוקה', None)),
+        ("גביע קוטג' 250 גרם", ('גביע (250 גרם)', 250, 'g', "קוטג'", None)),
+        ('חבילה חמאה 200 גרם', ('חבילה (200 גרם)', 200, 'g', 'חמאה', None)),
+        ('1 pack butter, 50 g', ('1 pack (50 g)', 50, 'g', 'butter', None)),
+        ('1 can tomatoes 400 g (chopped)', ('1 can (400 g)', 400, 'g', 'tomatoes', 'chopped')),
         # A tub and a half: the whole text before the amount stays the name, to check.
         ('מיכל וחצי שמנת 250 מ"ל', ('250 מ"ל', 250, 'ml', 'מיכל וחצי שמנת', None)),
     ],
@@ -355,6 +381,9 @@ def test_a_container_with_its_amount_after_the_name_keeps_the_amount(text, expec
         ('2 x 400 g cans tomatoes', ('2 x 400 g cans', 2, 'cans', 'tomatoes', None), set()),
         ('1 x 14 oz can tomatoes', ('1 x 14 oz can', 1, 'can', 'tomatoes', None), set()),
         ('1 x 400 g can beans (240 g)', ('1 x 400 g can', 1, 'can', 'beans', '240 g'), set()),  # which of the two?
+        # An amount further on is not the container's.
+        ('1 bag potatoes, cut into 50 g', ('1 bag', 1, 'bag', 'potatoes', 'cut into 50 g'), set()),
+        ('1 can beans in 100 ml', ('1 can', 1, 'can', 'beans in 100 ml', None), {'name'}),
         # A tub with no amount beside it is no unit: its word may be the food's, or no ingredient at all.
         ('3 גביעי גלידה', ('3', 3, None, 'גביעי גלידה', None), {'unit', 'name'}),
         ('גביע קינוח', (None, None, None, 'גביע קינוח', None), {'quantity'}),
@@ -367,6 +396,21 @@ def test_other_containers_and_counts_read_as_before(text, expected, confidence):
     levels = parse_ingredient_line(text).confidence
     assert {part for part, level in levels.items() if level is Confidence.MEDIUM} == confidence
     assert Confidence.LOW not in levels.values()
+
+
+@pytest.mark.parametrize('container', ['bag', 'pack', 'jar', 'tub'])
+@pytest.mark.parametrize(('unit', 'stored'), [('kg', 'kg'), ('g', 'g'), ('l', 'l'), ('dl', 'dl'), ('ml', 'ml')])
+@pytest.mark.parametrize(
+    ('number', 'quantity'),
+    [
+        *(('1 1/2', 1.5), ('1 3/4', 1.75), ('1 1\u20442', 1.5), ('1-1/2', 1.5), ('1½', 1.5), ('1 ½', 1.5)),
+        *(('1 1/4', 1.25), ('1.5', 1.5), ('1,5', 1.5), ('1/2', 0.5), ('11', 11), ('2 1/2', 2.5)),
+    ],
+)
+def test_a_mixed_number_is_never_one_container_and_a_fraction(number, quantity, unit, stored, container):
+    # "1 1/2 kg bag flour" is a kilo and a half, never one bag of half a kilo.
+    parsed = parse_ingredient_line(f'{number} {unit} {container} flour')
+    assert (parsed.quantity, parsed.unit, parsed.name) == (quantity, stored, f'{container} flour')
 
 
 # ---- Hebrew units without their gershayim ----
