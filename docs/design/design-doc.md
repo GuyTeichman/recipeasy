@@ -363,7 +363,7 @@ Built in #36, on SQLite FTS5 (`resolved_fts`, an external-content index over fiv
 |---|---|---|
 | title | Title, the base's aliases (#268) and variant name | 10 |
 | tags | Manual tag names (derived tags are not text: they are filters, #37) | 5 |
-| ingredients | Through every sub-recipe: each sub-recipe's title and aliases, and each ingredient's catalogue name and aliases | 3 |
+| ingredients | Through every sub-recipe: each sub-recipe's title and aliases, the name of the variant a line uses (#447), and each ingredient's catalogue name and aliases | 3 |
 | notes | Description and notes | 1 |
 | steps | The recipe's own resolved steps; a sub-recipe's are found through its own row | 1 |
 
