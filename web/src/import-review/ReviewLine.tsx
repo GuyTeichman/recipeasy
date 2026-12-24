@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { UnitOut } from '../api/generated/recipeasy.schemas';
 import { createFailure } from '../recipe-form/createFailure';
 import type { LineDraft } from '../recipe-form/draft';
@@ -19,19 +19,15 @@ import {
   neighbours,
   numberText,
   rangeEnd,
+  readAs,
+  unlikeRead,
 } from './questions';
 import { type ImportedLine, tied } from './review';
 import type { AliasOffers } from './useAliasOffers';
 import type { QuantityChecks } from './useQuantityChecks';
 
-/** A line as it was when its inputs were opened, to put back. */
-export interface OpenedLine {
-  line: LineDraft;
-  checked: ReadonlySet<string>;
-}
-
 /** Whether a line's inputs are open; kept by the page, as a line moved to another group is drawn anew. */
-export type LineOpen = OpenedLine | 'closed' | undefined;
+export type LineOpen = 'open' | 'closed' | undefined;
 
 const PARTS: Record<string, string> = {
   quantity_text: 'amount',
@@ -64,6 +60,8 @@ export function ReviewLine({
   opened,
   setOpened,
   keep,
+  askAgain,
+  hasNoItem,
 }: LineRowProps & {
   facts: Facts;
   units: readonly UnitOut[];
@@ -74,10 +72,14 @@ export function ReviewLine({
   catalogue: Catalogue;
   opened: LineOpen;
   setOpened: (now: LineOpen) => void;
-  /** Keep these form paths as they are: the cook's word that they are right; with `before`, as they were then. */
-  keep: (paths: readonly string[], before?: ReadonlySet<string>) => void;
+  /** Keep these form paths as they are: the cook's word that they are right. */
+  keep: (paths: readonly string[]) => void;
+  /** Take back every answer on this line. */
+  askAgain: () => void;
+  /** Whether nothing is picked for the line as it is now, not as it was when this was drawn. */
+  hasNoItem: () => boolean;
 }) {
-  const { review, checked } = facts;
+  const { review, initial } = facts;
   const imported = review.lines[line.key];
   const added = !(line.key in review.lineSources);
   const questions = lineQuestions(line, facts);
@@ -90,11 +92,9 @@ export function ReviewLine({
   const asked = new Set(questions.flatMap((question) => question.paths));
   const held = Object.keys(errors).some((field) => !asked.has(path(field)));
   const editing = held || (opened === undefined ? added : opened !== 'closed');
-  const open = () => setOpened({ line, checked });
-  const recorded = typeof opened === 'object';
   useEffect(() => {
-    if (held && !recorded) setOpened({ line, checked });
-  }, [held, recorded, setOpened, line, checked]);
+    if (held && opened !== 'open') setOpened('open');
+  }, [held, opened, setOpened]);
 
   const root = useRef<HTMLDivElement>(null);
   /** What to focus once the change is on the page: an input's id, or what is left to do on the line. */
@@ -113,7 +113,7 @@ export function ReviewLine({
   });
   const edit = (field = 'quantity_text') => {
     focusNext.current = { id: inputId(path(field)) };
-    open();
+    setOpened('open');
   };
   /** An answer: its question goes, with the button that had focus. */
   const answer = (settle: () => void) => {
@@ -134,10 +134,13 @@ export function ReviewLine({
     focusNext.current = 'next';
     setOpened('closed');
   };
-  const undo = (before: OpenedLine) => {
-    const { line: was } = before;
+  const read = initial.lines.find((other) => other.key === line.key);
+  const changed = unlikeRead(line, facts) || amounts.dismissed(line.key);
+  // Changes kept in an earlier visit are in the draft in place of what was read, which is not stored.
+  const changedBefore = (review.lineSources[line.key]?.checked ?? []).length > 0;
+  const goBack = (was: LineDraft) => {
     focusNext.current = 'next';
-    keep([], before.checked);
+    askAgain();
     // All but its group: moving a line is not undone by this.
     change(
       { ...was, known: was.known, reading: was.reading, groupLabel: line.groupLabel },
@@ -155,6 +158,7 @@ export function ReviewLine({
       units={units}
       names={names}
       catalogue={catalogue}
+      hasNoItem={hasNoItem}
       pick={(item) => answer(() => choose(item))}
       keep={keepFields}
       setAmount={(quantityText) =>
@@ -279,9 +283,9 @@ export function ReviewLine({
           >
             Done
           </button>
-          {typeof opened === 'object' && !added && (
-            <button type="button" onClick={() => undo(opened)}>
-              Undo my changes
+          {changed && read !== undefined && (
+            <button type="button" onClick={() => goBack(read)}>
+              {changedBefore ? 'Back to how you left it' : 'Back to what was read'}
             </button>
           )}
         </div>
@@ -312,6 +316,9 @@ function LineContext({ texts: [before, text, after] }: { texts: ReturnType<typeo
   );
 }
 
+const LEAVE_WITHOUT = 'Leave it without an amount';
+const SAVED_WITHOUT = 'Left as it is, it is saved with no amount.';
+
 /** One question on a line, in words, and its answers. */
 function Question({
   question,
@@ -321,6 +328,7 @@ function Question({
   units,
   names,
   catalogue,
+  hasNoItem,
   pick,
   keep,
   setAmount,
@@ -335,6 +343,7 @@ function Question({
   units: readonly UnitOut[];
   names: ReadonlyMap<string, string>;
   catalogue: Catalogue;
+  hasNoItem: () => boolean;
   pick: LineRowProps['choose'];
   keep: (paths: readonly string[]) => void;
   setAmount: (text: string) => void;
@@ -369,23 +378,23 @@ function Question({
           imported={imported}
           written={written}
           catalogue={catalogue}
+          hasNoItem={hasNoItem}
           pick={pick}
           edit={() => edit('item')}
           showAnswers={showAnswers}
         />
       );
     case 'unsure': {
-      const { amount, name } = lineParts(line, units);
       return (
         <>
           <p>
             The import was not sure of {written}. Read as{' '}
-            <bdi>{[amount, name].filter(Boolean).join(' ') || 'nothing'}</bdi>
-            {line.prepNote.trim() && (
-              <>
-                , <bdi>{line.prepNote.trim()}</bdi>
-              </>
-            )}
+            {readAs(line, units).map((part, index) => (
+              <Fragment key={`${index} ${part}`}>
+                {index > 0 && ', '}
+                <bdi>{part}</bdi>
+              </Fragment>
+            ))}
             .
           </p>
           {answers(button('It is right', () => keep(question.paths)))}
@@ -394,23 +403,24 @@ function Question({
     }
     case 'unread': {
       const part = PARTS[question.field] ?? question.field;
+      const isAmount = question.field === 'quantity_text';
+      const noAmount = isAmount && line.quantityText.trim() === '';
       return (
         <>
           <p>
-            The {part} in {written} could not be read.
+            The {part} in {written} could not be read.{noAmount && ` ${SAVED_WITHOUT}`}
           </p>
           {answers(
             <>
               {button(
-                question.field === 'quantity_text'
-                  ? 'Keep as written'
-                  : `Leave the ${part} as it is`,
+                noAmount
+                  ? LEAVE_WITHOUT
+                  : isAmount
+                    ? 'Keep as written'
+                    : `Leave the ${part} as it is`,
                 () => keep(question.paths),
               )}
-              {button(
-                question.field === 'quantity_text' ? 'Set an amount' : `Set the ${part}`,
-                () => edit(question.field),
-              )}
+              {button(isAmount ? 'Set an amount' : `Set the ${part}`, () => edit(question.field))}
             </>,
           )}
         </>
@@ -419,10 +429,12 @@ function Question({
     case 'no-amount':
       return (
         <>
-          <p>{written} has no amount that can be read.</p>
+          <p>
+            The amount in {written} could not be read. {SAVED_WITHOUT}
+          </p>
           {answers(
             <>
-              {button('Keep as written', () => keep(question.paths))}
+              {button(LEAVE_WITHOUT, () => keep(question.paths))}
               {button('Set an amount', () => edit())}
             </>,
           )}
@@ -468,6 +480,7 @@ function PickIngredient({
   imported,
   written,
   catalogue,
+  hasNoItem,
   pick,
   edit,
   showAnswers,
@@ -475,6 +488,7 @@ function PickIngredient({
   imported: ImportedLine;
   written: ReactNode;
   catalogue: Catalogue;
+  hasNoItem: () => boolean;
   pick: LineRowProps['choose'];
   edit: () => void;
   showAnswers: boolean;
@@ -487,7 +501,10 @@ function PickIngredient({
     setCreating(true);
     setError(null);
     try {
-      pick(await catalogue.createIngredient(proposed));
+      const made = await catalogue.createIngredient(proposed);
+      // Another was picked by hand while this was on its way: that pick stands.
+      if (hasNoItem()) pick(made);
+      else setCreating(false);
     } catch (failure) {
       setError(createFailure(failure));
       setCreating(false);
@@ -511,7 +528,7 @@ function PickIngredient({
       {showAnswers && (
         <>
           {recipeOffers.length > 0 && (
-            <RecipeOffers name={name} offers={recipeOffers} pick={pick} />
+            <RecipeOffers name={name} offers={recipeOffers} pick={pick} disabled={creating} />
           )}
           <div className="answers">
             {candidates.length > 0 && (
@@ -520,6 +537,7 @@ function PickIngredient({
                   <li key={candidate.id}>
                     <button
                       type="button"
+                      disabled={creating}
                       onClick={() =>
                         pick({ kind: 'ingredient', id: candidate.id, name: candidate.name })
                       }

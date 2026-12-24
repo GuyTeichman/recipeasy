@@ -1,7 +1,7 @@
 import { inputId } from '../recipe-form/formTools';
 import { listed, plural } from '../text';
 import { focusInput } from './focusInput';
-import type { Things } from './questions';
+import type { ReadBy, Things } from './questions';
 
 /** Go to a field or a line by its form path, and leave the focus on it. */
 function jumpTo(path: string) {
@@ -26,17 +26,31 @@ const MEASURE: Record<string, string> = {
   us_fl_oz: 'fl oz',
 };
 
+/** What can be said of the parts no question is on: beside open questions, and once there is none. */
+const THE_REST: Record<ReadBy, (open: boolean) => string> = {
+  model: (open) => `A model read this: ${compare(open)}`,
+  before: (open) =>
+    `The last reading by a model failed, so this is what was read before it: ${compare(open)}`,
+  rules: (open) => `Read from the text by rules: ${compare(open)}`,
+  // Not "as written": a site's own metric amounts may stand in for the ones in its lines.
+  data: (open) =>
+    open
+      ? 'Everything else is as the page’s recipe data gives it.'
+      : 'Everything is as the page’s recipe data gives it, or as you answered.',
+};
+const compare = (open: boolean) =>
+  open ? 'compare the rest with the original.' : 'compare it with the original before you save.';
+
 /** What needs the cook, each thing a link to where it is, and what can be said of everything else (#376). */
 export function ReviewSummary({
   things,
-  byModel,
+  readBy,
   guesses,
   measures,
   unchecked,
 }: {
   things: readonly Things[];
-  /** A model read it: nothing vouches for the rest. */
-  byModel: boolean;
+  readBy: ReadBy;
   /** Whether anything carries a dot. */
   guesses: boolean;
   /** The US measures a bare "cup" or "pint" was read as. */
@@ -50,7 +64,7 @@ export function ReviewSummary({
       <p role="status">
         <strong>
           {count === 0
-            ? 'Nothing needs you'
+            ? 'Nothing left to answer'
             : `${plural(count, 'thing')} ${count === 1 ? 'needs' : 'need'} you`}
         </strong>
       </p>
@@ -84,11 +98,8 @@ export function ReviewSummary({
         </ul>
       )}
       <p className="muted">
-        {byModel
-          ? 'A model read this: compare the rest with the original.'
-          : guesses
-            ? 'Everything else was read as written; a dot marks a small guess.'
-            : 'Everything else was read as written.'}
+        {THE_REST[readBy](count > 0)}
+        {guesses && ' A dot marks a small guess.'}
         {measures.length > 0 &&
           ` Each ${listed(measures.map((unit) => MEASURE[unit] ?? unit))} is taken as the US one: the original does not say.`}
         {unchecked !== null && ` ${unchecked}`}

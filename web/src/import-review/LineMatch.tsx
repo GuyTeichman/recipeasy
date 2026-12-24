@@ -172,10 +172,12 @@ export function RecipeOffers({
   name,
   offers,
   pick,
+  disabled = false,
 }: {
   name: string;
   offers: readonly RecipeOffer[];
   pick: (item: LineItem) => void;
+  disabled?: boolean;
 }) {
   const anyDraft = offers.some((offer) => offer.kind === 'import');
   return (
@@ -187,6 +189,7 @@ export function RecipeOffers({
             <li key={`r-${offer.id}`}>
               <button
                 type="button"
+                disabled={disabled}
                 onClick={() => pick({ kind: 'recipe', id: offer.id, name: offer.title })}
               >
                 <bdi>{offer.title}</bdi>

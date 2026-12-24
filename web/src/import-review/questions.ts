@@ -10,9 +10,11 @@ import type {
   DraftLineAssumedItem,
   ImportJobOut,
   QuantityHintOut,
+  UnitOut,
 } from '../api/generated/recipeasy.schemas';
 import { type LineDraft, type RecipeDraft, titleProblem } from '../recipe-form/draft';
-import { isMultiple } from '../recipe-form/units';
+import { lineParts, SIZE_LABELS } from '../recipe-form/lineLabel';
+import { findUnit, isMultiple } from '../recipe-form/units';
 import { sameName } from './alias';
 import { activeMarks, type ImportedLine, markLabel, type Review } from './review';
 
@@ -36,7 +38,7 @@ export type LineQuestion = { paths: string[] } & (
   | {
       /**
        * line: nothing was read of it. ingredient: none is picked. unsure: read whole, but not
-       * surely. no-amount: none is written.
+       * surely. no-amount: one is written, and was not read as the line's.
        */
       kind: 'line' | 'ingredient' | 'unsure' | 'no-amount';
     }
@@ -84,7 +86,12 @@ export function lineQuestions(line: LineDraft, facts: Facts): LineQuestion[] {
         if (field !== 'item') questions.push({ kind: 'unread', field, paths: [path(field)] });
       }
     }
-    if (marks.get('quantity_text') === 'medium' && line.quantityText.trim() === '') {
+    // Only where the line says how much: of plain "Salt" nothing was missed.
+    if (
+      marks.get('quantity_text') === 'medium' &&
+      line.quantityText.trim() === '' &&
+      assumes(review, line.key, 'quantity')
+    ) {
       questions.push({ kind: 'no-amount', paths: [path('quantity_text')] });
     }
     const amount = path('quantity_text');
@@ -109,6 +116,41 @@ export function lineQuestions(line: LineDraft, facts: Facts): LineQuestion[] {
     if (hint.keys.includes(line.key)) questions.push({ kind: 'unusual', hint, paths: [] });
   }
   return questions;
+}
+
+/**
+ * Every part a line was read as, in words, for the cook to vouch for at once: the amount with the
+ * ingredient, then the rest. The unit is named too, unless the amount is written in just that one: "2 T"
+ * and "2 cups (500 ml)" do not say which was read.
+ */
+export function readAs(line: LineDraft, units: readonly UnitOut[]): string[] {
+  const { amount, name } = lineParts(line, units);
+  const words = line.quantityText.match(/\p{L}+/gu)?.join(' ') ?? '';
+  const unsaid =
+    amount === '' || (words !== '' && (findUnit(units, words)?.name ?? words) !== line.unit);
+  return [
+    [amount, name].filter(Boolean).join(' '),
+    line.item?.kind === 'recipe' && 'a recipe',
+    line.unit !== null && unsaid && `unit: ${findUnit(units, line.unit)?.label ?? line.unit}`,
+    line.itemSize !== null && SIZE_LABELS[line.itemSize],
+    line.prepNote.trim(),
+    line.optional && 'optional',
+  ].filter((part): part is string => typeof part === 'string' && part !== '');
+}
+
+/** Whether a line is no longer as the draft was opened with it: changed, or a question on it answered. */
+export function unlikeRead(line: LineDraft, { initial, checked }: Facts): boolean {
+  const before = initial.lines.find((other) => other.key === line.key);
+  if (before === undefined) return false;
+  const held = (of: LineDraft) =>
+    JSON.stringify([
+      [of.quantityText, of.known ?? null, of.unit, of.itemSize],
+      [of.item, of.optional, of.prepNote],
+    ]);
+  return (
+    held(line) !== held(before) ||
+    [...checked].some((path) => path.startsWith(`lines.${line.key}.`))
+  );
 }
 
 // The US measures an unqualified word is read as: one assumption about the whole recipe, said once.
@@ -183,14 +225,31 @@ export function assumedMeasures(draft: RecipeDraft, facts: Facts): string[] {
   return [...new Set(units)];
 }
 
-/** Whether the draft is a model's, which is at most medium throughout, so no field of it stands out. */
-export function readByModel({
+/**
+ * Who read the draft, for what can be said of the parts no question is on. model: a model. before: the
+ * last reading by a model failed and left what was there, a model's or our rules', which the import does
+ * not record. rules: ours, from typed text or a page's. data: the page's own recipe data.
+ */
+export type ReadBy = 'model' | 'before' | 'rules' | 'data';
+
+export function readBy({
+  source_kind,
   model_outcome,
   draft,
-}: Pick<ImportJobOut, 'model_outcome' | 'draft'>) {
-  // A later reading that failed leaves the model's draft; only it, and typed text, doubt the title.
+}: Pick<ImportJobOut, 'source_kind' | 'model_outcome' | 'draft'>): ReadBy {
+  if (model_outcome === 'ok') return 'model';
+  if (source_kind === 'url' && !isLoose(draft)) return 'data';
+  return model_outcome === null ? 'rules' : 'before';
+}
+
+/** Whether a draft is read from loose text or by a model: both cap at medium what a page's data does not. */
+function isLoose(draft: ImportJobOut['draft']): boolean {
+  const capped = (level: string | undefined) => level === 'medium' || level === 'low';
+  const named = (draft?.lines ?? []).filter((line) => line.text !== '' && line.name);
   return (
-    model_outcome === 'ok' || (model_outcome !== null && draft?.confidence?.title === 'medium')
+    draft?.confidence?.title === 'medium' ||
+    (draft?.steps ?? []).some((step) => step.confidence?.text === 'medium') ||
+    (named.length > 0 && named.every((line) => capped(line.confidence?.name)))
   );
 }
 
@@ -226,7 +285,7 @@ const WHAT: Record<LineQuestion['kind'], string> = {
   ingredient: 'ingredient to pick',
   range: 'amount to check',
   unusual: 'amount to check',
-  'no-amount': 'line with no amount',
+  'no-amount': 'line with an unread amount',
   line: 'line to check',
   unsure: 'line to check',
   unread: 'line to check',

@@ -885,8 +885,12 @@ describe('import review page', () => {
     renderApp('/imports/j1');
 
     await screen.findByLabelText('Title');
-    expect(screen.getByText('Nothing needs you')).toBeInTheDocument();
-    expect(screen.getByText('Everything else was read as written.')).toBeInTheDocument();
+    expect(screen.getByText('Nothing left to answer')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Read from the text by rules: compare it with the original before you save.',
+      ),
+    ).toBeInTheDocument();
     const line = ingredient(1);
     expect(within(line).queryByRole('img')).toBeNull();
     expect(within(editLine(1)).getByLabelText('Amount')).not.toHaveAccessibleDescription();
@@ -1671,11 +1675,26 @@ describe('quantity checks on the import review (#143)', () => {
       expect(calls.filter((c) => c.path === '/api/quantity-checks')).toHaveLength(2),
     );
     expect(screen.queryByRole('note')).toBeNull();
-    expect(screen.getByText('Nothing needs you')).toBeInTheDocument();
+    expect(screen.getByText('Nothing left to answer')).toBeInTheDocument();
     const last = calls.filter((c) => c.path === '/api/quantity-checks').at(-1)!.body as {
       lines: CheckLine[];
     };
     expect(last.lines[1]).toMatchObject({ quantity: null, quantity_text: '1/3' });
+  });
+
+  it('asks again of an amount that looked right once its line is put back as it was read', async () => {
+    fakeApi(sodaRoutes());
+    renderApp('/imports/j1');
+    const note = await screen.findByRole('note', { name: 'Amount to check on line 2' });
+    fireEvent.click(within(note).getByRole('button'));
+    const summary = screen.getByRole('region', { name: 'What needs you' });
+    expect(summary).toHaveTextContent(
+      'Nothing left to answerEverything is as the page’s recipe data gives it, or as you answered.',
+    );
+    fireEvent.click(within(editLine(2)).getByRole('button', { name: 'Back to what was read' }));
+    expect(screen.getByRole('note', { name: 'Amount to check on line 2' })).toBeInTheDocument();
+    expect(summary).toHaveTextContent('1 thing needs you');
+    expect(summary).toHaveTextContent('Everything else is as the page’s recipe data gives it.');
   });
 
   it('hides a hint the cook says looks right, and saves the amount as it stands', async () => {
@@ -1689,7 +1708,7 @@ describe('quantity checks on the import review (#143)', () => {
       }),
     );
     expect(screen.queryByRole('note')).toBeNull();
-    expect(screen.getByText('Nothing needs you')).toBeInTheDocument();
+    expect(screen.getByText('Nothing left to answer')).toBeInTheDocument();
     // The button went with its note: focus stays on the line it was about.
     expect(
       within(ingredient(2)).getByRole('button', { name: 'Edit line 2: Baking soda' }),

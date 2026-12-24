@@ -10,9 +10,12 @@ import {
   neighbours,
   openThings,
   rangeEnd,
-  readByModel,
+  readAs,
+  readBy,
+  unlikeRead,
 } from './questions';
 import { reviewFromImport } from './review';
+import { UNITS } from '../test/units';
 
 const NAMES = new Map([
   ['i-sugar', 'Granulated sugar'],
@@ -74,7 +77,7 @@ const ZORBLE = capped({
   confidence: { quantity: 'medium', unit: 'medium', name: 'medium', ingredient: 'low' },
 });
 const MILK = capped({
-  text: 'milk',
+  text: 'milk, half a glass',
   name: 'milk',
   ingredient_id: 'i-milk',
   assumed: ['quantity'],
@@ -94,6 +97,13 @@ describe('the questions of an imported line (#376)', () => {
       ['range'],
       ['no-amount'],
     ]);
+  });
+
+  it('asks nothing of a line that says no amount: nothing was missed', () => {
+    const { draft, facts } = setUp([
+      { ...MILK, text: 'milk', assumed: [], confidence: { quantity: 'medium', name: 'medium' } },
+    ]);
+    expect(kinds(facts, draft.lines[0]!)).toEqual([]);
   });
 
   it('is answered by changing the field, or by keeping it as it is', () => {
@@ -246,14 +256,79 @@ describe('what is asked and guessed beside the lines (#376)', () => {
     expect(guessedFields(draft, facts, true)).toEqual([]);
   });
 
-  it('tells a model’s draft from one read by rules', () => {
-    const page: Draft = { title: 'x', confidence: {} };
-    expect(readByModel({ model_outcome: null, draft: page })).toBe(false);
-    expect(readByModel({ model_outcome: 'refused', draft: page })).toBe(false);
-    expect(readByModel({ model_outcome: 'ok', draft: page })).toBe(true);
-    // Read once, and a second reading failed: the draft is still the model's.
-    const model: Draft = { title: 'x', confidence: { title: 'medium' } };
-    expect(readByModel({ model_outcome: 'truncated', draft: model })).toBe(true);
+  it('tells who read a draft: a model, rules over loose text, or the page’s own recipe data', () => {
+    const line: DraftLine = { text: '200 g flour', name: 'flour', confidence: {} };
+    const data: Draft = { title: 'x', confidence: { work_time_s: 'medium' }, lines: [line] };
+    const typed: Draft = { title: 'x', confidence: { title: 'medium' }, lines: [SUGAR] };
+    // A page's text, which gave no title and no step: its lines alone say how it was read.
+    const untitled: Draft = { title: null, confidence: {}, lines: [SUGAR, CORNFLOUR] };
+    const by = (
+      source_kind: 'url' | 'file' | 'text',
+      draft: Draft,
+      model_outcome: Parameters<typeof readBy>[0]['model_outcome'] = null,
+    ) => readBy({ source_kind, draft, model_outcome });
+    expect(by('url', data)).toBe('data');
+    expect(by('text', typed)).toBe('rules');
+    expect(by('url', typed)).toBe('rules');
+    expect(by('url', untitled)).toBe('rules');
+    expect(by('url', { ...untitled, lines: [], steps: [{ text: 'Mix.', confidence: { text: 'medium' } }] })).toBe('rules'); // prettier-ignore
+    expect(by('file', typed, 'ok')).toBe('model');
+    // A reading that failed left what was there: a model's earlier draft or the rules', no telling which.
+    expect(by('text', typed, 'refused')).toBe('before');
+    expect(by('file', typed, 'truncated')).toBe('before');
+    expect(by('url', data, 'refused')).toBe('data');
+  });
+});
+
+describe('what a line was read as (#376)', () => {
+  const eggs: DraftLine = {
+    text: '2 large eggs, beaten (optional)',
+    quantity_text: '2',
+    quantity: 2,
+    item_size: 'l',
+    name: 'eggs',
+    prep_note: 'beaten',
+    optional: true,
+    ingredient_id: 'i-egg',
+  };
+
+  it('says every part, so that one tap vouches for nothing unseen', () => {
+    const { draft } = setUp([eggs]);
+    expect(readAs(draft.lines[0]!, UNITS)).toEqual(['2 Egg', 'large', 'beaten', 'optional']);
+  });
+
+  it('says the unit beside an amount whose own words may mean another', () => {
+    const read = (quantity_text: string, unit: string) => {
+      const { draft } = setUp([{ ...SUGAR, quantity_text, quantity: 2, unit }]);
+      return readAs(draft.lines[0]!, UNITS);
+    };
+    expect(read('2 cups (500 ml)', 'ml')).toEqual(['2 cups (500 ml) Granulated sugar', 'unit: ml']);
+    expect(read('2 T', 'g')).toEqual(['2 T Granulated sugar', 'unit: g']);
+    // Said already: written so, or beside a bare number.
+    expect(read('2 cups', 'us_cup')).toEqual(['2 cups Granulated sugar']);
+    expect(read('2 jars', 'jars')).toEqual(['2 jars Granulated sugar']);
+    expect(read('2', 'ml')).toEqual(['2 ml Granulated sugar']);
+  });
+
+  it('tells a line changed or answered from one as the import read it', () => {
+    const { draft, facts } = setUp([eggs]);
+    const line = draft.lines[0]!;
+    expect(unlikeRead(line, facts)).toBe(false);
+    // Moving it is not a change of what was read.
+    expect(unlikeRead({ ...line, groupLabel: 'Topping' }, facts)).toBe(false);
+    const item = { kind: 'ingredient' as const, id: 'i-milk', name: 'Milk' };
+    const changes = [
+      { quantityText: '3' },
+      { unit: 'g' },
+      { itemSize: null },
+      { item },
+      { optional: false },
+      { prepNote: '' },
+    ];
+    expect(changes.filter((change) => !unlikeRead({ ...line, ...change }, facts))).toEqual([]);
+    const checked = new Set([`lines.${line.key}.quantity_text`]);
+    expect(unlikeRead(line, { ...facts, checked })).toBe(true);
+    expect(unlikeRead(line, { ...facts, checked: new Set(['lines.other.unit']) })).toBe(false);
   });
 });
 
@@ -280,7 +355,11 @@ describe('the summary of what needs the cook (#376)', () => {
           { path: `lines.${cornflour}`, name: 'Cornflour' },
         ],
       },
-      { what: 'line with no amount', count: 1, items: [{ path: `lines.${milk}`, name: 'Milk' }] },
+      {
+        what: 'line with an unread amount',
+        count: 1,
+        items: [{ path: `lines.${milk}`, name: 'Milk' }],
+      },
       { what: 'field to check', count: 1, items: [{ path: 'yield_unit', name: 'yield unit' }] },
     ]);
   });

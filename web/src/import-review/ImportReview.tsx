@@ -35,7 +35,7 @@ import {
   lineQuestions,
   openFields,
   openThings,
-  readByModel,
+  readBy,
 } from './questions';
 import {
   activeMarks,
@@ -194,7 +194,7 @@ export function ImportReview({
   const allowLeaving = useUnsavedChangesWarning(unsaved, grouped ? progress.flush : undefined);
   useEffect(() => onUnsavedChange?.(unsaved), [unsaved, onUnsavedChange]);
   const { discarding, error: discardError, discard } = useDiscardImport(job.id, allowLeaving);
-  // The lines whose inputs are open, each as it was then, and those closed (#376).
+  // The lines whose inputs the cook has opened, and those closed (#376).
   const [opened, setOpened] = useState<ReadonlyMap<string, LineOpen>>(new Map());
   // The line the original is shown at, while it is open as a sheet; `at` null for none.
   const [sheet, setSheet] = useState<{ at: WrittenLine | null } | null>(null);
@@ -255,7 +255,14 @@ export function ImportReview({
   // Photos the cook chose to use that no step has: said by the steps, and never dropped in silence (#310).
   const unplaced = unplacedText(onNoStep(stepPhotos.placement, stepPhotos.photos, current.steps));
   const facts: Facts = { review, initial, checked, hints: amounts.hints, known };
-  const byModel = readByModel(job);
+  const reader = readBy(job);
+  // At most medium throughout, so no field of it stands out.
+  const byModel = reader === 'model' || reader === 'before';
+  /** The form as it is now, for what an answer waited for. */
+  const latest = useRef(current);
+  useEffect(() => {
+    latest.current = current;
+  }, [current]);
   const keep = (paths: readonly string[]) => setChecked((was) => new Set([...was, ...paths]));
   const notes = questionNotes(current, facts, byModel, keep);
   /** Open the original as a sheet, at the line being looked at. */
@@ -426,7 +433,7 @@ export function ImportReview({
       {job.draft !== null && (
         <ReviewSummary
           things={openThings(current, facts, openFields(current, facts, unplaced !== null))}
-          byModel={byModel}
+          readBy={reader}
           guesses={
             guessedFields(current, facts, byModel).length > 0 ||
             current.lines.some((line) => lineGuesses(line, facts).length > 0)
@@ -559,15 +566,16 @@ export function ImportReview({
                     catalogue={catalogue}
                     opened={opened.get(row.line.key)}
                     setOpened={(now) => setOpened((was) => new Map(was).set(row.line.key, now))}
-                    keep={(paths, before) =>
-                      setChecked((was) => {
-                        const own = `lines.${row.line.key}.`;
-                        // Put back to how it was: what was kept of the line since is not.
-                        const kept = [...was].filter(
-                          (path) => !before || before.has(path) || !path.startsWith(own),
-                        );
-                        return new Set([...kept, ...paths]);
-                      })
+                    keep={keep}
+                    askAgain={() => {
+                      const own = `lines.${row.line.key}.`;
+                      setChecked(
+                        (was) => new Set([...was].filter((path) => !path.startsWith(own))),
+                      );
+                      amounts.askAgain(row.line.key);
+                    }}
+                    hasNoItem={() =>
+                      latest.current.lines.find(({ key }) => key === row.line.key)?.item === null
                     }
                   />
                 </div>

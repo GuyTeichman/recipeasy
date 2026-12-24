@@ -118,7 +118,7 @@ export const dismissKey = (hint: QuantityHintOut, now: ReadonlyMap<string, strin
 export function openHints(
   state: CheckState | null,
   draft: RecipeDraft,
-  dismissed: ReadonlySet<string>,
+  dismissed: Pick<ReadonlySet<string>, 'has'>,
 ): QuantityHintOut[] {
   if (state === null) return [];
   const now = currentLines(draft);

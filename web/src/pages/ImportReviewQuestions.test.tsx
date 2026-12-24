@@ -15,7 +15,7 @@ const INGREDIENTS = [
   { id: 'i-butter', name: 'Butter', aliases: [] },
 ];
 const TEXT =
-  'Invented berry slump\n500 g zorbleberries\n300 g granulated sugar\n2–3 tbsp cornflour\nlemon juice\n80 g cold butter';
+  'Invented berry slump\n500 g zorbleberries\n300 g granulated sugar\n2–3 tbsp cornflour\nlemon juice, half a cup\n80 g cold butter';
 
 const read = (text: string, line: Partial<DraftLine>): DraftLine => ({
   text,
@@ -26,6 +26,7 @@ const read = (text: string, line: Partial<DraftLine>): DraftLine => ({
 /** An invented slump typed in: an ingredient to pick, a range, a line with no amount, and a loose match. */
 const slump = (): Draft => ({
   title: 'Invented berry slump',
+  confidence: { title: 'medium' },
   lines: [
     read('500 g zorbleberries', {
       quantity_text: '500 g',
@@ -51,7 +52,12 @@ const slump = (): Draft => ({
       name: 'cornflour',
       ingredient_id: 'i-corn',
     }),
-    read('lemon juice', { name: 'lemon juice', ingredient_id: 'i-lemon', assumed: ['quantity'] }),
+    read('lemon juice, half a cup', {
+      name: 'lemon juice',
+      prep_note: 'half a cup',
+      ingredient_id: 'i-lemon',
+      assumed: ['quantity'],
+    }),
     read('80 g cold butter', {
       quantity_text: '80 g',
       quantity: 80,
@@ -114,9 +120,11 @@ describe('a review that asks only what it must (#376)', () => {
     ).toEqual([
       '1 ingredient to pick: zorbleberries',
       '1 amount to check: Cornflour',
-      '1 line with no amount: Lemon juice',
+      '1 line with an unread amount: Lemon juice',
     ]);
-    expect(summary).toHaveTextContent('Everything else was read as written; a dot marks');
+    expect(summary).toHaveTextContent(
+      'Read from the text by rules: compare the rest with the original. A dot marks a small guess.',
+    );
 
     fireEvent.click(within(summary).getByRole('link', { name: /Cornflour/ }));
     expect(line(3)).toHaveFocus();
@@ -139,8 +147,13 @@ describe('a review that asks only what it must (#376)', () => {
     fireEvent.click(button(3, 'Use 2'));
     expect(within(line(3)).getByText('2 tbsp')).toBeInTheDocument();
     expect(needed()).toBe('1 thing needs you');
-    fireEvent.click(button(4, 'Keep as written'));
-    expect(needed()).toBe('Nothing needs you');
+    expect(line(4)).toHaveTextContent('Left as it is, it is saved with no amount.');
+    expect(within(line(4)).queryByRole('button', { name: 'Keep as written' })).toBeNull();
+    fireEvent.click(button(4, 'Leave it without an amount'));
+    expect(needed()).toBe('Nothing left to answer');
+    const summary = screen.getByRole('region', { name: 'What needs you' });
+    expect(summary).toHaveTextContent('compare it with the original before you save');
+    expect(summary).not.toHaveTextContent('the rest');
 
     fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
     await waitFor(() => expect(calls.some((c) => c.path === '/api/imports/j1/save')).toBe(true));
@@ -179,7 +192,9 @@ describe('a review that asks only what it must (#376)', () => {
     const amount = within(line(3)).getByLabelText('Amount');
     expect(amount).toHaveFocus();
     const original = within(line(3)).getByRole('group', { name: 'The original' });
-    expect(original).toHaveTextContent('300 g granulated sugar2–3 tbsp cornflourlemon juice');
+    expect(original).toHaveTextContent(
+      '300 g granulated sugar2–3 tbsp cornflourlemon juice, half a cup',
+    );
     expect(original.querySelector('mark')).toHaveTextContent('2–3 tbsp cornflour');
     expect(within(line(3)).queryByRole('button', { name: 'Use 2' })).toBeNull();
 
@@ -190,7 +205,7 @@ describe('a review that asks only what it must (#376)', () => {
     expect(within(line(3)).getByLabelText('Amount')).toBe(amount);
     expect(amount).toHaveFocus();
 
-    fireEvent.click(button(3, 'Undo my changes'));
+    fireEvent.click(button(3, 'Back to what was read'));
     expect(needed()).toBe('3 things need you');
     expect(button(3, 'Use 2')).toHaveFocus();
 
@@ -199,6 +214,122 @@ describe('a review that asks only what it must (#376)', () => {
     expect(within(line(3)).queryByLabelText('Amount')).toBeNull();
     expect(within(line(3)).getByText('4 tbsp')).toBeInTheDocument();
     expect(button(3, 'Edit line 3: Cornflour')).toHaveFocus();
+  });
+
+  it('goes back to what the import read after Done, and after a one-tap answer', async () => {
+    const calls = open();
+    await screen.findByLabelText('Title');
+    // Nothing to go back from.
+    editLine(3);
+    expect(within(line(3)).queryByRole('button', { name: 'Back to what was read' })).toBeNull();
+    const amount = within(line(3)).getByLabelText('Amount');
+    fireEvent.change(amount, { target: { value: '4 tbsp' } });
+    fireEvent.change(within(line(3)).getByLabelText('Prep note'), { target: { value: 'sifted' } });
+    fireEvent.click(button(3, 'Done with line 3'));
+    editLine(3);
+    fireEvent.click(button(3, 'Back to what was read'));
+    expect(needed()).toBe('3 things need you');
+    expect(line(3)).toHaveTextContent('Read as 2–3 tbsp, and counted as 3.');
+
+    fireEvent.click(button(3, 'Keep the range'));
+    editLine(3);
+    fireEvent.click(button(3, 'Back to what was read'));
+    expect(button(3, 'Use 2')).toHaveFocus();
+    fireEvent.click(button(3, 'Use 2'));
+    editLine(3);
+    fireEvent.click(button(3, 'Back to what was read'));
+
+    // The number read goes with the text again, and nothing is stored as the cook's word.
+    fireEvent.click(screen.getByRole('button', { name: 'Keep for later' }));
+    await screen.findByText(/^Progress saved/);
+    const sent = calls.find((c) => c.method === 'PUT')!.body as Draft;
+    expect(sent.lines?.[2]).toMatchObject({
+      quantity_text: '2–3 tbsp',
+      quantity: 3,
+      unit: 'tbsp',
+      prep_note: null,
+      checked: [],
+    });
+  });
+
+  it('says it goes back only to how it was left, on a line changed in an earlier visit', async () => {
+    const draft = slump();
+    draft.lines![1] = { ...draft.lines![1]!, quantity_text: '250 g', quantity: 250, checked: ['quantity'] }; // prettier-ignore
+    open(draft);
+    await screen.findByLabelText('Title');
+    fireEvent.change(within(editLine(2)).getByLabelText('Amount'), { target: { value: '9 g' } });
+    expect(within(line(2)).queryByRole('button', { name: 'Back to what was read' })).toBeNull();
+    fireEvent.click(button(2, 'Back to how you left it'));
+    expect(within(line(2)).getByText('250 g')).toBeInTheDocument();
+  });
+
+  it('says what is saved of a line with an unread amount and no text to keep', async () => {
+    const draft = slump();
+    draft.lines = [
+      { text: '1 cup plus 2 tbsp sugar', status: 'unparsed', ingredient_id: 'i-sugar', checked: ['ingredient'] }, // prettier-ignore
+      read('1,000 g cornflour', {
+        quantity_text: '1,000 g',
+        name: 'cornflour',
+        unit: 'g',
+        ingredient_id: 'i-corn',
+        confidence: { quantity: 'low' },
+      }),
+    ];
+    open(draft);
+    await screen.findByLabelText('Title');
+    expect(line(1)).toHaveTextContent('Left as it is, it is saved with no amount.');
+    expect(within(line(1)).queryByRole('button', { name: 'Keep as written' })).toBeNull();
+    fireEvent.click(button(1, 'Leave it without an amount'));
+    expect(needed()).toBe('1 thing needs you');
+    // Here there is text, and it is what is kept.
+    expect(line(2)).not.toHaveTextContent('no amount');
+    fireEvent.click(button(2, 'Keep as written'));
+    expect(within(line(2)).getByText('1,000 g')).toBeInTheDocument();
+  });
+
+  it('shows the size among what “It is right” vouches for', async () => {
+    const draft = slump();
+    draft.lines = [
+      {
+        text: '2 large lemons, juiced',
+        quantity_text: '2',
+        quantity: 2,
+        item_size: 'l',
+        name: 'lemons',
+        prep_note: 'juiced',
+        ingredient_id: 'i-lemon',
+        confidence: { quantity: 'low', item_size: 'low', ingredient: 'low', prep_note: 'low' },
+      },
+    ];
+    open(draft);
+    await screen.findByLabelText('Title');
+    expect(line(1)).toHaveTextContent('Read as 2 Lemon juice, large, juiced.');
+  });
+
+  it('drops an ingredient created too late: another was picked meanwhile', async () => {
+    let created = () => {};
+    const waiting = new Promise<void>((resolve) => {
+      created = resolve;
+    });
+    const calls = open(slump(), {
+      'POST /api/ingredients': async () => {
+        await waiting;
+        return [201, { id: 'i-new', name: 'Zorbleberries', aliases: [] }];
+      },
+    });
+    await screen.findByLabelText('Title');
+    fireEvent.click(button(1, 'Create “Zorbleberries”'));
+    expect(button(1, /^Blueberries/)).toBeDisabled();
+    // By hand it still can be.
+    fireEvent.change(within(editLine(1)).getByRole('combobox', { name: 'Ingredient' }), {
+      target: { value: 'corn' },
+    });
+    fireEvent.click(await within(line(1)).findByRole('option', { name: 'Cornflour' }));
+    created();
+    const listed = () => calls.filter((c) => c.path === '/api/ingredients' && c.method === 'GET');
+    await waitFor(() => expect(listed().length).toBeGreaterThan(1));
+    fireEvent.click(button(1, 'Done with line 1'));
+    expect(button(1, 'Edit line 1: Cornflour')).toBeInTheDocument();
   });
 
   it('keeps an amount typed while the ingredient named is still being created', async () => {
