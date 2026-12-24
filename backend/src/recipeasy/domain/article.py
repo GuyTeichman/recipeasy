@@ -74,12 +74,17 @@ _CARD = re.compile(
     re.IGNORECASE,
 )
 # "Step 3", "3.", "3) Shape the buns": a heading for one step. "3 tips for soft buns" is not.
-_STEP_HEADING = re.compile(r'step\s*\d{1,2}\b|\d{1,2}\s*(?:[.:)]|$)', re.IGNORECASE)
-_METHOD_SECTION = re.compile(r'\b(?:how to make|steps?|instructions|method|directions)\b', re.IGNORECASE)
+_STEP_HEADING = re.compile(r'(?:step|שלב)\s*\d{1,2}\b|\d{1,2}\s*(?:[.:)]|$)', re.IGNORECASE)
+# In English and Hebrew, as are the other sections' names.
+_METHOD_SECTION = re.compile(
+    r'\b(?:how to make|steps?|instructions|method|directions|אופן ה?הכנה|הוראות|שלבי|ה?שלבים|איך מכינים)\b',
+    re.IGNORECASE,
+)
 # Headings of sections whose photos show no step, unless the heading also says how the dish is made.
 _OTHER_SECTION = re.compile(
     r'\b(?:ingredients|tips?|faqs?|questions|variations?|substitut\w+|stor(?:e|ing|age)|serve with|serving|why'
-    r'|related|more|similar|equipment|options|leftovers|need|goes? in(?:to)?|players|shopping|before you|ahead)\b',
+    r'|related|more|similar|equipment|options|leftovers|need|goes? in(?:to)?|players|shopping|before you|ahead'
+    r'|ה?(?:מצרכים|מרכיבים|רכיבים|טיפים|טיפ|שאלות|וריאציות|אחסון|הגשה|קשורים|נוספים|דומים|ציוד|קניות)|עוד)\b',
     re.IGNORECASE,
 )
 # "Pro tip: ...", "Tip 2 - ...", but not "Tip in the flour".
@@ -97,6 +102,8 @@ _NOT_INTRODUCTION = re.compile(
     re.IGNORECASE,
 )
 _SENTENCE_END = re.compile(r'[.!?…][\W_]*$')
+# An address that names an image file, in its path or, through a resizer, its query; a tracking pixel's seldom does.
+_PHOTO_NAME = re.compile(r'\.(?:jpe?g|png|webp)\b', re.IGNORECASE)
 _SIZE_IN_NAME = re.compile(r'-(\d{2,4})x(\d{2,4})\.\w{3,4}$')
 
 
@@ -382,23 +389,38 @@ def _photos(blocks: list[_Block]) -> list[ArticlePhoto]:
 
 
 def _first_photo(blocks: list[_Block]) -> str | None:
-    """The first photo after the main heading: not one in a section named for something else than the dish or how it is
-    made, nor one after the recipe card, where other recipes follow."""
-    start = next((i for i, block in enumerate(blocks) if block.tag == 'h1'), len(blocks))
+    """The first photo after the article's main heading and before its method or recipe card, not in a section named
+    for something else.
+
+    As in `_introduction`, another main heading starts anew while little was read: the first was the site's name.
+    One that may as well name a section leaves it unclear which photo is the article's: none is taken.
+    """
+    photo: str | None = None
     left_out: int | None = None  # the level of the heading that opened a section left out
-    for block in blocks[start:]:
-        if block.kind == 'card':
-            return None
-        if block.kind == 'heading':
+    started = False
+    length = 0
+    for block in blocks:
+        method = block.kind == 'heading' and (_STEP_HEADING.match(block.text) or _METHOD_SECTION.search(block.text))
+        other = block.kind == 'heading' and not method and _OTHER_SECTION.search(block.text)
+        if block.tag == 'h1':
+            if started and (method or other or length >= _MIN_INTRODUCTION):
+                return None  # or it is another article's, and this one shows no photo
+            photo, left_out, started, length = None, None, True, 0
+        elif not started:
+            continue
+        elif method or block.kind == 'card':
+            break
+        elif block.kind == 'heading':
             level = _HEADINGS[block.tag]
             if left_out is None or level <= left_out:
-                named = _STEP_HEADING.match(block.text) or _METHOD_SECTION.search(block.text)
-                # The page's title may well have such a word in it.
-                other = level > 1 and not named and _OTHER_SECTION.search(block.text)
                 left_out = level if other else None
-        elif block.kind == 'photo' and left_out is None:
-            return block.url
-    return None
+        elif block.kind == 'photo' and photo is None and left_out is None and _PHOTO_NAME.search(block.url):
+            photo = block.url
+        elif block.kind == 'text' and block.item is None:  # a list may be the site's menu
+            length += len(block.text)
+        if length >= _MIN_INTRODUCTION and photo is not None:
+            break
+    return photo
 
 
 def _section_photos(section: _Section) -> Iterable[ArticlePhoto]:

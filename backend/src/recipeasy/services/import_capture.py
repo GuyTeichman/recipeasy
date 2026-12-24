@@ -16,7 +16,7 @@ from typing import Any, BinaryIO
 from recipeasy import fetcher, imports, photos
 from recipeasy.domain import draft as draft_schema
 from recipeasy.domain import ingredient_matching, schema_org, step_inputs, text_recipe
-from recipeasy.domain.article import MAX_PHOTOS, match_step_photos, read_article
+from recipeasy.domain.article import MAX_PHOTOS, Article, match_step_photos, read_article
 from recipeasy.domain.html_text import page_heading, page_text
 from recipeasy.domain.ingredient_matching import CatalogueEntry, IngredientIndex
 from recipeasy.domain.limits import MAX_URL
@@ -106,26 +106,34 @@ def capture_url(
     job_id = _store(conn, data_dir, original, source_kind='url', source_url=url, final_url=page.url)
     _extract_page(conn, job_id, page)
     if fetch_image is not None:
-        dish = _page_photo_url(conn, job_id, page)
+        job = imports_repo.get_job(conn, job_id)
+        dish, of_steps = _photo_urls(job, page)
         if dish is not None:
             _suggest_page_photo(conn, data_dir, job_id, dish, fetch_image)
-        _suggest_step_photos(conn, data_dir, job_id, page, dish, fetch_image)
+        _suggest_step_photos(conn, data_dir, job, of_steps, fetch_image)
     return job_id
 
 
-def _page_photo_url(conn: sqlite3.Connection, job_id: str, page: FetchedPage) -> str | None:
-    """The dish's photo to offer: the one the page's draft names (#220), else the page's own (#433); None if neither.
+def _photo_urls(job: ImportJob, page: FetchedPage) -> tuple[str | None, list[tuple[int, str]]]:
+    """The photos to offer for a page just captured: the dish's, and the steps' as (step index, address).
 
-    The page's own is not written into the draft, which may not exist and says only what the recipe data does.
+    The dish's is the one the draft names (#220), else the page's own (#433), which is not written into the draft: that
+    may not exist, and says only what the recipe data does. It is offered for no step. Matched now, the draft still in
+    the page's own words: a model may translate it later. Never failing: a suggestion is no reason to fail the import.
     """
-    draft = imports_repo.get_job(conn, job_id).draft
-    if draft is not None and draft.get('image_url'):
-        return draft['image_url']
+    draft = job.draft or {}
+    dish: str | None = draft.get('image_url')
+    of_steps: list[tuple[int, str]] = []
     try:
-        return page_photo(schema_org.decode_page(page.body, page.charset), page.url)
-    except Exception:  # untrusted input, and the job is stored: a suggestion is no reason to fail it
-        log.warning('import %s: looking for the page photo failed', job_id, exc_info=True)
-        return None
+        document = schema_org.decode_page(page.body, page.charset)
+        article = read_article(document, page.url)
+        of_steps = _step_photo_urls(document, page.url, article, [step['text'] for step in draft.get('steps', [])])
+        if dish is None:
+            dish = page_photo(document, page.url, article, {url for _, url in of_steps})
+            of_steps = [(step, url) for step, url in of_steps if url != dish]
+    except Exception:  # untrusted input, and the job is stored
+        log.warning('import %s: looking for the page photos failed', job.id, exc_info=True)
+    return dish, of_steps
 
 
 def _suggest_page_photo(
@@ -152,42 +160,33 @@ def _suggest_page_photo(
 def _suggest_step_photos(
     conn: sqlite3.Connection,
     data_dir: Path,
-    job_id: str,
-    page: FetchedPage,
-    dish: str | None,
+    job: ImportJob,
+    wanted: list[tuple[int, str]],
     fetch_image: Callable[[str], FetchedPage],
 ) -> None:
-    """Offer the page's photos of its draft's steps (#310), never `dish`, offered as the dish's. Matched now, the draft
-    still in the page's own words: a model may translate it later. Never failing: without photos the import is only
-    what it was before."""
+    """Offer the photos `wanted` for the steps of the job's draft (#310), as it was when they were matched. Never
+    failing: without photos the import is only what it was before."""
+    if not wanted:
+        return
     try:
-        job = imports_repo.get_job(conn, job_id)
-        steps = [step['text'] for step in job.draft['steps']] if job.draft is not None else []
-        wanted = _step_photo_urls(page, steps, dish)
-        if not wanted:
-            return
         found = photo_suggestion.step_photos_from_page(wanted, fetch_image)
-        log.info('import %s: %d of %d step photos fetched', job_id, len(found), len(wanted))
+        log.info('import %s: %d of %d step photos fetched', job.id, len(found), len(wanted))
         # Another window may have opened, changed or read the import again meanwhile: its draft is not written over.
-        if found and imports_repo.get_job(conn, job_id).updated_at == job.updated_at:
-            photo_suggestion.offer_step_photos(conn, data_dir, job_id, found)
+        if found and imports_repo.get_job(conn, job.id).updated_at == job.updated_at:
+            photo_suggestion.offer_step_photos(conn, data_dir, job.id, found)
     except Exception:  # the job is stored and committed: a suggestion is no reason to fail it
-        log.warning('import %s: its step photos could not be offered', job_id, exc_info=True)
+        log.warning('import %s: its step photos could not be offered', job.id, exc_info=True)
 
 
-def _step_photo_urls(page: FetchedPage, steps: list[str], offered: str | None) -> list[tuple[int, str]]:
+def _step_photo_urls(document: str, url: str, article: Article, steps: list[str]) -> list[tuple[int, str]]:
     """(step index, photo address) for each photo to offer: the one the recipe data names for the step, else those the
-    article shows beside its words. Never one the recipe data names for the dish, nor the `offered` one."""
+    article shows beside its words. Never one the recipe data names for the dish."""
     if not steps:
         return []
-    document = schema_org.decode_page(page.body, page.charset)
-    own, dish = schema_org.step_images(document, page.url)
-    if offered is not None:
-        dish = dish | {offered}
-        own = [None if image == offered else image for image in own]
+    own, dish = schema_org.step_images(document, url)
     if len(own) != len(steps):  # the draft was read from the page's text
         own = [None] * len(steps)
-    in_article = match_step_photos(read_article(document, page.url), steps)
+    in_article = match_step_photos(article, steps)
     wanted = []
     for step, (image, shown) in enumerate(zip(own, in_article, strict=True)):
         urls = [image] if image else [photo.url for photo in shown if photo.url not in own and photo.url not in dish]
