@@ -443,6 +443,8 @@ def test_a_draft_round_trips_with_exactly_its_values(client):
         'confidence': {'unit': 'medium'},
         'checked': [],
         'amount_in_brackets': False,  # served with the draft: '180 g' gives its own 180; never stored
+        'assumed': [],  # likewise: the grams are read as written, so whose cup it is does not matter
+        'range_low': None,
     }
 
 
@@ -887,12 +889,12 @@ def test_a_page_with_recipe_data_gets_its_draft(app, client):
             # Matched against the seeded catalogue (#43): "flour" alone is never guessed, only offered.
             no_line_part
             | {'text': '200 g flour', 'quantity_text': '200 g', 'quantity': 200, 'unit': 'g', 'name': 'flour'}
-            | {'amount_in_brackets': False}
+            | {'amount_in_brackets': False, 'assumed': [], 'range_low': None}
             | {'confidence': {'ingredient': 'low'}, 'new_ingredient_name': 'Flour'}
             | {'candidates': [{'ingredient_id': i, 'score': s} for i, s in FLOUR_CANDIDATES]},
             no_line_part
             | {'text': '3 large eggs', 'quantity_text': '3', 'quantity': 3, 'unit': None, 'name': 'eggs'}
-            | {'amount_in_brackets': False}
+            | {'amount_in_brackets': False, 'assumed': [], 'range_low': None}
             | {'item_size': 'l', 'confidence': {}, 'ingredient_id': EGG},
         ],
         'steps': [no_step_part | {'text': 'Bake at 180°C for 40 minutes.'}],
@@ -1220,3 +1222,46 @@ def test_an_import_changed_since_the_page_loaded_it_is_not_saved_as_a_recipe(cli
 
     saved = client.post(f'{path}/save', json={'title': 'Scones', 'updated_at': now['updated_at']})
     assert (saved.status_code, saved.json()['title']) == (201, 'Scones')
+
+
+# ---- what a line's reading assumed, and its range: worked out when served (#376) ----
+
+GUESSES = (
+    'Invented seed loaf\n\nIngredients\n300 g flour\n1 cup milk\n2 T honey\n3 eggs\n2-3 tbsp seeds\nSalt\n'
+    '\nMethod\nMix and bake.\n'
+)
+
+
+def test_a_draft_line_says_what_its_reading_assumed_and_a_ranges_low_end_and_neither_is_stored(client, data_dir):
+    job = import_text(client, GUESSES)
+    lines = job['draft']['lines']
+    # Loose text is at most medium throughout, so the confidence alone singles no line out...
+    assert all('medium' in line['confidence'].values() for line in lines)
+    # ...what the reading of each line assumed does: whose cup, a one-letter T, a count, a dropped amount.
+    assert [(line['text'], line['assumed']) for line in lines] == [
+        ('300 g flour', []),
+        ('1 cup milk', ['unit']),
+        ('2 T honey', ['unit']),
+        ('3 eggs', ['unit', 'name']),
+        ('2-3 tbsp seeds', []),
+        ('Salt', ['quantity']),
+    ]
+    # A range is kept at its high end; its low end is served beside it.
+    assert [(line['quantity'], line['range_low']) for line in lines] == [
+        (300, None),
+        (1, None),
+        (2, None),
+        (3, None),
+        (3, 2),
+        (None, None),
+    ]
+    updated = put_draft(client, job['id'], job['draft'])
+    assert updated['draft']['lines'] == lines  # sent back as served: taken, and worked out again
+    [row] = rows(data_dir, 'SELECT draft FROM import_job WHERE id = ?', (job['id'],))
+    assert 'assumed' not in row['draft']
+    assert 'range_low' not in row['draft']
+
+
+def test_a_line_written_name_first_assumes_its_order(client):
+    job = import_text(client, 'Invented cream\n\nIngredients\nHeavy Cream 200 ml\n\nMethod\nWhip.\n')
+    assert job['draft']['lines'][0]['assumed'] == ['quantity', 'unit', 'name']

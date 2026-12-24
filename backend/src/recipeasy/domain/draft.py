@@ -174,7 +174,8 @@ _Number = Annotated[float, Field(ge=0, allow_inf_nan=False), _AS_WRITTEN] | None
 _Whole = _Index | None
 
 # Served with a draft, never stored: worked out when it is read, and refused in a stored one.
-NOT_STORED = {'lines': {'__all__': {'amount_in_brackets'}}}
+WORKED_OUT = frozenset({'amount_in_brackets', 'assumed', 'range_low'})
+NOT_STORED = {'lines': {'__all__': set(WORKED_OUT)}}
 
 
 # ---- the draft ----
@@ -190,7 +191,7 @@ class _Part(BaseModel):
     def _known_fields(cls, value: Any, info: ValidationInfo) -> Any:
         if info.context is _STORED and isinstance(value, dict):
             for key in value:
-                if key not in cls.model_fields or key == 'amount_in_brackets':
+                if key not in cls.model_fields or key in WORKED_OUT:
                     raise ValueError((str(key),), 'is not a field')
         return value
 
@@ -257,6 +258,17 @@ class DraftLine(_Part):
         description="Whether `quantity` is the text's lone bracketed amount in `unit`, not its leading number "
         "('1/2 tsp (3g)' kept as 3 g): a form can show the precise measure in its place. Worked out when the draft "
         'is served, never stored; ignored when sent',
+    )
+    assumed: list[LinePart] = Field(
+        default_factory=list,
+        description='Parts reading the line had to assume (whose cup, a bare count, an amount perhaps left out): '
+        'unlike `confidence`, which a model or loose text caps on every part, it marks only real guesses. Worked out '
+        'from `text` when the draft is served, never stored; ignored when sent',
+    )
+    range_low: _Number = Field(
+        default=None,
+        description="The low end of an amount typed as a range ('2-3 tbsp' is a `quantity` of 3, `range_low` 2); null "
+        'if it is none. Worked out when the draft is served, never stored; ignored when sent',
     )
     checked: list[LinePart] = Field(
         default_factory=list,

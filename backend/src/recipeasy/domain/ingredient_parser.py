@@ -74,6 +74,7 @@ __all__ = [
     'ParsedAmount',
     'ParsedLine',
     'amount_word',
+    'assumed_parts',
     'parse_ingredient_line',
     'starts_with_measure',
 ]
@@ -158,6 +159,12 @@ def parse_ingredient_line(text: str, *, customary: Customary | None = None) -> P
     if parts is None:
         return ParsedLine(text=text, status=ParseStatus.UNPARSED)
     return ParsedLine(text=text, status=ParseStatus.PARSED, **parts)
+
+
+def assumed_parts(text: str) -> list[str]:
+    """The parts of a line its reading assumes something about, in the parser's order; none for an unparsed line."""
+    confidence = parse_ingredient_line(text).confidence
+    return [part for part in _PARTS if confidence.get(part) is Confidence.MEDIUM]
 
 
 def starts_with_measure(text: str) -> bool:

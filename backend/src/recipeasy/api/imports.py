@@ -38,8 +38,9 @@ from recipeasy.domain import model_draft, schema_org
 from recipeasy.domain.draft import MAX_IMPORT_STEP_PHOTOS, NOT_STORED, Draft, DraftLine
 from recipeasy.domain.errors import InvalidFieldError, NotFoundError
 from recipeasy.domain.html_text import page_text
+from recipeasy.domain.ingredient_parser import assumed_parts
 from recipeasy.domain.limits import MAX_URL
-from recipeasy.domain.ranges import QuantityTextError, quantity_from_text
+from recipeasy.domain.ranges import QuantityTextError, quantity_from_text, range_low_end
 from recipeasy.domain.recipe import MAX_STEP_PHOTOS
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories import settings as settings_repo
@@ -112,9 +113,24 @@ def _amount_in_brackets(line: DraftLine) -> bool:
     )
 
 
+def _range_low(line: DraftLine) -> float | None:
+    """The low end of the line's amount when it is a range its quantity is the high end of."""
+    low = range_low_end(line.quantity_text)
+    return low if low is not None and line.quantity is not None and low < line.quantity else None
+
+
 def _served(draft: Draft) -> Draft:
-    """The stored draft as served: each line saying whether its quantity is its text's bracketed amount."""
-    lines = [line.model_copy(update={'amount_in_brackets': _amount_in_brackets(line)}) for line in draft.lines]
+    """The stored draft as served, each line with what is worked out from it (`draft.WORKED_OUT`)."""
+    lines = [
+        line.model_copy(
+            update={
+                'amount_in_brackets': _amount_in_brackets(line),
+                'assumed': assumed_parts(line.text),
+                'range_low': _range_low(line),
+            }
+        )
+        for line in draft.lines
+    ]
     return draft.model_copy(update={'lines': lines})
 
 
