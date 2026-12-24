@@ -5,8 +5,8 @@ const FOCUSABLE = 'a[href], button:not(:disabled), [tabindex="0"]';
 
 /**
  * The original over the page, as a sheet from the bottom of a phone's screen (#376). A modal dialog:
- * Escape, Close or a tap outside closes it, focus stays in it, the page behind is inert, and focus goes
- * back to what opened it.
+ * Escape, Close or a tap outside closes it, focus stays in it, the page behind is inert and does not
+ * scroll, and focus goes back to what opened it.
  */
 export function OriginalSheet({ onClose, children }: { onClose: () => void; children: ReactNode }) {
   const sheet = useRef<HTMLDivElement>(null);
@@ -41,11 +41,21 @@ export function OriginalSheet({ onClose, children }: { onClose: () => void; chil
     document.addEventListener('keydown', onKeyDown);
     const page = document.getElementById('root');
     if (page !== null) page.inert = true;
+    // The page keeps its place, and its width where a scrollbar goes with the scrolling.
+    const { style, clientWidth } = document.documentElement;
+    const { overflow, paddingRight } = style;
+    const scrollbar = window.innerWidth - clientWidth;
+    style.overflow = 'hidden';
+    if (scrollbar > 0) style.paddingRight = `${scrollbar}px`;
     return () => {
       document.removeEventListener('keydown', onKeyDown);
-      // Focus only once the page is no longer inert: before that, the browser refuses it.
+      // Only once the page is no longer inert: before that, the browser refuses it. Without scrolling, as the
+      // button is in the bar at the screen's end, which the browser would try to scroll clear of.
       if (page !== null) page.inert = false;
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+      style.overflow = overflow;
+      style.paddingRight = paddingRight;
+      if (opener instanceof HTMLElement && opener.isConnected)
+        opener.focus({ preventScroll: true });
     };
   }, []);
   return createPortal(

@@ -382,6 +382,7 @@ describe('a review that asks only what it must (#376)', () => {
     opener.focus();
     fireEvent.click(opener);
     const sheet = screen.getByRole('dialog', { name: 'Original' });
+    expect(document.documentElement.style.overflow).toBe('hidden');
     expect(within(sheet).getByRole('button', { name: 'Close' })).toHaveFocus();
     await waitFor(() =>
       expect(sheet.querySelector('mark')).toHaveTextContent('2–3 tbsp cornflour'),
@@ -393,6 +394,7 @@ describe('a review that asks only what it must (#376)', () => {
     expect(within(sheet).getByRole('button', { name: 'Close' })).toHaveFocus();
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.documentElement.style.overflow).toBe('');
     expect(opener).toHaveFocus();
   });
 
