@@ -86,6 +86,17 @@ def test_a_variation_named_a_recipe_is_the_variant_it_says_it_is():
     assert reply['recipes'][1]['kind'] == 'recipe'
 
 
+def test_a_scan_s_fractions_in_ranges_and_steps_are_marked_too():
+    text = as_asked(ingredient_groups=lines_of('½-1 cup water', '1 cup milk'), steps=['Rest ½ hour.', 'Bake 1 hour.'])
+    assert read(text, from_image=True)['unsure'] == ['ingredient_groups.0.lines.0', 'steps.0']
+
+
+def test_a_fraction_over_one_in_text_is_marked_as_a_pdf_may_have_run_its_parts_together():
+    groups = lines_of('11/2 cups flour', '3/4 cup sugar', '1 1/2 cups milk', '13/4 cups (250 g) oats')
+    text = as_asked(ingredient_groups=groups, steps=['Rest 11/2 hours.', 'Rest 1/2 hour.'])
+    assert read(text)['unsure'] == ['ingredient_groups.0.lines.0', 'steps.0']  # the oats go by their weight
+
+
 def test_a_scan_s_small_fractions_are_marked_unless_a_weight_says_the_amount():
     groups = lines_of('½ tsp salt', '⅓ cup (66 g) sugar', '200 g flour', '1 1/4 cups milk', '3 eggs')
     text = as_asked(ingredient_groups=groups, yield_text='Makes 2½ cups')
@@ -245,19 +256,114 @@ def test_a_piece_with_no_translation_is_kept_and_counted():
     assert (kept, out['source_language']) == (2, None)  # nothing was translated: no note may say it was
 
 
-def test_a_translation_reply_is_matched_by_number_and_anything_else_dropped():
-    _, found = items('2 כוסות קמח', '3 ביצים')
-    entries = [
-        {'n': 2, 'english': ' eggs\u202e '},
-        {'n': 2, 'english': 'second word for it'},
-        {'n': 3, 'english': 'no such line'},
-        {'n': True, 'english': 'flour'},
-        {'n': 1, 'english': ''},
-        'flour',
+def answered(*lines: tuple) -> str:
+    """A translation reply of (number, how the line starts, its English)."""
+    return json.dumps({'lines': [{'n': n, 'starts': starts, 'english': english} for n, starts, english in lines]})
+
+
+BAKING = ('500 גרם קמח לבן', '10 גרם מלח', '100 גרם סוכר', '7 גרם שמרים')  # white flour, salt, sugar, yeast
+
+
+def test_a_translation_reply_is_matched_by_number_and_by_how_each_line_starts():
+    _, found = items(*BAKING)
+    reply = answered((1, 'קמח', ' white flour\u202e '), (2, 'מלח', 'salt'), (3, 'סוכר', 'sugar'), (4, 'שמרים', 'yeast'))
+    assert local_reading.read_translations(reply, found) == dict(
+        zip(found, ['white flour', 'salt', 'sugar', 'yeast'], strict=True)
+    )
+
+
+@pytest.mark.parametrize(
+    'reply',
+    [
+        # Two lines merged: every one after is a place off, and no number in it tells.
+        answered((1, 'קמח לבן', 'flour and salt'), (2, 'סוכר', 'sugar'), (3, 'שמרים', 'yeast')),
+        # The same, made up to the right count.
+        answered((1, 'קמח לבן', 'flour and salt'), (2, 'סוכר', 'sugar'), (3, 'שמרים', 'yeast'), (4, '', 'yeast')),
+        answered((1, 'קמח', 'flour'), (2, 'מלח', 'salt'), (3, 'סוכר', 'sugar'), (3, 'שמרים', 'yeast')),  # twice
+        answered((1, 'קמח', 'flour'), (2, 'מלח', 'salt'), (3, 'סוכר', 'sugar'), (5, 'שמרים', 'yeast')),  # no such line
+        answered((1, 'מלח', 'salt'), (2, 'קמח', 'flour'), (3, 'סוכר', 'sugar'), (4, 'שמרים', 'yeast')),  # swapped
+        'not json',
+        '[]',
+        '{"lines": ["flour", "salt", "sugar", "yeast"]}',
+    ],
+)
+def test_a_reply_whose_lines_may_be_another_s_is_not_used_at_all(reply):
+    _, found = items(*BAKING)
+    assert local_reading.read_translations(reply, found) is None
+
+
+def test_a_line_that_does_not_say_how_it_starts_is_left_out_alone():
+    _, found = items(*BAKING)
+    reply = answered((1, 'קמח', 'flour'), (2, 'salt', 'salt'), (3, 'סוכר', ''), (4, 'שמרים', 'yeast'))
+    assert local_reading.read_translations(reply, found) == {found[0]: 'flour', found[3]: 'yeast'}
+
+
+def test_two_lines_that_start_alike_are_told_apart_by_their_numbers():
+    _, found = items('100 גרם סוכר', '50 גרם סוכר חום')
+    reply = answered((1, 'סוכר', 'sugar'), (2, 'סוכר חום', 'brown sugar'))
+    assert list(local_reading.read_translations(reply, found).values()) == ['sugar', 'brown sugar']
+
+
+@pytest.mark.parametrize(
+    ('line', 'english'),
+    [
+        ('3 ביצים', 'large eggs'),  # a size the original does not give
+        ('3 ביצים גדולות', 'medium eggs'),
+        ('3 ביצים גדולות', 'eggs'),
+        ('שתי ביצים', 'three eggs'),
+        ('חצי כוס סוכר', 'a cup of sugar'),
+        ('מיץ מחצי לימון', 'juice of one lemon'),
+    ],
+)
+def test_an_ingredient_whose_name_says_another_amount_or_size_keeps_its_original(line, english):
+    assert translated(line, english) == (line, ['ingredient_groups.0.lines.0'], 1)
+
+
+@pytest.mark.parametrize(
+    ('step', 'english'),
+    [
+        ('מקררים חצי שעה', 'Chill for an hour'),
+        ('מערבבים שלוש דקות', 'Mix for five minutes'),
+        ('לאפות 40 דקות ב-180 מעלות', 'Bake for 40 hours at 180°F'),
+        ('לאפות 40 דקות ב-180 מעלות', 'Bake for 180 minutes at 40 degrees'),
+        ('מוסיפים 200 גרם סוכר ו-100 גרם קמח', 'Add 100 g sugar and 200 g flour'),
+        ('מוסיפים 200 גרם סוכר', 'Add 200 ml sugar'),
+        ('משמנים תבנית 24 ס"מ', 'Grease a 24 inch tin'),
+    ],
+)
+def test_a_step_whose_amount_time_or_unit_changed_keeps_its_original(step, english):
+    assert translated(step, english, step=True) == (step, ['steps.0'], 1)
+
+
+def test_a_correct_translation_of_a_whole_recipe_has_nothing_marked():
+    # The checks must not cry wolf: a cook who sees every line marked stops looking.
+    pairs = [
+        ('500 גרם קמח לבן', 'white flour'),
+        ('2 כוסות (400 גרם) סוכר', 'sugar'),
+        ('3 ביצים גדולות', 'large eggs'),
+        ('חצי כפית מלח', 'salt'),
+        ('כוס מים פושרים', 'lukewarm water'),
+        ('200 גרם חמאה, חתוכה לקוביות של 2 ס"מ', 'butter, cut into 2 cm cubes'),
+        ('קליפה מגוררת מלימון אחד', 'grated zest of one lemon'),
+        ('מלח לפי הטעם', 'salt to taste'),
     ]
-    assert local_reading.read_translations(json.dumps({'lines': entries}), found) == {found[1]: 'eggs'}
-    assert local_reading.read_translations('not json', found) == {}
-    assert local_reading.read_translations('[]', found) == {}
+    steps = [
+        ('מחממים תנור ל-180 מעלות ומשמנים תבנית 24 ס"מ.', 'Preheat the oven to 180 degrees and grease a 24 cm tin.'),
+        (
+            'מערבבים את הקמח והסוכר, ומוסיפים את הביצים אחת אחת.',
+            'Mix the flour and sugar, and add the eggs one at a time.',
+        ),
+        ('לשים 10 דקות ומתפיחים כשעה וחצי.', 'Knead for 10 minutes and let rise for about an hour and a half.'),
+        ('אופים 35-40 דקות, עד להזהבה.', 'Bake for 35-40 minutes, until golden.'),
+        ('מצננים לפחות חצי שעה לפני שחותכים.', 'Cool for at least half an hour before cutting.'),
+    ]
+    reply, found = items(*(line for line, _ in pairs), steps=[step for step, _ in steps])
+    english = [text for _, text in (*pairs, *steps)]
+    out, kept = local_reading.with_translations(reply, found, dict(zip(found, english, strict=True)), 'Hebrew')
+    [recipe] = out['recipes']
+    assert (kept, recipe['unsure']) == (0, [])
+    assert recipe['steps'] == [text for _, text in steps]
+    assert recipe['ingredient_groups'][0]['lines'][1] == '2 כוסות (400 גרם) sugar'
 
 
 def test_what_is_sent_to_translate_stays_inside_its_delimiters():

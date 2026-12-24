@@ -754,7 +754,7 @@ def test_a_scanned_page_is_its_picture_and_a_blank_one_is_blank(tmp_path):
     scan, blank = read(joined(photo_pdf(), pdf(1)), tmp_path)
     assert image_size(scan.scan) == (300, 400)
     assert (scan.text, scan.blank) == ('', False)
-    assert blank == pdf_pages.ReadPage(text='', scan=None, blank=True, pictures=False)
+    assert blank == pdf_pages.ReadPage(text='', odd=False, scan=None, blank=True, pictures=False)
 
 
 @pytest.mark.parametrize('content', [HIDDEN + WHOLE, WHOLE + HIDDEN, WORDS + WHOLE])
@@ -779,13 +779,17 @@ def test_a_page_that_is_more_than_one_upright_picture_is_no_scan(tmp_path, conte
     assert page.scan is None and page.pictures and not page.blank
 
 
-def test_a_turned_page_is_no_scan(tmp_path):
+def turned(data: bytes) -> bytes:
     writer = PdfWriter()
-    writer.append(io.BytesIO(photo_pdf()))
+    writer.append(io.BytesIO(data))
     writer.pages[0].rotate(90)
     out = io.BytesIO()
     writer.write(out)
-    [page] = read(out.getvalue(), tmp_path)
+    return out.getvalue()
+
+
+def test_a_turned_page_is_no_scan(tmp_path):
+    [page] = read(turned(photo_pdf()), tmp_path)
     assert page.scan is None and not page.blank
 
 
@@ -797,15 +801,103 @@ def test_a_page_of_text_gives_its_text_and_says_if_it_has_pictures(tmp_path):
     assert (illustrated.text, illustrated.scan, illustrated.pictures) == ('200 g invented flour', None, True)
 
 
-def test_a_small_picture_such_as_a_logo_is_not_worth_a_word(tmp_path):
-    # 40 x 40 of 300 x 400: 1.3% of the page.
-    [page] = read(with_font(drawing(WORDS + b'q 40 0 0 40 0 0 cm /Im0 Do Q')), tmp_path)
-    assert not page.pictures
+def test_even_a_tiny_picture_is_said_since_it_may_be_a_fraction(tmp_path):
+    [page] = read(with_font(drawing(WORDS + b'q 8 0 0 8 30 200 cm /Im0 Do Q')), tmp_path)
+    assert (page.text, page.pictures) == ('200 g invented flour', True)
+    [page] = read(with_font(drawing(WORDS + b'BI /W 1 /H 1 /CS /G /BPC 8 ID \x00 EI')), tmp_path)
+    assert (page.text, page.pictures) == ('200 g invented flour', True)
+
+
+STAMP = b'BT /F1 11 Tf 150 10 Td (Page 7) Tj ET '
+STRIPS = b'q 300 0 0 200 0 200 cm /Im0 Do Q q 300 0 0 200 0 0 cm /Im1 Do Q '
+
+
+@pytest.mark.parametrize(
+    'content', [WHOLE + HIDDEN + STAMP, STRIPS + HIDDEN, HIDDEN + STRIPS, WORDS + STRIPS, WHOLE + STAMP]
+)
+def test_what_a_scanner_recognised_is_never_the_page_s_text(tmp_path, content):
+    [page] = read(with_font(drawing(content, copies=2)), tmp_path)
+    assert (page.text, page.odd, page.scan, page.blank) == ('', False, None, False)
+
+
+def test_nor_is_it_on_a_turned_scan(tmp_path):
+    [page] = read(turned(with_font(drawing(WHOLE + HIDDEN))), tmp_path)
+    assert (page.text, page.scan, page.blank) == ('', None, False)
+    [page] = read(turned(with_font(drawing(WORDS + WHOLE))), tmp_path)
+    assert (page.text, page.scan) == ('', None)
+
+
+def test_words_beside_and_over_pictures_that_show_are_the_page_s_text(tmp_path):
+    long = b'BT /F1 5 Tf 20 200 Td (' + b'Mix the invented flour and bake it. ' * 8 + b') Tj ET '
+    [page] = read(with_font(drawing(WHOLE + long)), tmp_path)  # over a picture of the whole page: its background
+    assert page.text.startswith('Mix the invented flour') and page.scan is None
+
+
+def test_a_scan_that_says_it_is_no_stencil_is_a_scan(tmp_path):
+    writer = PdfWriter()
+    writer.append(io.BytesIO(photo_pdf()))
+    for ref in writer.pages[0]['/Resources']['/XObject'].values():
+        ref.get_object()[NameObject('/ImageMask')] = BooleanObject(False)
+    out = io.BytesIO()
+    writer.write(out)
+    [page] = read(out.getvalue(), tmp_path)
+    assert image_size(page.scan) == (300, 400)
+
+
+def masked(data: bytes) -> bytes:
+    """The PDF with a transparency mask on each image."""
+    writer = PdfWriter()
+    writer.append(io.BytesIO(data))
+    for page in writer.pages:
+        for ref in page['/Resources']['/XObject'].values():
+            ref.get_object()[NameObject('/SMask')] = image(writer, 9)
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def test_a_text_page_under_a_picture_that_lets_it_show_keeps_its_text(tmp_path):
+    [page] = read(masked(with_font(drawing(WORDS + WHOLE))), tmp_path)
+    assert (page.text, page.scan) == ('200 g invented flour', None)
+
+
+def test_a_text_page_under_a_faded_picture_keeps_its_text(tmp_path):
+    writer = PdfWriter()
+    writer.append(io.BytesIO(with_font(drawing(WORDS + b'q /Gs1 gs ' + WHOLE + b'Q'))))
+    state = DictionaryObject({NameObject('/ca'): FloatObject(0.1)})
+    writer.pages[0]['/Resources'][NameObject('/ExtGState')] = DictionaryObject({NameObject('/Gs1'): state})
+    out = io.BytesIO()
+    writer.write(out)
+    [page] = read(out.getvalue(), tmp_path)
+    assert (page.text, page.scan) == ('200 g invented flour', None)
+
+
+def test_one_character_with_no_meaning_leaves_the_page_s_text_out(tmp_path):
+    # As ½ comes out of a font that does not say what it is: "1½ cups" would read "1 cups".
+    text = b'BT /F1 11 Tf 20 200 Td (1\\001 cups invented flour' + b', well sifted' * 20 + b') Tj ET'
+    [page] = read(with_font(drawing(text)), tmp_path)
+    assert (page.text, page.odd, page.blank) == ('', True, False)
+
+
+@pytest.mark.parametrize(
+    ('text', 'kept', 'odd'),
+    [
+        ('\uf0b7 200 g flour\n \uf0a7 2 eggs', '200 g flour\n  2 eggs', False),  # Word's bullets
+        ('\ue0bd cup sugar', '', True),
+        ('1\ufffd cups', '', True),
+        ('add 1 \uf0b7 cup', '', True),  # a bullet's code, but in no bullet's place
+        ('/g189 cup sugar', '', True),
+        ('1½ cups', '1½ cups', False),
+        ('* * *', '', False),
+    ],
+)
+def test_which_characters_are_odd(text, kept, odd):
+    assert pdf_pages._legible(text) == (kept, odd)  # noqa: SLF001
 
 
 def test_text_in_a_font_whose_characters_cannot_be_told_is_no_text(tmp_path):
     [page] = read(with_font(drawing(b'BT /F1 11 Tf 20 200 Td <0102030405060708> Tj ET')), tmp_path)
-    assert (page.text, page.blank) == ('', False)
+    assert (page.text, page.odd, page.blank) == ('', True, False)
 
 
 def test_only_so_many_scans_are_read_out(tmp_path):

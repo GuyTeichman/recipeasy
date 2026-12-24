@@ -60,7 +60,13 @@ class Ollama:
         else:
             document = body['messages'][1]['content'].split('<document>\n')[1].split('\n</document>')[0]
             pieces = dict(line.split(': ', 1) for line in document.splitlines())
-            answer = {'lines': [{'n': int(n), 'english': ENGLISH[text]} for n, text in pieces.items()]}
+            # Each line under its number, repeating how it starts, as it is asked to.
+            answer = {
+                'lines': [
+                    {'n': int(n), 'starts': ' '.join(text.split()[:3]), 'english': ENGLISH[text]}
+                    for n, text in pieces.items()
+                ]
+            }
         text = json.dumps(answer, ensure_ascii=False)
         chunks = [{'message': {'content': part}, 'done': False} for part in (text[:50], text[50:])]
         chunks.append({'done': True, 'done_reason': 'stop', 'prompt_eval_count': 3_000, 'eval_count': 400})

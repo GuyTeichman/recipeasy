@@ -126,6 +126,17 @@ class Extractor(Protocol):
         ...
 
 
+def text_model(extractor: Extractor) -> str:
+    """The model that takes text: a local provider may have another for it than for pictures (#442)."""
+    return getattr(extractor, 'text_model', extractor.model)
+
+
+def model_names(extractor: Extractor) -> str:
+    """The models that read imports, to show the cook: both, if pictures and text go to different ones."""
+    text = text_model(extractor)
+    return extractor.model if text == extractor.model else f'{extractor.model} for pictures and {text} for text'
+
+
 class LocalExtractor(Extractor, Protocol):
     """A provider on this machine. It takes no PDF: `model_extraction` gives it the text or the scanned pages (#442)."""
 

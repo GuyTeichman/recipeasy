@@ -123,7 +123,9 @@ original** (see *Quality* below).
    text: `ollama pull qwen2.5vl:7b` and `ollama pull gemma3:12b`. Each fits a graphics card with 12 GB.
 2. In `.env`: `RECIPEASY_EXTRACT_PROVIDER=ollama`.
 3. For other models, `RECIPEASY_OLLAMA_MODEL` (pictures) and `RECIPEASY_OLLAMA_TEXT_MODEL` (text). One model that does
-   both can be named in both: it is then loaded once. Pick models that can answer without thinking first. The app asks
+   both can be named in both: it is then loaded once. A model that runs on Ollama's own servers (its name ends in
+   `:cloud` or `-cloud`) is refused, and the server doesn't start: Ollama would send the original there. Don't name a
+   copy of one under another name, which Recipeasy can't tell. Pick models that can answer without thinking first. The app asks
    them not to think, but some do anyway, spend the whole answer on it and write nothing, which fails with a message
    that says so.
 4. Optionally `RECIPEASY_OLLAMA_HOST` (default `http://127.0.0.1:11434`). It must be on this machine
@@ -144,23 +146,37 @@ Claude's.
 
 - **every page is a scan**, one upright picture over nearly the whole page: the pictures are sent, up to 10. Text a
   scanner hid behind the picture is ignored;
-- **every page has text**: the text is sent, not the pictures. If the PDF has pictures of any size, the draft says that
-  what is written only in them is missing.
+- **every page has text**: the text is sent, not the pictures. If the PDF has any picture, even a tiny one, the draft
+  says that what is written only in them is missing, a fraction perhaps.
 
 Blank pages are left out. Anything else is refused with a reason and nothing is sent: a PDF that is partly scans and
-partly text, a page that is neither, a turned page, a font whose letters can't be told. So is a PDF whose text is in
+partly text, a page that is neither, a turned scan. Text a scanner recognised, hidden behind or under the picture, never
+counts as a page's text, so a scan with a page number stamped on it, or made of several strips, is refused too. So is a
+PDF with even one character it gives no meaning for, because that is often a fraction, and "1½ cups" would read "1 cups". So is a PDF whose text is in
 Hebrew or another right-to-left script, because a PDF doesn't keep the order of such text and its amounts could end up
 on the wrong ingredient. Import the web page by its address, or photos of the pages. A scan in Hebrew is fine.
+
+Some fractions in a text PDF can still be lost with nothing to show for it: one drawn as lines, one whose font gives it
+the wrong character, or a small ½ set as separate figures that come out as "1 2". One that comes out as 11/2, which 1½
+does, is marked unsure. Compare the amounts with the PDF.
 
 **Translation.** With *Translate imported recipes into English* on, a local model first copies the recipe in its own
 language. If that isn't English, the text model then translates it piece by piece, and Recipeasy checks each piece:
 
 - an ingredient's amount and unit are held back and never sent to be translated;
-- a piece whose numbers changed, whose amount or unit would read differently, or that is still not in Latin letters
-  keeps its original words and is marked unsure. The draft says how many were kept;
+- the model must return every piece once, under its number and repeating how it starts, or the whole answer is dropped:
+  a small model sometimes merges two lines, which would put each later name on another line's amount. The answer is
+  asked for once more, in two halves;
+- the numbers in a piece, in digits or in words, are compared with the original's, each with the unit after it (weights,
+  volumes, times, temperatures, lengths) and, among those of one kind, in the same order. An ingredient's egg size must
+  match too;
+- a piece that doesn't pass, or that is still not in Latin letters, keeps its original words and is marked unsure. The
+  draft says how many were kept;
 - if the translation fails half way, what was read is kept.
 
-This checks numbers, not words: a wrong ingredient name can still get through.
+This checks numbers and their units, not words. A wrong ingredient name can still get through, and so can two names
+swapped within one step ("200 g sugar and 100 g flour" for flour and sugar). Number words are understood in Hebrew and,
+less fully, in French, German, Spanish and Italian. In another language more pieces keep their original.
 
 Limits instead of caps:
 - `RECIPEASY_OLLAMA_TIMEOUT_S` (default 1 800 s, at most 7 200) for one whole reading, its translation included. A model
@@ -168,7 +184,7 @@ Limits instead of caps:
 - Photos and scanned pages up to 10 MiB each, and text up to 40 000 characters. A longer original is refused, not split.
 - A context of 32 768 tokens, asked for on each request: Ollama's default is 4 096 on most PCs, and it drops what doesn't fit without saying so. A larger context needs more memory, so a small graphics card may run the model slowly or on the processor.
 - A reading that fills the context fails ("too long for the local model"), and nothing is kept: part of a recipe would pass for all of it.
-- A reply that starts repeating itself is stopped, and nothing is kept.
+- A reply that starts repeating itself, or that doesn't arrive whole, is stopped, and nothing is kept.
 
 Failures:
 - If Ollama isn't running, the reading fails with "is Ollama running?".
@@ -185,10 +201,12 @@ Hebrew web pages. That is a small sample, and other books and cards may do bette
   grams. No model or way of sending the pages that was tried read small fractions reliably.
 - **A weight beside the amount helps.** On the six clear scans every weight was right, and Recipeasy uses the weight when a line has
   both ("⅓ cup (66 g)"). A misread spoon of salt or yeast has no weight beside it, and nothing about it looks wrong.
-  So every amount that rests on a fraction, read from a picture and without a weight, is marked unsure.
+  So every amount that rests on a fraction, read from a picture and without a weight, is marked unsure, and every step
+  with a fraction in it.
 - **Steps were good:** all of them, in order, on every scan.
 - **Hebrew web pages were read well:** in the one tried from start to finish, every amount and unit was right, and the
-  English was right too. A Hebrew scan has not been measured.
+  English was right too. A Hebrew scan has not been measured. The translation request has since changed (each piece now
+  repeats how it starts), and the new form has not been tried on a real model.
 - **Time:** 6 to 36 seconds a scanned recipe, and up to three minutes for a Hebrew page read and translated. Loading a
   model adds to that.
 

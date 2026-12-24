@@ -17,8 +17,10 @@ The HTTP client is injected, so tests drive this over a mock transport and never
 
 import base64
 import json
+import queue
+import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -150,7 +152,11 @@ class OllamaExtractor:
         items = local_reading.translation_items(read)
         found: dict[local_reading.Item, str] = {}
         notes: list[str] = []
-        for batch in local_reading.batches(items):
+        # An answer whose lines cannot be told apart is asked for once more, in two halves: the same request again would
+        # get the same answer.
+        waiting = [(batch, True) for batch in local_reading.batches(items)]
+        while waiting:
+            batch, again = waiting.pop(0)
             content = f'{local_reading.numbered(batch)}\n\n{local_reading.TRANSLATION_INSTRUCTION}'
             try:
                 _, answer, stand_in = self._ask_text(
@@ -165,12 +171,17 @@ class OllamaExtractor:
                 break
             if stand_in is not None and stand_in not in notes:
                 notes.append(stand_in)
-            found |= local_reading.read_translations(answer.text, batch)
+            said = local_reading.read_translations(answer.text, batch)
+            if said is not None:
+                found |= said
+            elif again and len(batch) > 1:
+                middle = len(batch) // 2
+                waiting[:0] = [(batch[:middle], False), (batch[middle:], False)]
         read, kept = local_reading.with_translations(read, items, found, language)
         if kept:
             notes.append(
-                f'{kept} of {len(items)} texts were left in {language}: their translation was missing or changed a '
-                'number or a unit. They are marked as unsure.'
+                f'{kept} of {len(items)} texts were left in {language}: their translation was missing, or did '
+                'not match in its numbers, units or lines. They are marked as unsure.'
             )
         return read, notes
 
@@ -246,15 +257,20 @@ class OllamaExtractor:
         length = checked = 0
         thought = False
         last: dict[str, Any] = {}
-        for line in response.iter_lines():
+        broken = ExtractionFailedError(
+            'failed', "The local model's answer did not arrive whole, so nothing was kept; try again"
+        )
+        for line in self._lines(response, deadline, slow):
             if self._clock() > deadline:
                 raise slow
-            try:
-                chunk = json.loads(line) if line.strip() else {}
-            except ValueError:
-                chunk = {}
-            if not isinstance(chunk, dict):
+            if not line.strip():
                 continue
+            try:
+                chunk = json.loads(line)
+            except ValueError:
+                chunk = None
+            if not isinstance(chunk, dict):  # a piece lost could be a digit of an amount
+                raise broken
             if chunk.get('error'):  # after a 200, an error comes as a line of its own; never shown
                 raise ExtractionFailedError('failed', 'The local model stopped with an error; try again')
             message = chunk.get('message')
@@ -273,6 +289,8 @@ class OllamaExtractor:
                         'The local model got stuck repeating itself, so nothing was kept. Read it with Claude, or '
                         'import fewer pages at once',
                     )
+        if not last:
+            raise broken
         text = ''.join(parts)
         cut = last.get('done_reason') == 'length'
         if not text.strip() and (thought or cut):
@@ -293,6 +311,48 @@ class OllamaExtractor:
                 'was kept. Read it with Claude, or import it in parts',
             )
         return _Answer(text, cut, tokens_in, tokens_out)
+
+    def _lines(self, response: httpx.Response, deadline: float, slow: ExtractionFailedError) -> Iterator[str]:
+        """The answer's lines as they come; `slow` once the deadline passes, even in a wait for the next one.
+
+        httpx limits each wait, not all of them together, so a stall late in an answer could take the whole limit
+        again. The lines are read in a thread of their own, given up at the deadline; closing the response ends it.
+        """
+        lines: queue.Queue[str | Exception | None] = queue.Queue(maxsize=16)
+        stopped = threading.Event()
+
+        def put(item: str | Exception | None) -> bool:
+            while not stopped.is_set():
+                try:
+                    lines.put(item, timeout=0.1)
+                    return True
+                except queue.Full:
+                    continue
+            return False
+
+        def read() -> None:
+            try:
+                for line in response.iter_lines():
+                    if not put(line):
+                        return
+                put(None)
+            except Exception as exc:  # noqa: BLE001 (raised again where the answer is read)
+                put(exc)
+
+        threading.Thread(target=read, name='ollama-answer', daemon=True).start()
+        try:
+            while True:
+                try:
+                    item = lines.get(timeout=max(deadline - self._clock(), 0.001))
+                except queue.Empty:
+                    raise slow from None
+                if item is None:
+                    return
+                if isinstance(item, Exception):
+                    raise item
+                yield item
+        finally:
+            stopped.set()
 
     def _refusal(self, response: httpx.Response, model: str) -> ExtractionFailedError:
         """What an answer other than 200 means. Never the body's own words: it decides which one, at most."""

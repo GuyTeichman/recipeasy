@@ -462,7 +462,10 @@ def _parts(
     return parts
 
 
-UNREAD_PICTURES = 'Read from the text of the PDF: anything written only in its pictures is not here.'
+UNREAD_PICTURES = (
+    'Read from the text of the PDF: anything written only in its pictures is not here, and a small one may be a '
+    'fraction. Check the amounts.'
+)
 
 
 def local_part(document: ModelDocument, data_dir: Path, *, max_scans: int) -> Part:
@@ -490,6 +493,12 @@ def local_part(document: ModelDocument, data_dir: Path, *, max_scans: int) -> Pa
             raise DocumentRefusedError(f'a scanned page could not be read: {exc}') from exc
         return Part(dataclasses.replace(document, kind='scan', data=b'', pages=pictures))
     cut = sum(len(page.text) for _, page in used) >= pdf_pages.MAX_PAGE_TEXT  # far too long: `check` says so
+    odd = next((number for number, page in used if page.odd), None)
+    if odd is not None and not cut:
+        raise DocumentRefusedError(
+            f'page {odd} has a character this PDF does not give the meaning of, which may be a fraction in an amount: '
+            'read it with Claude, or import a photo of each page'
+        )
     unread = [str(number) for number, page in used if not page.text and not cut]
     if unread or not used:
         where = 'it has no page' if not used else f'page {", ".join(unread[:5])}{" and more" * (len(unread) > 5)}'

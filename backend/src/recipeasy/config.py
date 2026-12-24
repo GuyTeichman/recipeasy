@@ -1,3 +1,4 @@
+import re
 from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
@@ -12,6 +13,12 @@ if TYPE_CHECKING:
 # backend/src/recipeasy/config.py -> repo root. Paths in settings are anchored here so running from
 # `backend/` (the usual cwd for `uv run`) and from the repo root behave the same.
 REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+def is_cloud_model(name: str) -> bool:
+    """Whether Ollama would send what this model reads to its own servers, though asked at a local address: it names
+    such models "x:cloud" and "x:120b-cloud"."""
+    return re.search(r'[:-]cloud$', name.strip().casefold().removesuffix(':latest')) is not None
 
 
 class Settings(BaseSettings):
@@ -126,6 +133,16 @@ class Settings(BaseSettings):
                 '_OUTPUT_USD (dollars per million tokens) so the cost caps can work'
             )
         return self
+
+    @field_validator('ollama_model', 'ollama_text_model')
+    @classmethod
+    def _ollama_model_on_this_machine(cls, value: str) -> str:
+        if is_cloud_model(value):
+            raise ValueError(
+                f"{value} runs on Ollama's own servers, not on this PC, so the original would leave it: "
+                'RECIPEASY_OLLAMA_MODEL and RECIPEASY_OLLAMA_TEXT_MODEL must name models that run here'
+            )
+        return value
 
     @field_validator('ollama_host')
     @classmethod

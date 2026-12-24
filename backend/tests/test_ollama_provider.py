@@ -2,6 +2,8 @@
 
 import base64
 import json
+import threading
+import time
 
 import httpx
 import pytest
@@ -137,9 +139,9 @@ def test_another_error_is_a_failure_without_echoing_the_answer():
     assert 'SECRET' not in str(raised.value)
 
 
-def test_an_answer_that_is_not_a_chat_reply_is_kept_as_unreadable_text():
-    out = extractor(Recorder(httpx.Response(200, json={'unexpected': True}))).extract(PNG)
-    assert out.text == '' and out.stop == 'end'
+def test_an_answer_that_is_not_a_chat_reply_is_a_failure():
+    with pytest.raises(ExtractionFailedError, match='did not arrive whole'):
+        extractor(Recorder(httpx.Response(200, json={'unexpected': True}))).extract(PNG)
 
 
 @pytest.mark.parametrize('host', ['http://192.168.1.20:11434', 'http://ollama.example.test:11434', 'file:///x'])
@@ -298,8 +300,13 @@ def hebrew_card(**changes) -> str:
     )
 
 
-def english(*lines: str) -> str:
-    return json.dumps({'lines': [{'n': n, 'english': line} for n, line in enumerate(lines, 1)]})
+HEBREW_STARTS = ('עוגת דבש מומצאת', 'קמח', 'ביצים', 'דבש', 'לאפות 40 דקות')
+
+
+def english(*lines: str, starts=HEBREW_STARTS) -> str:
+    """The invented Hebrew card's pieces, translated: each under its number, repeating how it starts."""
+    pairs = enumerate(zip(starts, lines, strict=True), 1)
+    return json.dumps({'lines': [{'n': n, 'starts': start, 'english': line} for n, (start, line) in pairs]})
 
 
 def test_a_hebrew_reading_is_copied_first_then_translated_with_its_amounts_held_back():
@@ -336,9 +343,39 @@ def test_a_translation_that_changes_a_number_is_not_used_and_the_note_says_so():
     assert recipe['steps'] == ['לאפות 40 דקות ב-180 מעלות.']
     assert recipe['unsure'] == ['steps.0']
     assert out.note == (
-        '1 of 5 texts were left in Hebrew: their translation was missing or changed a number or a unit. They are '
-        'marked as unsure.'
+        '1 of 5 texts were left in Hebrew: their translation was missing, or did not match in its numbers, units or '
+        'lines. They are marked as unsure.'
     )
+
+
+MERGED = ('Invented honey cake', 'flour and eggs', 'honey', 'Bake 40 minutes at 180°.')
+MERGED_STARTS = ('עוגת דבש מומצאת', 'קמח', 'דבש', 'לאפות 40 דקות')
+
+
+def test_a_translation_with_two_lines_merged_is_asked_for_again_in_halves():
+    recorder = Recorder(
+        reply(hebrew_card()),
+        reply(english(*MERGED, starts=MERGED_STARTS)),
+        reply(english('Invented honey cake', 'flour', starts=HEBREW_STARTS[:2])),
+        reply(english('eggs', 'honey', 'Bake 40 minutes at 180°.', starts=HEBREW_STARTS[2:])),
+    )
+    out = extractor(recorder).extract(HEBREW)
+    [recipe] = json.loads(out.text)['recipes']
+    assert recipe['ingredient_groups'][0]['lines'] == ['2 כוסות flour', '3 eggs', '100 גרם honey']
+    assert recipe['unsure'] == [] and out.note is None
+    assert '1: ביצים\n2: דבש' in recorder.body(3)['messages'][1]['content']
+
+
+def test_one_merged_again_leaves_its_lines_as_written_and_marked():
+    bad = reply(english(*MERGED, starts=MERGED_STARTS))
+    good = reply(english('Invented honey cake', 'flour', starts=HEBREW_STARTS[:2]))
+    out = extractor(
+        Recorder(reply(hebrew_card()), bad, good, reply(english('eggs', starts=HEBREW_STARTS[2:3])))
+    ).extract(HEBREW)
+    [recipe] = json.loads(out.text)['recipes']
+    assert recipe['ingredient_groups'][0]['lines'] == ['2 כוסות flour', '3 ביצים', '100 גרם דבש']
+    assert recipe['unsure'] == ['ingredient_groups.0.lines.1', 'ingredient_groups.0.lines.2', 'steps.0']
+    assert out.note.startswith('3 of 5 texts were left in Hebrew')
 
 
 def test_a_translation_that_fails_keeps_what_was_read():
@@ -453,6 +490,56 @@ def test_the_time_limit_is_for_the_whole_reading():
     chunks = [said('{"recipes": [')] * 10
     with pytest.raises(ExtractionFailedError, match='did not finish within 120 s'):
         extractor(Recorder(stream(*chunks)), clock=lambda: float(next(now))).extract(PNG)
+
+
+def test_a_stall_late_in_an_answer_cannot_take_the_time_limit_again():
+    # httpx limits each wait on its own. Here the answer starts, then says nothing more for far longer than the limit.
+    over = threading.Event()
+
+    def stalls():
+        yield json.dumps(said('{"recipes": [')).encode() + b'\n'
+        over.wait(20)
+
+    client = httpx.Client(transport=httpx.MockTransport(Recorder(httpx.Response(200, content=stalls()))))
+    model = OllamaExtractor(model='llava', host='http://127.0.0.1:11434', timeout_s=0.5, http_client=client)
+    start = time.monotonic()
+    try:
+        with pytest.raises(ExtractionFailedError, match='did not finish within 0.5 s'):
+            model.extract(PNG)
+        assert time.monotonic() - start < 10
+    finally:
+        over.set()
+
+
+def test_an_answer_with_a_line_lost_or_no_end_is_a_failure():
+    # "25 g" with its 5 lost is 2 g.
+    end = json.dumps({'done': True, 'done_reason': 'stop'})
+    first, second = json.dumps(said('{"recipes": "2')), json.dumps(said('5 g"}'))
+    for lines in ((first, second[:20], end), (first, '[]', end), (first, second)):
+        answer = httpx.Response(200, content='\n'.join(lines).encode())
+        with pytest.raises(ExtractionFailedError, match='did not arrive whole') as caught:
+            extractor(Recorder(answer)).extract(PNG)
+        assert caught.value.kind == 'failed'
+
+
+@pytest.mark.parametrize('name', ['invented:cloud', 'invented:120b-cloud', 'Invented:120B-Cloud', 'you/invented:cloud'])
+@pytest.mark.parametrize('setting', ['RECIPEASY_OLLAMA_MODEL', 'RECIPEASY_OLLAMA_TEXT_MODEL'])
+def test_a_model_on_ollama_s_own_servers_is_refused(name, setting, monkeypatch):
+    # Asked at the local address, Ollama sends what such a model reads to its servers.
+    from pydantic import ValidationError
+
+    from recipeasy.config import Settings
+
+    monkeypatch.setenv(setting, name)
+    with pytest.raises(ValidationError, match='not on this PC'):
+        Settings()
+
+
+def test_a_model_here_with_cloud_in_its_name_is_not_refused(monkeypatch):
+    from recipeasy.config import Settings
+
+    monkeypatch.setenv('RECIPEASY_OLLAMA_MODEL', 'cloudy:7b')
+    assert Settings().ollama_model == 'cloudy:7b'
 
 
 def test_a_scan_of_too_many_pages_is_refused_unsent():

@@ -10,6 +10,7 @@ from recipeasy.api.deps import Connection, DataDir
 from recipeasy.api.errors import CodedError, CodedMessage
 from recipeasy.api.model_errors import model_call_errors
 from recipeasy.api.recipe_fields import Id, Revision
+from recipeasy.domain.extractor import text_model
 from recipeasy.domain.tag_suggestion import BATCH_RECIPES
 from recipeasy.repositories import recipes as recipes_repo
 from recipeasy.services import model_budget
@@ -59,7 +60,7 @@ def estimate_tag_suggestions(request: Request, conn: Connection) -> TagSuggestio
 
     return TagSuggestionEstimate(
         provider=extractor and extractor.provider,
-        model=extractor and extractor.model,
+        model=extractor and text_model(extractor),
         local=None if extractor is None else extractor.local,
         type_tags=found.type_tags,
         batches=[TagBatchOut(recipe_ids=b.recipe_ids, likely_usd=dollars(b.likely_microusd)) for b in found.batches],

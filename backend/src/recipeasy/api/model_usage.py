@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from recipeasy.api.auth import Owner
 from recipeasy.api.deps import Connection
+from recipeasy.domain.extractor import model_names
 from recipeasy.services import model_budget
 
 router = APIRouter(prefix='/api', tags=['imports'])
@@ -31,7 +32,7 @@ def get_model_usage(request: Request, conn: Connection) -> ModelUsageOut:
     paid = not extractor.local
     return ModelUsageOut(
         provider=extractor.provider,
-        model=extractor.model,
+        model=model_names(extractor),
         local=extractor.local,
         month_spent_usd=float(model_budget.month_spent_usd(conn)) if paid else None,
         monthly_cap_usd=float(request.app.state.budget.monthly_cap_usd) if paid else None,

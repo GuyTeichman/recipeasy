@@ -1029,6 +1029,13 @@ def test_a_local_model_has_no_cost(app, client, extractor):
     }
 
 
+def test_two_local_models_are_both_named_with_what_each_does(client, extractor):
+    extractor.local, extractor.provider, extractor.text_model = True, 'ollama', 'invented-words'
+    both = 'invented-model for pictures and invented-words for text'
+    assert client.get('/api/model-usage').json()['model'] == both
+    assert upload(client)['extraction']['model'] == both
+
+
 def test_with_no_provider_there_is_no_estimate_and_no_usage(data_dir):
     with TestClient(create_app(data_dir=data_dir)) as client:
         job = upload(client)
@@ -1326,6 +1333,25 @@ def words(text: str) -> bytes:
     return f'BT /F1 11 Tf 20 200 Td ({text}) Tj ET'.encode()
 
 
+STAMPED_SCAN = b'q 300 0 0 400 0 0 cm /Im0 Do Q BT 3 Tr /F1 11 Tf 20 200 Td (2OO g flovr) Tj 0 Tr (7) Tj ET'
+
+
+def hebrew_text_pdf() -> bytes:
+    """A page of Hebrew text, "קמח 200" in an invented font whose letters the PDF gives the meaning of."""
+    writer = PdfWriter()
+    writer.append(io.BytesIO(pdf_page(words('ABC 200'))))
+    meaning = DecodedStreamObject()
+    meaning.set_data(
+        b'/CIDInit /ProcSet findresource begin 12 dict begin begincmap 1 begincodespacerange <00> <FF> '
+        b'endcodespacerange 3 beginbfchar <41> <05E7> <42> <05DE> <43> <05D7> endbfchar endcmap end end'
+    )
+    font = writer.pages[0]['/Resources']['/Font']['/F1']
+    font[NameObject('/ToUnicode')] = writer._add_object(meaning)  # noqa: SLF001
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
 @pytest.fixture
 def local(extractor):
     extractor.local, extractor.provider = True, 'ollama'
@@ -1369,8 +1395,7 @@ def test_a_pdf_of_text_goes_to_a_local_model_as_its_text(client, local):
 def test_a_pdf_of_text_and_pictures_is_read_by_its_text_and_the_draft_says_so(client, local):
     response = extract_pdf(client, pdf_page(words('200 g flour'), picture=True))
     assert local.sent[0].kind == 'text'
-    note = 'Read from the text of the PDF: anything written only in its pictures is not here.'
-    assert note in response.text
+    assert 'anything written only in its pictures is not here, and a small one may be a fraction.' in response.text
 
 
 @pytest.mark.parametrize(
@@ -1381,6 +1406,10 @@ def test_a_pdf_of_text_and_pictures_is_read_by_its_text_and_the_draft_says_so(cl
         (blank_page(), 'no page with anything on it'),
         (scanned_pdf(*['red'] * 11), 'at most 10 scanned pages'),
         (PDF, 'the local model was sent nothing'),
+        (pdf_page(words(r'1\001 cups flour')), 'page 1 has a character this PDF does not give the meaning of'),
+        # A scan with what the scanner recognised hidden in it, and a page number stamped on it.
+        (pdf_page(STAMPED_SCAN), 'page 1 is neither'),
+        (hebrew_text_pdf(), 'written from right to left'),
     ],
 )
 def test_a_pdf_a_local_model_could_read_only_part_of_is_refused_unsent(client, local, data, why):

@@ -37,6 +37,7 @@ from recipeasy.domain import draft as draft_schema
 from recipeasy.domain import model_draft, schema_org
 from recipeasy.domain.draft import MAX_IMPORT_STEP_PHOTOS, NOT_STORED, Draft, DraftLine
 from recipeasy.domain.errors import InvalidFieldError, NotFoundError
+from recipeasy.domain.extractor import model_names
 from recipeasy.domain.html_text import page_text
 from recipeasy.domain.ingredient_parser import assumed_parts
 from recipeasy.domain.limits import MAX_URL
@@ -281,7 +282,7 @@ def _extraction(request: Request, conn: Connection, job_id: str) -> ExtractionOu
     return ExtractionOut(
         state='running' if running else 'available',
         provider=extractor.provider,
-        model=extractor.model,
+        model=model_names(extractor),
         local=extractor.local,
         translate=settings_repo.translate_imports(conn),
     )

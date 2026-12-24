@@ -17,15 +17,16 @@ import json
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from fractions import Fraction
+from difflib import SequenceMatcher
 from typing import Any
 
 from recipeasy.domain import draft as draft_schema
 from recipeasy.domain import model_draft
 from recipeasy.domain.ranges import UNIT_NAME_WORD, leading_amount
 from recipeasy.domain.schema_org import draft_line
+from recipeasy.domain.translated_measures import same_measures, same_sizes, values
 from recipeasy.domain.units import Dimension, UnitError, get_unit
 
 __all__ = [
@@ -143,14 +144,15 @@ def typographic_gershayim(text: str) -> str:
     return _IN_HEBREW_WORD.sub('\u05f4', text)
 
 
+_SLASHED = re.compile(r'(?<![\d/\u2044.,])(\d{1,2})\s?[/\u2044]\s?([2-8])(?![\d/\u2044])')
 # A vulgar fraction, or one typed with a slash: what a small model misreads most, ⅓ as ½ and ¼ as ½.
 _FRACTION = re.compile('[\u00bc-\u00be\u2150-\u215e]|\\d\\s?[/\u2044]\\s?\\d')
 
 
 def completed(text: str, *, from_image: bool) -> dict[str, Any]:
     """A local reply as `model_draft.parse_reply` expects one: the fields it was not asked for put back empty, its
-    equipment moved into the notes, and, for a reading `from_image`, every amount that rests on a small fraction marked
-    unsure. `model_draft.ModelReplyError` if it is no reply at all."""
+    equipment moved into the notes, and every fraction that cannot be trusted marked unsure (`_doubtful_fractions`).
+    `model_draft.ModelReplyError` if it is no reply at all."""
     if len(text) > model_draft.MAX_REPLY_CHARS:
         raise model_draft.ModelReplyError(f'the reply is longer than {model_draft.MAX_REPLY_CHARS:,} characters')
     try:
@@ -162,9 +164,8 @@ def completed(text: str, *, from_image: bool) -> dict[str, Any]:
             if isinstance(recipe, dict):
                 _complete(recipe, index)
     model_draft.parse_reply(json.dumps(reply, ensure_ascii=False))  # its shape is checked before anything reads it
-    if from_image:
-        for recipe in reply['recipes']:
-            recipe['unsure'] += _fraction_amounts(recipe)
+    for recipe in reply['recipes']:
+        recipe['unsure'] += _doubtful_fractions(recipe, _has_fraction if from_image else _has_improper_fraction)
     return reply
 
 
@@ -188,23 +189,38 @@ def _complete(recipe: dict[str, Any], index: int) -> None:
         recipe['kind'] = 'variant'
 
 
-def _fraction_amounts(recipe: Mapping[str, Any]) -> list[str]:
-    """The paths of a scan's amounts that rest on a small fraction: the models here cannot be trusted to tell ½ from ⅓.
-    One with a weight beside it ("⅓ cup sugar (66 g)") is read by its weight, so it is not among them."""
+def _has_fraction(text: str) -> bool:
+    return _FRACTION.search(text) is not None
+
+
+def _has_improper_fraction(text: str) -> bool:
+    """One over 1, such as 11/2."""
+    return any(int(match[1]) > int(match[2]) for match in _SLASHED.finditer(text))
+
+
+def _doubtful_fractions(recipe: Mapping[str, Any], doubtful: Callable[[str], bool]) -> list[str]:
+    """The paths of the amounts, steps and changes that rest on a `doubtful` fraction. In a picture that is any: the
+    models here cannot be trusted to tell ½ from ⅓. In text it is one like 11/2, which a PDF makes of 1½.
+    An ingredient with a weight beside its fraction ("⅓ cup sugar (66 g)") is read by its weight, so it is not among
+    them."""
     paths = []
     for g, group in enumerate(recipe['ingredient_groups']):
         for i, text in enumerate(group['lines']):
             line = draft_line(text, None)
-            if line['status'] != 'parsed':
-                resting = _FRACTION.search(text) is not None
-            else:
-                quantity, written = line['quantity'], line['quantity_text'] or ''
-                resting = quantity is not None and quantity % 1 != 0 and _FRACTION.search(written) is not None
-            if resting:
+            written = text if line['status'] != 'parsed' else line['quantity_text'] or ''
+            if doubtful(written) and not _is_a_weight_beside(line['quantity'], text):
                 paths.append(f'ingredient_groups.{g}.lines.{i}')
-    if recipe['yield_text'] and _FRACTION.search(recipe['yield_text']):
+    if doubtful(recipe['yield_text'] or ''):
         paths.append('yield_text')
+    for name in ('steps', 'changes'):
+        paths += [f'{name}.{i}' for i, text in enumerate(recipe[name]) if doubtful(text)]
     return paths
+
+
+def _is_a_weight_beside(quantity: float | None, text: str) -> bool:
+    """Whether the amount read is one in brackets, and not the one before it."""
+    inside = ' '.join(match.group(1) for match in _BRACKET.finditer(text))
+    return quantity is not None and quantity in values(inside) and quantity not in values(_BRACKET.sub(' ', text))
 
 
 # ---- a reply that never ends ----
@@ -236,10 +252,11 @@ TRANSLATION_SYSTEM_PROMPT = (
     'convert units or temperatures, and never correct, add or leave out anything.'
 )
 TRANSLATION_INSTRUCTION = (
-    'Each line above starts with its number and a colon. Translate every line into English, and return each with its '
-    'number as "n" and its translation as "english". The lines belong to one recipe, in order. A line may be only part '
-    'of an ingredient, its amount left out: translate what is there, and name the ingredient as an English-speaking '
-    'cook would. Write numbers in digits where the line does.'
+    'Each line above starts with its number and a colon. Translate every line into English. Return one item for each '
+    'line, never two lines in one: "n" is its number, "starts" its first three words copied exactly as above, '
+    'and "english" its translation. The lines belong to one recipe, in order. A line may be only part of an '
+    'ingredient, its amount left out: translate what is there, add no amount, and name the ingredient as an '
+    'English-speaking cook would. Write numbers in digits where the line does.'
 )
 TRANSLATION_SCHEMA: dict[str, Any] = {
     'type': 'object',
@@ -248,8 +265,12 @@ TRANSLATION_SCHEMA: dict[str, Any] = {
             'type': 'array',
             'items': {
                 'type': 'object',
-                'properties': {'n': {'type': 'integer'}, 'english': {'type': 'string'}},
-                'required': ['n', 'english'],
+                'properties': {
+                    'n': {'type': 'integer'},
+                    'starts': {'type': 'string'},
+                    'english': {'type': 'string'},
+                },
+                'required': ['n', 'starts', 'english'],
                 'additionalProperties': False,
             },
         }
@@ -381,22 +402,49 @@ def numbered(items: Sequence[Item]) -> str:
     return model_draft.wrap_text(typographic_gershayim('\n'.join(lines)))
 
 
-def read_translations(text: str, items: Sequence[Item]) -> dict[Item, str]:
-    """What a translation reply says of each item it was sent; empty for a reply that is not the schema's."""
+def read_translations(text: str, items: Sequence[Item]) -> dict[Item, str] | None:
+    """What a translation reply says of each item it was sent; None when it cannot be told which answer is whose.
+
+    A model that merges two lines answers the rest one place off, and every number still agrees: "salt" would land on
+    the sugar's amount. So the answers must be numbered 1 to n, each once, and each repeat how its own line starts. One
+    that repeats another line's start refuses them all; one that repeats no line's is left out.
+    """
     try:
         reply = json.loads(text)
     except (ValueError, RecursionError):
-        return {}
+        return None
     lines = reply.get('lines') if isinstance(reply, dict) else None
+    if not isinstance(lines, list) or not all(isinstance(line, dict) for line in lines):
+        return None
+    if [line.get('n') for line in lines] != list(range(1, len(items) + 1)):
+        return None
     found: dict[Item, str] = {}
-    for line in lines if isinstance(lines, list) else ():
-        n, english = (line.get('n'), line.get('english')) if isinstance(line, dict) else (None, None)
-        if isinstance(n, bool) or not isinstance(n, int) or not isinstance(english, str) or not 1 <= n <= len(items):
-            continue
+    texts = [_letters(item.text) for item in items]
+    for at, (item, line) in enumerate(zip(items, lines, strict=True)):
+        starts, english = line.get('starts'), line.get('english')
+        if not isinstance(starts, str) or not isinstance(english, str):
+            return None
+        said = _letters(starts)
+        likeness = [_likeness(said, other) for other in texts]
+        if max(likeness) >= _SAME_START and likeness[at] < max(likeness):
+            return None
         english = ' '.join(draft_schema.clean_text(english).split())
-        if english:
-            found.setdefault(items[n - 1], english)
+        if english and likeness[at] >= _SAME_START:
+            found[item] = english
     return found
+
+
+_SAME_START = 0.8  # a small model may drop a letter copying a long word, but "מלח" is not "קמח"
+
+
+def _letters(text: str) -> str:
+    return ''.join(char for char in text.casefold() if char.isalnum())
+
+
+def _likeness(said: str, text: str) -> float:
+    if len(said) < min(3, len(text)):  # nothing, or a letter that many lines start with
+        return 0.0
+    return SequenceMatcher(None, said, text[: len(said)], autojunk=False).ratio()
 
 
 def with_translations(
@@ -405,7 +453,8 @@ def with_translations(
     """The reading with each piece's translation in its place, and how many pieces kept their original text instead.
 
     A piece is kept as it was, and marked unsure, if it was not translated, is still mostly in another script, or its
-    numbers changed; an ingredient also if the line parser would read another amount or unit from it.
+    numbers and their units changed (`translated_measures`); an ingredient also if its size changed ("large eggs") or
+    the line parser would read another amount or unit from it.
     """
     reply = json.loads(json.dumps(reply, ensure_ascii=False))
     kept = 0
@@ -431,13 +480,13 @@ def _doubt(reply: dict[str, Any], item: Item) -> None:
 
 
 def _holds(item: Item, english: str) -> bool:
-    if _script(english) is not None or not _same_numbers(item.text, english):
+    if _script(english) is not None or not same_measures(item.text, english):
         return False
     if not item.is_line:
         return True
     before, after = draft_line(item.amount + item.text, None), draft_line(item.amount + english, None)
-    same = ('status', 'quantity', 'item_size') if after['item_size'] is None else ('status', 'quantity')
-    return all(before[part] == after[part] for part in same) and _unit(before['unit']) == _unit(after['unit'])
+    same = all(before[part] == after[part] for part in ('status', 'quantity'))
+    return same and _unit(before['unit']) == _unit(after['unit']) and same_sizes(item.text, english)
 
 
 def _unit(name: str | None) -> str | None:
@@ -446,85 +495,3 @@ def _unit(name: str | None) -> str | None:
         return get_unit(name).name if name else None
     except UnitError:
         return None
-
-
-_VULGAR = '\u00bc-\u00be\u2150-\u215e'
-_INT = r'\d{1,15}'  # a longer run of digits is read in pieces, the same on both sides
-_NUMBER = re.compile(
-    rf'(?P<whole>{_INT}(?:[.,]{_INT})?)\s?(?P<part>[{_VULGAR}])|(?P<mixed>{_INT})\s+(?P<a>{_INT})[/\u2044](?P<b>{_INT})'
-    rf'|(?P<c>{_INT})[/\u2044](?P<d>{_INT})|(?P<alone>[{_VULGAR}])|(?P<number>{_INT}(?:[.,]{_INT})*)'
-)
-_ENGLISH_NUMBERS = {
-    **{
-        word: Fraction(n)
-        for n, word in enumerate('one two three four five six seven eight nine ten eleven twelve'.split(), 1)
-    },
-    **{'twice': Fraction(2), 'half': Fraction(1, 2), 'third': Fraction(1, 3), 'quarter': Fraction(1, 4)},
-}
-# Hebrew numbers in words, and the forms that say "two of" in one word ("שעתיים": two hours).
-_HEBREW_NUMBERS = {
-    **dict.fromkeys(('אחד', 'אחת'), Fraction(1)),
-    **dict.fromkeys(('שני', 'שתי', 'שניים', 'שתיים', 'שעתיים', 'יומיים', 'שבועיים', 'חודשיים', 'פעמיים'), Fraction(2)),
-    **dict.fromkeys(('שלוש', 'שלושה', 'שלושת'), Fraction(3)),
-    **dict.fromkeys(('ארבע', 'ארבעה', 'ארבעת'), Fraction(4)),
-    **dict.fromkeys(('חמש', 'חמישה', 'חמשת'), Fraction(5)),
-    **dict.fromkeys(('שש', 'שישה', 'ששת'), Fraction(6)),
-    **dict.fromkeys(('שבע', 'שבעה', 'שבעת'), Fraction(7)),
-    **dict.fromkeys(('שמונה', 'שמונת'), Fraction(8)),
-    **dict.fromkeys(('תשע', 'תשעה', 'תשעת'), Fraction(9)),
-    **dict.fromkeys(('עשר', 'עשרה', 'עשרת'), Fraction(10)),
-    **dict.fromkeys(('חצי', 'מחצית'), Fraction(1, 2)),
-    **{'שליש': Fraction(1, 3), 'רבע': Fraction(1, 4)},
-}
-
-
-def _same_numbers(before: str, after: str) -> bool:
-    """Whether two texts give the same numbers, each as often, in any form (½, 1/2, 0.5) and any order. One written in
-    digits on one side only is accepted where the other side says it in words, in English or in Hebrew."""
-    old, new = _digits(before), _digits(after)
-    return _said(old - new, after) and _said(new - old, before)
-
-
-def _said(missing: Counter[Fraction], text: str) -> bool:
-    words = re.findall(r'[^\W\d_]+', text.casefold())
-    values = {_ENGLISH_NUMBERS.get(word) or _hebrew_number(word) for word in words}
-    return all(number in values for number in missing)
-
-
-def _hebrew_number(word: str) -> Fraction | None:
-    # A Hebrew word takes its "and", "in" or "about" as a prefix: "כשעתיים" is about two hours.
-    return next((value for i in range(3) if (value := _HEBREW_NUMBERS.get(word[i:])) is not None), None)
-
-
-def _digits(text: str) -> Counter[Fraction]:
-    found: Counter[Fraction] = Counter()
-    for match in _NUMBER.finditer(text):
-        if match['part']:
-            value = _decimal(match['whole']) + _vulgar(match['part'])
-        elif match['mixed']:
-            value = int(match['mixed']) + _ratio(match['a'], match['b'])
-        elif match['c']:
-            value = _ratio(match['c'], match['d'])
-        elif match['alone']:
-            value = _vulgar(match['alone'])
-        else:
-            value = _decimal(match['number'])
-        found[value] += 1
-    return found
-
-
-def _vulgar(char: str) -> Fraction:
-    return Fraction(unicodedata.numeric(char)).limit_denominator(10)
-
-
-def _ratio(top: str, bottom: str) -> Fraction:
-    return Fraction(int(top), int(bottom)) if int(bottom) else Fraction(-1)
-
-
-def _decimal(text: str) -> Fraction:
-    if re.fullmatch(r'\d{1,3}(?:,\d{3})+', text):  # thousands
-        return Fraction(text.replace(',', ''))
-    try:
-        return Fraction(text.replace(',', '.'))
-    except ValueError:  # "1.2.3" is no number: only the same text is the same
-        return Fraction(-int(text.replace(',', '').replace('.', '')))
