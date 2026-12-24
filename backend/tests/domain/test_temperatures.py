@@ -78,6 +78,13 @@ C_TO_F = [
     ('Put it in a 220°C oven.', 'Put it in a 430°F oven.'),
     # 80 -> 176
     ('Simmer between 60°C and 80°C.', 'Simmer between 140°F and 176°F.'),
+    # From the second review. 220 -> 428 -> 430; 95 -> 203
+    ('Bake the cake 180°C.', 'Bake the cake 355°F.'),
+    ('Bake for 20 min @ 180°C.', 'Bake for 20 min @ 355°F.'),
+    ('Oven temp = 180°C', 'Oven temp = 355°F'),
+    ('Turn the oven up to 220C.', 'Turn the oven up to 430°F.'),
+    ('180°C (fan-forced 160°C)', '355°F (fan-forced 320°F)'),
+    ('Bake until the centre is 95°C.', 'Bake until the centre is 203°F.'),
     # A sentence with both scales, of two temperatures: only the other one changes. 70 -> 158
     ('Hold at 70°C, cook to 165°F.', 'Hold at 158°F, cook to 165°F.'),
 ]
@@ -141,6 +148,17 @@ F_TO_C = [
     ('Melt in a Dutch oven and heat the oil to 350°F.', 'Melt in a Dutch oven and heat the oil to 177°C.'),
     ('Dust with 120 g sugar and bake at 325°F.', 'Dust with 120 g sugar and bake at 165°C.'),
     ('Hold at 70°C, cook to 165°F.', 'Hold at 70°C, cook to 74°C.'),
+    # From the second review. 165 -> 73.9; 356 -> 180; 350 -> 176.7; 325 -> 162.8; 300 -> 148.9; 290 -> 143.3
+    ('Cook until the internal temperature is 165°F.', 'Cook until the internal temperature is 74°C.'),
+    ('Cook until the chicken is 165°F.', 'Cook until the chicken is 74°C.'),
+    ('The meat should be 165°F.', 'The meat should be 74°C.'),
+    ('Set 356°F.', 'Set 180°C.'),
+    ('Bake in a 9x13 pan at 350°F.', 'Bake in a 9x13 pan at 175°C.'),
+    ('Reduce heat 350°F.', 'Reduce heat 177°C.'),
+    ('Drizzle with honey and bake at 350°F.', 'Drizzle with honey and bake at 175°C.'),
+    ('Bake at 325°F, then brush with syrup.', 'Bake at 165°C, then brush with syrup.'),
+    ('Preheat the oven and boil the syrup to 300°F.', 'Preheat the oven and boil the syrup to 149°C.'),
+    ('Preheat the oven, then cook the sugar to 290°F.', 'Preheat the oven, then cook the sugar to 143°C.'),
 ]
 
 AS_WRITTEN = [
@@ -276,6 +294,24 @@ AS_WRITTEN = [
     'מורידים את החום ב-60°C',
     'מעלים ב-60°C',
     'Bake at 350°F (177).',
+    # From the second review: beside a temperature below 100 °C, a small number may be one too.
+    'Melt the chocolate to 45°C, then cool to 27.',
+    'Melt it to 115°F, then 82, then 88.',
+    'Heat to 82°C, cool to 25.',
+    'Warm the milk to 38°C (no more than 43).',
+    'Cook to 63°C (60 for pink).',
+    'Bake at 180°C until the core is 75.',
+    'Bake at 180°C to an internal temp of 70.',
+    'Heat the water to 40°C, or 35 for sourdough.',
+    'Chill to 10, 12°C.',
+    'The difference is 75°F.',
+    'Use 100 C, sifted.',
+    'Vitamin 500 C.',
+    'The swing can be 75°F.',
+    'A drop in temperature of 75°F is normal.',
+    'Reduce the temperature 75°F.',
+    'Some ovens run from 25 to 75°F cooler.',
+    'Bake at 350°F less 20.',
     '',
 ]
 
@@ -407,6 +443,31 @@ def test_each_units_choice_has_its_scale(units, scale):
             (180, 'C'),
             ('Warm the milk to 43°C.', 180, 'C'),
             ('Warm the milk to 110°F.', 356, 'F'),
+        ),
+        # The fan's number is another temperature, not the field's.
+        (
+            'Bake at 350°F (170°C fan).',
+            (350, 'F'),
+            ('Bake at 350°F (170°C fan).', 350, 'F'),
+            ('Bake at 350°F (170°C fan).', 350, 'F'),
+        ),
+        (
+            'Bake at 350°F (fan 170°C).',
+            (350, 'F'),
+            ('Bake at 350°F (fan 170°C).', 350, 'F'),
+            ('Bake at 350°F (fan 170°C).', 350, 'F'),
+        ),
+        (
+            'Bake at 350°F (180°C, 160°C fan).',
+            (350, 'F'),
+            ('Bake at 350°F (180°C, 160°C fan).', 180, 'C'),
+            ('Bake at 350°F (180°C, 160°C fan).', 350, 'F'),
+        ),
+        (
+            'Warm it, then cool to 27.',
+            (45, 'C'),
+            ('Warm it, then cool to 27.', 45, 'C'),
+            ('Warm it, then cool to 27.', 45, 'C'),
         ),
         # A text left as written for a number in doubt keeps the field so too.
         (

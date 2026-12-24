@@ -3,11 +3,12 @@
 Display only. Leaving a step as written is always acceptable; a wrong or half conversion never is (rule 7). So a step
 is converted whole or not at all, and only when every number in it is accounted for:
 
-- each number with a scale is plainly a *level*, how hot, by the words around it ("to", "at", "a 180°C oven"), never a
-  difference ("rises 10°F", "minus 25°F"). One of a difference's size (up to 30 °C) must be of something cold or
-  lukewarm too ("chill to 4°C");
+- each number with a scale is plainly how hot, never how much hotter ("rises 10°F", "minus 25°F"). From 100 °C up no
+  kitchen difference goes, so only a word of change stops it; below, the words before it must say so ("to", "at"), and
+  one of a difference's size (up to 30 °C) must be of something cool or warm too ("chill to 4°C");
 - each number without one is counted ("20 minutes", "200 g"), a gas mark, or too small for an oven. A number left over
-  ("180°C, or 160 with a fan") may be a temperature, and keeps the whole step as written, its field too.
+  ("180°C, or 160 with a fan"; "45°C, then cool to 27") may be a temperature, and keeps the whole step as written, its
+  field too.
 
 A temperature given in both scales ("350°F (180°C)", or a text in °F over a field in °C) is not converted: the cook
 reads the source's own number.
@@ -17,7 +18,6 @@ The text is untrusted and unbounded: each number is read with patterns that look
 
 import math
 import re
-from bisect import bisect_right
 from dataclasses import dataclass
 from typing import Literal
 
@@ -62,12 +62,10 @@ _OVEN = re.compile(
     r'roast\w{0,3}|preheat\w{0,3}|broil\w{0,3}|grill\w{0,3}|fan|gas|four|enfourn\w{0,3}|umluft|\w{0,4}ofen|backen)\b|'
     r'\bbaking\b(?!\s{1,3}(?:sheet|tray|soda|powder|paper|parchment|dish|tin|pan|stone|mat))|תנור|אופים|לאפות|אפייה'
 )
-_SUGAR_WORK = re.compile(
-    r'(?i)\b(?:boil\w{0,3}|syrups?|caramel\w{0,4}|toffee|brittle|fudge|nougat|praline|marshmallows?|cand(?:y|ies)|honey|'
-    r'jam|thermometer|temper(?:ed|ing)?|(?:soft|firm|hard)[\s-](?:ball|crack))\b'
+_SUGAR = re.compile(
+    r'(?i)\b(?:sugar|boil\w{0,3}|syrups?|caramel\w{0,4}|toffee|brittle|fudge|nougat|praline|marshmallows?|cand(?:y|ies)|'
+    r'honey|jam|thermometer|temper(?:ed|ing)?|(?:soft|firm|hard)[\s-](?:ball|crack))\b'
 )
-_SUGAR = re.compile(r'(?i)\bsugar\b')
-_BAKED = re.compile(r'(?i)\b(?:bak(?:e|es|ed)|roast\w{0,3}|broil\w{0,3})\b')
 _SENTENCE_END = re.compile(r'[.;!?\n](?=\s|$)')
 
 _CLOSE_C = 8
@@ -89,9 +87,6 @@ _LONGEST_GAP = 40
 _RANGE = re.compile(rf'(?i)\s*(?:{_DASH}|to|through|or|à|ou|bis|עד|או|ל[-\u05be]?)\s*')
 _AND = re.compile(r'(?i)\s*(?:and|et|ו-?)\s*')
 _BETWEEN = re.compile(r'(?i)(?:\bbetween|\bentre|בין)\s+$')
-# A number tied to the temperature by nothing more than this may be one too: "170, 180°C", "170 auf 180 °C".
-_TIE = re.compile(rf'\s*(?:[/,&+×~]|{_DASH}|(?P<word>[^\W\d_]{{1,3}})-?)?\s*')
-_NO_TIE = frozenset('min mn hr hrs h sec s g gr kg mg ml cl dl l cm mm m oz lb lbs tsp c in at for g on'.split())
 # What stands between two readings of one oven: "180°C (160°C fan)/gas 4/350°F".
 _GLUE = re.compile(
     rf'(?i)(?:[\s()\[\]/,;=≈~|]|{_DASH}|gas(?:\s+mark)?\s*[0-9½¼¾]+|\b(?:gas|mark|or|about|approx|around|fan|forced|'
@@ -104,62 +99,45 @@ _UNIT_AFTER = re.compile(
     r'litres?\b|liters?\b|cm|mm|inch|oz\b|lbs?\b|pounds?\b|cups?\b|tsp|tbsp|teaspoon|tablespoon|times\b|pieces?\b|'
     r'portions?\b|servings?\b|k?cal\b|watts?\b|heures?\b|stunden?\b|דק|שע|גר|מ"?ל|[%"″×]|x\s{0,3}[0-9])'
 )
-_TIMES_BEFORE = re.compile(r'(?i)[0-9]\s{0,3}[x×]\s{0,3}$')
-_TIE_AFTER = re.compile(rf'(?i)\s*(?:[/±+]|{_DASH}|to|or|à|ou|bis|עד|או)\s*')
+_TIMES_BEFORE = re.compile(r'[0-9][x×]$')
 _RESTATES = re.compile(r'(?i)[(\[/|=≈]|\bor\b')
+_FAN = re.compile(r'(?i)\b(?:fan|convection|umluft|heißluft|tournante)\b|טורבו')  # another number than the oven's
 
 
-_WINDOW = 80
+_WINDOW = 120
 # Words that hedge a number, looked through for what stands before them.
 _HEDGE = re.compile(
     r'(?i)(?:\b(?:about|around|approximately|approx\.?|roughly|circa|ca\.?|environ|exactly|just|at\s+least|at\s+most)\s{1,3}'
     r'|[~≈]\s?){1,3}$'
 )
-# What makes the number after it a level, whatever its size.
+# What makes the number after it a level: "to", but not "up to" or "rises to", which may be a change.
 _LEVEL = re.compile(
-    r'(?i)(?:(?<!up )(?<!close )\bto|\bat|\bbelow|\bunder|\buntil|\breach(?:es|ed)?|\bbetween|\bà|\bentre|\bauf|'
-    r'\bbei)\s{1,3}$'
-    r'|(?<!\w)ל[-\u05be]?$'
+    r'(?i)(?:(?<!up )(?<!close )(?<!rise )(?<!rises )\bto|\b(?:at|below|under|until|reach(?:es|ed)?|between|reads?|'
+    r'registers|hits|exceed|à|entre|auf|bei)|\b(?:temp(?:erature)?|chicken|turkey|meat|pork|fish|cent(?:re|er)|middle|core|'
+    r'inside|oil|water|milk|it)\s+(?:is|should\s+be)|\binternal\s+temp(?:erature)?(?:\s+of)?)\s{1,3}$|(?<!\w)ל[-\u05be]?$'
 )
-# The same for a number larger than most differences.
-_WARM_LEVEL = re.compile(
-    r'(?i)\b(?:from|reads?|registers|hits|exceed|temp(?:erature)?(?:\s+of)?)\s{1,3}$|(?<!\w)מ[-\u05be]?$'
+_FROZEN_WORDS = r'freez|frozen|ice\b|surgel|congel|gefrier'
+_COOL_WORDS = (
+    rf'{_FROZEN_WORDS}|cool|cold|chill|warm|lukewarm|tepid|heat|bring|fridge|refrigerat|stor|keep|kept|room|prov|proof|'
+    r'ferment|dough|thaw|rest\b|water|melt|temper|hold|cellar|ripen|refroid|réfrig|lever\b|kühl|lager'
 )
-# The same from 100 °C up, which no difference is: an oven, oil or sugar.
-_LARGE_LEVEL = re.compile(
-    r'(?i)\b(?:to|above|from|into|in|an?|the|and|or|then|ovens?|fan|convection|conventional|(?:pre)?heat(?:ed)?|'
-    r'bak(?:e|ed|ing)|roast(?:ed|ing)?|grill|broil|fry|temp(?:erature)?(?:\s+of)?|reads?|registers|hits|exceed|oil|four|'
-    r'umluft|\w{0,4}ofen|tournante)\s{1,3}$|(?<!\w)[בלמ][-\u05be]?$|עד\s{1,3}$'
-)
-_FROM = re.compile(r'(?i)\bde\s{1,3}$')  # "de 170 à 180 °C", but "baisser de 20 °C"
-# A cold or lukewarm thing named right before its temperature: "freezer (-18°C)", "warm water (30°C)".
+# What a level of a difference's size is said of, and one below freezing.
+_COOL = re.compile(rf'(?i)\b(?:{_COOL_WORDS})|קרר|קפיא|תפח|מים')
+_FROZEN = re.compile(rf'(?i)\b(?:{_FROZEN_WORDS})|קפיא')
+# The same named right before its temperature: "freezer (-18°C)", "warm water (30°C)".
 _PLACE = re.compile(
-    r'(?i)\b(?:freez\w{0,4}|frozen|fridge|refrigerator|cellar|room\s+temp(?:erature)?|(?:dough|water)\s+temperature|'
-    r'(?:cold|cool|warm|lukewarm|tepid)(?:\s+(?:water|milk|place|room|spot))?)\s{0,3}[(:]\s?$'
+    rf'(?i)\b(?:{_COOL_WORDS})\w{{0,8}}(?:\s+(?:water|milk|place|room|spot|temp(?:erature)?))?\s{{0,3}}[(:]\s?$'
 )
-# What a level of a difference's size is said of.
-_COOL_OR_WARM = re.compile(
-    r'(?i)\b(?:cool|chill|warm|heat|bring|freez|frozen|fridge|refrigerat|stor|keep|kept|room|prov|proof|ferment|dough|thaw|'
-    r'rest\b|water|melt|temper|hold|cellar|ripen|refroid|réfrig|congel|lever\b|kühl|gefrier|lager)|קרר|קפיא|תפח|מים'
-)
-# A change, whatever its size, by the verb before it ("turn the oven down 75°F") or the words after it.
-_CHANGE_BEFORE = re.compile(
-    r'(?i)\b(?:lower|reduc|decreas|increas|rais|drop|turn|cut|bump|add|subtract|deduct|tak|knock|adjust|chang|var|swing|ris|'
-    r'fall|climb|gain|los)\w{0,4}\s{1,3}(?:\w{1,20}\s{1,3}){0,8}?(?:up\s+to|up|down|off|oven|heat|temperature|temp|it)\s{1,3}$'
-    r'|\b(?:drop|rise|fall|increase|decrease|change|difference)\s+in\s+(?:\w{1,20}\s+)?temperature\s+of\s+$'
-)
+# A change, by what stands right before the number ("reduce by 20") or after it ("10 °C lower").
+_CHANGE_BEFORE = re.compile(r'(?i)(?:\bby|\bplus|\bminus|\bless|[±+−]|\+/-)\s{0,3}$')
 _CHANGE_AFTER = re.compile(
-    r'(?i)\s{0,3}(?:or\s+(?:so|more)\s+)?(?:/\s?(?:min|h)|too\s|per\s|a\s+(?:minute|time)|at a time|either way|apart|'
-    r'(?:lower|higher|less|more|hotter|cooler|warmer|colder|hot|early|late|off|of|difference|drops?|rise|jump|swing|gap|'
-    r'increments?|intervals?|steps?|weniger|mehr|kühler|kälter|wärmer|heißer|höher|niedriger)\b'
+    r'(?i)\s{0,3}(?:or\s+(?:so|more)\s+)?(?:/\s?(?:min|h)|too\s|per\s|a\s+(?:minute|time)|at a time|either\s|apart|'
+    r'(?:lower|higher|less|more|hotter|cooler|warmer|colder|hot|early|late|off|of|above|below|short|shy|difference|drops?|'
+    r'rise|jump|swing|gap|increments?|intervals?|steps?|weniger|mehr|kühler|kälter|wärmer|heißer|höher|niedriger)\b'
     r'|de\s+(?:plus|moins)\b|פחות|יותר|נמוך|גבוה)'
 )
-_NEAR_AFTER = re.compile(r'(?i)\s{0,3}(?:above|below|under|over|short|shy|either side)\b')
-_RISES_TO = re.compile(r'(?i)\b(?:ris|rose|climb|increas|gain|chang|var)\w{0,4}\s{1,3}to\s{1,3}$')
-_VARIES = re.compile(r'(?i)\b(?:var|differ|fluctuat|swing|off)\w{0,4}\s{1,3}(?:\w{1,20}\s{1,3}){0,4}?from\s{1,3}$')
-_FROZEN = re.compile(r'(?i)\b(?:freez|frozen|ice\b|surgel|congel|gefrier)|קפיא')
 _SMALL_C, _SMALL_F = 30, 55  # the largest usual difference
-_HOT_C = 100
+_HOT_C = 100  # what no difference reaches
 
 # After a letter alone that is a scale, no noun it could measure: "bake at 180c for", but "100 c rice".
 _NO_NOUN = re.compile(
@@ -168,11 +146,12 @@ _NO_NOUN = re.compile(
     + r'|(?:for|until|and|then|fan|ovens?|or|to|in|on|with|while|when|once|if|gas|'
     r'convection|conventional|inside)\b)'
 )
-_RANGE_LEAD = re.compile(rf'(?i)[0-9]{{1,3}}\s?(?:{_DEGREE}\s?)?[CF]?\s{{0,3}}(?:{_DASH}|to|or|and)\s{{0,3}}$')
 _DEGREES_AFTER = re.compile(rf'(?i)\s{{0,3}}{_DEGREE_WORD}')
 _TURNS = re.compile(r'(?i)\b(?:rotat|turn|spin|flip|twist)\w{0,3}\b[^.;]{0,30}$')
-_BARE_CHANGE = re.compile(r'(?i)(?:\bby|\bplus|\bminus|[±+−]|\+/-)\s{0,3}$')
-_BARE_LEVEL = re.compile(r'(?i)\b(?:to|at|reads?|reach(?:es)?|until|hits)\s{1,3}$')
+# Before a bare number, that it is a temperature: "until it reads 70", "the core is 75".
+_BARE_LEVEL = re.compile(
+    r'(?i)\b(?:(?:to|at|reads?|reach(?:es)?|until|hits|is)|(?:core|internal|cent(?:re|er)|inside)\b[^.;]{0,30})\s{1,3}$'
+)
 
 
 @dataclass(frozen=True)
@@ -225,13 +204,13 @@ def show_step(text: str, value: float | None, unit: Scale | None, scale: Scale |
     written = ShownTemperatures(text, value, unit)
     if scale is None:
         return written
-    reading = _read(text)
     field = None if value is None or unit is None else _celsius(value, unit)
+    reading = _read(text, field)
     paired, restated = _paired(text, reading.temperatures, scale)
     if field is not None and unit != scale:
-        stated = _nearest([other for other in restated if _is_same(_celsius(other, scale), field)], field, scale)
-        if stated is not None:
-            return ShownTemperatures(text, stated, scale)
+        stated = [other for other in restated if _is_same(_celsius(other, scale), field)]
+        if stated:
+            return ShownTemperatures(text, min(stated, key=lambda other: abs(_celsius(other, scale) - field)), scale)
     if not reading.whole:
         return written
 
@@ -249,7 +228,7 @@ def show_step(text: str, value: float | None, unit: Scale | None, scale: Scale |
         if close and not twins:
             # The text says it in the other scale: one number for both, if it is plainly one temperature.
             said = {found.values for found in close}
-            exact = _SUGAR_WORK.search(text) is not None
+            exact = _SUGAR.search(text) is not None and not _is_oven(*_sentence(text, close[0].numbers[0].start))
             if paired or len(said) > 1 or len(close[0].values) > 1 or not _is_same(close[0].celsius[0], field, exact):
                 return written
             if unit == scale:
@@ -280,10 +259,6 @@ def _is_same(one: float, other: float, exact: bool = False) -> bool:
     return abs(one - other) <= (_CLOSE_C if min(one, other) >= _OVEN_FROM_C and not exact else _SAME_C)
 
 
-def _nearest(values: list[float], celsius: float, scale: Scale) -> float | None:
-    return min(values, key=lambda value: abs(_celsius(value, scale) - celsius), default=None)
-
-
 def _paired(text: str, temperatures: tuple[_Temperature, ...], scale: Scale) -> tuple[bool, list[float]]:
     """Whether the text gives a temperature in both scales, and the numbers in `scale` that plainly restate another."""
     paired = False
@@ -295,7 +270,8 @@ def _paired(text: str, temperatures: tuple[_Temperature, ...], scale: Scale) -> 
         if gap is None or _GLUE.fullmatch(gap) is None:
             continue
         paired = True
-        if _RESTATES.search(gap):
+        end = after.numbers[-1].end
+        if _RESTATES.search(gap) and not _FAN.search(gap) and not _FAN.match(text[end : end + 20].lstrip()):
             restated += (before if before.scale == scale else after).values
     if not paired:
         # "Heat the oven to 350°F. That is 180°C.": by their size alone, in whole degrees.
@@ -312,12 +288,15 @@ def _paired(text: str, temperatures: tuple[_Temperature, ...], scale: Scale) -> 
 
 def _converted(text: str, temperatures: tuple[_Temperature, ...], scale: Scale) -> dict[int, float] | None:
     """What each number in the other scale is in `scale`, by where it starts; None when one cannot be shown."""
-    steps = _roundings(text, temperatures)
+    # One temperature said twice reads the same both times.
+    ovens: set[tuple[float, ...]] = set()
+    if _OVEN.search(text):
+        ovens = {found.values for found in temperatures if _is_oven(*_sentence(text, found.numbers[0].start))}
     shown: dict[int, float] = {}
-    for found, step in zip(temperatures, steps, strict=True):
+    for found in temperatures:
         if found.scale == scale:
             continue
-        values = _rounded(list(found.values), found.scale, step)
+        values = _rounded(list(found.values), found.scale, 5 if found.values in ovens else 1)
         if values is None:
             return None
         shown |= {number.start: value for number, value in zip(found.numbers, values, strict=True)}
@@ -339,33 +318,22 @@ def _rewritten(text: str, temperatures: tuple[_Temperature, ...], shown: dict[in
     return ''.join([*parts, text[done:]])
 
 
-def _is_oven(text: str) -> bool:
-    """Whether a text speaks of an oven, and not of boiling sugar."""
-    if _OVEN.search(text) is None or _SUGAR_WORK.search(text):
-        return False
-    return _SUGAR.search(text) is None or _BAKED.search(text) is not None
+def _sentence(text: str, start: int) -> tuple[str, str]:
+    """What stands before and after a place in its sentence, as far as a bounded look goes."""
+    before = text[max(0, start - _WINDOW) : start]
+    ends = [match.end() for match in _SENTENCE_END.finditer(before)]
+    after = text[start : start + _WINDOW]
+    end = _SENTENCE_END.search(after)
+    return before[ends[-1] if ends else 0 :], after if end is None else after[: end.start()]
 
 
-def _roundings(text: str, temperatures: tuple[_Temperature, ...]) -> list[int]:
-    """The step each temperature is rounded to, by the sentences it is said in: 5 for an oven, else 1."""
-    ends = [match.end() for match in _SENTENCE_END.finditer(text)]
-    starts = [0, *ends]
-    ovens: dict[int, tuple[bool, bool]] = {}
-    said: dict[tuple[tuple[float, ...], Scale], list[tuple[bool, bool]]] = {}
-    for found in temperatures:
-        first = bisect_right(ends, found.numbers[0].start)
-        last = bisect_right(ends, found.numbers[-1].end - 1)
-        for index in {first, last}:
-            if index not in ovens:
-                sentence = text[starts[index] : ends[index] if index < len(ends) else None]
-                ovens[index] = (_is_oven(sentence), _SUGAR_WORK.search(sentence) is not None)
-            said.setdefault((found.values, found.scale), []).append(ovens[index])
-    # One temperature said twice reads the same both times.
-    steps = {
-        key: 5 if any(oven for oven, _ in where) and not any(sugar for _, sugar in where) else 1
-        for key, where in said.items()
-    }
-    return [steps[found.values, found.scale] for found in temperatures]
+def _is_oven(before: str, after: str = '') -> bool:
+    """Whether a temperature between the two is an oven's: the nearest word before it, else one after, says so, and not
+    sugar."""
+    oven, sugar = (max((m.end() for m in words.finditer(before)), default=0) for words in (_OVEN, _SUGAR))
+    if oven or sugar:
+        return oven > sugar
+    return _OVEN.search(after) is not None and _SUGAR.search(after) is None
 
 
 def _rounded(values: list[float], scale: Scale, coarse: int) -> list[int] | None:
@@ -441,14 +409,12 @@ def _is_scale(text: str, start: int, match: re.Match[str], earlier: list[_Number
         return False
     if earlier and earlier[-1].scale == 'C' and start - earlier[-1].end <= _LONGEST_GAP:
         return True
-    before = text[max(0, start - _WINDOW) : start]
-    lead = _RANGE_LEAD.search(before)
-    before = _unhedged(before if lead is None else before[: lead.start()])
-    if len(digits) == 2:
-        return match['bare'] == 'C' and _LEVEL.search(before) is not None
-    if _LEVEL.search(before) or _LARGE_LEVEL.search(before):
+    if earlier and _RANGE.fullmatch(text[earlier[-1].end : start][:_LONGEST_GAP]):
+        start = earlier[-1].start  # "at 95-100C": what stands before the range counts
+    if (len(digits) == 3 or match['bare'] == 'C') and _LEVEL.search(_before(text, start)):
         return True
-    return match['bare'] == 'C' and _follows_punctuation(before)
+    before, _ = _sentence(text, start)
+    return len(digits) == 3 and (not before.strip(' (') or _OVEN.search(before) is not None)
 
 
 def _signed_start(text: str, digits: int, previous_end: int | None) -> int:
@@ -464,8 +430,10 @@ def _signed_start(text: str, digits: int, previous_end: int | None) -> int:
     return digits if word is None else word.start()
 
 
-def _read(text: str) -> _Reading:
-    """The temperatures of a text whose scale it names, in order, and whether all its numbers are accounted for."""
+def _read(text: str, field: float | None) -> _Reading:
+    """The temperatures of a text whose scale it names, in order, and whether all its numbers are accounted for.
+
+    `field` is the step's own temperature, in °C: beside one below 100 °C, a smaller bare number may be one too."""
     numbers = _numbers(text)
     spans: list[list[int]] = []  # the first and last number of each
     for index, number in enumerate(numbers):
@@ -478,28 +446,27 @@ def _read(text: str) -> _Reading:
         else:
             spans[-1][1] = index
     used = {index for first, last in spans for index in range(first, last + 1)}
-    counted = _counted(text, numbers)
-    whole = not any(
-        index not in used and index not in counted and _is_left_over(text, number)
-        for index, number in enumerate(numbers)
-    )
-    ends = [match.end() for match in _SENTENCE_END.finditer(text)]
     found: list[_Temperature] = []
     for first, last in spans:
         own = tuple(numbers[first : last + 1])
         scale = own[-1].scale
         values = tuple(number.value for number in own if number.value is not None)
         if scale is None or len(values) < len(own):
-            whole = False
-            continue
-        before = numbers[first - 1] if first > 0 and first - 1 not in used and first - 1 not in counted else None
-        after = (
-            numbers[last + 1] if last + 1 < len(numbers) and last + 1 not in used and last + 1 not in counted else None
+            return _Reading((), False)
+        found.append(_Temperature(own, scale, values, tuple(_celsius(value, scale) for value in values)))
+    said = [celsius for temperature in found for celsius in temperature.celsius]
+    cool = min(said if field is None else [*said, field], default=_HOT_C) < _HOT_C
+    counted = _counted(text, numbers)
+    bare = {index: n for index, n in enumerate(numbers) if index not in used and index not in counted and not n.gas}
+    whole = (
+        not any(_is_left_over(text, number, cool) for number in bare.values())
+        and not any(
+            _is_tied(text, bare.get(first - 1), numbers[first], cool)
+            or _is_tied(text, numbers[last], bare.get(last + 1))
+            for first, last in spans
         )
-        temperature = _Temperature(own, scale, values, tuple(_celsius(value, scale) for value in values))
-        found.append(temperature)
-        if whole and (_is_tied(text, before, own, after) or not _is_level(text, temperature, ends)):
-            whole = False
+        and all(_is_level(text, temperature) for temperature in found)
+    )
     return _Reading(tuple(found), whole)
 
 
@@ -541,82 +508,57 @@ def _counted(text: str, numbers: list[_Number]) -> set[int]:
         following = _gap(text, number, numbers[index + 1]) if index + 1 in counted else None
         if (
             _UNIT_AFTER.match(text, number.digits_end)
-            or _TIMES_BEFORE.search(text[max(0, number.digits - 12) : number.digits])
+            or _TIMES_BEFORE.search(text, max(0, number.digits - 2), number.digits)
             or (following is not None and (_RANGE.fullmatch(following) or _AND.fullmatch(following)))
         ):
             counted.add(index)
     return counted
 
 
-def _is_left_over(text: str, number: _Number) -> bool:
-    """Whether a number with no scale and nothing it counts may be a temperature: "160 with a fan", "until it reads
-    70"."""
-    if number.gas:
-        return False
-    before = text[max(0, number.start - _WINDOW) : number.start]
+def _is_left_over(text: str, number: _Number, cool: bool) -> bool:
+    """Whether a number with no scale and nothing it counts may be a temperature: "160 with a fan", and beside a `cool`
+    temperature, "then cool to 27"."""
+    before = _before(text, number.start)
     if _DEGREES_AFTER.match(text, number.digits_end):
         return _TURNS.search(before) is None
     if number.value is None or (number.match['bare'] in ('C', 'c') and number.value >= 10):
         return True
-    if _BARE_CHANGE.search(_unhedged(before)) or _CHANGE_AFTER.match(text, number.digits_end):
+    if _CHANGE_BEFORE.search(before) or _CHANGE_AFTER.match(text, number.digits_end):
         return True  # "reduce by 20", "20 less"
-    return 90 <= number.value <= 550 or (number.value >= 30 and _BARE_LEVEL.search(_unhedged(before)) is not None)
+    lowest = 15 if cool else 30 if _BARE_LEVEL.search(before) else 90
+    return lowest <= number.value <= 550
 
 
-def _is_tied(text: str, before: _Number | None, own: tuple[_Number, ...], after: _Number | None) -> bool:
-    """Whether a small bare number stands so close that it may be part of the temperature: "20 to 180°C", "5°C or 6"."""
-    if before is not None and not before.gas:
-        gap = _gap(text, before, own[0])
-        tie = None if gap is None else _TIE.fullmatch(gap)
-        if tie is not None and (tie['word'] or '').lower() not in _NO_TIE:
-            return True
-    if after is None or after.gas:
+def _is_tied(text: str, low: _Number | None, high: _Number | None, listed: bool = False) -> bool:
+    """Whether a small bare number is joined to a temperature beside it: "20 to 180°C", "5°C or 6"; `listed`, by a
+    comma too."""
+    gap = None if low is None or high is None else _gap(text, low, high)
+    if gap is None:
         return False
-    gap = _gap(text, own[-1], after)
-    return gap is not None and _TIE_AFTER.fullmatch(gap) is not None
+    return _RANGE.fullmatch(gap) is not None or gap.strip() in ('/', '±', '+') or (listed and gap.strip() == ',')
 
 
-def _unhedged(before: str) -> str:
+def _before(text: str, start: int) -> str:
+    """What stands before a number, the words that hedge it left out."""
+    before = text[max(0, start - _WINDOW) : start]
     hedge = _HEDGE.search(before)
     return before if hedge is None else before[: hedge.start()]
 
 
-def _follows_punctuation(before: str) -> bool:
-    """Whether a number starts a text, a clause or a bracket: "(180°C)", "Oven: 180°C", "fan 160°C/180°C"."""
-    end = before.rstrip()
-    return not end or before.endswith('\n') or end[-1] in '.,;:([/|–—-"“'
-
-
-def _is_level(text: str, found: _Temperature, ends: list[int]) -> bool:
+def _is_level(text: str, found: _Temperature) -> bool:
     """Whether the text plainly says how hot, and not how much hotter or colder."""
-    start, end = found.numbers[0].start, found.numbers[-1].end
-    raw = text[max(0, start - _WINDOW) : start]
-    before = _unhedged(raw)
-    if _CHANGE_AFTER.match(text, end) or _CHANGE_BEFORE.search(before) or _VARIES.search(before):
+    start = found.numbers[0].start
+    before = _before(text, start)
+    if _CHANGE_AFTER.match(text, found.numbers[-1].end) or _CHANGE_BEFORE.search(before):
         return False
     for low, high in zip(found.numbers, found.numbers[1:], strict=False):
         dashed = re.fullmatch(rf'\s*{_DASH}\s*', _gap(text, low, high) or '')
         if dashed and (low.value or 0) >= (high.value or 0):
             return False  # "180°C - 20°C": a subtraction
-    first = found.values[0]
-    small = first <= (_SMALL_C if found.scale == 'C' else _SMALL_F)
-    if not small:
-        if _LEVEL.search(before) or _WARM_LEVEL.search(before) or _PLACE.search(before):
-            return True
-        if len(found.numbers) > 1 and _FROM.search(before):
-            return True
-        hot = found.celsius[0] >= _HOT_C
-        return hot and (_LARGE_LEVEL.search(before) is not None or _follows_punctuation(before))
-    if _NEAR_AFTER.match(text, end):
-        return False
-    if _PLACE.search(before):
+    if found.celsius[0] >= _HOT_C or _PLACE.search(before):
         return True
-    if _LEVEL.search(before) is None or _RISES_TO.search(before):
+    if _LEVEL.search(before) is None:
         return False
-    index = bisect_right(ends, start)
-    sentence_start = max(ends[index - 1] if index else 0, start - 200)
-    sentence_end = min(ends[index] if index < len(ends) else len(text), end + 200)
-    sentence = text[sentence_start:sentence_end]
-    if found.celsius[0] < -1 and _FROZEN.search(sentence) is None:
-        return False
-    return _COOL_OR_WARM.search(sentence) is not None
+    if found.values[0] > (_SMALL_C if found.scale == 'C' else _SMALL_F):
+        return True
+    return (_FROZEN if found.celsius[0] < -1 else _COOL).search(' '.join(_sentence(text, start))) is not None
