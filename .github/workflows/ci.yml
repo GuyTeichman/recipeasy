@@ -1,9 +1,13 @@
 name: CI
 
+# A PR must be up to date with main to merge, so its run already tested what lands there; a second run on every merge
+# would repeat it. Main still runs when dependencies change: PRs can only share a download cache saved on main.
 on:
+  pull_request:
   push:
     branches: [main]
-  pull_request:
+    paths: [backend/pyproject.toml, backend/uv.lock, web/package-lock.json, web/.nvmrc]
+  workflow_dispatch:
 
 # Read-only token: no job writes anything. gitleaks-action lists a PR's commits (pull-requests: read);
 # its leak review comments need write access, so they are turned off below and a leak just fails the job.

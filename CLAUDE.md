@@ -133,7 +133,7 @@ CI (`.github/workflows/ci.yml`) runs `test` (every pre-commit hook except the tw
 integration flows included), `secrets` (gitleaks over the PR's
 commits, plus the `forbid-private-data` check over every tracked file), `web` (format, lint,
 typecheck, Vitest, build, and a check that the generated API client matches the backend) and `e2e` (builds the web
-app, installs Chromium, runs `e2e/`) on every PR. The ruleset on `main` requires
+app, installs Chromium, runs `e2e/`) on every PR, and on `main` only when dependencies change. The ruleset on `main` requires
 all four, so GitHub blocks a merge until they pass. `.env` and the data dir are resolved from the repo root, whatever the cwd.
 
 ## Style
