@@ -9,6 +9,7 @@ from PIL import Image
 from reader_fakes import OUT_OF_CREDITS, Pc
 
 from recipeasy.main import create_app
+from recipeasy.repositories import imports as imports_repo
 from recipeasy.services.readers import Readers
 
 EYES, WORDS, CLAUDE = 'qwen2.5vl:7b', 'gemma3:12b', 'claude-opus-5-5'
@@ -144,6 +145,14 @@ def test_a_reading_or_a_tag_run_must_say_which_reader(client, pc):
         client.post('/api/tag-suggestions', json={'recipe_ids': [recipe], 'reader': None}),
     ):
         assert response.status_code == 422 and 'reader' in response.text
+    for old_page in (
+        client.post(f'/api/imports/{job}/extract'),
+        client.post('/api/tag-suggestions', json={'recipe_ids': [recipe]}),
+    ):  # open since before readers could be chosen: it shows a message that is one text
+        assert old_page.json() == {
+            'detail': 'This page is older than the server: reload it, then try again',
+            'code': 'reader_missing',
+        }
     assert (pc.ollama_asked, pc.claude_asked) == ([], [])
 
 
@@ -200,6 +209,21 @@ def test_an_import_says_when_a_model_last_read_it(client):
     kept = client.put(f'/api/imports/{job}/draft', json=again['draft'], params={'updated_at': again['updated_at']})
     assert kept.status_code == 200, kept.text
     assert kept.json()['model_read_at'] == again['model_read_at']  # the cook's own changes are no reading
+
+
+def test_a_reading_that_ends_as_the_import_is_looked_up_is_not_taken_for_a_failed_one(client, app, monkeypatch):
+    job = photo(client)
+    app.state.extraction.job_id = job
+    get_job = imports_repo.get_job
+
+    def ends_after(*args):
+        found = get_job(*args)
+        app.state.extraction.job_id = None  # stored, and let go, just after the import was looked up
+        return found
+
+    monkeypatch.setattr(imports_repo, 'get_job', ends_after)
+    out = client.get(f'/api/imports/{job}').json()
+    assert (out['extraction']['state'], out['model_read_at']) == ('running', None)
 
 
 def test_out_of_credits_is_said_costs_nothing_and_is_never_read_by_the_other_unasked(client, pc):

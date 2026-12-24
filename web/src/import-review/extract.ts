@@ -87,6 +87,10 @@ export function monthText(usage: ModelUsageOut): string {
 export const CONNECTION_LOST =
   'The connection was lost, but the reading may be going on. Looking for it…';
 
+/** Said of a reading that went on after the connection was lost, and left nothing. */
+export const FAILED_UNSEEN =
+  'The reading failed. The connection was lost before the server could say why.';
+
 /** Why the reading failed, in the server's words when it gave any. */
 export function extractFailure(error: unknown): string {
   const { code, detail } = apiError(error);

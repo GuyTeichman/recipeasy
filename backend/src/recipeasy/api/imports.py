@@ -300,9 +300,11 @@ def _extraction(request: Request, conn: Connection, job_id: str) -> ExtractionOu
 
 
 def _job_out(request: Request, conn: Connection, job_id: str) -> ImportJobOut:
+    # Looked at first: a reading that ends between the two must not show as ended without its draft, as a failed one.
+    extraction = _extraction(request, conn, job_id)
     job = imports_repo.get_job(conn, job_id)
     if job.draft is None or job.status != 'review':
-        return ImportJobOut.from_domain(job, _extraction(request, conn, job_id))
+        return ImportJobOut.from_domain(job, extraction)
     # Offers are worked out now, not kept from extraction: an import read later in a batch, or one saved since,
     # is offered as it is now (the stored offers are replaced; nothing is written).
     recipes = imports_repo.offerable_recipes(conn, besides=job_id)
@@ -310,7 +312,7 @@ def _job_out(request: Request, conn: Connection, job_id: str) -> ImportJobOut:
     titles = {(recipe.recipe_id, recipe.import_id): recipe.title for recipe in recipes}
     offered = {(offer['recipe_id'], offer['import_id']) for line in draft['lines'] for offer in line['recipe_offers']}
     out = [OfferedRecipeOut(recipe_id=key[0], import_id=key[1], title=titles[key]) for key in sorted(offered, key=str)]
-    return ImportJobOut.from_domain(dataclasses.replace(job, draft=draft), _extraction(request, conn, job_id), out)
+    return ImportJobOut.from_domain(dataclasses.replace(job, draft=draft), extraction, out)
 
 
 class ImportSummaryOut(BaseModel):
