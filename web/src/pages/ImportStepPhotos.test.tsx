@@ -165,7 +165,7 @@ describe('step photos an import suggests (#310)', () => {
     expect(screen.getByRole('group', { name: 'Photos for step 2' })).toHaveFocus();
   });
 
-  it('moves one to another step, an edit "Save progress" stores', async () => {
+  it('moves one to another step, an edit "Keep for later" stores', async () => {
     const calls = open({ 'PUT /api/imports/j1/draft': () => [200, job()] });
     await screen.findByRole('button', { name: 'Use photo 1 of step 2' });
     expect(screen.getByRole('button', { name: 'Move photo 1 of step 2' })).toBeDisabled();
@@ -176,7 +176,7 @@ describe('step photos an import suggests (#310)', () => {
     expect(step(1).getAllByRole('img')).toHaveLength(2);
     expect(step(2).queryByRole('img')).toBeNull();
     expect(screen.queryByText(/^Best guess/)).toBeNull(); // the cook says where it goes
-    click('Save progress');
+    click('Keep for later');
     expect(await screen.findByText(/^Progress saved/)).toBeInTheDocument();
     expect(sentPhotos(calls, '/api/imports/j1/draft')).toEqual([['p-whisk', 'p-bake'], []]);
   });

@@ -147,20 +147,24 @@ export function checkSummary(
   unweighed = 0,
 ): string | null {
   if (result === null) return null;
+  const unchecked = uncheckedSummary(result, unweighed);
+  if (result.not_checked_reason !== null || open.length === 0) return unchecked;
+  const hints = open.length === 1 ? '1 amount to check.' : `${open.length} amounts to check.`;
+  return unchecked === null ? hints : `${hints} ${unchecked}`;
+}
+
+/** Of the summary, only what could not be checked, and why; null when all could. */
+export function uncheckedSummary(
+  result: QuantityCheckOut | null,
+  unweighed: number,
+): string | null {
+  if (result === null) return null;
   if (result.not_checked_reason === 'no_flour') return 'Amounts not checked: no flour weight.';
   if (result.not_checked_reason === 'flour_weight_unknown') {
     return 'Amounts not checked: the flour’s weight is unknown (its unit or density is missing).';
   }
-  const parts = [];
-  if (open.length > 0) {
-    parts.push(open.length === 1 ? '1 amount to check.' : `${open.length} amounts to check.`);
-  }
-  if (unweighed > 0) {
-    parts.push(
-      unweighed === 1
-        ? '1 amount not checked: its weight is unknown.'
-        : `${unweighed} amounts not checked: their weight is unknown.`,
-    );
-  }
-  return parts.length === 0 ? null : parts.join(' ');
+  if (unweighed === 0) return null;
+  return unweighed === 1
+    ? '1 amount not checked: its weight is unknown.'
+    : `${unweighed} amounts not checked: their weight is unknown.`;
 }

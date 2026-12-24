@@ -10,6 +10,7 @@ import {
   currentLines,
   dismissKey,
   openHints,
+  uncheckedSummary,
   unweighedLines,
 } from './quantityChecks';
 
@@ -19,6 +20,8 @@ export interface QuantityChecks {
   /** The keys of lines whose amount has no weight to check. */
   unweighed: string[];
   summary: ReturnType<typeof checkSummary>;
+  /** Of the summary, only the amounts that were not checked. */
+  unchecked: string | null;
   dismiss: (hint: QuantityHintOut) => void;
 }
 
@@ -44,13 +47,13 @@ export function useQuantityChecks(current: RecipeDraft): QuantityChecks {
   const checkState = quantityCheck === 'failed' ? null : quantityCheck;
   const hints = openHints(checkState, current, dismissedHints);
   const unweighed = unweighedLines(checkState, current);
-  const summary =
-    quantityCheck === 'failed'
-      ? 'Amounts not checked: the check failed.'
-      : checkSummary(checkState?.result ?? null, hints, unweighed.length);
+  const result = checkState?.result ?? null;
+  const failed = quantityCheck === 'failed' ? 'Amounts not checked: the check failed.' : null;
+  const summary = failed ?? checkSummary(result, hints, unweighed.length);
+  const unchecked = failed ?? uncheckedSummary(result, unweighed.length);
   const dismiss = (hint: QuantityHintOut) => {
     const key = dismissKey(hint, currentLines(current));
     setDismissedHints((was) => new Set([...was, key]));
   };
-  return { hints, unweighed, summary, dismiss };
+  return { hints, unweighed, summary, unchecked, dismiss };
 }

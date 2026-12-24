@@ -1321,8 +1321,9 @@ describe('RecipeForm: the ingredient line card', () => {
     await screen.findByRole('listbox');
     screen.getByRole('combobox', { name: 'Ingredient' }).focus();
     press('Enter');
+    // Tidied as focus left it, which picking the ingredient right after does not undo.
     expect(await save(onSubmit)).toEqual([
-      expect.objectContaining({ quantity_text: '250 g', unit: 'g', ingredient_id: 'i-oats' }),
+      expect.objectContaining({ quantity_text: '250', unit: 'g', ingredient_id: 'i-oats' }),
     ]);
   });
 

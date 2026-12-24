@@ -8,11 +8,8 @@ export const inputId = (path: string) => `f-${path.replace(/\./g, '-')}`;
 export interface FieldNote {
   text: ReactNode;
   action?: ReactNode;
-  /**
-   * The path of another input whose note says the same: this input is described by that note,
-   * and no copy of it is shown here.
-   */
-  shownWith?: string;
+  /** A small guess, for a look: a dot and a few plain words, not a box. */
+  guess?: true;
 }
 
 /** An input's own attributes: its id, and what marks it invalid and described. */
@@ -47,6 +44,8 @@ export interface FormTools extends FieldTools {
    * those below it by whole segments ("lines.k" clears "lines.k.unit", never "lines.k2").
    */
   update: (next: RecipeDraft, ...paths: string[]) => void;
+  /** The draft as it is now, for a change that comes after a wait (an ingredient just created). */
+  latest: () => RecipeDraft;
   /** Focus the element with this id once the change being made is on the page. */
   focusNext: (id: string) => void;
   /** Remove an item and send focus to the next one, else the previous one, else the Add button. */
@@ -77,10 +76,7 @@ export function fieldTools(
   fieldNotes: Readonly<Record<string, FieldNote>>,
 ): FieldTools {
   const describedBy = (path: string) =>
-    [
-      path in errors && `${inputId(path)}-error`,
-      path in fieldNotes && `${inputId(fieldNotes[path]?.shownWith ?? path)}-note`,
-    ]
+    [path in errors && `${inputId(path)}-error`, path in fieldNotes && `${inputId(path)}-note`]
       .filter(Boolean)
       .join(' ') || undefined;
   const field = (path: string): InputProps => ({
@@ -91,7 +87,15 @@ export function fieldTools(
   });
   const noteFor = (path: string) => {
     const note = fieldNotes[path];
-    return note === undefined || note.shownWith !== undefined ? null : (
+    if (note === undefined) return null;
+    if (note.guess)
+      return (
+        <span id={`${inputId(path)}-note`} className="guess-note">
+          <span className="guess-dot" aria-hidden="true" />
+          {note.text}
+        </span>
+      );
+    return (
       <div className="review-note">
         <span id={`${inputId(path)}-note`}>{note.text}</span>
         {note.action}

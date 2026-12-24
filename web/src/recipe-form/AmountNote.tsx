@@ -37,6 +37,7 @@ export function AmountNote({
   readAgain,
   onRead,
   quiet = false,
+  brief = false,
 }: {
   text: string;
   subRecipe: boolean;
@@ -57,6 +58,8 @@ export function AmountNote({
   onRead: (quantity: number) => void;
   /** Says nothing, while an error on the amount says it; a unit fix is still offered. */
   quiet?: boolean;
+  /** Leaves out that text such as "a pinch" has no number, for a line only shown. */
+  brief?: boolean;
 }) {
   // The last reading, with what it was read for: the same text reads differently in another unit.
   const [note, setNote] = useState<{
@@ -117,7 +120,9 @@ export function AmountNote({
       reading.problem !== null
         ? sentence(reading.problem)
         : reading.quantity === null
-          ? 'No number here: the line will be saved without a quantity and will not scale.'
+          ? brief
+            ? null
+            : 'No number here: the line will be saved without a quantity and will not scale.'
           : stores(reading.quantity);
   }
   return (
