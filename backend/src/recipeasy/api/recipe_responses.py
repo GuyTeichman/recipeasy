@@ -33,6 +33,7 @@ from recipeasy.domain.scaling import (
     overuse_flags,
     sub_recipe_factor,
 )
+from recipeasy.repositories.recipes import Deletion
 
 
 class ExtraYieldOut(BaseModel):
@@ -311,6 +312,38 @@ REVISION_CONFLICT = {
         'description': '`revision_changed` (the recipe was saved since `expected_revision`), or another conflict',
     }
 }
+
+
+class DeletedImportOut(BaseModel):
+    """An import deleted with a recipe."""
+
+    source_kind: Literal['url', 'file', 'text']
+    name: str | None = Field(description="Its file's name, or its page's host; null for typed text")
+
+
+class RecipeDeletionOut(BaseModel):
+    """What deleting a recipe deletes with it, counted as the delete itself counts, or why it is refused."""
+
+    revision: int = Field(description='Send it as the `expected_revision` of the delete, so only this is deleted')
+    photo: bool
+    step_photos: int
+    imports: list[DeletedImportOut] = Field(description='What it, or a variant it once had, was imported from')
+    originals: int = Field(description="How many of the imports' stored originals are deleted")
+    originals_kept: int = Field(description='How many stay, as an import of another recipe still uses them')
+    refusal: str | None = Field(description='Why the delete would be refused now, naming what uses it; null if not')
+
+    @classmethod
+    def from_domain(cls, found: Deletion) -> 'RecipeDeletionOut':
+        """Describe a deletion."""
+        return cls(
+            revision=found.revision,
+            photo=found.photo is not None,
+            step_photos=len(found.step_photos),
+            imports=[DeletedImportOut(source_kind=job.source_kind, name=job.name) for job in found.imports],
+            originals=len(found.originals),
+            originals_kept=found.originals_kept,
+            refusal=found.refusal,
+        )
 
 
 class ScalingFlagOut(BaseModel):

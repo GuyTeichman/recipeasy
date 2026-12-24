@@ -12,6 +12,7 @@ import sqlite3
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
 from typing import Literal, NamedTuple
+from urllib.parse import urlsplit
 
 from recipeasy import db
 from recipeasy.domain.catalogue import Region, Tag
@@ -235,57 +236,93 @@ def add_type_tags(conn: sqlite3.Connection, additions: Sequence[TagAddition]) ->
     return done
 
 
-def delete_recipe(conn: sqlite3.Connection, recipe_id: str) -> list[str]:
+class DeletedImport(NamedTuple):
+    """An import job deleted with a recipe: 'url', 'file' or 'text', and its file's name or its page's host."""
+
+    source_kind: str
+    name: str | None  # none for typed text
+
+
+class Deletion(NamedTuple):
+    """What deleting a recipe takes with it beyond its own rows, or why it is refused."""
+
+    revision: int
+    photo: str | None  # stored paths, as in `step_photos` and `originals`
+    step_photos: tuple[str, ...]
+    imports: tuple[DeletedImport, ...]  # what it, and any variant it had, was imported from
+    originals: tuple[str, ...]
+    originals_kept: int  # of those imports, for an import of something else that shares them
+    refusal: str | None
+
+
+def deletion(conn: sqlite3.Connection, recipe_id: str) -> Deletion:
+    """What `delete_recipe` would delete now, or why it would refuse; NotFoundError if there is no such recipe."""
+    with db.read_snapshot(conn):
+        recipe = get_recipe(conn, recipe_id)
+        # An original is deleted with its job, unless another job drafted from it still uses it (#45). A job going with
+        # this recipe too (a variant's import records its base, #275) keeps nothing: it is deleted in the same cascade.
+        jobs = conn.execute(
+            'SELECT source_kind, original_name, coalesce(final_url, source_url) AS url, original_path, EXISTS '
+            '(SELECT 1 FROM import_job AS other '
+            'WHERE other.original_path = job.original_path AND other.id != job.id '
+            'AND other.recipe_id IS NOT job.recipe_id) AS shared '
+            'FROM import_job AS job WHERE recipe_id = ? ORDER BY created_at, rowid',
+            (recipe_id,),
+        ).fetchall()
+        return Deletion(
+            revision=recipe.revision,
+            photo=recipe.photo,
+            step_photos=tuple(photo.path for step in recipe.steps for photo in step.photos),
+            imports=tuple(
+                DeletedImport(
+                    job['source_kind'], job['original_name'] or (job['url'] and urlsplit(job['url']).hostname)
+                )
+                for job in jobs
+            ),
+            originals=tuple(dict.fromkeys(job['original_path'] for job in jobs if not job['shared'])),
+            originals_kept=len({job['original_path'] for job in jobs if job['shared']}),
+            refusal=_deletion_refusal(conn, recipe),
+        )
+
+
+def delete_recipe(conn: sqlite3.Connection, recipe_id: str, *, expected_revision: int | None = None) -> list[str]:
     """Delete a recipe and what it owns; refused with InUseError while it has variants, or a recipe or patch uses it.
 
     Its import job, if it was imported, goes with it (ON DELETE CASCADE). Returns the stored paths of its photo,
-    its step photos and its import original, for the caller to delete once this has committed.
+    its step photos and its import original, for the caller to delete once this has committed. RevisionChangedError
+    if it is not at `expected_revision`.
     """
     with db.transaction(conn):
-        recipe = get_recipe(conn, recipe_id)
-        _check_has_no_variants(conn, recipe)
-        if users := patch_uses.variants_using(conn, 'sub_recipe_id', recipe_id):
-            raise InUseError(patch_uses.in_use_message(f'recipe {recipe.title!r}', users))
-        paths = [recipe.photo] if recipe.photo is not None else []
-        paths += [photo.path for step in recipe.steps for photo in step.photos]
-        # An original is deleted with its job, unless another job drafted from it still uses it (#45). A job going with
-        # this recipe too (a variant's import records its base, #275) keeps nothing: it is deleted in the same cascade.
-        paths += [
-            row[0]
-            for row in conn.execute(
-                'SELECT DISTINCT original_path FROM import_job AS job WHERE recipe_id = ? AND NOT EXISTS '
-                '(SELECT 1 FROM import_job AS other '
-                'WHERE other.original_path = job.original_path AND other.id != job.id '
-                'AND other.recipe_id IS NOT job.recipe_id)',
-                (recipe_id,),
-            )
-        ]
-        try:
-            conn.execute('DELETE FROM recipe WHERE id = ?', (recipe_id,))
-        except sqlite3.IntegrityError as exc:
-            # The schema refuses the delete (NO ACTION foreign key); name the users for a useful message.
-            users = conn.execute(
-                'SELECT DISTINCT r.title FROM ingredient_line l JOIN recipe r ON r.id = l.recipe_id '
-                'WHERE l.sub_recipe_id = ? ORDER BY r.title',
-                (recipe_id,),
-            ).fetchall()
-            names = ', '.join(repr(row['title']) for row in users)
-            whom = 'that recipe' if len(users) == 1 else 'them'
-            raise InUseError(
-                f'recipe {recipe.title!r} is a sub-recipe of {names}; remove it from {whom} first'
-            ) from exc
+        gone = deletion(conn, recipe_id)
+        check_revision(conn, recipe_id, expected_revision)
+        if gone.refusal is not None:
+            raise InUseError(gone.refusal)
+        conn.execute('DELETE FROM recipe WHERE id = ?', (recipe_id,))
         resolved.rebuild_all(conn)
-        return paths
+        return [*([] if gone.photo is None else [gone.photo]), *gone.step_photos, *gone.originals]
 
 
-def _check_has_no_variants(conn: sqlite3.Connection, recipe: Recipe) -> None:
-    """Refuse to delete a base that has variants, naming them: deleting them is the user's call (#27)."""
+def _deletion_refusal(conn: sqlite3.Connection, recipe: Recipe) -> str | None:
+    """Why a recipe cannot be deleted, naming what uses it; None if it can."""
+    # A base's variants are the user's to delete (#27).
     rows = conn.execute('SELECT name, name_key FROM variant WHERE base_recipe_id = ?', (recipe.id,)).fetchall()
-    if not rows:
-        return
-    names = ', '.join(repr(row['name']) for row in sorted(rows, key=lambda row: row['name_key']))
-    what, them = ('a variant', 'it') if len(rows) == 1 else ('variants', 'them')
-    raise InUseError(f'recipe {recipe.title!r} has {what} {names}; delete {them} first')
+    if rows:
+        names = ', '.join(repr(row['name']) for row in sorted(rows, key=lambda row: row['name_key']))
+        what, them = ('a variant', 'it') if len(rows) == 1 else ('variants', 'them')
+        return f'recipe {recipe.title!r} has {what} {names}; delete {them} first'
+    if users := patch_uses.variants_using(conn, 'sub_recipe_id', recipe.id):
+        return patch_uses.in_use_message(f'recipe {recipe.title!r}', users)
+    # The schema refuses these too (a NO ACTION foreign key), but could not say which they are.
+    rows = conn.execute(
+        'SELECT DISTINCT r.title FROM ingredient_line l JOIN recipe r ON r.id = l.recipe_id '
+        'WHERE l.sub_recipe_id = ? ORDER BY r.title',
+        (recipe.id,),
+    ).fetchall()
+    if rows:
+        names = ', '.join(repr(row['title']) for row in rows)
+        whom = 'that recipe' if len(rows) == 1 else 'them'
+        return f'recipe {recipe.title!r} is a sub-recipe of {names}; remove it from {whom} first'
+    return None
 
 
 def check_revision(conn: sqlite3.Connection, recipe_id: str, expected: int | None) -> None:

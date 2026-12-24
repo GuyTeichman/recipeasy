@@ -415,6 +415,8 @@ def test_deleting_a_recipe_saved_from_one_sibling_keeps_the_shared_original(clie
     client.post(f'/api/imports/{job["id"]}/extract')
     path = data_dir / job_row(data_dir, job['id'])['original_path']
     recipe = client.post(f'/api/imports/{job["id"]}/save', json={'title': 'Vanilla chiffon cake'}).json()
+    asked = client.get(f'/api/recipes/{recipe["id"]}/deletion').json()
+    assert (len(asked['imports']), asked['originals'], asked['originals_kept']) == (1, 0, 1)
     assert client.delete(f'/api/recipes/{recipe["id"]}').status_code == 204
     assert path.is_file()  # the layer cake's import still refers to it
     [sibling] = [item['id'] for item in client.get('/api/imports').json()]

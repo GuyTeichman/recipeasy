@@ -13,7 +13,13 @@ from recipeasy.api.deps import Connection, DataDir
 from recipeasy.api.errors import CONFLICT, ID_TAKEN, NOT_FOUND
 from recipeasy.api.recipe_fields import ExpectedRevision
 from recipeasy.api.recipe_requests import RecipeCreate, RecipeReplace
-from recipeasy.api.recipe_responses import REVISION_CONFLICT, RecipeOut, RecipeSummaryOut, ScaledRecipeOut
+from recipeasy.api.recipe_responses import (
+    REVISION_CONFLICT,
+    RecipeDeletionOut,
+    RecipeOut,
+    RecipeSummaryOut,
+    ScaledRecipeOut,
+)
 from recipeasy.domain.catalogue import RegionKey
 from recipeasy.domain.limits import MAX_SCALE_FACTOR, MIN_SCALE_FACTOR
 from recipeasy.domain.scaling import ScalingError
@@ -120,13 +126,23 @@ def set_recipe_region(
     return RecipeOut.from_domain(saved.recipe)
 
 
-@router.delete('/recipes/{recipe_id}', dependencies=[Owner], status_code=204, responses=NOT_FOUND | CONFLICT)
-def delete_recipe(conn: Connection, data_dir: DataDir, recipe_id: str) -> Response:
+@router.get('/recipes/{recipe_id}/deletion', dependencies=[Owner], responses=NOT_FOUND)
+def get_recipe_deletion(conn: Connection, recipe_id: str) -> RecipeDeletionOut:
+    """What deleting the recipe would delete with it, or why it would be refused: to ask before deleting it."""
+    return RecipeDeletionOut.from_domain(repo.deletion(conn, recipe_id))
+
+
+@router.delete('/recipes/{recipe_id}', dependencies=[Owner], status_code=204, responses=NOT_FOUND | REVISION_CONFLICT)
+def delete_recipe(
+    conn: Connection, data_dir: DataDir, recipe_id: str, expected_revision: ExpectedRevision = None
+) -> Response:
     """Delete a recipe with its lines, steps, tag links and photos, and the import it was saved from, with its original.
 
     409 while it has variants, or another recipe or a variant's patch uses it as a sub-recipe.
     """
-    for stored in repo.delete_recipe(conn, recipe_id):  # only now that the delete has committed
+    for stored in repo.delete_recipe(
+        conn, recipe_id, expected_revision=expected_revision
+    ):  # only now that the delete has committed
         if imports.is_stored_path(stored):
             imports.remove(data_dir, stored)
         else:

@@ -28,6 +28,7 @@ import {
 import { isolated } from '../text';
 import { ConflictView, YourChangesNote } from '../recipe-form/ConflictView';
 import { PhotoAfterSaving, PhotoEditor } from '../recipe-form/PhotoEditor';
+import { DeleteRecipe } from '../recipe-form/DeleteRecipe';
 import { PhotoWriteContext } from '../recipe-form/photoChanges';
 import { StepPhotoEditor, StepPhotosAfterSaving } from '../recipe-form/StepPhotoEditor';
 import { readQuantity } from '../recipe-form/readQuantity';
@@ -286,6 +287,14 @@ function OnlineEditRecipe({ recipeId }: { recipeId: string }) {
             />
           );
         }}
+        after={(allowLeaving) => (
+          <DeleteRecipe
+            recipeId={recipeId}
+            title={stored.title}
+            draftKept={localDraft !== undefined}
+            allowLeaving={allowLeaving}
+          />
+        )}
         keepAsDraft={(form) =>
           startEditDraft(start.base, {
             form,
@@ -404,6 +413,7 @@ function RecipeEditor({
   stepPhotos,
   confirmRemoveStep,
   before,
+  after,
   save,
   keepAsDraft,
 }: {
@@ -419,6 +429,8 @@ function RecipeEditor({
   confirmRemoveStep?: (step: StepDraft, stepNumber: number) => boolean;
   /** Shown above the form, under the heading. */
   before?: ReactNode;
+  /** Shown under the form; `allowLeaving` lets it leave without the question about unsaved changes. */
+  after?: (allowLeaving: () => void) => ReactNode;
   /** Save the body; resolves null when the page has taken over (a conflict), so nothing opens. */
   save: (body: RecipeReplace, draft: RecipeDraft) => Promise<RecipeOut | null>;
   /** Keep the form as typed as a draft on this device, when the server is out of reach; its id. */
@@ -528,6 +540,7 @@ function RecipeEditor({
           </Link>
         }
       />
+      {after?.(allowLeaving)}
     </>
   );
 }

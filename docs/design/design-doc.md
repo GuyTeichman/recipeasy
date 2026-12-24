@@ -200,6 +200,12 @@ A variant is resolved by applying its patch to the base, then resolving each sub
 - Deleting a base that has variants is refused, naming them, as is deleting a variant a recipe line
   uses, or a recipe or ingredient a variant's patch uses; delete or switch those first. Nothing is
   deleted along with it.
+- A recipe is deleted from its edit page (#340): owners only, off while offline and while it would be
+  refused, with the server's reason. The question names what goes with it, as `GET /api/recipes/{id}/deletion`
+  counts it from the same lookup the delete uses: its photo, its step photos, and every import that recorded it
+  (its own, and those of variants it once had), with their stored originals unless another import shares them. The
+  delete sends the revision that answer had, so a recipe changed since is not deleted (`revision_changed`). A
+  local draft of it on the device stays.
 - A line a patch adds or replaces obeys the same rules as a recipe's own lines, and cannot make the
   variant contain its own base. Saving is also refused if a recipe would contain itself through a variant
   a line chooses (what its patch adds or switches to).
@@ -675,7 +681,7 @@ Decided in #9; built in #51 (the offline copy) and #106 (revisions, the conflict
 
 - The device keeps the app shell, the recipe list, and every recipe's and variant's default view (unscaled, in the device's units; past 500 recipes, the most recently changed). The recipes viewed most recently (the last 10) also keep their photos and the scale last used. Nothing is chosen by hand: pinning a recipe was removed, since every recipe opens offline anyway, and what older versions stored of it is dropped when the app starts. Keeping every photo could become a setting for the whole library later.
 - It refreshes on start, when the server is back or the cook returns to the app (at most every 15 minutes), 30 seconds after the last of a run of saved changes, and when the units change; a refresh drops what the server no longer has. A banner says when the app is offline and how old the copy is. A 502, 503 or 504 from the proxy in front of the server counts as offline too; the app's own (a busy model), which are JSON, do not. Once the server answers again, every page reads its data again; an open form keeps what is typed. A variant's editor opens only on the server's answer, never on the copy.
-- Offline nothing is saved to the server: *New recipe* and *Edit* open a local draft instead (below), and setting a region or deleting a variant waits for the server. Other units, and scales the copy does not hold, need the server too. It never holds import originals, settings or search.
+- Offline nothing is saved to the server: *New recipe* and *Edit* open a local draft instead (below), and setting a region or deleting a recipe or variant waits for the server. Other units, and scales the copy does not hold, need the server too. It never holds import originals, settings or search.
 - A new version of the app never reloads the page under an open editor.
 - The copy's cache is named by a version (`web/src/offline/swFetch.ts`), raised by hand when an answer it keeps changes shape: the old copy is dropped and filled again from the server (#363).
 

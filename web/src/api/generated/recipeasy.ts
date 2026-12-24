@@ -38,6 +38,7 @@ import type {
   CombinedShoppingListIn,
   CombinedShoppingListView,
   DeleteCategoryParams,
+  DeleteRecipeParams,
   DeleteRecipePhotoParams,
   DeleteStepPhotoParams,
   DeniedOut,
@@ -77,6 +78,7 @@ import type {
   QuantityReadingOut,
   ReadQuantityTextParams,
   RecipeCreate,
+  RecipeDeletionOut,
   RecipeOut,
   RecipeReplace,
   RecipeSummaryOut,
@@ -3682,8 +3684,20 @@ export const useUpdateRecipe = <
   return useMutation(getUpdateRecipeMutationOptions(options), queryClient);
 };
 
-export const getDeleteRecipeUrl = (recipeId: string) => {
-  return `/api/recipes/${recipeId}`;
+export const getDeleteRecipeUrl = (recipeId: string, params?: DeleteRecipeParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/recipes/${recipeId}?${stringifiedParams}`
+    : `/api/recipes/${recipeId}`;
 };
 
 /**
@@ -3694,9 +3708,10 @@ export const getDeleteRecipeUrl = (recipeId: string) => {
  */
 export const deleteRecipe = async (
   recipeId: string,
+  params?: DeleteRecipeParams,
   options?: Parameters<typeof apiFetch>[1],
 ): Promise<void> => {
-  return apiFetch<void>(getDeleteRecipeUrl(recipeId), {
+  return apiFetch<void>(getDeleteRecipeUrl(recipeId, params), {
     ...options,
     method: 'DELETE',
   });
@@ -3705,7 +3720,7 @@ export const deleteRecipe = async (
 export const getDeleteRecipeMutationKey = () => ['deleteRecipe'] as const;
 
 export const getDeleteRecipeMutationOptions = <
-  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | RevisionChangedOut | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -3732,9 +3747,9 @@ export const getDeleteRecipeMutationOptions = <
     Awaited<ReturnType<typeof deleteRecipe>>,
     DeleteRecipeMutationVariables
   > = (props) => {
-    const { recipeId } = props ?? {};
+    const { recipeId, params } = props ?? {};
 
-    return deleteRecipe(recipeId, requestOptions);
+    return deleteRecipe(recipeId, params, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -3742,8 +3757,10 @@ export const getDeleteRecipeMutationOptions = <
 
 export type DeleteRecipeMutationResult = NonNullable<Awaited<ReturnType<typeof deleteRecipe>>>;
 
-export type DeleteRecipeMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
-export type DeleteRecipeMutationVariables = { recipeId: string };
+export type DeleteRecipeMutationError = ErrorType<
+  ErrorMessage | RevisionChangedOut | HTTPValidationError
+>;
+export type DeleteRecipeMutationVariables = { recipeId: string; params?: DeleteRecipeParams };
 
 /**
  * Delete a recipe with its lines, steps, tag links and photos, and the import it was saved from, with its original.
@@ -3752,7 +3769,7 @@ export type DeleteRecipeMutationVariables = { recipeId: string };
  * @summary Delete Recipe
  */
 export const useDeleteRecipe = <
-  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | RevisionChangedOut | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -4072,6 +4089,158 @@ export const useSetRecipeRegion = <
 > => {
   return useMutation(getSetRecipeRegionMutationOptions(options), queryClient);
 };
+
+export const getGetRecipeDeletionUrl = (recipeId: string) => {
+  return `/api/recipes/${recipeId}/deletion`;
+};
+
+/**
+ * What deleting the recipe would delete with it, or why it would be refused: to ask before deleting it.
+ * @summary Get Recipe Deletion
+ */
+export const getRecipeDeletion = async (
+  recipeId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<RecipeDeletionOut> => {
+  return apiFetch<RecipeDeletionOut>(getGetRecipeDeletionUrl(recipeId), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getGetRecipeDeletionQueryKey = (recipeId: string) => {
+  const queryKey = [`/api/recipes/${recipeId}/deletion`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getRecipeDeletion>>,
+    ErrorType<ErrorMessage | HTTPValidationError>
+  >;
+};
+
+export const getGetRecipeDeletionQueryOptions = <
+  TData = Awaited<ReturnType<typeof getRecipeDeletion>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  recipeId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getRecipeDeletion>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetRecipeDeletionQueryKey(recipeId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getRecipeDeletion>>> = ({ signal }) =>
+    getRecipeDeletion(recipeId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: recipeId !== null && recipeId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof getRecipeDeletion>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRecipeDeletion>>, TError>;
+  };
+};
+
+export type GetRecipeDeletionQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getRecipeDeletion>>
+>;
+export type GetRecipeDeletionQueryError = ErrorType<ErrorMessage | HTTPValidationError>;
+
+/**
+ * What deleting the recipe would delete with it, or why it would be refused: to ask before deleting it.
+ * @summary Get Recipe Deletion
+ */
+export function useGetRecipeDeletion<
+  TData = Awaited<ReturnType<typeof getRecipeDeletion>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  recipeId: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getRecipeDeletion>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getRecipeDeletion>>,
+          TError,
+          Awaited<ReturnType<typeof getRecipeDeletion>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRecipeDeletion>>, TError>;
+};
+/**
+ * What deleting the recipe would delete with it, or why it would be refused: to ask before deleting it.
+ * @summary Get Recipe Deletion
+ */
+export function useGetRecipeDeletion<
+  TData = Awaited<ReturnType<typeof getRecipeDeletion>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  recipeId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getRecipeDeletion>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getRecipeDeletion>>,
+          TError,
+          Awaited<ReturnType<typeof getRecipeDeletion>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRecipeDeletion>>, TError>;
+};
+/**
+ * What deleting the recipe would delete with it, or why it would be refused: to ask before deleting it.
+ * @summary Get Recipe Deletion
+ */
+export function useGetRecipeDeletion<
+  TData = Awaited<ReturnType<typeof getRecipeDeletion>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  recipeId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getRecipeDeletion>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRecipeDeletion>>, TError>;
+};
+/**
+ * What deleting the recipe would delete with it, or why it would be refused: to ask before deleting it.
+ * @summary Get Recipe Deletion
+ */
+export function useGetRecipeDeletion<
+  TData = Awaited<ReturnType<typeof getRecipeDeletion>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  recipeId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getRecipeDeletion>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRecipeDeletion>>, TError>;
+} {
+  const queryOptions = getGetRecipeDeletionQueryOptions(recipeId, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRecipeDeletion>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
 
 export const getPutRecipePhotoUrl = (recipeId: string, params?: PutRecipePhotoParams) => {
   const normalizedParams = new URLSearchParams();

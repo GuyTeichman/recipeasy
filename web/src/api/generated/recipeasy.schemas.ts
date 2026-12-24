@@ -731,6 +731,24 @@ export interface CombinedShoppingListView {
   needs_review: NeedsReviewView[];
 }
 
+export type DeletedImportOutSourceKind =
+  (typeof DeletedImportOutSourceKind)[keyof typeof DeletedImportOutSourceKind];
+
+export const DeletedImportOutSourceKind = {
+  url: 'url',
+  file: 'file',
+  text: 'text',
+} as const;
+
+/**
+ * An import deleted with a recipe.
+ */
+export interface DeletedImportOut {
+  source_kind: DeletedImportOutSourceKind;
+  /** Its file's name, or its page's host; null for typed text */
+  name: string | null;
+}
+
 /**
  * A 401 or 403: why, and a code the web client acts on (`signed_out`: go to sign-in; `csrf`: refetch the token).
  */
@@ -2499,6 +2517,24 @@ export interface RecipeCreate {
 }
 
 /**
+ * What deleting a recipe deletes with it, counted as the delete itself counts, or why it is refused.
+ */
+export interface RecipeDeletionOut {
+  /** Send it as the `expected_revision` of the delete, so only this is deleted */
+  revision: number;
+  photo: boolean;
+  step_photos: number;
+  /** What it, or a variant it once had, was imported from */
+  imports: DeletedImportOut[];
+  /** How many of the imports' stored originals are deleted */
+  originals: number;
+  /** How many stay, as an import of another recipe still uses them */
+  originals_kept: number;
+  /** Why the delete would be refused now, naming what uses it; null if not */
+  refusal: string | null;
+}
+
+/**
  * Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams
  */
 export type RecipeOutRegion = (typeof RecipeOutRegion)[keyof typeof RecipeOutRegion] | null;
@@ -4093,6 +4129,11 @@ export type ReadQuantityTextParams = {
   sub_recipe?: boolean;
   /** The line's unit, as a line sends it */
   unit?: string | null;
+};
+
+export type DeleteRecipeParams = {
+  /** Write only if the recipe is still at this revision; otherwise 409 `revision_changed`, with the recipe as it is now, and nothing is written. Omitted, the write is unconditional */
+  expected_revision?: number | null;
 };
 
 export type GetScaledRecipeParams = {

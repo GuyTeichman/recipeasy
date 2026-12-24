@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- A recipe can be deleted, with "Delete recipe" at the bottom of its edit page (#340). It asks first, naming what goes with it: its photo, its step photos, and the import it came from with its stored original. While the recipe has variants, or another recipe or variant uses it, the button is off and says which.
+
 ## [0.7.1] - 2026-12-24
 
 ### Added
