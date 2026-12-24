@@ -24,7 +24,7 @@ const VALUES = new Set<string>(['yes', 'no', 'unknown']);
 /**
  * A result's derived tags as badges, or null when they are hidden. Each says exactly what the API
  * says (CLAUDE.md rule 7): a value this app does not recognise reads unknown, never yes. A tag the
- * API says a stricter one implies (vegetarian, beside vegan) is left out, and so not counted, unless
+ * API says a stricter one implies (vegetarian, beside vegan) is left out, unless
  * `every` tag is asked for.
  */
 export function derivedBadges(
@@ -49,18 +49,6 @@ export function derivedBadges(
       assumesSourcing: definition?.assumes_sourcing ?? false,
     };
   });
-}
-
-/** The one line a closed result shows: the yes tags by name, the others counted. */
-export function summarizeBadges(badges: DerivedBadge[]) {
-  return {
-    yes: badges
-      .filter((badge) => badge.value === 'yes')
-      // The sourcing caveat travels with the name, so a closed card makes no plain claim.
-      .map((badge) => (badge.assumesSourcing ? `${badge.label}*` : badge.label)),
-    no: badges.filter((badge) => badge.value === 'no').length,
-    unknown: badges.filter((badge) => badge.value === 'unknown').length,
-  };
 }
 
 /** The kosher label in words; unknown says so rather than guessing parve. */

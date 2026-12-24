@@ -4,14 +4,7 @@ import type {
   DerivedTagsOut,
   SearchHitOut,
 } from '../api/generated/recipeasy.schemas';
-import {
-  categoryPaths,
-  derivedBadges,
-  groupHits,
-  KOSHER_LABELS,
-  summarizeBadges,
-  valueWords,
-} from './results';
+import { categoryPaths, derivedBadges, groupHits, KOSHER_LABELS, valueWords } from './results';
 
 const GUIDE: DerivedTagGuideOut = {
   tags: [
@@ -112,7 +105,7 @@ describe('derivedBadges', () => {
 });
 
 describe('an implied tag', () => {
-  it('is left out of the badges and of the counts', () => {
+  it('is left out of the badges', () => {
     const badges = derivedBadges(
       derived(
         [
@@ -125,33 +118,6 @@ describe('an implied tag', () => {
       GUIDE,
     )!;
     expect(badges.map((badge) => badge.key)).toEqual(['vegan', 'gluten_free']);
-    expect(summarizeBadges(badges)).toEqual({ yes: ['Vegan'], no: 1, unknown: 0 });
-  });
-});
-
-describe('summarizeBadges', () => {
-  it('names the yes tags and counts the rest', () => {
-    const badges = derivedBadges(
-      derived(
-        [
-          { key: 'vegan', value: 'yes', optional_only: false, implied: false },
-          { key: 'tree_nut_free', value: 'no', optional_only: true, implied: false },
-          { key: 'gluten_free', value: 'unknown', optional_only: false, implied: false },
-          { key: 'kosher', value: 'unknown', optional_only: false, implied: false },
-        ],
-        'unknown',
-      ),
-      GUIDE,
-    )!;
-    expect(summarizeBadges(badges)).toEqual({ yes: ['Vegan'], no: 1, unknown: 2 });
-  });
-
-  it('marks a yes that assumes suitably sourced ingredients, even closed', () => {
-    const badges = derivedBadges(
-      derived([{ key: 'kosher', value: 'yes', optional_only: false, implied: false }], 'parve'),
-      GUIDE,
-    )!;
-    expect(summarizeBadges(badges).yes).toEqual(['Kosher*']);
   });
 });
 

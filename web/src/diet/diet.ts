@@ -6,7 +6,7 @@ import type {
 import { type DerivedBadge, derivedBadges } from '../search/results';
 
 /**
- * What a recipe's page says of its diet and allergen tags in a few lines, worked out from the derived
+ * What a recipe's page and a search result say of its diet and allergen tags in a few lines, worked out from the derived
  * tags alone (CLAUDE.md rule 7): what a recorded fact says it contains, what it can be with suitable
  * products, and what is not known. Pure: no component, no network.
  */
@@ -23,6 +23,8 @@ const ALLERGENS: Record<string, string> = {
   fish_free: 'fish',
   shellfish_free: 'shellfish',
 };
+/** What a recipe is said to contain: the allergens, and alcohol. */
+const CONTENTS: Record<string, string> = { ...ALLERGENS, alcohol_free: 'alcohol' };
 /** The order the tags that read yes are named in: diets, then what people most often ask about. */
 const ORDER = ['vegan', 'vegetarian', 'pescatarian', ...Object.keys(ALLERGENS), 'alcohol_free'];
 
@@ -73,10 +75,40 @@ type Badges = ReadonlyMap<string, DerivedBadge>;
 
 /** What a recipe failing these tags contains, allergens first: "dairy", "optional alcohol". */
 function contained(no: Badges): string[] {
-  return Object.entries({ ...ALLERGENS, alcohol_free: 'alcohol' }).flatMap(([key, word]) => {
+  return Object.entries(CONTENTS).flatMap(([key, word]) => {
     const badge = no.get(key);
     return badge === undefined ? [] : [badge.optionalOnly ? `optional ${word}` : word];
   });
+}
+
+const NOTHING_KNOWN = 'Contains: not known';
+
+/**
+ * A search result's one line: "Contains: gluten, egg · Not known: soy". Null when it is known to
+ * contain none of them: a plain "contains nothing" would read as a promise. What is not known is said,
+ * so that an allergen it leaves out is never taken for absent. Hidden tags (null: a patch needs review,
+ * or it could not be worked out) are all not known, which claims nothing and so needs no guide; what
+ * tags do say needs the guide, whose caveat goes with it.
+ */
+export function containsLine(
+  derived: DerivedTagsOut | null,
+  guide: DerivedTagGuideOut | undefined,
+): string | null {
+  if (derived === null) return NOTHING_KNOWN;
+  if (guide === undefined) return null;
+  const badges = new Map(
+    (derivedBadges(derived, guide, true) ?? []).map((badge) => [badge.key, badge]),
+  );
+  const contains = contained(new Map([...badges].filter(([, badge]) => badge.value === 'no')));
+  const unknown = Object.entries(CONTENTS).flatMap(([key, word]) =>
+    (badges.get(key)?.value ?? 'unknown') === 'unknown' ? [word] : [],
+  );
+  if (unknown.length === Object.keys(CONTENTS).length) return NOTHING_KNOWN;
+  const parts = [
+    contains.length > 0 ? `Contains: ${contains.join(', ')}` : null,
+    unknown.length > 0 ? `Not known: ${fewOf(unknown, 2)}` : null,
+  ].filter((part) => part !== null);
+  return parts.length > 0 ? parts.join(' · ') : null;
 }
 
 /**
