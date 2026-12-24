@@ -60,6 +60,7 @@ from recipeasy.domain.regions import infer_region
 
 __all__ = [
     'FoundRecipe',
+    'article_images',
     'decode_page',
     'draft_line',
     'find_recipe',
@@ -272,17 +273,35 @@ class FoundRecipe:
 
 def find_recipe(document: str) -> FoundRecipe | None:
     """The page's schema.org Recipe, from JSON-LD first, then microdata; None if it has none."""
+    scanner = _scan(document)
+    for recipes, index in (_walk(_ld_roots(scanner.ld_blocks)), _walk(scanner.items)):
+        if recipes:
+            chosen = next((r for r in recipes if r.get('recipeIngredient') or r.get('recipeInstructions')), recipes[0])
+            return FoundRecipe(chosen, index)
+    return None
+
+
+def article_images(document: str) -> Iterator[str]:
+    """The addresses the page's JSON-LD Article and WebPage data give for its photo (#433), as written there: not yet
+    checked, and perhaps relative. Thumbnails come last."""
+    articles, index = _walk(_ld_roots(_scan(document).ld_blocks), _ARTICLE_TYPES)
+    for name in ('image', 'primaryImageOfPage', 'thumbnailUrl'):
+        for article in articles:
+            for entry in _entries(article.get(name)):
+                entry = _deref(entry, index)
+                address = entry.get('url') or entry.get('contentUrl') if isinstance(entry, dict) else entry
+                if isinstance(address, str):
+                    yield address
+
+
+def _scan(document: str) -> '_Scanner':
     scanner = _Scanner()
     try:
         scanner.feed(document)
         scanner.close()
     except (ValueError, AssertionError, IndexError):  # html.parser on hostile input; what was read is kept
         pass
-    for recipes, index in (_ld_recipes(scanner.ld_blocks), _walk(scanner.items)):
-        if recipes:
-            chosen = next((r for r in recipes if r.get('recipeIngredient') or r.get('recipeInstructions')), recipes[0])
-            return FoundRecipe(chosen, index)
-    return None
+    return scanner
 
 
 class _Scanner(HTMLParser):
@@ -453,8 +472,12 @@ def _add_value(item: dict[str, Any], prop: str, value: Any) -> None:
 # ---- finding the Recipe ----
 
 
-def _ld_recipes(blocks: Iterable[str]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """The Recipe objects in the JSON-LD blocks, in page order, and every node with an `@id`, by it."""
+_RECIPE_TYPES = frozenset({'Recipe'})
+_ARTICLE_TYPES = frozenset({'Article', 'BlogPosting', 'NewsArticle', 'WebPage'})
+
+
+def _ld_roots(blocks: Iterable[str]) -> list[Any]:
+    """The value of each JSON-LD block that is valid JSON, in page order."""
     roots = []
     for block in blocks:
         text = block.strip()
@@ -466,12 +489,13 @@ def _ld_recipes(blocks: Iterable[str]) -> tuple[list[dict[str, Any]], dict[str, 
             roots.append(json.loads(text, strict=False))  # strict=False: raw newlines in strings, as pages have
         except (ValueError, RecursionError):  # not JSON, or nested past the parser's own limit
             continue
-    return _walk(roots)
+    return roots
 
 
-def _walk(roots: list[Any]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Every Recipe found under `roots`, in document order, and every node with an `@id` by it, within limits."""
-    recipes: list[dict[str, Any]] = []
+def _walk(roots: list[Any], types: frozenset[str] = _RECIPE_TYPES) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Every node of one of `types` found under `roots`, in document order, and every node with an `@id` by it, within
+    limits. A Recipe is not looked into for more."""
+    found: list[dict[str, Any]] = []
     index: dict[str, Any] = {}
     stack: list[tuple[Any, int]] = [(root, 0) for root in reversed(roots)]
     visited = 0
@@ -482,8 +506,10 @@ def _walk(roots: list[Any]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
             node_id = node.get('@id')
             if isinstance(node_id, str) and len(node) > 1:
                 index.setdefault(node_id, node)
-            if _is_type(node, 'Recipe'):
-                recipes.append(node)
+            named = _types(node)
+            if not types.isdisjoint(named):
+                found.append(node)
+            if 'Recipe' in named:
                 continue
             children = list(node.values())
         elif isinstance(node, list):
@@ -492,7 +518,7 @@ def _walk(roots: list[Any]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
             continue
         if depth < MAX_DEPTH:
             stack.extend((child, depth + 1) for child in reversed(children[:MAX_LIST]))
-    return recipes, index
+    return found, index
 
 
 def _types(node: dict[str, Any]) -> list[str]:
@@ -500,10 +526,6 @@ def _types(node: dict[str, Any]) -> list[str]:
     raw = node.get('@type')
     values = raw if isinstance(raw, list) else [raw]
     return [value.strip().rsplit('/', 1)[-1].rsplit(':', 1)[-1] for value in values[:16] if isinstance(value, str)]
-
-
-def _is_type(node: dict[str, Any], name: str) -> bool:
-    return name in _types(node)
 
 
 # ---- reading values ----
