@@ -14,7 +14,8 @@ Design choices (see docs/design/design-doc.md, "Units and scaling"):
   15 ml and 5 ml spoons (כף, כפית). Only its Hebrew words name the cup, so an English "cup" is never
   one, and an Israeli cup is never taken for a metric amount: a bracketed metric one after it is
   preferred, as after a US cup. Hebrew words for metric units are aliases too, written with an
-  ASCII or a Hebrew geresh and gershayim ("ק\"ג", "ק״ג").
+  ASCII or a Hebrew geresh and gershayim ("ק\"ג", "ק״ג"), or with none where the bare letters are no word of their
+  own ("מל", "קג", "גר"; #438). A single bare letter ("ג", "ל") is left out: it is a list's letter or a prefix.
 - The French spoons (#296) are the same 15 ml and 5 ml, so their names ("c. à soupe", "càc") are aliases of
   `il_tbsp` and `il_tsp`: a second pair of equal units would only be a second name to keep apart. "cc" is left
   out (also a cubic centimetre), and so is "tasse", a cup of no single size.
@@ -107,12 +108,12 @@ _POUND_G = 453.59237  # international pound (1959)
 _US_FL_OZ_ML = 231 * 16.387064 / 128  # US gallon is 231 in^3; 1 in = 2.54 cm -> 29.5735295625
 _UK_FL_OZ_ML = 4546.09 / 160  # imperial gallon is 4.54609 l -> 28.4130625
 
-GRAM = Unit('g', Dimension.MASS, 1.0, ('gram', 'grams', 'gr', 'גרם', 'גרמים', "ג'", "גר'"), 'metric')
+GRAM = Unit('g', Dimension.MASS, 1.0, ('gram', 'grams', 'gr', 'גרם', 'גרמים', "ג'", "גר'", 'גר'), 'metric')
 MILLILITRE = Unit(
     'ml',
     Dimension.VOLUME,
     1.0,
-    ('millilitre', 'millilitres', 'milliliter', 'milliliters', 'מ"ל', 'מיליליטר', 'מיליליטרים'),
+    ('millilitre', 'millilitres', 'milliliter', 'milliliters', 'מ"ל', "מ'ל", 'מל', 'מיליליטר', 'מיליליטרים'),
     'metric',
 )
 
@@ -127,14 +128,14 @@ _TABLE = (
         'kg',
         Dimension.MASS,
         1000.0,
-        ('kilogram', 'kilograms', 'kilo', 'kilos', 'kgs', 'ק"ג', 'קילו', 'קילוגרם', 'קילוגרמים'),
+        ('kilogram', 'kilograms', 'kilo', 'kilos', 'kgs', 'ק"ג', "ק'ג", 'קג', 'קילו', 'קילוגרם', 'קילוגרמים'),
         'metric',
     ),
     Unit('lb', Dimension.MASS, _POUND_G, ('lbs', 'pound', 'pounds')),
     Unit('oz', Dimension.MASS, _POUND_G / 16, ('ounce', 'ounces')),
     Unit('mg', Dimension.MASS, 0.001, ('milligram', 'milligrams'), 'metric'),
     MILLILITRE,
-    Unit('l', Dimension.VOLUME, 1000.0, ('litre', 'litres', 'liter', 'liters', 'ליטר', 'ליטרים'), 'metric'),
+    Unit('l', Dimension.VOLUME, 1000.0, ('litre', 'litres', 'liter', 'liters', 'ליטר', 'ליטרים', "ל'"), 'metric'),
     Unit('dl', Dimension.VOLUME, 100.0, ('decilitre', 'decilitres', 'deciliter', 'deciliters'), 'metric'),
     Unit('cl', Dimension.VOLUME, 10.0, ('centilitre', 'centilitres', 'centiliter', 'centiliters'), 'metric'),
     Unit('us_tsp', Dimension.VOLUME, _US_FL_OZ_ML / 6, ('tsp', 'teaspoon', 'teaspoons', 'us tsp', 'us teaspoon'), 'us'),

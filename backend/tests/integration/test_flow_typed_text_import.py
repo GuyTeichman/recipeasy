@@ -92,3 +92,50 @@ def test_the_count_of_sized_items_can_be_edited_in_review_and_saved(client):
     recipe = post(client, f'/api/imports/{job["id"]}/save', body)
     (line,) = get(client, f'/api/recipes/{recipe["id"]}')['lines']
     assert (line['quantity_text'], line['quantity'], line['unit']) == ('3 (6 oz)', 3, None)
+
+
+def test_amounts_in_brackets_and_bare_hebrew_units_are_saved_as_read(client):
+    # #438, one line of each kind. A US cup is 237 ml and an Israeli one 240, so neither is the 200 ml beside it.
+    lines = [
+        'שמנת מתוקה (200 מ"ל)',  # the line's only amount
+        'sour cream (200 ml)',
+        '200 מל חלב',  # no gershayim
+        'כוס יוגורט (200 מ"ל)',  # a cup the bracket contradicts
+        '1 tub soft cheese (200 ml)',  # what one tub holds
+        '3 ⅓ cups flour (14.6 oz / 423g)',  # one amount in two units
+    ]
+    text = '\n'.join(['Invented cream tart', 'Ingredients', *lines, 'Method', 'Mix it all and bake it for an hour.'])
+    job = post(client, '/api/imports/text', {'text': text})
+    draft = get(client, f'/api/imports/{job["id"]}')['draft']
+    assert [line['text'] for line in draft['lines']] == lines
+    assert [(line['name'], line['quantity'], line['unit'], line['prep_note']) for line in draft['lines']] == [
+        ('שמנת מתוקה', 200, 'ml', None),
+        ('sour cream', 200, 'ml', None),
+        ('חלב', 200, 'ml', None),
+        ('יוגורט', 200, 'ml', None),
+        ('soft cheese', 200, 'ml', None),
+        ('flour', 423, 'g', None),
+    ]
+    # What was assumed is served, for the review to mark; what the line plainly says is not.
+    both = ['quantity', 'unit']
+    assert [line['assumed'] for line in draft['lines']] == [both, both, [], both, both, []]
+
+    body = review_body(draft, [form_line(line, ingredient_id=FLOUR) for line in draft['lines']])
+    recipe = post(client, f'/api/imports/{job["id"]}/save', body)
+    saved = get(client, f'/api/recipes/{recipe["id"]}')['lines']
+    assert [(line['quantity'], line['unit']) for line in saved] == [(200, 'ml')] * 5 + [(423, 'g')]
+
+    # Typed again as the draft's text has it, cup and all, the server reads the same amounts.
+    retyped = [form_line(line, ingredient_id=FLOUR) for line in draft['lines']]
+    for sent, line in zip(retyped, draft['lines'], strict=True):
+        sent.pop('quantity', None)
+        sent['quantity_text'] = line['quantity_text']
+    saved = post(client, '/api/recipes', body | {'title': 'Invented cream tart, again', 'lines': retyped})['lines']
+    assert [(line['quantity_text'], line['quantity'], line['unit']) for line in saved] == [
+        ('200 מ"ל', 200, 'ml'),
+        ('200 ml', 200, 'ml'),
+        ('200 מל', 200, 'ml'),
+        ('כוס (200 מ"ל)', 200, 'ml'),
+        ('1 tub (200 ml)', 200, 'ml'),
+        ('3 ⅓ cups (423g)', 423, 'g'),
+    ]
