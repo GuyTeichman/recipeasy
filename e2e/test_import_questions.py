@@ -20,8 +20,9 @@ LINES = [
     '300 g granulated sugar',
     '2-3 tbsp cornstarch',
     '100 g rolled oats',
-    'lemon juice',
+    'lemon juice, half a cup',  # an amount that is there, and is not read as the line's
     '1 tsp vanilla extract',
+    'salt',  # none is there: nothing to ask
 ]
 TEXT = '\n'.join(['Invented berry slump', '', 'Ingredients', *LINES, '', 'Method', 'Simmer the berries, then bake.'])
 SLUMP = {
@@ -57,17 +58,22 @@ def test_a_cook_answers_what_the_review_asks_and_saves_what_it_shows(page: Page,
     page.once('dialog', lambda dialog: dialog.accept())
     page.get_by_role('button', name='Read again with the local model').click()
 
-    # Three of the six lines are asked about. A model's draft is medium throughout: that alone marks nothing.
+    # Three of the seven lines are asked about. A model's draft is medium throughout: that alone marks nothing.
     summary = page.get_by_role('region', name='What needs you')
     count = summary.get_by_role('status')
     expect(summary).to_contain_text('A model read this: compare the rest with the original.', timeout=20_000)
     expect(count).to_have_text('3 things need you')
     expect(summary.get_by_role('link')).to_have_text(
-        ['1 ingredient to pick: zorbleberries', '1 amount to check: Cornstarch', '1 line with no amount: Lemon juice']
+        [
+            '1 ingredient to pick: zorbleberries',
+            '1 amount to check: Cornstarch',
+            '1 line with an unread amount: Lemon juice',
+        ]
     )
     expect(page.get_by_role('img', name='Worth a look')).to_have_count(0)
     for number, read in ((2, '300 gGranulated sugar'), (4, '100 gRolled oats'), (6, '1 tspVanilla extract')):
         expect(line(page, number)).to_contain_text(read)
+    expect(line(page, 7).get_by_role('button')).to_have_text(['Edit'])
 
     # A link leads to its line; the range is answered with one tap.
     address = page.url
@@ -93,10 +99,12 @@ def test_a_cook_answers_what_the_review_asks_and_saves_what_it_shows(page: Page,
     expect(berries).to_contain_text('450 gInvented zorbleberry')
     expect(count).to_have_text('1 thing needs you')
 
-    # A plain line, by the same inputs: changed, put back, and changed for good.
+    # A plain line, by the same inputs: changed and done with, put back as it was read, and changed for good.
     oats = edit_line(page, 4)
     oats.get_by_label('Amount').fill('999 g')
-    oats.get_by_role('button', name='Undo my changes').click()
+    oats.get_by_role('button', name='Done with line 4').click()
+    expect(oats).to_contain_text('999 gRolled oats')
+    edit_line(page, 4).get_by_role('button', name='Back to what was read').click()
     expect(oats).to_contain_text('100 gRolled oats')
     edit_line(page, 4).get_by_label('Amount').fill('120 g')
     oats.get_by_role('button', name='Done with line 4').click()
@@ -108,18 +116,27 @@ def test_a_cook_answers_what_the_review_asks_and_saves_what_it_shows(page: Page,
 
     # The original over the page, at the line being worked on; nothing typed is lost by looking.
     original = page.get_by_role('button', name='Original')
-    original.click()
+    place = page.evaluate('[scrollY, document.body.getBoundingClientRect().width]')
+    # As a finger does: `click()` scrolls first, and the bar the button is in stays put however far that goes.
+    box = original.bounding_box()
+    page.mouse.click(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
     sheet = page.get_by_role('dialog', name='Original')
     expect(sheet.get_by_role('button', name='Close')).to_be_focused()
-    expect(sheet.locator('mark')).to_have_text('lemon juice')
+    expect(sheet.locator('mark')).to_have_text('lemon juice, half a cup')
     expect(sheet.locator('mark')).to_be_in_viewport()
+    # The page behind stays where it is, however the sheet's own end is scrolled past.
+    page.mouse.move(195, 40)
+    page.mouse.wheel(0, 600)
+    page.wait_for_timeout(300)  # what did not scroll gives nothing to wait for
+    assert page.evaluate('[scrollY, document.body.getBoundingClientRect().width]') == place
     page.keyboard.press('Escape')
     expect(sheet).to_have_count(0)
+    assert page.evaluate('[scrollY, document.body.getBoundingClientRect().width]') == place
     expect(original).to_be_focused()
 
     lemon.get_by_label('Amount').fill('30 ml')
     lemon.get_by_role('button', name='Done with line 5').click()
-    expect(count).to_have_text('Nothing needs you')
+    expect(count).to_have_text('Nothing left to answer')
     assert page.evaluate('document.documentElement.scrollWidth') == 390
 
     page.get_by_role('button', name='Save recipe').click()
@@ -127,7 +144,7 @@ def test_a_cook_answers_what_the_review_asks_and_saves_what_it_shows(page: Page,
     expect(page.get_by_role('heading', level=1)).to_have_text('Invented berry slump')
     set_units(page, 'As entered')
     shown = page.locator('section.ingredients li.line')
-    expect(shown).to_have_count(6)
+    expect(shown).to_have_count(7)
     for index, (amount, name) in enumerate(
         [
             ('450 g', 'zorbleberry'),
@@ -136,6 +153,7 @@ def test_a_cook_answers_what_the_review_asks_and_saves_what_it_shows(page: Page,
             ('120 g', 'oats'),
             ('30 ml', 'lemon juice'),
             ('1 tsp', 'vanilla'),
+            ('', 'salt'),
         ]
     ):
         expect(shown.nth(index)).to_contain_text(amount)
@@ -151,6 +169,7 @@ def test_a_cook_answers_what_the_review_asks_and_saves_what_it_shows(page: Page,
         (120, 'g'),
         (30, 'ml'),
         (1, 'us_tsp'),
+        (None, None),
     ]
     named = {item['id']: item['name'] for item in server.api.get('/api/ingredients').json()}
     assert named[stored[0]['ingredient_id']] == 'Invented zorbleberry'
@@ -160,10 +179,14 @@ def test_a_cook_answers_what_the_review_asks_and_saves_what_it_shows(page: Page,
 def test_what_was_kept_as_it_is_is_not_asked_again_and_save_still_refuses_what_was_not_read(page: Page, server):
     page.goto(f'{server.url}/imports')
     page.get_by_label('Typed text').check()
-    page.get_by_label('The recipe').fill(TEXT)
+    page.get_by_label('The recipe').fill(TEXT.replace('\n\nMethod', '\n1 cup plus 2 tbsp whole milk\n\nMethod'))
     page.get_by_role('button', name='Import', exact=True).click()
     count = page.get_by_role('region', name='What needs you').get_by_role('status')
-    expect(count).to_have_text('3 things need you')
+    expect(count).to_have_text('4 things need you')
+    # Our rules read loose text by its looks: that much is said, never that all of it is as written.
+    expect(page.get_by_role('region', name='What needs you')).to_contain_text(
+        'Read from the text by rules: compare the rest with the original.'
+    )
 
     # Nothing is saved while a line has no ingredient; focus goes to why.
     page.get_by_role('button', name='Save recipe').click()
@@ -171,7 +194,15 @@ def test_what_was_kept_as_it_is_is_not_asked_again_and_save_still_refuses_what_w
     expect(why).to_be_focused()
 
     line(page, 3).get_by_role('button', name='Keep the range').click()
-    line(page, 5).get_by_role('button', name='Keep as written').click()
+    line(page, 5).get_by_role('button', name='Leave it without an amount').click()
+    # Not read at all: once its ingredient is picked, what is left is an amount with no text to keep.
+    milk = line(page, 8)
+    milk.get_by_role('button', name='Fill it in').click()
+    milk.get_by_role('combobox', name='Ingredient').fill('whole milk')
+    milk.get_by_role('option', name='Whole milk').first.click()
+    milk.get_by_role('button', name='Done with line 8').click()
+    expect(milk).to_contain_text('Left as it is, it is saved with no amount.')
+    milk.get_by_role('button', name='Leave it without an amount').click()
     expect(count).to_have_text('1 thing needs you')
     page.get_by_role('button', name='Keep for later').click()
     expect(page.get_by_text('Progress saved')).to_be_visible()
@@ -179,11 +210,12 @@ def test_what_was_kept_as_it_is_is_not_asked_again_and_save_still_refuses_what_w
     expect(count).to_have_text('1 thing needs you')
 
     line(page, 1).get_by_role('button', name='Create “Zorbleberries”').click()
-    expect(count).to_have_text('Nothing needs you')
+    expect(count).to_have_text('Nothing left to answer')
     page.get_by_role('button', name='Save recipe').click()
     expect(page.get_by_role('heading', level=1, name='Invented berry slump')).to_be_visible()
     [summary] = server.api.get('/api/recipes').json()
     stored = server.api.get(f'/api/recipes/{summary["id"]}').json()['lines']
-    # The range is kept as written, counted at its high end; the line with no amount has none.
+    # The range is kept as written, counted at its high end; the lines left without an amount have none.
     assert (stored[2]['quantity_text'], stored[2]['quantity']) == ('2-3 tbsp', 3)
     assert (stored[4]['quantity_text'], stored[4]['quantity']) == (None, None)
+    assert (stored[7]['quantity_text'], stored[7]['quantity']) == (None, None)
