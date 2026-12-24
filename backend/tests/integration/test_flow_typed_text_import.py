@@ -101,20 +101,21 @@ def test_amounts_in_brackets_and_bare_hebrew_units_are_saved_as_read(client):
         'sour cream (200 ml)',
         '200 מל חלב',  # no gershayim
         'כוס יוגורט (200 מ"ל)',  # a cup the bracket contradicts
-        '1 tub soft cheese (200 ml)',  # what one tub holds
+        '1 can soft cheese (200 ml), drained',  # what one can holds
         '3 ⅓ cups flour (14.6 oz / 423g)',  # one amount in two units
     ]
     text = '\n'.join(['Invented cream tart', 'Ingredients', *lines, 'Method', 'Mix it all and bake it for an hour.'])
     job = post(client, '/api/imports/text', {'text': text})
     draft = get(client, f'/api/imports/{job["id"]}')['draft']
     assert [line['text'] for line in draft['lines']] == lines
-    assert [(line['name'], line['quantity'], line['unit'], line['prep_note']) for line in draft['lines']] == [
-        ('שמנת מתוקה', 200, 'ml', None),
-        ('sour cream', 200, 'ml', None),
-        ('חלב', 200, 'ml', None),
-        ('יוגורט', 200, 'ml', None),
-        ('soft cheese', 200, 'ml', None),
-        ('flour', 423, 'g', None),
+    read = [(li['name'], li['quantity_text'], li['quantity'], li['unit'], li['prep_note']) for li in draft['lines']]
+    assert read == [
+        ('שמנת מתוקה', '200 מ"ל', 200, 'ml', None),
+        ('sour cream', '200 ml', 200, 'ml', None),
+        ('חלב', '200 מל', 200, 'ml', None),
+        ('יוגורט', 'כוס (200 מ"ל)', 200, 'ml', None),
+        ('soft cheese', '1 can (200 ml)', 200, 'ml', 'drained'),
+        ('flour', '3 ⅓ cups (423g)', 423, 'g', None),
     ]
     # What was assumed is served, for the review to mark; what the line plainly says is not.
     both = ['quantity', 'unit']
@@ -123,7 +124,15 @@ def test_amounts_in_brackets_and_bare_hebrew_units_are_saved_as_read(client):
     body = review_body(draft, [form_line(line, ingredient_id=FLOUR) for line in draft['lines']])
     recipe = post(client, f'/api/imports/{job["id"]}/save', body)
     saved = get(client, f'/api/recipes/{recipe["id"]}')['lines']
-    assert [(line['quantity'], line['unit']) for line in saved] == [(200, 'ml')] * 5 + [(423, 'g')]
+    # Beside its cup or can the form shows the number alone, the unit being in its menu.
+    assert [(line['quantity_text'], line['quantity'], line['unit'], line['prep_note']) for line in saved] == [
+        ('200 מ"ל', 200, 'ml', None),
+        ('200 ml', 200, 'ml', None),
+        ('200 מל', 200, 'ml', None),
+        ('200', 200, 'ml', None),
+        ('200', 200, 'ml', 'drained'),
+        ('423', 423, 'g', None),
+    ]
 
     # Typed again as the draft's text has it, cup and all, the server reads the same amounts.
     retyped = [form_line(line, ingredient_id=FLOUR) for line in draft['lines']]
@@ -136,6 +145,42 @@ def test_amounts_in_brackets_and_bare_hebrew_units_are_saved_as_read(client):
         ('200 ml', 200, 'ml'),
         ('200 מל', 200, 'ml'),
         ('כוס (200 מ"ל)', 200, 'ml'),
-        ('1 tub (200 ml)', 200, 'ml'),
+        ('1 can (200 ml)', 200, 'ml'),
         ('3 ⅓ cups (423g)', 423, 'g'),
     ]
+
+
+@pytest.mark.parametrize(
+    ('ingredients', 'steps'),
+    [
+        (
+            ['200 g flour', 'thick sour cream (200 ml)', '2 eggs'],
+            ['Dust with flour (20 g)', 'Brush with milk (30 ml)', 'Bake for an hour until golden'],
+        ),
+        (
+            ['200 גרם קמח', 'שמנת חמוצה (200 מ"ל)', '2 ביצים'],
+            ['מוסיפים חמאה מומסת (50 גרם)', 'יוצקים שמנת מתוקה (200 מ"ל)', 'אופים את העוגה כחצי שעה.'],
+        ),
+        # A list of nothing but bracketed amounts.
+        (['cream (200 ml)', 'flour (300 g)'], ['Mix it all and bake it for an hour.']),
+    ],
+    ids=['english', 'hebrew', 'only brackets'],
+)
+def test_a_bracketed_amount_in_a_step_leaves_it_a_step(client, ingredients, steps):
+    # No heading for the method: only the text tells where the list ends.
+    text = '\n'.join(['Invented tart', 'Ingredients', *ingredients, '', *steps])
+    job = post(client, '/api/imports/text', {'text': text})
+    draft = get(client, f'/api/imports/{job["id"]}')['draft']
+    assert [line['text'] for line in draft['lines']] == ingredients
+    assert [step['text'] for step in draft['steps']] == steps
+
+    lines = [form_line(line, ingredient_id=FLOUR) for line in draft['lines']]
+    recipe = post(client, f'/api/imports/{job["id"]}/save', review_body(draft, lines))
+    saved = get(client, f'/api/recipes/{recipe["id"]}')
+    assert ([step['text'] for step in saved['steps']], len(saved['lines'])) == (steps, len(ingredients))
+
+
+def test_equipment_with_its_size_in_a_bracket_is_no_ingredient(client):
+    text = 'Tart\nEquipment:\nLoaf tin (900 g)\nSaucepan (2 l)\n\nIngredients:\n200 g flour\n2 eggs\nMethod:\nMix it.'
+    draft = post(client, '/api/imports/text', {'text': text})['draft']
+    assert [line['text'] for line in draft['lines']] == ['200 g flour', '2 eggs']

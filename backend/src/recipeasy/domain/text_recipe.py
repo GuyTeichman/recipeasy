@@ -174,7 +174,10 @@ _STEP_VERBS = frozenset(
             'serve',
             'sift',
         ),
-        *('simmer', 'sprinkle', 'stir', 'transfer', 'whisk'),
+        *('simmer', 'sprinkle', 'stir', 'transfer', 'whisk', 'brush', 'dust', 'glaze'),
+        # Hebrew steps say "we add", "we pour": adding, mixing, pouring, whipping, melting, folding, kneading, heating.
+        *('מוסיפים', 'מערבבים', 'יוצקים', 'שופכים', 'מקציפים', 'טורפים', 'ממיסים', 'מקפלים', 'לשים', 'מחממים'),
+        *('מבשלים', 'מרתיחים', 'אופים', 'מפזרים', 'מניחים', 'מורחים', 'מנפים', 'מכניסים', 'מעבירים', 'מברישים'),
     }
 )
 _STEP_WORDS = frozenset(
@@ -214,6 +217,7 @@ class _Line:
     parsed: Any = None  # the parse, for a line short enough to be an ingredient
     amount: bool = False  # has an amount: a number, an amount word, "to taste", or a measure that was not read
     unread_measure: bool = False  # starts with a measure the parser could not read: "1 cup plus 2 tbsp flour"
+    bracketed: bool = False  # its only amount is in a bracket, "cream (200 ml)": an ingredient only inside a list
     noise: bool = False  # counts time, money or readers ("24 minutes", "11.4K views"): never an ingredient
     after_blank: bool = False  # a blank line comes before it
     method_ahead: bool = False  # a method heading follows, before any other list, nutrition facts or notes
@@ -282,7 +286,9 @@ def _read_lines(text: str) -> list[_Line]:
             read.parsed = parsed
             read.noise = _counts_no_ingredient(parsed.name)
             read.unread_measure = parsed.status is ParseStatus.UNPARSED and starts_with_measure(line)
-            read.amount = read.unread_measure or (parsed.quantity_text is not None and not read.noise)
+            measured = parsed.quantity_text is not None and not read.noise
+            read.amount = read.unread_measure or (measured and not parsed.only_in_bracket)
+            read.bracketed = measured and parsed.only_in_bracket and not _starts_with_verb(line)
         lines.append(read)
     ahead = False
     for read in reversed(lines):
@@ -353,6 +359,12 @@ def _is_instruction(line: str) -> bool:
     )
 
 
+def _starts_with_verb(line: str) -> bool:
+    """Whether a line starts as a step does: "Dust with flour (20 g)", not "Blend of spices (20 g)"."""
+    words = re.findall(r'[^\W\d_]+', line.casefold())
+    return bool(words) and words[0] in _STEP_VERBS and not (len(words) > 1 and words[1] in _NOT_STEP_SECOND)
+
+
 def _is_heading(line: str) -> bool:
     return _is_ingredient_heading(line) or _is_method_heading(line) or _is_colon_heading(line)
 
@@ -377,13 +389,13 @@ def _ingredient_blocks(lines: list[_Line], *, typed: bool) -> list[tuple[str | N
         if _is_ingredient_heading(line):
             found: list[tuple[str | None, list[int]]] = []
             index = _read_block(lines, index + 1, None, found, typed)
-            if typed or any(lines[at].amount for _, indexes in found for at in indexes):
+            if typed or any(_has_amount(lines[at]) for _, indexes in found for at in indexes):
                 blocks += found  # else a page's menu: "Ingredients", "Equipment", "Method"
         elif _is_colon_heading(line) and _opens_block(lines, index + 1, typed):
             index = _read_block(lines, index + 1, _group_label(line), blocks, typed)
         else:
             index += 1
-    if not any(lines[index].amount for _, indexes in blocks for index in indexes):
+    if not any(_has_amount(lines[index]) for _, indexes in blocks for index in indexes):
         blocks = []  # names alone, with no amount anywhere: no list to tell from other text
         if (start := _unheaded_run(lines)) is not None:
             _read_block(lines, _run_start(lines, start) if typed else start, None, blocks, typed)
@@ -416,10 +428,15 @@ def _run_start(lines: list[_Line], first: int) -> int:
     start = first
     while start > 0 and (not lines[start].after_blank or lines[start - 1].amount):
         above = lines[start - 1]
-        if above.noise or _is_heading(above.text) or _reads_as_step(above):
+        if above.noise or _is_heading(above.text) or (_reads_as_step(above) and not above.bracketed):
             break
         start -= 1
     return 1 if start == 0 and first > 0 and not lines[0].amount else start
+
+
+def _has_amount(line: _Line) -> bool:
+    """Whether a line already taken for an ingredient has an amount, in a bracket or not."""
+    return line.amount or line.bracketed
 
 
 def _measured(line: _Line) -> bool:
@@ -604,7 +621,8 @@ def _read_block(lines: list[_Line], index: int, group: str | None, blocks: list,
                 break
             current = []
             blocks.append((_group_label(line.text), current))
-        elif line.amount:
+        elif line.amount or line.bracketed and (not current or not line.after_blank):
+            # "cream (200 ml)" is in the list right under its heading or another line; after a blank it may be a step.
             current.append(index)
         elif (end := _run_end(lines, index, typed)) is not None:
             # "salt", "zest of 1 lemon": no amount, but in the list. A count of time or readers is no ingredient.
@@ -645,7 +663,7 @@ def _is_page_ingredient(lines: list[_Line], index: int) -> bool:
         return False
     # A sentence is prose, except one between two amounts, as anywhere: "Juice of half a lemon, well strained."
     between = _amount_at(lines, index + 1) and _amount_at(lines, index - 1)
-    return line.amount or between or not _reads_as_step(line)
+    return _has_amount(line) or between or not _reads_as_step(line)
 
 
 # ---- the method ----

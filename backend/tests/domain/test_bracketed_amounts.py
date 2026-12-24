@@ -62,6 +62,8 @@ def assert_asked_and_saved_as_read(text):
         ('flour (½ cup)', ('½ cup', 0.5, 'us_cup', 'flour', None)),
         ('סוכר (חצי כוס)', ('חצי כוס', 0.5, 'il_cup', 'סוכר', None)),
         ('garlic (2 cloves)', ('2 cloves', 2, 'clove', 'garlic', None)),
+        ('yeast (2 gr)', ('2 gr', 2, 'g', 'yeast', None)),  # few grams, and never "gr yeast" as in "2 gr. onions"
+        ('saffron (1 gr)', ('1 gr', 1, 'g', 'saffron', None)),
     ],
 )
 def test_a_bracket_holding_only_an_amount_is_the_lines_amount(text, expected):
@@ -104,6 +106,10 @@ def test_a_number_that_reads_two_ways_is_no_more_guessed_in_a_bracket():
         ('Add cream (200 ml)', 'Add cream', '200 ml'),
         ('מוסיפים את השמנת (200 מ"ל)', 'מוסיפים את השמנת', '200 מ"ל'),
         ('hot oven (180 C)', 'hot oven', '180 C'),
+        ('oven (180 c)', 'oven', '180 c'),
+        ('oven (350 F)', 'oven', '350 F'),
+        ('oven (350 f)', 'oven', '350 f'),
+        ('ואת הסוכר (100 גרם)', 'ואת הסוכר', '100 גרם'),
     ],
 )
 def test_any_other_bracket_stays_a_note(text, name, note):
@@ -124,7 +130,7 @@ def test_a_heading_with_a_bracket_is_still_no_ingredient():
 @pytest.mark.parametrize(
     ('text', 'expected', 'alternate'),
     [
-        # 14.6 oz is 413.9 g, not 423: a page's own rounding, never compared.
+        # 14.6 oz is 413.9 g, about 2 % from 423: one amount, rounded.
         (
             '3 ⅓ cups all-purpose flour (14.6 oz / 423g)',
             ('3 ⅓ cups (423g)', 423, 'g', 'all-purpose flour', None),
@@ -163,13 +169,6 @@ def test_a_bracket_saying_one_amount_twice_follows_the_other_rules_too(text, exp
     assert_asked_and_saved_as_read(text)
 
 
-def test_the_size_of_each_item_may_be_said_twice():
-    parsed = parse_ingredient_line('2 (6 oz / 170 g) fillets')
-    assert (parsed.quantity_text, parsed.quantity, parsed.unit, parsed.name) == ('2 (170 g)', 2, None, 'fillets')
-    assert parsed.package_size == ParsedAmount('170 g', 170, 'g')
-    assert_saved_as_read('2 (6 oz / 170 g) fillets')
-
-
 @pytest.mark.parametrize(
     'bracket',
     [
@@ -177,6 +176,13 @@ def test_the_size_of_each_item_may_be_said_twice():
         '7 oz / 200 ml',
         '14 oz / 1 lb',  # neither is metric
         '100 g or 150 g',  # a choice, not one amount said twice
+        '1 kg, 200 g',  # a sum
+        '1 kg, 1000 g',  # two metric amounts, even equal ones
+        '1 lb, 50 g',  # 454 g and 50 g: they disagree
+        '1 lb or 1 kg',
+        '8 oz / 2 kg',
+        '100 g / 1 kg',
+        '8 oz / 240-250 g',  # a range cannot be compared
         '14.6 oz / 423 g each',
         '14.6 oz / 423',
         '14.6 oz 423 g',
@@ -185,6 +191,19 @@ def test_the_size_of_each_item_may_be_said_twice():
 )
 def test_a_bracket_that_is_not_one_amount_said_twice_stays_a_note(bracket):
     assert read(f'3 cups flour ({bracket})') == ('3 cups', 3, 'us_cup', 'flour', bracket)
+
+
+@pytest.mark.parametrize(
+    ('text', 'expected'),
+    [
+        ('200 g pasta (7 oz / 198 g)', ('200 g', 200, 'g', 'pasta', '7 oz / 198 g')),
+        ('1 lb beef (7 oz / 200 g)', ('1 lb', 1, 'lb', 'beef', '7 oz / 200 g')),  # 454 g and 200 g
+        ('1 lb beef (16 oz / 300 g)', ('1 lb', 1, 'lb', 'beef', '16 oz / 300 g')),
+        ('1-2 cups milk (7 fl oz / 200 ml)', ('1-2 cups', 2, 'us_cup', 'milk', '7 fl oz / 200 ml')),
+    ],
+)
+def test_a_bracket_said_twice_never_costs_a_line_its_amount(text, expected):
+    assert read(text) == expected
 
 
 def test_a_counts_bracket_said_twice_is_kept_whole_in_the_note():
@@ -236,61 +255,93 @@ def test_other_amounts_that_contradict_each_other_are_not_chosen_between(text):
     assert (parsed.confidence['quantity'], parsed.confidence['unit']) == (Confidence.LOW, Confidence.LOW)
 
 
-# ---- one tub, its size in a bracket ----
+# ---- one can, tub or other container with a metric amount: that amount ----
 
 
 @pytest.mark.parametrize(
     ('text', 'expected', 'alternate'),
     [
-        ('1 מיכל שמנת (200 מ"ל)', ('1 מיכל (200 מ"ל)', 200, 'ml', 'שמנת', None), ('1 מיכל', 1, 'מיכל')),
-        ('1 מיכל (200 מ"ל) שמנת', ('1 מיכל (200 מ"ל)', 200, 'ml', 'שמנת', None), ('1 מיכל', 1, 'מיכל')),
-        ('מיכל שמנת (200 מ"ל)', ('מיכל (200 מ"ל)', 200, 'ml', 'שמנת', None), ('מיכל', 1, 'מיכל')),
-        ('גביע (150 גרם) יוגורט', ('גביע (150 גרם)', 150, 'g', 'יוגורט', None), ('גביע', 1, 'גביע')),
+        ('1 can tomatoes (400 g)', ('1 can (400 g)', 400, 'g', 'tomatoes', None), ('1 can', 1, 'can')),
+        ('1 can (400 g) tomatoes', ('1 can (400 g)', 400, 'g', 'tomatoes', None), ('1 can', 1, 'can')),
+        ('1 (400 g) can tomatoes', ('1 can (400 g)', 400, 'g', 'tomatoes', None), ('1 can', 1, 'can')),
+        ('1 can of tomatoes (400 g), drained', ('1 can (400 g)', 400, 'g', 'tomatoes', 'drained'), ('1 can', 1, 'can')),
+        ('1 can (14 oz / 400 g) tomatoes', ('1 can (400 g)', 400, 'g', 'tomatoes', None), ('1 can', 1, 'can')),
+        ('a can of tomatoes (400 g)', ('a can (400 g)', 400, 'g', 'tomatoes', None), ('a can', 1, 'can')),
+        ('Tomatoes 1 can (400 g)', ('1 can (400 g)', 400, 'g', 'Tomatoes', None), ('1 can', 1, 'can')),
+        ('1 packet yeast (7 g)', ('1 packet (7 g)', 7, 'g', 'yeast', None), ('1 packet', 1, 'packet')),
         ('1 tub cream (200 ml)', ('1 tub (200 ml)', 200, 'ml', 'cream', None), ('1 tub', 1, 'tub')),
+        ('1 (200 ml) tub cream', ('1 tub (200 ml)', 200, 'ml', 'cream', None), ('1 tub', 1, 'tub')),
         (
             '1 container of yogurt (150 g)',
             ('1 container (150 g)', 150, 'g', 'yogurt', None),
             ('1 container', 1, 'container'),
         ),
+        ('1 large tub yogurt (500 g)', ('1 large tub (500 g)', 500, 'g', 'yogurt', None), ('1 large tub', 1, 'tub')),
+        ('1 פחית קרם קוקוס (400 מ"ל)', ('1 פחית (400 מ"ל)', 400, 'ml', 'קרם קוקוס', None), ('1 פחית', 1, 'פחית')),
+        ('1 מיכל שמנת (200 מ"ל)', ('1 מיכל (200 מ"ל)', 200, 'ml', 'שמנת', None), ('1 מיכל', 1, 'מיכל')),
+        ('1 מיכל (200 מ"ל) שמנת', ('1 מיכל (200 מ"ל)', 200, 'ml', 'שמנת', None), ('1 מיכל', 1, 'מיכל')),
+        # With no number the container could be part of the name, so the name is to check too.
+        ('can tomatoes (400 g)', ('can (400 g)', 400, 'g', 'tomatoes', None), ('can', 1, 'can')),
+        ('פחית קרם קוקוס (400 מ"ל)', ('פחית (400 מ"ל)', 400, 'ml', 'קרם קוקוס', None), ('פחית', 1, 'פחית')),
+        ('מיכל שמנת (200 מ"ל)', ('מיכל (200 מ"ל)', 200, 'ml', 'שמנת', None), ('מיכל', 1, 'מיכל')),
+        ('גביע (150 גרם) יוגורט', ('גביע (150 גרם)', 150, 'g', 'יוגורט', None), ('גביע', 1, 'גביע')),
+        ('מיכל קטן שמנת (250 מ"ל)', ('מיכל קטן (250 מ"ל)', 250, 'ml', 'שמנת', None), ('מיכל קטן', 1, 'מיכל')),
     ],
 )
-def test_one_tub_with_its_size_in_a_bracket_is_that_much(text, expected, alternate):
+def test_one_container_with_its_metric_amount_is_that_much(text, expected, alternate):
     assert read(text) == expected
-    assert parse_ingredient_line(text).alternate == ParsedAmount(*alternate)
+    parsed = parse_ingredient_line(text)
+    assert (parsed.alternate, parsed.item_size) == (ParsedAmount(*alternate), None)
+    assert_asked_and_saved_as_read(text)
+    if not text.startswith(('1', 'a ')):
+        assert parsed.confidence['name'] is Confidence.MEDIUM
+
+
+@pytest.mark.parametrize(
+    ('text', 'expected'),
+    [
+        ('מיכל שמנת מתוקה 250 מ"ל', ('250 מ"ל', 250, 'ml', 'שמנת מתוקה', None)),
+        ('גביע שמנת חמוצה 200 מ"ל', ('200 מ"ל', 200, 'ml', 'שמנת חמוצה', None)),
+        ('גביע יוגורט 150 גרם', ('150 גרם', 150, 'g', 'יוגורט', None)),
+        ('מיכל שמנת מתוקה - 250 מ"ל', ('250 מ"ל', 250, 'ml', 'שמנת מתוקה', None)),
+        ("גביע קוטג' 250 גרם", ('250 גרם', 250, 'g', "קוטג'", None)),
+        ('חבילה חמאה 200 גרם', ('200 גרם', 200, 'g', 'חמאה', None)),
+        # A tub and a half: the whole text before the amount stays the name, to check.
+        ('מיכל וחצי שמנת 250 מ"ל', ('250 מ"ל', 250, 'ml', 'מיכל וחצי שמנת', None)),
+    ],
+)
+def test_a_container_with_its_amount_after_the_name_keeps_the_amount(text, expected):
+    assert read(text) == expected
+    assert parse_ingredient_line(text).confidence['name'] is Confidence.MEDIUM
     assert_asked_and_saved_as_read(text)
 
 
 @pytest.mark.parametrize(
-    ('text', 'expected'),
+    ('text', 'expected', 'confidence'),
     [
-        # Several: the size may be each one's or all of theirs, so it is a note, as it is of two cans.
-        ('2 cans tomatoes (400 g)', ('2 cans', 2, 'cans', 'tomatoes', '400 g')),
-        ('2 tubs cream (200 ml)', ('2 tubs', 2, 'tubs', 'cream', '200 ml')),
-        ('2 מיכלים שמנת (200 מ"ל)', ('2 מיכלים', 2, 'מיכלים', 'שמנת', '200 מ"ל')),
+        # Several containers, and plain counts, are counted: a bracket may be each one's or all of theirs.
+        ('2 cans tomatoes (400 g)', ('2 cans', 2, 'cans', 'tomatoes', '400 g'), set()),
+        ('2 (400 g) cans tomatoes', ('2 (400 g) cans', 2, 'cans', 'tomatoes', None), set()),
+        ('2 eggs (100 g)', ('2', 2, None, 'eggs', '100 g'), {'unit', 'name'}),
+        ('3 בננות (300 גרם)', ('3', 3, None, 'בננות', '300 גרם'), {'unit', 'name'}),
+        ('2 מיכלים שמנת (200 מ"ל)', ('2', 2, None, 'מיכלים שמנת', '200 מ"ל'), {'unit', 'name'}),
         # No single metric amount in the bracket.
-        ('1 tub cream (7 oz)', ('1 tub', 1, 'tub', 'cream', '7 oz')),
-        ('1 tub cream (150-200 ml)', ('1 tub', 1, 'tub', 'cream', '150-200 ml')),
-        # No bracket at all.
-        ('1 מיכל שמנת', ('1 מיכל', 1, 'מיכל', 'שמנת', None)),
-        ('מיכל שמנת', ('מיכל', 1, 'מיכל', 'שמנת', None)),
+        ('1 can beans (14 oz)', ('1 can', 1, 'can', 'beans', '14 oz'), set()),
+        ('1 can beans (400-425 g)', ('1 can', 1, 'can', 'beans', '400-425 g'), set()),
+        ('1 can beans (400 g) (240 g)', ('1 can', 1, 'can', 'beans (400 g)', '240 g'), {'name'}),
+        ('1 can beans plus 2 tbsp oil (400 g)', ('1 can', 1, 'can', 'beans plus 2 tbsp oil', '400 g'), {'name'}),
+        # A tub with no amount beside it is no unit: its word may be the food's, or no ingredient at all.
+        ('3 גביעי גלידה', ('3', 3, None, 'גביעי גלידה', None), {'unit', 'name'}),
+        ('גביע קינוח', (None, None, None, 'גביע קינוח', None), {'quantity'}),
+        ('מיכל לאחסון', (None, None, None, 'מיכל לאחסון', None), {'quantity'}),
+        ('גביע אחד יוגורט', (None, None, None, 'גביע אחד יוגורט', None), {'quantity'}),
     ],
 )
-def test_other_tubs_are_counted_as_cans_are(text, expected):
+def test_other_containers_and_counts_read_as_before(text, expected, confidence):
     assert read(text) == expected
-
-
-@pytest.mark.parametrize(
-    ('text', 'expected'),
-    [
-        ('1 can tomatoes (400 g)', ('1 can', 1, 'can', 'tomatoes', '400 g')),
-        ('1 (400 g) can tomatoes', ('1 (400 g) can', 1, 'can', 'tomatoes', None)),
-        ('1 פחית קרם קוקוס (400 מ"ל)', ('1 פחית', 1, 'פחית', 'קרם קוקוס', '400 מ"ל')),
-        ('2 eggs (100 g)', ('2', 2, None, 'eggs', '100 g')),
-        ('3 בננות (300 גרם)', ('3', 3, None, 'בננות', '300 גרם')),
-    ],
-)
-def test_a_can_or_a_count_with_a_bracketed_weight_is_still_counted(text, expected):
-    assert read(text) == expected
+    levels = parse_ingredient_line(text).confidence
+    assert {part for part, level in levels.items() if level is Confidence.MEDIUM} == confidence
+    assert Confidence.LOW not in levels.values()
 
 
 # ---- Hebrew units without their gershayim ----
@@ -333,7 +384,7 @@ def test_a_word_that_starts_like_an_abbreviation_is_a_name(text, expected):
     assert read(text) == expected
 
 
-@pytest.mark.parametrize('unit', ['(1 g)', '(1 g', '()', 'tub (1 g) ', '(1 g/1 oz)', '1 g/'])
+@pytest.mark.parametrize('unit', ['(1 g)', '(1 g', '()', 'tub (1 g) ', 'can ', '(1 g/1 oz)', '1 g/'])
 def test_a_line_full_of_brackets_is_parsed_in_bounded_time(unit):
     for start in ('a ', '1 tub (', '1 cup a ('):
         with cpu_time_under(0.5):

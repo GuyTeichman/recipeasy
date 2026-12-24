@@ -39,16 +39,16 @@ Design choices (see docs/design/design-doc.md, "Import pipeline" and "Units and 
   it ("Egg Yolks Large 4"), and a tail that is no single amount ("½ cup +2 Tablespoons (125g)", "1 cup packed
   (200g)") is read only from one bracketed metric weight or volume closing the line, the rest kept as the note.
 - An amount in brackets (#438). Alone on the line, "cream (200 ml)" is 200 ml of cream. A bracketed metric amount is
-  the more precise one, so it wins over a cup or spoon it contradicts ("1 cup (200 ml) cream"), and says how much one
-  tub holds ("1 tub cream (200 ml)"). All three are medium. A bracket saying one amount twice, "(14.6 oz / 423 g)",
-  is read as its metric one.
+  the more precise one, so it wins over a cup or spoon it contradicts ("1 cup (200 ml) cream"), and over one can, tub
+  or other container ("1 can tomatoes (400 g)"); two cans are counted. All three are medium. A bracket saying one
+  amount twice, "(14.6 oz / 423 g)", is read as its metric one.
 - "1 Recipe Chocolate Cake", "½ batch Ganache": a recipe or batch word is a free-text unit (medium), so the name
   is the other recipe's title, which a draft offers as a sub-recipe and never links.
 """
 
 import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Literal
 
@@ -115,7 +115,7 @@ class ParsedAmount:
 
     text: str  # as typed: "300 g", "2 1/2 cups"
     quantity: float | None  # a range's high end; None when the number cannot be read
-    unit: str  # a canonical unit name from the unit table, or a container word as typed ("tub")
+    unit: str  # a canonical unit name from the unit table, or a container as typed ("tub")
 
 
 _PARTS = ('quantity', 'unit', 'item_size', 'name', 'prep_note', 'optional')
@@ -144,6 +144,8 @@ class ParsedLine:
     optional: bool = False
     alternate: ParsedAmount | None = None  # a dual unit's other amount: the "2 1/2 cups" of "(300 g)"
     package_size: ParsedAmount | None = None  # of each package or item: the "14 oz" of "1 (14 oz) can"
+    # The amount was read only from a bracket ("cream (200 ml)"), so it says less of whether this is an ingredient line.
+    only_in_bracket: bool = False
     # One entry per part in _PARTS; empty for an unparsed line, where nothing was read.
     confidence: dict[str, Confidence] = field(default_factory=dict)
 
@@ -205,14 +207,6 @@ def amount_word(quantity_text: str | None) -> str | None:
 
 # ---- vocabulary ----
 
-# Containers of no usual size. One of them with a metric amount in brackets is that amount ("1 tub cream (200 ml)");
-# a can or a jar beside its weight stays a can, which is how it is bought and typed.
-_TUB_WORDS = frozenset(
-    {
-        *('tub', 'tubs', 'container', 'containers'),
-        *('מיכל', 'מיכלי', 'מיכלים', 'גביע', 'גביעי', 'גביעים'),
-    }
-)
 # Words that hold or bundle an ingredient, read as a free-text unit ("2 cans", "1 bunch"), which the
 # line model allows; they convert to grams only through the ingredient's weight per item.
 _PACKAGE_WORDS = frozenset(
@@ -226,13 +220,21 @@ _PACKAGE_WORDS = frozenset(
         *('צנצנת', 'צנצנות', 'בקבוק', 'בקבוקים', 'קורט', 'קורטים'),
         # A French or German cup, of no single size (150 to 250 ml): kept as typed, never the US cup (#296).
         *('tasse', 'tasses', 'tassen'),
-        *_TUB_WORDS,
     }
 )
 # Hebrew unit words in the singular, which say "one" when no number comes before them ("כוס סוכר": a cup of
 # sugar), and may be followed by "וחצי" ("כוס וחצי": a cup and a half).
 _HEBREW_SINGULAR_UNITS = frozenset(
-    {'כוס', 'כף', 'כפית', 'פחית', 'חבילה', 'חבילת', 'שקית', 'קופסה', 'קופסת', 'צנצנת', 'בקבוק', 'מיכל', 'גביע'}
+    {'כוס', 'כף', 'כפית', 'פחית', 'חבילה', 'חבילת', 'שקית', 'קופסה', 'קופסת', 'צנצנת', 'בקבוק'}
+)
+# One container, at the start of a line: "1 can", "a large tub", "מיכל קטן". With a metric amount beside it, that amount
+# is the line's: a can has no usual size. A tub's words are read only here: alone, "גביע קינוח" may be no amount.
+_ONE_CONTAINER = re.compile(
+    r'(?P<one>1\s+|an?\s+|one\s+)?(?:(?:extra[- ]large|x-large|xl|small|medium|large)\s+)?'
+    r'(?P<word>can|tin|jar|bottle|carton|packet|package|pack|bag|box|tub|container|tasse'
+    r'|פחית|חבילה|חבילת|שקית|קופסה|קופסת|צנצנת|בקבוק|מיכל|גביע)'
+    r'(?:\s+(?:אחד|אחת|קטן|קטנה|בינוני|בינונית|גדול|גדולה))*(?=\s)',
+    re.IGNORECASE,
 )
 # "And a half", "and a quarter", after a unit ("כוס ורבע": a cup and a quarter) or before it ("2 ורבע כוסות").
 _AND_A_PART = re.compile(
@@ -252,6 +254,7 @@ _NOT_UNITS = frozenset({'egg', 'eggs', 'whole', 'item', 'items'})
 _AMBIGUOUS_ALIASES = frozenset({'oz', 'ounce', 'ounces', 'cl', 'gr', 'cs', 'cas', 'cac'})
 # "gr" is a gram from this many up; "2 gr. onions" are as likely green.
 _LEAST_GR = 5
+_METRIC_NAMES = frozenset(name for name, unit in UNITS.items() if unit.system == 'metric')
 _QUALIFIERS = frozenset({'us', 'uk', 'imperial'})
 
 _SIZE = re.compile(r'\s*(extra[- ]large|x-large|xl|small|medium|large)(?![\w-])', re.IGNORECASE)
@@ -336,7 +339,9 @@ _INSTRUCTION_VERBS = frozenset(
     }
 )
 # "The", which a step says of an ingredient ("Pour over the cream (200 ml)") and a list does not.
-_STEP_ARTICLES = frozenset({'the', 'את'})
+_STEP_ARTICLES = frozenset({'the', 'את', 'ואת'})
+# A cup written with one letter, which in a bracket may as well be degrees: "oven (180 c)".
+_ONE_LETTER_CUP = re.compile(r'(?<![^\W\d_])c\.?$', re.IGNORECASE)
 # Between two ways of saying one amount in a bracket: "(14.6 oz / 423 g)", "(1 lb or 450 g)".
 _SAME_AGAIN = re.compile(r'\s*(?:[/,=]|(?:or|או)(?![^\W_]))\s*', re.IGNORECASE)
 # Words that mark a line optional, alone in brackets or as a piece of the note: English and Hebrew.
@@ -365,6 +370,7 @@ class _Amount:
     unit: _UnitRead
     quantity: float | None
     is_range: bool
+    said_twice: bool = False  # the metric one of a bracket's two: "(14.6 oz / 423 g)"
 
 
 @dataclass
@@ -395,6 +401,8 @@ class _Parser:
 
     def parse(self) -> dict | None:
         """The parts of the line, or None when it cannot be read without a guess."""
+        if (container := self._one_container()) is not None:
+            return container
         lead = self._lead()
         if lead is None:
             return None
@@ -477,14 +485,12 @@ class _Parser:
                 compound = None
             text = line[:pos]
             lead.first = self._amount_of(text, lead.unit, is_range=range_low_end(text) is not None)
-            lead.dual, dual_end, lead.dual_in_brackets = self._dual(pos)
+            lead.dual, dual_end, lead.dual_in_brackets = self._dual(lead.first, pos)
             pos = dual_end
             if lead.dual is None and compound is None:
                 if (again := self._said_again(lead.first, pos)) is None:
                     return None
                 lead.dual, pos = again
-        elif lead.package is None and _is_tub(lead.unit) and _quantity(line[: number.end], None) == 1:
-            pos = self._tub_size(lead, pos, 1.0)
         if _COMPOUND.match(line, pos) or self._amount_continues(lead.unit, pos):
             return None  # "1 cup plus 2 tbsp", "1 lb 200 g": neither amount alone is the quantity
         lead.quantity_text = self._amount_text(pos)
@@ -553,6 +559,8 @@ class _Parser:
         bounds = [0, *(edge for pair in brackets for edge in pair), len(rest)]
         if any(rest[bounds[i] : bounds[i + 1]].strip() for i in range(0, len(bounds), 2)):
             return None  # words, or a bracket left open, after the amount: the tail is not wholly an amount
+        if (container := _Parser(f'{tail} {name}', self.customary)._one_container()) is not None:
+            return container  # "Tomatoes 1 can (400 g)"
         notes = [rest[at + 1 : end - 1].strip() for at, end in brackets]
         reordered = ', '.join([f'{tail[: lead.end].strip()} {name}', *(note for note in notes if note)])
         return _Parser(reordered, self.customary).parse()
@@ -597,6 +605,57 @@ class _Parser:
             return None
         return _Parser(f'{amount.text} {name}, {before}', self.customary).parse()
 
+    def _one_container(self) -> dict | None:
+        """One can, tub or other container with its metric amount: "1 can tomatoes (400 g)" is 400 g of tomatoes.
+
+        Wherever the bracket stands ("1 (400 g) can tomatoes"), or with none, at the end ("מיכל שמנת 250 מ"ל"). None
+        for several, for any other amount, or for two of them. The container stays in the amount's text; amount and
+        unit are medium, and with no number before the container ("can tomatoes") so is the name.
+        """
+        brackets = [
+            (start, end, amount)
+            for start, end in _top_level_brackets(self.line)
+            if (amount := self._whole_amount(self.line[start + 1 : end - 1])) is not None and _is_one_metric(amount)
+        ]
+        if len(brackets) > 1:
+            return None
+        line = self.line
+        if brackets:
+            [(start, end, amount)] = brackets
+            line = _without_bracket(line, start, end)
+        if (container := _ONE_CONTAINER.match(line)) is None:
+            return None
+        rest = line[container.end() :].strip()
+        if not brackets:
+            parts = _Parser(rest.lstrip(_NAME_SEPARATORS), self.customary)._name_first()
+            return parts if parts is not None and parts['unit'] in _METRIC_NAMES else None
+        if container['one'] is None and not _STEP_ARTICLES.isdisjoint(rest.casefold().split()):
+            return None  # "Can the peaches (400 g)"
+        if _ADDS.search(rest):
+            return None  # "1 can beans plus 2 tbsp oil (400 g)": of which, or of both?
+        parts = self._amount_then_name(amount, rest)
+        if parts is None or parts['quantity'] is None:
+            return None
+        text = container.group().strip()
+        parts['quantity_text'] = f'{text} ({amount.text})'
+        parts['alternate'] = ParsedAmount(text, 1.0, container['word'])
+        if container['one'] is None:
+            _assume(parts['confidence'], 'name')
+        # "1" and a lone "פחית" say one, as before a line without a bracket; "a can" and "מיכל" are not read there.
+        said = (container['one'] or '').strip() == '1' or container['word'] in _HEBREW_SINGULAR_UNITS
+        parts['only_in_bracket'] = not said
+        return parts
+
+    def _amount_then_name(self, amount: _Amount, rest: str) -> dict | None:
+        """The parts of a bracket's amount put before the rest of its line, the amount and unit at most medium."""
+        # "yeast (2 gr)": in a bracket a small "gr" is no "green" of the name's.
+        text = re.sub(r'gr\.?$', 'g', amount.text, flags=re.IGNORECASE) if amount.unit.few_is_green else amount.text
+        parts = _Parser(f'{text} {rest}', self.customary).parse()
+        if parts is not None:
+            parts['quantity_text'] = amount.text
+            _assume(parts['confidence'], 'quantity', 'unit')
+        return parts
+
     def _only_in_bracket(self) -> dict | None:
         """A line whose only amount fills a bracket, "cream (200 ml)": read as "200 ml cream" would be.
 
@@ -614,10 +673,9 @@ class _Parser:
         if found is None:
             return None
         start, end, amount = found
-        if _CAPITAL_C.search(amount.text):
+        if amount.unit.stored.endswith('_cup') and _ONE_LETTER_CUP.search(amount.text):
             return None  # "hot oven (180 C)"
-        before, after = self.line[:start].rstrip().rstrip(_NAME_SEPARATORS), self.line[end:].lstrip()
-        rest = f'{before}{"" if after.startswith(",") else " "}{after}'.strip().lstrip(_NAME_SEPARATORS)
+        rest = _without_bracket(self.line, start, end)
         words = rest.casefold().split()
         if not words or words[0] in _INSTRUCTION_VERBS or not _STEP_ARTICLES.isdisjoint(words):
             return None
@@ -627,9 +685,9 @@ class _Parser:
             return None
         if any(phrase in ' '.join(words) for phrase in _UNMEASURED):
             return None  # "salt (5 g), to taste"
-        parts = _Parser(f'{amount.text} {rest}', self.customary).parse()
+        parts = self._amount_then_name(amount, rest)
         if parts is not None:
-            _assume(parts['confidence'], 'quantity', 'unit')
+            parts['only_in_bracket'] = True
         return parts
 
     def _hebrew_unit_lead(self) -> _Lead | None:
@@ -649,13 +707,11 @@ class _Parser:
         text = self.line[:end]
         if unit.unit is not None:
             lead.first = _Amount(text.strip(), unit, implied, is_range=False)
-            lead.dual, end, lead.dual_in_brackets = self._dual(end)
+            lead.dual, end, lead.dual_in_brackets = self._dual(lead.first, end)
             if lead.dual is None:
                 if (again := self._said_again(lead.first, end)) is None:
                     return None
                 lead.dual, end = again
-        elif _is_tub(unit) and implied == 1:
-            end = self._tub_size(lead, end, implied)
         if _COMPOUND.match(self.line, end) or self._amount_continues(unit, end):
             return None  # "כוס או שתיים": a cup or two, neither alone the quantity
         lead.quantity_text = self._amount_text(end)
@@ -710,7 +766,7 @@ class _Parser:
             confidence['quantity'] = Confidence.LOW
         elif lead.quantity_text is None:
             confidence['quantity'] = Confidence.MEDIUM  # no amount at all: perhaps a dropped number
-        if bracket_wins or (chosen is not None and chosen is lead.dual and _is_tub(lead.unit)):
+        if bracket_wins:
             _assume(confidence, 'quantity', 'unit')
 
         return {
@@ -841,6 +897,8 @@ class _Parser:
         again, pos = read
         while True:
             more = self._bracketed_amount(pos)
+            if more is not None and more[0].said_twice:
+                more = None
             if more is None and (slash := _SPACED_SLASH.match(self.line, pos)) is not None:
                 more = self._amount_at(slash.end())
             if more is None:
@@ -855,8 +913,8 @@ class _Parser:
     def _whole_amount(self, text: str) -> _Amount | None:
         """The amount `text` consists of, and nothing else ("300 g", not "about 300 g"); None otherwise.
 
-        One amount said in several units ("14.6 oz / 423 g") is its metric one, the more precise. They must all be
-        weights or all volumes, and are not compared: a page rounds each its own way.
+        One amount said in several units ("14.6 oz / 423 g") is its metric one, the more precise. Only one may be
+        metric ("1 kg, 200 g" is a sum), and each other must agree with it as a printed conversion does.
         """
         inner = _Parser(text.strip(), self.customary)
         read = inner._amount_at(0)
@@ -871,13 +929,10 @@ class _Parser:
             amounts.append(read[0])
         if len(amounts) == 1:
             return amounts[0]
-        if amounts[0].unit.unit.dimension is Dimension.COUNT or not all(
-            _same_kind(amount.unit, amounts[0].unit) for amount in amounts
-        ):
+        metric = [amount for amount in amounts if _is_metric(amount)]
+        if len(metric) != 1 or not all(_may_agree(a, metric[0], sure=True) for a in amounts if a is not metric[0]):
             return None
-        if len({amount.unit.stored for amount in amounts}) < len(amounts):
-            return None  # "100 g or 150 g": a choice
-        return next((amount for amount in amounts if _is_metric(amount)), None)
+        return replace(metric[0], said_twice=True)
 
     def _amount_text(self, end: int) -> str:
         """The line's amount up to `end` as typed, a bracket saying one amount twice cut to the one read from it.
@@ -887,18 +942,9 @@ class _Parser:
         text = self.line[:end]
         for start, stop in reversed(_top_level_brackets(text)):
             inner = text[start + 1 : stop - 1].strip()
-            if (amount := self._whole_amount(inner)) is not None and amount.text != inner:
+            if (amount := self._whole_amount(inner)) is not None and amount.said_twice:
                 text = f'{text[:start]}({amount.text}){text[stop:]}'
         return text.strip()
-
-    def _tub_size(self, lead: _Lead, pos: int, count: float) -> int:
-        """Read what one tub holds from a bracket right after it, as a dual unit's metric amount; where it ends."""
-        lead.first = _Amount(self.line[:pos].strip(), lead.unit, count, is_range=False)
-        size = self._bracketed_amount(pos)
-        if size is None or not _is_one_metric(size[0]):
-            return pos
-        lead.dual, lead.dual_in_brackets = size[0], True
-        return size[1]
 
     def _bracketed_amount(self, pos: int) -> tuple[_Amount, int] | None:
         """The amount filling a bracket opening at or after spaces from `pos`, and the index past its ")"."""
@@ -914,6 +960,8 @@ class _Parser:
     def _package(self, pos: int) -> tuple[ParsedAmount | None, int]:
         """The size of each package or item right after the count: "1 (14 oz) can", "2 x 400g tins"."""
         read = self._bracketed_amount(pos)
+        if read is not None and read[0].said_twice:
+            read = None
         if read is None and (times := _PACKAGE_TIMES.match(self.line, pos)) is not None:
             read = self._amount_at(times.end())
         if read is None:
@@ -921,27 +969,25 @@ class _Parser:
         amount, end = read
         return ParsedAmount(amount.text, amount.quantity, amount.unit.stored), end
 
-    def _dual(self, pos: int) -> tuple[_Amount | None, int, bool]:
+    def _dual(self, first: _Amount, pos: int) -> tuple[_Amount | None, int, bool]:
         """A dual unit's second amount right after the first, "(300 g)" or "/7oz"; where it ends; if bracketed."""
-        if (read := self._bracketed_amount(pos)) is not None:
+        if (read := self._bracketed_amount(pos)) is not None and _restates(first, read[0]):
             return read[0], read[1], True
         if self.line.startswith('/', pos) and (read := self._amount_at(pos + 1)) is not None:
             return read[0], read[1], False
         return None, pos, False
 
     def _restated(self, lead: _Lead, inner: str) -> _Amount | None:
-        """A bracketed amount after the name restating a weighed or measured amount, or one tub's; None otherwise.
+        """A bracketed amount after the name restating a weighed or measured amount; None otherwise.
 
         After a count it may be each item or all of them ("4 fillets (6 oz)"), so it is not read.
         """
-        if lead.first is None or lead.dual is not None:
+        if lead.first is None or lead.dual is not None or lead.first.unit.unit is None:
             return None
-        if lead.first.unit.unit is None:  # one tub
-            size = self._whole_amount(inner)
-            return size if size is not None and _is_one_metric(size) else None
         if lead.first.unit.unit.dimension is Dimension.COUNT:
             return None
-        return self._whole_amount(inner)
+        restated = self._whole_amount(inner)
+        return restated if restated is not None and _restates(lead.first, restated) else None
 
 
 # ---- choosing between a dual unit's amounts ----
@@ -984,12 +1030,25 @@ def _bracket_outranks(lead: _Lead) -> bool:
         first is not None
         and dual is not None
         and lead.dual_in_brackets
-        and first.unit.unit is not None
-        and first.unit.unit.dimension is Dimension.VOLUME
-        and not _is_metric(first)
-        and not first.is_range
+        and _is_loose_volume(first)
         and _is_one_metric(dual)
     )
+
+
+def _is_loose_volume(amount: _Amount) -> bool:
+    """Whether an amount is one number of cups, spoons or another volume that is not metric."""
+    unit = amount.unit.unit
+    return unit is not None and unit.dimension is Dimension.VOLUME and not _is_metric(amount) and not amount.is_range
+
+
+def _restates(first: _Amount, amount: _Amount) -> bool:
+    """Whether a bracket's amount is read beside the first one. One said twice only where it can be the line's.
+
+    Beside a metric amount ("200 g pasta (7 oz / 198 g)"), a range, or a weight it contradicts, it stays as written.
+    """
+    if not amount.said_twice:
+        return True
+    return not _is_metric(first) and not first.is_range and (_may_agree(first, amount) or _is_loose_volume(first))
 
 
 def _reconcile(first: _Amount, second: _Amount) -> tuple[_Amount, _Amount, bool]:
@@ -1052,10 +1111,6 @@ def _is_metric(amount: _Amount) -> bool:
     return amount.unit.unit is not None and amount.unit.unit.system == 'metric'
 
 
-def _is_tub(unit: _UnitRead | None) -> bool:
-    return unit is not None and unit.stored.lower() in _TUB_WORDS
-
-
 def _is_one_metric(amount: _Amount) -> bool:
     """Whether an amount is one readable number of a metric weight or volume (no metric unit is a count)."""
     return _is_metric(amount) and not amount.is_range and amount.quantity is not None
@@ -1102,6 +1157,12 @@ def _has_name(line: str, pos: int) -> bool:
     """Whether something other than a note follows `pos`: a name for the amount to measure."""
     rest = line[pos:].lstrip()
     return bool(rest) and rest[0] != ','
+
+
+def _without_bracket(text: str, start: int, end: int) -> str:
+    """The text with the bracket at `start` to `end` cut out, and a separator that stood before it."""
+    before, after = text[:start].rstrip().rstrip(_NAME_SEPARATORS), text[end:].lstrip()
+    return f'{before}{"" if after.startswith(",") else " "}{after}'.strip().lstrip(_NAME_SEPARATORS)
 
 
 def _closing_bracket(text: str, open_at: int) -> int | None:
