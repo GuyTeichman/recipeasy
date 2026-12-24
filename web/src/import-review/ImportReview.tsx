@@ -120,6 +120,7 @@ export function ImportReview({
   isBase = false,
   variantsFound = false,
   onUnsavedChange,
+  onHoldingChange,
 }: {
   job: ImportJobOut;
   /** The recipe of an import with variants: it is saved with them, on their page. */
@@ -128,7 +129,9 @@ export function ImportReview({
   variantsFound?: boolean;
   /** Told whenever there starts or stops being something unsaved. */
   onUnsavedChange?: (unsaved: boolean) => void;
-  onRead: (importId: string) => void;
+  /** Told whenever there starts or stops being something typed that the cook has not let a reading replace. */
+  onHoldingChange?: (holding: boolean) => void;
+  onRead: (importId: string, readAt: string | null) => void;
   /** Start afresh from the draft as it is now; false if it could not be fetched. */
   onReload: () => Promise<boolean>;
   /** It did: focus starts at the top, as the button pressed is gone. */
@@ -197,6 +200,12 @@ export function ImportReview({
   const photosHeld = held || photoBusy;
   const allowLeaving = useUnsavedChangesWarning(unsaved, grouped ? progress.flush : undefined);
   useEffect(() => onUnsavedChange?.(unsaved), [unsaved, onUnsavedChange]);
+  /** The form as it was when the cook had a model read the import, which that reading may replace. */
+  const [given, setGiven] = useState<string | null>(null);
+  const holding = unsaved && progress.now !== given;
+  useEffect(() => onHoldingChange?.(holding), [holding, onHoldingChange]);
+  // Read by a model since the form was opened, with the form kept for what is typed in it.
+  const [openedAt] = useState(job.model_read_at);
   const { discarding, error: discardError, discard } = useDiscardImport(job.id, allowLeaving);
   // The lines whose inputs the cook has opened, and those closed (#376).
   const [opened, setOpened] = useState<ReadonlyMap<string, LineOpen>>(new Map());
@@ -418,7 +427,12 @@ export function ImportReview({
         {isBase ? 'Review the recipe' : 'Review the import'}
       </h1>
       {progress.changed && (
-        <ChangedElsewhere typed={unsaved} onReload={onReload} onKeep={progress.keep} />
+        <ChangedElsewhere
+          typed={unsaved}
+          read={job.model_read_at !== openedAt}
+          onReload={onReload}
+          onKeep={progress.keep}
+        />
       )}
       {variantsFound && (
         <p className="save-notice">
@@ -454,6 +468,7 @@ export function ImportReview({
         dirty={dirty}
         reading={reading}
         setReading={setReading}
+        setReplaceable={(yes) => setGiven(yes ? progress.now : null)}
         onRead={onRead}
       />
       {job.draft === null && (

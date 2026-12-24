@@ -56,3 +56,25 @@ def test_a_card_claude_cannot_read_is_read_on_this_pc_when_the_cook_says_so(page
     page.reload()
     expect(section.get_by_role('radio', name=re.compile('A model on this PC'))).to_be_checked()
     assert [r['model'] for r in server.api.get('/api/readers').json()['readers']] == ['invented:7b', 'claude-opus-5-5']
+
+
+def test_a_reading_that_ends_after_the_connection_dropped_is_shown(page: Page, start, tmp_path):
+    """The server goes on with it and stores the draft; the page, never answered, finds it by itself."""
+    reply, photo = tmp_path / 'reply.json', tmp_path / 'card.png'
+    reply.write_text(json.dumps({'recipes': [CARD], 'source_language': None}), encoding='utf-8')
+    Image.new('RGB', (300, 400), '#efe6d8').save(photo)
+    server = start(model_reply=reply, claude_default=True)
+    with photo.open('rb') as file:
+        job = server.api.post('/api/imports/file', files={'file': ('card.png', file, 'image/png')}).json()
+
+    def drop(route):
+        assert route.fetch().ok
+        route.abort('connectionreset')
+
+    page.route('**/extract?*', drop)
+    page.goto(f'{server.url}/imports/{job["id"]}')
+    page.get_by_role('button', name='Read with the local model').click()
+    expect(page.get_by_label('Title')).to_have_value('Invented honey cake', timeout=20_000)
+    expect(page.get_by_text('Could not read it')).to_have_count(0)
+    page.reload()
+    expect(page.get_by_label('Title')).to_have_value('Invented honey cake')

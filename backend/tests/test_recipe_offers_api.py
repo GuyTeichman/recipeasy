@@ -66,7 +66,7 @@ def imported(client, extractor, found: dict) -> str:
     assert response.status_code == 201, response.text
     job_id = response.json()['id']
     extractor.replies = [ok(recipes(found))]
-    assert client.post(f'/api/imports/{job_id}/extract').status_code == 200
+    assert client.post(f'/api/imports/{job_id}/extract?reader=anthropic').status_code == 200
     return job_id
 
 

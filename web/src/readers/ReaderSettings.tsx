@@ -57,14 +57,14 @@ function Choices({ found }: { found: ReadersOut }) {
   const [first] = found.readers;
   const local = found.readers.find((reader) => reader.local);
   if (first === undefined || local === undefined) return null;
-  const now: ReadersIn = {
-    reader: first.provider,
+  const now = {
     image_model: local.model,
     text_model: local.text_model ?? local.model,
   };
   // One model for both stays so when it is changed: Ollama then loads it once.
   const same = now.text_model === now.image_model;
-  const put = (change: Partial<ReadersIn>) => save.mutate({ data: { ...now, ...change } });
+  // Only what the cook changed: the rest may have been changed elsewhere since this page read it.
+  const put = (change: ReadersIn) => save.mutate({ data: change });
   const check = async () => {
     setChecking(true);
     setCheckFailed(false);

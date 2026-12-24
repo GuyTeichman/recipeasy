@@ -4791,7 +4791,7 @@
           "imports"
         ],
         "summary": "Extract Import",
-        "description": "Have a model read the import's original, and store what it read as the draft (#45).\n\nThe model is `reader`, or the default one; if it fails, no other is tried.\n\nRuns only when asked, one at a time on this server, inside the request. What is sent is the original exactly: a\nphoto as stored (metadata already stripped), a PDF as uploaded (its own metadata included), a page's readable text\n(never its markup), or the typed text; nothing else. The model only transcribes; the draft is read from its reply by\nour own parser, matcher and rules, every field at most medium. Several recipes in one original give one import each,\nsharing it (`extracted_from`). Model output that fails validation is kept as `draft_raw`. A failed call leaves the\nimport as it was. `replace` must be set to overwrite a draft; a reading that finds recipes then also discards the\nother imports an earlier extraction made from it that are still in review, and skips recipes already saved from\nthem. A reading that finds none keeps the draft, and says why in `draft_problem`.",
+        "description": "Have a model read the import's original, and store what it read as the draft (#45).\n\nThe model is `reader`; if it fails, no other is tried.\n\nRuns only when asked, one at a time on this server, inside the request. What is sent is the original exactly: a\nphoto as stored (metadata already stripped), a PDF as uploaded (its own metadata included), a page's readable text\n(never its markup), or the typed text; nothing else. The model only transcribes; the draft is read from its reply by\nour own parser, matcher and rules, every field at most medium. Several recipes in one original give one import each,\nsharing it (`extracted_from`). Model output that fails validation is kept as `draft_raw`. A failed call leaves the\nimport as it was. `replace` must be set to overwrite a draft; a reading that finds recipes then also discards the\nother imports an earlier extraction made from it that are still in review, and skips recipes already saved from\nthem. A reading that finds none keeps the draft, and says why in `draft_problem`.",
         "operationId": "extract_import",
         "parameters": [
           {
@@ -4804,6 +4804,21 @@
             }
           },
           {
+            "name": "reader",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "anthropic",
+                "ollama"
+              ],
+              "type": "string",
+              "description": "The reader to use (`GET /api/readers`), as the cook was told",
+              "title": "Reader"
+            },
+            "description": "The reader to use (`GET /api/readers`), as the cook was told"
+          },
+          {
             "name": "replace",
             "in": "query",
             "required": false,
@@ -4812,28 +4827,6 @@
               "default": false,
               "title": "Replace"
             }
-          },
-          {
-            "name": "reader",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "anthropic",
-                    "ollama"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The reader to use (`GET /api/readers`); the default one if left out",
-              "title": "Reader"
-            },
-            "description": "The reader to use (`GET /api/readers`); the default one if left out"
           }
         ],
         "responses": {
@@ -6626,7 +6619,7 @@
           "tags"
         ],
         "summary": "Suggest Type Tags",
-        "description": "Have the configured model suggest type tags for one batch of untagged recipes. Stores nothing.\n\nWhat is sent is each recipe's title and the names of its ingredients and sub-recipes, and the names of the type tags\nand how they are arranged; nothing else. Runs only when asked, one at a time with the reading of imports, under the\nsame cost caps. A refusal of the document or the per-call cap is a 422 with the code `document_refused` or\n`over_import_cap`.",
+        "description": "Have the model of `reader` suggest type tags for one batch of untagged recipes. Stores nothing.\n\nWhat is sent is each recipe's title and the names of its ingredients and sub-recipes, and the names of the type tags\nand how they are arranged; nothing else. Runs only when asked, one at a time with the reading of imports, under the\nsame cost caps. A refusal of the document or the per-call cap is a 422 with the code `document_refused` or\n`over_import_cap`.",
         "operationId": "suggest_type_tags",
         "requestBody": {
           "content": {
@@ -9843,6 +9836,18 @@
             "title": "Model Outcome",
             "description": "What the last model extraction left; null if a model has not read it"
           },
+          "model_read_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Read At",
+            "description": "When that reading ended; null if a model has not read it"
+          },
           "extraction": {
             "$ref": "#/components/schemas/ExtractionOut"
           },
@@ -9922,6 +9927,7 @@
           "duplicates",
           "extracted_from",
           "model_outcome",
+          "model_read_at",
           "extraction"
         ],
         "title": "ImportJobOut",
@@ -13111,6 +13117,18 @@
             "title": "Problem",
             "description": "Why it cannot be used now, in plain words; null if it can"
           },
+          "picture_problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picture Problem",
+            "description": "Why it cannot read pictures and scans now, though it reads text and suggests tags; null if it can"
+          },
           "note": {
             "anyOf": [
               {
@@ -13132,6 +13150,7 @@
           "local",
           "default",
           "problem",
+          "picture_problem",
           "note"
         ],
         "title": "ReaderOut",
@@ -13140,35 +13159,51 @@
       "ReadersIn": {
         "properties": {
           "reader": {
-            "type": "string",
-            "enum": [
-              "anthropic",
-              "ollama"
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "anthropic",
+                  "ollama"
+                ]
+              },
+              {
+                "type": "null"
+              }
             ],
             "title": "Reader"
           },
           "image_model": {
-            "type": "string",
-            "maxLength": 200,
-            "minLength": 1,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Image Model"
           },
           "text_model": {
-            "type": "string",
-            "maxLength": 200,
-            "minLength": 1,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Text Model"
           }
         },
         "additionalProperties": false,
         "type": "object",
-        "required": [
-          "reader",
-          "image_model",
-          "text_model"
-        ],
         "title": "ReadersIn",
-        "description": "The default reader and the models on this PC. The server's own value, sent back, is stored as no choice."
+        "description": "What to change of the default reader and the models on this PC: what is left out stays as it is now, whatever\nthe page last saw. The server's own value, sent back, is stored as no choice."
       },
       "ReadersOut": {
         "properties": {
@@ -17767,26 +17802,20 @@
             "title": "Recipe Ids"
           },
           "reader": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "anthropic",
-                  "ollama"
-                ]
-              },
-              {
-                "type": "null"
-              }
+            "type": "string",
+            "enum": [
+              "anthropic",
+              "ollama"
             ],
             "title": "Reader",
-            "description": "The reader to ask (`GET /api/readers`); the default one if left out"
+            "description": "The reader to ask: the estimate's `provider`, as the cook was told"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "recipe_ids"
+          "recipe_ids",
+          "reader"
         ],
         "title": "TagSuggestionsIn",
         "description": "One batch of an estimate."

@@ -8,6 +8,7 @@ const CLAUDE: Reader = {
   text_model: null,
   local: false,
   problem: null,
+  picture_problem: null,
   note: null,
 };
 const LOCAL: Reader = { ...CLAUDE, provider: 'ollama', model: 'llava', local: true };

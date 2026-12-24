@@ -2,6 +2,7 @@
 whether a model reading an import translates it into English (#294), and which model that is (#442)."""
 
 import sqlite3
+from collections.abc import Mapping
 
 from recipeasy import db
 from recipeasy.domain import shelves
@@ -122,12 +123,12 @@ def local_models(conn: sqlite3.Connection) -> tuple[str | None, str | None]:
     return rows.get(_LOCAL_IMAGE_MODEL) or None, rows.get(_LOCAL_TEXT_MODEL) or None
 
 
-def set_readers(
-    conn: sqlite3.Connection, *, reader: Provider | None, image_model: str | None, text_model: str | None
-) -> None:
-    """Store the default reader and the local models, all three; None goes back to the server's own."""
+def set_readers(conn: sqlite3.Connection, changes: Mapping[str, str | None]) -> None:
+    """Store those of `reader`, `image_model` and `text_model` that `changes` has; None is the server's own again."""
+    keys = {'reader': _READER, 'image_model': _LOCAL_IMAGE_MODEL, 'text_model': _LOCAL_TEXT_MODEL}
     with db.transaction(conn):
-        for key, value in ((_READER, reader), (_LOCAL_IMAGE_MODEL, image_model), (_LOCAL_TEXT_MODEL, text_model)):
+        for name, value in changes.items():
+            key = keys[name]
             conn.execute('DELETE FROM setting WHERE key = ?', (key,))
             if value is not None:
                 conn.execute('INSERT INTO setting (key, value) VALUES (?, ?)', (key, value))

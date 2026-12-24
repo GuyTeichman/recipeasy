@@ -514,7 +514,7 @@ def test_the_library_reads_with_the_reader_asked_for_else_the_one_chosen_in_the_
 
     monkeypatch.setenv('RECIPEASY_EXTRACT_PROVIDER', 'anthropic')
     conn = db.open_database(data_dir)
-    settings_repo.set_readers(conn, reader='ollama', image_model='invented-eyes', text_model=None)
+    settings_repo.set_readers(conn, {'reader': 'ollama', 'image_model': 'invented-eyes'})
 
     def provider(reader):
         made = batch_cli.DatabaseLibrary(conn, data_dir, Settings(), extract=True, reader=reader).extractor

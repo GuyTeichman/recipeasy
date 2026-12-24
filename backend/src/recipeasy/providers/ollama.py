@@ -400,7 +400,10 @@ class OllamaExtractor:
         """What an answer other than 200 means. Never the body's own words: it decides which one, at most."""
         if response.status_code == 404:
             if 'not found' in _error_of(response):
-                return _NotInstalled('failed', f'The model {model} is not on this PC: run `ollama pull {model}`')
+                return _NotInstalled(
+                    'failed',
+                    f'The model {model} is not on this PC: choose another in Settings, or run `ollama pull {model}`',
+                )
             return ExtractionFailedError(
                 'failed',
                 f'What answered at {self._host} is not an Ollama that reads chats (HTTP 404): is it Ollama, '

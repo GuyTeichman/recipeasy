@@ -1559,6 +1559,8 @@ export interface ImportJobOut {
   extracted_from: string | null;
   /** What the last model extraction left; null if a model has not read it */
   model_outcome: ImportJobOutModelOutcome;
+  /** When that reading ended; null if a model has not read it */
+  model_read_at: string | null;
   extraction: ExtractionOut;
   /** The title of each recipe or import the draft's lines are offered */
   offered_recipes?: OfferedRecipeOut[];
@@ -2460,11 +2462,13 @@ export interface ReaderOut {
   default: boolean;
   /** Why it cannot be used now, in plain words; null if it can */
   problem: string | null;
+  /** Why it cannot read pictures and scans now, though it reads text and suggests tags; null if it can */
+  picture_problem: string | null;
   /** What is not as set up, though it can be used; null if nothing */
   note: string | null;
 }
 
-export type ReadersInReader = (typeof ReadersInReader)[keyof typeof ReadersInReader];
+export type ReadersInReader = (typeof ReadersInReader)[keyof typeof ReadersInReader] | null;
 
 export const ReadersInReader = {
   anthropic: 'anthropic',
@@ -2472,20 +2476,13 @@ export const ReadersInReader = {
 } as const;
 
 /**
- * The default reader and the models on this PC. The server's own value, sent back, is stored as no choice.
+ * What to change of the default reader and the models on this PC: what is left out stays as it is now, whatever
+ * the page last saw. The server's own value, sent back, is stored as no choice.
  */
 export interface ReadersIn {
-  reader: ReadersInReader;
-  /**
-   * @minLength 1
-   * @maxLength 200
-   */
-  image_model: string;
-  /**
-   * @minLength 1
-   * @maxLength 200
-   */
-  text_model: string;
+  reader?: ReadersInReader;
+  image_model?: string | null;
+  text_model?: string | null;
 }
 
 /**
@@ -3714,10 +3711,10 @@ export interface TagSuggestionOut {
 }
 
 /**
- * The reader to ask (`GET /api/readers`); the default one if left out
+ * The reader to ask: the estimate's `provider`, as the cook was told
  */
 export type TagSuggestionsInReader =
-  (typeof TagSuggestionsInReader)[keyof typeof TagSuggestionsInReader] | null;
+  (typeof TagSuggestionsInReader)[keyof typeof TagSuggestionsInReader];
 
 export const TagSuggestionsInReader = {
   anthropic: 'anthropic',
@@ -3733,8 +3730,8 @@ export interface TagSuggestionsIn {
    * @maxItems 30
    */
   recipe_ids: string[];
-  /** The reader to ask (`GET /api/readers`); the default one if left out */
-  reader?: TagSuggestionsInReader;
+  /** The reader to ask: the estimate's `provider`, as the cook was told */
+  reader: TagSuggestionsInReader;
 }
 
 /**
@@ -4409,13 +4406,12 @@ export const EstimateExtractionReader = {
 } as const;
 
 export type ExtractImportParams = {
+  /** The reader to use (`GET /api/readers`), as the cook was told */
+  reader: ExtractImportReader;
   replace?: boolean;
-  /** The reader to use (`GET /api/readers`); the default one if left out */
-  reader?: ExtractImportReader;
 };
 
-export type ExtractImportReader =
-  (typeof ExtractImportReader)[keyof typeof ExtractImportReader] | null;
+export type ExtractImportReader = (typeof ExtractImportReader)[keyof typeof ExtractImportReader];
 
 export const ExtractImportReader = {
   anthropic: 'anthropic',

@@ -75,7 +75,7 @@ def upload(client, data, filename, content_type):
 
 
 def read(client, job_id, **params):
-    return answer(client.post(f'/api/imports/{job_id}/extract', params=params))
+    return answer(client.post(f'/api/imports/{job_id}/extract', params={'reader': 'anthropic'} | params))
 
 
 def stored_photos(data_dir) -> list[str]:

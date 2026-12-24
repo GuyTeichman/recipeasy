@@ -35,7 +35,7 @@ def test_an_import_claude_could_not_read_is_read_on_this_pc_when_asked_and_saved
     files = {'file': ('invented.png', picture.getvalue(), 'image/png')}
     job = client.post('/api/imports/file', files=files).json()['id']
 
-    failed = client.post(f'/api/imports/{job}/extract')
+    failed = client.post(f'/api/imports/{job}/extract?reader=anthropic')
     assert (failed.status_code, failed.json()['code']) == (502, 'model_auth')
     assert pc.read_by == [] and get(client, f'/api/imports/{job}')['draft'] is None
 
@@ -54,8 +54,10 @@ def test_an_import_claude_could_not_read_is_read_on_this_pc_when_asked_and_saved
     assert [(line['quantity'], line['unit']) for line in saved['lines']] == [(250, 'g'), (2, None)]
     assert [step['text'] for step in saved['steps']] == ['Bake for 30 minutes.']
 
-    # Made the default, it reads the next import without being asked for by name.
-    put(client, '/api/readers', {'reader': 'ollama', 'image_model': 'qwen2.5vl:7b', 'text_model': 'gemma3:12b'})
+    # Made the default, it is the reader the next import is offered first.
+    put(client, '/api/readers', {'reader': 'ollama'})
     second = post(client, '/api/imports/text', {'text': 'Invented scones\n200 g flour\nBake.'})
-    post(client, f'/api/imports/{second["id"]}/extract?replace=true', None, status=200)
+    reader = second['extraction']['provider']
+    assert reader == 'ollama'
+    post(client, f'/api/imports/{second["id"]}/extract?reader={reader}&replace=true', None, status=200)
     assert pc.read_by == ['qwen2.5vl:7b', 'gemma3:12b']

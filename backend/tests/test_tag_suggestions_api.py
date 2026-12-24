@@ -61,7 +61,7 @@ def edit(client, recipe_id, **changes):
 
 
 def suggest(client, *ids):
-    return client.post(SUGGEST, json={'recipe_ids': list(ids)})
+    return client.post(SUGGEST, json={'recipe_ids': list(ids), 'reader': 'anthropic'})
 
 
 def accept(client, *recipes):

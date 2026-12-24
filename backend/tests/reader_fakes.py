@@ -48,6 +48,8 @@ class Pc:
             raise httpx.ConnectError('refused', request=request)
         if request.url.path == '/api/tags':
             return httpx.Response(200, json={'models': [{'name': name} | SIZES.get(name, {}) for name in self.models]})
+        if (asked := json.loads(request.content)['model']) not in self.models:
+            return httpx.Response(404, json={'error': f"model '{asked}' not found"})
         chunk = {'message': {'content': self.reply}, 'done': True, 'done_reason': 'stop'}
         return httpx.Response(200, content=json.dumps(chunk).encode())
 

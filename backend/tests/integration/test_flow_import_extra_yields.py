@@ -35,7 +35,7 @@ def test_a_buttercream_with_two_yields_is_taken_by_the_cup_in_a_cake(client, ext
     response = client.post('/api/imports/file', files={'file': ('card.png', photo, 'image/png')})
     assert response.status_code == 201, response.text
     job = response.json()
-    draft = post(client, f'/api/imports/{job["id"]}/extract', None, status=200)['draft']
+    draft = post(client, f'/api/imports/{job["id"]}/extract?reader=anthropic', None, status=200)['draft']
 
     # Read: 6 cups, and 30 cupcakes "enough to frost", both at medium (an "or" says the same batch; rule 7).
     assert (draft['yield_quantity'], draft['yield_unit'], draft['yield_label']) == (6, 'cups', None)

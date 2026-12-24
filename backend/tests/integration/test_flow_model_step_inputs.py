@@ -52,7 +52,7 @@ def test_a_step_the_model_read_as_using_an_earlier_one_saves_with_it_once_the_co
     job = response.json()
     extractor.replies = [ok(recipes(ROLL))]
 
-    post(client, f'/api/imports/{job["id"]}/extract', None, status=200)
+    post(client, f'/api/imports/{job["id"]}/extract?reader=anthropic', None, status=200)
     # What the review page reads: the stored draft.
     draft = get(client, f'/api/imports/{job["id"]}')['draft']
 

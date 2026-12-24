@@ -85,6 +85,8 @@ const posts = (calls: ReturnType<typeof fakeApi>, path: string) =>
 const start = async () =>
   fireEvent.click(await screen.findByRole('button', { name: 'Suggest tags with Claude' }));
 const row = (title: string) => screen.findByRole('listitem', { name: title });
+/** Let what follows an answer happen. */
+const settled = () => act(() => new Promise((done) => setTimeout(done, 50)));
 const tick = (item: HTMLElement) =>
   within(item).getByRole('checkbox', { name: 'Add to this recipe' });
 
@@ -111,8 +113,8 @@ describe('suggest type tags', () => {
     const mystery = await row('Invented mystery');
     const toast = await row('Invented toast');
     expect(posts(calls, '/api/tag-suggestions')).toEqual([
-      { recipe_ids: ['curd', 'mystery'] },
-      { recipe_ids: ['toast'] },
+      { recipe_ids: ['curd', 'mystery'], reader: 'anthropic' },
+      { recipe_ids: ['toast'], reader: 'anthropic' },
     ]);
     expect(within(curd).getByText('under Fillings')).toBeInTheDocument();
     expect(within(mystery).getByText('The model suggested no tag for it.')).toBeInTheDocument();
@@ -205,6 +207,7 @@ describe('suggest type tags', () => {
     await row('Invented curd');
     expect(posts(calls, '/api/tag-suggestions').at(-1)).toEqual({
       recipe_ids: ['curd', 'mystery'],
+      reader: 'anthropic',
     });
     expect(posts(calls, '/api/tag-suggestions')).toHaveLength(3);
     expect(await row('Invented toast')).toBeInTheDocument();
@@ -228,7 +231,10 @@ describe('suggest type tags', () => {
     await row('Invented mystery');
     await waitFor(() =>
       expect(posts(calls, '/api/tag-suggestions').slice(2)).toEqual(
-        ['toast', 'bun', 'curd', 'mystery'].map((id) => ({ recipe_ids: [id] })),
+        ['toast', 'bun', 'curd', 'mystery'].map((id) => ({
+          recipe_ids: [id],
+          reader: 'anthropic',
+        })),
       ),
     );
     expect(await row('Invented mystery')).toBeInTheDocument();
@@ -274,7 +280,9 @@ describe('suggest type tags', () => {
       answer(suggest({ recipe_ids: ['curd', 'mystery'] }));
       await new Promise((done) => setTimeout(done, 50));
     });
-    expect(posts(calls, '/api/tag-suggestions')).toEqual([{ recipe_ids: ['curd', 'mystery'] }]);
+    expect(posts(calls, '/api/tag-suggestions')).toEqual([
+      { recipe_ids: ['curd', 'mystery'], reader: 'anthropic' },
+    ]);
   });
 
   it('drops a tag deleted in another tab, says so, and adds only its replacement', async () => {
@@ -563,6 +571,7 @@ describe('choosing who suggests (#442)', () => {
     local: false,
     default: true,
     problem: null,
+    picture_problem: null,
     note: null,
   };
   const local = { ...claude, provider: 'ollama', model: 'llava', local: true, default: false };
@@ -621,6 +630,74 @@ describe('choosing who suggests (#442)', () => {
     });
     expect(posts(calls, '/api/tag-suggestions')).toHaveLength(3);
     expect(screen.getAllByRole('listitem', { name: 'Invented curd' })).toHaveLength(1);
+  });
+
+  it.each([
+    ['ollama', 'anthropic', 'the local model', /Nothing leaves this PC|on this PC/],
+    ['anthropic', 'ollama', 'Claude', /to Anthropic for/],
+  ])(
+    'asks %s as the page says, though the default becomes %s on the way',
+    async (shown, later, name, says) => {
+      let now = shown;
+      let fail = true;
+      const calls = serve(
+        {},
+        {
+          // The list was read before the default changed for the first time, elsewhere.
+          'GET /api/readers': () => [
+            200,
+            { readers: now === 'ollama' ? [claude, local] : [local, claude], installed: [] },
+          ],
+          'GET /api/tag-suggestions/estimate': (_body, query) => [
+            200,
+            (query.get('reader') ?? now) === 'ollama' ? LOCAL_ESTIMATE : ESTIMATE,
+          ],
+          'POST /api/tag-suggestions': (body) => {
+            now = later; // changed in another tab, between two batches
+            const { recipe_ids } = body as { recipe_ids: string[] };
+            return recipe_ids.includes('toast') && fail ? UNUSABLE : suggest(body);
+          },
+        },
+      );
+      renderApp('/suggest-tags');
+      const button = await screen.findByRole('button', { name: `Suggest tags with ${name}` });
+      expect(screen.getByText(/no type tag\./)).toHaveTextContent(says);
+      const radio = shown === 'ollama' ? /^A model on this PC/ : /^Claude/;
+      expect(screen.getByRole('radio', { name: radio })).toBeChecked();
+      fireEvent.click(button);
+      const rest = await screen.findByRole('button', { name: 'Ask about the 1 left' });
+      await settled();
+      expect(screen.getByRole('radio', { name: radio })).toBeChecked();
+      fail = false;
+      fireEvent.click(rest);
+      await row('Invented toast');
+      expect(posts(calls, '/api/tag-suggestions')).toEqual([
+        { recipe_ids: ['curd', 'mystery'], reader: shown },
+        { recipe_ids: ['toast'], reader: shown },
+        { recipe_ids: ['toast'], reader: shown },
+      ]);
+    },
+  );
+
+  it('offers the local model without its model for pictures, which tags do not need', async () => {
+    const text = {
+      ...local,
+      text_model: 'gemma',
+      picture_problem: 'The model llava is not on this PC',
+    };
+    serve(
+      {},
+      {
+        'GET /api/tag-suggestions/estimate': () => [200, LOCAL_ESTIMATE],
+        'GET /api/readers': () => [200, { readers: [text, claude], installed: [] }],
+      },
+    );
+    renderApp('/suggest-tags');
+    expect(
+      await screen.findByRole('button', { name: 'Suggest tags with the local model' }),
+    ).toBeEnabled();
+    expect(await screen.findByRole('radio', { name: 'A model on this PC gemma' })).toBeChecked();
+    expect(screen.queryByText(/llava/)).toBeNull();
   });
 
   it('offers no run with one that cannot be used', async () => {

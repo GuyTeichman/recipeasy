@@ -146,7 +146,7 @@ class ReadPage:
     scan: bytes | None  # the one upright image drawn over nearly the whole page, with nothing drawn over it
     blank: bool  # draws nothing at all
     pictures: bool  # draws any image: even a tiny one may be a fraction
-    dropped: bool  # a character without a meaning was left out before a word: an icon, or the ½ of "½ onion"
+    dropped: bool  # a character without a meaning was left out: an icon, or the ½ of "½ onion"
 
 
 def read_pages(
@@ -451,12 +451,12 @@ def _share(rect: tuple[float, float, float, float], box, area: float) -> float: 
 
 def _legible(text: str) -> tuple[str, bool, bool]:
     """The text, whether it was left out for a character with no meaning where an amount may be, and whether one was
-    dropped before a word.
+    dropped, unless it is before a label.
 
     Fonts most often lack the meaning of the odd glyphs, which are the fractions: "1<?> cups" would be read as 1 cup. So
     one is enough on a line with a number or a unit, or alone on a line between such lines. Elsewhere it is an icon,
-    and dropped, as it is before a label ("<clock> Prep 20 minutes"), as is a
-    bullet; but a page with many of them has a font that says too little.
+    and dropped, as it is before a label ("<clock> Prep 20 minutes"), as is a bullet; but
+    a page with many of them has a font that says too little.
     """
     from recipeasy.domain.translated_measures import may_be_amount, starts_with_unit  # noqa: PLC0415 (worker only)
 
@@ -476,7 +476,7 @@ def _legible(text: str) -> tuple[str, bool, bool]:
         before, after = lines[at - 1].rstrip() if at else '', lines[at + 1] if at + 1 < len(lines) else ''
         if may_be_amount(rest) or (not rest and (before[-1:].isnumeric() or starts_with_unit(after))):
             return '', True, False
-        dropped = dropped or re.search(rf'{_UNKNOWN}.*[^\W\d_]', line) is not None
+        dropped = True
     text = marked.replace(_UNKNOWN, '').strip()
     return (text, False, dropped) if any(char.isalnum() for char in text) else ('', False, False)
 

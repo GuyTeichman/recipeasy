@@ -20,7 +20,7 @@ from recipeasy import imports, photos
 from recipeasy.api.auth import Owner
 from recipeasy.api.deps import Connection, DataDir
 from recipeasy.api.errors import CONFLICT, NOT_FOUND, TOO_LARGE, UNSUPPORTED, CodedError, CodedMessage, ErrorMessage
-from recipeasy.api.model_errors import ReaderChoice, model_call_errors, reader_for
+from recipeasy.api.model_errors import ReaderChoice, ReaderNamed, model_call_errors, reader_for
 from recipeasy.api.recipe_fields import Id
 from recipeasy.api.recipe_photos import (
     PHOTO_MULTIPART_OVERHEAD,
@@ -199,6 +199,7 @@ class ImportJobOut(BaseModel):
     model_outcome: Literal['ok', 'invalid_output', 'no_recipe', 'refused', 'truncated'] | None = Field(
         description='What the last model extraction left; null if a model has not read it'
     )
+    model_read_at: str | None = Field(description='When that reading ended; null if a model has not read it')
     extraction: ExtractionOut
     offered_recipes: list[OfferedRecipeOut] = Field(
         default_factory=list, description="The title of each recipe or import the draft's lines are offered"
@@ -251,6 +252,7 @@ class ImportJobOut(BaseModel):
             duplicates=[DuplicateOut(id=d.id, status=d.status, recipe_id=d.recipe_id) for d in job.duplicates],
             extracted_from=job.extracted_from,
             model_outcome=job.model_outcome,
+            model_read_at=job.model_extracted_at,
             extraction=extraction,
             offered_recipes=offered or [],
             photo_url=None if job.photo is None else f'/api/imports/{job.id}/photo?v={photo_version(job.photo)}',
@@ -494,12 +496,12 @@ def extract_import(
     conn: Connection,
     data_dir: DataDir,
     job_id: str,
+    reader: ReaderNamed,
     replace: bool = False,
-    reader: ReaderChoice = None,
 ) -> ImportJobOut:
     """Have a model read the import's original, and store what it read as the draft (#45).
 
-    The model is `reader`, or the default one; if it fails, no other is tried.
+    The model is `reader`; if it fails, no other is tried.
 
     Runs only when asked, one at a time on this server, inside the request. What is sent is the original exactly: a
     photo as stored (metadata already stripped), a PDF as uploaded (its own metadata included), a page's readable text

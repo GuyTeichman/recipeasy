@@ -277,7 +277,7 @@ def test_a_page_without_recipe_data_offers_its_photo_and_a_model_reading_keeps_i
         assert shown.size == (90, 60)
 
     # Read with a model (which translates it): the draft is replaced, the photo is still offered, and saved once used.
-    read = post(client, f'/api/imports/{job["id"]}/extract?replace=true', None, status=200)
+    read = post(client, f'/api/imports/{job["id"]}/extract?reader=anthropic&replace=true', None, status=200)
     assert read['draft']['title'] == 'Invented honey cake'
     assert (read['suggested_photo_url'], read['suggested_photo_note']) == (offered, None)
     assert asked == [photo]  # not fetched again

@@ -83,6 +83,10 @@ export function monthText(usage: ModelUsageOut): string {
     : `this month: ${dollars(usage.month_spent_usd)} of ${dollars(usage.monthly_cap_usd)}.`;
 }
 
+/** Said while it is not known whether a reading goes on, as the connection was lost. */
+export const CONNECTION_LOST =
+  'The connection was lost, but the reading may be going on. Looking for it…';
+
 /** Why the reading failed, in the server's words when it gave any. */
 export function extractFailure(error: unknown): string {
   const { code, detail } = apiError(error);

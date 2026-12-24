@@ -255,6 +255,7 @@ export function importJob(fields: Partial<ImportJobOut> = {}): ImportJobOut {
     duplicates: [],
     extracted_from: null,
     model_outcome: null,
+    model_read_at: null,
     extraction: { state: 'off', provider: null, model: null, local: null, translate: null },
     ...fields,
   };

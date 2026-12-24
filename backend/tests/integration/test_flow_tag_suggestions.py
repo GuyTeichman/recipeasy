@@ -107,7 +107,9 @@ def test_untagged_recipes_are_read_reviewed_and_shelved(client, model, data_dir)
         return model_extract(document)
 
     model.extract = extract
-    suggested = post(client, '/api/tag-suggestions', {'recipe_ids': batch['recipe_ids']}, 200)
+    suggested = post(
+        client, '/api/tag-suggestions', {'recipe_ids': batch['recipe_ids'], 'reader': estimate['provider']}, 200
+    )
     assert suggested == {
         'suggestions': [
             {'recipe_id': curd['id'], 'title': 'Invented lemon curd', 'revision': 1, 'tag_ids': [STARTER['Curds']]},

@@ -1,10 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { Link } from 'react-router';
 import {
   extractImport,
   getEstimateExtractionQueryKey,
   getGetImportQueryKey,
+  getGetImportQueryOptions,
   getGetModelUsageQueryKey,
   getListImportsQueryKey,
   useEstimateExtraction,
@@ -12,8 +13,16 @@ import {
 import { apiError } from '../api/errors';
 import type { ImportJobOut } from '../api/generated/recipeasy.schemas';
 import { Elapsed } from '../readers/Elapsed';
-import { ANOTHER_MAY_DO, insteadText, type Reader, useReaders } from '../readers/readers';
 import {
+  ANOTHER_MAY_DO,
+  forWork,
+  insteadText,
+  type Reader,
+  useReaders,
+  workOf,
+} from '../readers/readers';
+import {
+  CONNECTION_LOST,
   costText,
   extractFailure,
   extractLabel,
@@ -22,19 +31,25 @@ import {
   whereText,
 } from './extract';
 
+/** How long to wait before looking again for a reading whose connection was lost. */
+const LOOK_AGAIN_MS = 5000;
+
 /** Have a model read the original (#45, #442): each there is, where it goes, what it may cost. */
 export function ModelReading({
   job,
   dirty,
   reading,
   setReading,
+  setReplaceable,
   onRead,
 }: {
   job: ImportJobOut;
   dirty: boolean;
   reading: boolean;
   setReading: (reading: boolean) => void;
-  onRead: (importId: string) => void;
+  /** Whether a reading may replace what is typed now: the cook agreed to it, until it fails. */
+  setReplaceable: (replaceable: boolean) => void;
+  onRead: (importId: string, readAt: string | null) => void;
 }) {
   const queryClient = useQueryClient();
   const { extraction } = job;
@@ -46,9 +61,44 @@ export function ModelReading({
     message: string;
     reader: Reader;
     code: string | null;
-    /** No answer came: the server may well be reading on. */
-    dropped: boolean;
   } | null>(null);
+  /** The connection dropped in this reading, and what became of it is not known yet. */
+  const [lost, setLost] = useState<{ reader: Reader; readAt: string | null } | null>(null);
+  // Looked for until the server answers: it goes on with a reading of many minutes, and may have ended it.
+  const look = useEffectEvent(async (sent: { reader: Reader; readAt: string | null }) => {
+    const found = await queryClient.fetchQuery({
+      ...getGetImportQueryOptions(job.id),
+      staleTime: 0,
+      retry: false,
+    });
+    return found.extraction.state === 'running' || found.model_read_at !== sent.readAt;
+  });
+  const settle = useEffectEvent((sent: { reader: Reader }, wentOn: boolean) => {
+    setLost(null);
+    if (wentOn) return; // the page starts afresh from its draft, now or when it ends
+    setReplaceable(false);
+    setFailure({ message: extractFailure(null), reader: sent.reader, code: null });
+  });
+  useEffect(() => {
+    if (lost === null) return;
+    let here = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const again = async () => {
+      try {
+        const wentOn = await look(lost);
+        if (here) settle(lost, wentOn);
+      } catch (error) {
+        const { status } = apiError(error);
+        if (here && status !== undefined && status < 500) settle(lost, false);
+        else if (here) timer = setTimeout(() => void again(), LOOK_AGAIN_MS);
+      }
+    };
+    void again();
+    return () => {
+      here = false;
+      clearTimeout(timer);
+    };
+  }, [lost]);
   if (extraction.state === 'off') return null;
   if (sibling) {
     return (
@@ -58,15 +108,20 @@ export function ModelReading({
       </p>
     );
   }
-  const readers = found.data?.readers.length ? found.data.readers : defaultOnly(job);
+  const work = workOf(job.media_type);
+  const readers = found.data?.readers.length
+    ? found.data.readers.map((reader) => forWork(reader, work))
+    : defaultOnly(job);
   const again = job.draft !== null || job.draft_raw !== null;
   const elsewhere = extraction.state === 'running' && !reading;
   const read = async (reader: Reader) => {
     const question = again ? replaceQuestion(job) : dirty ? REPLACE_TYPED_QUESTION : null;
     if (question !== null && !window.confirm(question)) return;
     setReading(true);
+    setReplaceable(true);
     setReadingWith(reader);
     setFailure(null);
+    setLost(null);
     const importKey = getGetImportQueryKey(job.id);
     try {
       const out = await extractImport(job.id, {
@@ -76,7 +131,7 @@ export function ModelReading({
       // A reload of the import already on its way must not put the old draft back.
       await queryClient.cancelQueries({ queryKey: importKey });
       queryClient.setQueryData(importKey, out);
-      onRead(job.id);
+      onRead(job.id, out.model_read_at);
       void Promise.all([
         queryClient.invalidateQueries({ queryKey: getListImportsQueryKey() }),
         queryClient.invalidateQueries({ queryKey: getEstimateExtractionQueryKey(job.id) }),
@@ -84,14 +139,17 @@ export function ModelReading({
       ]);
     } catch (error) {
       const { code, status } = apiError(error);
-      setFailure({ message: extractFailure(error), reader, code, dropped: status === undefined });
       setReading(false);
+      if (status === undefined) {
+        setLost({ reader, readAt: job.model_read_at });
+        return;
+      }
+      setReplaceable(false);
+      setFailure({ message: extractFailure(error), reader, code });
       // The server may know better than this page (a draft, a reading elsewhere): look again.
       void queryClient.invalidateQueries({ queryKey: importKey });
     }
   };
-  // The connection may drop in a reading of many minutes, which the server then goes on with: no failure, then or after.
-  if (failure?.dropped && elsewhere) setFailure(null);
   const instead =
     failure !== null && failure.code !== null && ANOTHER_MAY_DO.has(failure.code)
       ? insteadText(failure.reader, readers)
@@ -111,7 +169,7 @@ export function ModelReading({
           jobId={job.id}
           reader={reader}
           again={again}
-          disabled={reading || elsewhere}
+          disabled={reading || elsewhere || lost !== null}
           onRead={() => void read(reader)}
         />
       ))}
@@ -122,7 +180,9 @@ export function ModelReading({
             : 'Reading… this can take a minute or two.'
           : elsewhere
             ? 'Being read in another window or a batch run…'
-            : ''}
+            : lost !== null
+              ? CONNECTION_LOST
+              : ''}
       </p>
       {reading && (
         <p>
@@ -148,7 +208,9 @@ export function ModelReading({
 function defaultOnly({ extraction }: ImportJobOut): Reader[] {
   const { provider, model, local } = extraction;
   if (provider === null || model === null || local === null) return [];
-  return [{ provider, model, local, text_model: null, problem: null, note: null }];
+  return [
+    { provider, model, local, text_model: null, problem: null, picture_problem: null, note: null },
+  ];
 }
 
 /** One reader: where the original goes, the likely cost, and its button, or why it cannot be used. */

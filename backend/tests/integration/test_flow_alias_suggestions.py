@@ -37,7 +37,7 @@ def test_the_names_a_card_gives_are_suggested_and_only_the_one_added_is_saved(cl
     response = client.post('/api/imports/file', files={'file': ('card.png', photo, 'image/png')})
     assert response.status_code == 201, response.text
     job = response.json()
-    post(client, f'/api/imports/{job["id"]}/extract', None, status=200)
+    post(client, f'/api/imports/{job["id"]}/extract?reader=anthropic', None, status=200)
 
     # The review reads the suggestions in the card's order, the title's own name left out. "Crazy cake" is still
     # suggested: whether it is free is the library's to say, when the cook adds it.

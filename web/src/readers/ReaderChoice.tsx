@@ -34,7 +34,12 @@ export function ReaderChoice({
           {reader.problem !== null ? (
             <p className="reader-problem">Not usable now: {reader.problem}.</p>
           ) : (
-            reader.note !== null && <p className="muted reader-problem">{reader.note}.</p>
+            <>
+              {reader.picture_problem !== null && (
+                <p className="reader-problem">Text only for now: {reader.picture_problem}.</p>
+              )}
+              {reader.note !== null && <p className="muted reader-problem">{reader.note}.</p>}
+            </>
           )}
         </div>
       ))}

@@ -50,7 +50,7 @@ def test_a_recipe_saved_with_another_name_is_offered_by_it_and_found_by_it(clien
     response = client.post('/api/imports/file', files={'file': ('card.png', photo, 'image/png')})
     assert response.status_code == 201, response.text
     job = response.json()
-    post(client, f'/api/imports/{job["id"]}/extract', None, status=200)
+    post(client, f'/api/imports/{job["id"]}/extract?reader=anthropic', None, status=200)
 
     # The review, as the page reads it: the assembly line "1 Recipe Chocolate Cake" is offered the cake by its alias,
     # and only it; nothing is linked until the cook picks it.

@@ -28,6 +28,9 @@ class ReaderOut(BaseModel):
     local: bool = Field(description='True: runs on this machine, so nothing leaves it and nothing is charged')
     default: bool = Field(description='Used unless another is chosen for a reading')
     problem: str | None = Field(description='Why it cannot be used now, in plain words; null if it can')
+    picture_problem: str | None = Field(
+        description='Why it cannot read pictures and scans now, though it reads text and suggests tags; null if it can'
+    )
     note: str | None = Field(description='What is not as set up, though it can be used; null if nothing')
 
 
@@ -51,13 +54,14 @@ class ReadersOut(BaseModel):
 
 
 class ReadersIn(BaseModel):
-    """The default reader and the models on this PC. The server's own value, sent back, is stored as no choice."""
+    """What to change of the default reader and the models on this PC: what is left out stays as it is now, whatever
+    the page last saw. The server's own value, sent back, is stored as no choice."""
 
     model_config = ConfigDict(extra='forbid')
 
-    reader: ReaderName
-    image_model: ModelName
-    text_model: ModelName
+    reader: ReaderName | None = None
+    image_model: ModelName | None = None
+    text_model: ModelName | None = None
 
 
 def _out(readers: Readers, conn: Connection, *, fresh: bool = False) -> ReadersOut:
@@ -72,6 +76,7 @@ def _out(readers: Readers, conn: Connection, *, fresh: bool = False) -> ReadersO
                 local=reader.local,
                 default=reader.default,
                 problem=reader.problem,
+                picture_problem=reader.picture_problem,
                 note=reader.note,
             )
             for reader in found

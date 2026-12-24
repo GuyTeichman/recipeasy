@@ -42,6 +42,9 @@ only says which one is the default; `none` turns both off, whatever Settings say
   One that cannot be used says why instead of offering a button: no credentials for Claude, Ollama not running, a model
   that isn't on this PC. **Suggest tags** has the same choice, and so has the batch command (`--reader claude` or
   `--reader local`).
+- **Without its model for pictures**, the reader on this PC still reads text (pasted text, web pages, a PDF with text in
+  it) and suggests tags with its text model. A photo or a scan then says which model is missing: choose another in
+  Settings, or pull it.
 - **Recipeasy never goes from one to the other by itself.** If Claude can't read an import, for want of credits for
   example, the page says the model on this PC can do it, and you press its button.
 - **Settings**, *Reading imports with a model*, changes the default, and which of the models Ollama has here read
@@ -52,7 +55,8 @@ only says which one is the default; `none` turns both off, whatever Settings say
   credentials. Nothing is read, sent or charged for it. The answer is kept for half a minute; **Check again** in Settings
   asks at once. Credentials that are there may still be refused, or have no credits: only a reading shows that.
 - A reading on this PC takes minutes. The page counts the time, and you can leave it: the reading goes on, and the draft
-  is there when you come back. One reading runs at a time, whichever model does it.
+  is there when you come back. If the connection drops, a phone asleep for example, the page looks for the reading until
+  the server answers. What you typed meanwhile stays until you choose between it and the new draft. One reading runs at a time, whichever model does it.
 
 ## What is sent, and where
 
@@ -183,8 +187,8 @@ ingredient. Import the web page by its address, or photos of the pages. A scan i
 
 Some fractions in a text PDF can still be lost with nothing to show for it: one drawn as lines, one whose font gives it
 the wrong character, or a small ½ set as separate figures that come out as "1 2". One that comes out as 11/2, which 1½
-does, is marked unsure. An amount of one lost sign alone, before a word that is no unit ("½ onion"), comes out with no
-amount, and the draft says that one may be missing. A scanner's text drawn in white, on a page that is not one picture,
+does, is marked unsure. An amount of one lost sign alone, before or after a word that is no unit ("½ onion", "lemon juice, ½"),
+comes out with no amount, and the draft says that one may be missing; an icon in the text may bring the same note. A scanner's text drawn in white, on a page that is not one picture,
 is taken for the page's own. Compare the amounts with the PDF.
 
 **Ingredients broken over rows.** A narrow column breaks one ingredient over several rows, and a model may copy each row
@@ -214,6 +218,11 @@ language. If that isn't English, the text model then translates it piece by piec
 swapped within one step ("200 g sugar and 100 g flour" for flour and sugar). Number words are understood in Hebrew and,
 less fully, in French, German, Spanish and Italian. In another language more pieces keep their original.
 
+**A short loss can pass outside Hebrew and Arabic.** Other languages often run much longer than English ("pommes de
+terre" is "potatoes"), so there a text under 40 characters is not checked for its length at all, and a longer one only
+for being under six tenths of its original. A name that lost its second half ("beurre doux ramolli" as "butter") is not
+noticed.
+
 Limits instead of caps:
 - `RECIPEASY_OLLAMA_TIMEOUT_S` (default 1 800 s, at most 7 200) for one whole reading, its translation included. A model
   too big for the graphics card runs partly on the processor and may need it.
@@ -224,7 +233,8 @@ Limits instead of caps:
 
 Failures:
 - If Ollama isn't running, the reading fails with "is Ollama running?".
-- If the picture model isn't pulled, it says to run `ollama pull <model>`.
+- If the picture model isn't on this PC, a photo or a scan fails with its name: choose another in Settings, or run
+  `ollama pull <model>`.
 - If Ollama is busy, try again.
 
 ### Quality

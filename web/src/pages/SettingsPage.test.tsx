@@ -85,6 +85,7 @@ describe('model reading (#45, #442)', () => {
     local: false,
     default: true,
     problem: null,
+    picture_problem: null,
     note: null,
   };
   const local = {
@@ -107,6 +108,8 @@ describe('model reading (#45, #442)', () => {
 
   it('shows both readers, the models on this PC and the month’s spend, and saves a choice', async () => {
     let stored: unknown = null;
+    let provider = 'anthropic';
+    let now = local;
     fakeApi({
       'GET /api/model-usage': () => [200, USAGE],
       'GET /api/readers': () => [
@@ -122,8 +125,13 @@ describe('model reading (#45, #442)', () => {
       'PUT /api/readers': (body) => {
         stored = body;
         const { reader, image_model, text_model } = body as Record<string, string>;
-        const now = { ...local, model: image_model, text_model };
-        const readers = reader === 'ollama' ? [now, claude] : [claude, now];
+        provider = reader ?? provider;
+        now = {
+          ...now,
+          model: image_model ?? now.model,
+          text_model: text_model ?? now.text_model,
+        };
+        const readers = provider === 'ollama' ? [now, claude] : [claude, now];
         return [
           200,
           {
@@ -142,23 +150,19 @@ describe('model reading (#45, #442)', () => {
 
     fireEvent.click(await radio(/^A model on this PC/));
     await waitFor(async () => expect(await radio(/^A model on this PC/)).toBeChecked());
-    expect(stored).toEqual({ reader: 'ollama', image_model: 'llava', text_model: 'gemma' });
+    expect(stored).toEqual({ reader: 'ollama' }); // only what was changed
 
     fireEvent.change(screen.getByLabelText('On this PC, pictures and scans are read by'), {
       target: { value: 'gemma' },
     });
-    await waitFor(() =>
-      expect(stored).toEqual({ reader: 'ollama', image_model: 'gemma', text_model: 'gemma' }),
-    );
+    await waitFor(() => expect(stored).toEqual({ image_model: 'gemma' }));
     // One model does both now, and stays so when it is changed.
     const words = screen.getByLabelText('On this PC, text is read and translated by');
     await waitFor(() => expect(words).toHaveDisplayValue('The same model'));
     fireEvent.change(screen.getByLabelText('On this PC, pictures and scans are read by'), {
       target: { value: 'llava' },
     });
-    await waitFor(() =>
-      expect(stored).toEqual({ reader: 'ollama', image_model: 'llava', text_model: 'llava' }),
-    );
+    await waitFor(() => expect(stored).toEqual({ image_model: 'llava', text_model: 'llava' }));
     expect(screen.getAllByRole('option', { name: 'gemma (8.1 GB)' })).toHaveLength(2);
   });
 
@@ -188,6 +192,21 @@ describe('model reading (#45, #442)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
     await waitFor(() => expect(screen.queryByText(/^Not usable now/)).toBeNull());
     expect(model).toBeEnabled();
+  });
+
+  it('says when the model for pictures is not here, though the one for text is', async () => {
+    const text = { ...local, picture_problem: 'The model llava is not on this PC' };
+    fakeApi({
+      'GET /api/readers': () => [
+        200,
+        { readers: [claude, text], installed: [{ name: 'gemma', size_gb: 8.1 }] },
+      ],
+    });
+    renderApp('/settings');
+    expect(
+      await screen.findByText('Text only for now: The model llava is not on this PC.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'llava (not on this PC)' })).toBeInTheDocument();
   });
 
   it('says so when a choice cannot be saved, in the server’s words', async () => {

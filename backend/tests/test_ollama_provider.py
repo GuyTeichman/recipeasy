@@ -128,7 +128,9 @@ def test_a_model_not_pulled_says_how_to_pull_it():
     with pytest.raises(ExtractionFailedError) as raised:
         extractor(Recorder(missing)).extract(PNG)
     assert raised.value.kind == 'failed'
-    assert str(raised.value) == 'The model llava is not on this PC: run `ollama pull llava`'
+    assert str(raised.value) == (
+        'The model llava is not on this PC: choose another in Settings, or run `ollama pull llava`'
+    )
 
 
 def test_another_error_is_a_failure_without_echoing_the_answer():

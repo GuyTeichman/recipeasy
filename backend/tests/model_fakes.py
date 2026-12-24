@@ -126,7 +126,7 @@ class OnlyReader(Readers):
         return Reader(first.provider, first.model, getattr(first, 'text_model', None), default=True)
 
     def get(self, conn, provider=None):
-        if provider is None:
+        if provider is None or len(self.extractors) < 2:  # one alone stands for whichever is asked for
             return self.extractors[0] if self.extractors else None
         return next(extractor for extractor in self.extractors if extractor.provider == provider)
 

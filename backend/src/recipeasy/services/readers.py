@@ -31,6 +31,7 @@ class Reader:
     text_model: str | None  # the model on this PC that reads and translates text; None for Claude
     default: bool
     problem: str | None = None
+    picture_problem: str | None = None  # why it cannot read pictures and scans now, though it reads text
     note: str | None = None  # it can be used, but not as set up
     installed: Mapping[str, int | None] | None = (
         None  # on this PC, each with its size in bytes; None for Claude, or when nothing answers
@@ -91,15 +92,21 @@ class Readers:
         return self._made[key]
 
     def choose(
-        self, conn: sqlite3.Connection, *, reader: Provider, image_model: str, text_model: str
+        self,
+        conn: sqlite3.Connection,
+        *,
+        reader: Provider | None = None,
+        image_model: str | None = None,
+        text_model: str | None = None,
     ) -> tuple[str, str] | None:
-        """Store the default reader and the local models; the server's own is stored as no choice. A model not on this
-        PC, unless it is the one in use, is refused: its field and name are returned and nothing is stored."""
+        """Store the default reader and the local models, those given (None leaves one as it is); the server's own is
+        stored as no choice. A model not on this PC, unless it is the one in use, is refused: its field and name are
+        returned and nothing is stored."""
         used = self.models(conn)
         changed = [
             (field, model)
             for field, model, now in zip(('image_model', 'text_model'), (image_model, text_model), used, strict=True)
-            if model != now
+            if model is not None and model != now
         ]
         if changed:
             installed = self._check(conn, 'ollama', fresh=True).installed or {}
@@ -107,11 +114,13 @@ class Readers:
                 if not has_model(installed, model):
                     return field, model
         own = self._settings
+        given = {
+            'reader': (reader, own.extract_provider),
+            'image_model': (image_model, own.ollama_model),
+            'text_model': (text_model, own.ollama_text_model),
+        }
         settings_repo.set_readers(
-            conn,
-            reader=None if reader == own.extract_provider else reader,
-            image_model=None if image_model == own.ollama_model else image_model,
-            text_model=None if text_model == own.ollama_text_model else text_model,
+            conn, {name: None if value == server else value for name, (value, server) in given.items() if value}
         )
         return None
 
@@ -153,12 +162,20 @@ class Readers:
         except ExtractionFailedError as exc:
             return replace(reader, problem=str(exc))
         image, text = self.models(conn)
-        problem = note = None
-        if not has_model(installed, image):
-            problem = f'The model {image} is not on this PC: run `ollama pull {image}`, or choose another in Settings'
-        elif not has_model(installed, text):
-            note = f'The text model {text} is not on this PC, so {image} does its work'
-        return replace(reader, problem=problem, note=note, installed=installed)
+        problem = picture_problem = note = None
+        if has_model(installed, image):
+            if not has_model(installed, text):
+                note = f'The text model {text} is not on this PC, so {image} does its work'
+        elif has_model(installed, text):
+            picture_problem = (
+                f'The model {image}, which reads pictures and scans, is not on this PC: choose another in Settings, or '
+                f'run `ollama pull {image}`'
+            )
+        elif image == text:
+            problem = f'The model {image} is not on this PC: choose another in Settings, or run `ollama pull {image}`'
+        else:
+            problem = f'Neither {image} nor {text} is on this PC: choose others in Settings, or pull them with Ollama'
+        return replace(reader, problem=problem, picture_problem=picture_problem, note=note, installed=installed)
 
 
 def has_model(installed: Collection[str], model: str) -> bool:

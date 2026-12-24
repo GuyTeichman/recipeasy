@@ -79,9 +79,7 @@ class TagSuggestionsIn(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
     recipe_ids: Annotated[list[Id], Field(min_length=1, max_length=BATCH_RECIPES)]
-    reader: Provider | None = Field(
-        default=None, description='The reader to ask (`GET /api/readers`); the default one if left out'
-    )
+    reader: Provider = Field(description="The reader to ask: the estimate's `provider`, as the cook was told")
 
 
 class TagSuggestionOut(BaseModel):
@@ -121,7 +119,7 @@ _SUGGEST_ERRORS = {
 def suggest_type_tags(
     request: Request, conn: Connection, data_dir: DataDir, body: TagSuggestionsIn
 ) -> TagSuggestionsOut:
-    """Have the configured model suggest type tags for one batch of untagged recipes. Stores nothing.
+    """Have the model of `reader` suggest type tags for one batch of untagged recipes. Stores nothing.
 
     What is sent is each recipe's title and the names of its ingredients and sub-recipes, and the names of the type tags
     and how they are arranged; nothing else. Runs only when asked, one at a time with the reading of imports, under the

@@ -46,7 +46,7 @@ def test_a_translated_photo_saves_as_the_english_recipe_the_cook_reviewed(client
     assert job['extraction']['translate'] is True  # the review page says a reading translates
     extractor.replies = [ok(translated(HONEY_CAKE, language='French'))]
 
-    out = post(client, f'/api/imports/{job["id"]}/extract', None, status=200)
+    out = post(client, f'/api/imports/{job["id"]}/extract?reader=anthropic', None, status=200)
 
     [sent] = extractor.sent
     assert sent.translate is True  # sent under the translating prompt and schema
@@ -104,7 +104,7 @@ def test_with_the_setting_off_the_next_reading_copies_the_card_as_written(client
     }
     extractor.replies = [ok(recipes(gateau))]
 
-    draft = post(client, f'/api/imports/{job["id"]}/extract', None, status=200)['draft']
+    draft = post(client, f'/api/imports/{job["id"]}/extract?reader=anthropic', None, status=200)['draft']
 
     [sent] = extractor.sent
     assert sent.translate is False

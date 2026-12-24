@@ -2165,6 +2165,7 @@ describe('choosing the reader (#442)', () => {
         local: false,
         default: true,
         problem: null,
+        picture_problem: null as string | null,
         note: null,
       },
       {
@@ -2174,6 +2175,7 @@ describe('choosing the reader (#442)', () => {
         local: true,
         default: false,
         problem: null as string | null,
+        picture_problem: null as string | null,
         note: null,
       },
     ],
@@ -2193,6 +2195,7 @@ describe('choosing the reader (#442)', () => {
       { ...READERS.readers[1], problem: 'Ollama is not running on this PC' },
     ],
   };
+  const AT = '2026-12-24T18:00:00.000Z';
   const INSTEAD = /The model on this PC can do it instead, for free/;
 
   it('offers both, each with where the original goes, and reads with the one pressed', async () => {
@@ -2287,7 +2290,7 @@ describe('choosing the reader (#442)', () => {
           'GET /api/imports/j1': () => [
             200,
             read
-              ? photoJob({ draft: honeyCake() })
+              ? photoJob({ draft: honeyCake(), model_read_at: AT })
               : photoJob({ extraction: { ...CLAUDE, state: reading ? 'running' : 'available' } }),
           ],
         },
@@ -2303,7 +2306,128 @@ describe('choosing the reader (#442)', () => {
       timeout: 7000,
     });
     expect(screen.queryByText(/^Could not read it/)).toBeNull();
+    expect(screen.getByLabelText('Title')).toHaveValue('Invented honey cake');
   }, 12_000);
+
+  /** The connection drops in a reading; the import is then as `after` says, once the server answers. */
+  function dropped(after: () => ImportJobOut | null) {
+    let sent = false;
+    return fakeApi(
+      reviewRoutes(
+        {
+          'GET /api/readers': () => [200, READERS],
+          'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE],
+          'POST /api/imports/j1/extract': () => {
+            sent = true;
+            throw new TypeError('connection lost');
+          },
+          'GET /api/imports/j1': () => {
+            const job = sent ? after() : photoJob();
+            if (job === null) throw new TypeError('no answer');
+            return [200, job];
+          },
+        },
+        photoJob(),
+      ),
+    );
+  }
+  const readIt = () =>
+    photoJob({ draft: honeyCake(), model_outcome: 'ok', model_read_at: AT, updated_at: AT });
+  const title = () => screen.getByLabelText('Title');
+  const pressRead = async () =>
+    fireEvent.click(await screen.findByRole('button', { name: 'Read with the local model' }));
+
+  it('shows the draft of a reading that ended before the page looked again', async () => {
+    dropped(readIt);
+    renderApp('/imports/j1');
+    await pressRead();
+    await waitFor(() => expect(title()).toHaveValue('Invented honey cake'));
+    await settled();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Read again with the local model' })).toBeEnabled();
+  });
+
+  it('replaces what the cook agreed to replace, though the connection dropped', async () => {
+    dropped(readIt);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderApp('/imports/j1');
+    await screen.findByRole('button', { name: 'Read with the local model' });
+    fireEvent.change(title(), { target: { value: 'Typed before' } });
+    await pressRead();
+    await waitFor(() => expect(title()).toHaveValue('Invented honey cake'));
+  });
+
+  it('keeps what was typed after the connection dropped, and offers the new draft', async () => {
+    let up = false;
+    dropped(() => (up ? readIt() : null));
+    renderApp('/imports/j1');
+    await pressRead();
+    await screen.findByText(/^The connection was lost, but the reading may be going on/);
+    expect(screen.queryByText(/^Could not read it/)).toBeNull();
+    fireEvent.change(title(), { target: { value: 'Typed meanwhile' } });
+    up = true;
+    const alert = await screen.findByRole('alert', undefined, { timeout: 7000 });
+    expect(alert).toHaveTextContent('A model has read this import since you opened it');
+    expect(title()).toHaveValue('Typed meanwhile');
+    expect(screen.queryByText(/^The connection was lost/)).toBeNull();
+    fireEvent.click(within(alert).getByRole('button', { name: 'Reload' }));
+    await waitFor(() => expect(title()).toHaveValue('Invented honey cake'));
+  }, 12_000);
+
+  it('keeps what was typed after the drop when the reading ends only later', async () => {
+    let state: 'down' | 'running' | 'read' = 'down';
+    dropped(() =>
+      state === 'down'
+        ? null
+        : state === 'read'
+          ? readIt()
+          : photoJob({ extraction: { ...CLAUDE, state: 'running' } }),
+    );
+    renderApp('/imports/j1');
+    await pressRead();
+    await screen.findByText(/^The connection was lost/);
+    fireEvent.change(title(), { target: { value: 'Typed meanwhile' } });
+    state = 'running';
+    await screen.findByText(/^Being read in another window/, undefined, { timeout: 7000 });
+    state = 'read';
+    await screen.findByText(/^A model has read this import since/, undefined, { timeout: 7000 });
+    expect(title()).toHaveValue('Typed meanwhile');
+  }, 20_000);
+
+  it('says it could not be read once the server shows that no reading went on', async () => {
+    dropped(() => photoJob());
+    renderApp('/imports/j1');
+    await pressRead();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^Could not read it/);
+    expect(screen.queryByText(/^The connection was lost/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Read with the local model' })).toBeEnabled();
+  });
+
+  it.each([
+    ['a photo', { media_type: 'image/png' }, false, /cannot be used now: The model llava is not/],
+    ['a PDF', { media_type: 'application/pdf' }, true, /^Only a PDF with text in it, no scan\./],
+    ['a text', { media_type: 'text/plain' }, true, /^Runs on this PC \(gemma\)/],
+  ])(
+    'without the model for pictures, says what the local one can do with %s',
+    async (_, job, offered, says) => {
+      const gone = 'The model llava is not on this PC: choose another in Settings';
+      const readers = [READERS.readers[0], { ...READERS.readers[1], picture_problem: gone }];
+      fakeApi(
+        reviewRoutes(
+          {
+            'GET /api/readers': () => [200, { ...READERS, readers }],
+            'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE],
+            'GET /api/imports/j1/original': () => [200, 'Invented text'],
+          },
+          photoJob(job),
+        ),
+      );
+      renderApp('/imports/j1');
+      expect(await screen.findByText(says)).toBeInTheDocument();
+      const button = screen.queryByRole('button', { name: 'Read with the local model' });
+      expect(button !== null).toBe(offered);
+    },
+  );
 
   it('shows how long a reading on this PC has gone on', async () => {
     fakeApi(

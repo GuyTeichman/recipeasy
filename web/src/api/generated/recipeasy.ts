@@ -9478,7 +9478,7 @@ export function useEstimateExtraction<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
-export const getExtractImportUrl = (jobId: string, params?: ExtractImportParams) => {
+export const getExtractImportUrl = (jobId: string, params: ExtractImportParams) => {
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
@@ -9497,7 +9497,7 @@ export const getExtractImportUrl = (jobId: string, params?: ExtractImportParams)
 /**
  * Have a model read the import's original, and store what it read as the draft (#45).
  *
- * The model is `reader`, or the default one; if it fails, no other is tried.
+ * The model is `reader`; if it fails, no other is tried.
  *
  * Runs only when asked, one at a time on this server, inside the request. What is sent is the original exactly: a
  * photo as stored (metadata already stripped), a PDF as uploaded (its own metadata included), a page's readable text
@@ -9511,7 +9511,7 @@ export const getExtractImportUrl = (jobId: string, params?: ExtractImportParams)
  */
 export const extractImport = async (
   jobId: string,
-  params?: ExtractImportParams,
+  params: ExtractImportParams,
   options?: Parameters<typeof apiFetch>[1],
 ): Promise<ImportJobOut> => {
   return apiFetch<ImportJobOut>(getExtractImportUrl(jobId, params), {
@@ -9561,12 +9561,12 @@ export const getExtractImportMutationOptions = <
 export type ExtractImportMutationResult = NonNullable<Awaited<ReturnType<typeof extractImport>>>;
 
 export type ExtractImportMutationError = ErrorType<CodedMessage | ErrorMessage>;
-export type ExtractImportMutationVariables = { jobId: string; params?: ExtractImportParams };
+export type ExtractImportMutationVariables = { jobId: string; params: ExtractImportParams };
 
 /**
  * Have a model read the import's original, and store what it read as the draft (#45).
  *
- * The model is `reader`, or the default one; if it fails, no other is tried.
+ * The model is `reader`; if it fails, no other is tried.
  *
  * Runs only when asked, one at a time on this server, inside the request. What is sent is the original exactly: a
  * photo as stored (metadata already stripped), a PDF as uploaded (its own metadata included), a page's readable text
@@ -12828,7 +12828,7 @@ export const getSuggestTypeTagsUrl = () => {
 };
 
 /**
- * Have the configured model suggest type tags for one batch of untagged recipes. Stores nothing.
+ * Have the model of `reader` suggest type tags for one batch of untagged recipes. Stores nothing.
  *
  * What is sent is each recipe's title and the names of its ingredients and sub-recipes, and the names of the type tags
  * and how they are arranged; nothing else. Runs only when asked, one at a time with the reading of imports, under the
@@ -12894,7 +12894,7 @@ export type SuggestTypeTagsMutationError = ErrorType<CodedMessage | HTTPValidati
 export type SuggestTypeTagsMutationVariables = { data: TagSuggestionsIn };
 
 /**
- * Have the configured model suggest type tags for one batch of untagged recipes. Stores nothing.
+ * Have the model of `reader` suggest type tags for one batch of untagged recipes. Stores nothing.
  *
  * What is sent is each recipe's title and the names of its ingredients and sub-recipes, and the names of the type tags
  * and how they are arranged; nothing else. Runs only when asked, one at a time with the reading of imports, under the

@@ -88,7 +88,7 @@ def test_the_dish_photo_on_a_printed_page_is_offered_accepted_and_saved_with_the
     job = response.json()
     extractor.replies = [ok(recipes(CARD | {'photo': BOX}))]
 
-    read = post(client, f'/api/imports/{job["id"]}/extract', None, status=200)
+    read = post(client, f'/api/imports/{job["id"]}/extract?reader=anthropic', None, status=200)
 
     assert read['draft']['title'] == 'Invented honey cake'
     assert read['photo_url'] is None  # offered, never applied

@@ -30,6 +30,7 @@ import { Elapsed } from '../readers/Elapsed';
 import { ReaderChoice } from '../readers/ReaderChoice';
 import {
   ANOTHER_MAY_DO,
+  forWork,
   insteadText,
   type Reader,
   readerName,
@@ -83,14 +84,16 @@ const focusLost = () => {
 export function SuggestTagsPage() {
   const queryClient = useQueryClient();
   const readers = useReaders();
-  /** The reader the cook chose here; null for the default. */
+  /** The reader the cook chose here, or began a run with; null for the default. */
   const [provider, setProvider] = useState<Reader['provider'] | null>(null);
-  const offered = readers.data?.readers ?? [];
-  const reader = offered.find((r) => r.provider === provider) ?? offered[0];
+  const offered = (readers.data?.readers ?? []).map((each) => forWork(each, 'text'));
   // Never from the cache: a cost and a list of recipes from an earlier visit would mislead.
   const estimate = useEstimateTagSuggestions(provider === null ? undefined : { reader: provider }, {
     query: { gcTime: 0 },
   });
+  // The one the page's words are about, whatever the default has become since the list was read.
+  const shown = provider ?? estimate.data?.provider ?? offered[0]?.provider ?? null;
+  const reader = offered.find((each) => each.provider === shown);
   const tagList = useListTags();
   const tags = Array.isArray(tagList.data) ? tagList.data : NO_TAGS;
 
@@ -143,7 +146,10 @@ export function SuggestTagsPage() {
 
   useUnsavedChangesWarning(asking !== null || rows.some((row) => !row.closed));
 
-  const ask = async (batches: readonly TagBatchOut[]) => {
+  /** Ask `who`, for the whole run and for what is left of it: never whatever the default is by then. */
+  const ask = async (batches: readonly TagBatchOut[], who: Reader['provider']) => {
+    setProvider(who);
+    const asked = offered.find((each) => each.provider === who);
     const failed: TagBatchOut[] = [];
     let queue = [...batches];
     let unusable = 0; // in a row
@@ -159,7 +165,7 @@ export function SuggestTagsPage() {
       try {
         const out = await suggestTypeTags({
           recipe_ids: batch.recipe_ids,
-          ...(provider === null ? {} : { reader: provider }),
+          reader: who,
         });
         if (!here.current) return; // the cook left: no further call is made
         // A tag made since the list was read: its name is needed before it is shown.
@@ -176,8 +182,8 @@ export function SuggestTagsPage() {
         if (!here.current) return;
         const { message, goOn, code } = callFailure(error);
         const instead =
-          reader !== undefined && code !== null && ANOTHER_MAY_DO.has(code)
-            ? insteadText(reader, offered)
+          asked !== undefined && code !== null && ANOTHER_MAY_DO.has(code)
+            ? insteadText(asked, offered)
             : null;
         const said = instead === null ? message : `${message} ${instead}`;
         setFailures((current) => (current.includes(said) ? current : [...current, said]));
@@ -280,7 +286,7 @@ export function SuggestTagsPage() {
           problem={reader?.problem ?? null}
           failed={estimate.isError || tagList.isError}
           ready={tagList.isSuccess}
-          onStart={(batches) => void ask(batches)}
+          onStart={(batches, who) => void ask(batches, who)}
         />
       ) : (
         <Progress
@@ -296,7 +302,7 @@ export function SuggestTagsPage() {
             setStopping(true);
             focusProgress();
           }}
-          onAsk={() => void ask(left)}
+          onAsk={() => shown !== null && void ask(left, shown)}
         />
       )}
 
@@ -399,7 +405,8 @@ function Start({
   problem: string | null;
   failed: boolean;
   ready: boolean;
-  onStart: (batches: readonly TagBatchOut[]) => void;
+  /** With the reader the words above the button name. */
+  onStart: (batches: readonly TagBatchOut[], who: Reader['provider']) => void;
 }) {
   if (failed) {
     return <LoadError what="what is untagged" />;
@@ -416,7 +423,8 @@ function Start({
       </p>
     );
   }
-  if (estimate.provider === null) {
+  const who = estimate.provider;
+  if (who === null) {
     return (
       <p>
         {untagged} No model is set up to suggest any: set RECIPEASY_EXTRACT_PROVIDER, or tag them
@@ -440,7 +448,7 @@ function Start({
       <button
         type="button"
         disabled={estimate.over_cap || problem !== null}
-        onClick={() => onStart(estimate.batches)}
+        onClick={() => onStart(estimate.batches, who)}
       >
         Suggest tags with {readerName({ local: estimate.local === true })}
       </button>

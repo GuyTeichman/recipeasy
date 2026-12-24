@@ -1,6 +1,7 @@
 """Choosing between Claude and the models on this PC (#442), through the API; both are mocked at their HTTP client."""
 
 import io
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -60,11 +61,11 @@ def test_both_readers_are_listed_the_default_first(client):
     claude, local = listed(client)
     assert claude == {
         'provider': 'anthropic', 'model': CLAUDE, 'text_model': None, 'local': False, 'default': True,
-        'problem': None, 'note': None,
+        'problem': None, 'picture_problem': None, 'note': None,
     }  # fmt: skip
     assert local == {
         'provider': 'ollama', 'model': EYES, 'text_model': WORDS, 'local': True, 'default': False,
-        'problem': None, 'note': None,
+        'problem': None, 'picture_problem': None, 'note': None,
     }  # fmt: skip
 
 
@@ -96,14 +97,54 @@ def test_one_that_cannot_be_used_says_why_and_the_other_stays(client, pc):
     claude, local = listed(client)
     assert claude['problem'] is None
     assert local['problem'].startswith('Ollama is not running on this PC')
-    pc.models = [WORDS]
-    assert '`ollama pull qwen2.5vl:7b`' in listed(client, fresh=True)[1]['problem']
+    pc.models = ['invented:latest']
+    problem = listed(client, fresh=True)[1]['problem']
+    assert problem.startswith(f'Neither {EYES} nor {WORDS} is on this PC') and 'in Settings' in problem
     pc.models = [EYES]  # it reads pictures, and does the other's work
     [_, local] = listed(client, fresh=True)
     assert (local['problem'], local['note']) == (
         None,
         f'The text model {WORDS} is not on this PC, so {EYES} does its work',
     )
+
+
+def test_without_the_picture_model_the_text_model_still_reads_text_and_suggests_tags(client, pc):
+    """The default picture model was deleted, the text model kept."""
+    pc.models = [WORDS]
+    [_, local] = listed(client)
+    assert (local['problem'], local['note']) == (None, None)
+    assert local['picture_problem'] == (
+        f'The model {EYES}, which reads pictures and scans, is not on this PC: choose another in Settings, or run '
+        f'`ollama pull {EYES}`'
+    )
+    job = client.post('/api/imports/text', json={'text': 'An invented honey cake.'}).json()['id']
+    out = client.post(f'/api/imports/{job}/extract', params={'reader': 'ollama', 'replace': True})
+    assert out.status_code == 200, out.text
+    assert (out.json()['draft']['title'], set(pc.read_by)) == ('Invented honey cake', {WORDS})
+
+    recipe = client.post('/api/recipes', json={'title': 'Invented toast'}).json()['id']
+    pc.reply = '{"suggestions": []}'
+    asked = client.post('/api/tag-suggestions', json={'recipe_ids': [recipe], 'reader': 'ollama'})
+    assert asked.json().get('code') in (None, 'unusable_reply'), asked.text  # answered, by the text model
+    assert set(pc.read_by) == {WORDS}
+
+    refused = client.post(f'/api/imports/{photo(client)}/extract', params={'reader': 'ollama'})
+    assert (refused.status_code, refused.json()['code']) == (502, 'model_failed')
+    assert f'The model {EYES} is not on this PC' in refused.json()['detail']
+    assert 'in Settings' in refused.json()['detail']
+
+
+def test_a_reading_or_a_tag_run_must_say_which_reader(client, pc):
+    """Never the default of the moment: it may have become the one that is paid, and sends the original away."""
+    job = photo(client)
+    recipe = client.post('/api/recipes', json={'title': 'Invented toast'}).json()['id']
+    for response in (
+        client.post(f'/api/imports/{job}/extract'),
+        client.post('/api/tag-suggestions', json={'recipe_ids': [recipe]}),
+        client.post('/api/tag-suggestions', json={'recipe_ids': [recipe], 'reader': None}),
+    ):
+        assert response.status_code == 422 and 'reader' in response.text
+    assert (pc.ollama_asked, pc.claude_asked) == ([], [])
 
 
 def test_claude_without_credentials_says_so_and_nothing_is_sent(client, pc):
@@ -146,10 +187,25 @@ def test_an_import_is_read_by_the_reader_asked_for(client, pc):
     assert client.get('/api/readers').json()['readers'][0]['provider'] == 'anthropic'  # the default is as it was
 
 
+def test_an_import_says_when_a_model_last_read_it(client):
+    """So that a page whose connection dropped can tell that the reading went on and ended."""
+    job = photo(client)
+    assert client.get(f'/api/imports/{job}').json()['model_read_at'] is None
+    first = client.post(f'/api/imports/{job}/extract', params={'reader': 'ollama'}).json()['model_read_at']
+    assert first is not None
+    assert client.get(f'/api/imports/{job}').json()['model_read_at'] == first
+    time.sleep(0.005)
+    again = client.post(f'/api/imports/{job}/extract', params={'reader': 'ollama', 'replace': True}).json()
+    assert again['model_read_at'] > first
+    kept = client.put(f'/api/imports/{job}/draft', json=again['draft'], params={'updated_at': again['updated_at']})
+    assert kept.status_code == 200, kept.text
+    assert kept.json()['model_read_at'] == again['model_read_at']  # the cook's own changes are no reading
+
+
 def test_out_of_credits_is_said_costs_nothing_and_is_never_read_by_the_other_unasked(client, pc):
     pc.claude = OUT_OF_CREDITS
     job = photo(client)
-    failed = client.post(f'/api/imports/{job}/extract')
+    failed = client.post(f'/api/imports/{job}/extract', params={'reader': 'anthropic'})
     assert (failed.status_code, failed.json()['code']) == (502, 'model_auth')
     assert 'out of credits' in failed.json()['detail']
     assert pc.read_by == []
@@ -178,10 +234,23 @@ def test_a_choice_holds_and_the_next_reading_follows_it(client, pc, data_dir):
     assert chosen.status_code == 200, chosen.text
     first = chosen.json()['readers'][0]
     assert (first['provider'], first['model'], first['text_model']) == ('ollama', 'invented:latest', WORDS)
-    client.post(f'/api/imports/{photo(client)}/extract')
+    client.post(f'/api/imports/{photo(client)}/extract', params={'reader': 'ollama'})
     assert pc.read_by == ['invented:latest']
     with TestClient(create_app(data_dir=data_dir)) as restarted:
         assert listed(restarted)[0]['model'] == 'invented:latest'
+
+
+def test_a_change_leaves_the_rest_as_it_is_now(client):
+    """A page opened before the default changed elsewhere says only what the cook changed on it."""
+    choose(client, 'ollama')
+    changed = client.put('/api/readers', json={'image_model': 'invented:latest'})
+    assert changed.status_code == 200, changed.text
+    client.put('/api/readers', json={'text_model': 'invented:latest'})
+    first = listed(client)[0]
+    assert (first['provider'], first['model'], first['text_model']) == ('ollama', 'invented:latest', 'invented:latest')
+    client.put('/api/readers', json={'reader': 'anthropic'})
+    claude, local = listed(client)
+    assert (claude['default'], local['model'], local['text_model']) == (True, 'invented:latest', 'invented:latest')
 
 
 def test_the_server_s_own_values_are_stored_as_no_choice(client, data_dir, monkeypatch):

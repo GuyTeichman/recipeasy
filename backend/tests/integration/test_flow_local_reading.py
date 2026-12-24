@@ -96,7 +96,7 @@ def test_a_hebrew_scan_read_on_this_pc_saves_as_the_english_recipe_with_its_own_
     job = response.json()
     assert job['extraction']['local'] is True
 
-    draft = post(client, f'/api/imports/{job["id"]}/extract', None, status=200)['draft']
+    draft = post(client, f'/api/imports/{job["id"]}/extract?reader=anthropic', None, status=200)['draft']
 
     reading, translating, again = ollama.asked
     assert '<document>\n1: שוקולד 70%\n</document>' in again['messages'][1]['content']  # only what was refused

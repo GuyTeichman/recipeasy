@@ -961,12 +961,15 @@ def test_an_icon_before_a_label_is_no_amount(text, kept):
     [
         ('\ue0bd onion, chopped\nMix it well.', True),
         ('Stir in \ue0bd onion\nMix it well.', True),
-        ('Mix it well. \ue001\n\ue002\nBake.', False),  # nothing after it
+        ('Onion \ue0bd\nMix it well.', True),
+        ('Lemon juice of \ue0bd\nMix it well.', True),
+        ('\ue0bd\nonion\nMix it well.', True),  # on a row of its own
+        ('Mix it well. \ue001\n\ue002\nBake.', True),  # icons, as far as anyone can see
         ('\uf0b7 onion, chopped\nMix it well.', False),  # a bullet
         ('\ue001 Prep\nMix it well.', False),
     ],
 )
-def test_a_character_dropped_before_a_word_is_told_of(text, dropped):
+def test_a_dropped_character_is_told_of(text, dropped):
     """It may have been the ½ of "½ onion"."""
     assert pdf_pages._legible(text)[1:] == (False, dropped)  # noqa: SLF001
 
