@@ -53,7 +53,9 @@ __all__ = [
     'UNIT_NAME_WORD',
     'UNLISTED_ALIASES',
     'CompoundAmount',
+    'amount_in_brackets',
     'compound_amount',
+    'form_amount_text',
     'in_line_system',
     'is_foreign_letter',
     'is_whole_unit_name',
@@ -827,6 +829,35 @@ def quantity_from_text(
     if readings[0] <= 0:
         raise QuantityTextError(_not_positive(quantity_text, readings))
     return readings[0]
+
+
+def amount_in_brackets(quantity_text: str | None, quantity: float | None, unit: str | None) -> bool:
+    """Whether the quantity is its text's bracketed amount in `unit`, where the leading number says other."""
+    if quantity is None or not quantity_text:
+        return False
+    try:
+        in_unit = quantity_from_text(quantity_text, unit=unit)
+        alone = quantity_from_text(quantity_text)
+    except QuantityTextError:
+        return False
+    # Only text that gives the quantity in the line's unit backs it: a stale number beside edited text is no measure.
+    return (
+        in_unit is not None
+        and math.isclose(in_unit, quantity, rel_tol=1e-6)
+        and (alone is None or not math.isclose(alone, quantity, rel_tol=1e-6))
+    )
+
+
+def form_amount_text(quantity_text: str | None, quantity: float | None, unit: str | None) -> str | None:
+    """An imported amount's text as the review form shows and saves it (`reviewFromImport` in web/): the plain number
+    when the quantity is the bracketed amount ("1/2 tsp (3g)" kept as 3 g is "3"), if six digits write it exactly."""
+    if (
+        quantity is None
+        or not amount_in_brackets(quantity_text, quantity, unit)
+        or float(f'{quantity:.6g}') != quantity
+    ):
+        return quantity_text
+    return _plain(quantity)
 
 
 def _too_large(quantity_text: str) -> str:
