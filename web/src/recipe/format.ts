@@ -44,7 +44,7 @@ export function fractionAmount(portion: PortionView): string {
   return ` (≈ ${isolated(portion.amount_text)}${weight})`;
 }
 
-/** "180 °C": the temperature as written; converting it would be a unit rule, which is the backend's. */
+/** "180 °C": the temperature as the view gives it, which the backend has put in the chosen units. */
 export function formatTemperature(value: number, unit: StepViewTemperatureUnit): string {
   return unit === null ? `${value}°` : `${value} °${unit}`;
 }

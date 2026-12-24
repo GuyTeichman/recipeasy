@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Temperatures in a recipe's steps are shown in °C or °F by the units you choose, as ingredient amounts are (#455): °C in both Metric choices, °F in Imperial, as written in "As entered". It covers the temperature beside a step and those in its text ("Bake at 325 to 350°F" reads "Bake at 165 to 175°C"), in variants, sub-recipes and the flow chart too. Oven temperatures are rounded to 5 degrees, all others to 1. A step is converted whole or not at all: one that gives both scales, a difference ("25°F lower") or a number that may be a temperature without a scale stays as written, and so does what you edit and export.
 - A recipe can be deleted, with "Delete recipe" at the bottom of its edit page (#340). It asks first, naming what goes with it: its photo, its step photos, and the import it came from with its stored original. While the recipe has variants, or another recipe or variant uses it, the button is off and says which. A recipe saved elsewhere since the page opened is shown again before it can be deleted.
 - A shopping list can be scaled to any of a recipe's yields, as the recipe page can (#342): "24 cupcakes" of a cake that makes 2 layers or 18 cupcakes, on the recipe's own list and for each recipe on the list across several. "Add to list" keeps such a target as it is, "makes 24 cupcakes", instead of turning it into a factor.
 - The model on this PC reads PDFs (#442): scanned pages as pictures, and a PDF with text as its text. One it could read only partly, or whose text may have lost a fraction, is refused with the reason. An ingredient the page broke over several rows is one line again, where that is certain.
@@ -19,6 +20,7 @@ All notable changes to this project are documented here. The format follows
 - A reading on this PC may take up to 30 minutes, set by `RECIPEASY_OLLAMA_TIMEOUT_S`; `RECIPEASY_MODEL_TIMEOUT_S` is now for Claude only (#442). It is asked for less than Claude, stops when it starts repeating itself, and marks every amount or step that rests on a small fraction in a picture as unsure. A model that runs on Ollama's own servers (`…-cloud`) is refused.
 
 ### Fixed
+- A page opened or reloaded just as Recipeasy was setting itself up on a device works offline too. Until it was loaded again, it could not open recipes without a connection.
 - Text left in a tag box when you save no longer becomes a tag, and with it a shelf: saving, or "Done" in a draft or an import's review, points at the box. Text is taken as a new tag only when you press "Create tag" under it (#383).
 - A draft's photo is no longer stuck on the device when its recipe was saved elsewhere before the photo was uploaded. A photo the recipe was given meanwhile is replaced only if you try again after being told (#404).
 - A server error at Claude, or no connection to it, no longer counts against the monthly cap: only a call that may have been charged (a time-out, a reply cut off) does (#361).
