@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows
 ### Added
 - An import's review can make a step's photo the recipe's own (#437): "Use as the recipe’s photo", under the photo's "Move to…". It asks first when the import already has a photo, or one suggested, since that one is deleted.
 ### Fixed
+- A draft's photo is no longer stuck on the device when its recipe was saved elsewhere before the photo was uploaded. A photo the recipe was given meanwhile is replaced only if you try again after being told (#404).
 - A server error at Claude, or no connection to it, no longer counts against the monthly cap: only a call that may have been charged (a time-out, a reply cut off) does (#361).
 - An import from a web page whose recipe data names no photo, or that has no recipe data, now offers the page's own (#433): the one the page names for link previews or in its article's data, else the first photo in the article above the method. A photo that shows a step is not taken for the dish's.
 

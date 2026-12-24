@@ -590,4 +590,95 @@ describe('a draft’s photos, when things go wrong', () => {
     expect(calls.addStepPhoto).not.toHaveBeenCalled();
     expect((await listDraftPhotos(ID))[0]?.problem).toBe('Its step is no longer in this draft.');
   });
+
+  /** A server whose recipe is `current`, refusing a photo sent for any other revision. */
+  const photoServer = (current: { recipe: RecipeOut }) =>
+    api({
+      putPhoto: vi.fn<UploadApi['putPhoto']>(async (_id, _file, revision) => {
+        if (revision !== current.recipe.revision) {
+          throw httpError(409, {
+            detail: 'changed',
+            code: 'revision_changed',
+            current: current.recipe,
+          });
+        }
+        return scone(revision + 1, { id: ID, photo_url: '/photo?v=mine' });
+      }),
+    });
+  const revisionsSent = (calls: UploadApi) =>
+    vi.mocked(calls.putPhoto).mock.calls.map(([, , revision]) => revision);
+
+  it('the recipe’s photo goes to the recipe as it is now, when only its text moved on (#404)', async () => {
+    await savedWithPhoto({ kind: 'recipe' });
+    const calls = photoServer({ recipe: scone(4, { id: ID, notes: 'Typed elsewhere.' }) });
+    expect((await uploadDraft(ID, calls)).kind).toBe('sent');
+    expect(revisionsSent(calls)).toEqual([1, 4]);
+    expect(calls.replace).not.toHaveBeenCalled(); // the text saved elsewhere is not touched
+    expect(await listDraftPhotos(ID)).toEqual([]);
+  });
+
+  it('a photo stuck by an earlier version goes when tried again (#404)', async () => {
+    await savedWithPhoto(
+      { kind: 'recipe' },
+      { problem: 'The recipe was saved elsewhere meanwhile.' },
+    );
+    const calls = photoServer({ recipe: scone(4, { id: ID }) });
+    await retryPhotos(ID);
+    expect((await uploadDraft(ID, calls)).kind).toBe('sent');
+  });
+
+  it('never replaces a photo set elsewhere meanwhile, until the cook is told and tries again', async () => {
+    await savedWithPhoto({ kind: 'recipe' });
+    const current = { recipe: scone(4, { id: ID, photo_url: '/photo?v=theirs' }) };
+    const calls = photoServer(current);
+    expect((await uploadDraft(ID, calls)).kind).toBe('kept');
+    expect(revisionsSent(calls)).toEqual([1]);
+    expect((await listDraftPhotos(ID))[0]?.problem).toBe(
+      'The recipe was given another photo meanwhile, so this one was not set. Try again to replace that one with it.',
+    );
+
+    // A third photo since: the cook has not been told of that one either.
+    current.recipe = scone(6, { id: ID, photo_url: '/photo?v=third' });
+    await retryPhotos(ID);
+    expect((await uploadDraft(ID, calls)).kind).toBe('kept');
+    expect(revisionsSent(calls)).toEqual([1, 4]);
+
+    await retryPhotos(ID);
+    expect((await uploadDraft(ID, calls)).kind).toBe('sent');
+    expect(revisionsSent(calls)).toEqual([1, 4, 6]);
+  });
+
+  it('replaces the photo the edit started from, as the cook meant to', async () => {
+    const theirs = { id: ID, photo_url: '/photo?v=old' };
+    await savedWithPhoto({ kind: 'recipe' });
+    const stored = (await getDraft(ID))!;
+    await putDraft({
+      ...stored,
+      kind: 'edit',
+      recipeId: ID,
+      baseRevision: 1,
+      base: scone(1, theirs),
+    });
+    const calls = photoServer({ recipe: scone(4, theirs) });
+    expect((await uploadDraft(ID, calls)).kind).toBe('sent');
+    expect(revisionsSent(calls)).toEqual([1, 4]);
+  });
+
+  it('reads the revision again once only: a recipe that keeps changing leaves the photo to try again', async () => {
+    await savedWithPhoto({ kind: 'recipe' });
+    let revision = 4;
+    const calls = api({
+      putPhoto: vi.fn<UploadApi['putPhoto']>(async () => {
+        throw httpError(409, {
+          detail: 'changed',
+          code: 'revision_changed',
+          current: scone(revision++, { id: ID }),
+        });
+      }),
+    });
+    expect((await uploadDraft(ID, calls)).kind).toBe('kept');
+    expect(revisionsSent(calls)).toEqual([1, 4]);
+    expect((await listDraftPhotos(ID))[0]?.problem).toMatch(/keeps being saved elsewhere/);
+    expect((await getDraft(ID))?.saved?.revision).toBe(5);
+  });
 });

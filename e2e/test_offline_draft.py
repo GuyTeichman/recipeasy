@@ -5,10 +5,13 @@ The draft lives in the browser (IndexedDB) and goes to the server through web/sr
 browser brought back, and the draft uploaded from the Drafts page.
 """
 
+import io
 import re
 import time
 
+from PIL import Image
 from playwright.sync_api import Page, expect
+from recipeasy.api.recipe_requests import RecipeReplace
 
 from recipe_page import set_units
 
@@ -101,3 +104,60 @@ def test_a_recipe_typed_offline_is_kept_on_the_device_and_uploaded_when_back(pag
     set_units(page, 'As entered')
     expect(page.locator('section.ingredients li.line')).to_have_text(['180 g test rye flour'])
     expect(page.get_by_role('link', name=re.compile(r'^Drafts'))).to_have_count(0)
+
+
+def png(color: tuple[int, int, int]) -> bytes:
+    """A generated picture, never a real photo."""
+    buffer = io.BytesIO()
+    Image.new('RGB', (64, 48), color).save(buffer, 'PNG')
+    return buffer.getvalue()
+
+
+def test_a_drafts_photo_reaches_a_recipe_saved_elsewhere_meanwhile(page: Page, server):
+    """The recipe is uploaded and its photo is not; the recipe then moves on before the photo is sent again (#404)."""
+    page.goto(server.url)
+    wait_until_answered_offline(page, '/api/units')
+    page.context.set_offline(True)
+    page.get_by_role('link', name='New recipe').click()
+    page.wait_for_url(re.compile(r'/drafts/[^/]+$'))
+    page.get_by_label('Title').fill('Invented seed loaf')
+    page.get_by_label('Add a photo').set_input_files(
+        {'name': 'mine.png', 'mimeType': 'image/png', 'buffer': png((200, 90, 40))}
+    )
+    expect(page.get_by_label('Replace photo')).to_be_attached()
+    page.get_by_role('button', name='Done').click()
+    page.wait_for_url(re.compile(r'/drafts$'))
+
+    # The recipe gets through and the photo does not.
+    page.context.set_offline(False)
+    page.context.route('**/api/recipes/*/photo*', lambda route: route.abort())
+    page.get_by_role('button', name='Upload Invented seed loaf').click()
+    send = page.get_by_role('button', name='Upload the photos of Invented seed loaf')
+    expect(send).to_be_visible()
+    page.context.unroute('**/api/recipes/*/photo*')
+    page.reload()  # the app took the lost photo for a lost server: opened again, it finds it
+
+    def stored():
+        [summary] = server.api.get('/api/recipes').json()
+        return server.api.get(f'/api/recipes/{summary["id"]}').json()
+
+    # Elsewhere, the recipe is given notes and another photo.
+    recipe = stored()
+    assert recipe['photo_url'] is None
+    body = {name: value for name, value in recipe.items() if name in RecipeReplace.model_fields}
+    put = server.api.put(f'/api/recipes/{recipe["id"]}', json=body | {'notes': 'Typed elsewhere.'})
+    assert put.status_code == 200, put.text
+    files = {'file': ('theirs.png', png((30, 120, 200)), 'image/png')}
+    theirs = server.api.put(f'/api/recipes/{recipe["id"]}/photo', files=files).json()['photo_url']
+
+    # That photo is not replaced unasked: the cook is told, and it is still there.
+    send.click()
+    expect(page.get_by_text('The recipe was given another photo meanwhile')).to_be_visible()
+    assert stored()['photo_url'] == theirs
+    # Taken away again, elsewhere: nothing is in the way of the draft's photo, whatever the revision is by now.
+    assert server.api.delete(f'/api/recipes/{recipe["id"]}/photo').status_code in (200, 204)
+    page.get_by_role('button', name='Try the refused photos of Invented seed loaf again').click()
+    expect(page.locator('p', has_text='Uploaded:').get_by_role('link', name='Invented seed loaf')).to_be_visible()
+    recipe = stored()
+    assert recipe['photo_url'] not in (None, theirs)
+    assert recipe['notes'] == 'Typed elsewhere.'

@@ -246,6 +246,7 @@ async function sendPhotos(
 ): Promise<UploadOutcome> {
   let latest = recipe;
   let revision = saved.revision;
+  const photoBefore = draft.base?.photo_url ?? null;
   for (const photo of await listDraftPhotos(draft.id)) {
     if (photo.problem) continue;
     // Sent before, with no answer kept (the app closed, or the answer was lost): the server may
@@ -266,7 +267,7 @@ async function sendPhotos(
     try {
       latest =
         stepId === null
-          ? await api.putPhoto(saved.recipeId, file, revision)
+          ? await setRecipePhoto(saved.recipeId, file, revision, photoBefore, api)
           : await api.addStepPhoto(saved.recipeId, stepId, file, photo.caption);
       revision = latest.revision;
       await deleteDraftPhoto(photo.id);
@@ -276,7 +277,9 @@ async function sendPhotos(
         await putDraftPhoto({ ...photo, sending: false });
         break;
       }
-      await putDraftPhoto({ ...photo, sending: false, problem: photoProblem(error) });
+      // The cook is told of the recipe as it is now, so trying again is answered for that revision.
+      revision = revisionConflict(error)?.revision ?? revision;
+      await putDraftPhoto({ ...photo, sending: false, problem: photoProblem(error, photoBefore) });
     }
   }
   const left = await listDraftPhotos(draft.id);
@@ -285,6 +288,31 @@ async function sendPhotos(
     return { kind: 'sent', recipe: latest ?? (await api.get(saved.recipeId)) };
   }
   return keep(draft, { state: 'photos_pending', saved: { ...saved, revision } });
+}
+
+/** Whether the recipe has a photo now that is not the one it had when the draft was started. */
+const hasAnotherPhoto = (current: RecipeOut, before: string | null) =>
+  current.photo_url !== null && current.photo_url !== before;
+
+/**
+ * Set the recipe's photo. A recipe that has moved on since (its text saved, or a tag of it renamed)
+ * gets it at its revision now, once: a photo overwrites no text (#404). A photo set elsewhere
+ * meanwhile is never replaced unasked: that conflict is thrown on, for the cook to decide.
+ */
+async function setRecipePhoto(
+  recipeId: string,
+  file: Blob,
+  revision: number,
+  before: string | null,
+  api: UploadApi,
+): Promise<RecipeOut> {
+  try {
+    return await api.putPhoto(recipeId, file, revision);
+  } catch (error) {
+    const current = revisionConflict(error);
+    if (current === null || hasAnotherPhoto(current, before)) throw error;
+    return await api.putPhoto(recipeId, file, current.revision);
+  }
 }
 
 const MAYBE_SENT =
@@ -307,9 +335,12 @@ export async function retryPhotos(draftId: string): Promise<void> {
   }
 }
 
-function photoProblem(error: unknown): string {
-  if (revisionConflict(error) !== null) {
-    return 'The recipe was saved elsewhere meanwhile, so this photo was not set over it.';
+function photoProblem(error: unknown, before: string | null): string {
+  const current = revisionConflict(error);
+  if (current !== null) {
+    return hasAnotherPhoto(current, before)
+      ? 'The recipe was given another photo meanwhile, so this one was not set. Try again to replace that one with it.'
+      : 'The recipe keeps being saved elsewhere, so this photo was not set. Try again.';
   }
   return photoErrorText('upload', error);
 }
