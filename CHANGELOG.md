@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- An import's review can make a step's photo the recipe's own (#437): "Use as the recipe’s photo", under the photo's "Move to…". It asks first when the import already has a photo, or one suggested, since that one is deleted.
+
 ## [0.7.0] - 2026-12-24
 
 ### Changed

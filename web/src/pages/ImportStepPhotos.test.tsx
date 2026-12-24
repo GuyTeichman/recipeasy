@@ -299,6 +299,113 @@ describe('step photos an import suggests (#310)', () => {
     await waitFor(() => expect(useDish).toBeEnabled());
   });
 
+  describe('as the recipe’s photo (#437)', () => {
+    const MAKE = 'POST /api/imports/j1/step-photos/p-bake/make-import-photo';
+    const AS_MAIN = 'Use as the recipe’s photo';
+    const PHOTO = '/api/imports/j1/photo?v=bake';
+    const made = (fields: Partial<ImportJobOut> = {}) =>
+      job([WHISK], { photo_url: PHOTO, ...fields });
+    const mainPhoto = () => within(screen.getByRole('region', { name: 'Photo' }));
+
+    it('takes one off its step, keeping what is typed, and is said, without asking', async () => {
+      const confirm = vi.spyOn(window, 'confirm');
+      const calls = open({
+        // The stored draft in the answer is behind the form.
+        [MAKE]: () => [200, made()],
+      });
+      fireEvent.change(await screen.findByLabelText('Step 2', { selector: 'textarea' }), {
+        target: { value: 'Bake until dark.' },
+      });
+      choose('photo 1 of step 2', AS_MAIN);
+      expect(calls.some((c) => c.method === 'POST')).toBe(false); // choosing it does nothing yet
+      click('Move photo 1 of step 2');
+
+      expect(await screen.findByText('Photo 1 of step 2 is now the recipe’s photo.')).toHaveRole(
+        'status',
+      );
+      expect(mainPhoto().getByRole('img')).toHaveAttribute('src', PHOTO);
+      expect(step(2).queryByRole('img')).toBeNull();
+      expect(screen.queryByText('Photos on no step')).toBeNull();
+      expect(step(1).getByRole('img')).toBeInTheDocument();
+      expect(screen.getByRole('group', { name: 'Photos for step 2' })).toHaveFocus();
+      expect(confirm).not.toHaveBeenCalled();
+      expect(screen.getByLabelText('Step 2', { selector: 'textarea' })).toHaveValue(
+        'Bake until dark.',
+      );
+      click('Save recipe');
+      await waitFor(() => expect(calls.some((c) => c.path === '/api/imports/j1/save')).toBe(true));
+      expect(sentPhotos(calls, '/api/imports/j1/save')).toEqual([['p-whisk'], []]);
+    });
+
+    it('takes only the photos of the answer', async () => {
+      open({ [MAKE]: () => [200, made({ duplicates: [], draft_problem: 'not to be taken' })] });
+      await screen.findByRole('button', { name: 'Move photo 1 of step 2' });
+      move('photo 1 of step 2', AS_MAIN);
+      await waitFor(() => expect(mainPhoto().getByRole('img')).toBeInTheDocument());
+      expect(screen.queryByText(/not to be taken/i)).toBeNull();
+    });
+
+    const suggested = '/api/imports/j1/suggested-photo?v=dish';
+    it.each([
+      [
+        'its photo',
+        { photo_url: '/api/imports/j1/photo?v=old' },
+        'Replace the recipe’s photo? The one it has is deleted, not kept anywhere.',
+      ],
+      [
+        'one suggested',
+        { suggested_photo_url: suggested },
+        'Use this as the recipe’s photo? The one suggested for it is deleted, not kept anywhere.',
+      ],
+      [
+        'both',
+        { photo_url: '/api/imports/j1/photo?v=old', suggested_photo_url: suggested },
+        'Replace the recipe’s photo? The one it has and the one suggested for it are deleted, not kept anywhere.',
+      ],
+    ])('asks before %s is deleted', async (_, fields, question) => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      const calls = open({ [MAKE]: () => [200, made()] }, job([WHISK, BAKE], fields));
+      await screen.findByRole('button', { name: 'Move photo 1 of step 2' });
+      move('photo 1 of step 2', AS_MAIN);
+      expect(confirm).toHaveBeenCalledExactlyOnceWith(question);
+      expect(calls.some((c) => c.method === 'POST')).toBe(false);
+      expect(step(2).getByRole('img')).toBeInTheDocument();
+
+      confirm.mockReturnValue(true);
+      click('Move photo 1 of step 2');
+      await waitFor(() => expect(step(2).queryByRole('img')).toBeNull());
+      expect(mainPhoto().getByRole('img')).toHaveAttribute('src', PHOTO);
+      expect(screen.queryByRole('group', { name: 'Suggested photo' })).toBeNull();
+    });
+
+    it('says why it could not be, on its step, and keeps it there', async () => {
+      open({ [MAKE]: () => [404, { detail: 'no such photo' }] });
+      await screen.findByRole('button', { name: 'Move photo 1 of step 2' });
+      move('photo 1 of step 2', AS_MAIN);
+      expect(await step(2).findByRole('alert')).toHaveTextContent(
+        'Could not change the photo: no such photo.',
+      );
+      expect(step(2).getByRole('img')).toBeInTheDocument();
+      expect(screen.getByText('No photo yet.')).toBeInTheDocument();
+    });
+
+    it('is offered in a recipe of one step, and for a photo on no step', async () => {
+      const [first] = job().draft!.steps!;
+      open(
+        { [MAKE]: () => [200, made()] },
+        job([WHISK, { ...BAKE, accepted: true }], {
+          draft: { title: 'Test honey cake', steps: [first!] },
+        }),
+      );
+      const lone = await screen.findByRole('combobox', { name: 'Where to move photo 1 of step 1' });
+      expect(within(lone).getAllByRole('option')).toHaveLength(2); // "Move to…" and this
+      move('photo 1 of those on no step', AS_MAIN);
+      await waitFor(() => expect(screen.queryByText('Photos on no step')).toBeNull());
+      expect(screen.queryByText('A photo you chose to use is on no step.')).toBeNull();
+      expect(screen.getByRole('group', { name: 'Step photos' })).toHaveFocus();
+    });
+  });
+
   it('are spoken of before the original is read again, once one is used', () => {
     const used = [{ ...WHISK, accepted: true }, BAKE];
     const of = (media_type: string, photos = used) =>

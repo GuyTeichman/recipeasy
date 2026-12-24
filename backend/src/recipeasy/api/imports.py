@@ -783,6 +783,21 @@ def accept_import_step_photo(request: Request, conn: Connection, job_id: str, ph
     return _job_out(request, conn, job_id)
 
 
+@router.post('/{job_id}/step-photos/{photo_id}/make-import-photo', dependencies=[Owner], responses=NOT_FOUND | CONFLICT)
+def make_step_photo_import_photo(
+    request: Request, conn: Connection, data_dir: DataDir, job_id: str, photo_id: str
+) -> ImportJobOut:
+    """Use a photo suggested for a step, accepted or not, as the import's photo instead (#437): it is saved with the
+    recipe, and is on no step any more. The photo the import had, and one still offered for it, are deleted.
+
+    As accepting one, it leaves the draft and `updated_at` alone: edits not yet saved stand. 404 if there is none; 409
+    once saved.
+    """
+    for replaced in imports_repo.make_step_photo_main(conn, job_id, photo_id):
+        photos.remove(data_dir, replaced)  # only now that nothing refers to it
+    return _job_out(request, conn, job_id)
+
+
 @router.delete(
     '/{job_id}/step-photos/{photo_id}', dependencies=[Owner], status_code=204, responses=NOT_FOUND | CONFLICT
 )

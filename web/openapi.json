@@ -5961,6 +5961,78 @@
         }
       }
     },
+    "/api/imports/{job_id}/step-photos/{photo_id}/make-import-photo": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Make Step Photo Import Photo",
+        "description": "Use a photo suggested for a step, accepted or not, as the import's photo instead (#437): it is saved with the\nrecipe, and is on no step any more. The photo the import had, and one still offered for it, are deleted.\n\nAs accepting one, it leaves the draft and `updated_at` alone: edits not yet saved stand. 404 if there is none; 409\nonce saved.",
+        "operationId": "make_step_photo_import_photo",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          },
+          {
+            "name": "photo_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Photo Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportJobOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/imports/{job_id}/variant-proposal": {
       "post": {
         "tags": [

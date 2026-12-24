@@ -6,6 +6,7 @@ The happy paths are flows (`integration/test_flow_import_step_photos.py`); these
 
 import io
 import json
+import sqlite3
 import threading
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -167,6 +168,101 @@ def test_a_dismissed_photo_is_deleted_accepted_or_not_and_again_is_fine(client, 
     assert client.delete(url).status_code == 204
     assert files(data_dir) == 1
     assert client.delete(url).status_code == 204
+
+
+# ---- one is the dish itself: it becomes the import's photo (#437) ----
+
+
+def make_main(client, job, photo, status=200):
+    url = f'/api/imports/{job["id"]}/step-photos/{photo["id"]}/make-import-photo'
+    return answer(client.post(url), status)
+
+
+def on_disk(data_dir) -> set[str]:
+    return {f'photos/{path.name}' for path in (data_dir / 'photos').iterdir()}
+
+
+def put_photo(client, job) -> dict:
+    sent = {'file': ('dish.png', drawn((30, 180, 30)), 'image/png')}
+    return answer(client.put(f'/api/imports/{job["id"]}/photo', files=sent))
+
+
+@pytest.mark.parametrize('accepted', [False, True])
+@pytest.mark.parametrize('suggested', [False, True])
+@pytest.mark.parametrize('has_photo', [False, True])
+def test_a_step_photo_becomes_the_imports_photo_in_place_of_any_other(
+    client, extractor, conn, data_dir, accepted, suggested, has_photo
+):
+    extractor.replies = [ok(recipes(TWO | ({'photo': BOX} if suggested else {})))]
+    job = read(client, upload(client))
+    first, second = job['step_photos']
+    if accepted:
+        accept_all(client, job)
+    if has_photo:
+        put_photo(client, job)
+    before = imports_repo.get_job(conn, job['id'])
+    assert (before.photo is not None, before.suggested_photo is not None) == (has_photo, suggested)
+    chosen, kept = (photo.path for photo in before.step_photos)
+    assert files(data_dir) == 2 + suggested + has_photo
+
+    out = make_main(client, job, first)
+
+    after = imports_repo.get_job(conn, job['id'])
+    assert (after.photo, after.suggested_photo, after.suggested_photo_note) == (chosen, None, None)
+    assert [photo.path for photo in after.step_photos] == [kept]
+    assert on_disk(data_dir) == {chosen, kept}
+    assert client.get(out['photo_url']).content == (data_dir / chosen).read_bytes()
+    assert out['suggested_photo_url'] is None and out['suggested_photo_note'] is None
+    assert out['step_photos'] == [second | {'accepted': accepted}]
+    assert placed(out) == [[], [second['id']]]
+    # As accepting one, it leaves the draft's version alone, so what the cook has typed stands.
+    assert out['updated_at'] == job['updated_at'] and out['status'] == 'review'
+    assert answer(client.get(f'/api/imports/{job["id"]}')) == out
+
+    recipe = answer(client.post(f'/api/imports/{job["id"]}/save', json=save_body([], [second['id']])), 201)
+    assert client.get(recipe['photo_url']).content == (data_dir / chosen).read_bytes()
+    assert [len(step['photos']) for step in recipe['steps']] == [0, int(accepted)]
+    assert on_disk(data_dir) == ({chosen, kept} if accepted else {chosen})
+
+
+def test_a_photo_on_no_step_can_become_the_imports_photo_and_no_longer_stops_a_save(client, data_dir):
+    job = read(client, upload(client))
+    first, second = job['step_photos']
+    accept_all(client, job, first['id'])
+    draft = job['draft'] | {'steps': job['draft']['steps'][1:]}
+    answer(client.put(f'/api/imports/{job["id"]}/draft', json=draft))
+    make_main(client, job, first)
+    recipe = answer(client.post(f'/api/imports/{job["id"]}/save', json=save_body([second['id']])), 201)
+    assert recipe['photo_url'] is not None and files(data_dir) == 1
+
+
+def test_making_a_step_photo_the_imports_photo_is_refused_when_gone_foreign_or_saved(client, extractor, data_dir):
+    extractor.replies *= 2
+    job, other = read(client, upload(client)), read(client, upload(client, drawn((30, 30, 220))))
+    first, second = job['step_photos']
+    make_main(client, job, other['step_photos'][0], 404)
+    make_main(client, {'id': 'none'}, first, 404)
+    made = make_main(client, job, first)
+    make_main(client, job, first, 404)  # pressed again in another window: the photo it made stands
+    assert answer(client.get(f'/api/imports/{job["id"]}')) == made
+    assert answer(client.get(f'/api/imports/{other["id"]}')) == other
+    assert files(data_dir) == 4
+    answer(client.post(f'/api/imports/{job["id"]}/save', json=save_body([], [])), 201)
+    make_main(client, job, second, 409)
+    assert files(data_dir) == 3
+
+
+def test_a_failure_to_make_one_the_imports_photo_changes_nothing(client, extractor, conn, data_dir):
+    extractor.replies = [ok(recipes(TWO | {'photo': BOX}))]
+    job = read(client, upload(client))
+    put_photo(client, job)
+    before, on_disk_before = imports_repo.get_job(conn, job['id']), on_disk(data_dir)
+    # The import's row cannot be written: the step photo's, dropped in the same transaction, must come back.
+    conn.execute("CREATE TRIGGER broken BEFORE UPDATE ON import_job BEGIN SELECT RAISE(ABORT, 'invented'); END")
+    with pytest.raises(sqlite3.IntegrityError, match='invented'):
+        make_main(client, job, job['step_photos'][0])
+    assert imports_repo.get_job(conn, job['id']) == before
+    assert on_disk(data_dir) == on_disk_before and len(on_disk_before) == 4
 
 
 # ---- the draft says which step ----

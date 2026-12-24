@@ -5,6 +5,7 @@ import {
   acceptImportStepPhotos,
   dismissImportStepPhoto,
   getGetImportQueryKey,
+  makeStepPhotoImportPhoto,
 } from '../api/generated/recipeasy';
 import type { ImportJobOut, ImportStepPhotoOut } from '../api/generated/recipeasy.schemas';
 import { sentence } from '../recipe-form/draft';
@@ -12,6 +13,19 @@ import { photoErrorText } from '../recipe-form/photoChanges';
 import { movePhoto, type Placement } from './stepPhotos';
 
 export const REMOVE_STEP_PHOTO_QUESTION = 'Remove this photo? It is deleted, not kept anywhere.';
+
+/** What is asked before a step photo becomes the recipe's (#437), or null if that deletes nothing. */
+function replaceMainQuestion(job: ImportJobOut): string | null {
+  const suggested = Boolean(job.suggested_photo_url);
+  if (job.photo_url) {
+    return suggested
+      ? 'Replace the recipe’s photo? The one it has and the one suggested for it are deleted, not kept anywhere.'
+      : 'Replace the recipe’s photo? The one it has is deleted, not kept anywhere.';
+  }
+  return suggested
+    ? 'Use this as the recipe’s photo? The one suggested for it is deleted, not kept anywhere.'
+    : null;
+}
 
 /** The place of the photos on no step, as a step's key is the place of its own. */
 export const NO_STEP = 'none';
@@ -21,9 +35,11 @@ export const photosId = (place: string) => `step-photos-${place}`;
 const NO_PHOTOS: ImportStepPhotoOut[] = [];
 
 /**
- * The photos suggested for an import's steps (#310). Using or dismissing one is stored at once, and only
- * `step_photos` is taken from the answer, so what the cook has typed stands. Which step a photo is on
- * is part of the review: stored with "Keep for later" and "Save recipe".
+ * The photos suggested for an import's steps (#310). Using or dismissing one, or making it the recipe's
+ * own (#437), is stored at once, and only the photos are taken from the answer, so what the cook has
+ * typed stands. Which step a photo is on is part of the review: stored with "Keep for later" and "Save
+ * recipe". The id of one that is gone may stay in the placement, where it counts for nothing (`photosOn`):
+ * taken out, it would read as an edit not yet saved.
  */
 export function useStepPhotos(job: ImportJobOut, initial: Placement) {
   const queryClient = useQueryClient();
@@ -46,13 +62,15 @@ export function useStepPhotos(job: ImportJobOut, initial: Placement) {
     document.getElementById(photosId(place))?.focus();
   });
 
-  const setPhotos = async (change: (was: ImportStepPhotoOut[]) => ImportStepPhotoOut[]) => {
+  const store = async (change: (was: ImportJobOut) => Partial<ImportJobOut>) => {
     // A reload of the import already on its way must not put the photos back as they were.
     await queryClient.cancelQueries({ queryKey });
     queryClient.setQueryData<ImportJobOut>(queryKey, (was) =>
-      was === undefined ? was : { ...was, step_photos: change(was.step_photos ?? NO_PHOTOS) },
+      was === undefined ? was : { ...was, ...change(was) },
     );
   };
+  const setPhotos = (change: (was: ImportStepPhotoOut[]) => ImportStepPhotoOut[]) =>
+    store((was) => ({ step_photos: change(was.step_photos ?? NO_PHOTOS) }));
 
   const run = async (doing: string, did: string, place: string, action: () => Promise<void>) => {
     setBusy(doing);
@@ -102,6 +120,25 @@ export function useStepPhotos(job: ImportJobOut, initial: Placement) {
         await dismissImportStepPhoto(job.id, photo.id);
         await setPhotos((was) => was.filter((other) => other.id !== photo.id));
       });
+    },
+    /** Make one the recipe's own photo, on no step (#437), asking first when that deletes another. */
+    makeMain: async (photoId: string, which: string, place: string) => {
+      const question = replaceMainQuestion(job);
+      if (question !== null && !window.confirm(question)) return;
+      await run(
+        'Using the photo as the recipe’s…',
+        sentence(`${which} is now the recipe’s photo`),
+        place,
+        async () => {
+          const out = await makeStepPhotoImportPhoto(job.id, photoId);
+          await store(() => ({
+            photo_url: out.photo_url,
+            suggested_photo_url: out.suggested_photo_url,
+            suggested_photo_note: out.suggested_photo_note,
+            step_photos: out.step_photos,
+          }));
+        },
+      );
     },
     move: (photoId: string, which: string, toStepKey: string, toStepNumber: number) => {
       setPlacement((was) => movePhoto(was, photos, photoId, toStepKey));
