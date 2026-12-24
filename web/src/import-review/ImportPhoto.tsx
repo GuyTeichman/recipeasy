@@ -64,6 +64,12 @@ export function ImportPhoto({
   const url = job.photo_url ?? null;
   const suggested = job.suggested_photo_url ?? null;
   const note = job.suggested_photo_note ?? null;
+  // Changed from here or from a step (#437): what an earlier try failed with is about a photo that is gone.
+  const [shown, setShown] = useState(url);
+  if (shown !== url) {
+    setShown(url);
+    setError(null);
+  }
 
   const upload = async (file: File) => {
     setBusy('upload');

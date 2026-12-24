@@ -1128,8 +1128,8 @@ def test_a_draft_put_keeps_an_image_url_and_clears_the_problem(app, client):
 def test_every_import_route_runs_in_the_threadpool():
     routes = [route for route in imports_api.router.routes if isinstance(route, APIRoute)]
     assert (
-        len(routes) == 22
-    )  # 12, the review photo's three, the suggested photo's three (#220) and the step photos' four (#310)
+        len(routes) == 23
+    )  # 12, the review photo's three, the suggested photo's three (#220) and the step photos' five (#310, #437)
     for route in routes:
         assert not inspect.iscoroutinefunction(route.endpoint), route.name
 
