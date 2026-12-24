@@ -2,8 +2,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import {
   createIngredient,
+  getListAllVariantsQueryKey,
   getListIngredientsQueryKey,
   getListRecipesQueryKey,
+  listAllVariants,
   listIngredients,
   listRecipes,
 } from '../api/generated/recipeasy';
@@ -46,15 +48,21 @@ export function rank<T>(
 
 /**
  * The catalogue for the recipe form, through the API. The API has no search endpoint, so this keeps
- * the ingredient and recipe lists in the query cache and filters them here; the picker's pause
- * before searching keeps that cheap. `excludeRecipeId` keeps a recipe from being its own sub-recipe.
+ * the ingredient, recipe and variant lists in the query cache and filters them here; the picker's
+ * pause before searching keeps that cheap. `excludeRecipeId` keeps a recipe from being its own
+ * sub-recipe, itself or as one of its variants. `variants` offers recipes' variants too: for a form
+ * that also shows and changes which variant a line uses (`subRecipeVariant`).
  */
-export function useCatalogue(excludeRecipeId?: string): Catalogue {
+export function useCatalogue(
+  excludeRecipeId?: string,
+  { variants: withVariants = false }: { variants?: boolean } = {},
+): Catalogue {
   const queryClient = useQueryClient();
   return useMemo(
     () => ({
+      offersVariants: withVariants,
       search: async (query: string): Promise<SearchResult[]> => {
-        const [ingredients, recipes] = await Promise.all([
+        const [ingredients, recipes, variants] = await Promise.all([
           queryClient.fetchQuery({
             queryKey: getListIngredientsQueryKey(),
             queryFn: ({ signal }) => listIngredients({ signal }),
@@ -65,6 +73,18 @@ export function useCatalogue(excludeRecipeId?: string): Catalogue {
             queryFn: ({ signal }) => listRecipes({ signal }),
             staleTime: STALE_MS,
           }),
+          withVariants
+            ? queryClient
+                .fetchQuery({
+                  queryKey: getListAllVariantsQueryKey(),
+                  queryFn: ({ signal }) => listAllVariants({ signal }),
+                  staleTime: STALE_MS,
+                  // Not tried again: the other results would wait for it.
+                  retry: false,
+                })
+                // Without the variants, the ingredients and recipes are still worth offering.
+                .catch(() => [])
+            : [],
         ]);
         const ingredientItems = rank(
           ingredients,
@@ -80,10 +100,23 @@ export function useCatalogue(excludeRecipeId?: string): Catalogue {
         const recipeItems = rank(
           recipes.filter((r) => r.id !== excludeRecipeId),
           query,
-          (r) => [r.title],
+          (r) => [r.title, ...r.aliases],
           (r) => r.title,
         ).map((r): LineItem => ({ kind: 'recipe', id: r.id, name: r.title }));
-        return [...ingredientItems, ...recipeItems];
+        // By its name and its base's together too: a variant of a ganache may be called just "Vegan".
+        const variantItems = rank(
+          variants.filter((v) => v.recipe_id !== excludeRecipeId && v.problem !== 'unreadable'),
+          query,
+          (v) => [v.name, `${v.name} ${v.base_title}`, `${v.base_title} ${v.name}`],
+          (v) => `${v.base_title} ${v.name}`,
+        ).map((v): SearchResult => ({
+          kind: 'recipe',
+          id: v.recipe_id,
+          name: v.base_title,
+          variantId: v.id,
+          variantName: v.name,
+        }));
+        return [...ingredientItems, ...recipeItems, ...variantItems];
       },
       createIngredient: async (name: string): Promise<LineItem> => {
         const created = await createIngredient({ name });
@@ -91,6 +124,6 @@ export function useCatalogue(excludeRecipeId?: string): Catalogue {
         return { kind: 'ingredient', id: created.id, name: created.name };
       },
     }),
-    [queryClient, excludeRecipeId],
+    [queryClient, excludeRecipeId, withVariants],
   );
 }

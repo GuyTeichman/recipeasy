@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Choosing what an ingredient line uses, in a recipe, a draft or a variant, now finds a recipe's variants: type "vegan ganache", or "ganache", and pick "Ganache (Vegan ganache)" for the line. Before, a variant could be chosen only after picking its base recipe, from the line's "Variant" list, and searching for it by name found nothing. Picking "Ganache (recipe)" there means the ganache itself: a line that used a variant no longer does.
+- The same search, and the one in an import's review, finds a recipe by its other names.
+
 ## [0.6.0] - 2026-12-23
 
 ### Added
