@@ -6,7 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- An ingredient line in the recipe form, the variant editor and an import's review is a compact card of two rows (#375): amount, unit and ingredient, then the prep note and "Optional". About five lines fit on a phone's screen, where one did. Size, group, moving and removing are behind the line's "⋯"; a size you set there is said on the card.
+- "Add group heading" starts a group of ingredients, and headings stand above their lines in the recipe form, to rename or remove in place. Moving a line past a heading puts it in the group on the other side, and a new line joins the last group (#375).
+- Typing "250 g" as an amount sets the unit, unless you chose one, and the "= 250 g" under an amount shows only where it says something the amount does not (#375).
+- Ingredients can be entered by keyboard (#375): a new line takes the focus, the arrow keys go through the matches, and Enter picks one. Enter in the ingredient box no longer saves the recipe.
+- The ingredient search puts an exact name first, or another name that is exact, then names that start with what you typed, and says which other name matched: "milk" gives "Whole milk · also milk". A recipe's variants are found by its other names too (#375).
+
 ### Fixed
+- An import's similar ingredients read "Lemon juice · 75% alike"; the space after the name was missing.
 - Choosing what an ingredient line uses, in a recipe, a draft or a variant, now finds a recipe's variants: type "vegan ganache", or "ganache", and pick "Ganache (Vegan ganache)" for the line. Before, a variant could be chosen only after picking its base recipe, from the line's "Variant" list, and searching for it by name found nothing. Picking "Ganache (recipe)" there means the ganache itself: a line that used a variant no longer does.
 - The same search, and the one in an import's review, finds a recipe by its other names.
 
