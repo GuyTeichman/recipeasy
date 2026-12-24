@@ -7,12 +7,16 @@ reads it: the stored recipe, its view, its scaled view, and search.
 """
 
 import io
+import re
 from functools import partial
 
 import pytest
 from flows import EGG, FLOUR, form_line, get, post, put, review_body, serve_image, serve_page, shown_amount, texts
 from images import encode
+from model_fakes import FakeExtractor, card, ok
 from PIL import Image
+
+from recipeasy.fetcher import FetchError
 
 # An invented loaf with schema.org data: two lines, one step.
 LOAF_PAGE = (
@@ -214,6 +218,96 @@ def test_the_pages_own_photo_is_offered_and_once_accepted_saved_with_the_recipe(
     with Image.open(io.BytesIO(client.get(recipe['photo_url']).content)) as saved:
         assert saved.size == (90, 60)
     assert [p.stem for p in (data_dir / 'photos').iterdir()] == [version]
+
+
+# Two invented pages with no recipe data, in the shapes real ones have (#433). A blog's: its photo in og:image, and in
+# its article's data by reference.
+BLOG_PAGE = """<html><head><meta property="og:image" content="https://cdn.example.com/honey-slice.jpg" />
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [
+{"@type": "Article", "headline": "Invented honey slice", "image": {"@id": "https://example.com/slice#primaryimage"}},
+{"@type": "ImageObject", "@id": "https://example.com/slice#primaryimage", "url": "https://cdn.example.com/graph.jpg"}
+]}</script></head><body><h1>Invented honey slice</h1><img src="/lead.jpg"><h2>Ingredients</h2>
+<ul><li>200 g flour</li><li>3 eggs</li><li>100 g honey</li></ul>
+<h2>Method</h2><ol><li>Whisk the eggs and honey.</li><li>Fold in the flour and bake.</li></ol></body></html>"""
+# A news site's, in Hebrew: og:image without an address, none in its data, its photos only in the article. The rules
+# find no recipe in it, so only a model drafts it.
+NEWS_PAGE = """<html><head><meta property="og:image" data-next-head=""/><meta name="twitter:image" data-next-head=""/>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "NewsArticle",
+"headline": "עוגת דבש מומצאת"}</script></head><body><img src="/masthead.png"><h1>עוגת דבש מומצאת</h1>
+<p>עוגה פשוטה שהמצאנו לבדיקה.</p><img src="/icon.png" width="24" height="24"><img src="/images/cake.jpg">
+<p>מערבבים הכול ואופים.</p><img src="/images/slice.jpg"></body></html>"""
+
+
+def photo_fetcher(asked, fail=False):
+    """`serve_image`, noting each address asked for in `asked`; with `fail`, a site that has no photo."""
+    serve = serve_image(encode(Image.new('RGB', (90, 60), (200, 150, 90)), 'JPEG'))
+
+    def fetch(url):
+        asked.append(url)
+        if fail:
+            raise FetchError('the site answered with status 404')
+        return serve(url)
+
+    return fetch
+
+
+@pytest.mark.parametrize(
+    ('page', 'photo', 'drafted'),
+    [
+        (BLOG_PAGE, 'https://cdn.example.com/honey-slice.jpg', True),
+        (NEWS_PAGE, 'https://example.com/images/cake.jpg', False),
+    ],
+    ids=['blog', 'news'],
+)
+def test_a_page_without_recipe_data_offers_its_photo_and_a_model_reading_keeps_it(
+    app, client, data_dir, page, photo, drafted
+):
+    asked = []
+    app.state.fetch_page = serve_page(page.encode())
+    app.state.fetch_image = photo_fetcher(asked)
+    app.state.extractor = FakeExtractor(replies=[ok(card())])
+
+    job = post(client, '/api/imports/url', {'url': 'https://example.com/slice'})
+
+    assert asked == [photo]
+    assert (job['draft'] is not None) == drafted
+    assert job['photo_url'] is None and job['suggested_photo_note'] is None
+    offered = job['suggested_photo_url']
+    with Image.open(io.BytesIO(client.get(offered).content)) as shown:
+        assert shown.size == (90, 60)
+
+    # Read with a model (which translates it): the draft is replaced, the photo is still offered, and saved once used.
+    read = post(client, f'/api/imports/{job["id"]}/extract?replace=true', None, status=200)
+    assert read['draft']['title'] == 'Invented honey cake'
+    assert (read['suggested_photo_url'], read['suggested_photo_note']) == (offered, None)
+    assert asked == [photo]  # not fetched again
+    post(client, f'/api/imports/{job["id"]}/suggested-photo/accept', None, status=200)
+    flour, eggs, _ = read['draft']['lines']
+    body = review_body(read['draft'], [form_line(flour, ingredient_id=FLOUR), form_line(eggs, ingredient_id=EGG)])
+    recipe = post(client, f'/api/imports/{job["id"]}/save', body)
+    version = offered.rsplit('v=', 1)[1]
+    assert get(client, f'/api/recipes/{recipe["id"]}/view')['photo_url'].endswith(f'v={version}')
+    assert [p.stem for p in (data_dir / 'photos').iterdir()] == [version]
+
+
+def test_a_page_without_any_photo_offers_none_and_says_nothing(app, client):
+    asked = []
+    app.state.fetch_page = serve_page(re.sub('<img[^>]*>', '', NEWS_PAGE).encode())
+    app.state.fetch_image = photo_fetcher(asked)
+    job = post(client, '/api/imports/url', {'url': 'https://example.com/slice'})
+    assert asked == [] and job['status'] == 'review'
+    assert (job['suggested_photo_url'], job['suggested_photo_note']) == (None, None)
+
+
+def test_a_photo_a_page_without_recipe_data_fails_to_give_leaves_a_note(app, client):
+    app.state.fetch_page = serve_page(BLOG_PAGE.encode())
+    app.state.fetch_image = photo_fetcher([], fail=True)
+    job = post(client, '/api/imports/url', {'url': 'https://example.com/slice'})
+    assert job['status'] == 'review' and job['draft']['title'] == 'Invented honey slice'
+    assert job['suggested_photo_url'] is None
+    assert job['suggested_photo_note'] == (
+        "The page's own photo could not be offered: the site answered with status 404."
+    )
 
 
 def test_a_draft_holding_a_stale_number_beside_edited_text_still_cannot_save_it(client, job):

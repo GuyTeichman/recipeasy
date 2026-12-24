@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- An import from a web page whose recipe data names no photo, or that has no recipe data, now offers the page's own (#433): the one the page names for link previews or in its article's data, else the first photo in the article above the method. A photo that shows a step is not taken for the dish's.
+
 ## [0.7.0] - 2026-12-24
 
 ### Changed

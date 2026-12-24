@@ -22,7 +22,15 @@ from recipeasy.domain.html_text import strip_html
 from recipeasy.domain.limits import MAX_URL
 from recipeasy.domain.names import fold
 
-__all__ = ['MAX_PHOTOS', 'MAX_PHOTOS_PER_STEP', 'Article', 'ArticlePhoto', 'match_step_photos', 'read_article']
+__all__ = [
+    'MAX_PHOTOS',
+    'MAX_PHOTOS_PER_STEP',
+    'Article',
+    'ArticlePhoto',
+    'match_step_photos',
+    'photo_address',
+    'read_article',
+]
 
 MAX_PHOTOS_PER_STEP = 6
 MAX_PHOTOS = 40  # offered for one recipe
@@ -66,12 +74,17 @@ _CARD = re.compile(
     re.IGNORECASE,
 )
 # "Step 3", "3.", "3) Shape the buns": a heading for one step. "3 tips for soft buns" is not.
-_STEP_HEADING = re.compile(r'step\s*\d{1,2}\b|\d{1,2}\s*(?:[.:)]|$)', re.IGNORECASE)
-_METHOD_SECTION = re.compile(r'\b(?:how to make|steps?|instructions|method|directions)\b', re.IGNORECASE)
+_STEP_HEADING = re.compile(r'(?:step|שלב)\s*\d{1,2}\b|\d{1,2}\s*(?:[.:)]|$)', re.IGNORECASE)
+# In English and Hebrew, as are the other sections' names.
+_METHOD_SECTION = re.compile(
+    r'\b(?:how to make|steps?|instructions|method|directions|אופן ה?הכנה|הוראות|שלבי|ה?שלבים|איך מכינים)\b',
+    re.IGNORECASE,
+)
 # Headings of sections whose photos show no step, unless the heading also says how the dish is made.
 _OTHER_SECTION = re.compile(
     r'\b(?:ingredients|tips?|faqs?|questions|variations?|substitut\w+|stor(?:e|ing|age)|serve with|serving|why'
-    r'|related|more|similar|equipment|options|leftovers|need|goes? in(?:to)?|players|shopping|before you|ahead)\b',
+    r'|related|more|similar|equipment|options|leftovers|need|goes? in(?:to)?|players|shopping|before you|ahead'
+    r'|ה?(?:מצרכים|מרכיבים|רכיבים|טיפים|טיפ|שאלות|וריאציות|אחסון|הגשה|קשורים|נוספים|דומים|ציוד|קניות)|עוד)\b',
     re.IGNORECASE,
 )
 # "Pro tip: ...", "Tip 2 - ...", but not "Tip in the flour".
@@ -89,6 +102,8 @@ _NOT_INTRODUCTION = re.compile(
     re.IGNORECASE,
 )
 _SENTENCE_END = re.compile(r'[.!?…][\W_]*$')
+# An address that names an image file, in its path or, through a resizer, its query; a tracking pixel's seldom does.
+_PHOTO_NAME = re.compile(r'\.(?:jpe?g|png|webp)\b', re.IGNORECASE)
 _SIZE_IN_NAME = re.compile(r'-(\d{2,4})x(\d{2,4})\.\w{3,4}$')
 
 
@@ -110,10 +125,12 @@ class ArticlePhoto:
 
 @dataclass(frozen=True)
 class Article:
-    """What a page's article says: its introduction (paragraphs parted by a blank line), and its photos in order."""
+    """What a page's article says: its introduction (paragraphs parted by a blank line), its photos that may show a
+    step, in order, and the address of the first photo it shows at all, likely the dish's (#433)."""
 
     introduction: str | None
     photos: list[ArticlePhoto]
+    first_photo: str | None = None
 
 
 @dataclass
@@ -246,22 +263,27 @@ def _photo_url(values: dict[str, str], base_url: str) -> str | None:
     # A lazily loaded image names its photo in a data attribute, its src holding a placeholder.
     sources = [values.get(name, '') for name in ('data-lazy-src', 'data-src', 'data-original', 'src')]
     sources += [_largest(values.get(name, '')) for name in ('data-lazy-srcset', 'data-srcset', 'srcset')]
-    for source in sources:
-        if not source.strip() or len(source) > MAX_URL:
-            continue
-        try:
-            url = urldefrag(urljoin(base_url, source.strip())).url
-            parts = urlsplit(url)
-            named = parts.scheme in ('http', 'https') and parts.hostname and parts.username is None
-            usable = named and parts.port != 0
-        except ValueError:  # not an address, or its port is no port
-            continue
-        path = url.partition('?')[0].lower()
-        size = _SIZE_IN_NAME.search(path[-20:])
-        if size and (int(size[1]) < _MIN_WIDTH or int(size[2]) < _MIN_HEIGHT):
-            continue
-        if usable and url.isprintable() and ' ' not in url and not path.endswith(('.svg', '.gif')):
-            return url
+    return next(filter(None, (photo_address(source, base_url) for source in sources)), None)
+
+
+def photo_address(source: str, base_url: str) -> str | None:
+    """The absolute address `source` gives on the page at `base_url`; None if it is not a plain http(s) one, or its
+    name says it is no photo (a drawing, an animation, a thumbnail)."""
+    if not source.strip() or len(source) > MAX_URL:
+        return None
+    try:
+        url = urldefrag(urljoin(base_url, source.strip())).url
+        parts = urlsplit(url)
+        named = parts.scheme in ('http', 'https') and parts.hostname and parts.username is None
+        usable = named and parts.port != 0
+    except ValueError:  # not an address, or its port is no port
+        return None
+    path = url.partition('?')[0].lower()
+    size = _SIZE_IN_NAME.search(path[-20:])
+    if size and (int(size[1]) < _MIN_WIDTH or int(size[2]) < _MIN_HEIGHT):
+        return None
+    if usable and url.isprintable() and ' ' not in url and not path.endswith(('.svg', '.gif')):
+        return url
     return None
 
 
@@ -292,7 +314,7 @@ def read_article(document: str, base_url: str) -> Article:
     except (ValueError, AssertionError, IndexError):  # html.parser on hostile input; what was read is kept
         pass
     parser.end_text()
-    return Article(_introduction(parser.blocks), _photos(parser.blocks))
+    return Article(_introduction(parser.blocks), _photos(parser.blocks), _first_photo(parser.blocks))
 
 
 def _introduction(blocks: list[_Block]) -> str | None:
@@ -364,6 +386,41 @@ def _photos(blocks: list[_Block]) -> list[ArticlePhoto]:
     with_photos = [section for section in sections if any(block.kind == 'photo' for block in section.blocks)]
     first = next((i for i, section in enumerate(with_photos) if section.is_method), 0)
     return [photo for section in with_photos[first:] for photo in _section_photos(section)]
+
+
+def _first_photo(blocks: list[_Block]) -> str | None:
+    """The first photo after the article's main heading and before its method or recipe card, not in a section named
+    for something else.
+
+    As in `_introduction`, another main heading starts anew while little was read: the first was the site's name.
+    One that may as well name a section leaves it unclear which photo is the article's: none is taken.
+    """
+    photo: str | None = None
+    left_out: int | None = None  # the level of the heading that opened a section left out
+    started = False
+    length = 0
+    for block in blocks:
+        method = block.kind == 'heading' and (_STEP_HEADING.match(block.text) or _METHOD_SECTION.search(block.text))
+        other = block.kind == 'heading' and not method and _OTHER_SECTION.search(block.text)
+        if block.tag == 'h1':
+            if started and (method or other or length >= _MIN_INTRODUCTION):
+                return None  # or it is another article's, and this one shows no photo
+            photo, left_out, started, length = None, None, True, 0
+        elif not started:
+            continue
+        elif method or block.kind == 'card':
+            break
+        elif block.kind == 'heading':
+            level = _HEADINGS[block.tag]
+            if left_out is None or level <= left_out:
+                left_out = level if other else None
+        elif block.kind == 'photo' and photo is None and left_out is None and _PHOTO_NAME.search(block.url):
+            photo = block.url
+        elif block.kind == 'text' and block.item is None:  # a list may be the site's menu
+            length += len(block.text)
+        if length >= _MIN_INTRODUCTION and photo is not None:
+            break
+    return photo
 
 
 def _section_photos(section: _Section) -> Iterable[ArticlePhoto]:
