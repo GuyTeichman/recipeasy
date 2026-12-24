@@ -7,7 +7,7 @@ reads everything again. Only a real worker, behind a real proxy, shows the whole
 from collections.abc import Iterator
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import Thread
+from threading import Event, Thread
 
 import httpx
 import pytest
@@ -28,11 +28,15 @@ BLANK_STEP = ('duration_s', 'temperature', 'temperature_unit')
 
 @dataclass
 class Proxy:
-    """A proxy in front of `server`: its address, and whether it finds the server down."""
+    """A proxy in front of `server`: its address, and whether it finds the server down.
+
+    While `variants_sent` is set to an event, an answer listing a recipe's variants waits for it.
+    """
 
     url: str
     server: Server
     down: bool = False
+    variants_sent: Event | None = None
 
 
 @pytest.fixture
@@ -46,6 +50,8 @@ def proxy(server) -> Iterator[Proxy]:
                 # Without the page's origin, which is the proxy's: the server refuses a POST from any but its own.
                 sent = {k: v for k, v in self.headers.items() if k.lower() not in ('host', 'connection', 'origin')}
                 response = httpx.request(self.command, server.url + self.path, content=body, headers=sent)
+                if state.variants_sent is not None and self.path.endswith('/variants'):
+                    state.variants_sent.wait(5)
             try:
                 self.send_response(response.status_code)
                 for name, value in response.headers.items():
@@ -123,6 +129,7 @@ def test_a_shopping_list_stays_usable_when_reading_it_again_gets_no_answer(page:
     recipe = api.post('/api/recipes', json={'title': 'Invented oat squares', 'lines': lines}).json()['id']
     page.goto(proxy.url)
     wait_until_answered_offline(page, '/api/units')
+    proxy.variants_sent = Event()
     page.goto(f'{proxy.url}/shopping-list?r={recipe}')
     tick = page.get_by_role('checkbox', name='Test sugar')
     expect(tick).to_be_visible()
@@ -131,6 +138,10 @@ def test_a_shopping_list_stays_usable_when_reading_it_again_gets_no_answer(page:
     page.evaluate("window.dispatchEvent(new Event('visibilitychange'))")  # the app is looked at again
     alert = page.get_by_role('alert').filter(has_text='the list')
     expect(alert).to_have_text('Could not update the list; showing it as last loaded.')
+    # An answer from before the server went, only now here, does not say that it is back. Taken for that, it had
+    # everything read again at once, and the list then waited out the gap before the next time (10 s) once it was.
+    with page.expect_response(lambda response: response.url.endswith('/variants') and response.from_service_worker):
+        proxy.variants_sent.set()
     settings = page.locator('.list-settings')
     expect(settings).not_to_have_attribute('open', '')
     expect(page.get_by_role('button', name='Copy as text')).to_be_visible()

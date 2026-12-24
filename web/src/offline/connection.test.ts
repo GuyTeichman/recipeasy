@@ -105,6 +105,59 @@ describe('observeFetch', () => {
   });
 });
 
+describe('an answer to a request sent before one that failed', () => {
+  /** Two requests under way, the first sent first; and what a question asked of the server gets. */
+  function twoUnderWay(health: () => Promise<Response>) {
+    const answers = new Map<string, (response: Response) => void>();
+    const fetchMock = vi.fn<typeof fetch>((input) =>
+      input === '/api/health'
+        ? health()
+        : new Promise((resolve) => answers.set(String(input), resolve)),
+    );
+    const target = { fetch: fetchMock as typeof fetch };
+    observeFetch(target, { onChange: () => undefined });
+    const send = (path: string) => {
+      const answered = target.fetch(path);
+      return async (response: Response) => {
+        answers.get(path)!(response);
+        await answered;
+      };
+    };
+    const first = send('/api/recipes');
+    const second = send('/api/tags');
+    const asked = () => fetchMock.mock.calls.filter(([input]) => input === '/api/health').length;
+    return { first, second, asked };
+  }
+  const down = () => new Response('Bad Gateway', { status: 502 });
+
+  it('does not say that the server is back, but has it asked', async () => {
+    const states: boolean[] = [];
+    const { first, second, asked } = twoUnderWay(async () => down());
+    await second(down());
+    const { unmount } = renderHook(() => states.push(useOffline()));
+    await act(() => first(new Response('[]')));
+    expect(asked()).toBe(1);
+    expect(isOffline()).toBe(true);
+    expect(states).toEqual([true]); // not back for a moment either
+    unmount();
+  });
+
+  it('is followed at once by the server’s own word that it is back', async () => {
+    const { first, second } = twoUnderWay(async () => new Response('{}'));
+    await second(down());
+    await first(new Response('[]'));
+    await vi.waitFor(() => expect(isOffline()).toBe(false));
+  });
+
+  it('does not hold for one sent after it', async () => {
+    const { first, second, asked } = twoUnderWay(async () => down());
+    await first(down());
+    await second(new Response('[]'));
+    expect(isOffline()).toBe(false);
+    expect(asked()).toBe(0);
+  });
+});
+
 describe('watchReachability', () => {
   it('asks the server every so often while offline, and stops once it answers', async () => {
     vi.useFakeTimers();
