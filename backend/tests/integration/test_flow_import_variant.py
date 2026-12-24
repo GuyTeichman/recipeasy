@@ -134,6 +134,8 @@ def test_a_variant_read_beside_its_base_saves_as_a_variant_and_both_are_found(cl
     response = client.delete(f'/api/recipes/{recipe["id"]}/variants/{variant["id"]}')
     assert response.status_code == 204, response.text
     assert originals[0].exists()  # the imports went with the base, not the variant
+    asked = get(client, f'/api/recipes/{recipe["id"]}/deletion')
+    assert (len(asked['imports']), asked['originals'], asked['originals_kept']) == (2, 1, 0)
     response = client.delete(f'/api/recipes/{recipe["id"]}')
     assert response.status_code == 204, response.text
     assert not originals[0].exists()

@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- A recipe can be deleted, with "Delete recipe" at the bottom of its edit page (#340). It asks first, naming what goes with it: its photo, its step photos, and the import it came from with its stored original. While the recipe has variants, or another recipe or variant uses it, the button is off and says which. A recipe saved elsewhere since the page opened is shown again before it can be deleted.
 ### Changed
 - The recipe a variant changes is called "Original" or "the original recipe" on every screen and in messages, where it was "Base recipe" or "the base" (#388). Where a message about an import could mean either that recipe or what was imported, the second is now "the document".
 ### Fixed

@@ -9,6 +9,7 @@ import { justAfter } from '../test/justAfter';
 import { renderApp } from '../test/render';
 import { settled } from '../test/settled';
 import { UNITS } from '../test/units';
+import { reportReachable, resetConnection } from '../offline/connection';
 import {
   lineOut,
   lineView,
@@ -1477,5 +1478,321 @@ describe('other names in the form (#268)', () => {
     await screen.findByRole('list', { name: 'Other names' });
     expect(screen.queryByRole('button', { name: 'Add name' })).not.toBeInTheDocument();
     expect(screen.getByText('At most 10 other names.')).toBeInTheDocument();
+  });
+});
+
+describe('deleting a recipe (#340)', () => {
+  const DELETION = {
+    revision: 1,
+    fingerprint: 'f1',
+    photo: true,
+    step_photos: 2,
+    imports: [],
+    originals: 0,
+    originals_kept: 0,
+    refusal: null as string | null,
+  };
+  const QUESTION =
+    'Delete “Test soda bread”? This cannot be undone.\n\nDeleted with it:\n• its photo\n• 2 step photos';
+  afterEach(resetConnection);
+
+  /** The edit page of a stored recipe that a delete takes away, as the server would. */
+  function api(routes: Routes = {}) {
+    let gone = false;
+    const queries: string[] = [];
+    const found = (answer: unknown): Answer => (gone ? [404, { detail: 'gone' }] : [200, answer]);
+    const calls = fakeApi({
+      'GET /api/units': () => [200, UNITS],
+      'GET /api/recipes': () => [200, gone ? [] : [sodaBread()]],
+      'GET /api/variants': () => [200, []],
+      'GET /api/tags': () => [200, []],
+      'GET /api/settings/shelves': () => [200, { order: [], hidden: [] }],
+      'GET /api/recipes/r-soda': () => found(sodaBread()),
+      'GET /api/recipes/r-soda/deletion': () => found(DELETION),
+      'DELETE /api/recipes/r-soda': (_, query) => {
+        queries.push(query.toString());
+        gone = true;
+        return [204, null];
+      },
+      ...routes,
+    });
+    return { deletes: () => calls.filter((c) => c.method === 'DELETE').length, queries };
+  }
+  const button = () => screen.findByRole('button', { name: 'Delete recipe' });
+
+  it('asks, naming what goes with it, then deletes just that and says so on the recipes page', async () => {
+    const { deletes, queries } = api();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const { router } = renderApp('/recipes/r-soda/edit');
+
+    // Said no: nothing happens, and an edit not saved is still there.
+    fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Rye bread' } });
+    fireEvent.click(await button());
+    await waitFor(() => expect(confirm).toHaveBeenCalledExactlyOnceWith(QUESTION));
+    await waitFor(async () => expect(await button()).toBeEnabled());
+    expect(deletes()).toBe(0);
+    expect(screen.getByLabelText('Title')).toHaveValue('Rye bread');
+
+    // Said yes: not asked again about the unsaved edit.
+    confirm.mockReturnValue(true);
+    fireEvent.click(await button());
+    const notice = await screen.findByText(/^Deleted/);
+    expect(notice).toHaveTextContent('Deleted Test soda bread.');
+    expect(notice).toHaveFocus();
+    expect(screen.getByRole('heading', { level: 1, name: 'Recipes' })).toBeInTheDocument();
+    expect(await screen.findByText('No recipes yet.')).toBeInTheDocument();
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(queries).toEqual(['expected_fingerprint=f1']);
+    // Said once: not again on a reload or on coming back.
+    await waitFor(() => expect(router.state.location.state).toBeNull());
+  });
+
+  it('is off, with the server’s reason, while the server would refuse', async () => {
+    const refusal = "recipe 'Test soda bread' has a variant 'Seeded'; delete it first";
+    api({ 'GET /api/recipes/r-soda/deletion': () => [200, { ...DELETION, refusal }] });
+    renderApp('/recipes/r-soda/edit');
+    await waitFor(async () => expect(await button()).toBeDisabled());
+    expect(await button()).toHaveAccessibleDescription(`It can’t be deleted now: ${refusal}.`);
+  });
+
+  it('asks nothing when a reason came up since the page opened', async () => {
+    const refusal = "recipe 'Test soda bread' is a sub-recipe of 'Test pudding'; remove it first";
+    let refuses = false;
+    const { deletes } = api({
+      'GET /api/recipes/r-soda/deletion': () => [
+        200,
+        { ...DELETION, refusal: refuses ? refusal : null },
+      ],
+    });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderApp('/recipes/r-soda/edit');
+    const shown = await button();
+    refuses = true;
+    fireEvent.click(shown);
+    expect(await screen.findByText(`It can’t be deleted now: ${refusal}.`)).toBeInTheDocument();
+    expect(shown).toBeDisabled();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(deletes()).toBe(0);
+  });
+
+  const HAS_VARIANT = "recipe 'Test soda bread' has a variant 'Seeded'; delete it first";
+  it.each([
+    ['a variant made meanwhile', { detail: HAS_VARIANT }, `Could not delete it: ${HAS_VARIANT}.`],
+    [
+      'something else to go with it by now',
+      { detail: 'changed', code: 'deletion_changed' },
+      'Not deleted: what goes with the recipe changed just now. Delete it again to see what.',
+    ],
+  ])('stays on the page when the delete is refused: %s', async (_, body, message) => {
+    api({ 'DELETE /api/recipes/r-soda': () => [409, body] });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderApp('/recipes/r-soda/edit');
+    fireEvent.click(await button());
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(screen.getByRole('heading', { name: 'Edit Test soda bread' })).toBeInTheDocument();
+    expect(await button()).toBeEnabled();
+  });
+
+  it('deletes nothing when what goes with it cannot be read', async () => {
+    const { deletes } = api({
+      'GET /api/recipes/r-soda/deletion': () => [500, 'Internal Server Error'],
+    });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderApp('/recipes/r-soda/edit');
+    fireEvent.click(await button());
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Not deleted: could not read what goes with the recipe. Check that the server is running, then try again.',
+    );
+    expect(confirm).not.toHaveBeenCalled();
+    expect(deletes()).toBe(0);
+  });
+
+  describe('when the answer to the delete is lost', () => {
+    /** The delete fails without the server's word on it; asked then, `after` answers what goes with it. */
+    async function lost(after: () => Answer) {
+      let sent = false;
+      const { deletes } = api({
+        'DELETE /api/recipes/r-soda': () => {
+          sent = true;
+          throw new TypeError('Failed to fetch');
+        },
+        'GET /api/recipes/r-soda/deletion': () => (sent ? after() : [200, DELETION]),
+      });
+      vi.spyOn(window, 'confirm').mockReturnValue(true);
+      renderApp('/recipes/r-soda/edit');
+      fireEvent.click(await button());
+      return deletes;
+    }
+
+    it('goes on as deleted when the recipe is gone', async () => {
+      const deletes = await lost(() => [404, { detail: 'no recipe' }]);
+      expect(await screen.findByText(/^Deleted/)).toHaveTextContent('Deleted Test soda bread.');
+      expect(deletes()).toBe(1);
+    });
+
+    it('says that it is still there when it is', async () => {
+      await lost(() => [200, DELETION]);
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'The server did not confirm the delete, and the recipe is still there. Check that the server is running, then try again.',
+      );
+      expect(await button()).toBeEnabled();
+    });
+
+    it('says that it may be gone when that cannot be told either', async () => {
+      await lost(() => {
+        throw new TypeError('Failed to fetch');
+      });
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'The server did not answer, so the recipe may already be deleted. Look for it in Recipes before trying again.',
+      );
+    });
+  });
+
+  it('does not come back with Back', async () => {
+    let gone = false;
+    const seen = (answer: unknown) => (): Answer => (gone ? [404, {}] : [200, answer]);
+    api({
+      'GET /api/recipes/r-soda/variants': seen([]),
+      'GET /api/recipes/r-soda/view': seen(
+        recipeView({ id: 'r-soda', title: 'Test soda bread', lines: [], steps: [] }),
+      ),
+      'DELETE /api/recipes/r-soda': () => {
+        gone = true;
+        return [204, null];
+      },
+    });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const { router } = renderApp('/recipes/r-soda');
+    await screen.findByRole('heading', { name: 'Test soda bread' });
+    await act(() => router.navigate('/recipes/r-soda/edit'));
+    fireEvent.click(await button());
+    await screen.findByText(/^Deleted/);
+    await act(() => router.navigate(-1));
+    expect(router.state.location.pathname).toBe('/recipes/r-soda'); // not the form
+    expect(await screen.findByRole('heading', { name: 'Recipe not found' })).toBeInTheDocument();
+  });
+
+  /** An answer held until `send`. */
+  function held(answer: Answer) {
+    let send = () => {};
+    const answered = new Promise<Answer>((resolve) => {
+      send = () => resolve(answer);
+    });
+    return { answered, send: () => act(async () => send()) };
+  }
+
+  describe('a recipe saved elsewhere since the page opened', () => {
+    const NOTICE =
+      'Not deleted: this recipe has changed since you opened it. Look at it as it is now before deleting it.';
+
+    async function changed(type: boolean) {
+      let current = sodaBread();
+      const { deletes } = api({
+        'GET /api/recipes/r-soda': () => [200, current],
+        'GET /api/recipes/r-soda/deletion': () => [
+          200,
+          { ...DELETION, revision: current.revision, fingerprint: `f${current.revision}` },
+        ],
+      });
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      renderApp('/recipes/r-soda/edit');
+      if (type) {
+        fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Rye bread' } });
+      }
+      const shown = await button();
+      current = { ...current, revision: 2, title: 'Family soda bread' };
+      fireEvent.click(shown);
+      expect(await screen.findByText(NOTICE)).toBeInTheDocument();
+      expect(confirm).not.toHaveBeenCalled();
+      expect(deletes()).toBe(0);
+      return confirm;
+    }
+
+    it('is shown again, and asked about as it is now', async () => {
+      const confirm = await changed(false);
+      expect(screen.getByLabelText('Title')).toHaveValue('Family soda bread');
+      fireEvent.click(await button());
+      await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+      expect(confirm.mock.calls[0]![0]).toContain('Delete “Family soda bread”?');
+    });
+
+    it('keeps what is typed while it is being checked', async () => {
+      const slow = held([200, { ...DELETION, revision: 2, fingerprint: 'f2' }]);
+      let clicked = false;
+      api({
+        'GET /api/recipes/r-soda': () => [200, { ...sodaBread(), revision: clicked ? 2 : 1 }],
+        'GET /api/recipes/r-soda/deletion': () => (clicked ? slow.answered : [200, DELETION]),
+      });
+      renderApp('/recipes/r-soda/edit');
+      const shown = await button();
+      clicked = true;
+      fireEvent.click(shown);
+      await screen.findByRole('button', { name: 'Checking…' });
+      fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Rye bread' } });
+      await slow.send();
+      expect(await screen.findByText(NOTICE)).toBeInTheDocument();
+      expect((await screen.findAllByText('Rye bread')).length).toBeGreaterThan(0);
+    });
+
+    it('is compared with an edit not saved, which is kept', async () => {
+      await changed(true);
+      expect(
+        await screen.findByRole('heading', {
+          name: 'Family soda bread changed while you were editing',
+        }),
+      ).toBeInTheDocument();
+      expect(screen.getAllByText('Rye bread').length).toBeGreaterThan(0);
+    });
+  });
+
+  describe('when the cook goes to another page meanwhile', () => {
+    it('asks nothing once what goes with it is known', async () => {
+      const slow = held([200, DELETION]);
+      let clicked = false;
+      const { deletes } = api({
+        'GET /api/recipes/r-soda/deletion': () => (clicked ? slow.answered : [200, DELETION]),
+      });
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+      const { router } = renderApp('/recipes/r-soda/edit');
+      const shown = await button();
+      clicked = true;
+      fireEvent.click(shown);
+      expect(await screen.findByRole('button', { name: 'Checking…' })).toBeInTheDocument();
+      await act(() => router.navigate('/recipes/new'));
+      await slow.send();
+      await settled();
+      expect(confirm).not.toHaveBeenCalled();
+      expect(deletes()).toBe(0);
+    });
+
+    it.each([
+      ['Deleted Test soda bread.', [204, null]],
+      [`Test soda bread: Could not delete it: ${HAS_VARIANT}.`, [409, { detail: HAS_VARIANT }]],
+    ] as [string, Answer][])(
+      'says there how the delete ended, and leaves the page alone: %s',
+      async (message, answer) => {
+        const slow = held(answer);
+        api({ 'DELETE /api/recipes/r-soda': () => slow.answered });
+        vi.spyOn(window, 'confirm').mockReturnValue(true);
+        const { router } = renderApp('/recipes/r-soda/edit');
+        fireEvent.click(await button());
+        expect(await screen.findByRole('button', { name: 'Deleting…' })).toBeInTheDocument();
+        await act(() => router.navigate('/recipes/new'));
+        fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Oat bars' } });
+        await slow.send();
+        expect(await screen.findByText(message)).toBeInTheDocument();
+        expect(router.state.location.pathname).toBe('/recipes/new');
+        expect(screen.getByLabelText('Title')).toHaveValue('Oat bars');
+      },
+    );
+  });
+
+  it('is off while offline', async () => {
+    api();
+    renderApp('/recipes/r-soda/edit');
+    await button();
+    act(() => reportReachable(false));
+    expect(await button()).toBeDisabled();
+    expect(await button()).toHaveAccessibleDescription('Needs a connection.');
   });
 });
