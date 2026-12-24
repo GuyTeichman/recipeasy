@@ -482,7 +482,8 @@ def accepted_by_step(
     lost = sum(photo.accepted and photo.id not in seen for photo in own.values())
     if lost:
         what = 'a photo you chose to use is' if lost == 1 else f'{lost} photos you chose to use are'
-        raise InvalidFieldError(('step_photos',), f'{what} on no step: move it to a step or remove it')
+        way_out = "move it to a step, use it as the recipe's photo, or remove it"
+        raise InvalidFieldError(('step_photos',), f'{what} on no step: {way_out}')
     return kept
 
 

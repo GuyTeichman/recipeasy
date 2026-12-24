@@ -72,7 +72,9 @@ export function StepPhotosNote({ stepPhotos, steps, disabled }: Shared) {
         <strong>Photos on no step</strong>{' '}
         <span className="muted">
           Their step was removed, or the recipe was read again.{' '}
-          {steps.length > 0 ? 'Move each to the step it shows.' : 'Add a step to put them on.'}
+          {steps.length > 0
+            ? 'Move each to the step it shows, or use it as the recipe’s photo.'
+            : 'Add a step to put them on, or use one as the recipe’s photo.'}
         </span>
       </PhotoGroup>
     </div>

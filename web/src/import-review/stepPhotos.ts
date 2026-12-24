@@ -64,7 +64,8 @@ export function movePhoto(
   return { ...Object.fromEntries(without), [toStepKey]: [...there, photoId] };
 }
 
-export const PLACE_BEFORE_SAVING = 'Put it on a step, or remove it, before saving.';
+export const PLACE_BEFORE_SAVING =
+  'Put it on a step, use it as the recipe’s photo, or remove it, before saving.';
 
 /** What stands in the way of saving: photos the cook chose to use that are on no step. Null if none. */
 export function unplacedText(unplaced: readonly ImportStepPhotoOut[]): string | null {

@@ -230,8 +230,9 @@ class ImportJobOut(BaseModel):
     step_photos: list[ImportStepPhotoOut] = Field(
         default_factory=list,
         description="Photos suggested for the recipe's steps (#310), each on the draft step whose `photos` names it; "
-        'one on no step (its step was removed, or the draft read again) is to be moved to a step or dismissed. Never '
-        'applied: the cook accepts or dismisses each. Saving as a variant keeps none, accepted ones too',
+        'one on no step (its step was removed, or the draft read again) is to be moved to a step, made the '
+        "import's photo or dismissed. Never applied: the cook accepts or dismisses each. Saving "
+        'as a variant keeps none, accepted ones too',
     )
 
     @classmethod

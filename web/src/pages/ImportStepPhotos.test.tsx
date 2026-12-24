@@ -189,7 +189,9 @@ describe('step photos an import suggests (#310)', () => {
     const method = within(screen.getByRole('region', { name: 'Method' }));
     expect(method.getByText('A photo you chose to use is on no step.')).toBeInTheDocument();
     click('Save recipe');
-    const refusal = method.getByText('Put it on a step, or remove it, before saving.');
+    const refusal = method.getByText(
+      'Put it on a step, use it as the recipe’s photo, or remove it, before saving.',
+    );
     expect(refusal).toHaveFocus();
     expect(calls.some((c) => c.path === '/api/imports/j1/save')).toBe(false);
 
@@ -389,6 +391,33 @@ describe('step photos an import suggests (#310)', () => {
       expect(screen.getByText('No photo yet.')).toBeInTheDocument();
     });
 
+    it('is a way out for photos when there is no step at all', async () => {
+      const calls = open(
+        { [MAKE]: () => [200, job([], { photo_url: PHOTO })] },
+        job([{ ...BAKE, accepted: true }], { draft: { title: 'Test honey cake', steps: [] } }),
+      );
+      expect(
+        await screen.findByText(/Add a step to put them on, or use one as the recipe’s photo\.$/),
+      ).toBeInTheDocument();
+      move('photo 1 of those on no step', AS_MAIN);
+      await waitFor(() => expect(mainPhoto().getByRole('img')).toBeInTheDocument());
+      click('Save recipe');
+      await waitFor(() => expect(calls.some((c) => c.path === '/api/imports/j1/save')).toBe(true));
+    });
+
+    it('takes away what an earlier upload failed with, once there is a photo', async () => {
+      open({
+        [MAKE]: () => [200, made()],
+        'PUT /api/imports/j1/photo': () => [415, { detail: 'not a photo' }],
+      });
+      const file = new File(['x'], 'dish.jpg', { type: 'image/jpeg' });
+      fireEvent.change(await screen.findByLabelText('Add a photo'), { target: { files: [file] } });
+      expect(await mainPhoto().findByRole('alert')).toHaveTextContent('not a photo');
+      move('photo 1 of step 2', AS_MAIN);
+      await waitFor(() => expect(mainPhoto().getByRole('img')).toBeInTheDocument());
+      expect(mainPhoto().queryByRole('alert')).toBeNull();
+    });
+
     it('is offered in a recipe of one step, and for a photo on no step', async () => {
       const [first] = job().draft!.steps!;
       open(
@@ -399,6 +428,9 @@ describe('step photos an import suggests (#310)', () => {
       );
       const lone = await screen.findByRole('combobox', { name: 'Where to move photo 1 of step 1' });
       expect(within(lone).getAllByRole('option')).toHaveLength(2); // "Move to…" and this
+      expect(
+        screen.getByText(/Move each to the step it shows, or use it as the recipe’s photo\.$/),
+      ).toBeInTheDocument();
       move('photo 1 of those on no step', AS_MAIN);
       await waitFor(() => expect(screen.queryByText('Photos on no step')).toBeNull());
       expect(screen.queryByText('A photo you chose to use is on no step.')).toBeNull();

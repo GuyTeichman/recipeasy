@@ -1547,7 +1547,7 @@ export interface ImportJobOut {
   suggested_photo_url?: string | null;
   /** Why the page's photo could not be offered, in a line; null if nothing to say */
   suggested_photo_note?: string | null;
-  /** Photos suggested for the recipe's steps (#310), each on the draft step whose `photos` names it; one on no step (its step was removed, or the draft read again) is to be moved to a step or dismissed. Never applied: the cook accepts or dismisses each. Saving as a variant keeps none, accepted ones too */
+  /** Photos suggested for the recipe's steps (#310), each on the draft step whose `photos` names it; one on no step (its step was removed, or the draft read again) is to be moved to a step, made the import's photo or dismissed. Never applied: the cook accepts or dismisses each. Saving as a variant keeps none, accepted ones too */
   step_photos?: ImportStepPhotoOut[];
 }
 

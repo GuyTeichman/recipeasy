@@ -304,7 +304,10 @@ def test_saving_is_refused_while_an_accepted_photo_is_on_no_step(client, data_di
 
     refused = answer(client.post(f'{base}/save', json=save_body([first])), 422)
 
-    assert 'a photo you chose to use is on no step' in str(refused)
+    [problem] = refused['detail']
+    assert problem['msg'] == (
+        "a photo you chose to use is on no step: move it to a step, use it as the recipe's photo, or remove it"
+    )
     assert answer(client.get(base))['status'] == 'review'
     assert answer(client.get('/api/recipes')) == []
     assert files(data_dir) == 2
