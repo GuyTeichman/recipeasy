@@ -73,7 +73,7 @@ def test_0015_upgrades_a_version_14_database_and_the_start_up_rebuilds_the_rows(
     create_app(data_dir=tmp_path)
 
     conn = db.connect(tmp_path / db.DATABASE_FILENAME)
-    assert resolved.stored_build_version(conn) == resolved.BUILD_VERSION == 5  # 5: aliases in the search text (#268)
+    assert resolved.stored_build_version(conn) == resolved.BUILD_VERSION == 6  # 6: sub-recipe variants' names (#447)
     stored = {row['recipe_id']: row['contents_complete'] for row in conn.execute('SELECT * FROM resolved_recipe')}
     assert stored == {ids['tart']: 0, ids['filling']: 0}
     conn.close()

@@ -11,7 +11,8 @@ description: >-
 Two workflows do the work; the author picks the version and merges. A published release can't be
 cleanly undone, so follow the order and stop at the **confirm** step for the author's go-ahead.
 
-1. **Preflight.** Latest CI on `main` green, no open PR the author wants in this release.
+1. **Preflight.** The last merged PR's CI green (`main` itself runs CI only when dependencies
+   change), no open PR the author wants in this release.
 2. **Pick the bump** (SemVer; pre-1.0: minor = features or a breaking change, patch = fixes only;
    from 1.0, major = breaking). Propose it with the `[Unreleased]` summary, and say if it migrates
    the database — **confirm**.
