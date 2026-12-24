@@ -53,11 +53,14 @@ __all__ = [
     'UNIT_NAME_WORD',
     'UNLISTED_ALIASES',
     'CompoundAmount',
+    'amount_in_brackets',
     'compound_amount',
+    'form_amount_text',
     'in_line_system',
     'is_foreign_letter',
     'is_whole_unit_name',
     'leading_amount',
+    'plain_number',
     'quantity_from_text',
     'quantity_text_problem',
     'range_low_end',
@@ -822,11 +825,40 @@ def quantity_from_text(
         thousands, decimal = readings
         raise QuantityTextError(
             f'{quantity_text!r} reads {_or(readings)}: '
-            f'write {_plain(thousands)}, or {_unambiguous(decimal)} for the decimal'
+            f'write {plain_number(thousands)}, or {_unambiguous(decimal)} for the decimal'
         )
     if readings[0] <= 0:
         raise QuantityTextError(_not_positive(quantity_text, readings))
     return readings[0]
+
+
+def amount_in_brackets(quantity_text: str | None, quantity: float | None, unit: str | None) -> bool:
+    """Whether the quantity is its text's bracketed amount in `unit`, where the leading number says other."""
+    if quantity is None or not quantity_text:
+        return False
+    try:
+        in_unit = quantity_from_text(quantity_text, unit=unit)
+        alone = quantity_from_text(quantity_text)
+    except QuantityTextError:
+        return False
+    # Only text that gives the quantity in the line's unit backs it: a stale number beside edited text is no measure.
+    return (
+        in_unit is not None
+        and math.isclose(in_unit, quantity, rel_tol=1e-6)
+        and (alone is None or not math.isclose(alone, quantity, rel_tol=1e-6))
+    )
+
+
+def form_amount_text(quantity_text: str | None, quantity: float | None, unit: str | None) -> str | None:
+    """An imported amount's text as the review form shows and saves it (`reviewFromImport` in web/): the plain number
+    when the quantity is the bracketed amount ("1/2 tsp (3g)" kept as 3 g is "3"), if six digits write it exactly."""
+    if (
+        quantity is None
+        or not amount_in_brackets(quantity_text, quantity, unit)
+        or float(f'{quantity:.6g}') != quantity
+    ):
+        return quantity_text
+    return plain_number(quantity)
 
 
 def _too_large(quantity_text: str) -> str:
@@ -844,7 +876,7 @@ def _matching(readings: tuple[float, ...], quantity: float | None) -> float | No
     return next((r for r in readings if math.isclose(r, quantity, rel_tol=_TEXT_TOLERANCE)), None)
 
 
-def _plain(value: float) -> str:
+def plain_number(value: float) -> str:
     """A number in plain notation, every digit that round-trips and no trailing zeros: '1125', '1.5'."""
     text = format(Decimal(repr(value)), 'f')
     return text.rstrip('0').rstrip('.') if '.' in text else text
@@ -852,7 +884,7 @@ def _plain(value: float) -> str:
 
 def _unambiguous(value: float) -> str:
     """A decimal no reader takes for a thousands separator: three decimals get a fourth ('1.125' -> '1.1250')."""
-    text = _plain(value)
+    text = plain_number(value)
     return f'{text}0' if len(text.partition('.')[2]) == 3 and abs(value) >= 1 else text
 
 

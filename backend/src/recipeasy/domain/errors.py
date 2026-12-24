@@ -55,6 +55,10 @@ class ImportChangedError(ConflictError):
     """A write named a version of an import it no longer has: its draft was stored since. Nothing was written."""
 
 
+class DeletionChangedError(ConflictError):
+    """A delete named what it would take, and it would take something else by now. Nothing was deleted."""
+
+
 class RevisionChangedError(ConflictError):
     """A write expected a recipe revision it no longer has: the recipe was saved since. Nothing was written."""
 

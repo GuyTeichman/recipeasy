@@ -110,8 +110,8 @@ from fractions import Fraction
 
 from recipeasy.domain.catalogue import MeasuredAs, UnknownWeight
 from recipeasy.domain.inflection import fold_unit
-from recipeasy.domain.ranges import compound_amount, scaled_low_end
-from recipeasy.domain.recipe import IngredientLine, asks_for_multiple
+from recipeasy.domain.ranges import compound_amount, form_amount_text, plain_number, scaled_low_end
+from recipeasy.domain.recipe import IngredientLine, asks_for_multiple, is_multiple_unit
 from recipeasy.domain.units import (
     GRAM,
     MILLILITRE,
@@ -142,6 +142,7 @@ __all__ = [
     'display_multiple',
     'display_quantity',
     'display_servings',
+    'entered_amount',
     'name_follows_count',
     'number_text',
     'typed_amount',
@@ -263,6 +264,8 @@ _LABELS: dict[str, tuple[str, str]] = {
     'egg': ('egg', 'eggs'),
     'stick': ('stick', 'sticks'),
 }
+
+_COUNT_UNITS = frozenset({'piece', 'clove', 'egg', 'stick'})
 
 _SPOON_FRACTIONS = (Fraction(1, 8), Fraction(1, 4), Fraction(1, 2), Fraction(3, 4))
 _CUP_FRACTIONS = (Fraction(1, 8), Fraction(1, 4), Fraction(1, 3), Fraction(1, 2), Fraction(2, 3), Fraction(3, 4))
@@ -804,6 +807,26 @@ def typed_amount(typed: str, unit: str | None, quantity: float | None = None) ->
     if labels is None:
         return f'{typed} {unit.strip()}'
     return f'{typed} {labels[0] if quantity is not None and quantity <= 1 else labels[1]}'
+
+
+def entered_amount(line: IngredientLine) -> str | None:
+    """An unscaled line's amount in a few words, to compare with another: as typed, never rounded or converted, with
+    its unit unless the text has words: "175 g" for "175 g", and for "175" in g. None without an amount.
+
+    A quantity taken from the text's brackets is said as the review form shows it ("3 g" for "1/2 tsp (3g)"). A count
+    ("3" of eggs) and a multiple keep the number alone. The web says the other side of the comparison by the same rule
+    (`amountInWords`, web/src/recipe-form/amountText.ts); `tests/fixtures/amounts/worded.json` holds both to it.
+    """
+    text = form_amount_text(line.quantity_text, line.quantity, line.unit)
+    if not text:
+        if line.quantity is None:
+            return None
+        text = plain_number(line.quantity)
+    unit = (line.unit or '').strip()
+    if not unit or any(char.isalpha() for char in text) or is_multiple_unit(unit) or unit.casefold() in _COUNT_UNITS:
+        return text
+    one, many = _LABELS.get(unit, (unit, unit))
+    return f'{text} {one if line.quantity is not None and line.quantity <= 1 else many}'
 
 
 def _spans(words: list[str], longest: int) -> list[str]:

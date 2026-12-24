@@ -731,6 +731,24 @@ export interface CombinedShoppingListView {
   needs_review: NeedsReviewView[];
 }
 
+export type DeletedImportOutSourceKind =
+  (typeof DeletedImportOutSourceKind)[keyof typeof DeletedImportOutSourceKind];
+
+export const DeletedImportOutSourceKind = {
+  url: 'url',
+  file: 'file',
+  text: 'text',
+} as const;
+
+/**
+ * An import deleted with a recipe.
+ */
+export interface DeletedImportOut {
+  source_kind: DeletedImportOutSourceKind;
+  /** Its file's name, or its page's host; null for typed text or an unnamed file */
+  name: string | null;
+}
+
 /**
  * A 401 or 403: why, and a code the web client acts on (`signed_out`: go to sign-in; `csrf`: refetch the token).
  */
@@ -2568,6 +2586,26 @@ export interface RecipeCreate {
 }
 
 /**
+ * What deleting a recipe deletes with it, counted as the delete itself counts, or why it is refused.
+ */
+export interface RecipeDeletionOut {
+  /** Which state of the recipe this is: 1 when created, one more with each write to the recipe's own data (a save, its region, its photo, a step photo added, changed or removed). Not changed by edits elsewhere, such as an ingredient or a sub-recipe. Send it back as `expected_revision` to save only if nothing changed meanwhile */
+  revision: number;
+  /** Changes with the recipe and with anything here. Send it as the `expected_fingerprint` of the delete, so that nothing but this is deleted */
+  fingerprint: string;
+  photo: boolean;
+  step_photos: number;
+  /** What it, or a variant it once had, was imported from */
+  imports: DeletedImportOut[];
+  /** How many of the imports' stored originals are deleted */
+  originals: number;
+  /** How many stay, as an import of another recipe still uses them */
+  originals_kept: number;
+  /** Why the delete would be refused now, naming what uses it; null if not */
+  refusal: string | null;
+}
+
+/**
  * Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams
  */
 export type RecipeOutRegion = (typeof RecipeOutRegion)[keyof typeof RecipeOutRegion] | null;
@@ -4175,6 +4213,11 @@ export type ReadQuantityTextParams = {
   sub_recipe?: boolean;
   /** The line's unit, as a line sends it */
   unit?: string | null;
+};
+
+export type DeleteRecipeParams = {
+  /** Delete only what `GET .../deletion` listed when it gave this `fingerprint`; otherwise 409 `deletion_changed`, and nothing is deleted. Omitted, the delete is unconditional */
+  expected_fingerprint?: string | null;
 };
 
 export type GetScaledRecipeParams = {

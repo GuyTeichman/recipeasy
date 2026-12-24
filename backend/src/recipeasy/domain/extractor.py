@@ -16,7 +16,9 @@ from typing import Any, Literal, Protocol
 Provider = Literal['anthropic', 'ollama']
 DocumentKind = Literal['image', 'pdf', 'text', 'scan']
 Stop = Literal['end', 'max_tokens', 'refusal']
-FailureKind = Literal['unreachable', 'busy', 'auth', 'failed']
+# `unavailable`: the provider failed, or could not be connected to, before any output, so nothing is charged.
+# `unreachable`: no answer to a call that may have been read (a time-out, a reply cut off), so it may be charged.
+FailureKind = Literal['unavailable', 'unreachable', 'busy', 'auth', 'failed']
 
 
 @dataclass(frozen=True)
@@ -80,7 +82,8 @@ class DocumentRefusedError(Exception):
 
 
 class ExtractionFailedError(Exception):
-    """The provider could not answer: unreachable, busy, the key refused, or another failure. The job is untouched.
+    """The provider could not answer: unavailable, unreachable, busy, the key refused, or another failure. The job is
+    untouched.
 
     str() is the reason in plain words, never the key or the document.
     """

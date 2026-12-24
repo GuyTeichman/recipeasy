@@ -639,6 +639,14 @@
   margin-top: 0.25rem;
 }
 
+/* In sight below the tags on offer, however many scroll above it. */
+.tag-results .tag-create {
+  position: sticky;
+  bottom: -0.25rem; /* over the list’s padding */
+  border-top: 1px solid var(--line);
+  background: #fff;
+}
+
 .recipe-form .tag-results button {
   flex-wrap: wrap;
   gap: 0 0.5rem;

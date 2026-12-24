@@ -11,7 +11,13 @@ from recipeasy.api.errors import CodedError
 from recipeasy.domain.extractor import DocumentRefusedError, ExtractionFailedError, Extractor, Provider
 from recipeasy.services import model_budget, model_extraction
 
-_FAILURES = {'unreachable': 'model_unreachable', 'auth': 'model_auth', 'failed': 'model_failed', 'busy': 'model_busy'}
+_FAILURES = {
+    'unavailable': 'model_unreachable',  # differs only in what it costs: the cook tries again either way
+    'unreachable': 'model_unreachable',
+    'auth': 'model_auth',
+    'failed': 'model_failed',
+    'busy': 'model_busy',
+}
 
 ReaderChoice = Annotated[
     Provider | None, Query(description='The reader to use (`GET /api/readers`); the default one if left out')

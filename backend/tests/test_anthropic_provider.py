@@ -182,7 +182,18 @@ def test_count_tokens_measures_the_exact_request():
 
 @pytest.mark.parametrize(
     ('status', 'kind'),
-    [(401, 'auth'), (403, 'auth'), (429, 'busy'), (529, 'busy'), (500, 'unreachable'), (400, 'failed')],
+    [
+        (401, 'auth'),
+        (403, 'auth'),
+        (429, 'busy'),
+        (529, 'busy'),
+        (500, 'unavailable'),
+        (503, 'unavailable'),
+        (504, 'unreachable'),
+        (524, 'unreachable'),
+        (408, 'unreachable'),
+        (400, 'failed'),
+    ],
 )
 def test_an_error_answer_is_a_failure_in_plain_words(status, kind):
     headers = {'retry-after': '0'} if status in (429, 529, 500) else {}
@@ -237,16 +248,48 @@ def test_it_is_ready_with_a_key_and_says_what_is_missing_without_sending_anythin
     assert recorder.requests == []
 
 
-def test_an_unreachable_api_is_a_failure():
-    def refuse(request):
-        raise httpx2.ConnectError('refused', request=request)
+def test_a_time_out_told_with_another_status_may_have_been_read():
+    # The API's error reference: `timeout_error` also comes with other statuses, such as a 500.
+    error = {'type': 'error', 'error': {'type': 'timeout_error', 'message': 'invented'}}
+    with pytest.raises(ExtractionFailedError) as raised:
+        extractor(Recorder(httpx2.Response(500, json=error))).extract(PNG)
+    assert raised.value.kind == 'unreachable'
 
-    client = httpx2.Client(transport=httpx2.MockTransport(refuse))
+
+@pytest.mark.parametrize(
+    ('error', 'kind'),
+    [
+        # No connection was made, so nothing was sent.
+        (httpx2.ConnectError, 'unavailable'),
+        (httpx2.ConnectTimeout, 'unavailable'),
+        # The request may have arrived and been read.
+        (httpx2.ReadTimeout, 'unreachable'),
+        (httpx2.WriteTimeout, 'unreachable'),
+        (httpx2.ReadError, 'unreachable'),
+        (httpx2.RemoteProtocolError, 'unreachable'),
+    ],
+)
+def test_a_lost_connection_says_whether_anything_was_sent(error, kind):
+    def fail(request):
+        raise error('invented', request=request)
+
+    client = httpx2.Client(transport=httpx2.MockTransport(fail))
     model = AnthropicExtractor(
         model='claude-opus-5-5', price=PRICES['claude-opus-5-5'], api_key=KEY, timeout_s=1, http_client=client
     )
     with pytest.raises(ExtractionFailedError) as raised:
         model.extract(PNG)
+    assert raised.value.kind == kind
+
+
+def test_an_answer_cut_off_midway_may_have_been_charged():
+    def cut_off():
+        yield b'{"id": "msg_invented", "content": ['
+        raise httpx2.RemoteProtocolError('peer closed connection')
+
+    response = httpx2.Response(200, headers={'content-type': 'application/json'}, content=cut_off())
+    with pytest.raises(ExtractionFailedError) as raised:
+        extractor(Recorder(response)).extract(PNG)
     assert raised.value.kind == 'unreachable'
 
 

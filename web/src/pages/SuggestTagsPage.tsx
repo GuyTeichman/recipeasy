@@ -251,9 +251,7 @@ export function SuggestTagsPage() {
         Suggest type tags
       </h1>
       <p className="muted">
-        For the recipes with no type tag, on the Untagged shelf. A model suggests tags you already
-        have; you accept, change or skip each one. Nothing is saved until you add it. A variant
-        takes its recipe&rsquo;s tags.
+        A model suggests type tags you already have. Only what you tick is added.
       </p>
 
       {asking === null && offered.length > 1 && reader !== undefined && (

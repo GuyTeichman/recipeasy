@@ -220,7 +220,7 @@ export function VariantCard({
                     </p>
                   )}
                   {row.guess && row.status === 'added' && (
-                    <p className="was-line">The original does not say where it goes.</p>
+                    <p className="was-line">The document does not say where it goes.</p>
                   )}
                 </div>
                 <RowBadge mark={mark} />
@@ -388,7 +388,7 @@ function ToCheck({
       {dropped > 0 && <p>{droppedText(dropped)}: check the changes above.</p>}
       {said.length > 0 && (
         <p>
-          The original says:{' '}
+          The document says:{' '}
           {said.map((change, i) => (
             <span key={i}>“{isolated(change)}” </span>
           ))}

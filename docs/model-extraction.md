@@ -370,11 +370,11 @@ How the caps are kept:
   fallback model (below).
 - **Settle.** After the reply, the reservation becomes the real cost from the reply's usage. When it can't be
   known, the reservation stands as the cost:
-  - a time-out, a server error, or a call cut off by a crash. A crash's reservations are settled when the
+  - a time-out, a reply cut off midway, or a call cut off by a crash. A crash's reservations are settled when the
     server next starts with no extraction running;
   - a reply from the fallback model, or one whose usage includes cached tokens.
-- **Refused calls are free.** A call the API refuses at the door (bad key, rate limit, bad request) costs
-  nothing.
+- **Failed calls are free.** A call the API refuses at the door (bad key, rate limit, bad request), one it fails
+  itself (a server error, overloaded), or one that never connects is counted as costing nothing.
 - **Never retried behind your back.** The paid request is sent once. Recipeasy never retries it, so one
   reservation always covers one request. After a time-out or a busy answer, press **Read with Claude** again, or run the batch
   again; each new call is reserved anew. Only the free token count is retried.

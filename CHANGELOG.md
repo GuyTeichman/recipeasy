@@ -11,12 +11,22 @@ All notable changes to this project are documented here. The format follows
 - Settings has the default reader, and which of the models installed on this PC read pictures and text, one for each or one for both, with the size of each (#442). `RECIPEASY_EXTRACT_PROVIDER` is the default until you choose, and `none` still turns both off.
 - A reading shows how long it has been going on (#442). You can leave the page meanwhile, and the draft is there when it is done.
 - The model on this PC reads PDFs (#442): scanned pages as pictures, and a PDF with text as its text. One it could read only partly, or whose text may have lost a fraction, is refused with the reason; where a lost character looks like an icon, the draft says to check for a missing amount. An ingredient the page broke over several rows is one line again, where that is certain.
+- A recipe can be deleted, with "Delete recipe" at the bottom of its edit page (#340). It asks first, naming what goes with it: its photo, its step photos, and the import it came from with its stored original. While the recipe has variants, or another recipe or variant uses it, the button is off and says which. A recipe saved elsewhere since the page opened is shown again before it can be deleted.
 - The model on this PC translates into English in a second pass (#442). An ingredient's amount and unit are kept as written, and the other numbers are checked against the original with the unit after each, as are egg sizes. A line that does not pass keeps its original words and is marked unsure. Names are not checked.
 - A second model for text on this PC, `RECIPEASY_OLLAMA_TEXT_MODEL` (#442), beside the one that reads pictures. By default it is `gemma3:12b`: run `ollama pull gemma3:12b`, or the picture model does its work and the draft says so.
 
 ### Changed
+- The recipe a variant changes is called "Original" or "the original recipe" on every screen and in messages, where it was "Base recipe" or "the base" (#388). Where a message about an import could mean either that recipe or what was imported, the second is now "the document".
 - Steps a document numbers itself ("1. Heat the oven") come in without their numbers, and without a "Method:" heading as the first step, when a model reads it, so they no longer show as "1. 1. Heat the oven" (#442).
 - A reading on this PC may take up to 30 minutes, set by `RECIPEASY_OLLAMA_TIMEOUT_S`; `RECIPEASY_MODEL_TIMEOUT_S` is now for Claude only (#442). It is asked for less than Claude, stops when it starts repeating itself, and marks every amount or step that rests on a small fraction in a picture as unsure. A model that runs on Ollama's own servers (`…-cloud`) is refused.
+
+### Fixed
+- Text left in a tag box when you save no longer becomes a tag, and with it a shelf: saving, or "Done" in a draft or an import's review, points at the box. Text is taken as a new tag only when you press "Create tag" under it (#383).
+- A draft's photo is no longer stuck on the device when its recipe was saved elsewhere before the photo was uploaded. A photo the recipe was given meanwhile is replaced only if you try again after being told (#404).
+- A server error at Claude, or no connection to it, no longer counts against the monthly cap: only a call that may have been charged (a time-out, a reply cut off) does (#361).
+- Changing a recipe's yield to or from a weight no longer silently changes how much of it another recipe takes when it also has a measured weight (#407): the edit is refused, saying the two weights that differ, the one that keeps the amounts if there is one, and the recipes that take it. Two weights within 1% count as the same. Setting or clearing a variant's measured weight is checked the same way.
+- An import saved with its variations, or as a variant of another import, no longer shows an amount like "1/2 tsp (3g)" beside the unit "g" when the recipe is edited (#403): it is saved as "3", as the review form does.
+- The review of an imported variant says the unit in "Was: 175 g flour" and "Now: 200 g flour", and in the lines it could not read, when the unit is only in the unit field (#429). An amount taken from brackets reads as that amount, "3 g" for "1/2 tsp (3g)".
 
 ## [0.7.1] - 2026-12-24
 
