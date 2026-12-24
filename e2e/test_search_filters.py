@@ -94,6 +94,7 @@ def test_a_variant_that_needs_review_does_not_read_as_clean(page: Page, server):
     assert response.status_code == 201, response.text
     # The cook then takes the butter out of the recipe itself, so the variant's patch no longer fits.
     page.goto(f'{server.url}/recipes/{base["id"]}/edit')
+    page.get_by_role('button', name='More for line 2').click()
     page.get_by_role('button', name='Remove line 2').click()
     page.get_by_role('button', name='Save changes').click()
     page.wait_for_url(re.compile(r'/recipes/[0-9a-f-]{36}(\?.*)?$'))
