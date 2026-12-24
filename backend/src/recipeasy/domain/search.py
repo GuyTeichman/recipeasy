@@ -12,9 +12,10 @@ tokenizer cuts them, and each word is quoted and given a `*` (a prefix match: "c
 form an operator or a syntax error. Every word must match (FTS5's implicit AND).
 
 Each row (built in `domain.resolved`) indexes five columns, weighted when ranking: its title, aliases (#268) and
-variant name, its manual tags, its ingredients (through every sub-recipe: their titles, and each
-ingredient's name and aliases, so "hazelnut" finds a layer cake whose filling has hazelnuts), its
-description and notes, and its own steps. Steps, notes and tags of a sub-recipe stay with the sub-recipe's own row.
+variant name, its manual tags, its ingredients (through every sub-recipe: their titles, aliases and the
+names of the variants used, and each ingredient's name and aliases, so "hazelnut" finds a layer cake whose
+filling has hazelnuts), its description and notes, and its own steps. Steps, notes and tags of a sub-recipe stay with
+the sub-recipe's own row.
 
 Known limit: a Hebrew prefix joined to a word (ו, ה, ב, ל) is not split off, so "קמח" does not find
 "והקמח" (decision 3 of the search plan).

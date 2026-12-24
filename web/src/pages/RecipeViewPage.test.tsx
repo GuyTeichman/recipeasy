@@ -1482,7 +1482,7 @@ describe('extra yields (#257)', () => {
     expect(cupcakes).toHaveTextContent('Check the tin size for the new amount');
   });
 
-  it('scales to a target in any yield, kept in the URL, and adds it to the list as its factor', async () => {
+  it('scales to a target in any yield, kept in the URL, and adds it to the list as it is', async () => {
     const fetchMock = stubView((url) =>
       url.searchParams.get('yield_amount') === '36' &&
       url.searchParams.get('yield_unit') === 'cupcakes'
@@ -1514,13 +1514,12 @@ describe('extra yields (#257)', () => {
       'href',
       '/recipes/r1/shopping-list?yield=36&yield_unit=cupcakes',
     );
-    // The combined list takes a factor or a target in the main yield: 36 cupcakes is 2× the recipe.
     expect(screen.getByRole('link', { name: 'Add to list' }).getAttribute('href')).toMatch(
-      /r1_x2(&|$)/,
+      /r1_y36_ucupcakes(&|$)/,
     );
   });
 
-  it('adds no extra-yield target to the list while it is refused, as its factor is unknown', async () => {
+  it('adds no extra-yield target to the list once it is refused, as the list would refuse it too', async () => {
     stubApi(
       withoutVariants((url) =>
         url.searchParams.get('yield_unit') === 'cupcakes'
