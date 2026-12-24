@@ -13,6 +13,8 @@ All notable changes to this project are documented here. The format follows
 - Changing a recipe's yield to or from a weight no longer silently changes how much of it another recipe takes when it also has a measured weight (#407): the edit is refused, naming the recipes to change first. Setting or clearing a variant's measured weight is checked the same way, and the message suggests a measured weight only where one would help.
 - An import saved with its variations, or as a variant of another import, no longer shows an amount like "1/2 tsp (3g)" beside the unit "g" when the recipe is edited (#403): it is saved as "3", as the review form does.
 - The review of an imported variant says the unit in "Was: 175 g flour", and in the lines it could not read, when the unit is only in the unit field (#429).
+- An import reads more amounts written in brackets (#438). "Cream (200 ml)" is 200 ml of cream; it used to come in with no amount. "1 cup cream (200 ml)", where the two do not match, is 200 ml, since the metric figure is the more precise one; it used to come in with neither. "1 can tomatoes (400 g)" is 400 g of tomatoes, not 1 can, and so is one tub, packet or other container (מיכל, גביע, פחית), with the amount in a bracket or right after the name; two cans are still counted. All of these are marked to check. "3⅓ cups flour (14.6 oz / 423 g)" is 423 g: a bracket that says one amount in two units that agree gives its metric one, where it used to go to the note.
+- An import reads Hebrew units written without their marks, or with a single one: מל, מ'ל, גר, קג, ק'ג and ל' (#438).
 
 ## [0.7.0] - 2026-12-24
 

@@ -434,18 +434,19 @@ def test_a_range_whose_bracket_agrees_with_its_high_end_is_read():
     assert quantity_text_problem(parsed.quantity_text, parsed.quantity, parsed.unit) is None
 
 
-def test_a_dual_unit_whose_amounts_disagree_claims_neither():
-    # 2 US cups are 473 ml, and 2 UK cups 568 ml: 100 ml is neither, so which one is right is unknown.
+def test_a_cup_the_metric_bracket_contradicts_gives_the_bracket_to_check():
+    # 2 US cups are 473 ml, and 2 UK cups 568 ml: 100 ml is neither. The metric figure is the more precise one (#438),
+    # read for the cook to check, with the cups kept as the alternate.
     parsed = parse_ingredient_line('2 cups (100 ml) milk')
     assert (parsed.quantity_text, parsed.quantity, parsed.unit, parsed.alternate) == (
         '2 cups (100 ml)',
-        None,
-        None,
-        None,
+        100.0,
+        'ml',
+        ParsedAmount('2 cups', 2.0, 'us_cup'),
     )
     assert parsed.name == 'milk'
-    assert parsed.confidence['quantity'] is Confidence.LOW
-    assert parsed.confidence['unit'] is Confidence.LOW
+    assert parsed.confidence['quantity'] is Confidence.MEDIUM
+    assert parsed.confidence['unit'] is Confidence.MEDIUM
 
 
 # ---- US or UK: an unqualified cup, pint, quart, gallon or fl oz ----
@@ -483,11 +484,11 @@ def test_a_metric_bracket_tells_a_uk_pint_from_a_us_one():
     assert parsed.confidence['unit'] is Confidence.HIGH
 
 
-def test_a_us_choice_the_metric_bracket_contradicts_claims_neither():
-    # The cook said US, but ½ US pint is 237 ml, not 300: one of the two is wrong, and which is unknown.
+def test_a_us_choice_the_metric_bracket_contradicts_gives_the_bracket_to_check():
+    # The cook said US, but ½ US pint is 237 ml, not 300: the metric figure is taken (#438).
     parsed = parse_ingredient_line('½ pint (300 ml) double cream', customary='us')
-    assert (parsed.quantity, parsed.unit) == (None, None)
-    assert parsed.confidence['quantity'] is Confidence.LOW
+    assert (parsed.quantity, parsed.unit) == (300.0, 'ml')
+    assert parsed.confidence['quantity'] is Confidence.MEDIUM
 
 
 # ---- confidence ----
