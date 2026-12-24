@@ -23,7 +23,7 @@ from fractions import Fraction
 
 from recipeasy.domain.units import Dimension, UnitError, get_unit
 
-__all__ = ['may_be_amount', 'same_measures', 'same_sizes', 'starts_with_unit', 'values']
+__all__ = ['may_be_amount', 'same_measures', 'same_sizes', 'sizes_in_words', 'starts_with_unit', 'values']
 
 _VULGAR = '\u00bc-\u00be\u2150-\u215e'
 _INT = r'\d{1,15}'  # a longer run of digits is read in pieces, the same on both sides
@@ -140,6 +140,8 @@ _BARE_ENGLISH = frozenset(
     {'hour', 'minute', 'cup', 'teaspoon', 'tablespoon', 'tbsp', 'tsp', 'gram', 'kilo', 'kilogram', 'liter', 'litre'}
 )
 _BARE_TIMES = frozenset({'שעה', 'דקה'})
+_SECOND = frozenset({'second'})
+_FINE = frozenset({'fine', 'finely', 'thin', 'thinly'})
 _BARE_TOOLS = frozenset({'כוס', 'כף', 'כפית'})
 _BETWEEN = frozenset(
     {'a', 'an', 'of', 'heaping', 'heaped', 'level', 'rounded', 'generous', 'scant', 'more', 'additional', 'extra'}
@@ -158,7 +160,8 @@ class _Measure:
     value: Fraction
     unit: str | None
     may_drop: bool = False  # it may be no amount at all, so the other text may lack it
-    ordinal: bool = False  # it may be "second"
+    # Words of the English that say it was no amount: שני is "second" as well as two, דקה "fine" as well as a minute.
+    unless: frozenset[str] = frozenset()
 
     @property
     def kind(self) -> str:
@@ -270,14 +273,14 @@ class _Reader:
                     at = single[1]
                 continue
             value, after, may_drop = number
-            ordinal = after == at + 1 and self._text(at).endswith('שני')
+            unless = _SECOND if after == at + 1 and self._text(at).endswith('שני') else frozenset()
             unit, end = self._unit(after)
             if unit is not None:
                 more, end = self._and_a_part(end)
                 value += more
             for index in range(len(found) - waiting, len(found)):
                 found[index] = replace(found[index], unit=unit)
-            found.append(_Measure(value, unit, may_drop and unit is None, ordinal and unit is None))
+            found.append(_Measure(value, unit, may_drop and unit is None, unless if unit is None else frozenset()))
             next_one = self._range_end(end) if unit is None else None
             waiting = waiting + 1 if next_one is not None else 0
             at = end if next_one is None else next_one
@@ -399,7 +402,8 @@ class _Reader:
             if name is not None:
                 more, end = self._and_a_part(at + 1)  # "שעה וחצי"
                 unit_name = self._units.get(str(name)) or _ingredient_unit(str(name))
-                return _Measure(1 + more, unit_name, may_drop and not more), end
+                unless = _FINE if name == 'דקה' and not more else frozenset()
+                return _Measure(1 + more, unit_name, may_drop and not more, unless), end
         return None
 
 
@@ -430,7 +434,7 @@ def same_measures(before: str, after: str) -> bool:
     # "ב-180" is 180 degrees, and every scale but the American one is Celsius: English may say so, never °F.
     heats = {measure.value for measure in new if measure.unit in ('degree', 'celsius')}
     old = [
-        replace(measure, unit='degree', may_drop=False, ordinal=False)
+        replace(measure, unit='degree', may_drop=False, unless=frozenset())
         if measure.unit in (None, 'degree', 'celsius') and measure.value in heats and measure.value >= _LEAST_HEAT
         else measure
         for measure in old
@@ -439,8 +443,8 @@ def same_measures(before: str, after: str) -> bool:
         [replace(measure, unit='degree') if measure.unit == 'celsius' else measure for measure in measures]
         for measures in (old, new)
     )
-    if 'second' in (token.text for token in _tokens(after)):
-        old = [replace(measure, may_drop=measure.may_drop or measure.ordinal) for measure in old]
+    said = {token.text for token in _tokens(after)}
+    old = [replace(measure, may_drop=measure.may_drop or not said.isdisjoint(measure.unless)) for measure in old]
     kinds = {measure.kind for measure in (*old, *new)}
     return all(_aligned([m for m in old if m.kind == kind], [m for m in new if m.kind == kind]) for kind in kinds)
 
@@ -471,13 +475,28 @@ _SIZES = {
 }
 
 
+_EGG = r'(?:ביצ(?:ה|ים)|חלבו(?:ן|נים)|חלמו(?:ן|נים)|eggs?(?:\s+(?:whites?|yolks?))?|yolks?)'
+_LETTER_BEFORE = re.compile(rf'(?<![^\W_])([SML])(?=(?:[- ]sized?)?\s+{_EGG}(?![^\W_]))')
+_LETTER_AFTER = re.compile(rf'(?<![^\W_])({_EGG}[\s,]+(?:בגודל\s+|size\s+)?\(?)([SML])(?![^\W_])')
+_LETTERS = {'S': 'small', 'M': 'medium', 'L': 'large'}
+
+
+def sizes_in_words(text: str) -> str:
+    """The text with an egg size before the egg as a word: "3 L eggs", as a Hebrew recipe's size is translated, would
+    be read as 3 litres."""
+    return _LETTER_BEFORE.sub(lambda match: _LETTERS[match[1]], text)
+
+
 def same_sizes(before: str, after: str) -> bool:
     """Whether an ingredient's translation names the sizes the original does ("large eggs"), none added or lost."""
     return _sizes(before) == _sizes(after)
 
 
 def _sizes(text: str) -> set[str]:
-    words = [token.text for token in _tokens(text)]
+    words = [
+        token.text
+        for token in _tokens(_LETTER_AFTER.sub(lambda match: match[1] + _LETTERS[match[2]], sizes_in_words(text)))
+    ]
     found = {size for size, names in _SIZES.items() if any(names.fullmatch(word) for word in words)}
     larger = {'xl', 'xxl', 'jumbo', 'ענק', 'ענקית', 'ענקיות'} & set(words) or ('large' in found and 'extra' in words)
-    return found | ({'extra large'} if larger else set())
+    return (found - {'large'}) | {'extra large'} if larger else found

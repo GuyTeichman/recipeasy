@@ -319,6 +319,52 @@ def test_a_line_that_does_not_say_how_it_starts_is_left_out_alone():
     assert local_reading.read_translations(reply, found) == {found[0]: 'flour', found[3]: 'yeast'}
 
 
+def test_the_number_a_line_was_sent_under_is_no_part_of_its_translation():
+    """A model may copy "2: " from the line it was sent, or write it as "2. "."""
+    _, found = items('3 כוסות קמח', '100 גרם סוכר', '3 ביצים')
+    reply = answered((1, '1: קמח', '1: Flour'), (2, '2. סוכר', '2) Sugar'), (3, 'ביצים', '3. Eggs'))
+    assert list(local_reading.read_translations(reply, found).values()) == ['Flour', 'Sugar', 'Eggs']
+
+
+@pytest.mark.parametrize(
+    ('text', 'starts', 'english', 'kept'),
+    [
+        ('1 ביצה גדולה', '1 ביצה', '1 large egg', '1 large egg'),
+        ('1 ביצה גדולה', '1: 1 ביצה', '1: 1 large egg', '1 large egg'),
+        ('1. מחממים תנור', '1. מחממים', '1. Preheat the oven', '1. Preheat the oven'),
+        ('1. מחממים תנור', '1: 1. מחממים', '1: 1. Preheat the oven', '1. Preheat the oven'),
+        ('מחממים תנור', 'מחממים תנור', '1.5 ovens', '1.5 ovens'),  # a number of its own, for the checks to refuse
+        ('מחממים תנור', 'מחממים תנור', '1 oven', '1 oven'),
+        ('2. מחממים תנור', '1. 2. מחממים', '1. 2. Preheat the oven', '2. Preheat the oven'),
+    ],
+)
+def test_a_number_a_line_has_of_its_own_stays(text, starts, english, kept):
+    item = Item(('recipes', 0, 'steps', 0), '', text)
+    assert local_reading.read_translations(answered((1, starts, english)), [item]) == {item: kept}
+
+
+@pytest.mark.parametrize(
+    ('line', 'english', 'reads'),
+    [
+        ('3 חלמונים L, קרים', 'L egg yolks, chilled', '3 large egg yolks, chilled'),
+        ('3 ביצים L', 'L eggs', '3 large eggs'),
+        ('3 ביצים L', 'large eggs', '3 large eggs'),
+        ('3 ביצים L', 'eggs (L)', '3 eggs (L)'),
+        ('3 ביצים בגודל M', 'M eggs', '3 medium eggs'),
+        ('3 ביצים XL', 'XL eggs', '3 XL eggs'),
+        ('3 ביצים XL', 'extra large eggs', '3 extra large eggs'),
+    ],
+)
+def test_an_egg_size_given_as_a_letter_is_a_size_and_never_litres(line, english, reads):
+    """ "3 L egg whites" would be read as 3 litres of them."""
+    assert translated(line, english) == (reads, [], 0)
+
+
+@pytest.mark.parametrize('english', ['eggs', 'M eggs', 'medium eggs', 'XL eggs'])
+def test_an_egg_size_given_as_a_letter_cannot_be_lost_or_changed(english):
+    assert translated('3 ביצים L', english) == ('3 ביצים L', ['ingredient_groups.0.lines.0'], 1)
+
+
 def test_two_lines_that_start_alike_are_told_apart_by_their_numbers():
     _, found = items('100 גרם סוכר', '50 גרם סוכר חום')
     reply = answered((1, 'סוכר', 'sugar'), (2, 'סוכר חום', 'brown sugar'))
@@ -356,6 +402,20 @@ def test_an_ingredient_whose_name_says_another_amount_or_size_keeps_its_original
 )
 def test_a_step_whose_amount_time_or_unit_changed_keeps_its_original(step, english):
     assert translated(step, english, step=True) == (step, ['steps.0'], 1)
+
+
+def test_a_thin_slice_is_no_minute():
+    """דקה is both; a minute that is lost still is."""
+    assert translated('פורסים תפוח לפרוסה דקה', 'Cut the apple into a thin slice', step=True)[2] == 0
+    assert translated('מערבבים דקה', 'Mix for a minute', step=True)[2] == 0
+    assert translated('מערבבים דקה', 'Mix', step=True)[2] == 1
+    assert translated('מערבבים 2 דקות', 'Mix finely', step=True)[2] == 1
+
+
+def test_a_packet_with_its_weight_in_brackets_is_translated_whole():
+    assert translated('שקית (7 גרם) שמרים יבשים', 'A packet (7 grams) dry yeast')[1:] == ([], 0)
+    line = translated('1 שקית (7 גרם) שמרים יבשים', 'A packet (7 grams) dry yeast')
+    assert line == ('1 packet (7 grams) dry yeast', [], 0)  # never "1 A packet", which reads as nothing
 
 
 @pytest.mark.parametrize('english', ['cloves garlic', 'cloves of garlic', 'garlic cloves'])

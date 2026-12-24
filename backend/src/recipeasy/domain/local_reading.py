@@ -26,7 +26,7 @@ from recipeasy.domain import draft as draft_schema
 from recipeasy.domain import model_draft
 from recipeasy.domain.ranges import UNIT_NAME_WORD, leading_amount
 from recipeasy.domain.schema_org import draft_line
-from recipeasy.domain.translated_measures import same_measures, same_sizes, values
+from recipeasy.domain.translated_measures import same_measures, same_sizes, sizes_in_words, values
 from recipeasy.domain.units import Dimension, UnitError, get_unit
 
 __all__ = [
@@ -165,6 +165,10 @@ def completed(text: str, *, from_image: bool) -> dict[str, Any]:
                 _complete(recipe, index)
     model_draft.parse_reply(json.dumps(reply, ensure_ascii=False))  # its shape is checked before anything reads it
     for recipe in reply['recipes']:
+        # Now, before they are translated: a number of its own beside the piece's confuses the model.
+        recipe['steps'] = list(
+            model_draft.without_numbers(tuple(recipe['steps']), cut=recipe['starts_before_document'] is True)
+        )
         recipe['unsure'] += _doubtful_fractions(recipe, _has_fraction if from_image else _has_improper_fraction)
     return reply
 
@@ -431,6 +435,7 @@ def read_translations(text: str, items: Sequence[Item]) -> dict[Item, str] | Non
         starts, english = line.get('starts'), line.get('english')
         if not isinstance(starts, str) or not isinstance(english, str):
             return None
+        starts, english = (_without_its_number(said, at + 1, item.text) for said in (starts, english))
         said = _letters(starts)
         likeness = [_likeness(said, other) for other in texts]
         if max(likeness) >= _SAME_START and likeness[at] < max(likeness):
@@ -439,6 +444,17 @@ def read_translations(text: str, items: Sequence[Item]) -> dict[Item, str] | Non
         if english and likeness[at] >= _SAME_START:
             found[item] = english
     return found
+
+
+def _without_its_number(said: str, n: int, text: str) -> str:
+    """An answer without the number its line was sent under ("5: Flour", "17. Preheat"), which a model may copy.
+
+    "3 eggs" keeps its number, and so does a line that starts with that number itself, unless it is there twice."""
+    sent = re.match(rf'\s*{n}\s*[:.)](?!\d)\s*', said)
+    if sent is None:
+        return said
+    own = re.compile(rf'\s*{n}(?!\d)')
+    return said if own.match(text) and not own.match(said, sent.end()) else said[sent.end() :]
 
 
 _SAME_START = 0.8  # a small model may drop a letter copying a long word, but "מלח" is not "קמח"
@@ -454,6 +470,9 @@ def _likeness(said: str, text: str) -> float:
     return SequenceMatcher(None, said, text[: len(said)], autojunk=False).ratio()
 
 
+_ARTICLE = re.compile(r'^an?\s+(?=\w)', re.IGNORECASE)  # "1 " was held back, and "1 A packet" is unread
+
+
 def with_translations(
     reply: dict[str, Any], items: Sequence[Item], found: Mapping[Item, str], language: str
 ) -> tuple[dict[str, Any], int]:
@@ -466,7 +485,9 @@ def with_translations(
     reply = json.loads(json.dumps(reply, ensure_ascii=False))
     kept = 0
     for item in items:
-        english = found.get(item)
+        english = sizes_in_words(found[item]) if item in found else None
+        if english is not None and leading_amount(item.amount) is not None:
+            english = _ARTICLE.sub('', english)
         if english is None or not _holds(item, english):
             kept += 1
             _doubt(reply, item)

@@ -111,6 +111,28 @@ def test_steps_are_text_at_medium_and_low_when_unsure():
     assert all(s['suggested_inputs'] == [] for s in d['steps'])  # suggested by our own reader, later
 
 
+@pytest.mark.parametrize(
+    ('steps', 'texts'),
+    [
+        (['1. Heat the oven.', '2) Mix.', '3 . Bake.'], ['Heat the oven.', 'Mix.', 'Bake.']),
+        (['1. 2 eggs go in.'], ['2 eggs go in.']),
+        (['1. Mix.', 'Rest it.', '2. Bake.'], ['1. Mix.', 'Rest it.', '2. Bake.']),  # not all of them
+        (['1. Mix.', '3. Bake.'], ['1. Mix.', '3. Bake.']),  # one may be missing, which the numbers show
+        (['3. Mix.', '4. Bake.'], ['3. Mix.', '4. Bake.']),
+        (['1.5 cups of milk go in.'], ['1.5 cups of milk go in.']),
+        (['1 egg goes in.', '2 more go in.'], ['1 egg goes in.', '2 more go in.']),
+    ],
+)
+def test_steps_the_document_numbers_in_order_lose_their_own_numbers(steps, texts):
+    """The app numbers them itself, and would show "1. 1. Heat the oven."."""
+    assert [s['text'] for s in draft_of(steps=steps, unsure=[])['steps']] == texts
+
+
+def test_steps_cut_off_at_the_start_may_be_numbered_on_from_there():
+    d = draft_of(steps=['4. Mix.', '5. Bake.'], starts_before_document=True, unsure=['steps.1'])
+    assert [(s['text'], s['confidence']['text']) for s in d['steps']] == [('Mix.', 'medium'), ('Bake.', 'low')]
+
+
 def test_unsure_yield_and_servings_mark_their_fields_low():
     d = draft_of(unsure=['yield_text', 'servings_text', 'title'])
     assert d['confidence']['yield_quantity'] == 'low'

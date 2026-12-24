@@ -172,7 +172,7 @@ language. If that isn't English, the text model then translates it piece by piec
   asked for once more, in two halves;
 - the numbers in a piece, in digits or in words, are compared with the original's, each with the unit after it (weights,
   volumes, times, temperatures, lengths) and, among those of one kind, in the same order. An ingredient's egg size must
-  match too;
+  match too, and one given as a letter is written out ("3 L eggs" would be read as 3 litres);
 - a piece that doesn't pass, or that is still not in Latin letters, keeps its original words and is marked unsure. The
   draft says how many were kept;
 - if the translation fails half way, what was read is kept.
@@ -209,7 +209,7 @@ Hebrew web pages. That is a small sample, and other books and cards may do bette
 - **Steps were good:** all of them, in order, on every scan.
 - **Hebrew web pages were read well:** in the one tried from start to finish, every amount and unit was right, and the
   English was right too. A Hebrew scan has not been measured. The translation request has since changed (each piece now
-  repeats how it starts), and the new form has not been tried on a real model.
+  repeats how it starts), and the new form has not been measured.
 - **Time:** 6 to 36 seconds a scanned recipe, and up to three minutes for a Hebrew page read and translated. Loading a
   model adds to that.
 
@@ -303,6 +303,9 @@ A web page's step photos do not come from the model: Recipeasy finds them in the
 Reading the page with the model leaves them on the same steps when it finds one recipe, there are as many steps and the steps are still as they
 were imported. If you changed, moved or replaced a step first, or the page was already read once, they are on no step,
 for you to place.
+
+Where a document numbers all its steps in order ("1. Heat the oven"), the numbers are left out, whichever model read it:
+Recipeasy numbers the steps itself.
 
 **Settings** has a *Reading imports with a model* line: which model reads imports and, for Claude, this month's
 spend against the cap. Both come from `GET /api/model-usage` and `GET /api/imports/{id}/extract/estimate`.

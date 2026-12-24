@@ -468,6 +468,7 @@ def _recipe(value: Any, where: str) -> Transcription:
     if variant_of is not None and (isinstance(variant_of, bool) or not isinstance(variant_of, int)):
         raise ModelReplyError(f'{where}.variant_of: must be a whole number')
     steps = tuple(_list(value, 'steps', draft_schema.MAX_STEPS, _text, where))
+    steps = without_numbers(steps, cut=value['starts_before_document'] is True)
     step_photos, step_photo_problems = _step_photos(value.get('step_photos'), len(steps))
     return Transcription(
         kind=kind,
@@ -496,6 +497,23 @@ def _recipe(value: Any, where: str) -> Transcription:
         step_photos=step_photos,
         step_photo_problems=step_photo_problems,
     )
+
+
+_STEP_NUMBER = re.compile(r'\s*(\d{1,2})\s*[.)]\s+(?=\S)')
+
+
+def without_numbers(steps: tuple[str, ...], *, cut: bool = False) -> tuple[str, ...]:
+    """The steps without the numbers the document gives them, where every one has its own, in order: the app numbers
+    them itself. From 1, or from any number in a recipe `cut` off at the start; a gap keeps them all, since it may be
+    a step the model missed."""
+    numbers = [_STEP_NUMBER.match(step) for step in steps]
+    if not steps or None in numbers:
+        return steps
+    given = [int(number[1]) for number in numbers]
+    first = given[0] if cut else 1
+    if given != list(range(first, first + len(steps))):
+        return steps
+    return tuple(step[number.end() :] for step, number in zip(steps, numbers, strict=True))
 
 
 def _step_photos(value: Any, steps: int) -> tuple[tuple[StepPhotoBox, ...], tuple[str, ...]]:
