@@ -144,7 +144,7 @@ def typographic_gershayim(text: str) -> str:
     return _IN_HEBREW_WORD.sub('\u05f4', text)
 
 
-_SLASHED = re.compile(r'(?<![\d/\u2044.,])(\d{1,2})\s?[/\u2044]\s?([2-8])(?![\d/\u2044])')
+_SLASHED = re.compile(r'(?<![\d/\u2044.,])(\d{1,3})\s?[/\u2044]\s?([2-8])(?![\d/\u2044])')
 # A vulgar fraction, or one typed with a slash: what a small model misreads most, ⅓ as ½ and ¼ as ½.
 _FRACTION = re.compile('[\u00bc-\u00be\u2150-\u215e]|\\d\\s?[/\u2044]\\s?\\d')
 
@@ -207,8 +207,8 @@ def _doubtful_fractions(recipe: Mapping[str, Any], doubtful: Callable[[str], boo
     for g, group in enumerate(recipe['ingredient_groups']):
         for i, text in enumerate(group['lines']):
             line = draft_line(text, None)
-            written = text if line['status'] != 'parsed' else line['quantity_text'] or ''
-            if doubtful(written) and not _is_a_weight_beside(line['quantity'], text):
+            written = text if line['status'] != 'parsed' else _in_use(line['quantity'], line['quantity_text'] or '')
+            if doubtful(written):
                 paths.append(f'ingredient_groups.{g}.lines.{i}')
     if doubtful(recipe['yield_text'] or ''):
         paths.append('yield_text')
@@ -217,10 +217,12 @@ def _doubtful_fractions(recipe: Mapping[str, Any], doubtful: Callable[[str], boo
     return paths
 
 
-def _is_a_weight_beside(quantity: float | None, text: str) -> bool:
-    """Whether the amount read is one in brackets, and not the one before it."""
-    inside = ' '.join(match.group(1) for match in _BRACKET.finditer(text))
-    return quantity is not None and quantity in values(inside) and quantity not in values(_BRACKET.sub(' ', text))
+def _in_use(quantity: float | None, written: str) -> str:
+    """The part of a line's written amount its quantity is read from: the bracket or what is before it, where only one
+    of them has that number ("200 g (1½ cups)"); else all of it."""
+    inside, outside = ' '.join(_BRACKET.findall(written)), _BRACKET.sub(' ', written)
+    has = [quantity is not None and quantity in values(part) for part in (outside, inside)]
+    return {(True, False): outside, (False, True): inside}.get((has[0], has[1]), written)
 
 
 # ---- a reply that never ends ----
@@ -347,6 +349,9 @@ def _item(path: tuple[str | int, ...], text: str | None, *, amount: bool = False
 
 
 _WORDS = [re.compile(rf'\s*{UNIT_NAME_WORD}(?:\s+{UNIT_NAME_WORD}){{{n}}}(?![^\W_])') for n in (2, 1, 0)]
+_AND_A_PART = re.compile(r'\s+(?:וחצי|ורבע|ושליש)(?![^\W_])')  # after its unit: "כוס וחצי"
+_UP_TO = re.compile(r'\s+עד\s+(?=\d)')  # "2 עד 3 ביצים"
+_CLOVES = re.compile(r'(?<![^\W_])(?:שן|שיני|שיניים|gousses?|zehen?|dientes?|spicch[io]+)(?![^\W_])', re.IGNORECASE)
 _JOINS = re.compile(r'\s*\+\s*(?=\d)')
 _BRACKET = re.compile(r'\s*\(([^()]*)\)')
 
@@ -357,10 +362,12 @@ def _amount(text: str) -> str:
     end = 0
     while (measure := _measure(text, end)) is not None:
         end = measure
+        if (part := _AND_A_PART.match(text, end)) is not None:
+            end = part.end()
         bracket = _BRACKET.match(text, end)
         if bracket is not None and _measure(bracket.group(1), 0) == len(bracket.group(1)):
             end = bracket.end()
-        if (join := _JOINS.match(text, end)) is None:
+        if (join := _JOINS.match(text, end) or _UP_TO.match(text, end)) is None:
             break
         end = join.end()
     return text[:end] + text[end:][: len(text[end:]) - len(text[end:].lstrip())]
@@ -486,7 +493,10 @@ def _holds(item: Item, english: str) -> bool:
         return True
     before, after = draft_line(item.amount + item.text, None), draft_line(item.amount + english, None)
     same = all(before[part] == after[part] for part in ('status', 'quantity'))
-    return same and _unit(before['unit']) == _unit(after['unit']) and same_sizes(item.text, english)
+    unit, new_unit = _unit(before['unit']), _unit(after['unit'])
+    if unit is None and new_unit == 'clove' and _CLOVES.search(item.text):  # our parser reads it in English only
+        unit = new_unit
+    return same and unit == new_unit and same_sizes(item.text, english)
 
 
 def _unit(name: str | None) -> str | None:

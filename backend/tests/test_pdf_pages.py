@@ -779,6 +779,36 @@ def test_a_page_that_is_more_than_one_upright_picture_is_no_scan(tmp_path, conte
     assert page.scan is None and page.pictures and not page.blank
 
 
+LONG = b'BT /F1 5 Tf 20 200 Td (' + b'Mix the invented flour and bake it. ' * 8 + b') Tj ET '
+
+
+def test_a_word_not_seen_on_a_page_of_text_is_left_out_and_the_rest_kept(tmp_path):
+    [page] = read(with_font(drawing(b'q BT 3 Tr /F1 5 Tf 20 300 Td (Unseen) Tj ET Q ' + LONG)), tmp_path)
+    assert page.text.startswith('Mix the invented flour') and 'Unseen' not in page.text
+
+
+@pytest.mark.parametrize('show', [b'[(2OO g) -10 (flovr)] TJ', b"(2OO g flovr) '", b'1 1 (2OO g flovr) "'])
+def test_however_it_is_drawn_unseen_text_is_not_the_page_s(tmp_path, show):
+    [page] = read(with_font(drawing(LONG + b'BT 3 Tr /F1 5 Tf 20 300 Td ' + show + b' ET')), tmp_path)
+    assert page.text.startswith('Mix the invented flour') and 'OO' not in page.text
+
+
+def test_a_page_mostly_of_text_not_seen_has_none(tmp_path):
+    [page] = read(with_font(drawing(WORDS + LONG.replace(b'BT ', b'BT 3 Tr '))), tmp_path)
+    assert (page.text, page.scan, page.blank) == ('', None, False)
+
+
+def test_text_of_no_opacity_is_not_seen(tmp_path):
+    writer = PdfWriter()
+    writer.append(io.BytesIO(with_font(drawing(WHOLE + b'q /Gs0 gs ' + LONG + b'Q ' + STAMP))))
+    state = DictionaryObject({NameObject('/ca'): NumberObject(0)})
+    writer.pages[0]['/Resources'][NameObject('/ExtGState')] = DictionaryObject({NameObject('/Gs0'): state})
+    out = io.BytesIO()
+    writer.write(out)
+    [page] = read(out.getvalue(), tmp_path)
+    assert (page.text, page.scan) == ('', None)
+
+
 def turned(data: bytes) -> bytes:
     writer = PdfWriter()
     writer.append(io.BytesIO(data))
@@ -809,11 +839,20 @@ def test_even_a_tiny_picture_is_said_since_it_may_be_a_fraction(tmp_path):
 
 
 STAMP = b'BT /F1 11 Tf 150 10 Td (Page 7) Tj ET '
+LOW = b'BT /F1 5 Tf 20 100 Td (' + b'200 g flovr. ' * 20 + b') Tj ET '  # where the second strip goes
 STRIPS = b'q 300 0 0 200 0 200 cm /Im0 Do Q q 300 0 0 200 0 0 cm /Im1 Do Q '
 
 
 @pytest.mark.parametrize(
-    'content', [WHOLE + HIDDEN + STAMP, STRIPS + HIDDEN, HIDDEN + STRIPS, WORDS + STRIPS, WHOLE + STAMP]
+    'content',
+    [
+        WHOLE + HIDDEN + STAMP,
+        STRIPS + HIDDEN,
+        HIDDEN + STRIPS,
+        WORDS + STRIPS,
+        WHOLE + STAMP,
+        STRIPS[:35] + LOW + STRIPS[35:],
+    ],
 )
 def test_what_a_scanner_recognised_is_never_the_page_s_text(tmp_path, content):
     [page] = read(with_font(drawing(content, copies=2)), tmp_path)
@@ -885,6 +924,12 @@ def test_one_character_with_no_meaning_leaves_the_page_s_text_out(tmp_path):
         ('\uf0b7 200 g flour\n \uf0a7 2 eggs', '200 g flour\n  2 eggs', False),  # Word's bullets
         ('\ue0bd cup sugar', '', True),
         ('1\ufffd cups', '', True),
+        ('\ue0bd cups sugar', '', True),
+        ('flour \ue001\n1 cup \ue0bd', '', True),
+        ('add half \ue0bd', '', True),
+        ('1\n\ue0bd\ncups sugar', '', True),  # a fraction drawn on a line of its own, among its parts
+        ('\ue001 Prep\nMix the flour. \ue002\n\ue003\nBake', 'Prep\nMix the flour. \n\nBake', False),  # icons
+        ('\ue001\ue002\ue003 abc', '', True),  # hardly a word of it is known
         ('add 1 \uf0b7 cup', '', True),  # a bullet's code, but in no bullet's place
         ('/g189 cup sugar', '', True),
         ('1½ cups', '1½ cups', False),

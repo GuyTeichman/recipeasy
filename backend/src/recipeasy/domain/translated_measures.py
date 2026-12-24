@@ -7,7 +7,8 @@ rule fails safe: what is not understood on one side only is a difference, and th
 - Amounts, times, temperatures and lengths may change places with each other ("bake at 180 degrees for 40 minutes"), but
   two of a kind keep their order: "200 g sugar and 100 g flour" is not "100 g flour and 200 g sugar", which would read
   the same as a swap.
-- "One" and a bare "a", and the Hebrew שני, which is also "second", may have no counterpart: they are often no amount.
+- "One" and a bare "a" may have no counterpart: they are often no amount. Nor may the Hebrew שני, which is also
+  "second", when the English says "second".
 - Only numbers and units are compared. Which ingredient or action they stand beside is not, and cannot be, checked here.
 
 Hebrew is read best; French, German, Spanish and Italian by their small numbers and common units. A number word or unit
@@ -17,12 +18,12 @@ of another language is not understood, so its translation is mostly not taken.
 import re
 import unicodedata
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 
 from recipeasy.domain.units import Dimension, UnitError, get_unit
 
-__all__ = ['same_measures', 'same_sizes', 'values']
+__all__ = ['may_be_amount', 'same_measures', 'same_sizes', 'starts_with_unit', 'values']
 
 _VULGAR = '\u00bc-\u00be\u2150-\u215e'
 _INT = r'\d{1,15}'  # a longer run of digits is read in pieces, the same on both sides
@@ -47,6 +48,7 @@ _ENGLISH = {
         'one two three four five six seven eight nine ten eleven|| twelve|dozen thirteen fourteen fifteen sixteen '
         'seventeen eighteen nineteen'
     ),
+    'both': Fraction(2),
     **_counted('twenty thirty forty fifty sixty seventy eighty ninety hundred', 20, 10),
 }
 _ENGLISH_PARTS = {
@@ -66,7 +68,7 @@ _HEBREW = {
 _HEBREW_PARTS = {
     **dict.fromkeys(('חצי', 'מחצית'), _HALF),
     **dict.fromkeys(('שליש', 'שלישי', 'שלישים'), _THIRD),
-    **dict.fromkeys(('רבע', 'רבעי'), _QUARTER),
+    **dict.fromkeys(('רבע', 'רבעי', 'רבעים'), _QUARTER),
 }
 # "Two of" in one word.
 _HEBREW_PAIRS = {'שעתיים': 'hour', 'יומיים': 'day', 'שבועיים': 'week', 'חודשיים': 'month', 'פעמיים': 'times'}
@@ -156,6 +158,7 @@ class _Measure:
     value: Fraction
     unit: str | None
     may_drop: bool = False  # it may be no amount at all, so the other text may lack it
+    ordinal: bool = False  # it may be "second"
 
     @property
     def kind(self) -> str:
@@ -185,6 +188,24 @@ def _tokens(text: str) -> list[_Token]:
 def values(text: str) -> frozenset[Fraction]:
     """Every number written in digits or as a fraction sign."""
     return frozenset(token.value for token in _tokens(text) if token.value is not None)
+
+
+def may_be_amount(text: str) -> bool:
+    """Whether a line has a number, in digits or words, or a unit of an ingredient."""
+    tokens = _tokens(text)
+    words = [token.text for token in tokens if token.text]
+    numbers = (_ENGLISH, _ENGLISH_PARTS, _HEBREW, _HEBREW_PARTS, _HEBREW_AND_PART, _OTHERS, _OTHERS_PARTS)
+    return len(words) < len(tokens) or any(_is_unit(word) or any(word in names for names in numbers) for word in words)
+
+
+def starts_with_unit(text: str) -> bool:
+    """Whether a line begins with an ingredient's unit: "cups sugar"."""
+    tokens = _tokens(text)
+    return bool(tokens) and _is_unit(tokens[0].text)
+
+
+def _is_unit(word: str) -> bool:
+    return len(word) > 1 and _ingredient_unit(word) is not None
 
 
 def _digits(match: re.Match[str]) -> Fraction:
@@ -249,13 +270,14 @@ class _Reader:
                     at = single[1]
                 continue
             value, after, may_drop = number
+            ordinal = after == at + 1 and self._text(at).endswith('שני')
             unit, end = self._unit(after)
             if unit is not None:
                 more, end = self._and_a_part(end)
                 value += more
             for index in range(len(found) - waiting, len(found)):
-                found[index] = _Measure(found[index].value, unit, found[index].may_drop)
-            found.append(_Measure(value, unit, may_drop and unit is None))
+                found[index] = replace(found[index], unit=unit)
+            found.append(_Measure(value, unit, may_drop and unit is None, ordinal and unit is None))
             next_one = self._range_end(end) if unit is None else None
             waiting = waiting + 1 if next_one is not None else 0
             at = end if next_one is None else next_one
@@ -300,7 +322,7 @@ class _Reader:
             if whole is None:
                 return None
             value, end = whole, at + 1  # type: ignore[assignment]
-            may_drop = value == 1 or token.text.endswith('שני')
+            may_drop = value == 1
             if 20 <= value < 100:  # twenty-five, עשרים וחמש
                 step = end + (self._text(end) == '-')
                 more = self._look(self._numbers, step)
@@ -326,9 +348,13 @@ class _Reader:
             step = at + 1 + (self._text(at + 1) in ('a', 'one'))
             part = self._parts.get(self._text(step))
             # "and a half" ends there; "1 cup and half an onion" is another amount.
-            if part is not None and not (step == at + 1 and self._english) and self._text(step + 1) not in ('of', 'a'):
+            if part is not None and not (step == at + 1 and self._english) and not self._goes_on(step + 1):
                 return part, step + 1
         return Fraction(0), at
+
+    def _goes_on(self, at: int) -> bool:
+        """Whether a fraction has something of its own: "a cup and half an onion", not "a cup and a half of milk"."""
+        return self._text(at) == 'a' or (self._text(at) == 'of' and self._text(at + 1) in ('a', 'an', 'one'))
 
     def _unit(self, at: int) -> tuple[str | None, int]:
         """The unit after a number, a word or two between them at most, and where it ends; None if there is none."""
@@ -373,7 +399,7 @@ class _Reader:
             if name is not None:
                 more, end = self._and_a_part(at + 1)  # "שעה וחצי"
                 unit_name = self._units.get(str(name)) or _ingredient_unit(str(name))
-                return _Measure(1 + more, unit_name, may_drop), end
+                return _Measure(1 + more, unit_name, may_drop and not more), end
         return None
 
 
@@ -404,13 +430,17 @@ def same_measures(before: str, after: str) -> bool:
     # "ב-180" is 180 degrees, and every scale but the American one is Celsius: English may say so, never °F.
     heats = {measure.value for measure in new if measure.unit in ('degree', 'celsius')}
     old = [
-        _Measure(measure.value, 'degree')
+        replace(measure, unit='degree', may_drop=False, ordinal=False)
         if measure.unit in (None, 'degree', 'celsius') and measure.value in heats and measure.value >= _LEAST_HEAT
         else measure
         for measure in old
     ]
-    new = [_Measure(measure.value, 'degree') if measure.unit == 'celsius' else measure for measure in new]
-    old = [_Measure(measure.value, 'degree') if measure.unit == 'celsius' else measure for measure in old]
+    old, new = (
+        [replace(measure, unit='degree') if measure.unit == 'celsius' else measure for measure in measures]
+        for measures in (old, new)
+    )
+    if 'second' in (token.text for token in _tokens(after)):
+        old = [replace(measure, may_drop=measure.may_drop or measure.ordinal) for measure in old]
     kinds = {measure.kind for measure in (*old, *new)}
     return all(_aligned([m for m in old if m.kind == kind], [m for m in new if m.kind == kind]) for kind in kinds)
 
@@ -421,6 +451,8 @@ def _aligned(old: list[_Measure], new: list[_Measure]) -> bool:
     while i < len(old) or j < len(new):
         if i < len(old) and j < len(new) and (old[i].value, old[i].unit) == (new[j].value, new[j].unit):
             i, j = i + 1, j + 1
+        elif i < len(old) and j < len(new) and old[i].may_drop and new[j].may_drop:
+            return False  # both may be no amount, but they are two that differ
         elif i < len(old) and old[i].may_drop:
             i += 1
         elif j < len(new) and new[j].may_drop:
@@ -447,4 +479,5 @@ def same_sizes(before: str, after: str) -> bool:
 def _sizes(text: str) -> set[str]:
     words = [token.text for token in _tokens(text)]
     found = {size for size, names in _SIZES.items() if any(names.fullmatch(word) for word in words)}
-    return found | ({'extra large'} if 'large' in found and {'extra', 'ענק'} & set(words) else set())
+    larger = {'xl', 'xxl', 'jumbo', 'ענק', 'ענקית', 'ענקיות'} & set(words) or ('large' in found and 'extra' in words)
+    return found | ({'extra large'} if larger else set())

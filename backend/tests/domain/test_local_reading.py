@@ -97,6 +97,22 @@ def test_a_fraction_over_one_in_text_is_marked_as_a_pdf_may_have_run_its_parts_t
     assert read(text)['unsure'] == ['ingredient_groups.0.lines.0', 'steps.0']  # the oats go by their weight
 
 
+def test_three_figures_before_the_slash_are_a_mixed_number_run_together():
+    # 10 1/2 and 12 1/2.
+    assert read(as_asked(ingredient_groups=lines_of('101/2 oz flour', '121/2 oz milk')))['unsure'] == [
+        'ingredient_groups.0.lines.0',
+        'ingredient_groups.0.lines.1',
+    ]
+
+
+def test_a_fraction_beside_the_amount_in_use_marks_nothing_and_one_in_it_does():
+    groups = lines_of('200 g (1½ cups) flour', '2 cups (½ kg) sugar', '1½ kg (3 lb) apples')
+    assert read(as_asked(ingredient_groups=groups), from_image=True)['unsure'] == [
+        'ingredient_groups.0.lines.1',  # half a kilo is what is used
+        'ingredient_groups.0.lines.2',
+    ]
+
+
 def test_a_scan_s_small_fractions_are_marked_unless_a_weight_says_the_amount():
     groups = lines_of('½ tsp salt', '⅓ cup (66 g) sugar', '200 g flour', '1 1/4 cups milk', '3 eggs')
     text = as_asked(ingredient_groups=groups, yield_text='Makes 2½ cups')
@@ -159,6 +175,11 @@ def items(*lines: str, **changes) -> tuple[dict, list[Item]]:
         ('3 ביצים', '3 ', 'ביצים'),  # an egg is no unit
         ('2 כוסות (280 גרם) קמח', '2 כוסות (280 גרם) ', 'קמח'),
         ('1 כוס + 2 כפות סוכר', '1 כוס + 2 כפות ', 'סוכר'),
+        ('כוס וחצי קמח', 'כוס וחצי ', 'קמח'),
+        ('כפית וחצי מלח', 'כפית וחצי ', 'מלח'),
+        ('כוס ורבע סוכר', 'כוס ורבע ', 'סוכר'),
+        ('2 כוסות ושליש קמח', '2 כוסות ושליש ', 'קמח'),
+        ('2 עד 3 ביצים', '2 עד 3 ', 'ביצים'),
         ('קמצוץ מלח', None, None),  # whichever side of it "a pinch" falls: only its number is checked
         ('מלח לפי הטעם', '', 'מלח לפי הטעם'),
     ],
@@ -307,6 +328,8 @@ def test_two_lines_that_start_alike_are_told_apart_by_their_numbers():
 @pytest.mark.parametrize(
     ('line', 'english'),
     [
+        ('3 ביצים', 'XL eggs'),
+        ('3 ביצים', 'cloves garlic'),
         ('3 ביצים', 'large eggs'),  # a size the original does not give
         ('3 ביצים גדולות', 'medium eggs'),
         ('3 ביצים גדולות', 'eggs'),
@@ -335,6 +358,11 @@ def test_a_step_whose_amount_time_or_unit_changed_keeps_its_original(step, engli
     assert translated(step, english, step=True) == (step, ['steps.0'], 1)
 
 
+@pytest.mark.parametrize('english', ['cloves garlic', 'cloves of garlic', 'garlic cloves'])
+def test_a_clove_of_garlic_is_one_whichever_way_it_is_said(english):
+    assert translated('3 שיני שום', english) == (f'3 {english}', [], 0)
+
+
 def test_a_correct_translation_of_a_whole_recipe_has_nothing_marked():
     # The checks must not cry wolf: a cook who sees every line marked stops looking.
     pairs = [
@@ -343,6 +371,8 @@ def test_a_correct_translation_of_a_whole_recipe_has_nothing_marked():
         ('3 ביצים גדולות', 'large eggs'),
         ('חצי כפית מלח', 'salt'),
         ('כוס מים פושרים', 'lukewarm water'),
+        ('כוס וחצי קמח מלא', 'whole wheat flour'),
+        ('4 שיני שום, כתושות', 'cloves of garlic, crushed'),
         ('200 גרם חמאה, חתוכה לקוביות של 2 ס"מ', 'butter, cut into 2 cm cubes'),
         ('קליפה מגוררת מלימון אחד', 'grated zest of one lemon'),
         ('מלח לפי הטעם', 'salt to taste'),

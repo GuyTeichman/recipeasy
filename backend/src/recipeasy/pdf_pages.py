@@ -294,6 +294,9 @@ def _work(args: list[str]) -> dict:
 
 _WHOLE_PAGE = 0.85  # of the page's area: a scan leaves at most a thin margin
 _FEW_CHARS = 200  # words over a picture of the whole page: a stamped number, not the page's text
+_FEW_UNSEEN = 40  # characters not seen on a page of text: a label or a tag, not a page a scanner read
+_FEW_ICONS = 10  # characters with no meaning on a page, before they are its font's and no longer icons
+_UNKNOWN = '\ufffd'
 # Bullets, as Word writes them in its symbol fonts; at the start of a line they are no amount.
 _BULLETS = '\uf0b7\uf0a7\uf0d8\uf0fc\uf076\uf0a8\uf06f'
 
@@ -327,12 +330,15 @@ def _read_all(pages, folder: Path, max_scans: int) -> list[dict]:  # noqa: ANN00
             # Ink before the image is under it, as some scanners put the text they recognised; ink after it is not.
             and all(before <= on_page[0] for before, _ in ink)
         )
-        # Text not seen on the page is what a scanner made of it, not what it says. So is text under pictures that cover
-        # it; and a few words over a picture of the whole page are not the page's text.
+        # Text not seen on the page is left out of `text` already; much of it is what a scanner made of the
+        # page, and what is seen is a caption or a stamp. So is text under pictures that cover it, or before the last of
+        # the strips that make up a page; and a few words over a picture of the whole page are not the page's text.
         hides = [share if solid[n] and not faded else 0 for n, share in enumerate(shares)]
         covering = sum(hides[words[0] :]) if words else 0
         whole = sum(hides) >= _WHOLE_PAGE
-        if unseen or covering >= _WHOLE_PAGE or (whole and len(text) < _FEW_CHARS):
+        strips = whole and max(hides) < _WHOLE_PAGE and bool(words) and any(hides[words[0] :])
+        recognised = unseen > max(_FEW_UNSEEN, len(text) // 10)
+        if recognised or strips or covering >= _WHOLE_PAGE or (whole and len(text) < _FEW_CHARS):
             text, odd = '', False
         text = text[:room]
         room -= len(text)
@@ -354,20 +360,33 @@ def _read_all(pages, folder: Path, max_scans: int) -> list[dict]:  # noqa: ANN00
     return listed
 
 
-def _page_text(page) -> tuple[str, bool, bool]:  # noqa: ANN001
-    """The page's text; whether any of it is not seen (render mode 3 or 7); and whether the page has an inline image."""
-    modes, unseen, inline = [False], False, False
+def _page_text(page) -> tuple[str, int, bool]:  # noqa: ANN001
+    """The page's text that is seen, how many characters are not, and whether the page has an inline image.
+
+    Not seen is what is drawn in render mode 3 or 7, or with no opacity: how a scanner hides the text it recognised. It
+    is taken out of each operation before pypdf reads it.
+    """
+    from pypdf.generic import ArrayObject, TextStringObject  # noqa: PLC0415 (only the worker loads pypdf)
+
+    clear = _clear_states(page)
+    states, unseen, inline = [(False, False)], 0, False  # hidden by its render mode, by its opacity
 
     def look(operator, operands, _matrix, _text_matrix) -> None:  # noqa: ANN001
         nonlocal unseen, inline
         if operator == b'q':
-            modes.append(modes[-1])
-        elif operator == b'Q' and len(modes) > 1:
-            modes.pop()
+            states.append(states[-1])
+        elif operator == b'Q' and len(states) > 1:
+            states.pop()
         elif operator == b'Tr':
-            modes[-1] = len(operands) == 1 and operands[0] in _UNSEEN
-        elif operator in _SHOWS_TEXT:
-            unseen = unseen or modes[-1]
+            states[-1] = (len(operands) == 1 and operands[0] in _UNSEEN, states[-1][1])
+        elif operator == b'gs' and operands and str(operands[0]) in clear:
+            states[-1] = (states[-1][0], clear[str(operands[0])])
+        elif operator in _SHOWS_TEXT and any(states[-1]) and operands:
+            shown = operands[-1]
+            unseen += (
+                sum(len(part) for part in shown if isinstance(part, (str, bytes))) if operator == b'TJ' else len(shown)
+            )
+            operands[-1] = ArrayObject() if operator == b'TJ' else TextStringObject('')
         elif operator == b'INLINE IMAGE':
             inline = True
 
@@ -375,6 +394,19 @@ def _page_text(page) -> tuple[str, bool, bool]:  # noqa: ANN001
         return page.extract_text(visitor_operand_before=look), unseen, inline
     except Exception:  # noqa: BLE001 (anything odd in an untrusted file: no text)
         return '', unseen, inline
+
+
+def _clear_states(page) -> dict[str, bool]:  # noqa: ANN001
+    """The page's graphics states that set the opacity of what is filled, and whether to none."""
+    found = {}
+    try:
+        for name, state in _resolved(page['/Resources'].get_object().get('/ExtGState'), {}).items():
+            opacity = state.get_object().get('/ca')
+            if opacity is not None:
+                found[str(name)] = float(opacity.get_object()) == 0
+    except Exception:  # noqa: BLE001 (anything odd in an untrusted file: none known)
+        return found
+    return found
 
 
 def _see_through(xobject) -> bool:  # noqa: ANN001
@@ -410,23 +442,36 @@ def _share(rect: tuple[float, float, float, float], box, area: float) -> float: 
 
 
 def _legible(text: str) -> tuple[str, bool]:
-    """The text, and whether it was left out for a character with no meaning.
+    """The text, and whether it was left out for a character with no meaning where an amount may be.
 
-    One such character is enough: fonts most often lack the meaning of the odd glyphs, which are the fractions, and
-    "1<?> cups" would be read as 1 cup. A bullet at the start of a line is dropped.
+    Fonts most often lack the meaning of the odd glyphs, which are the fractions: "1<?> cups" would be read as 1 cup. So
+    one is enough on a line with a number or a unit, or alone on a line between such lines. Elsewhere it is an icon,
+    and dropped, as is a bullet; but a page with many of them has a font that says too little.
     """
-    import unicodedata  # noqa: PLC0415
+    from recipeasy.domain.translated_measures import may_be_amount, starts_with_unit  # noqa: PLC0415 (worker only)
 
     text = re.sub(rf'^([ \t]*)[{_BULLETS}]', r'\1', text.strip(), flags=re.MULTILINE).strip()
-    odd = any(
-        char == '\ufffd'
-        or unicodedata.category(char) in ('Co', 'Cn', 'Cs')
-        or (char < ' ' and char not in '\n\r\t\f\v')
-        for char in text
-    )
-    if odd or _GLYPH_NAME.search(text):
-        return '', True
+    marked = ''.join(_UNKNOWN if _is_unknown(char) else char for char in _GLYPH_NAME.sub(_UNKNOWN, text))
+    count = marked.count(_UNKNOWN)
+    if count > max(_FEW_ICONS, len(marked) // 50) or count * 4 > sum(char.isalpha() for char in marked):
+        return '', count > 0
+    lines = marked.split('\n')
+    for at, line in enumerate(lines):
+        if _UNKNOWN not in line:
+            continue
+        rest = line.replace(_UNKNOWN, ' ').strip()
+        before, after = lines[at - 1].rstrip() if at else '', lines[at + 1] if at + 1 < len(lines) else ''
+        if may_be_amount(rest) or (not rest and (before[-1:].isnumeric() or starts_with_unit(after))):
+            return '', True
+    text = marked.replace(_UNKNOWN, '').strip()
     return (text, False) if any(char.isalnum() for char in text) else ('', False)
+
+
+def _is_unknown(char: str) -> bool:
+    import unicodedata  # noqa: PLC0415
+
+    unseen = char < ' ' and char not in '\n\r\t\f\v'
+    return unseen or char == _UNKNOWN or unicodedata.category(char) in ('Co', 'Cn', 'Cs')
 
 
 _GLYPH_NAME = re.compile(r'\(cid:\d+\)|/(?:g|gid|glyph|cid|uni)[0-9A-F]{2,}\b')  # written out for want of a character
