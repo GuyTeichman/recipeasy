@@ -90,8 +90,8 @@ E:\recipeasy-backups\
 
 A banner shows on the Recipes page and on Settings, linked to Settings, whenever backups aren't `ok`
 (not while the app is offline, when nothing can be done about it). **Hide for a week** puts it off on
-that device for seven days; it comes back sooner if the problem changes, and a failing backup, here or
-off-site, can't be hidden at all.
+that device for seven days; it comes back sooner if the problem changes, and a failing or stale backup, here
+or off-site, can't be hidden at all.
 
 | State | Meaning | What to do |
 |---|---|---|
