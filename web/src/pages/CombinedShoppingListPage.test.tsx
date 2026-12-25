@@ -2,8 +2,15 @@ import { QueryClient } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CombinedShoppingListIn } from '../api/generated/recipeasy.schemas';
-import { combinedList, source, total } from '../shopping/fixtures';
-import { encodeChosen, loadChosen, MAX_CHOSEN, saveChosen } from '../shopping/selection';
+import {
+  asInAnotherTab,
+  combinedList,
+  source,
+  tellOfAnotherTab,
+  total,
+} from '../shopping/fixtures';
+import { addToList, loadChosen, saveChosen } from '../shopping/lists';
+import { encodeChosen } from '../shopping/selection';
 import { MARKS_KEY } from '../shopping/marks';
 import { VIEW_KEY } from '../shopping/useListView';
 import { type Answer, fakeApi } from '../test/fakeApi';
@@ -200,7 +207,7 @@ describe('shopping list across several recipes', () => {
     const calls = api();
     const { router } = renderApp('/');
 
-    fireEvent.click(await screen.findByRole('link', { name: 'Shopping' }));
+    fireEvent.click(await screen.findByRole('link', { name: 'Shopping, 1 recipe on the list' }));
 
     await waitFor(() => expect(router.state.location.search).toBe(`?r=${TART}`));
     await waitFor(() => expect(asked(calls)).toHaveLength(1));
@@ -222,41 +229,53 @@ describe('shopping list across several recipes', () => {
     expect(loadChosen()).toEqual([{ recipeId: TART, variantId: null, scale: null }]);
   });
 
-  it("adds a recipe from its page's link to the list already chosen, and says so", async () => {
-    saveChosen([{ recipeId: CAKE, variantId: null, scale: { kind: 'factor', value: 1.5 } }]);
-    const calls = api();
-    const { router } = renderApp(`/shopping-list?add=${COOKIES}_${VEGAN}_x2`);
+  describe('when a recipe was added from its own page since the list was shown (#390)', () => {
+    /** The list of the cake alone, left for a page from which the tart is added. */
+    async function addedSince() {
+      const calls = api();
+      const app = renderApp(`/shopping-list?r=${CAKE}`);
+      await screen.findByText(/left to buy/);
+      await act(() => app.router.navigate('/search'));
+      act(() => void addToList({ recipeId: TART, variantId: null, scale: null }));
+      return { ...app, calls };
+    }
 
-    await waitFor(() =>
-      expect(router.state.location.search).toBe(`?r=${CAKE}_x1.5&r=${COOKIES}_${VEGAN}_x2`),
-    );
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      'Added the recipe to the list: 2 recipes on it.',
-    );
-    await waitFor(() => expect(asked(calls).at(-1)!.recipes).toHaveLength(2));
-  });
+    it('shows it on Back too, rather than the list as it was', async () => {
+      const { router } = await addedSince();
+      await act(() => router.navigate(-1));
+      await waitFor(() => expect(router.state.location.search).toBe(`?r=${CAKE}&r=${TART}`));
+      expect(loadChosen()).toHaveLength(2);
+    });
 
-  it('says so when the recipe added is already on the list', async () => {
-    saveChosen([{ recipeId: CAKE, variantId: null, scale: null }]);
-    api();
-    const { router } = renderApp(`/shopping-list?add=${CAKE}_x2`);
+    it('still steps back through the changes made on the list itself', async () => {
+      const { router } = await addedSince();
+      await act(() => router.navigate('/shopping-list'));
+      const rows = within(await screen.findByRole('region', { name: 'Recipes on the list' }));
+      fireEvent.click(await rows.findByRole('button', { name: 'Remove Sample cake' }));
+      await waitFor(() => expect(router.state.location.search).toBe(`?r=${TART}`));
+      await act(() => router.navigate(-1));
+      await waitFor(() => expect(router.state.location.search).toBe(`?r=${CAKE}&r=${TART}`));
+      expect(loadChosen()).toHaveLength(2);
+    });
 
-    await waitFor(() => expect(router.state.location.search).toBe(`?r=${CAKE}&r=${CAKE}_x2`));
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      'The recipe was already on the list, so it is on it again at this scale, and both are added up.',
-    );
-  });
+    it('opens a list from its address all the same', async () => {
+      saveChosen([{ recipeId: TART, variantId: null, scale: null }]);
+      api();
+      const { router } = renderApp(`/shopping-list?r=${CAKE}`);
+      await screen.findByText(/left to buy/);
+      expect(router.state.location.search).toBe(`?r=${CAKE}`);
+      expect(loadChosen()).toEqual([{ recipeId: CAKE, variantId: null, scale: null }]);
+    });
 
-  it('adds nothing to a full list, and says why', async () => {
-    saveChosen(Array(MAX_CHOSEN).fill({ recipeId: CAKE, variantId: null, scale: null }));
-    api();
-    const { router } = renderApp(`/shopping-list?add=${TART}`);
-
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      `The recipe was not added: a list holds at most ${MAX_CHOSEN} recipes.`,
-    );
-    expect(router.state.location.search.split('&r=')).toHaveLength(MAX_CHOSEN);
-    expect(router.state.location.search).not.toContain(TART);
+    it('follows one added in another tab while the list is open', async () => {
+      const calls = api();
+      const { router } = renderApp(`/shopping-list?r=${CAKE}`);
+      await screen.findByText(/left to buy/);
+      asInAnotherTab([CAKE, TART]);
+      act(tellOfAnotherTab);
+      await waitFor(() => expect(router.state.location.search).toBe(`?r=${CAKE}&r=${TART}`));
+      await waitFor(() => expect(asked(calls).at(-1)!.recipes).toHaveLength(2));
+    });
   });
 
   it('removes a recipe, and switches one to a variant', async () => {
@@ -444,20 +463,11 @@ describe('shopping list across several recipes', () => {
     expect(await screen.findByRole('button', { name: 'Copy as text' })).toBeInTheDocument();
   });
 
-  it('says so when an entry in the address, or a link to add one, cannot be read', async () => {
+  it('says so when an entry in the address cannot be read', async () => {
     api();
     renderApp(`/shopping-list?r=${CAKE}&r=nonsense`);
     expect(await screen.findByRole('status')).toHaveTextContent(
       'One recipe in this address was left out',
-    );
-  });
-
-  it('says nothing was added when the link to add cannot be read', async () => {
-    saveChosen([{ recipeId: CAKE, variantId: null, scale: null }]);
-    api();
-    renderApp('/shopping-list?add=nonsense');
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      'Nothing was added: the link to add a recipe could not be read.',
     );
   });
 });

@@ -106,8 +106,8 @@ describe('observeFetch', () => {
 });
 
 describe('an answer to a request sent before one that failed', () => {
-  /** Two requests under way, the first sent first; and what a question asked of the server gets. */
-  function twoUnderWay(health: () => Promise<Response>) {
+  /** Three requests under way, sent in order; and what a question asked of the server gets. */
+  function threeUnderWay(health: () => Promise<Response>) {
     const answers = new Map<string, (response: Response) => void>();
     const fetchMock = vi.fn<typeof fetch>((input) =>
       input === '/api/health'
@@ -125,14 +125,15 @@ describe('an answer to a request sent before one that failed', () => {
     };
     const first = send('/api/recipes');
     const second = send('/api/tags');
+    const third = send('/api/ingredients');
     const asked = () => fetchMock.mock.calls.filter(([input]) => input === '/api/health').length;
-    return { first, second, asked };
+    return { first, second, third, send, asked };
   }
   const down = () => new Response('Bad Gateway', { status: 502 });
 
   it('does not say that the server is back, but has it asked', async () => {
     const states: boolean[] = [];
-    const { first, second, asked } = twoUnderWay(async () => down());
+    const { first, second, asked } = threeUnderWay(async () => down());
     await second(down());
     const { unmount } = renderHook(() => states.push(useOffline()));
     await act(() => first(new Response('[]')));
@@ -143,14 +144,42 @@ describe('an answer to a request sent before one that failed', () => {
   });
 
   it('is followed at once by the server’s own word that it is back', async () => {
-    const { first, second } = twoUnderWay(async () => new Response('{}'));
+    const { first, second } = threeUnderWay(async () => new Response('{}'));
     await second(down());
     await first(new Response('[]'));
     await vi.waitFor(() => expect(isOffline()).toBe(false));
   });
 
+  it('shares one question with the other late answers, until that is answered (#467)', async () => {
+    const answers: ((response: Response) => void)[] = [];
+    const { first, second, third, asked } = threeUnderWay(
+      () => new Promise((resolve) => answers.push(resolve)),
+    );
+    await third(down());
+    await first(new Response('[]'));
+    await second(new Response('[]'));
+    expect(asked()).toBe(1);
+    answers[0]!(new Response('{}'));
+    await vi.waitFor(() => expect(isOffline()).toBe(false));
+  });
+
+  it('has the server asked again when a request failed since the question was sent', async () => {
+    const answers: ((response: Response) => void)[] = [];
+    const { first, second, third, send, asked } = threeUnderWay(
+      () => new Promise((resolve) => answers.push(resolve)),
+    );
+    await third(down());
+    await first(new Response('[]'));
+    await send('/api/units')(down());
+    await second(new Response('[]'));
+    expect(asked()).toBe(2);
+    // The first question was sent before that failure, so only the second can say the server is back.
+    answers[1]!(new Response('{}'));
+    await vi.waitFor(() => expect(isOffline()).toBe(false));
+  });
+
   it('does not hold for one sent after it', async () => {
-    const { first, second, asked } = twoUnderWay(async () => down());
+    const { first, second, asked } = threeUnderWay(async () => down());
     await first(down());
     await second(new Response('[]'));
     expect(isOffline()).toBe(false);

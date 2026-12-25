@@ -1,4 +1,4 @@
-import { apiError, checkServer } from '../api/errors';
+import { apiError, checkServer, isRefusal } from '../api/errors';
 import { useCanWrite } from '../auth/session';
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -41,7 +41,7 @@ import {
   yieldWithAside,
 } from '../recipe/format';
 import { baseScale, type Scale, scaleFromParams, scaleToParams, viewParams } from '../recipe/scale';
-import { addPath } from '../shopping/selection';
+import { AddToList } from '../shopping/AddToList';
 import { useUnitPreference } from '../recipe/useUnitPreference';
 import { useWakeLock } from '../recipe/useWakeLock';
 import { useOffline } from '../offline/connection';
@@ -126,14 +126,15 @@ export function RecipeViewPage() {
   const writable = useCanWrite();
   const page = pageKey(recipeId, variantId);
   const { scales } = useOfflineState();
-  // Each loaded page is offered to the offline copy at its scale (the copy skips it when offline).
+  // Each loaded page is offered to the offline copy at its scale; one loaded while the app is offline,
+  // which may be for a moment only, once it is back (#467).
   const loaded = view.data !== undefined && !view.isPlaceholderData;
   const scaleKind = scale?.kind;
   const scaleValue = scale?.value;
   const scaleUnit = scale?.kind === 'weight' ? scale.unit : undefined;
   const scaleYieldUnit = scale?.kind === 'yield' ? scale.unit : undefined;
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || offline) return;
     const shown: Scale | null =
       scaleKind === undefined || scaleValue === undefined
         ? null
@@ -145,7 +146,7 @@ export function RecipeViewPage() {
             ? { kind: scaleKind, value: scaleValue, unit: scaleYieldUnit }
             : { kind: scaleKind, value: scaleValue };
     noteViewed(page, shown);
-  }, [loaded, page, scaleKind, scaleValue, scaleUnit, scaleYieldUnit]);
+  }, [loaded, offline, page, scaleKind, scaleValue, scaleUnit, scaleYieldUnit]);
 
   if (recipe === undefined) {
     if (!view.isError) return <p role="status">Loading recipe…</p>;
@@ -294,26 +295,18 @@ export function RecipeViewPage() {
   return (
     <article className="recipe">
       <header className="recipe-header">
-        <div className="recipe-actions">
-          {/* Onto the list across several recipes, at the scale shown, keeping what is on it already.
-              Not a target in an extra yield that this page could not use: the list could not either. */}
-          {!(extraTarget && view.isError) && (
-            <Link
-              to={addPath({
-                recipeId: recipe.id,
-                variantId: asVariant?.variant.id ?? null,
-                scale,
-              })}
-              state={{ title }}
-              className="button-link"
-            >
-              Add to list
-            </Link>
-          )}
+        <AddToList
+          // Another recipe or variant starts its own.
+          key={page}
+          recipe={{ recipeId: recipe.id, variantId: asVariant?.variant.id ?? null, scale }}
+          yieldUnit={recipe.yield_unit}
+          // Not at a scale this page could not use: the list could not either.
+          offered={!(view.isError && (extraTarget || isRefusal(view.error)))}
+        >
           <MenuButton label="More actions" items={more}>
             <span aria-hidden="true">⋯</span>
           </MenuButton>
-        </div>
+        </AddToList>
         <RecipePhotoButton
           url={recipe.photo_url}
           title={asVariant?.photo_is_base ? recipe.title : title}

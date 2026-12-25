@@ -14,6 +14,8 @@ import re
 import pytest
 from playwright.sync_api import Page, expect
 
+from recipe_page import add_to_list, open_list
+
 
 def made(response):
     assert response.status_code in (200, 201), response.text
@@ -60,7 +62,8 @@ def test_ticking_a_list_across_a_reload_aisles_and_a_scale_change(page: Page, se
     left = page.get_by_text(re.compile('left to buy'))
     for recipe in recipes:
         page.goto(f'{server.url}/recipes/{recipe}')
-        page.get_by_role('link', name='Add to list').click()
+        add_to_list(page)
+        open_list(page)
         expect(left).to_be_visible()  # on the list, and remembered
     expect(left).to_have_text('For 2 recipes · 3 left to buy')
     expect(row('Test lemon').locator('.amount')).to_have_text('2')
@@ -126,13 +129,15 @@ def test_what_was_bought_for_last_weeks_cake_is_not_ticked_for_a_new_recipe(page
     left = page.get_by_text(re.compile('left to buy'))
     butter = page.get_by_role('checkbox', name=re.compile('^Test butter'))
     page.goto(f'{server.url}/recipes/{cake}')
-    page.get_by_role('link', name='Add to list').click()
+    add_to_list(page)
+    open_list(page)
     for name, still in [('Test butter', 2), ('Test flour', 1), ('Test lemon', 0)]:
         page.get_by_role('checkbox', name=re.compile(f'^{name}')).click()
         expect(left).to_have_text(f'For 1 recipe · {still} left to buy')
 
     page.goto(f'{server.url}/recipes/{brownies}')
-    page.get_by_role('link', name='Add to list').click()
+    add_to_list(page)
+    open_list(page)
     expect(left).to_have_text('For 2 recipes · 1 left to buy')  # 170 g of butter, 100 g of it ticked
     expect(butter).not_to_be_checked()
     page.get_by_text('Recipes, scales and units').click()
@@ -155,7 +160,8 @@ def test_the_same_recipe_twice_at_one_scale(page: Page, server, recipes):
 
     def add():
         page.goto(f'{server.url}/recipes/{brownies}')
-        page.get_by_role('link', name='Add to list').click()
+        add_to_list(page)
+        open_list(page)
 
     add()
     expect(left).to_have_text('For 1 recipe · 1 left to buy')
@@ -206,7 +212,8 @@ def test_a_new_recipe_is_not_covered_by_what_was_bought_for_one_that_left(page: 
     row = page.locator('.shopping-row label', has_text='Test butter')
     for recipe in recipes:
         page.goto(f'{server.url}/recipes/{recipe}')
-        page.get_by_role('link', name='Add to list').click()
+        add_to_list(page)
+        open_list(page)
         expect(left).to_be_visible()
     expect(row).to_contain_text('170 g')
     butter.click()
@@ -219,7 +226,8 @@ def test_a_new_recipe_is_not_covered_by_what_was_bought_for_one_that_left(page: 
     expect(butter).to_be_checked()  # the brownies' own 70 g were bought
 
     page.goto(f'{server.url}/recipes/{stew}')
-    page.get_by_role('link', name='Add to list').click()
+    add_to_list(page)
+    open_list(page)
     expect(left).to_have_text('For 2 recipes · 1 left to buy')
     expect(row).to_contain_text('170 g')
     expect(row).to_contain_text('more than when you ticked it')
