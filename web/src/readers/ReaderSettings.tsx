@@ -52,6 +52,7 @@ export function ReaderSettings() {
 export function ReaderServerDetails() {
   const readers = useReaders();
   const claude = readers.data?.readers.some((reader) => !reader.local) ?? false;
+  const local = readers.data?.readers.find((reader) => reader.local);
   return (
     <>
       <p>
@@ -64,6 +65,12 @@ export function ReaderServerDetails() {
           <strong>Claude&rsquo;s credentials.</strong> Sign in on the server with{' '}
           <code>ant auth login</code> (it lasts about 8 hours), or set{' '}
           <code>RECIPEASY_ANTHROPIC_API_KEY</code> in its <code>.env</code> file.
+        </p>
+      )}
+      {local && (
+        <p>
+          <strong>Models on this PC.</strong> One that is not there is installed with{' '}
+          <code>ollama pull</code> and its name, for example <code>ollama pull {local.model}</code>.
         </p>
       )}
     </>
@@ -85,6 +92,7 @@ function Choices({ found }: { found: ReadersOut }) {
   // Only what the cook changed: the rest may have been changed elsewhere since this page read it.
   // A change made while one saves is merged into the next one sent (#477).
   const save = useQueuedSave(
+    'Reading imports with a model',
     (change: ReadersIn) => mutation.mutateAsync({ data: change }),
     (earlier, later) => ({ ...earlier, ...later }),
   );

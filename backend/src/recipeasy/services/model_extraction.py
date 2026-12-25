@@ -330,6 +330,9 @@ def extract_job(
             except (ExtractionFailedError, model_budget.BudgetExceededError) as exc:
                 if not any(read.outcome == 'ok' for _, read in reads):
                     raise
+                if isinstance(exc, ExtractionFailedError) and exc.kind == 'auth':
+                    # The draft says it plainly; whoever runs the server needs the setting (#477).
+                    log.warning('import %s: model call refused part-way: %s', job_id, exc.for_server)
                 # Some parts are read and paid for: keep them, and say which pages were not.
                 stopped = (
                     f'Pages {part.first}–{parts[-1].last} were not read: {str(exc).rstrip(".")}. '

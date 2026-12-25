@@ -173,9 +173,31 @@ describe('backup settings', () => {
     await within(section).findByText('Not set up');
     expect(section).toHaveTextContent('Your recipes are not being backed up.');
     expect(section).toHaveTextContent(/Last backup.*2026/);
-    expect(section).toHaveTextContent('Is the backup drive connected?');
+    expect(section).toHaveTextContent(
+      "Last error, when backups were onThe backup folder isn't there (E:\\recipeasy-backups not found).",
+    );
     expect(within(section).queryByText('Backup folder')).toBeNull();
     expect(within(section).queryByRole('button')).toBeNull();
+  });
+
+  it('leaves out a stored error that names a setting while backups are off', async () => {
+    // Written by a version before #477, whose messages named the setting to change.
+    const old = {
+      ...FAILING,
+      state: 'not_configured',
+      target: null,
+      last_error:
+        'The backup folder is on the same drive (volume) as the data (D:\\b), so a failing drive would take ' +
+        'both. Choose a folder on a second drive, or set RECIPEASY_BACKUP_ALLOW_SAME_DEVICE=1 to allow it.',
+    };
+    fakeApi({ 'GET /api/backup/status': () => [200, old] });
+    renderApp('/settings');
+
+    const section = await settingsRow('Backups');
+    await within(section).findByText('Not set up');
+    expect(section).toHaveTextContent(/Last backup.*2026/);
+    expect(section).not.toHaveTextContent('Last error');
+    expect(section).not.toHaveTextContent('RECIPEASY_');
   });
 
   it('points whoever runs the server to the troubleshooting table while backups fail', async () => {

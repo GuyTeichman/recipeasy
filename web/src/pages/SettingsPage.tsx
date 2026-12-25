@@ -239,7 +239,7 @@ function KitchenRegion() {
       },
     },
   });
-  const save = useQueuedSave((choice: Choice) =>
+  const save = useQueuedSave('Eggs you buy', (choice: Choice) =>
     mutation.mutateAsync({ data: { region: choice === 'unset' ? null : choice } }),
   );
   const stored: Choice | undefined = query.data && (query.data.region ?? 'unset');
@@ -301,7 +301,9 @@ function TranslateImports() {
         queryClient.setQueryData(getGetTranslateImportsSettingQueryKey(), saved),
     },
   });
-  const save = useQueuedSave((on: boolean) => mutation.mutateAsync({ data: { on } }));
+  const save = useQueuedSave('Translating imports', (on: boolean) =>
+    mutation.mutateAsync({ data: { on } }),
+  );
   const on = save.wanted !== null ? save.wanted.value : query.data?.on;
   return (
     <SettingsRow
@@ -310,7 +312,8 @@ function TranslateImports() {
       choices
       line={
         <p className="muted">
-          A model writes imported recipes in English, keeping amounts and units.
+          A model writes imported recipes in English, keeping amounts and units. Recipe data on a
+          page, pasted text and exports are never translated.
         </p>
       }
       control={

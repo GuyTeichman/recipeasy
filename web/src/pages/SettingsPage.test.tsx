@@ -218,6 +218,7 @@ describe('the groups (#389)', () => {
       'RECIPEASY_OFFSITE_PASSWORD_FILE',
       'ant auth login',
       'RECIPEASY_ANTHROPIC_API_KEY',
+      'ollama pull llava',
     ])
       expect(fold).toHaveTextContent(word);
   });
@@ -264,6 +265,28 @@ describe('a choice while it saves (#477)', () => {
     ]);
   });
 
+  it('says on the page the cook went on to when a save ends in failure after they left', async () => {
+    let answer: (answer: Answer) => void = () => undefined;
+    fakeApi({
+      'GET /api/recipes': () => [200, []],
+      'GET /api/settings/kitchen-region': () => [200, { region: 'us' }],
+      'PUT /api/settings/kitchen-region': () => new Promise<Answer>((done) => (answer = done)),
+    });
+    renderApp('/settings');
+    const row = await settingsRow('Eggs you buy');
+    const eu = await within(row).findByRole('radio', { name: /EU\/UK/ });
+    await waitFor(() => expect(within(row).getByRole('radio', { name: /^US/ })).toBeChecked());
+    fireEvent.click(eu);
+    expect(eu).toBeChecked(); // shown as chosen while it saves
+    fireEvent.click(screen.getByRole('link', { name: 'Recipes' }));
+    await screen.findByRole('heading', { level: 1, name: /Recipes/ });
+    answer([500, { detail: 'boom' }]);
+    // The cook last saw it chosen: the page they are on now says it was not saved.
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Your change to “Eggs you buy” was not saved. Open Settings to see what is saved, and try again.',
+    );
+  });
+
   it('shows the translation box’s change at once, and saves a second click made meanwhile', async () => {
     let answer: (answer: Answer) => void = () => undefined;
     const calls = fakeApi({
@@ -295,7 +318,7 @@ describe('a choice while it saves (#477)', () => {
     ]);
   });
 
-  it('shows the default reader at once, keeps it usable, and saves a model changed meanwhile', async () => {
+  it('shows the default reader at once, keeps it usable, and saves the models changed meanwhile', async () => {
     let answer: (answer: Answer) => void = () => undefined;
     const installed = [
       { name: 'gemma', size_gb: 8.1 },
@@ -322,17 +345,29 @@ describe('a choice while it saves (#477)', () => {
     expect(pictures).toBeEnabled();
     fireEvent.change(pictures, { target: { value: 'gemma' } });
     expect(pictures).toHaveValue('gemma');
+    // Then the text model too: both changes go in the one sent next, neither replacing the other.
+    const words = within(row).getByLabelText('On this PC, text is read and translated by');
+    fireEvent.change(words, { target: { value: 'llava' } });
+    expect(words).toHaveValue('llava');
+    expect(pictures).toHaveValue('gemma');
     expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1);
 
     answer([200, { readers: [{ ...LOCAL, default: true }, CLAUDE], installed }]);
     await waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(2));
-    answer([200, { readers: [{ ...LOCAL, model: 'gemma', default: true }, CLAUDE], installed }]);
+    answer([
+      200,
+      {
+        readers: [{ ...LOCAL, model: 'gemma', text_model: 'llava', default: true }, CLAUDE],
+        installed,
+      },
+    ]);
     await waitFor(() => expect(within(row).getByRole('status')).toBeEmptyDOMElement());
     expect(local).toBeChecked();
     expect(pictures).toHaveValue('gemma');
+    expect(words).toHaveValue('llava');
     expect(calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([
       { reader: 'ollama' },
-      { image_model: 'gemma' },
+      { image_model: 'gemma', text_model: 'llava' },
     ]);
   });
 });

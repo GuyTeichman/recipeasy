@@ -1011,6 +1011,19 @@ def test_a_part_that_fails_after_another_was_read_keeps_what_was_read_and_says_w
     assert [(row['outcome'], row['cost_microusd']) for row in ledger(data_dir)] == [('ok', 80_500), ('error', 80_500)]
 
 
+def test_credentials_refused_part_way_are_said_plainly_with_the_setting_in_the_log(app, client, extractor, caplog):
+    caps(app, max_input=500)
+    extractor.tokens_per_page = 100
+    refused = ExtractionFailedError('auth', 'No credentials on the server', for_server='Set RECIPEASY_INVENTED_KEY')
+    extractor.replies = [ok(card()), refused]
+    job = upload(client, long_pdf(9), 'book.pdf', 'application/pdf')
+    out = client.post(f'/api/imports/{job["id"]}/extract?reader=anthropic')
+    assert out.json()['draft_problem'] == (
+        'Pages 5–9 were not read: No credentials on the server. Reading the import again reads all of it.'
+    )
+    assert 'Set RECIPEASY_INVENTED_KEY' in caplog.text
+
+
 def test_a_first_part_that_fails_fails_the_extraction_and_sends_no_more(app, client, extractor):
     caps(app, max_input=500)
     extractor.tokens_per_page = 100

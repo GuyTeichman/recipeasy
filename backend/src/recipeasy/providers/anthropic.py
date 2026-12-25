@@ -39,6 +39,12 @@ NO_CREDENTIALS = 'No Claude credentials on the server: whoever runs it can sign 
 NO_CREDENTIALS_FOR_SERVER = (
     'No Claude credentials: sign in with `ant auth login` (it lasts about 8 hours) or set RECIPEASY_ANTHROPIC_API_KEY'
 )
+REFUSED_CREDENTIALS = (
+    'Claude refused the credentials: whoever runs the server can sign in to Claude again or check its key'
+)
+REFUSED_CREDENTIALS_FOR_SERVER = (
+    'Claude refused the credentials: sign in again with `ant auth login`, or check RECIPEASY_ANTHROPIC_API_KEY'
+)
 NO_CREDITS = 'Claude cannot be charged: the account is out of credits or at its spend limit (see the Claude Console)'
 MAX_TOKENS = 16_000
 FALLBACK_BETA = 'server-side-fallback-2026-07-01'
@@ -245,12 +251,7 @@ def _failure(exc: 'anthropic.APIError') -> ExtractionFailedError:
     import anthropic
 
     if isinstance(exc, anthropic.AuthenticationError | anthropic.PermissionDeniedError):
-        return ExtractionFailedError(
-            'auth',
-            'Claude refused the credentials: whoever runs the server can sign in to Claude again or check its key',
-            for_server='Claude refused the credentials: sign in again with `ant auth login`, or check '
-            'RECIPEASY_ANTHROPIC_API_KEY',
-        )
+        return ExtractionFailedError('auth', REFUSED_CREDENTIALS, for_server=REFUSED_CREDENTIALS_FOR_SERVER)
     # Neither ends by waiting a little, so it is not `busy`: the account is unpaid, or its spend limit is reached.
     unpaid = getattr(exc, 'status_code', None) == 402 or getattr(exc, 'type', None) == 'billing_error'
     if unpaid or getattr(exc, 'error_code', None) == 'enforced_spend_limit_reached':

@@ -162,20 +162,42 @@ class Readers:
         except ExtractionFailedError as exc:
             return replace(reader, problem=str(exc))
         image, text = self.models(conn)
-        problem = picture_problem = note = None
-        if has_model(installed, image):
-            if not has_model(installed, text):
-                note = f'The text model {text} is not on this PC, so {image} does its work'
-        elif has_model(installed, text):
-            picture_problem = (
-                f'The model {image}, which reads pictures and scans, is not on this PC: choose another in Settings, or '
-                f'run `ollama pull {image}`'
-            )
-        elif image == text:
-            problem = f'The model {image} is not on this PC: choose another in Settings, or run `ollama pull {image}`'
-        else:
-            problem = f'Neither {image} nor {text} is on this PC: choose others in Settings, or pull them with Ollama'
-        return replace(reader, problem=problem, picture_problem=picture_problem, note=note, installed=installed)
+        found = local_problems(image=image, text=text, installed=installed)
+        return replace(
+            reader, problem=found.problem, picture_problem=found.picture_problem, note=found.note, installed=installed
+        )
+
+
+@dataclass(frozen=True)
+class LocalProblems:
+    """What keeps the models on this PC from their work, in plain words: Settings shows them in its main text, so
+    they name no command (`ollama pull` is in its fold for whoever runs the server, #477)."""
+
+    problem: str | None = None
+    picture_problem: str | None = None
+    note: str | None = None
+
+
+def local_problems(*, image: str, text: str, installed: Mapping[str, int | None]) -> LocalProblems:
+    """Which of the chosen models on this PC are missing, and what that leaves them able to do."""
+    if has_model(installed, image):
+        if not has_model(installed, text):
+            return LocalProblems(note=f'The text model {text} is not on this PC, so {image} does its work')
+        return LocalProblems()
+    if has_model(installed, text):
+        return LocalProblems(
+            picture_problem=f'The model {image}, which reads pictures and scans, is not on this PC: choose another in '
+            'Settings, or whoever runs the server can install it'
+        )
+    if image == text:
+        return LocalProblems(
+            problem=f'The model {image} is not on this PC: choose another in Settings, or whoever runs the server can '
+            'install it'
+        )
+    return LocalProblems(
+        problem=f'Neither {image} nor {text} is on this PC: choose others in Settings, or whoever runs the server can '
+        'install them'
+    )
 
 
 def has_model(installed: Collection[str], model: str) -> bool:

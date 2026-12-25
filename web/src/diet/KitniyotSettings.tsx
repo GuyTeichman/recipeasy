@@ -35,7 +35,9 @@ export function KitniyotSettings() {
       },
     },
   });
-  const save = useQueuedSave((on: boolean) => mutation.mutateAsync({ data: { on } }));
+  const save = useQueuedSave('Kitniyot at Passover', (on: boolean) =>
+    mutation.mutateAsync({ data: { on } }),
+  );
   const current = save.wanted !== null ? save.wanted.value : query.data?.on;
   return (
     <SettingsRow

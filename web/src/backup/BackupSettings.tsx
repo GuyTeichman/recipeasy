@@ -9,6 +9,9 @@ import { formatBytes, formatWhen } from './banner';
 import { SettingsRow } from '../pages/SettingsParts';
 import { useBackupStatus } from './useBackupStatus';
 
+/** What only whoever runs the server needs: a setting, a command, a docs path. */
+const SERVER_WORDS = /RECIPEASY_|`|docs\/|\.env/;
+
 const STATE_LABELS: Record<BackupStatusOutState, string> = {
   ok: 'Working',
   failing: 'Failing',
@@ -42,6 +45,10 @@ export function BackupSettings() {
     if (hash === '#backups' && loaded) section.current?.scrollIntoView?.();
   }, [hash, loaded]);
   const off = status?.state === 'not_configured';
+  // While off, an error stored by a version that named settings in it (before #477) is left out:
+  // the page's main text names none, and the server log has it.
+  const lastError =
+    off && status.last_error && !SERVER_WORDS.test(status.last_error) ? status.last_error : null;
   return (
     <SettingsRow
       sectionRef={section}
@@ -85,7 +92,7 @@ export function BackupSettings() {
     >
       {query.isError && <LoadError what="the backup status" inline />}
       {/* Set up once, then turned off: the status still says when the last one was, and why it failed. */}
-      {status && off && (status.last_success_at || status.last_error) && (
+      {status && off && (status.last_success_at || lastError) && (
         <dl className="backup-facts">
           {status.last_success_at && (
             <>
@@ -93,10 +100,10 @@ export function BackupSettings() {
               <dd>{formatWhen(status.last_success_at)}</dd>
             </>
           )}
-          {status.last_error && (
+          {lastError && (
             <>
-              <dt>Last error</dt>
-              <dd className="backup-error">{status.last_error}</dd>
+              <dt>Last error, when backups were on</dt>
+              <dd className="backup-error">{lastError}</dd>
             </>
           )}
         </dl>
