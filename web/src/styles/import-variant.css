@@ -298,10 +298,11 @@
 
 .bundle-actions {
   position: sticky;
-  bottom: 0;
+  bottom: var(--tab-bar-space);
   z-index: 1;
   padding: 0.5rem 0;
-  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  /* Above a phone's tab bar (#382), which takes the home indicator's room; the room otherwise. */
+  padding-bottom: max(0.75rem, calc(env(safe-area-inset-bottom) - var(--tab-bar-space)));
   border-top: 1px solid var(--line);
   background: var(--paper);
 }

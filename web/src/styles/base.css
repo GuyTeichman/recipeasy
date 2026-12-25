@@ -8,6 +8,9 @@
   --flag-ink: #6b3f00;
   --flag-bg: #fdecc8;
   --flag-border: #d99a2b;
+  /* How much of the screen's bottom the phone's tab bar covers (#382), none elsewhere: bars and
+     notices kept at the bottom of the screen sit this far up, above it. */
+  --tab-bar-space: 0px;
   color-scheme: light;
   font-family:
     system-ui,
@@ -129,12 +132,120 @@ h3 {
   text-underline-offset: 0.3em;
 }
 
-/* On a phone the sections don't fit beside the name: the sections take a row of their own under
-   the name and Settings, rather than Settings wrapping alone. */
-@media (max-width: 30rem) {
+/* The sections' icons are for the phone's tab bar only. */
+.tab-icon {
+  display: none;
+}
+
+/* On a phone the sections don't fit beside the name (#382): the header is one row, the name and
+   Settings, and the sections are a tab bar fixed at the bottom of the screen, in reach of a thumb.
+   Screens only: on paper the header stays as it is. */
+@media screen and (max-width: 30rem) {
+  :root {
+    --tab-bar-height: 3.75rem;
+    --tab-bar-space: calc(var(--tab-bar-height) + env(safe-area-inset-bottom));
+  }
+
+  .app-header {
+    flex-wrap: nowrap;
+    padding: 0.25rem 1rem;
+    padding-top: max(0.25rem, env(safe-area-inset-top));
+  }
+
+  .app-name,
+  .app-settings {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem; /* a comfortable touch target */
+  }
+
+  .app-settings {
+    margin: 0 -0.5rem 0 auto;
+    padding: 0 0.5rem;
+  }
+
   .app-nav {
-    order: 1;
-    width: 100%;
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 4; /* over the page and its sticky bars; under an open menu (5), sheet or photo (10) */
+    flex-wrap: nowrap;
+    gap: 0;
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    border-top: 1px solid var(--line);
+    background: var(--card);
+    box-shadow: 0 -1px 4px rgb(43 29 23 / 12%);
+  }
+
+  .app-nav a {
+    flex: 1 1 0;
+    flex-direction: column;
+    gap: 0.125rem;
+    justify-content: center;
+    min-width: 0;
+    min-height: calc(var(--tab-bar-height) - 1px); /* under the bar's top border */
+    padding: 0.25rem 0.125rem;
+    font-size: 0.75rem;
+    line-height: 1.2;
+    text-align: center;
+    color: var(--muted);
+  }
+
+  /* The current place: its colour, a bar along its top and bold, not the colour alone. */
+  .app-nav a.active {
+    font-weight: 700;
+    text-decoration: none;
+    color: var(--accent);
+    box-shadow: inset 0 3px 0 var(--accent);
+  }
+
+  .tab-icon {
+    display: block;
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+
+  /* Room at the end of every page, so its last lines can scroll clear of the bar. */
+  .page {
+    padding-bottom: calc(1.5rem + var(--tab-bar-height) + env(safe-area-inset-bottom));
+  }
+
+  /* While something is typed in, the phone's keyboard is up: the bar steps aside, and a form's
+     Save bar sits right above the keyboard instead of behind the bar. */
+  :root:has(
+    input:is(
+        :not([type]),
+        [type='text'],
+        [type='search'],
+        [type='email'],
+        [type='url'],
+        [type='tel'],
+        [type='password'],
+        [type='number']
+      ):focus,
+    textarea:focus,
+    [contenteditable='true']:focus
+  ) {
+    --tab-bar-space: 0px;
+  }
+
+  :root:has(
+      input:is(
+          :not([type]),
+          [type='text'],
+          [type='search'],
+          [type='email'],
+          [type='url'],
+          [type='tel'],
+          [type='password'],
+          [type='number']
+        ):focus,
+      textarea:focus,
+      [contenteditable='true']:focus
+    )
+    .app-nav {
+    display: none;
   }
 }
 

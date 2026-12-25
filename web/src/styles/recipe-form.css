@@ -654,11 +654,12 @@
 
 .form-actions {
   position: sticky;
-  bottom: 0;
+  bottom: var(--tab-bar-space);
   display: flex;
   gap: 0.75rem;
   padding: 0.75rem 0;
-  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  /* Above a phone's tab bar (#382), which takes the home indicator's room; the room otherwise. */
+  padding-bottom: max(0.75rem, calc(env(safe-area-inset-bottom) - var(--tab-bar-space)));
   background: var(--paper);
 }
 
