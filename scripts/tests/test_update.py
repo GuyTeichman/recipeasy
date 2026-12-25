@@ -1,0 +1,645 @@
+"""Runs scripts/update.ps1 (on Windows, in Windows PowerShell 5.1) or scripts/update.sh (on Linux) for real (#357).
+
+Each test has a home host of its own in a temporary folder: a clone of a local bare repository with a few releases, a
+`.env`, a data dir, backups, and a folder of release files. git, uv, the download and the server are real; the app is a
+tiny package that migrates, serves, backs up and restores a one-line "database". Only Task Scheduler and systemd are
+replaced (fake_service.py), so nothing here can reach an installed Recipeasy, and no network is used. Run it from the
+repo root:
+
+    uv run --no-project --with pytest pytest scripts/tests
+"""
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tarfile
+import time
+import urllib.request
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import pytest
+
+WINDOWS = sys.platform == 'win32'
+HERE = Path(__file__).resolve().parent
+SCRIPTS = HERE.parent
+SCRIPT = 'update.ps1' if WINDOWS else 'update.sh'
+BIN = 'Scripts' if WINDOWS else 'bin'
+EXE = '.exe' if WINDOWS else ''
+MIGRATIONS = 'backend/src/recipeasy/db/migrations'
+
+OLD = 'v0.1.0'
+BAD_LOCK = 'v0.1.1'  # its uv.lock does not match, so `uv sync --locked` refuses it
+BROKEN = 'v0.1.2'  # migrates the database, then crashes
+NEW = 'v0.2.0'  # the newest release
+
+APP = '''
+import json, os, shutil, sys
+from pathlib import Path
+
+VERSION = '@VERSION@'
+BROKEN = @BROKEN@
+KNOWN = len(list((Path(__file__).parent / 'db' / 'migrations').glob('*.sql')))
+
+
+def open_database(data):
+    """Migrate the database (a file with its schema version); one a newer version migrated is refused."""
+    path = data / 'recipeasy.db'
+    schema = int(path.read_text())
+    if schema > KNOWN:
+        raise SystemExit(f'the database is at schema {schema}, {VERSION} knows {KNOWN}')
+    path.write_text(str(KNOWN))
+
+
+def serve():
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from recipeasy.config import Settings
+    settings = Settings()
+    with (settings.data_dir / 'starts').open('a') as starts:
+        starts.write(f"{VERSION} on {(settings.data_dir / 'recipeasy.db').read_text()}\\n")
+    open_database(settings.data_dir)
+    if BROKEN:
+        raise SystemExit('broken')
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = json.dumps({'status': 'ok', 'version': VERSION}).encode()
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    HTTPServer(('127.0.0.1', settings.port), Handler).serve_forever()
+
+
+def backup():
+    from recipeasy.config import Settings
+    settings = Settings()
+    if settings.backup_dir is None:
+        sys.exit(2)
+    if os.environ.get('FAKE_BACKUP_FAIL'):
+        sys.exit('the backup drive is missing')
+    snapshot = settings.backup_dir / f'2026-01-01T00000{len(list(settings.backup_dir.glob("2026*")))}Z'
+    shutil.copytree(settings.data_dir, snapshot)
+    (snapshot / 'MANIFEST.json').write_text(json.dumps({'app_version': VERSION}))
+    (settings.backup_dir / 'latest.txt').write_text(snapshot.name + '\\n')
+
+
+def restore():
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument('snapshot', type=Path)
+    parser.add_argument('--data-dir', type=Path, required=True)
+    parser.add_argument('--replace', action='store_true')
+    args = parser.parse_args()
+    manifest = json.loads((args.snapshot / 'MANIFEST.json').read_text())
+    if args.data_dir.exists():
+        if not args.replace:
+            sys.exit('not empty')
+        args.data_dir.rename(f'{args.data_dir}.before-restore-1')
+    shutil.copytree(args.snapshot, args.data_dir)
+    print('Restored a backup of', manifest['app_version'], 'with', VERSION)
+'''
+
+CONFIG = """
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+class Settings:
+    def __init__(self):
+        lines = (ROOT / '.env').read_text(encoding='utf-8').splitlines()
+        env = dict(line.split('=', 1) for line in lines)
+        self.port = int(env['RECIPEASY_PORT'])
+        self.data_dir = Path(env['RECIPEASY_DATA_DIR'])
+        self.backup_dir = Path(env['RECIPEASY_BACKUP_DIR']) if env.get('RECIPEASY_BACKUP_DIR') else None
+"""
+
+
+def environment(root: Path) -> dict[str, str]:
+    """An environment with nothing of this machine's setup: no Recipeasy settings, no git config, no shared cache."""
+    env = {
+        k: v for k, v in os.environ.items() if not k.upper().startswith(('RECIPEASY_', 'GIT_', 'VIRTUAL_ENV', 'UV_'))
+    }
+    return env | {
+        'GIT_CONFIG_GLOBAL': str(root / 'gitconfig'),
+        'GIT_CONFIG_NOSYSTEM': '1',
+        # Two versions of a file with one size, written in the same second, would share their compiled copy.
+        'PYTHONDONTWRITEBYTECODE': '1',
+        'UV_CACHE_DIR': str(root / 'uv-cache'),
+        'UV_NO_CONFIG': '1',
+        'UV_OFFLINE': '1',
+        'UV_PYTHON': sys._base_executable,
+        'UV_PYTHON_DOWNLOADS': 'never',
+    }
+
+
+@dataclass
+class World:
+    """What every test's host pulls from: the bare repository and the release files."""
+
+    root: Path
+    env: dict[str, str]
+
+    @property
+    def origin(self) -> Path:
+        return self.root / 'origin.git'
+
+    def run(self, *command: str | Path, cwd: Path) -> str:
+        done = subprocess.run(command, cwd=cwd, env=self.env, capture_output=True, text=True)
+        assert done.returncode == 0, f'{command}: {done.stdout}{done.stderr}'
+        return done.stdout
+
+
+def write_release(world: World, work: Path, tag: str) -> None:
+    """Commit and tag one release of the tiny app, on top of the first, and make its web archive."""
+    version = tag[1:]
+    if tag != OLD:
+        world.run('git', 'checkout', '-q', '--detach', OLD, cwd=work)
+    package = work / 'backend' / 'src' / 'recipeasy'
+    (work / MIGRATIONS).mkdir(parents=True, exist_ok=True)
+    (work / MIGRATIONS / '0001_first.sql').write_text('-- first\n')
+    if tag != OLD:
+        (work / MIGRATIONS / '0002_new.sql').write_text('-- new\n')
+    app = APP.replace('@VERSION@', version).replace('@BROKEN@', str(tag == BROKEN))
+    (package / '__init__.py').write_text(app, encoding='utf-8')
+    (package / '__main__.py').write_text('from recipeasy import serve\n\nserve()\n')
+    (package / 'config.py').write_text(CONFIG, encoding='utf-8')
+    uv = re.search(r'\d+\.\d+\.\d+', world.run('uv', '--version', cwd=work)).group()
+    (work / 'backend' / 'pyproject.toml').write_text(
+        f'[project]\nname = "recipeasy"\nversion = "{version}"\nrequires-python = ">=3.11"\n'
+        '[project.scripts]\nrecipeasy = "recipeasy:serve"\nrecipeasy-backup = "recipeasy:backup"\n'
+        'recipeasy-restore = "recipeasy:restore"\n'
+        # The very version of uv, which then builds with what it has built in, without a download.
+        f'[build-system]\nrequires = ["uv_build=={uv}"]\nbuild-backend = "uv_build"\n'
+    )
+    if tag != BAD_LOCK:
+        world.run('uv', 'lock', '-q', cwd=work / 'backend')
+    (work / '.gitignore').write_text('.env\n.venv/\ndist/\n__pycache__/\n')
+    (work / '.gitattributes').write_text('* text=auto eol=lf\n')
+    (work / 'scripts').mkdir(exist_ok=True)
+    for script in ('update.ps1', 'update.sh'):
+        shutil.copy(SCRIPTS / script, work / 'scripts' / script)
+        if tag == NEW:
+            # A script that differs from the first line on: if the running one changed under itself, it would show.
+            path = work / 'scripts' / script
+            path.write_text('echo CHANGED-UNDER-ITSELF\n' * 40 + path.read_text(encoding='utf-8'), newline='\n')
+    (work / 'scripts' / 'update.sh').chmod(0o755)
+    world.run('git', 'add', '-A', cwd=work)
+    world.run('git', 'commit', '-q', '-m', tag, cwd=work)
+    world.run('git', 'tag', tag, cwd=work)
+
+    folder = world.root / 'releases' / tag
+    folder.mkdir(parents=True)
+    page = folder / 'index.html'
+    page.write_text(tag)
+    archive = folder / f'recipeasy-web-{tag}.tar.gz'
+    with tarfile.open(archive, 'w:gz') as tar:
+        tar.add(page, './index.html')
+    page.unlink()
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    archive.with_name(f'{archive.name}.sha256').write_text(f'{digest}  {archive.name}\n', newline='\n')
+
+
+@pytest.fixture(scope='session')
+def world(tmp_path_factory: pytest.TempPathFactory) -> World:
+    root = tmp_path_factory.mktemp('world')
+    (root / 'gitconfig').write_text('[user]\nname = Test\nemail = test@example.invalid\n[init]\ndefaultBranch = main\n')
+    world = World(root, environment(root))
+    work = root / 'work'
+    world.run('git', 'init', '-q', work, cwd=root)
+    for tag in (OLD, BAD_LOCK, BROKEN, NEW):
+        write_release(world, work, tag)
+    world.run('git', 'tag', 'v0.3.0-rc1', cwd=work)  # never the newest: a pre-release
+    world.run('git', 'clone', '-q', '--bare', work, world.origin, cwd=root)
+    return world
+
+
+@dataclass
+class Host:
+    """One home host: the checkout, its data, backups and service."""
+
+    world: World
+    root: Path
+    port: int
+    name: str = field(default_factory=lambda: f'recipeasy-test-{uuid.uuid4().hex[:12]}')
+    extra: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def repo(self) -> Path:
+        return self.root / "guy's app"  # a space and a quote, for the commands printed to copy
+
+    @property
+    def data(self) -> Path:
+        return self.root / 'my data'
+
+    @property
+    def backups(self) -> Path:
+        return self.root / 'my backups'
+
+    @property
+    def state(self) -> Path:
+        return self.root / 'service'
+
+    @property
+    def releases(self) -> Path:
+        return self.root / 'releases'
+
+    @property
+    def env(self) -> dict[str, str]:
+        bin_dir = self.root / 'bin'
+        return (
+            self.world.env
+            | {
+                'FAKE_PYTHON': sys._base_executable,
+                'FAKE_SERVICE': str(HERE / 'fake_service.py'),
+                'FAKE_SERVICE_DIR': str(self.state),
+                'FAKE_SERVICE_NAME': self.name,
+                'FAKE_SERVICE_REPO': str(self.repo),
+                'REAL_GIT': shutil.which('git'),
+                'REAL_UV': shutil.which('uv'),
+                'RECIPEASY_SERVICE': self.name,
+                'RECIPEASY_RELEASES': self.releases.as_uri(),
+                'RECIPEASY_WAIT_SECONDS': '4',
+                'PATH': f'{bin_dir}{os.pathsep}{self.world.env["PATH"]}',
+            }
+            | self.extra
+        )
+
+    def shell(self, commands: str) -> subprocess.CompletedProcess[str]:
+        """Run commands as the author would paste them, with the service commands replaced."""
+        if WINDOWS:
+            file = self.root / 'commands.ps1'
+            file.write_text(commands, encoding='utf-8-sig')
+            line = ['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', HERE / 'stubs.ps1', file]
+        else:
+            line = ['bash', '-c', commands]
+        done = subprocess.run(
+            line, cwd=self.root, env=self.env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120
+        )
+        print(done.stdout, done.stderr)
+        assert 'CHANGED-UNDER-ITSELF' not in done.stdout
+        return done
+
+    def update(self, tag: str = '') -> tuple[int, str]:
+        """Run the update script; its exit code and all it said."""
+        script = self.repo / 'scripts' / SCRIPT
+        if WINDOWS:
+            path = str(script).replace("'", "''")
+            command = f"& '{path}' {tag} -TaskName {self.name} -Releases '{self.releases.as_uri()}' -WaitSeconds 4"
+        else:
+            command = f'"{script}" {tag}'
+        done = self.shell(command)
+        return done.returncode, done.stdout + done.stderr
+
+    def answering(self) -> str | None:
+        """The version that answers on the port, None if none does."""
+        try:
+            with urllib.request.urlopen(f'http://127.0.0.1:{self.port}/api/health', timeout=2) as reply:
+                return 'v' + json.load(reply)['version']
+        except OSError:
+            return None
+
+    def service(self, action: str) -> None:
+        command = [sys._base_executable, HERE / 'fake_service.py', action, self.name]
+        subprocess.run(command, env=self.env, check=True)
+
+    @property
+    def calls(self) -> list[str]:
+        """What was asked of the service since the test began."""
+        return (self.state / 'calls').read_text().split()
+
+    @property
+    def off(self) -> bool:
+        return (self.state / 'off').exists()
+
+    @property
+    def schema(self) -> int:
+        return int((self.data / 'recipeasy.db').read_text())
+
+    @property
+    def starts(self) -> list[str]:
+        """Each start of a server, as '<version> on <the database's schema version>'."""
+        return (self.data / 'starts').read_text().splitlines()
+
+    def installed(self) -> tuple[str, str]:
+        """The versions of the code and of the web app that are in place."""
+        code = re.search(r"VERSION = '(.*)'", (self.repo / 'backend/src/recipeasy/__init__.py').read_text()).group(1)
+        web = self.repo / 'web'
+        assert sorted(p.name for p in web.iterdir()) == ['dist']  # nothing left lying about
+        return f'v{code}', (web / 'dist' / 'index.html').read_text()
+
+
+def wait_for(what, seconds: float = 15):
+    """The first true answer of `what`."""
+    deadline = time.monotonic() + seconds
+    while not (answer := what()):
+        assert time.monotonic() < deadline, 'waited too long'
+        time.sleep(0.05)
+    return answer
+
+
+SHIMS = {
+    'sudo': 'exec "$@"',
+    'systemctl': 'exec "$FAKE_PYTHON" "$FAKE_SERVICE" "$@"',
+    'git': f"""if [ "$1" = checkout ] && [ -n "$FAKE_GIT_FAIL" ]; then
+    case "$FAKE_GIT_FAIL $*" in
+        always*|"$FAKE_GIT_FAIL "*" $FAKE_GIT_FAIL") echo '-- half a checkout' > {MIGRATIONS}/0002_new.sql; exit 1 ;;
+    esac
+fi
+exec "$REAL_GIT" "$@\"""",
+    'uv': """if [ -n "$FAKE_UV_FAIL" ]; then exit 1; fi
+if [ -n "$FAKE_UV_LOSES_WEB_APP" ]; then rm -rf ../web/dist.new; fi
+if [ -n "$FAKE_UV_WAIT" ] && [ ! -e "$FAKE_UV_WAIT" ]; then touch "$FAKE_UV_WAIT"; sleep 5; fi
+exec "$REAL_UV" "$@\"""",
+}
+
+
+@pytest.fixture
+def host(world: World, tmp_path: Path):
+    with socket.socket() as probe:
+        probe.bind(('127.0.0.1', 0))
+        host = Host(world, tmp_path, probe.getsockname()[1])
+    for folder in (host.data, host.backups, host.state, tmp_path / 'bin'):
+        folder.mkdir()
+    if not WINDOWS:
+        for name, body in SHIMS.items():
+            shim = tmp_path / 'bin' / name
+            shim.write_text(f'#!/bin/bash\n{body}\n')
+            shim.chmod(0o755)
+    shutil.copytree(world.root / 'releases', host.releases)
+    world.run('git', 'clone', '-q', world.origin, host.repo, cwd=tmp_path)
+    world.run('git', 'checkout', '-q', '--detach', OLD, cwd=host.repo)
+    env_file = {
+        'RECIPEASY_PORT': host.port,
+        'RECIPEASY_DATA_DIR': host.data,
+        'RECIPEASY_BACKUP_DIR': host.backups,
+    }
+    (host.repo / '.env').write_text(''.join(f'{k}={v}\n' for k, v in env_file.items()), encoding='utf-8')
+    world.run('uv', 'sync', '-q', '--locked', '--no-dev', cwd=host.repo / 'backend')
+    (host.repo / 'web' / 'dist').mkdir(parents=True)
+    (host.repo / 'web' / 'dist' / 'index.html').write_text(OLD)
+    (host.data / 'recipeasy.db').write_text('1')
+    (host.state / 'calls').write_text('')
+    try:
+        host.service('start')
+        wait_for(host.answering)
+        (host.state / 'calls').write_text('')
+        yield host
+    finally:
+        host.extra = {}
+        host.service('stop')
+
+
+SNAPSHOT = '2026-01-01T000000Z'
+
+
+def assert_old_is_back(host: Host, said: str) -> None:
+    """The previous version, whole, runs on its own database, and the script says so."""
+    assert host.answering() == OLD
+    assert host.installed() == (OLD, OLD)
+    assert host.schema == 1
+    assert not host.off
+    assert all(start == '0.1.0 on 1' for start in host.starts)
+    assert not (host.repo / MIGRATIONS / '0002_new.sql').exists()
+    assert f'Recipeasy {OLD} is running, as before the update.' in said
+    assert 'The database was not changed, so no backup needs restoring.' in said
+    assert SNAPSHOT in said
+    assert 'recipeasy-restore' not in said
+
+
+def test_updates_to_the_newest_release(host: Host) -> None:
+    code, said = host.update()
+    assert code == 0
+    assert said.rstrip().endswith(f'Recipeasy {NEW} is running on port {host.port}.')
+    assert host.answering() == NEW
+    assert host.installed() == (NEW, NEW)
+    assert host.schema == 2
+    assert host.starts == ['0.1.0 on 1', '0.2.0 on 1']
+    assert not host.off
+    assert (host.backups / SNAPSHOT / 'recipeasy.db').read_text() == '1'  # made before the migration
+    assert host.calls == (['disable', 'stop', 'enable', 'start'] if WINDOWS else ['stop', 'enable', 'start'])
+
+
+def test_updates_without_a_backup_folder(host: Host) -> None:
+    env = host.repo / '.env'
+    env.write_text(env.read_text().split('RECIPEASY_BACKUP_DIR')[0])
+    code, said = host.update(NEW)
+    assert code == 0
+    assert 'updating without one' in said
+    assert host.answering() == NEW
+
+
+def test_finishes_an_update_that_was_killed_while_swapping_the_web_app(host: Host) -> None:
+    (host.repo / 'web' / 'dist').rename(host.repo / 'web' / 'dist.old')
+    host.extra = {'FAKE_SERVICE_FAIL': 'stop'}
+    assert host.update()[0] == 1
+    assert host.installed() == (OLD, OLD)
+    host.extra = {}
+    assert host.update()[0] == 0
+    assert host.installed() == (NEW, NEW)
+
+
+def change_a_file(host: Host) -> str:
+    with (host.repo / '.gitattributes').open('a') as file:
+        file.write('# mine\n')
+    return 'local changes'
+
+
+def lose_the_origin(host: Host) -> str:
+    host.world.run('git', 'remote', 'set-url', 'origin', host.root / 'gone', cwd=host.repo)
+    return 'git fetch'
+
+
+def lose_the_download(host: Host) -> str:
+    (host.releases / NEW / f'recipeasy-web-{NEW}.tar.gz').unlink()
+    return ''
+
+
+def damage_the_download(host: Host) -> str:
+    with (host.releases / NEW / f'recipeasy-web-{NEW}.tar.gz').open('ab') as file:
+        file.write(b'x')
+    return 'does not match its checksum'
+
+
+def fail_the_backup(host: Host) -> str:
+    host.extra = {'FAKE_BACKUP_FAIL': '1'}
+    return 'the backup failed; not updating'
+
+
+@pytest.mark.parametrize(
+    'break_it', [change_a_file, lose_the_origin, lose_the_download, damage_the_download, fail_the_backup]
+)
+def test_a_failure_before_the_server_is_stopped_leaves_it_alone(host: Host, break_it) -> None:
+    reason = break_it(host)
+    code, said = host.update()
+    assert code != 0
+    assert reason in said
+    assert f'Nothing was changed: Recipeasy {OLD} is still installed, and the update did not stop it.' in said
+    assert host.calls == []
+    assert host.answering() == OLD
+    assert host.installed() == (OLD, OLD)
+    assert host.starts == ['0.1.0 on 1']
+
+
+def test_refuses_a_release_that_does_not_exist(host: Host) -> None:
+    code, said = host.update('v9.9.9')
+    assert code == 1
+    assert "no release tag 'v9.9.9'" in said
+    assert host.calls == []
+
+
+@pytest.mark.parametrize(
+    ('tag', 'extra', 'reason'),
+    [
+        pytest.param(NEW, {'FAKE_SERVICE_FAIL': 'stop'}, 'stop', id='stop'),
+        pytest.param(NEW, {'FAKE_GIT_FAIL': NEW}, 'git checkout', id='checkout-halfway'),
+        pytest.param(BAD_LOCK, {}, 'uv sync', id='packages'),
+        pytest.param(NEW, {'FAKE_UV_FAIL': '1'}, 'uv sync of the previous version', id='packages-both-ways'),
+        pytest.param(NEW, {'FAKE_UV_LOSES_WEB_APP': '1'}, '', id='web-app'),
+    ],
+)
+def test_a_failure_before_the_new_version_starts_brings_the_old_one_back(host: Host, tag, extra, reason) -> None:
+    host.extra = extra
+    code, said = host.update(tag)
+    assert code == 1
+    assert 'update: FAILED:' in said
+    assert reason in said
+    assert_old_is_back(host, said)
+
+
+@pytest.mark.skipif(not WINDOWS, reason='only Windows refuses to move or replace an open file')
+@pytest.mark.parametrize('held', ['web/dist/index.html', 'backend/src/recipeasy/__init__.py'], ids=['web-app', 'code'])
+def test_a_file_held_open_brings_the_old_version_back(host: Host, held: str) -> None:
+    with (host.repo / held).open():
+        code, said = host.update()
+    assert code == 1
+    assert_old_is_back(host, said)
+
+
+@pytest.mark.skipif(WINDOWS, reason='a signal; Ctrl+C in PowerShell was tried by hand')
+@pytest.mark.parametrize('sent', [signal.SIGINT, getattr(signal, 'SIGHUP', None)], ids=['ctrl-c', 'dropped-connection'])
+def test_an_interrupted_update_brings_the_old_version_back(host: Host, sent: signal.Signals) -> None:
+    reached = host.root / 'in-uv'
+    host.extra = {'FAKE_UV_WAIT': str(reached)}
+    script = subprocess.Popen(
+        [host.repo / 'scripts' / SCRIPT],
+        env=host.env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        start_new_session=True,
+    )
+    wait_for(reached.exists)
+    os.killpg(script.pid, sent)
+    said, _ = script.communicate(timeout=60)
+    assert script.returncode == 130
+    assert 'interrupted' in said
+    assert_old_is_back(host, said)
+
+
+def test_a_mix_of_two_versions_is_never_started(host: Host) -> None:
+    host.extra = {'FAKE_GIT_FAIL': 'always'}
+    code, said = host.update()
+    assert code == 1
+    assert host.off
+    assert host.answering() is None
+    assert host.starts == ['0.1.0 on 1']
+    assert host.schema == 1
+    assert 'Recipeasy is STOPPED' in said
+    assert 'The database was not changed, so no backup needs restoring.' in said
+    # The commands it prints repair it.
+    host.extra = {}
+    repaired = host.shell('\n'.join(commands(said)))
+    assert repaired.returncode == 0
+    assert wait_for(host.answering) == OLD
+    assert not host.off
+    assert host.starts == ['0.1.0 on 1', '0.1.0 on 1']
+
+
+def test_a_service_that_was_off_is_not_started_by_a_failed_update(host: Host) -> None:
+    host.service('disable')
+    host.service('stop')
+    code, said = host.update(BAD_LOCK)
+    assert code == 1
+    assert host.off
+    assert host.answering() is None
+    assert host.installed() == (OLD, OLD)
+    assert 'is off, as it was before this update' in said
+
+
+def test_a_start_that_fails_once_is_tried_again(host: Host) -> None:
+    host.extra = {'FAKE_SERVICE_FAIL': 'start:1'}
+    code, said = host.update()
+    assert code == 1
+    assert 'is on, but it is not known to work' in said
+    assert wait_for(host.answering) == NEW
+    assert host.starts == ['0.1.0 on 1', '0.2.0 on 1']
+
+
+def test_a_new_version_that_cannot_be_started_is_not_replaced_by_the_old_one(host: Host) -> None:
+    host.extra = {'FAKE_SERVICE_FAIL': 'start'}
+    code, said = host.update()
+    assert code == 1
+    assert f'Recipeasy {NEW} is installed but STOPPED' in said
+    assert str(host.backups / SNAPSHOT) in said
+    assert host.installed() == (NEW, NEW)
+    assert host.starts == ['0.1.0 on 1']
+
+
+def commands(said: str) -> list[str]:
+    """The command lines a failed update printed to copy: the indented ones at its end."""
+    return [line.strip() for line in said.split('update: FAILED:')[-1].splitlines() if line.startswith('  ')]
+
+
+@pytest.mark.parametrize('backup', ['', '1'], ids=['', 'its-backup-fails-too'])
+def test_a_new_version_that_does_not_answer_is_left_on_and_the_printed_commands_go_back(host: Host, backup) -> None:
+    code, said = host.update(BROKEN)
+    assert code == 1
+    assert f'Recipeasy {BROKEN} did not answer on port {host.port}' in said
+    assert not host.off
+    assert host.installed() == (BROKEN, BROKEN)
+    assert host.schema == 2
+    assert host.starts == ['0.1.0 on 1', '0.1.2 on 1']  # the old one was not started on the migrated database
+    assert f'The backup made before this update: {host.backups / SNAPSHOT}' in said
+
+    # What it printed, as printed; only PowerShell started by hand would miss the stand-in for Task Scheduler.
+    back, off, restore, on = commands(said)
+    assert back.endswith(OLD) or f'{OLD} ' in back
+    if WINDOWS:
+        assert back.startswith('powershell -ExecutionPolicy Bypass -File ')
+        back = back.replace('powershell -ExecutionPolicy Bypass -File', '&')
+        back += f" -Releases '{host.releases.as_uri()}' -WaitSeconds 4"
+    host.extra = {'FAKE_BACKUP_FAIL': backup}
+    went_back = host.shell(back)
+    said = went_back.stdout + went_back.stderr
+    assert went_back.returncode == 1
+    assert f'Recipeasy {OLD} is installed but STOPPED' in said
+    assert host.off
+    assert host.installed() == (OLD, OLD)
+    assert '0.1.0 on 2' not in host.starts
+
+    restored = host.shell('\n'.join((off, restore, on)))
+    assert restored.returncode == 0
+    assert 'Restored a backup of 0.1.0 with 0.1.0' in restored.stdout
+    assert wait_for(host.answering) == OLD
+    assert host.schema == 1
+    assert not host.off
+
+
+def test_an_ordinary_update_uses_the_installed_task_and_this_projects_releases() -> None:
+    """The defaults, which every other test replaces: the author's call names nothing."""
+    text = (SCRIPTS / 'update.ps1').read_text(encoding='ascii')  # 5.1 reads anything else in the system's code page
+    installer = (SCRIPTS / 'install-windows-task.ps1').read_text(encoding='utf-8')
+    assert "[string]$TaskName = 'Recipeasy'," in text
+    assert "[string]$TaskName = 'Recipeasy'," in installer
+    assert "[string]$Releases = 'https://github.com/GuyTeichman/recipeasy/releases/download'," in text
