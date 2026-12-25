@@ -275,6 +275,66 @@ Laisser refroidir.
 Hornear hasta que esté dorado.
 Cuocere fino a doratura.
 Assar até dourar.
+Faire revenir pour colorer.
+Laisser cuire pour réduire.
+Mettre le sucre pour finir.
+Zet het water op het vuur.
+Het deeg laten rusten.
+Laat het beslag rusten.
+Den Teig rühren.
+Mezclar la masa con el agua.
+Rosolare la cipolla.
+Deixar descansar a massa.
+מוסיפים שלשה ביצים.
+מוסיפים שמנה כפות.
+מניחים על דרגה גבוהה.
+מטגנים על להבה וחזקה.
+Simmer on med-low.
+Fry on hi.
+Cook over a small fire.
+מניחים בלילה במקרר.
+ממתינים עד הלילה.
+מניחים הלילה.
+Add a can tomatoes.
+Add two bay leaves.
+Add a stick of butter.
+מוסיפים כוס מים.
+מוסיפים כפית מלח.
+מוסיפים וכוס חלב.
+מוסיפים עוד ביצה.
+Remove from the heat after 5 minutes.
+Return to the heat and simmer 10 min.
+Faire cuire pour dorer.
+Ajouter du sucre pour la pâte.
+Laat het water koken.
+Let op de oven.
+Doe het in de oven.
+Lass den Teig im Ofen.
+Tender la masa sobre la mesa.
+להוסיף שלש ביצים.
+לחלק לשלש.
+מוסיפים שמנה ביצים.
+מבשלים שלשים דקות.
+מוסיפים חמשים גרם.
+להוסיף כפליים סוכר.
+להכפיל את המתכון.
+מכפילים את הכמות.
+לבשל על דרגה נמוכה.
+מבשלים על דרגה בינונית.
+מכוונים לדרגת חום גבוהה.
+לטגן בשמן עמוק וחם.
+Cook on med.
+Fry on med-hi.
+Keep it on lo.
+Cook on a small fire.
+Boil on a big fire.
+מניחים הלילה במקרר.
+מבשלים בלילה.
+מוסיפים עוד קמח.
+מוסיפים כף שמן.
+מוסיפים חצי כפית מלח.
+Return to the heat for 5 minutes.
+Return to a low heat.
 Warm through over a low flame.
 Cook till the thermometer says so, then a while longer.
 Add tablespoons of sugar.
@@ -552,6 +612,74 @@ Smooth it with the back of a spoon.
 מוציאים מהתנור ומצננים.
 כמעט כל הנוזלים מתאדים.
 מגישים.
+Blanch.
+Poach.
+Deglaze.
+Knead well.
+Garnish.
+Rest.
+Return everything to the pan.
+Bring back to the heat.
+Arrange the slices.
+Leave to stand.
+Line a baking tray.
+Line a loaf tin with paper.
+Put in a lined tin.
+Use a stick blender.
+Simmer gently.
+Halve and stone the plums.
+Do not stir.
+Cover and simmer.
+Whip the cream.
+Fold gently.
+Spoon into a tin.
+מעבירים את הבלילה לתבנית.
+יוצקים מהבלילה לכל שקע.
+מוזגים את הרוטב.
+מערבבים בכף עץ.
+בוחשים בכפית.
+מערבבים כל עוד הרוטב חם.
+ברגע שמבעבע, מנמיכים.
+מוסיפים את הכל בבת אחת.
+חוצים לחצי.
+מזהיבים משני הצדדים.
+מכניסים את הביצים אחת-אחת.
+מערבים את החומרים היבשים.
+Mix the batter.
+Cut in half.
+Simmer.
+Line a tin.
+Do not overmix.
+Halve the plums.
+Grease and line a tin.
+Dice.
+Whip.
+Serve chilled.
+Repeat with the rest.
+Return the pan to the heat.
+Return to heat.
+Remove from the fire.
+יוצקים את הבלילה לתבנית.
+מערבבים את הבלילה.
+מוסיפים לבלילה את הקמח.
+מערבבים כל עוד הבצק דביק.
+מקציפים בעוד התנור מתחמם.
+ברגע שהבצק תופח, מקפלים.
+למזוג לכוסות.
+מוזגים לתבנית.
+לערב את החומרים.
+מערבים היטב.
+מערבבים בכף.
+מערבבים בכפית.
+מוסיפים הכל בבת אחת.
+מקפלים פעם אחת.
+לחתוך לשניים.
+חותכים לחצי.
+לחצות לשניים.
+צולים משני הצדדים.
+מזהיבים משני צדי הבצק.
+מוסיפים את הביצים אחת-אחת.
+מכניסים את הקישואים אחד-אחד.
 Whisk the eggs with the sugar.
 Remove the pan from the heat and leave to cool.
 Slice thinly.

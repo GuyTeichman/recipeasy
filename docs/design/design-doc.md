@@ -157,8 +157,11 @@ Every quantity is stored twice: as entered, and normalised to grams or millilitr
   `domain/step_checks.py`): a warning on "Shape into balls" would hide the one on "Bake 30 minutes". Any number counts, in
   digits or words, and so do words alone for a time, a heat, a measure or a vague amount ("overnight", "over low", "כוס",
   "some milk"), in English and Hebrew. What is unsure is flagged, and so is any text that shows no sign of being in either
-  language. A few plain non-amounts are not: "one at a time", "cut in half", "remove from the heat", "the mix from step
-  2" (but a step number beside words about a hob is flagged). "An onion" is not caught. One banner on a scaled recipe says that what its steps say is not scaled.
+  language: a common English word not shared with German, Dutch, French, Spanish, Italian or Portuguese, or a short step
+  made only of common English cooking words ("Simmer.", "Line a tin."). A few plain non-amounts are not: "one at a time",
+  "cut in half", "remove from the heat", "return to the heat", "the mix from step 2" (but a step number beside words about
+  a hob is flagged), בבת אחת, כל עוד, משני הצדדים. Hebrew joining letters are read in their order (ו, ש, then one of ב, כ,
+  ל, מ, or ה), so "הבלילה" (the batter) is not read as "night". "An onion" is not caught. One banner on a scaled recipe says that what its steps say is not scaled.
 - A closed sub-recipe line names what is flagged inside it, by recipe, each linked to that recipe's page at the scale it is
   made here: "Vanilla sponge: check the tin size and step 2 (times, heat or amounts)". With nothing flagged it says nothing.
 - Only a step's portions of its input lines scale: an amount ("reserve ½ cup") scales with the line, a
