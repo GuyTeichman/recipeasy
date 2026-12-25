@@ -244,7 +244,7 @@ from its next request on, every page asks you to sign in. Open the app and sign 
 the PC (<http://127.0.0.1:8321>) and on the phone (`https://<machine>.<tailnet>.ts.net`). Start-up's log line says
 which mode is on ("Sign-in required: 1 account(s)", or "No accounts").
 
-**More accounts:** an owner adds them on the app's Users page (Settings → Accounts → Manage accounts), which also
+**More accounts:** an owner adds them on the app's Users page (Settings → You → Manage accounts), which also
 changes roles, disables an account, resets a forgotten password and shows which accounts are signed in where. A
 lost phone: disable its account or reset its password there, and every device of that account is signed out at once.
 The same on the terminal:
@@ -274,7 +274,7 @@ normally keep only over HTTPS. Chrome, Edge and Firefox treat `http://127.0.0.1`
 so signing in there works (checked on Chromium 145 and Firefox 146). Safari doesn't, which only matters on a Mac
 host. Sign-in over plain HTTP from another machine is refused, so a password never crosses the network unencrypted.
 
-**Phones and the offline copy.** Signing out (Settings → Account) deletes the device's offline copy and the
+**Phones and the offline copy.** Signing out (Settings → You → Sign out) deletes the device's offline copy and the
 account's drafts, after a warning if any draft isn't uploaded yet: upload them first from the Drafts page. If a phone
 is lost, reset its account's password with `recipeasy-user passwd` (or disable the account): the phone's session
 ends, and the first time the app reaches the server again it deletes its offline copy. A phone that never comes back

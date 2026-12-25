@@ -1,7 +1,165 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fakeApi } from '../test/fakeApi';
+import { setSession } from '../auth/session';
+import { type Answer, fakeApi } from '../test/fakeApi';
 import { renderApp } from '../test/render';
+
+// Invented accounts.
+const DANA = { id: 'u-dana', username: 'Dana', role: 'owner' as const };
+const EZRA = { id: 'u-ezra', username: 'Ezra', role: 'reader' as const };
+const signedIn = (user: typeof DANA | typeof EZRA) =>
+  setSession({ auth_required: true, user, csrf_token: 'token' });
+
+/** The names of the rows (settings) in one group, in order. */
+async function rows(group: string): Promise<string[]> {
+  const found = await screen.findByRole('region', { name: group });
+  return within(found)
+    .getAllByRole('heading', { level: 3 })
+    .map((heading) => heading.textContent ?? '');
+}
+
+/** The page's text outside the folds for whoever runs the server. */
+function mainText(): string {
+  const copy = document.body.cloneNode(true) as HTMLElement;
+  for (const fold of copy.querySelectorAll('details')) fold.remove();
+  return copy.textContent ?? '';
+}
+
+describe('the groups (#389)', () => {
+  it('puts an owner’s settings in four groups, a row each', async () => {
+    signedIn(DANA);
+    fakeApi({});
+    renderApp('/settings');
+    const groups = (await screen.findAllByRole('heading', { level: 2 })).map((h) => h.textContent);
+    expect(groups).toEqual(['Kitchen', 'Library', 'Imports and backups', 'You']);
+    expect(await rows('Kitchen')).toEqual(['Eggs you buy', 'Kitniyot at Passover']);
+    expect(await rows('Library')).toEqual([
+      'Ingredients',
+      'Categories and tags',
+      'Export and import',
+    ]);
+    expect(await rows('Imports and backups')).toEqual([
+      'Backups',
+      'Reading imports with a model',
+      'Translating imports',
+    ]);
+    expect(await rows('You')).toEqual(['Account', 'Sign out', 'Password', 'Accounts']);
+  });
+
+  it('shows a reader only what they may use, and asks for nothing else', async () => {
+    signedIn(EZRA);
+    const calls = fakeApi({});
+    renderApp('/settings');
+    expect(await rows('You')).toEqual(['Account', 'Sign out', 'Password']);
+    expect(await rows('Library')).toEqual(['Ingredients']);
+    const groups = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+    expect(groups).toEqual(['Library', 'You']);
+    expect(calls.filter((call) => call.path.startsWith('/api/settings'))).toEqual([]);
+    expect(calls.filter((call) => call.path.startsWith('/api/backup'))).toEqual([]);
+  });
+
+  it('has no You group before accounts exist (the first owner is made on the server)', async () => {
+    fakeApi({});
+    renderApp('/settings');
+    await screen.findByRole('region', { name: 'Kitchen' });
+    expect(screen.queryByRole('region', { name: 'You' })).not.toBeInTheDocument();
+  });
+
+  it('says in plain words what is off, with the server’s names in one fold', async () => {
+    fakeApi({
+      'GET /api/readers': () => [200, { readers: [], installed: null }],
+      'GET /api/backup/status': () => [
+        200,
+        {
+          state: 'not_configured',
+          running: false,
+          target: null,
+          last_attempt_at: null,
+          last_success_at: null,
+          failing_since: null,
+          last_snapshot: null,
+          last_error: null,
+          warning: null,
+          warning_summary: null,
+          files: null,
+          bytes: null,
+          snapshots: null,
+          offsite: null,
+        },
+      ],
+    });
+    renderApp('/settings');
+    const group = await screen.findByRole('region', { name: 'Imports and backups' });
+    await within(group).findByText(/^Off: imports are drafted by rules only/);
+    await within(group).findByText('Not set up');
+    expect(within(group).getByRole('region', { name: 'Backups' })).toHaveTextContent(
+      'Your recipes are not being backed up.',
+    );
+    for (const word of ['RECIPEASY_', '.env', 'docs/']) expect(mainText()).not.toContain(word);
+
+    const folds = document.querySelectorAll('details');
+    expect(folds).toHaveLength(1);
+    const fold = within(group).getByText('Details for whoever runs the server').closest('details')!;
+    for (const word of [
+      'RECIPEASY_BACKUP_DIR',
+      '.env',
+      'docs/backup.md',
+      'RECIPEASY_EXTRACT_PROVIDER',
+      'docs/model-extraction.md',
+    ])
+      expect(fold).toHaveTextContent(word);
+  });
+});
+
+describe('a choice while it saves (#477)', () => {
+  it('keeps the eggs’ radios usable, and ignores a second choice until the first is saved', async () => {
+    let answer: (answer: Answer) => void = () => undefined;
+    let stored: string | null = null;
+    const calls = fakeApi({
+      'GET /api/settings/kitchen-region': () => [200, { region: stored }],
+      'PUT /api/settings/kitchen-region': () => new Promise<Answer>((done) => (answer = done)),
+    });
+    renderApp('/settings');
+    const eu = await screen.findByRole('radio', { name: /EU\/UK/ });
+    eu.focus();
+    fireEvent.click(eu);
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1));
+    // Not disabled, which would drop the keyboard's focus to the page.
+    expect(eu).toBeEnabled();
+    expect(eu).toHaveFocus();
+    fireEvent.click(screen.getByRole('radio', { name: /^US/ }));
+    expect(screen.getByRole('radio', { name: /not set/i })).toBeChecked();
+
+    stored = 'eu';
+    answer([200, { region: stored }]);
+    await waitFor(() => expect(eu).toBeChecked());
+    expect(calls.filter((c) => c.method === 'PUT')).toEqual([
+      { method: 'PUT', path: '/api/settings/kitchen-region', body: { region: 'eu' } },
+    ]);
+  });
+
+  it('keeps the translation box usable, and ignores a second click until the first is saved', async () => {
+    let answer: (answer: Answer) => void = () => undefined;
+    const calls = fakeApi({
+      'GET /api/settings/translate-imports': () => [200, { on: true }],
+      'PUT /api/settings/translate-imports': () => new Promise<Answer>((done) => (answer = done)),
+    });
+    renderApp('/settings');
+    const box = await screen.findByRole('checkbox', {
+      name: 'Translate imported recipes into English',
+    });
+    await waitFor(() => expect(box).toBeChecked());
+    fireEvent.click(box);
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1));
+    expect(box).toBeEnabled();
+    fireEvent.click(box);
+    answer([200, { on: false }]);
+    await waitFor(() => expect(box).not.toBeChecked());
+    expect(calls.filter((c) => c.method === 'PUT')).toEqual([
+      { method: 'PUT', path: '/api/settings/translate-imports', body: { on: false } },
+    ]);
+  });
+});
 
 describe('settings', () => {
   it('is linked from the header', async () => {
@@ -31,7 +189,7 @@ describe('settings', () => {
     });
     renderApp('/settings');
 
-    const group = await screen.findByRole('group', { name: 'Kitchen region' });
+    const group = await screen.findByRole('group', { name: 'Eggs you buy' });
     const unset = await screen.findByRole('radio', { name: /not set/i });
     await waitFor(() => expect(unset).toBeChecked());
     expect(group).toHaveTextContent('EU/UK');

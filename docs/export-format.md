@@ -23,8 +23,8 @@ the server picks, and the rows that referred to it are rewritten to that name.
 
 ## Making and restoring one
 
-- **In the app:** Settings → Export everything; and, while the app has no recipes, Settings → Import an
-  export.
+- **In the app:** Settings → Library → Export everything; and, while the app has no recipes, Settings → Library →
+  Import an export.
 - **Over the API:** `GET /api/export` downloads one; `POST /api/export/import` restores one (a multipart `file`).
 - **From a shell:** `uv run recipeasy-export <out.zip>` and `uv run recipeasy-import <in.zip>`, in `backend/`, each
   with `--data-dir` to name a data dir other than the configured one. Give `<out.zip>` as a path outside the

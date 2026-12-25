@@ -20,12 +20,13 @@ import type {
 } from '../api/generated/recipeasy.schemas';
 import { AccountSettings } from '../auth/AccountSettings';
 import { useCanWrite, useSession } from '../auth/session';
-import { BackupSettings } from '../backup/BackupSettings';
+import { BackupServerDetails, BackupSettings } from '../backup/BackupSettings';
 import { KitniyotSettings } from '../diet/KitniyotSettings';
 import { EditLink } from '../offline/OfflineParts';
-import { ReaderSettings } from '../readers/ReaderSettings';
+import { ReaderServerDetails, ReaderSettings } from '../readers/ReaderSettings';
 import { REGION_LABELS } from '../recipe/format';
 import { plural } from '../text';
+import { ServerDetails, SettingsGroup, SettingsRow } from './SettingsParts';
 
 type Choice = NonNullable<KitchenRegionSettingRegion> | 'unset';
 
@@ -35,67 +36,98 @@ const CHOICES: { value: Choice; label: string; hint: string }[] = [
   { value: 'eu', label: REGION_LABELS.eu, hint: 'A large egg is about 60 g, a medium one 51 g.' },
 ];
 
-/** App-wide settings: the ingredients, the kitchen region (the eggs the cook buys), the kitniyot custom, export and import, and backups. */
+/**
+ * App-wide settings in four groups (#389): Kitchen (the eggs the cook buys, the kitniyot custom),
+ * Library (ingredients, categories and tags, export and import), Imports and backups, and You (the
+ * account, and for an owner the other accounts). Names only whoever runs the server needs are
+ * folded away in each group's "Details for whoever runs the server".
+ */
 export function SettingsPage() {
   // A reader (#47) sees their account and the ingredients only: the rest changes the library, or exports it.
   const owner = useCanWrite();
   return (
     <>
       <h1>Settings</h1>
-      <AccountSettings />
-      <section aria-labelledby="ingredients-heading" className="settings-section">
-        <h2 id="ingredients-heading">Ingredients</h2>
-        <p className="muted">
-          The ingredients your recipes use: their weights, diet and allergen facts, and other names.
-        </p>
-        <p>
-          <Link to="/ingredients" className="button-link">
-            Open the ingredients
-          </Link>
-        </p>
-      </section>
-      {owner && <OwnerSettings />}
+      {owner && (
+        <SettingsGroup id="kitchen" title="Kitchen">
+          <KitchenRegion />
+          <KitniyotSettings />
+        </SettingsGroup>
+      )}
+      <SettingsGroup id="library" title="Library">
+        <SettingsRow
+          headingId="ingredients-heading"
+          name="Ingredients"
+          line={<p className="muted">Their weights, diet and allergen facts, and other names.</p>}
+          control={
+            <Link to="/ingredients" className="button-link">
+              Open the ingredients
+            </Link>
+          }
+        />
+        {owner && (
+          <>
+            <SettingsRow
+              headingId="catalogue-heading"
+              name="Categories and tags"
+              line={
+                <p className="muted">
+                  Rename, move, merge or delete ingredient categories and recipe tags.
+                </p>
+              }
+              control={
+                <EditLink to="/categories-and-tags" className="button-link">
+                  Manage categories and tags
+                </EditLink>
+              }
+            />
+            <ExportImport />
+          </>
+        )}
+      </SettingsGroup>
+      {owner && (
+        <SettingsGroup id="imports" title="Imports and backups">
+          <BackupSettings />
+          <ReaderSettings />
+          <TranslateImports />
+          <ServerDetails>
+            <BackupServerDetails />
+            <ReaderServerDetails />
+          </ServerDetails>
+        </SettingsGroup>
+      )}
+      <You owner={owner} />
     </>
   );
 }
 
-function OwnerSettings() {
+/** The account's own rows, and for an owner, the other accounts. None before accounts exist. */
+function You({ owner }: { owner: boolean }) {
   // With no accounts yet, the first owner is made on the server's terminal (deploy.md), never here.
-  const { authRequired } = useSession();
+  const { authRequired, user } = useSession();
+  const accounts = owner && authRequired;
+  if (user === null && !accounts) return null;
   return (
-    <>
-      {authRequired && (
-        <section aria-labelledby="accounts-heading" className="settings-section">
-          <h2 id="accounts-heading">Accounts</h2>
-          <p className="muted">
-            Who can sign in, and whether they can change things: add accounts, reset a forgotten
-            password, sign someone out everywhere.
-          </p>
-          <p>
+    <SettingsGroup id="you" title="You" className="account-form">
+      <AccountSettings />
+      {accounts && (
+        <SettingsRow
+          headingId="accounts-heading"
+          name="Accounts"
+          line={
+            <p className="muted">
+              Who can sign in, and whether they can change things: add accounts, reset a forgotten
+              password, sign someone out everywhere.
+            </p>
+          }
+          control={
             <EditLink to="/users" className="button-link">
               Manage accounts
             </EditLink>
-          </p>
-        </section>
+          }
+        />
       )}
-      <KitchenRegion />
-      <KitniyotSettings />
-      <section aria-labelledby="catalogue-heading" className="settings-section">
-        <h2 id="catalogue-heading">Categories and tags</h2>
-        <p className="muted">
-          Rename, move, merge or delete ingredient categories and recipe tags.
-        </p>
-        <p>
-          <EditLink to="/categories-and-tags" className="button-link">
-            Manage categories and tags
-          </EditLink>
-        </p>
-      </section>
-      <ReaderSettings />
-      <TranslateImports />
-      <ExportImport />
-      <BackupSettings />
-    </>
+    </SettingsGroup>
   );
 }
 
@@ -148,19 +180,23 @@ function ExportImport() {
 
   const empty = recipes.data !== undefined && recipes.data.length === 0;
   return (
-    <section aria-labelledby="export-heading" className="settings-section">
-      <h2 id="export-heading" ref={headingRef} tabIndex={-1}>
-        Export and import
-      </h2>
-      <p className="muted">
-        Everything in one zip: recipes, variants, ingredients, tags, settings and photos, with a
-        page per recipe you can read without the app. It holds your own recipes, so keep it private.
-      </p>
-      <p>
+    <SettingsRow
+      headingId="export-heading"
+      headingRef={headingRef}
+      name="Export and import"
+      line={
+        <p className="muted">
+          Everything in one zip: recipes, variants, ingredients, tags, settings and photos, with a
+          page per recipe you can read without the app. It holds your own recipes, so keep it
+          private.
+        </p>
+      }
+      control={
         <a href={getExportLibraryUrl()} download className="button-link">
           Export everything
         </a>
-      </p>
+      }
+    >
       {empty && done === null && (
         <>
           <p className="muted">
@@ -196,10 +232,11 @@ function ExportImport() {
           {error}
         </p>
       )}
-    </section>
+    </SettingsRow>
   );
 }
 
+/** The eggs the cook buys (the kitchen region): radios, so each size's weight stays in view. */
 function KitchenRegion() {
   const queryClient = useQueryClient();
   const query = useGetKitchenRegionSetting();
@@ -207,48 +244,58 @@ function KitchenRegion() {
     mutation: {
       onSuccess: (saved) => {
         queryClient.setQueryData(getGetKitchenRegionSettingQueryKey(), saved);
-        // Every recipe view reads the setting, so none of them is current any more.
-        return queryClient.invalidateQueries();
+        // Every recipe view reads the setting, so none of them is current any more. Not waited for:
+        // the choice is saved, and the next one is ignored only while this one saves (#477).
+        void queryClient.invalidateQueries();
       },
     },
   });
   const current: Choice | undefined = query.data && (query.data.region ?? 'unset');
+  const choose = (choice: Choice) => {
+    // Ignored while one is saving, not disabled: disabling drops the keyboard's focus (#477).
+    if (mutation.isPending) return;
+    mutation.mutate({ data: { region: choice === 'unset' ? null : choice } });
+  };
   return (
-    <section aria-labelledby="kitchen-region-heading" className="settings-section">
-      <h2 id="kitchen-region-heading">Kitchen region</h2>
-      <p className="muted">
-        The eggs you buy. In Metric or Imperial, a recipe's eggs are then shown as your own when a
-        whole number of them is within 5 % of what it needs: “≈ 3 medium Egg (150 g)”. Tap the
-        amount to see what the recipe says. Nothing stored changes.
-      </p>
-      {query.isError && <LoadError what="the setting" inline />}
-      {current !== undefined && (
-        <fieldset disabled={mutation.isPending}>
-          <legend className="sr-only">Kitchen region</legend>
-          {CHOICES.map((choice) => (
-            <label key={choice.value} className="settings-choice">
-              <input
-                type="radio"
-                name="kitchen-region"
-                value={choice.value}
-                checked={current === choice.value}
-                onChange={() =>
-                  mutation.mutate({
-                    data: { region: choice.value === 'unset' ? null : choice.value },
-                  })
-                }
-              />{' '}
-              {choice.label} <span className="muted">{choice.hint}</span>
-            </label>
-          ))}
-        </fieldset>
-      )}
-      {mutation.isError && (
-        <p role="alert" className="inline-error">
-          {checkServer('Could not save the kitchen region')}
+    <SettingsRow
+      headingId="kitchen-region-heading"
+      name="Eggs you buy"
+      choices
+      line={
+        <p className="muted">
+          In Metric or Imperial, a recipe&rsquo;s eggs are shown as your own when a whole number of
+          them is within 5 % of what it needs: &ldquo;&asymp; 3 medium Egg (150 g)&rdquo;. Tap the
+          amount to see what the recipe says. Nothing stored changes.
         </p>
-      )}
-    </section>
+      }
+      control={
+        <>
+          {query.isError && <LoadError what="the setting" inline />}
+          {current !== undefined && (
+            <fieldset aria-busy={mutation.isPending}>
+              <legend className="sr-only">Eggs you buy</legend>
+              {CHOICES.map((choice) => (
+                <label key={choice.value} className="settings-choice">
+                  <input
+                    type="radio"
+                    name="kitchen-region"
+                    value={choice.value}
+                    checked={current === choice.value}
+                    onChange={() => choose(choice.value)}
+                  />{' '}
+                  {choice.label} <span className="muted">{choice.hint}</span>
+                </label>
+              ))}
+            </fieldset>
+          )}
+          {mutation.isError && (
+            <p role="alert" className="inline-error">
+              {checkServer('Could not save the kitchen region')}
+            </p>
+          )}
+        </>
+      }
+    />
   );
 }
 
@@ -264,30 +311,42 @@ function TranslateImports() {
     },
   });
   return (
-    <section aria-labelledby="translate-heading" className="settings-section">
-      <h2 id="translate-heading">Translating imports</h2>
-      <p className="muted">
-        A model reading a photo, PDF or page writes the recipe in English, keeping its amounts and
-        units, and the review says what language it came from. A page read from its recipe data,
-        pasted text and an export you import are never translated.
-      </p>
-      {query.isError && <LoadError what="the setting" inline />}
-      {query.data && (
-        <label className="settings-choice">
-          <input
-            type="checkbox"
-            checked={query.data.on}
-            disabled={mutation.isPending}
-            onChange={(event) => mutation.mutate({ data: { on: event.currentTarget.checked } })}
-          />{' '}
-          Translate imported recipes into English
-        </label>
-      )}
-      {mutation.isError && (
-        <p role="alert" className="inline-error">
-          {checkServer('Could not save the setting')}
+    <SettingsRow
+      headingId="translate-heading"
+      name="Translating imports"
+      choices
+      line={
+        <p className="muted">
+          A model reading a photo, PDF or page writes the recipe in English, keeping its amounts and
+          units, and the review says what language it came from. A page read from its recipe data,
+          pasted text and an export you import are never translated.
         </p>
-      )}
-    </section>
+      }
+      control={
+        <>
+          {query.isError && <LoadError what="the setting" inline />}
+          {query.data && (
+            <label className="settings-choice">
+              <input
+                type="checkbox"
+                checked={query.data.on}
+                aria-busy={mutation.isPending}
+                onChange={(event) => {
+                  // Ignored while saving, not disabled, so the keyboard's focus stays here (#477).
+                  if (mutation.isPending) return;
+                  mutation.mutate({ data: { on: event.currentTarget.checked } });
+                }}
+              />{' '}
+              Translate imported recipes into English
+            </label>
+          )}
+          {mutation.isError && (
+            <p role="alert" className="inline-error">
+              {checkServer('Could not save the setting')}
+            </p>
+          )}
+        </>
+      }
+    />
   );
 }
