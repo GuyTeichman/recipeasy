@@ -1,3 +1,6 @@
+# What an update leaves on the home host, to go back with (scripts/update.*)
+/go-back.ps1
+/go-back.sh
 # ---- Private data: never commit ----
 # Recipe database, photos, import originals, backups, exports. The same kinds as the `forbid-private-data` hook in
 # .pre-commit-config.yaml, which also refuses one added by force; the `!` lines are its allow-list.

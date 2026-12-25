@@ -450,6 +450,7 @@ export function proposalSignature(proposal: VariantProposalOut): string {
     steps,
     problems,
     not_expressed,
+    ...(proposal.new_tags.length > 0 ? [proposal.new_tags] : []),
   ]);
   operations.forEach((op, i) => {
     const minted = op.op === 'add_line' ? op.line.id : op.op === 'add_step' ? op.step.id : null;
@@ -511,6 +512,12 @@ const NOT_EXPRESSED: Record<string, string> = {
 
 const fieldWords = (field: string) => NOT_EXPRESSED[field] ?? `the ${field.replaceAll('_', ' ')}`;
 
+/** The tags of a draft the cook asked to create (`Choices.tags`): one renamed or taken off since is not. */
+export function tagsToCreate(asked: readonly string[], draft: Draft | null | undefined): string[] {
+  const keys = new Set(asked.map(nameKey));
+  return (draft?.tags ?? []).flatMap((tag) => (keys.has(nameKey(tag.name)) ? [tag.name] : []));
+}
+
 /** What the draft changes that a variant cannot store (#287): kept from the base. Null if nothing. */
 export function notExpressedText(fields: readonly string[]): string | null {
   if (fields.length === 0) return null;
@@ -529,6 +536,7 @@ export function saveAsVariantBody(proposal: VariantProposalOut, name: string): S
     name: name.trim(),
     operations: proposal.operations as SaveAsVariantIn['operations'],
     updated_at: proposal.draft_updated_at,
+    create_tags: proposal.new_tags,
   };
 }
 
@@ -585,6 +593,12 @@ export function detailRows(proposal: VariantProposalOut, draft: Draft): DetailRo
     const names = (draft.tags ?? []).flatMap((tag) => tag.name || []).join(', ');
     rows.push({ key: 'tags', text: `${counted(added, 'tag')} added, of: ${names}` });
   }
+  const created = proposal.new_tags;
+  if (created.length > 0)
+    rows.push({
+      key: 'new-tags',
+      text: `${counted(created.length, 'new tag')}, created when this is saved: ${created.join(', ')}`,
+    });
   return rows;
 }
 
@@ -728,6 +742,7 @@ export function batchBody(items: readonly BatchItem[]): SaveWithVariationsIn {
       name: item.name.trim(),
       operations: item.proposal!.operations as SaveAsVariantIn['operations'],
       updated_at: item.proposal!.draft_updated_at,
+      create_tags: item.proposal!.new_tags,
     })),
     base_updated_at: ticked[0]?.proposal?.base.import_updated_at ?? null,
   };

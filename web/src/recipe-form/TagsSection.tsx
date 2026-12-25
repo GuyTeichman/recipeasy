@@ -13,15 +13,28 @@ const NO_KNOWN_TAGS: KnownTags = {
   refresh: () => {},
 };
 
+/** The new tags the cook asked to create, for a form whose save must be told of them (#448). */
+export interface NewTags {
+  /** Whether a new tag is created only once asked for: one already on the form then offers it. */
+  onlyAsked: boolean;
+  has: (name: string) => boolean;
+  /** "Create tag" was pressed. */
+  ask: (name: string) => void;
+  /** Its name was changed, or it was taken off. */
+  forget: (name: string) => void;
+}
+
 /** The recipe's manual tags, and adding one. */
 export function TagsSection({
   form,
   note,
   knownTags = NO_KNOWN_TAGS,
+  newTags,
 }: {
   form: FormTools;
   note: ReactNode;
   knownTags?: KnownTags;
+  newTags?: NewTags;
 }) {
   const { draft, update } = form;
   return (
@@ -31,7 +44,14 @@ export function TagsSection({
       {knownTags.failed && <p className="error">Could not load the tags.</p>}
       <ul className="tag-edit-list">
         {draft.tags.map((tag, index) => (
-          <TagRow key={tag.key} form={form} tag={tag} index={index} knownTags={knownTags} />
+          <TagRow
+            key={tag.key}
+            form={form}
+            tag={tag}
+            index={index}
+            knownTags={knownTags}
+            newTags={newTags}
+          />
         ))}
       </ul>
       <button
@@ -58,11 +78,13 @@ export function TagRow({
   tag,
   index,
   knownTags: { tags, complete },
+  newTags,
 }: {
   form: FormTools;
   tag: TagDraft;
   index: number;
   knownTags: KnownTags;
+  newTags?: NewTags;
 }) {
   const { draft, update, latest, removeItem, field, describedBy, errorFor, itemErrors } = form;
   const path = `tags.${tag.key}`;
@@ -81,6 +103,8 @@ export function TagRow({
   const list = useRef<HTMLUListElement>(null);
 
   const change = (patch: Partial<TagDraft>) => {
+    if (patch.name !== undefined && nameKey(patch.name) !== nameKey(tag.name))
+      newTags?.forget(tag.name);
     const now = latest();
     update(
       { ...now, tags: now.tags.map((t) => (t.key === tag.key ? { ...t, ...patch } : t)) },
@@ -90,6 +114,8 @@ export function TagRow({
 
   const existing = findTag(tags, text);
   const isNew = complete && tag.name.trim() !== '' && existing === undefined;
+  /** Read from a source, say: on the form, and not to be created before the cook says so. */
+  const notAsked = isNew && newTags !== undefined && newTags.onlyAsked && !newTags.has(tag.name);
   const added = new Set(draft.tags.filter((t) => t !== tag).map((t) => nameKey(t.name)));
   const choices = open
     ? matchTags(tagChoices(tags), text).filter((c) => !added.has(nameKey(c.tag.name)))
@@ -196,12 +222,13 @@ export function TagRow({
           type="button"
           className="icon-button"
           aria-label={`Remove tag ${index + 1}`}
-          onClick={() =>
+          onClick={() => {
+            newTags?.forget(tag.name);
             removeItem('tags', index, {
               ...draft,
               tags: draft.tags.filter((t) => t.key !== tag.key),
-            })
-          }
+            });
+          }}
         >
           ✕
         </button>
@@ -211,13 +238,29 @@ export function TagRow({
       <span role="status">
         {isNew && (
           <span id={newId} className="field-hint">
-            {tag.kind === 'type'
-              ? 'New tag: a shelf of its own until you place it in Settings › Categories and tags.'
-              : 'New tag: none has this name yet.'}
+            {notAsked
+              ? 'New tag: none has this name yet. A variant gets it only if you create it.'
+              : tag.kind === 'type'
+                ? 'New tag: a shelf of its own until you place it in Settings › Categories and tags.'
+                : 'New tag: none has this name yet.'}
           </span>
         )}
         {choices.length > 0 && <span className="sr-only"> {choices.length} found</span>}
       </span>
+      {notAsked && (
+        <button
+          type="button"
+          className="link-button"
+          onClick={() => {
+            newTags.ask(tag.name);
+            input.current?.focus(); // this button goes
+          }}
+        >
+          <span>
+            Create tag “<bdi>{tag.name.trim()}</bdi>”
+          </span>
+        </button>
+      )}
       {showList && (
         <ul
           ref={list}
@@ -239,7 +282,10 @@ export function TagRow({
               <button
                 type="button"
                 className="create"
-                onClick={() => pick({ name: typed.trim(), kind: tag.kind })}
+                onClick={() => {
+                  pick({ name: typed.trim(), kind: tag.kind });
+                  if (complete) newTags?.ask(typed.trim());
+                }}
               >
                 {/* Without the whole list, whether a tag has this name is not known. */}
                 <span>

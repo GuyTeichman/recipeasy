@@ -29,6 +29,7 @@ import {
   saveAsVariantBody,
   type StoredPair,
   storedPairs,
+  tagsToCreate,
   variantsOf,
 } from './variantProposal';
 
@@ -169,6 +170,7 @@ function cocoaProposal(overrides: Partial<VariantProposalOut> = {}): VariantProp
       },
     ],
     not_expressed: ['yield', 'notes'],
+    new_tags: [],
     complete: false,
     ...overrides,
   };
@@ -502,6 +504,7 @@ it('saves as a variant of the saved recipe, with the operations shown', () => {
     name: 'Cocoa sponge',
     operations: saved.operations,
     updated_at: '2026-12-02T09:00:00Z',
+    create_tags: [],
   });
 });
 
@@ -617,6 +620,7 @@ describe('a base with its variants', () => {
           name: 'Lemon sponge',
           operations: cocoaProposal().operations,
           updated_at: '2026-12-02T09:00:00Z',
+          create_tags: [],
         },
       ],
       base_updated_at: '2026-12-01T10:00:00Z',
@@ -841,4 +845,29 @@ describe('draftLineText', () => {
       expect(draftLineText(line, NAMES, TITLES, VARIANTS)).toBe(`${words} Butter`.trim());
     },
   );
+});
+
+describe('new tags the cook asked to create (#448)', () => {
+  const draft = {
+    ...cocoaDraft(),
+    tags: [
+      { name: 'Citrus Thing', kind: 'other' as const },
+      { name: 'Picnic', kind: 'occasion' as const },
+    ],
+  };
+
+  it('are those still on the draft, by name key', () => {
+    expect(tagsToCreate(['citrus  thing', 'Taken off since'], draft)).toEqual(['Citrus Thing']);
+    expect(tagsToCreate(['Picnic'], null)).toEqual([]);
+  });
+
+  it('are said with the changes, and need the proposal checked again', () => {
+    const plain = cocoaProposal();
+    const asked = cocoaProposal({ new_tags: ['Citrus Thing'] });
+    expect(detailRows(asked, draft).at(-1)?.text).toBe(
+      '1 new tag, created when this is saved: Citrus Thing',
+    );
+    expect(detailRows(plain, draft).some((row) => row.key === 'new-tags')).toBe(false);
+    expect(proposalSignature(asked)).not.toBe(proposalSignature(plain));
+  });
 });

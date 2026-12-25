@@ -21,6 +21,7 @@ import type {
 import { AccountSettings } from '../auth/AccountSettings';
 import { useCanWrite, useSession } from '../auth/session';
 import { BackupSettings } from '../backup/BackupSettings';
+import { KitniyotSettings } from '../diet/KitniyotSettings';
 import { EditLink } from '../offline/OfflineParts';
 import { ReaderSettings } from '../readers/ReaderSettings';
 import { REGION_LABELS } from '../recipe/format';
@@ -34,7 +35,7 @@ const CHOICES: { value: Choice; label: string; hint: string }[] = [
   { value: 'eu', label: REGION_LABELS.eu, hint: 'A large egg is about 60 g, a medium one 51 g.' },
 ];
 
-/** App-wide settings: the ingredients, the kitchen region (the eggs the cook buys), export and import, and backups. */
+/** App-wide settings: the ingredients, the kitchen region (the eggs the cook buys), the kitniyot custom, export and import, and backups. */
 export function SettingsPage() {
   // A reader (#47) sees their account and the ingredients only: the rest changes the library, or exports it.
   const owner = useCanWrite();
@@ -78,6 +79,7 @@ function OwnerSettings() {
         </section>
       )}
       <KitchenRegion />
+      <KitniyotSettings />
       <section aria-labelledby="catalogue-heading" className="settings-section">
         <h2 id="catalogue-heading">Categories and tags</h2>
         <p className="muted">
