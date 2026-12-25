@@ -281,7 +281,7 @@ the original's size and pages. Nothing is sent to work it out, and a PDF isn't o
 
 ### Translated into English (#294)
 
-**Settings → Translating imports** has *Translate imported recipes into English*, on by default. While it is on, the
+**Settings → Imports and backups → Translating imports** has *Translate imported recipes into English*, on by default. While it is on, the
 model writes a recipe in another language in English: the title, other names, group headings, ingredient lines,
 steps, notes, description, yield and servings. Every number, amount and unit is kept exactly as the document has it,
 the unit in its own words ("2 כוסות סוכר" becomes "2 כוסות sugar"), so Recipeasy reads each amount as the document

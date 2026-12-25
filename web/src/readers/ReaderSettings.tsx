@@ -11,34 +11,50 @@ import type { InstalledModelOut, ReadersIn, ReadersOut } from '../api/generated/
 import { LoadError } from '../api/LoadError';
 import { monthText } from '../import-review/extract';
 import { sentence } from '../recipe-form/draft';
+import { SettingsRow } from '../pages/SettingsParts';
 import { ReaderChoice } from './ReaderChoice';
 import { useReaders } from './readers';
 
-/** The default reader, the two models on this PC, and what Claude cost this month (#45, #442). */
+/**
+ * The default reader, the two models on this PC, and what Claude cost this month (#45, #442). How
+ * the server sets them up is in `ReaderServerDetails`, folded away (#389).
+ */
 export function ReaderSettings() {
   const readers = useReaders();
   const usage = useGetModelUsage();
   const month = usage.data ? monthText(usage.data) : '';
+  const off = readers.data?.readers.length === 0;
   return (
-    <section aria-labelledby="model-heading" className="settings-section">
-      <h2 id="model-heading">Reading imports with a model</h2>
-      {readers.isPending && <p role="status">Loading…</p>}
+    <SettingsRow
+      headingId="model-heading"
+      name="Reading imports with a model"
+      line={
+        <>
+          {readers.isPending && <p role="status">Loading…</p>}
+          {off && (
+            <p>
+              Off: imports are drafted by rules only. Whoever runs the server can have a model read
+              them.
+            </p>
+          )}
+          {month !== '' && <p>Claude {month}</p>}
+        </>
+      }
+    >
       {readers.isError && <LoadError what="it" inline />}
-      {readers.data &&
-        (readers.data.readers.length === 0 ? (
-          <p>
-            Off: imports are drafted by rules only. Set RECIPEASY_EXTRACT_PROVIDER on the server to
-            have a model read them.
-          </p>
-        ) : (
-          <Choices found={readers.data} />
-        ))}
-      {month !== '' && <p>Claude {month}</p>}
-      <p className="muted">
-        Claude&rsquo;s model, its caps and time limits are set on the server; see
-        docs/model-extraction.md.
-      </p>
-    </section>
+      {readers.data && !off && <Choices found={readers.data} />}
+    </SettingsRow>
+  );
+}
+
+/** For the server's fold: where the model readers are set up. */
+export function ReaderServerDetails() {
+  return (
+    <p>
+      <strong>Reading imports with a model.</strong> A model reads imports once{' '}
+      <code>RECIPEASY_EXTRACT_PROVIDER</code> is set on the server. Claude&rsquo;s model, its caps
+      and time limits are set there too; see <code>docs/model-extraction.md</code>.
+    </p>
   );
 }
 
@@ -64,7 +80,10 @@ function Choices({ found }: { found: ReadersOut }) {
   // One model for both stays so when it is changed: Ollama then loads it once.
   const same = now.text_model === now.image_model;
   // Only what the cook changed: the rest may have been changed elsewhere since this page read it.
-  const put = (change: ReadersIn) => save.mutate({ data: change });
+  // Ignored while one is saving, not disabled: disabling drops the keyboard's focus (#477).
+  const put = (change: ReadersIn) => {
+    if (!save.isPending) save.mutate({ data: change });
+  };
   const check = async () => {
     setChecking(true);
     setCheckFailed(false);
@@ -90,14 +109,12 @@ function Choices({ found }: { found: ReadersOut }) {
         legend="Read with"
         readers={ordered}
         chosen={first.provider}
-        disabled={save.isPending}
         onChoose={(reader) => put({ reader })}
       />
       <ModelSelect
         label="On this PC, pictures and scans are read by"
         model={now.image_model}
         installed={found.installed}
-        busy={save.isPending}
         onChange={(image_model) =>
           put(same ? { image_model, text_model: image_model } : { image_model })
         }
@@ -107,7 +124,6 @@ function Choices({ found }: { found: ReadersOut }) {
         model={now.text_model}
         sameAs={now.image_model}
         installed={found.installed}
-        busy={save.isPending}
         onChange={(text_model) => put({ text_model })}
       />
       <p className="muted">
@@ -145,7 +161,6 @@ function ModelSelect({
   model,
   sameAs,
   installed,
-  busy,
   onChange,
 }: {
   label: string;
@@ -153,7 +168,6 @@ function ModelSelect({
   /** The model chosen for the other work, offered first as the same one for both. */
   sameAs?: string;
   installed: readonly InstalledModelOut[] | null;
-  busy: boolean;
   onChange: (model: string) => void;
 }) {
   const id = useId();
@@ -166,7 +180,7 @@ function ModelSelect({
       <select
         id={id}
         value={model}
-        disabled={busy || installed === null}
+        disabled={installed === null}
         onChange={(event) => onChange(event.target.value)}
       >
         {sameAs !== undefined && <option value={sameAs}>The same model</option>}
