@@ -96,8 +96,17 @@ def backup():
 
 def shut_out(folder):
     """Leave a folder as the one restored from an elevated console is to the server, without those rights: this user can
-    give it back to itself, as an administrator can, but not open a file in it."""
-    import subprocess
+    give it back to itself, as an administrator can, but not open a file in it. With administrator rights (GitHub's
+    runner has them) nothing needs imitating: it is the administrators' folder, which the user it was made by lost."""
+    import ctypes, subprocess
+    if ctypes.windll.shell32.IsUserAnAdmin():
+        ask = "(Get-Item -LiteralPath $env:FOLDER).GetAccessControl('Owner').Owner"
+        command = ['powershell', '-NoProfile', '-Command', ask]
+        env = os.environ | {'FOLDER': str(folder)}
+        owner = subprocess.run(command, env=env, capture_output=True, text=True).stdout.strip()
+        if owner != 'BUILTIN\\\\Administrators':
+            sys.exit(f'this test means nothing: the restored folder belongs to {owner}')
+        return
     me = f"{os.environ['USERDOMAIN']}\\\\{os.environ['USERNAME']}"
     keep = ['*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F', f'{me}:(CI)(RX,WDAC,WO)', f'{me}:(OI)(IO)(RA,RC,WDAC,WO)']
     grants = [word for entry in keep for word in ('/grant', entry)]
@@ -645,6 +654,14 @@ def access(path: Path) -> str:
     return '\n'.join(sorted(line.removeprefix(path.name).strip() for line in said.splitlines() if ':(' in line))
 
 
+def owner(path: Path) -> str:
+    """The user a folder belongs to, as Windows tells it."""
+    ask = "(Get-Item -LiteralPath $env:FOLDER).GetAccessControl('Owner').Owner"
+    command = ['powershell', '-NoProfile', '-Command', ask]
+    env = {k: v for k, v in os.environ.items() if k.upper() != 'PSMODULEPATH'} | {'FOLDER': str(path)}
+    return subprocess.run(command, env=env, capture_output=True, text=True, check=True).stdout.strip()
+
+
 def as_pasted(host: Host, line: str) -> str:
     """The first printed command, for this test: only the stand-in for Task Scheduler and the releases differ."""
     if not WINDOWS:
@@ -698,6 +715,8 @@ def test_a_new_version_that_does_not_answer_is_left_on_and_the_printed_commands_
     assert not host.off
     if WINDOWS:  # no wider, no narrower (elsewhere the restore itself sees to it)
         assert (access(host.data), access(host.data / 'recipeasy.db')) == before
+        me = f'{os.environ["USERDOMAIN"]}\\{os.environ["USERNAME"]}'
+        assert [owner(host.data).lower(), owner(host.data / 'recipeasy.db').lower()] == [me.lower()] * 2
 
 
 def refuse_the_settings(host: Host) -> None:
