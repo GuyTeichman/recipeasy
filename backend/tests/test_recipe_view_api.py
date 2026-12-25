@@ -314,7 +314,7 @@ def layer_cake(client):
             'yield_quantity': 800,
             'yield_unit': 'g',
             'lines': [{'ingredient_id': butter['id'], 'quantity': 240, 'unit': 'g'}],
-            'steps': [{'text': 'Beat until pale.'}],
+            'steps': [{'text': 'Beat until pale.'}, {'text': 'Chill overnight.'}],
         },
     )
     crumble = post(
@@ -381,8 +381,8 @@ def test_sub_recipe_lines_carry_the_sub_recipe_at_its_share(client, layer_cake):
     assert (cream['id'], cream['factor'], cream['yield_text']) == (buttercream['id'], 0.5, '400 g')
     assert [line['text'] for line in cream['lines']] == ['120 g']  # 240 g x 0.5
     assert cream['factor_text'] == '0.5\u00d7'
-    assert cream['has_flags'] is True  # made at half: its step is flagged
-    assert cream['steps'][0]['flags'] == ['step_needs_review']
+    assert cream['has_flags'] is True  # made at half: the step with a time is flagged, the other is not
+    assert [step['flags'] for step in cream['steps']] == [[], ['step_needs_review']]
 
     # As needed: no factor, the crumble exactly as stored.
     shown = crumble_line['sub_recipe']
@@ -457,7 +457,7 @@ def test_has_flags_reports_a_flag_anywhere_below(client):
             'title': 'Whipped cream',
             'yield_quantity': 200,
             'yield_unit': 'g',
-            'steps': [{'text': 'Whip to soft peaks.'}],
+            'steps': [{'text': 'Whip for 2 minutes.'}],
         },
     )
     # The filling has no steps or tin, and is made once: nothing of its own to flag.
@@ -524,7 +524,7 @@ def test_a_sub_recipe_whose_factor_cannot_be_worked_out_is_shown_as_stored(clien
     cream = cream_line['sub_recipe']
     assert (cream['factor'], cream['factor_text'], cream['yield_text']) == (None, None, None)
     assert [line['text'] for line in cream['lines']] == ['240 g']  # as stored
-    assert cream['steps'][0]['flags'] == [] and cream['has_flags'] is False
+    assert all(step['flags'] == [] for step in cream['steps']) and cream['has_flags'] is False
 
 
 @pytest.fixture
