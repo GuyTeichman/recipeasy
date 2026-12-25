@@ -579,7 +579,9 @@ describe('recipe view', () => {
     fireEvent.change(factor, { target: { value: '1.25' } });
 
     expect(
-      await screen.findByText('Scaled 1.25×. Check the flagged lines and steps.'),
+      await screen.findByText(
+        'Scaled to 1.25×: times, amounts and tin sizes written in the steps are not scaled.',
+      ),
     ).toBeInTheDocument();
     expect(viewRequests(fetchMock).at(-1)?.get('factor')).toBe('1.25');
     const egg = screen.getByText('2½ eggs').closest('li')!;

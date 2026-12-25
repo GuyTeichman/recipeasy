@@ -1,9 +1,11 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { BackupStatusOut } from '../api/generated/recipeasy.schemas';
+import { reportReachable } from '../offline/connection';
 import { fakeApi } from '../test/fakeApi';
 import { renderApp } from '../test/render';
 import { settingsRow } from '../test/settings';
+import { BANNER_HIDDEN_KEY } from './hide';
 
 const OK: BackupStatusOut = {
   state: 'ok',
@@ -31,8 +33,12 @@ const FAILING: BackupStatusOut = {
     "The backup folder isn't there (E:\\recipeasy-backups not found). Is the backup drive connected?",
 };
 
+const NOT_SET_UP: BackupStatusOut = { ...OK, state: 'not_configured', target: null };
+
+afterEach(() => localStorage.removeItem(BANNER_HIDDEN_KEY));
+
 describe('the backup banner', () => {
-  it('shows on every page while backups are failing, linking to Settings', async () => {
+  it('shows on the Recipes page while backups are failing, linking to Settings', async () => {
     fakeApi({
       'GET /api/recipes': () => [200, []],
       'GET /api/backup/status': () => [200, FAILING],
@@ -64,6 +70,91 @@ describe('the backup banner', () => {
     renderApp('/');
     await screen.findByRole('heading', { name: 'Recipes', level: 1 });
     expect(screen.queryByRole('complementary', { name: 'Backups' })).toBeNull();
+  });
+
+  // #382: on a phone it took the top of every page; it belongs where the cook can act on it.
+  it('is shown only on the Recipes page and Settings, not on the other pages', async () => {
+    const calls = fakeApi({
+      'GET /api/recipes': () => [200, []],
+      'GET /api/backup/status': () => [200, FAILING],
+    });
+    const { router } = renderApp('/shopping-list');
+    await screen.findByRole('heading', { name: 'Shopping list', level: 1 });
+    expect(screen.queryByRole('complementary', { name: 'Backups' })).toBeNull();
+    // Not even asked for there.
+    expect(calls.some((call) => call.path === '/api/backup/status')).toBe(false);
+
+    await act(() => router.navigate('/search'));
+    await screen.findByRole('heading', { name: 'Search', level: 1 });
+    expect(screen.queryByRole('complementary', { name: 'Backups' })).toBeNull();
+
+    await act(() => router.navigate('/'));
+    await screen.findByRole('complementary', { name: 'Backups' });
+    await act(() => router.navigate('/settings'));
+    await screen.findByRole('heading', { name: 'Settings', level: 1 });
+    expect(screen.getByRole('complementary', { name: 'Backups' })).toBeInTheDocument();
+  });
+
+  it('is not shown while offline, when nothing can be done about it', async () => {
+    fakeApi({
+      'GET /api/recipes': () => [200, []],
+      'GET /api/backup/status': () => [200, FAILING],
+    });
+    renderApp('/');
+    await screen.findByRole('complementary', { name: 'Backups' });
+
+    act(() => reportReachable(false));
+    expect(screen.queryByRole('complementary', { name: 'Backups' })).toBeNull();
+    act(() => reportReachable(true));
+    expect(screen.getByRole('complementary', { name: 'Backups' })).toBeInTheDocument();
+  });
+
+  it('says it shorter on a phone while backups are not set up', async () => {
+    fakeApi({
+      'GET /api/recipes': () => [200, []],
+      'GET /api/backup/status': () => [200, NOT_SET_UP],
+    });
+    renderApp('/');
+    const banner = await screen.findByRole('complementary', { name: 'Backups' });
+    // Both are in the page; the stylesheet shows one by the screen's width.
+    expect(banner).toHaveTextContent(
+      'Backups are not set up. Your recipes are not being backed up. Backup settings',
+    );
+    expect(within(banner).getByRole('link', { name: 'Set up' })).toHaveAttribute(
+      'href',
+      '/settings#backups',
+    );
+  });
+
+  it('hides for a week on this device, and the heading takes the focus', async () => {
+    fakeApi({
+      'GET /api/recipes': () => [200, []],
+      'GET /api/backup/status': () => [200, NOT_SET_UP],
+    });
+    const { unmount } = renderApp('/');
+    const banner = await screen.findByRole('complementary', { name: 'Backups' });
+    fireEvent.click(within(banner).getByRole('button', { name: 'Hide for a week' }));
+
+    expect(screen.queryByRole('complementary', { name: 'Backups' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Recipes', level: 1 })).toHaveFocus();
+    const stored = JSON.parse(localStorage.getItem(BANNER_HIDDEN_KEY) ?? 'null');
+    expect(stored.kind).toBe('not_configured/none');
+
+    // Opened again: still hidden, on Settings too.
+    unmount();
+    renderApp('/settings');
+    await settingsRow('Backups');
+    expect(screen.queryByRole('complementary', { name: 'Backups' })).toBeNull();
+  });
+
+  it('cannot be hidden while backups are failing', async () => {
+    fakeApi({
+      'GET /api/recipes': () => [200, []],
+      'GET /api/backup/status': () => [200, FAILING],
+    });
+    renderApp('/');
+    const banner = await screen.findByRole('complementary', { name: 'Backups' });
+    expect(within(banner).queryByRole('button', { name: 'Hide for a week' })).toBeNull();
   });
 });
 

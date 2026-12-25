@@ -16,7 +16,8 @@ ID = '[0-9a-f-]{36}'
 def layer_cake(api) -> dict:
     """Invented layer cake: 2 x genoise + 300 g of chantilly.
 
-    Genoise (makes 1 sponge): flour 200 g, 4 duck eggs. Chantilly (makes 600 g): cream 500 g, icing sugar 100 g.
+    Genoise (makes 1 sponge, in a tin): flour 200 g, 4 duck eggs; a step with nothing to check, then a timed one.
+    Chantilly (makes 600 g): cream 500 g, icing sugar 100 g; one step with nothing to check.
     """
 
     def ingredient(name, **fields):
@@ -36,10 +37,12 @@ def layer_cake(api) -> dict:
             'title': 'Invented genoise',
             'yield_quantity': 1,
             'yield_unit': 'sponge',
+            'tin_size': '20 cm round',
             'lines': [
                 {'ingredient_id': flour, 'quantity_text': '200 g', 'unit': 'g'},
                 {'ingredient_id': egg, 'quantity_text': '4', 'unit': None},
             ],
+            'steps': [{'text': 'Fold the flour into the eggs.'}, {'text': 'Bake for twenty minutes.'}],
         }
     )
     chantilly = recipe(
@@ -51,6 +54,7 @@ def layer_cake(api) -> dict:
                 {'ingredient_id': cream, 'quantity_text': '500 g', 'unit': 'g'},
                 {'ingredient_id': sugar, 'quantity_text': '100 g', 'unit': 'g'},
             ],
+            'steps': [{'text': 'Whip to soft peaks.'}],
         }
     )
     layer = recipe(
@@ -60,6 +64,7 @@ def layer_cake(api) -> dict:
                 {'sub_recipe_id': genoise['id'], 'quantity_text': '2', 'unit': 'x'},
                 {'sub_recipe_id': chantilly['id'], 'quantity_text': '300 g', 'unit': 'g'},
             ],
+            'steps': [{'text': 'Stack the sponges with the cream.'}, {'text': 'Chill overnight.'}],
         }
     )
     return {'layer': layer, 'genoise': genoise, 'chantilly': chantilly}
@@ -94,6 +99,39 @@ def test_scaling_a_layer_cake_scales_inside_its_sub_recipes(page: Page, server):
     # The scale is the page's: the stored recipes are untouched.
     stored = server.api.get(f'/api/recipes/{cake["genoise"]["id"]}').json()
     assert [line['quantity'] for line in stored['lines']] == [200, 4]
+
+
+def test_scaling_warns_only_where_there_is_something_to_check(page: Page, server):
+    cake = layer_cake(server.api)
+    page.goto(f'{server.url}/recipes/{cake["layer"]["id"]}')
+    lines = page.locator('section.ingredients li.line:not(li.line li.line)')
+    steps = page.locator('section.steps > ol > li')
+    issue = 'Invented genoise: check the tin size and step 2 (times, heat or amounts)'
+    # Unscaled, the cake is as written and so are its steps. It takes 2 genoises, whose tin and baking time are for 1;
+    # and half a chantilly, whose one step reads the same at any scale.
+    expect(lines.nth(0)).to_contain_text(issue)
+    expect(lines.nth(1).locator('.flag')).to_have_count(0)
+    expect(steps.locator('.flag')).to_have_count(0)
+    expect(page.locator('.scaled-banner')).to_have_count(0)
+
+    set_scale(page, '3×')
+
+    expect(page.locator('.scaled-banner')).to_have_text(
+        'Scaled to 3×: times, amounts and tin sizes written in the steps are not scaled.'
+    )
+    expect(steps.nth(0).locator('.flag')).to_have_count(0)
+    expect(steps.nth(1).locator('.flag')).to_contain_text('Check times, heat and any amounts in this step')
+    expect(lines.nth(0)).to_contain_text(issue)
+    expect(lines.nth(1).locator('.flag')).to_have_count(0)
+
+    # The issue leads to the genoise at the scale it is made here (3 x 2 = 6), with the same two things flagged.
+    lines.nth(0).locator('.flag').get_by_role('link', name='Invented genoise').click()
+    expect(page.get_by_role('heading', level=1)).to_have_text('Invented genoise')
+    expect(page.get_by_role('button', name='Scale: 6×')).to_be_visible()
+    expect(page.locator('section.ingredients li.line .amount')).to_have_text(['1.2 kg', '24'])
+    expect(page.locator('.scaled-banner .flag')).to_contain_text('Check the tin size for the new amount')
+    expect(steps.nth(0).locator('.flag')).to_have_count(0)
+    expect(steps.nth(1).locator('.flag')).to_have_count(1)
 
 
 def test_search_finds_a_recipe_through_its_sub_recipes_ingredient_alias(page: Page, server):

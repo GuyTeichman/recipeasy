@@ -102,21 +102,28 @@ describe('sub-recipe lines on the recipe view', () => {
   it('shows a sub-recipe as one line, linked, with its contents closed', async () => {
     renderApp('/recipes/r-cake');
 
-    const link = await screen.findByRole('link', { name: 'Hazelnut sponge' });
+    const [link] = await screen.findAllByRole('link', { name: 'Hazelnut sponge' });
+    if (!link) throw new Error('no link');
     expect(link).toHaveAttribute('href', '/recipes/r-sponge');
     const toggle = screen.getByRole('button', { name: 'Show Hazelnut sponge' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByText('Hazelnut flour')).not.toBeInTheDocument();
     expect(screen.queryByText('Whisk and bake.')).not.toBeInTheDocument();
-    // Something inside the closed sponge is flagged, so its line says so; the crumble has nothing.
+    // What is flagged inside the closed sponge is named on its line; the crumble has nothing.
     const spongeLine = link.closest('li') as HTMLElement;
-    expect(within(spongeLine).getByText('Something inside needs checking')).toBeInTheDocument();
+    const issue = within(spongeLine).getByRole('listitem');
+    expect(issue).toHaveTextContent(
+      'Hazelnut sponge: check the tin size, the leavening (Rising powder) and step 1 (times, heat or amounts)',
+    );
+    // It leads to the sponge at the scale it is made here, where the same things are flagged.
+    expect(within(issue).getByRole('link', { name: 'Hazelnut sponge at 2×' })).toHaveAttribute(
+      'href',
+      '/recipes/r-sponge?factor=2',
+    );
     const crumbleLine = screen
       .getByRole('link', { name: 'Nib crumble' })
       .closest('li') as HTMLElement;
-    expect(
-      within(crumbleLine).queryByText('Something inside needs checking'),
-    ).not.toBeInTheDocument();
+    expect(within(crumbleLine).queryByText(/: check /)).not.toBeInTheDocument();
     // An ingredient line has nothing to open.
     expect(screen.queryByRole('button', { name: /Cocoa nibs/ })).not.toBeInTheDocument();
   });
@@ -129,7 +136,7 @@ describe('sub-recipe lines on the recipe view', () => {
     const toggle = screen.getByRole('button', { name: 'Hide Hazelnut sponge' });
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     // Open, the flags show themselves.
-    expect(screen.queryByText('Something inside needs checking')).not.toBeInTheDocument();
+    expect(screen.queryByText(/: check the tin size/)).not.toBeInTheDocument();
     const panel = document.getElementById(toggle.getAttribute('aria-controls') ?? '');
     expect(panel).not.toBeNull();
     const inside = within(panel as HTMLElement);
@@ -152,6 +159,21 @@ describe('sub-recipe lines on the recipe view', () => {
       'aria-expanded',
       'false',
     );
+  });
+
+  it('names what to check in a closed sub-recipe in the flow chart too', async () => {
+    const cake = layerCake();
+    const stack = { ...step('cake-1', 'Stack and fill.'), input_line_ids: ['cake-sponge'] };
+    stubApi(withoutVariants(() => [200, { ...cake, steps: [stack] }]));
+    renderApp('/recipes/r-cake?view=chart');
+
+    const table = await screen.findByRole('table');
+    const issue = 'Hazelnut sponge: check the tin size, the leavening (Rising powder)';
+    const row = within(table).getByRole('rowheader', { name: /Hazelnut sponge/ });
+    expect(row).toHaveTextContent(issue);
+    fireEvent.click(within(row).getByRole('button', { name: 'Show steps of Hazelnut sponge' }));
+    expect(table).not.toHaveTextContent(issue);
+    expect(table).toHaveTextContent('Check the tin size for the new amount');
   });
 
   it('opens a sub-recipe inside a sub-recipe', async () => {
@@ -230,7 +252,7 @@ describe('sub-recipe lines on the recipe view', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Could not work out this recipe: a scaled amount is out of range. Showing the recipe as last loaded.',
     );
-    expect(screen.getByRole('link', { name: 'Hazelnut sponge' })).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'Hazelnut sponge' })[0]).toBeInTheDocument();
   });
 });
 

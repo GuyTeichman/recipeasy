@@ -630,7 +630,7 @@
 .tag-results,
 .line-main .picker-results {
   max-height: 12rem;
-  scroll-margin-bottom: 5rem;
+  scroll-margin-bottom: calc(5rem + var(--tab-bar-space)); /* and a phone's tab bar (#382) */
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -654,18 +654,19 @@
 
 .form-actions {
   position: sticky;
-  bottom: 0;
+  bottom: var(--tab-bar-space);
   display: flex;
   gap: 0.75rem;
   padding: 0.75rem 0;
-  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  /* Above a phone's tab bar (#382), which takes the home indicator's room; the room otherwise. */
+  padding-bottom: max(0.75rem, calc(env(safe-area-inset-bottom) - var(--tab-bar-space)));
   background: var(--paper);
 }
 
 /* What is focused is scrolled clear of the sticky Save bar, as the tag results are: padding on the
    page, not a margin on each input, as a text area is scrolled to by its caret. */
 html:has(.recipe-form > .form-actions) {
-  scroll-padding-block: 1rem 6rem;
+  scroll-padding-block: 1rem calc(6rem + var(--tab-bar-space)); /* and a phone's tab bar (#382) */
 }
 
 /* A note above the buttons, which keep one row. */

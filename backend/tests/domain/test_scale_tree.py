@@ -245,12 +245,9 @@ def test_layer_cake_at_one_and_a_half():
     assert top['l-cream'].quantity == approx(600)  # 400 g x 1.5 = 600 g buttercream
     assert top['l-jam'].quantity == approx(150)  # 100 g x 1.5 = 150 g
     assert tree.recipe.yield_quantity == approx(1.5)  # 1 cake x 1.5
-    # Its own flags: its yield of 1.5 cakes (a count, not whole) and its one step. No tin, no
-    # leavening, no unknown unit for "2 x".
-    assert tree.flags == (
-        ScalingFlag(FlagTarget.RECIPE, 'r-layer', FlagReason.FRACTIONAL_COUNT),
-        ScalingFlag(FlagTarget.STEP, 'l-stack', FlagReason.STEP_NEEDS_REVIEW),
-    )
+    # Its own flag: its yield of 1.5 cakes (a count, not whole). No tin, no leavening, no unknown unit
+    # for "2 x", and its one step says no time, heat or amount.
+    assert tree.flags == (ScalingFlag(FlagTarget.RECIPE, 'r-layer', FlagReason.FRACTIONAL_COUNT),)
     assert [node.line_id for node in tree.sub_recipes] == ['l-sponge', 'l-cream']  # line order
 
     # Pound cake: 1.5 x 2 = 3 batches.
@@ -281,22 +278,17 @@ def test_layer_cake_at_one_and_a_half():
     assert icing['c-sugar'].quantity == approx(150)  # 200 g x 0.75
     assert icing['c-butter'].quantity == approx(300)  # 400 g x 0.75
     assert cream.recipe.yield_quantity == approx(600)  # 800 g x 0.75 = the 600 g the cake asks for
-    assert cream.flags == (
-        ScalingFlag(FlagTarget.LINE, 'c-whites', FlagReason.FRACTIONAL_COUNT),
-        ScalingFlag(FlagTarget.STEP, 'c-beat', FlagReason.STEP_NEEDS_REVIEW),
-    )
+    assert cream.flags == (ScalingFlag(FlagTarget.LINE, 'c-whites', FlagReason.FRACTIONAL_COUNT),)
 
 
 def test_every_flag_in_the_tree_names_its_recipe():
     tree = scale_tree(layer_cake(), 1.5, LOAD, leavening_ingredient_ids=LEAVENERS)
     assert [(recipe_id, flag.reason) for recipe_id, flag in every_flag(tree)] == [
         ('r-layer', FlagReason.FRACTIONAL_COUNT),  # 1.5 cakes
-        ('r-layer', FlagReason.STEP_NEEDS_REVIEW),
         ('r-pound', FlagReason.LEAVENING),
         ('r-pound', FlagReason.TIN_SIZE),
         ('r-pound', FlagReason.STEP_NEEDS_REVIEW),
         ('r-cream', FlagReason.FRACTIONAL_COUNT),
-        ('r-cream', FlagReason.STEP_NEEDS_REVIEW),
     ]
 
 
