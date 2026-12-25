@@ -632,6 +632,8 @@ Recommended starting point: SQLite, a Python backend, and a small installable we
 
 The app is private by default, treats everything it imports as untrusted, and never makes a diet or allergen claim it cannot support.
 
+**The Settings page (#389)** has four groups, each a card with a row per setting (its name, a line saying what it does or how it stands, and its control where it can be changed there): *Kitchen* (the eggs you buy, which is the kitchen region; kitniyot at Passover), *Library* (ingredients, categories and tags, export and import), *Imports and backups* (backups, reading imports with a model, translating imports) and *You* (the account, signing out, the password, and for an owner the Users page). A reader sees only Library's ingredients and You; with no accounts, You is not shown. The page speaks plainly: environment variable names, `.env` and docs paths sit only in a group's folded "Details for whoever runs the server". A choice saving is not disabled, which would drop the keyboard's focus; a second change is ignored until it is saved.
+
 **Access**
 
 - **Reach:** only from the host itself (plain HTTP on `127.0.0.1`) and over HTTPS through Tailscale, from devices on the tailnet, at home or away; nothing is exposed to the internet (ADR-0004, ADR-0005). The mkcert fallback serves HTTPS on the home network instead, with no Tailscale ([`docs/deploy.md`](../deploy.md)).

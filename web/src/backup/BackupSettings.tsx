@@ -6,6 +6,7 @@ import { LoadError } from '../api/LoadError';
 import { getGetBackupStatusQueryKey, useRunBackup } from '../api/generated/recipeasy';
 import type { BackupStatusOutState, OffsiteStatusOut } from '../api/generated/recipeasy.schemas';
 import { formatBytes, formatWhen } from './banner';
+import { SettingsRow } from '../pages/SettingsParts';
 import { useBackupStatus } from './useBackupStatus';
 
 const STATE_LABELS: Record<BackupStatusOutState, string> = {
@@ -16,7 +17,10 @@ const STATE_LABELS: Record<BackupStatusOutState, string> = {
   not_configured: 'Not set up',
 };
 
-/** The Settings section for backups: how they are doing, the last error, and "Back up now". */
+/**
+ * The Settings row for backups: how they stand in plain words, the facts, and "Back up now". How to
+ * set them up is in `BackupServerDetails`, folded away for whoever runs the server (#389).
+ */
 export function BackupSettings() {
   const queryClient = useQueryClient();
   const query = useBackupStatus();
@@ -37,33 +41,52 @@ export function BackupSettings() {
   useEffect(() => {
     if (hash === '#backups' && loaded) section.current?.scrollIntoView?.();
   }, [hash, loaded]);
+  const off = status?.state === 'not_configured';
   return (
-    <section
-      ref={section}
+    <SettingsRow
+      sectionRef={section}
       id="backups"
-      aria-labelledby="backups-heading"
-      className="settings-section"
+      headingId="backups-heading"
+      name="Backups"
+      line={
+        <>
+          {status && (
+            <p>
+              {/* Announced, so a screen reader hears a backup start and finish. */}
+              <strong role="status">
+                {status.running ? 'Backing up now…' : STATE_LABELS[status.state]}
+              </strong>
+              {!status.running &&
+                (off
+                  ? '. Your recipes are not being backed up. Whoever runs the server can turn backups on.'
+                  : `. Last backup: ${status.last_success_at ? formatWhen(status.last_success_at) : 'none yet'}.`)}
+            </p>
+          )}
+          <p className="muted">
+            Every night Recipeasy copies its recipes, photos and imports to a folder on a second
+            drive, and checks that the copy restores.
+          </p>
+        </>
+      }
+      control={
+        status && !off ? (
+          <button
+            type="button"
+            className="button-link primary"
+            disabled={status.running || mutation.isPending}
+            onClick={() => mutation.mutate()}
+          >
+            {status.running ? 'Backing up…' : 'Back up now'}
+          </button>
+        ) : undefined
+      }
     >
-      <h2 id="backups-heading">Backups</h2>
-      <p className="muted">
-        Every night Recipeasy copies its recipes, photos and imports to a folder on a second drive,
-        and checks that the copy restores.
-      </p>
       {query.isError && <LoadError what="the backup status" inline />}
-      {status && (
+      {status && !off && (
         <>
           <dl className="backup-facts">
-            <dt>Status</dt>
-            <dd>
-              {/* Announced, so a screen reader hears a backup start and finish. */}
-              <span role="status">
-                {status.running ? 'Backing up now…' : STATE_LABELS[status.state]}
-              </span>
-            </dd>
             <dt>Backup folder</dt>
             <dd>{status.target ?? 'Not set'}</dd>
-            <dt>Last backup</dt>
-            <dd>{status.last_success_at ? formatWhen(status.last_success_at) : 'None yet'}</dd>
             {status.snapshots !== null && (
               <>
                 <dt>Backups kept</dt>
@@ -96,22 +119,6 @@ export function BackupSettings() {
             )}
           </dl>
           {status.offsite && <OffsiteFacts offsite={status.offsite} />}
-          {status.state === 'not_configured' ? (
-            <p>
-              To turn backups on, set <code>RECIPEASY_BACKUP_DIR</code> to a folder on a second
-              drive (for example <code>E:\recipeasy-backups</code>) in the server&rsquo;s{' '}
-              <code>.env</code> file, then restart Recipeasy. See <code>docs/backup.md</code>.
-            </p>
-          ) : (
-            <button
-              type="button"
-              className="button-link primary"
-              disabled={status.running || mutation.isPending}
-              onClick={() => mutation.mutate()}
-            >
-              {status.running ? 'Backing up…' : 'Back up now'}
-            </button>
-          )}
         </>
       )}
       {mutation.isError && (
@@ -119,7 +126,18 @@ export function BackupSettings() {
           {checkServer('Could not start a backup')}
         </p>
       )}
-    </section>
+    </SettingsRow>
+  );
+}
+
+/** For the server's fold: where backups are set up. */
+export function BackupServerDetails() {
+  return (
+    <p>
+      <strong>Backups.</strong> To turn them on, set <code>RECIPEASY_BACKUP_DIR</code> to a folder
+      on a second drive (for example <code>E:\recipeasy-backups</code>) in the server&rsquo;s{' '}
+      <code>.env</code> file, then restart Recipeasy. See <code>docs/backup.md</code>.
+    </p>
   );
 }
 
@@ -133,7 +151,7 @@ const OFFSITE_LABELS: Record<OffsiteStatusOut['state'], string> = {
 function OffsiteFacts({ offsite }: { offsite: OffsiteStatusOut }) {
   return (
     <>
-      <h3>Off-site copy</h3>
+      <h4>Off-site copy</h4>
       <p className="muted">
         After each backup, an encrypted copy goes to the cloud drive set up for it, so a fire or a
         theft at home does not take every copy.
