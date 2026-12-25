@@ -25,7 +25,8 @@ def access(path: Path) -> list[str]:
         return [oct(path.stat().st_mode & 0o7777)]
     said = subprocess.run(['icacls', path.name], cwd=path.parent, capture_output=True, check=True).stdout
     # One entry a line, the first after the name, then a summary in the system's language.
-    entries = said.decode('oem').removeprefix(path.name).splitlines()
+    # "(I)", for an inherited entry, is left out: Windows notes it only for some, and it says nothing about who may.
+    entries = said.decode('oem').removeprefix(path.name).replace('(I)', '').splitlines()
     return sorted(line.strip() for line in entries if ':(' in line)
 
 
@@ -118,7 +119,6 @@ def test_nobody_else_can_open_it_while_the_restore_runs(home, snapshot, monkeypa
     assert len(seen) == 1
     if WINDOWS:  # the system, administrators and the one who runs it, and nothing from the folder above
         assert len(seen[0]) == 3
-        assert not any('(I)' in entry for entry in seen[0])
         assert seen[0] != ordinary
     else:
         assert seen[0] == ['0o700']

@@ -647,11 +647,13 @@ def commands(said: str) -> list[str]:
 
 
 def access(path: Path) -> str:
-    """Who may open a folder, as Windows tells it; its mode elsewhere."""
+    """Who may open a folder, as Windows tells it (not whether that is inherited, "(I)"); its mode elsewhere."""
     if not WINDOWS:
         return oct(path.stat().st_mode)
     said = subprocess.run(['icacls', path.name], cwd=path.parent, capture_output=True, check=True).stdout.decode('oem')
-    return '\n'.join(sorted(line.removeprefix(path.name).strip() for line in said.splitlines() if ':(' in line))
+    return '\n'.join(
+        sorted(line.removeprefix(path.name).replace('(I)', '').strip() for line in said.splitlines() if ':(' in line)
+    )
 
 
 def owner(path: Path) -> str:
