@@ -3,27 +3,39 @@ import { type FormEvent, useId, useState } from 'react';
 import { apiError } from '../api/errors';
 import { useChangePassword } from '../api/generated/recipeasy';
 import { useDrafts } from '../drafts/start';
+import { SettingsRow } from '../pages/SettingsParts';
 import { deleteVisibleDrafts } from '../drafts/store';
 import { signOutHere } from './device';
 import { useSession } from './session';
 
-/** Settings' first section once accounts exist (#47): who is signed in, their password, signing out. */
+/** Settings' rows for the account once accounts exist (#47): who is signed in, signing out, the password. */
 export function AccountSettings() {
   const session = useSession();
   if (session.user === null) return null;
   return (
-    <section aria-labelledby="account-heading" className="settings-section account-form">
-      <h2 id="account-heading">Account</h2>
-      <p>
-        Signed in as <strong>{session.user.username}</strong> (
-        {session.user.role === 'owner'
-          ? 'owner'
-          : 'reader: reads, searches and makes shopping lists'}
-        ).
-      </p>
+    <>
+      <SettingsRow
+        headingId="account-heading"
+        name="Account"
+        line={
+          <p>
+            Signed in as <strong>{session.user.username}</strong> (
+            {session.user.role === 'owner'
+              ? 'owner'
+              : 'reader: reads, searches and makes shopping lists'}
+            ).
+          </p>
+        }
+      />
       <SignOut />
-      <ChangePassword username={session.user.username} />
-    </section>
+      <SettingsRow
+        headingId="password-heading"
+        name="Password"
+        choices
+        line={<p className="muted">Changing it signs your other devices out.</p>}
+        control={<ChangePassword username={session.user.username} />}
+      />
+    </>
   );
 }
 
@@ -49,34 +61,41 @@ function SignOut() {
     }
   };
 
+  const line = (
+    <p className="muted">
+      Signing out deletes this device&apos;s offline copy and its drafts, so nobody else holding it
+      can read them.
+    </p>
+  );
   if (confirming) {
     return (
-      <div role="alert" className="inline-error sign-out-warning">
-        <p>
-          {unsent === 1 ? '1 draft on this device is' : `${unsent} drafts on this device are`} not
-          uploaded. Signing out deletes {unsent === 1 ? 'it' : 'them'} from this device, with the
-          offline copy. Upload {unsent === 1 ? 'it' : 'them'} from the Drafts page first to keep{' '}
-          {unsent === 1 ? 'it' : 'them'}.
-        </p>
-        <p className="actions">
-          <button type="button" className="danger" disabled={busy} onClick={() => void signOut()}>
-            Sign out and delete {unsent === 1 ? 'it' : 'them'}
-          </button>
-          <button type="button" onClick={() => setConfirming(false)}>
-            Cancel
-          </button>
-        </p>
-        {error !== null && <p>{error}</p>}
-      </div>
+      <SettingsRow headingId="sign-out-heading" name="Sign out" line={line}>
+        <div role="alert" className="inline-error sign-out-warning">
+          <p>
+            {unsent === 1 ? '1 draft on this device is' : `${unsent} drafts on this device are`} not
+            uploaded. Signing out deletes {unsent === 1 ? 'it' : 'them'} from this device, with the
+            offline copy. Upload {unsent === 1 ? 'it' : 'them'} from the Drafts page first to keep{' '}
+            {unsent === 1 ? 'it' : 'them'}.
+          </p>
+          <p className="actions">
+            <button type="button" className="danger" disabled={busy} onClick={() => void signOut()}>
+              Sign out and delete {unsent === 1 ? 'it' : 'them'}
+            </button>
+            <button type="button" onClick={() => setConfirming(false)}>
+              Cancel
+            </button>
+          </p>
+          {error !== null && <p>{error}</p>}
+        </div>
+      </SettingsRow>
     );
   }
   return (
-    <>
-      <p className="muted">
-        Signing out deletes this device&apos;s offline copy and its drafts, so nobody else holding
-        it can read them.
-      </p>
-      <p>
+    <SettingsRow
+      headingId="sign-out-heading"
+      name="Sign out"
+      line={line}
+      control={
         <button
           type="button"
           disabled={busy}
@@ -84,13 +103,14 @@ function SignOut() {
         >
           {busy ? 'Signing out…' : 'Sign out'}
         </button>
-      </p>
+      }
+    >
       {error !== null && (
         <p role="alert" className="inline-error">
           {error}
         </p>
       )}
-    </>
+    </SettingsRow>
   );
 }
 
@@ -125,8 +145,7 @@ function ChangePassword({ username }: { username: string }) {
   const currentError = change.isError ? fieldError(change.error, 'current') : null;
   const newError = change.isError ? fieldError(change.error, 'new') : null;
   return (
-    <form onSubmit={submit} aria-labelledby="password-heading" className="change-password">
-      <h3 id="password-heading">Change your password</h3>
+    <form onSubmit={submit} aria-label="Change your password" className="change-password">
       {/* For the browser's password manager: which account this is. */}
       <input type="text" hidden readOnly autoComplete="username" value={username} />
       <div className="field">
