@@ -1,6 +1,6 @@
 """Counting a PDF's pages and splitting it into page ranges (#45), so a long one can go to the model in parts; and
-listing the images a page draws and where, and reading one of them (#220, #246), to cut the dish photo from it.
-Nothing is ever rendered.
+listing the images a page draws and where, and reading one of them (#220, #246), to cut the dish photo from it. For a
+model on this PC, which takes no PDF, each page's text and the picture a scanned page is (#442). Nothing is rendered.
 
 The PDF is untrusted, and this is the one place Recipeasy opens one. So pypdf runs in a separate, isolated
 Python process (`-I`): it gets the file and a time limit, and on Linux and macOS a memory and CPU limit too. A
@@ -134,6 +134,47 @@ def image_data(data: bytes, page: int, index: int, work_dir: Path, *, timeout_s:
         return out.read_bytes()
 
 
+MAX_PAGE_TEXT = 200_000  # characters of text read from one PDF: far past what a local model takes
+
+
+@dataclass(frozen=True)
+class ReadPage:
+    """What one page holds, for a model that takes no PDF: its text layer, and the picture it is if it is a scan."""
+
+    text: str  # its visible text; '' for none, or for one that cannot be trusted
+    odd: bool  # its text was left out for a character the PDF gives no meaning for, which may be a fraction
+    scan: bytes | None  # the one upright image drawn over nearly the whole page, with nothing drawn over it
+    blank: bool  # draws nothing at all
+    pictures: bool  # draws any image: even a tiny one may be a fraction
+
+
+def read_pages(
+    data: bytes, work_dir: Path, *, max_pages: int = MAX_PAGES, max_scans: int, timeout_s: float = TIMEOUT_S
+) -> list[ReadPage]:
+    """Every page's text and, for the first `max_scans` scanned pages, the picture it is; read in the worker, never
+    rendered. PdfPagesError as `count`; the text stops at MAX_PAGE_TEXT characters in all."""
+    with tempfile.TemporaryDirectory(dir=work_dir, prefix=_PREFIX) as tmp:
+        source = Path(tmp) / 'in.pdf'
+        source.write_bytes(data)
+        pages = _run(['read', str(source), str(max_pages), tmp, str(max_scans)], timeout_s)['pages']
+        try:
+            listed = json.loads((Path(tmp) / 'pages.json').read_text(encoding='utf-8'))
+            if len(listed) != pages:
+                raise ValueError('not one entry a page')
+            return [_read_page(entry, Path(tmp) / f'page-{index}') for index, entry in enumerate(listed)]
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise PdfPagesError('the PDF could not be read', unreadable=True) from exc
+
+
+def _read_page(entry: dict, image: Path) -> ReadPage:
+    text, flags = entry['text'], [entry[name] for name in ('odd', 'blank', 'pictures')]
+    if not isinstance(text, str) or not all(isinstance(flag, bool) for flag in flags):
+        raise ValueError('not a page')
+    scan = image.read_bytes() if image.is_file() and image.stat().st_size <= MAX_IMAGE_BYTES else None
+    odd, blank, pictures = flags
+    return ReadPage(text, odd, scan, blank, pictures)
+
+
 def _rect(value: object) -> tuple[float, float, float, float] | None:
     """Four finite numbers, x0 < x1 and y0 < y1; None for anything else."""
     if not isinstance(value, list) or len(value) != 4 or not all(_finite(number) for number in value):
@@ -219,6 +260,12 @@ def _work(args: list[str]) -> dict:
                     return {'error': 'unreadable'}
         except Exception:  # noqa: BLE001
             return {'error': 'unreadable'}
+    if command == 'read':
+        try:
+            listed = _read_all(reader.pages, Path(args[3]), int(args[4]))
+            (Path(args[3]) / 'pages.json').write_text(json.dumps(listed), encoding='utf-8')
+        except Exception:  # noqa: BLE001
+            return {'error': 'unreadable'}
     if command in ('images', 'image'):
         number = int(args[3])
         if not 1 <= number <= pages:
@@ -245,6 +292,191 @@ def _work(args: list[str]) -> dict:
     return {'pages': pages}
 
 
+_WHOLE_PAGE = 0.85  # of the page's area: a scan leaves at most a thin margin
+_FEW_CHARS = 200  # words over a picture of the whole page: a stamped number, not the page's text
+_FEW_UNSEEN = 40  # characters not seen on a page of text: a label or a tag, not a page a scanner read
+_FEW_ICONS = 10  # characters with no meaning on a page, before they are its font's and no longer icons
+_UNKNOWN = '\ufffd'
+# Bullets, as Word writes them in its symbol fonts; at the start of a line they are no amount.
+_BULLETS = '\uf0b7\uf0a7\uf0d8\uf0fc\uf076\uf0a8\uf06f'
+
+
+def _read_all(pages, folder: Path, max_scans: int) -> list[dict]:  # noqa: ANN001
+    """What `ReadPage` says of each page; a scan's picture is written to `page-N`, at most `max_scans` of them."""
+    listed, scans, room = [], 0, MAX_PAGE_TEXT
+    for index, page in enumerate(pages):
+        ink: list[tuple[int, bool]] = []
+        try:
+            drawn = _drawn(page, ink) if page.get('/Contents') is not None else []
+        except Exception:  # noqa: BLE001 (anything odd in an untrusted file: not a scan)
+            drawn = None
+        box = page.cropbox
+        area = float(box.width) * float(box.height)
+        shares = [_share(rect, box, area) for _, rect, _ in drawn or []]
+        solid = [not _see_through(xobject) for xobject, _, _ in drawn or []]
+        faded = _may_fade(page)
+        text, unseen, inline = _page_text(page)
+        text, odd = _legible(text)
+        words = [before for before, is_text in ink if is_text]
+        on_page = [n for n, share in enumerate(shares) if share > 0]
+        is_scan = (
+            drawn is not None
+            and len(on_page) == 1
+            and drawn[on_page[0]][2]
+            and shares[on_page[0]] >= _WHOLE_PAGE
+            and solid[on_page[0]]
+            and not (faded and words)
+            and int(page.get('/Rotate', 0) or 0) % 360 == 0
+            # Ink before the image is under it, as some scanners put the text they recognised; ink after it is not.
+            and all(before <= on_page[0] for before, _ in ink)
+        )
+        # Text not seen on the page is left out of `text` already; much of it is what a scanner made of the
+        # page, and what is seen is a caption or a stamp. So is text under pictures that cover it, or before the last of
+        # the strips that make up a page; and a few words over a picture of the whole page are not the page's text.
+        hides = [share if solid[n] and not faded else 0 for n, share in enumerate(shares)]
+        covering = sum(hides[words[0] :]) if words else 0
+        whole = sum(hides) >= _WHOLE_PAGE
+        strips = whole and max(hides) < _WHOLE_PAGE and bool(words) and any(hides[words[0] :])
+        recognised = unseen > max(_FEW_UNSEEN, len(text) // 10)
+        if recognised or strips or covering >= _WHOLE_PAGE or (whole and len(text) < _FEW_CHARS):
+            text, odd = '', False
+        text = text[:room]
+        room -= len(text)
+        if is_scan and scans < max_scans:
+            try:
+                (folder / f'page-{index}').write_bytes(_image_bytes(drawn[on_page[0]][0]))
+                scans += 1
+            except Exception:  # noqa: BLE001 (a filter, colour space or size it cannot read plainly: not a scan)
+                pass
+        listed.append(
+            {
+                'text': text,
+                'odd': odd,
+                # Annotations draw too.
+                'blank': not text and not odd and drawn is not None and not (on_page or ink or page.get('/Annots')),
+                'pictures': drawn is None or bool(on_page) or inline,
+            }
+        )
+    return listed
+
+
+def _page_text(page) -> tuple[str, int, bool]:  # noqa: ANN001
+    """The page's text that is seen, how many characters are not, and whether the page has an inline image.
+
+    Not seen is what is drawn in render mode 3 or 7, or with no opacity: how a scanner hides the text it recognised. It
+    is taken out of each operation before pypdf reads it.
+    """
+    from pypdf.generic import ArrayObject, TextStringObject  # noqa: PLC0415 (only the worker loads pypdf)
+
+    clear = _clear_states(page)
+    states, unseen, inline = [(False, False)], 0, False  # hidden by its render mode, by its opacity
+
+    def look(operator, operands, _matrix, _text_matrix) -> None:  # noqa: ANN001
+        nonlocal unseen, inline
+        if operator == b'q':
+            states.append(states[-1])
+        elif operator == b'Q' and len(states) > 1:
+            states.pop()
+        elif operator == b'Tr':
+            states[-1] = (len(operands) == 1 and operands[0] in _UNSEEN, states[-1][1])
+        elif operator == b'gs' and operands and str(operands[0]) in clear:
+            states[-1] = (states[-1][0], clear[str(operands[0])])
+        elif operator in _SHOWS_TEXT and any(states[-1]) and operands:
+            shown = operands[-1]
+            unseen += (
+                sum(len(part) for part in shown if isinstance(part, (str, bytes))) if operator == b'TJ' else len(shown)
+            )
+            operands[-1] = ArrayObject() if operator == b'TJ' else TextStringObject('')
+        elif operator == b'INLINE IMAGE':
+            inline = True
+
+    try:
+        return page.extract_text(visitor_operand_before=look), unseen, inline
+    except Exception:  # noqa: BLE001 (anything odd in an untrusted file: no text)
+        return '', unseen, inline
+
+
+def _clear_states(page) -> dict[str, bool]:  # noqa: ANN001
+    """The page's graphics states that set the opacity of what is filled, and whether to none."""
+    found = {}
+    try:
+        for name, state in _resolved(page['/Resources'].get_object().get('/ExtGState'), {}).items():
+            opacity = state.get_object().get('/ca')
+            if opacity is not None:
+                found[str(name)] = float(opacity.get_object()) == 0
+    except Exception:  # noqa: BLE001 (anything odd in an untrusted file: none known)
+        return found
+    return found
+
+
+def _see_through(xobject) -> bool:  # noqa: ANN001
+    """Whether an image has a mask, so what lies under it may show."""
+    # Compared, not taken as a truth value: pypdf's BooleanObject(False) is truthy.
+    stencil = _resolved(xobject.get('/ImageMask'), False) == True  # noqa: E712
+    return stencil or any(xobject.get(name) not in (None, 0) for name in ('/SMask', '/Mask', '/SMaskInData'))
+
+
+def _may_fade(page) -> bool:  # noqa: ANN001
+    """Whether the page has a graphics state that draws images half transparent, as a watermark is."""
+    try:
+        states = page['/Resources'].get_object().get('/ExtGState')
+        for state in _resolved(states, {}).values():
+            state = state.get_object()
+            blend = _resolved(state.get('/BM'), '/Normal')
+            if float(_resolved(state.get('/ca'), 1)) < 1 or blend not in ('/Normal', '/Compatible'):
+                return True
+            if _resolved(state.get('/SMask'), '/None') != '/None':
+                return True
+    except KeyError:
+        return False  # no resources of its own
+    except Exception:  # noqa: BLE001 (anything odd in an untrusted file: it may)
+        return True
+    return False
+
+
+def _share(rect: tuple[float, float, float, float], box, area: float) -> float:  # noqa: ANN001
+    """How much of the page's visible area an image covers."""
+    width = min(rect[2], float(box.right)) - max(rect[0], float(box.left))
+    height = min(rect[3], float(box.top)) - max(rect[1], float(box.bottom))
+    return max(width, 0) * max(height, 0) / area if area > 0 else 0
+
+
+def _legible(text: str) -> tuple[str, bool]:
+    """The text, and whether it was left out for a character with no meaning where an amount may be.
+
+    Fonts most often lack the meaning of the odd glyphs, which are the fractions: "1<?> cups" would be read as 1 cup. So
+    one is enough on a line with a number or a unit, or alone on a line between such lines. Elsewhere it is an icon,
+    and dropped, as is a bullet; but a page with many of them has a font that says too little.
+    """
+    from recipeasy.domain.translated_measures import may_be_amount, starts_with_unit  # noqa: PLC0415 (worker only)
+
+    text = re.sub(rf'^([ \t]*)[{_BULLETS}]', r'\1', text.strip(), flags=re.MULTILINE).strip()
+    marked = ''.join(_UNKNOWN if _is_unknown(char) else char for char in _GLYPH_NAME.sub(_UNKNOWN, text))
+    count = marked.count(_UNKNOWN)
+    if count > max(_FEW_ICONS, len(marked) // 50) or count * 4 > sum(char.isalpha() for char in marked):
+        return '', count > 0
+    lines = marked.split('\n')
+    for at, line in enumerate(lines):
+        if _UNKNOWN not in line:
+            continue
+        rest = line.replace(_UNKNOWN, ' ').strip()
+        before, after = lines[at - 1].rstrip() if at else '', lines[at + 1] if at + 1 < len(lines) else ''
+        if may_be_amount(rest) or (not rest and (before[-1:].isnumeric() or starts_with_unit(after))):
+            return '', True
+    text = marked.replace(_UNKNOWN, '').strip()
+    return (text, False) if any(char.isalnum() for char in text) else ('', False)
+
+
+def _is_unknown(char: str) -> bool:
+    import unicodedata  # noqa: PLC0415
+
+    unseen = char < ' ' and char not in '\n\r\t\f\v'
+    return unseen or char == _UNKNOWN or unicodedata.category(char) in ('Co', 'Cn', 'Cs')
+
+
+_GLYPH_NAME = re.compile(r'\(cid:\d+\)|/(?:g|gid|glyph|cid|uni)[0-9A-F]{2,}\b')  # written out for want of a character
+
+
 _IDENTITY = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
 _MAX_FORM_DEPTH = 3  # forms within forms followed this deep; past it, the page is given up
 _MAX_FORMS = 100  # forms followed on one page in all
@@ -261,39 +493,64 @@ def _placements(page) -> list | None:  # noqa: ANN001 (a pypdf PageObject: pypdf
     """
     if int(page.get('/Rotate', 0) or 0) % 360 != 0:
         return None
+    found = _drawn(page, [])
+    if found is None:
+        return None
+    box = page.cropbox
+    left, bottom, right, top = float(box.left), float(box.bottom), float(box.right), float(box.top)
+    return [
+        item for item in found if item[1][0] < right and item[1][2] > left and item[1][1] < top and item[1][3] > bottom
+    ]
+
+
+def _drawn(page, ink: list[tuple[int, bool]]) -> list | None:  # noqa: ANN001
+    """Every image the page draws, as `_placements` but on it or off, turned or not. `ink` is given, for each other
+    thing drawn that shows (text, a line, a fill), how many images came before it and whether it is text."""
     content = _content(page)
     if content is None:
         return None
     resources = page.get('/Resources')
     found: list = []
-    if not _follow(content, resources.get_object() if resources is not None else None, _IDENTITY, 0, found, [0]):
-        return None
-    box = page.cropbox
-    left, bottom, right, top = float(box.left), float(box.bottom), float(box.right), float(box.top)
-    on_page = [
-        item for item in found if item[1][0] < right and item[1][2] > left and item[1][1] < top and item[1][3] > bottom
-    ]
-    return on_page if len(on_page) <= MAX_PLACED else None
+    own = resources.get_object() if resources is not None else None
+    return found if _follow(content, own, _IDENTITY, 0, found, [0], ink) else None
 
 
-def _follow(content: bytes, resources, ctm, depth: int, found: list, forms: list[int]) -> bool:  # noqa: ANN001
-    """Walk one content stream from matrix `ctm`, adding each image it draws to `found`; False to give the page up."""
+_SHOWS_TEXT = frozenset({b'Tj', b'TJ', b"'", b'"'})
+_PAINTS = frozenset({b'S', b's', b'f', b'F', b'f*', b'B', b'B*', b'b', b'b*', b'sh', b'INLINE IMAGE'})
+_UNSEEN = frozenset({3, 7})  # text render modes that paint nothing: how a scanner hides the text it recognised
+
+
+def _follow(
+    content: bytes,
+    resources,  # noqa: ANN001
+    ctm,  # noqa: ANN001
+    depth: int,
+    found: list,
+    forms: list[int],
+    ink: list[tuple[int, bool]],
+) -> bool:
+    """Walk one content stream from matrix `ctm`, adding each image it draws to `found`, and to `ink` each
+    other thing it draws (`_drawn`); False to give the page up."""
     from pypdf.generic import ContentStream, DecodedStreamObject  # noqa: PLC0415
 
     stream = DecodedStreamObject()
     stream.set_data(content)
-    matrix, saved = ctm, []
+    matrix, saved, unseen = ctm, [], False
     for operands, operator in ContentStream(stream, None).operations:
         if operator == b'q':
-            saved.append(matrix)
+            saved.append((matrix, unseen))
         elif operator == b'Q':
             if not saved:
                 return False
-            matrix = saved.pop()
+            matrix, unseen = saved.pop()
         elif operator == b'cm':
             if len(operands) != 6:
                 return False
             matrix = _times(tuple(float(value) for value in operands), matrix)
+        elif operator == b'Tr':
+            unseen = len(operands) == 1 and operands[0] in _UNSEEN
+        elif operator in _PAINTS or (operator in _SHOWS_TEXT and not unseen):
+            ink.append((len(found), operator in _SHOWS_TEXT))
         elif operator == b'Do':
             if len(operands) != 1:
                 return False
@@ -321,7 +578,7 @@ def _follow(content: bytes, resources, ctm, depth: int, found: list, forms: list
                     return False
                 own = xobject.get('/Resources')
                 own = own.get_object() if own is not None else None
-                if not _follow(inner, own, _times(form_matrix, matrix), depth + 1, found, forms):
+                if not _follow(inner, own, _times(form_matrix, matrix), depth + 1, found, forms, ink):
                     return False
             # anything else (a PostScript XObject) draws no image
     return True

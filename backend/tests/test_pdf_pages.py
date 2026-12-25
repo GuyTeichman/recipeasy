@@ -714,3 +714,245 @@ def test_a_page_outside_the_pdf_an_index_past_its_images_or_an_unreadable_pdf_gi
     assert pdf_pages.image_data(photo_pdf(), 1, 1, tmp_path) is None
     assert pdf_pages.page_images(b'not a pdf', 1, tmp_path) is None
     assert pdf_pages.image_data(b'not a pdf', 1, 0, tmp_path) is None
+
+
+# ---- each page as its text or the picture it is, for a model that takes no PDF (#442) ----
+
+
+def joined(*parts: bytes) -> bytes:
+    writer = PdfWriter()
+    for part in parts:
+        writer.append(io.BytesIO(part))
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def with_font(data: bytes) -> bytes:
+    """The PDF with /F1 a plain Helvetica on each page, so its text can be read."""
+    writer = PdfWriter()
+    writer.append(io.BytesIO(data))
+    for page in writer.pages:
+        page['/Resources'][NameObject('/Font')] = DictionaryObject({NameObject('/F1'): plain_font()})
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+WHOLE = b'q 300 0 0 400 0 0 cm /Im0 Do Q '
+WORDS = b'BT /F1 11 Tf 20 200 Td (200 g invented flour) Tj ET '
+HIDDEN = b'q BT 3 Tr /F1 11 Tf 20 200 Td (2OO g flovr) Tj ET Q '
+
+
+def read(data: bytes, tmp_path, max_scans=10) -> list[pdf_pages.ReadPage]:
+    pages = pdf_pages.read_pages(data, tmp_path, max_scans=max_scans)
+    assert list(tmp_path.iterdir()) == []
+    return pages
+
+
+def test_a_scanned_page_is_its_picture_and_a_blank_one_is_blank(tmp_path):
+    scan, blank = read(joined(photo_pdf(), pdf(1)), tmp_path)
+    assert image_size(scan.scan) == (300, 400)
+    assert (scan.text, scan.blank) == ('', False)
+    assert blank == pdf_pages.ReadPage(text='', odd=False, scan=None, blank=True, pictures=False)
+
+
+@pytest.mark.parametrize('content', [HIDDEN + WHOLE, WHOLE + HIDDEN, WORDS + WHOLE])
+def test_a_scan_with_the_text_a_scanner_recognised_unseen_is_still_a_scan(tmp_path, content):
+    # Hidden by its render mode wherever it is drawn, or lying under the picture.
+    [page] = read(with_font(drawing(content)), tmp_path)
+    assert image_size(page.scan) == (300, 400)
+
+
+@pytest.mark.parametrize(
+    'content',
+    [
+        WHOLE + WORDS,  # words over the picture, which alone would lack them
+        WHOLE + b'1 1 1 rg 0 0 300 100 re f',  # part of it painted over
+        b'q 300 0 0 200 0 200 cm /Im0 Do Q',  # half the page
+        b'q 0 400 -300 0 300 0 cm /Im0 Do Q',  # turned on its side
+        b'q 300 0 0 200 0 200 cm /Im0 Do Q q 300 0 0 200 0 0 cm /Im1 Do Q',  # in two strips
+    ],
+)
+def test_a_page_that_is_more_than_one_upright_picture_is_no_scan(tmp_path, content):
+    [page] = read(with_font(drawing(content, copies=2)), tmp_path)
+    assert page.scan is None and page.pictures and not page.blank
+
+
+LONG = b'BT /F1 5 Tf 20 200 Td (' + b'Mix the invented flour and bake it. ' * 8 + b') Tj ET '
+
+
+def test_a_word_not_seen_on_a_page_of_text_is_left_out_and_the_rest_kept(tmp_path):
+    [page] = read(with_font(drawing(b'q BT 3 Tr /F1 5 Tf 20 300 Td (Unseen) Tj ET Q ' + LONG)), tmp_path)
+    assert page.text.startswith('Mix the invented flour') and 'Unseen' not in page.text
+
+
+@pytest.mark.parametrize('show', [b'[(2OO g) -10 (flovr)] TJ', b"(2OO g flovr) '", b'1 1 (2OO g flovr) "'])
+def test_however_it_is_drawn_unseen_text_is_not_the_page_s(tmp_path, show):
+    [page] = read(with_font(drawing(LONG + b'BT 3 Tr /F1 5 Tf 20 300 Td ' + show + b' ET')), tmp_path)
+    assert page.text.startswith('Mix the invented flour') and 'OO' not in page.text
+
+
+def test_a_page_mostly_of_text_not_seen_has_none(tmp_path):
+    [page] = read(with_font(drawing(WORDS + LONG.replace(b'BT ', b'BT 3 Tr '))), tmp_path)
+    assert (page.text, page.scan, page.blank) == ('', None, False)
+
+
+def test_text_of_no_opacity_is_not_seen(tmp_path):
+    writer = PdfWriter()
+    writer.append(io.BytesIO(with_font(drawing(WHOLE + b'q /Gs0 gs ' + LONG + b'Q ' + STAMP))))
+    state = DictionaryObject({NameObject('/ca'): NumberObject(0)})
+    writer.pages[0]['/Resources'][NameObject('/ExtGState')] = DictionaryObject({NameObject('/Gs0'): state})
+    out = io.BytesIO()
+    writer.write(out)
+    [page] = read(out.getvalue(), tmp_path)
+    assert (page.text, page.scan) == ('', None)
+
+
+def turned(data: bytes) -> bytes:
+    writer = PdfWriter()
+    writer.append(io.BytesIO(data))
+    writer.pages[0].rotate(90)
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def test_a_turned_page_is_no_scan(tmp_path):
+    [page] = read(turned(photo_pdf()), tmp_path)
+    assert page.scan is None and not page.blank
+
+
+def test_a_page_of_text_gives_its_text_and_says_if_it_has_pictures(tmp_path):
+    plain, illustrated = read(
+        joined(with_font(drawing(WORDS)), with_font(drawing(WORDS + b'q 150 0 0 200 0 200 cm /Im0 Do Q'))), tmp_path
+    )
+    assert (plain.text, plain.scan, plain.pictures) == ('200 g invented flour', None, False)
+    assert (illustrated.text, illustrated.scan, illustrated.pictures) == ('200 g invented flour', None, True)
+
+
+def test_even_a_tiny_picture_is_said_since_it_may_be_a_fraction(tmp_path):
+    [page] = read(with_font(drawing(WORDS + b'q 8 0 0 8 30 200 cm /Im0 Do Q')), tmp_path)
+    assert (page.text, page.pictures) == ('200 g invented flour', True)
+    [page] = read(with_font(drawing(WORDS + b'BI /W 1 /H 1 /CS /G /BPC 8 ID \x00 EI')), tmp_path)
+    assert (page.text, page.pictures) == ('200 g invented flour', True)
+
+
+STAMP = b'BT /F1 11 Tf 150 10 Td (Page 7) Tj ET '
+LOW = b'BT /F1 5 Tf 20 100 Td (' + b'200 g flovr. ' * 20 + b') Tj ET '  # where the second strip goes
+STRIPS = b'q 300 0 0 200 0 200 cm /Im0 Do Q q 300 0 0 200 0 0 cm /Im1 Do Q '
+
+
+@pytest.mark.parametrize(
+    'content',
+    [
+        WHOLE + HIDDEN + STAMP,
+        STRIPS + HIDDEN,
+        HIDDEN + STRIPS,
+        WORDS + STRIPS,
+        WHOLE + STAMP,
+        STRIPS[:35] + LOW + STRIPS[35:],
+    ],
+)
+def test_what_a_scanner_recognised_is_never_the_page_s_text(tmp_path, content):
+    [page] = read(with_font(drawing(content, copies=2)), tmp_path)
+    assert (page.text, page.odd, page.scan, page.blank) == ('', False, None, False)
+
+
+def test_nor_is_it_on_a_turned_scan(tmp_path):
+    [page] = read(turned(with_font(drawing(WHOLE + HIDDEN))), tmp_path)
+    assert (page.text, page.scan, page.blank) == ('', None, False)
+    [page] = read(turned(with_font(drawing(WORDS + WHOLE))), tmp_path)
+    assert (page.text, page.scan) == ('', None)
+
+
+def test_words_beside_and_over_pictures_that_show_are_the_page_s_text(tmp_path):
+    long = b'BT /F1 5 Tf 20 200 Td (' + b'Mix the invented flour and bake it. ' * 8 + b') Tj ET '
+    [page] = read(with_font(drawing(WHOLE + long)), tmp_path)  # over a picture of the whole page: its background
+    assert page.text.startswith('Mix the invented flour') and page.scan is None
+
+
+def test_a_scan_that_says_it_is_no_stencil_is_a_scan(tmp_path):
+    writer = PdfWriter()
+    writer.append(io.BytesIO(photo_pdf()))
+    for ref in writer.pages[0]['/Resources']['/XObject'].values():
+        ref.get_object()[NameObject('/ImageMask')] = BooleanObject(False)
+    out = io.BytesIO()
+    writer.write(out)
+    [page] = read(out.getvalue(), tmp_path)
+    assert image_size(page.scan) == (300, 400)
+
+
+def masked(data: bytes) -> bytes:
+    """The PDF with a transparency mask on each image."""
+    writer = PdfWriter()
+    writer.append(io.BytesIO(data))
+    for page in writer.pages:
+        for ref in page['/Resources']['/XObject'].values():
+            ref.get_object()[NameObject('/SMask')] = image(writer, 9)
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def test_a_text_page_under_a_picture_that_lets_it_show_keeps_its_text(tmp_path):
+    [page] = read(masked(with_font(drawing(WORDS + WHOLE))), tmp_path)
+    assert (page.text, page.scan) == ('200 g invented flour', None)
+
+
+def test_a_text_page_under_a_faded_picture_keeps_its_text(tmp_path):
+    writer = PdfWriter()
+    writer.append(io.BytesIO(with_font(drawing(WORDS + b'q /Gs1 gs ' + WHOLE + b'Q'))))
+    state = DictionaryObject({NameObject('/ca'): FloatObject(0.1)})
+    writer.pages[0]['/Resources'][NameObject('/ExtGState')] = DictionaryObject({NameObject('/Gs1'): state})
+    out = io.BytesIO()
+    writer.write(out)
+    [page] = read(out.getvalue(), tmp_path)
+    assert (page.text, page.scan) == ('200 g invented flour', None)
+
+
+def test_one_character_with_no_meaning_leaves_the_page_s_text_out(tmp_path):
+    # As ½ comes out of a font that does not say what it is: "1½ cups" would read "1 cups".
+    text = b'BT /F1 11 Tf 20 200 Td (1\\001 cups invented flour' + b', well sifted' * 20 + b') Tj ET'
+    [page] = read(with_font(drawing(text)), tmp_path)
+    assert (page.text, page.odd, page.blank) == ('', True, False)
+
+
+@pytest.mark.parametrize(
+    ('text', 'kept', 'odd'),
+    [
+        ('\uf0b7 200 g flour\n \uf0a7 2 eggs', '200 g flour\n  2 eggs', False),  # Word's bullets
+        ('\ue0bd cup sugar', '', True),
+        ('1\ufffd cups', '', True),
+        ('\ue0bd cups sugar', '', True),
+        ('flour \ue001\n1 cup \ue0bd', '', True),
+        ('add half \ue0bd', '', True),
+        ('1\n\ue0bd\ncups sugar', '', True),  # a fraction drawn on a line of its own, among its parts
+        ('\ue001 Prep\nMix the flour. \ue002\n\ue003\nBake', 'Prep\nMix the flour. \n\nBake', False),  # icons
+        ('\ue001\ue002\ue003 abc', '', True),  # hardly a word of it is known
+        ('add 1 \uf0b7 cup', '', True),  # a bullet's code, but in no bullet's place
+        ('/g189 cup sugar', '', True),
+        ('1½ cups', '1½ cups', False),
+        ('* * *', '', False),
+    ],
+)
+def test_which_characters_are_odd(text, kept, odd):
+    assert pdf_pages._legible(text) == (kept, odd)  # noqa: SLF001
+
+
+def test_text_in_a_font_whose_characters_cannot_be_told_is_no_text(tmp_path):
+    [page] = read(with_font(drawing(b'BT /F1 11 Tf 20 200 Td <0102030405060708> Tj ET')), tmp_path)
+    assert (page.text, page.odd, page.blank) == ('', True, False)
+
+
+def test_only_so_many_scans_are_read_out(tmp_path):
+    pages = read(joined(photo_pdf(), photo_pdf(), photo_pdf()), tmp_path, max_scans=2)
+    assert [page.scan is not None for page in pages] == [True, True, False]
+
+
+def test_reading_the_pages_refuses_what_splitting_refuses(tmp_path):
+    for data in (b'%PDF-1.7 broken', pdf(1, password='x')):
+        with pytest.raises(pdf_pages.PdfPagesError):
+            read(data, tmp_path)
+    with pytest.raises(pdf_pages.PdfPagesError):
+        pdf_pages.read_pages(pdf(3), tmp_path, max_pages=2, max_scans=1)

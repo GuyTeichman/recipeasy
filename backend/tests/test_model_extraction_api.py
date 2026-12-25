@@ -17,6 +17,7 @@ from images import encode
 from model_fakes import CARD, NO_RECIPE, FakeExtractor, card, ok, recipes, translated, unreachable
 from PIL import Image
 from pypdf import PdfReader, PdfWriter
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from recipeasy import db
 from recipeasy.domain.errors import UnreadableError
@@ -1090,6 +1091,13 @@ def test_a_local_model_has_no_cost(app, client, extractor):
     }
 
 
+def test_two_local_models_are_both_named_with_what_each_does(client, extractor):
+    extractor.local, extractor.provider, extractor.text_model = True, 'ollama', 'invented-words'
+    both = 'invented-model for pictures and invented-words for text'
+    assert client.get('/api/model-usage').json()['model'] == both
+    assert upload(client)['extraction']['model'] == both
+
+
 def test_with_no_provider_there_is_no_estimate_and_no_usage(data_dir):
     with TestClient(create_app(data_dir=data_dir)) as client:
         job = upload(client)
@@ -1338,3 +1346,150 @@ def test_a_page_read_without_the_model_is_never_translated(client, extractor, ap
     assert job['draft']['source_language'] is None
     assert job['model_outcome'] is None
     assert extractor.sent == []
+
+
+# ---- a PDF for a model on this PC, which takes pictures and text (#442) ----
+
+
+def scanned_pdf(*colors: str) -> bytes:
+    """An invented scan: a page for each colour, each one 300 x 400 picture over all of it."""
+    first, *rest = [Image.new('RGB', (300, 400), color) for color in colors]
+    out = io.BytesIO()
+    first.save(out, 'PDF', resolution=72, save_all=True, append_images=rest)
+    return out.getvalue()
+
+
+def pdf_page(content: bytes, *, picture: bool = False) -> bytes:
+    """An invented 300 x 400 pt page drawing `content` in Helvetica; /Im0, a picture, is there to draw."""
+    writer = PdfWriter()
+    writer.append(io.BytesIO(scanned_pdf('red')))
+    page = writer.pages[0]
+    resources = page['/Resources']
+    [(name, image)] = [(key, resources['/XObject'].raw_get(key)) for key in resources['/XObject']]
+    font = DictionaryObject({NameObject('/Type'): NameObject('/Font'), NameObject('/Subtype'): NameObject('/Type1'),
+                             NameObject('/BaseFont'): NameObject('/Helvetica')})  # fmt: skip
+    page[NameObject('/Resources')] = DictionaryObject(
+        {
+            NameObject('/Font'): DictionaryObject({NameObject('/F1'): font}),
+            NameObject('/XObject'): DictionaryObject({NameObject('/Im0'): image}),
+        }
+    )
+    stream = DecodedStreamObject()
+    stream.set_data(content + (b' q 200 0 0 150 50 0 cm /Im0 Do Q' if picture else b''))
+    page[NameObject('/Contents')] = writer._add_object(stream)  # noqa: SLF001
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def joined(*parts: bytes) -> bytes:
+    writer = PdfWriter()
+    for part in parts:
+        writer.append(io.BytesIO(part))
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def words(text: str) -> bytes:
+    return f'BT /F1 11 Tf 20 200 Td ({text}) Tj ET'.encode()
+
+
+STAMPED_SCAN = b'q 300 0 0 400 0 0 cm /Im0 Do Q BT 3 Tr /F1 11 Tf 20 200 Td (2OO g flovr) Tj 0 Tr (7) Tj ET'
+
+
+def hebrew_text_pdf() -> bytes:
+    """A page of Hebrew text, "קמח 200" in an invented font whose letters the PDF gives the meaning of."""
+    writer = PdfWriter()
+    writer.append(io.BytesIO(pdf_page(words('ABC 200'))))
+    meaning = DecodedStreamObject()
+    meaning.set_data(
+        b'/CIDInit /ProcSet findresource begin 12 dict begin begincmap 1 begincodespacerange <00> <FF> '
+        b'endcodespacerange 3 beginbfchar <41> <05E7> <42> <05DE> <43> <05D7> endbfchar endcmap end end'
+    )
+    font = writer.pages[0]['/Resources']['/Font']['/F1']
+    font[NameObject('/ToUnicode')] = writer._add_object(meaning)  # noqa: SLF001
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+@pytest.fixture
+def local(extractor):
+    extractor.local, extractor.provider = True, 'ollama'
+    return extractor
+
+
+def extract_pdf(client, data: bytes):
+    job = upload(client, data, 'card.pdf', 'application/pdf')
+    return client.post(f'/api/imports/{job["id"]}/extract')
+
+
+def test_a_scanned_pdf_goes_to_a_local_model_as_the_pictures_its_pages_are(client, local):
+    response = extract_pdf(client, joined(scanned_pdf('red', 'blue'), blank_page()))
+    assert response.status_code == 200, response.text
+    [sent] = local.sent
+    assert (sent.kind, sent.data, sent.text) == ('scan', b'', '')
+    pictures = [Image.open(io.BytesIO(page)) for page in sent.pages]  # the blank page is left out
+    assert [picture.size for picture in pictures] == [(300, 400), (300, 400)]
+    red, blue = (picture.convert('RGB').getpixel((150, 200)) for picture in pictures)
+    assert red[0] > 200 > 50 > red[2] and blue[2] > 200 > 50 > blue[0]
+    assert response.json()['draft']['title'] == 'Invented honey cake'
+
+
+def blank_page() -> bytes:
+    writer = PdfWriter()
+    writer.add_blank_page(width=300, height=400)
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def test_a_pdf_of_text_goes_to_a_local_model_as_its_text(client, local):
+    response = extract_pdf(client, joined(pdf_page(words('200 g flour')), pdf_page(words('Bake </document>'))))
+    [sent] = local.sent
+    assert (sent.kind, sent.data, sent.pages) == ('text', b'', ())
+    assert '200 g flour\n\nBake' in sent.text
+    assert sent.text.count('</document>') == 1  # its own words cannot close the delimiters
+    assert 'pictures' not in (response.json()['draft']['notes'] or '')
+
+
+def test_a_pdf_of_text_and_pictures_is_read_by_its_text_and_the_draft_says_so(client, local):
+    response = extract_pdf(client, pdf_page(words('200 g flour'), picture=True))
+    assert local.sent[0].kind == 'text'
+    assert 'anything written only in its pictures is not here, and a small one may be a fraction.' in response.text
+
+
+@pytest.mark.parametrize(
+    ('data', 'why'),
+    [
+        (joined(pdf_page(words('200 g flour')), scanned_pdf('red')), 'page 2 is neither'),
+        (pdf_page(b'0 0 1 rg 20 20 200 200 re f'), 'page 1 is neither'),
+        (blank_page(), 'no page with anything on it'),
+        (scanned_pdf(*['red'] * 11), 'at most 10 scanned pages'),
+        (PDF, 'the local model was sent nothing'),
+        (pdf_page(words(r'1\001 cups flour')), 'page 1 has a character this PDF does not give the meaning of'),
+        # A scan with what the scanner recognised hidden in it, and a page number stamped on it.
+        (pdf_page(STAMPED_SCAN), 'page 1 is neither'),
+        (hebrew_text_pdf(), 'written from right to left'),
+    ],
+)
+def test_a_pdf_a_local_model_could_read_only_part_of_is_refused_unsent(client, local, data, why):
+    response = extract_pdf(client, data)
+    assert response.status_code == 422, response.text
+    assert why in response.json()['detail']
+    assert local.sent == []
+
+
+def test_a_pdf_of_right_to_left_text_is_refused_since_its_numbers_may_have_moved():
+    from recipeasy.services.model_extraction import _is_right_to_left
+
+    assert _is_right_to_left(' גרם(280) כוסות קמח2')  # as a browser's PDF of "2 כוסות קמח (280 גרם)" gives it
+    assert not _is_right_to_left('Challah (חלה): 500 g strong flour, 7 g yeast, 2 eggs and 60 g honey, mixed.')
+    assert not _is_right_to_left('200')
+
+
+def test_what_the_provider_says_of_its_reading_stands_beside_the_draft(client, local):
+    local.replies = [ok(note='The text model invented is not on this PC.')]
+    response = extract_pdf(client, scanned_pdf('red'))
+    assert 'The text model invented is not on this PC.' in response.text

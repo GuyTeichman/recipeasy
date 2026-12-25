@@ -1,13 +1,15 @@
-"""The local provider (#45): Ollama on this machine, over a mock transport. No network, no Ollama installed."""
+"""The local provider (#45, #442): Ollama on this machine, over a mock transport. No network, no Ollama installed."""
 
 import base64
 import json
+import threading
+import time
 
 import httpx
 import pytest
 from model_fakes import card
 
-from recipeasy.domain import model_draft
+from recipeasy.domain import local_reading, model_draft
 from recipeasy.domain.extractor import DocumentRefusedError, ExtractionFailedError, ModelDocument
 from recipeasy.domain.tag_suggestion import TASK
 from recipeasy.providers.ollama import MAX_IMAGE_BYTES, OllamaExtractor
@@ -63,26 +65,28 @@ def test_a_photo_is_sent_with_the_fixed_prompt_and_schema_and_no_tools():
     assert (request.method, str(request.url)) == ('POST', 'http://127.0.0.1:11434/api/chat')
     body = recorder.body()
     assert body['model'] == 'llava'
-    assert body['stream'] is False
-    assert body['format'] == model_draft.OUTPUT_SCHEMA
+    assert body['stream'] is True
+    assert body['think'] is False
+    assert body['format'] == local_reading.schema(language=False)
     assert 'tools' not in body
     assert body['messages'] == [
-        {'role': 'system', 'content': model_draft.SYSTEM_PROMPT},
+        {'role': 'system', 'content': local_reading.SYSTEM_PROMPT},
         {
             'role': 'user',
-            'content': model_draft.USER_INSTRUCTION,
+            'content': local_reading.INSTRUCTION,
             'images': [base64.standard_b64encode(PNG.data).decode('ascii')],
         },
     ]
     assert body['options']['temperature'] == 0
-    assert (out.text, out.stop, out.model, out.input_tokens, out.output_tokens) == (card(), 'end', 'llava', 812, 240)
+    assert json.loads(out.text)['recipes'][0]['title'] == 'Invented honey cake'
+    assert (out.stop, out.model, out.input_tokens, out.output_tokens, out.note) == ('end', 'llava', 812, 240, None)
 
 
 def test_text_is_sent_as_given_already_inside_its_delimiters():
     recorder = Recorder(reply())
     extractor(recorder).extract(TEXT)
     user = recorder.body()['messages'][1]
-    assert user == {'role': 'user', 'content': f'{TEXT.text}\n\n{model_draft.USER_INSTRUCTION}'}
+    assert user == {'role': 'user', 'content': f'{TEXT.text}\n\n{local_reading.INSTRUCTION}'}
 
 
 def test_a_reply_cut_at_its_limit_says_so():
@@ -95,10 +99,7 @@ def test_a_pdf_is_refused_unsent_with_a_clear_reason():
     model = extractor(recorder)
     with pytest.raises(DocumentRefusedError) as refused:
         model.check(ModelDocument('pdf', 'application/pdf', data=b'%PDF-1.7 invented'))
-    assert str(refused.value) == (
-        'the local model reads photos and text, not PDFs: read a PDF with Claude (RECIPEASY_EXTRACT_PROVIDER='
-        'anthropic), or import a photo of each page'
-    )
+    assert str(refused.value) == 'the local model reads pictures and text, not a PDF as it is'
     assert recorder.requests == []
 
 
@@ -119,7 +120,7 @@ def test_a_slow_model_times_out_as_unreachable():
     with pytest.raises(ExtractionFailedError) as raised:
         extractor(Recorder(httpx.ReadTimeout('slow'))).extract(PNG)
     assert raised.value.kind == 'unreachable'
-    assert 'did not answer within 120 s' in str(raised.value)
+    assert 'did not finish within 120 s' in str(raised.value)
 
 
 def test_a_model_not_pulled_says_how_to_pull_it():
@@ -138,9 +139,9 @@ def test_another_error_is_a_failure_without_echoing_the_answer():
     assert 'SECRET' not in str(raised.value)
 
 
-def test_an_answer_that_is_not_a_chat_reply_is_kept_as_unreadable_text():
-    out = extractor(Recorder(httpx.Response(200, json={'unexpected': True}))).extract(PNG)
-    assert out.text == '' and out.stop == 'end'
+def test_an_answer_that_is_not_a_chat_reply_is_a_failure():
+    with pytest.raises(ExtractionFailedError, match='did not arrive whole'):
+        extractor(Recorder(httpx.Response(200, json={'unexpected': True}))).extract(PNG)
 
 
 @pytest.mark.parametrize('host', ['http://192.168.1.20:11434', 'http://ollama.example.test:11434', 'file:///x'])
@@ -282,15 +283,309 @@ def test_the_host_is_kept_plain(host, kept, monkeypatch):
 # ---- translated into English (#294) ----
 
 
-def test_a_translating_reading_is_sent_under_the_translating_prompt_and_schema():
+HEBREW = ModelDocument('text', 'text/plain', text=model_draft.wrap_text('עוגה מומצאת'), translate=True)
+
+
+def hebrew_card(**changes) -> str:
+    """An invented Hebrew card as a model copies it, before anything is translated."""
+    return card(
+        **{
+            'title': 'עוגת דבש מומצאת',
+            'ingredient_groups': [{'label': None, 'lines': ['2 כוסות קמח', '3 ביצים', '100 גרם דבש']}],
+            'steps': ['לאפות 40 דקות ב-180 מעלות.'],
+            'servings_text': None,
+            'unsure': [],
+        }
+        | changes
+    )
+
+
+HEBREW_STARTS = ('עוגת דבש מומצאת', 'קמח', 'ביצים', 'דבש', 'לאפות 40 דקות')
+
+
+def english(*lines: str, starts=HEBREW_STARTS) -> str:
+    """The invented Hebrew card's pieces, translated: each under its number, repeating how it starts."""
+    pairs = enumerate(zip(starts, lines, strict=True), 1)
+    return json.dumps({'lines': [{'n': n, 'starts': start, 'english': line} for n, (start, line) in pairs]})
+
+
+NOT_CHECKED = 'Only the numbers, units and length of the translation are checked, never its wording.'
+
+
+def test_a_hebrew_reading_is_copied_first_then_translated_with_its_amounts_held_back():
+    recorder = Recorder(
+        reply(hebrew_card()),
+        reply(english('Invented honey cake', 'flour', 'eggs', 'honey', 'Bake 40 minutes at 180°.')),
+    )
+    out = extractor(recorder).extract(HEBREW)
+    first, second = recorder.body(0), recorder.body(1)
+    assert first['format'] == local_reading.schema(language=True)
+    assert first['messages'][0]['content'] == local_reading.SYSTEM_PROMPT  # which says to copy, never to translate
+    assert first['messages'][1]['content'].endswith(local_reading.LANGUAGE_INSTRUCTION)
+    assert second['format'] == local_reading.TRANSLATION_SCHEMA
+    # "2 כוסות" and "100 גרם" are ours to keep; "ביצים" (eggs) is no unit, so only the 3 is held back.
+    assert '1: עוגת דבש מומצאת\n2: קמח\n3: ביצים\n4: דבש\n5: לאפות 40 דקות' in second['messages'][1]['content']
+    # The same size of context in both, or Ollama would load the model anew between them.
+    assert first['options'] == second['options']
+    read = json.loads(out.text)
+    assert read['source_language'] == 'Hebrew'  # told by its script: the model said nothing
+    [recipe] = read['recipes']
+    assert recipe['title'] == 'Invented honey cake'
+    assert recipe['ingredient_groups'][0]['lines'] == ['2 כוסות flour', '3 eggs', '100 גרם honey']
+    assert recipe['steps'] == ['Bake 40 minutes at 180°.']
+    assert recipe['unsure'] == [] and out.note == NOT_CHECKED and len(recorder.requests) == 2
+
+
+def test_a_translation_that_changes_a_number_is_not_used_and_the_note_says_so():
+    recorder = Recorder(
+        reply(hebrew_card()),
+        reply(english('Invented honey cake', 'flour', 'eggs', 'honey', 'Bake 40 minutes at 350°.')),
+        reply(english('Bake 40 minutes at 350°.', starts=HEBREW_STARTS[4:])),  # asked again, and wrong again
+    )
+    out = extractor(recorder).extract(HEBREW)
+    [recipe] = json.loads(out.text)['recipes']
+    assert recipe['steps'] == ['לאפות 40 דקות ב-180 מעלות.']
+    assert recipe['unsure'] == ['steps.0']
+    assert out.note == (
+        '1 of 5 texts were left in Hebrew: their translation was missing or too short, or did not match in its '
+        f'numbers, units or lines. They are marked as unsure. {NOT_CHECKED}'
+    )
+
+
+MERGED = ('Invented honey cake', 'flour and eggs', 'honey', 'Bake 40 minutes at 180°.')
+MERGED_STARTS = ('עוגת דבש מומצאת', 'קמח', 'דבש', 'לאפות 40 דקות')
+
+
+def test_a_step_whose_translation_lost_a_sentence_is_asked_for_again_sentence_by_sentence():
+    card = hebrew_card(steps=['מחממים מחבת על להבה נמוכה. משמנים את המחבת בחמאה מומסת.'])
+    starts = (*HEBREW_STARTS[:4], 'מחממים מחבת')
+    first = reply(english('Invented honey cake', 'flour', 'eggs', 'honey', 'Heat a pan over low heat.', starts=starts))
+    sentences = ('Heat a pan over low heat.', 'Grease the pan with melted butter.')
+    recorder = Recorder(reply(card), first, reply(english(*sentences, starts=('מחממים מחבת', 'משמנים את המחבת'))))
+    out = extractor(recorder).extract(HEBREW)
+    [recipe] = json.loads(out.text)['recipes']
+    assert recipe['steps'] == [' '.join(sentences)] and recipe['unsure'] == [] and out.note == NOT_CHECKED
+    asked = recorder.body(2)['messages'][1]['content']
+    assert '1: מחממים מחבת על להבה נמוכה.\n2: משמנים את המחבת בחמאה מומסת.\n<' in asked  # and nothing else again
+
+
+def test_a_translation_with_two_lines_merged_is_asked_for_again_in_halves():
+    recorder = Recorder(
+        reply(hebrew_card()),
+        reply(english(*MERGED, starts=MERGED_STARTS)),
+        reply(english('Invented honey cake', 'flour', starts=HEBREW_STARTS[:2])),
+        reply(english('eggs', 'honey', 'Bake 40 minutes at 180°.', starts=HEBREW_STARTS[2:])),
+    )
+    out = extractor(recorder).extract(HEBREW)
+    [recipe] = json.loads(out.text)['recipes']
+    assert recipe['ingredient_groups'][0]['lines'] == ['2 כוסות flour', '3 eggs', '100 גרם honey']
+    assert recipe['unsure'] == [] and out.note == NOT_CHECKED
+    assert '1: ביצים\n2: דבש' in recorder.body(3)['messages'][1]['content']
+
+
+def test_one_merged_again_leaves_its_lines_as_written_and_marked():
+    bad = reply(english(*MERGED, starts=MERGED_STARTS))
+    good = reply(english('Invented honey cake', 'flour', starts=HEBREW_STARTS[:2]))
+    out = extractor(
+        Recorder(
+            reply(hebrew_card()),
+            bad,
+            good,
+            reply(english('eggs', starts=HEBREW_STARTS[2:3])),
+            reply('{}'),
+            reply('{}'),
+            reply('{}'),
+        )
+    ).extract(HEBREW)
+    [recipe] = json.loads(out.text)['recipes']
+    assert recipe['ingredient_groups'][0]['lines'] == ['2 כוסות flour', '3 ביצים', '100 גרם דבש']
+    assert recipe['unsure'] == ['ingredient_groups.0.lines.1', 'ingredient_groups.0.lines.2', 'steps.0']
+    assert out.note.startswith('3 of 5 texts were left in Hebrew')
+
+
+def test_a_translation_that_fails_keeps_what_was_read():
+    recorder = Recorder(reply(hebrew_card()), httpx.Response(503, json={'error': 'busy'}))
+    out = extractor(recorder).extract(HEBREW)
+    read = json.loads(out.text)
+    assert read['recipes'][0]['ingredient_groups'][0]['lines'] == ['2 כוסות קמח', '3 ביצים', '100 גרם דבש']
+    assert read['source_language'] is None  # nothing was translated, so nothing says it was
+    assert out.note.startswith('The translation stopped: The local model is busy')
+
+
+def test_an_english_reading_is_not_translated():
     recorder = Recorder(reply())
-    extractor(recorder).extract(ModelDocument('text', 'text/plain', text=TEXT.text, translate=True))
-    body = recorder.body()
-    assert body['format'] == model_draft.TRANSLATING_OUTPUT_SCHEMA
-    assert body['messages'] == [
-        {'role': 'system', 'content': model_draft.TRANSLATING_SYSTEM_PROMPT},
-        {'role': 'user', 'content': f'{TEXT.text}\n\n{model_draft.TRANSLATING_USER_INSTRUCTION}'},
-    ]
+    out = extractor(recorder).extract(ModelDocument('text', 'text/plain', text=TEXT.text, translate=True))
+    assert len(recorder.requests) == 1 and 'source_language' not in json.loads(out.text)
+
+
+def test_with_translation_off_a_hebrew_reading_stays_as_written():
+    recorder = Recorder(reply(hebrew_card()))
+    out = extractor(recorder).extract(ModelDocument('text', 'text/plain', text=HEBREW.text))
+    assert len(recorder.requests) == 1
+    assert json.loads(out.text)['recipes'][0]['title'] == 'עוגת דבש מומצאת'
+
+
+# ---- two models (#442) ----
+
+
+def test_pictures_go_to_the_image_model_and_text_to_the_text_model():
+    answer = reply(english('Invented honey cake', 'flour', 'eggs', 'honey', 'Bake 40 minutes at 180°.'))
+    recorder = Recorder(reply(hebrew_card()), answer, reply())
+    model = extractor(recorder, text_model='gemma')
+    scan = ModelDocument('scan', 'application/pdf', pages=(b'page one', b'page two'), translate=True)
+    assert model.extract(scan).model == 'llava'  # the one that read it
+    assert model.extract(TEXT).model == 'gemma'
+    assert [recorder.body(n)['model'] for n in range(3)] == ['llava', 'gemma', 'gemma']
+    user = recorder.body(0)['messages'][1]
+    assert user['content'].startswith(local_reading.PAGES_INSTRUCTION)
+    assert user['images'] == [base64.b64encode(page).decode() for page in scan.pages]
+
+
+def test_a_text_model_not_installed_is_stood_in_for_by_the_image_model_and_said():
+    missing = httpx.Response(404, json={'error': "model 'gemma' not found"})
+    recorder = Recorder(missing, reply())
+    out = extractor(recorder, text_model='gemma').extract(TEXT)
+    assert [recorder.body(n)['model'] for n in range(2)] == ['gemma', 'llava']
+    assert out.model == 'llava'
+    assert out.note == (
+        'The text model gemma is not on this PC, so llava read or translated the text instead; `ollama pull gemma` '
+        'installs it.'
+    )
+
+
+def test_an_image_model_not_installed_is_never_stood_in_for():
+    # A text model may not see pictures, or see them too small to read amounts.
+    missing = httpx.Response(404, json={'error': "model 'llava' not found"})
+    recorder = Recorder(missing)
+    with pytest.raises(ExtractionFailedError, match='ollama pull llava'):
+        extractor(recorder, text_model='gemma').extract(PNG)
+    assert len(recorder.requests) == 1
+
+
+# ---- answers that go wrong (#442) ----
+
+
+def stream(*chunks: dict) -> httpx.Response:
+    return httpx.Response(200, content=b''.join(json.dumps(chunk).encode() + b'\n' for chunk in chunks))
+
+
+def said(content: str, **extra) -> dict:
+    return {'message': {'role': 'assistant', 'content': content}, 'done': False} | extra
+
+
+def test_the_answer_is_put_together_from_the_pieces_it_comes_in():
+    text = card()
+    last = {'done': True, 'done_reason': 'stop', 'prompt_eval_count': 5, 'eval_count': 7}
+    out = extractor(Recorder(stream(said(text[:40]), said(text[40:]), last))).extract(PNG)
+    assert json.loads(out.text)['recipes'][0]['title'] == 'Invented honey cake'
+    assert (out.input_tokens, out.output_tokens) == (5, 7)
+
+
+def test_an_answer_that_repeats_itself_is_given_up_long_before_its_limit():
+    sent = []
+
+    def endless():
+        for n in range(100_000):
+            sent.append(n)
+            yield json.dumps(said(f'"{n} g invented flour, sifted twice", ')).encode() + b'\n'
+
+    with pytest.raises(ExtractionFailedError, match='stuck repeating itself') as caught:
+        extractor(Recorder(httpx.Response(200, content=endless()))).extract(PNG)
+    assert caught.value.kind == 'failed'
+    assert len(sent) < 1_000
+
+
+def test_an_answer_of_thinking_alone_is_an_error_naming_the_model():
+    thinking = {'message': {'role': 'assistant', 'content': '', 'thinking': 'Let me see'}, 'done': False}
+    cut = {'message': {'role': 'assistant', 'content': ''}, 'done': True, 'done_reason': 'length'}
+    for chunks in ((thinking, cut), (cut,), (thinking, cut | {'done_reason': 'stop'})):
+        with pytest.raises(ExtractionFailedError, match='llava spent its whole answer thinking'):
+            extractor(Recorder(stream(*chunks))).extract(PNG)
+
+
+def test_an_error_in_the_middle_of_an_answer_is_a_failure_without_its_words():
+    with pytest.raises(ExtractionFailedError) as caught:
+        extractor(Recorder(stream(said('{"recipes"'), {'error': 'SECRET internal'}))).extract(PNG)
+    assert caught.value.kind == 'failed' and 'SECRET' not in str(caught.value)
+
+
+def test_the_time_limit_is_for_the_whole_reading():
+    # 120 s in all: 50 s go by at each look at the clock, so the answer runs out of time among its pieces.
+    now = iter(range(0, 10_000, 50))
+    chunks = [said('{"recipes": [')] * 10
+    with pytest.raises(ExtractionFailedError, match='did not finish within 120 s'):
+        extractor(Recorder(stream(*chunks)), clock=lambda: float(next(now))).extract(PNG)
+
+
+def test_a_stall_late_in_an_answer_cannot_take_the_time_limit_again():
+    # httpx limits each wait on its own. Here the answer starts, then says nothing more for far longer than the limit.
+    over = threading.Event()
+
+    def stalls():
+        yield json.dumps(said('{"recipes": [')).encode() + b'\n'
+        over.wait(20)
+
+    client = httpx.Client(transport=httpx.MockTransport(Recorder(httpx.Response(200, content=stalls()))))
+    model = OllamaExtractor(model='llava', host='http://127.0.0.1:11434', timeout_s=0.5, http_client=client)
+    start = time.monotonic()
+    try:
+        with pytest.raises(ExtractionFailedError, match='did not finish within 0.5 s'):
+            model.extract(PNG)
+        assert time.monotonic() - start < 10
+    finally:
+        over.set()
+
+
+def test_an_answer_with_a_line_lost_or_no_end_is_a_failure():
+    # "25 g" with its 5 lost is 2 g.
+    end = json.dumps({'done': True, 'done_reason': 'stop'})
+    first, second = json.dumps(said('{"recipes": "2')), json.dumps(said('5 g"}'))
+    for lines in ((first, second[:20], end), (first, '[]', end), (first, second)):
+        answer = httpx.Response(200, content='\n'.join(lines).encode())
+        with pytest.raises(ExtractionFailedError, match='did not arrive whole') as caught:
+            extractor(Recorder(answer)).extract(PNG)
+        assert caught.value.kind == 'failed'
+
+
+@pytest.mark.parametrize('name', ['invented:cloud', 'invented:120b-cloud', 'Invented:120B-Cloud', 'you/invented:cloud'])
+@pytest.mark.parametrize('setting', ['RECIPEASY_OLLAMA_MODEL', 'RECIPEASY_OLLAMA_TEXT_MODEL'])
+def test_a_model_on_ollama_s_own_servers_is_refused(name, setting, monkeypatch):
+    # Asked at the local address, Ollama sends what such a model reads to its servers.
+    from pydantic import ValidationError
+
+    from recipeasy.config import Settings
+
+    monkeypatch.setenv(setting, name)
+    with pytest.raises(ValidationError, match='not on this PC'):
+        Settings()
+
+
+def test_a_model_here_with_cloud_in_its_name_is_not_refused(monkeypatch):
+    from recipeasy.config import Settings
+
+    monkeypatch.setenv('RECIPEASY_OLLAMA_MODEL', 'cloudy:7b')
+    assert Settings().ollama_model == 'cloudy:7b'
+
+
+def test_a_scan_of_too_many_pages_is_refused_unsent():
+    model = extractor(Recorder())
+    model.check(ModelDocument('scan', 'application/pdf', pages=(b'x',) * 10))
+    with pytest.raises(DocumentRefusedError, match='11 scanned pages; the local model takes at most 10'):
+        model.check(ModelDocument('scan', 'application/pdf', pages=(b'x',) * 11))
+
+
+def test_both_models_and_the_time_limit_come_from_the_settings(monkeypatch):
+    from recipeasy.config import Settings
+    from recipeasy.services.model_extraction import build_extractor
+
+    monkeypatch.setenv('RECIPEASY_EXTRACT_PROVIDER', 'ollama')
+    model = build_extractor(Settings())
+    assert (model.model, model.text_model, model._timeout_s) == ('qwen2.5vl:7b', 'gemma3:12b', 1800)
+    monkeypatch.setenv('RECIPEASY_OLLAMA_MODEL', 'one-for-both')
+    monkeypatch.setenv('RECIPEASY_OLLAMA_TEXT_MODEL', 'one-for-both')
+    monkeypatch.setenv('RECIPEASY_OLLAMA_TIMEOUT_S', '3600')
+    model = build_extractor(Settings())
+    assert (model.model, model.text_model, model._timeout_s) == ('one-for-both', 'one-for-both', 3600)
 
 
 def test_a_task_goes_with_its_own_prompt_schema_and_reply_limit():

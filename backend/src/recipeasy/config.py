@@ -1,3 +1,4 @@
+import re
 from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
@@ -12,6 +13,12 @@ if TYPE_CHECKING:
 # backend/src/recipeasy/config.py -> repo root. Paths in settings are anchored here so running from
 # `backend/` (the usual cwd for `uv run`) and from the repo root behave the same.
 REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+def is_cloud_model(name: str) -> bool:
+    """Whether Ollama would send what this model reads to its own servers, though asked at a local address: it names
+    such models "x:cloud" and "x:120b-cloud"."""
+    return re.search(r'[:-]cloud$', name.strip().casefold().removesuffix(':latest')) is not None
 
 
 class Settings(BaseSettings):
@@ -61,11 +68,17 @@ class Settings(BaseSettings):
     model_monthly_cap_usd: Decimal = Field(default=Decimal('20'), ge=0)
     model_import_cap_usd: Decimal = Field(default=Decimal('3'), ge=0)
     model_max_input_tokens: int = Field(default=200_000, ge=1)
-    # How long one model call may take before it is given up (a whole cookbook page range can take minutes).
+    # How long one call to Claude may take before it is given up (a whole cookbook page range can take minutes).
     model_timeout_s: float = Field(default=600, gt=0, le=3600)
     # The local provider: Ollama on this machine only (a model elsewhere would not be "on this PC").
     ollama_host: str = 'http://127.0.0.1:11434'
+    # Two models, since a small one is good at one of the two jobs (docs/model-extraction.md, *Quality*): reading
+    # pictures, and reading and translating text. The same name in both is one model, loaded once.
     ollama_model: str = 'qwen2.5vl:7b'
+    ollama_text_model: str = 'gemma3:12b'
+    # How long one local reading may take, all its requests together: a model too big for the graphics card runs partly
+    # on the processor, and may need many minutes.
+    ollama_timeout_s: float = Field(default=1800, gt=0, le=7200)
 
     @field_validator('anthropic_api_key', mode='before')
     @classmethod
@@ -120,6 +133,16 @@ class Settings(BaseSettings):
                 '_OUTPUT_USD (dollars per million tokens) so the cost caps can work'
             )
         return self
+
+    @field_validator('ollama_model', 'ollama_text_model')
+    @classmethod
+    def _ollama_model_on_this_machine(cls, value: str) -> str:
+        if is_cloud_model(value):
+            raise ValueError(
+                f"{value} runs on Ollama's own servers, not on this PC, so the original would leave it: "
+                'RECIPEASY_OLLAMA_MODEL and RECIPEASY_OLLAMA_TEXT_MODEL must name models that run here'
+            )
+        return value
 
     @field_validator('ollama_host')
     @classmethod

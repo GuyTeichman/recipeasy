@@ -67,6 +67,7 @@ __all__ = [
     'Transcription',
     'draft_from_recipe',
     'drafts_from_reply',
+    'language_name',
     'offer_recipes',
     'output_schema',
     'parse_reply',
@@ -376,7 +377,7 @@ class Reply:
     """A validated reply: every recipe the model found, in the document's order; none if it found none."""
 
     recipes: tuple[Transcription, ...]
-    # The language a translating reading (#294) says it translated from, as `_language` kept it; None if the reading
+    # The language a translating reading (#294) says it translated from, as `language_name` kept it; None if the reading
     # did not translate, the document was in English, or the model gave nothing that holds.
     source_language: str | None = None
 
@@ -403,7 +404,7 @@ def parse_reply(text: str, *, translated: bool = False) -> Reply:
     """A model's reply checked against `OUTPUT_SCHEMA`, strictly; ModelReplyError if it is not one.
 
     `source_language` (#294) may be there or not: it is read only when the reading was `translated`, and kept only
-    if it holds (`_language`), so it never fails a reply.
+    if it holds (`language_name`), so it never fails a reply.
     """
     if len(text) > MAX_REPLY_CHARS:
         raise ModelReplyError(f'the reply is longer than {MAX_REPLY_CHARS:,} characters')
@@ -417,7 +418,7 @@ def parse_reply(text: str, *, translated: bool = False) -> Reply:
     recipes = _keep_bases(_list(document, 'recipes', MAX_RECIPES, _recipe))
     return Reply(
         tuple(_check_variant(recipe, index, recipes) for index, recipe in enumerate(recipes)),
-        source_language=_language(document.get('source_language')) if translated else None,
+        source_language=language_name(document.get('source_language')) if translated else None,
     )
 
 
@@ -429,7 +430,7 @@ _LANGUAGE = re.compile(r"[^\W\d_]+(?:[ '-][^\W\d_]+)*")
 _NOT_A_LANGUAGE = frozenset({'none', 'null', 'unknown'})
 
 
-def _language(value: Any) -> str | None:
+def language_name(value: Any) -> str | None:
     """The language a translating model says it read (#294), or None: untrusted, so only a short language name is
     kept, capitalised, and English in any form ("British English") is none, since nothing was translated."""
     if not isinstance(value, str):
@@ -457,6 +458,7 @@ def _recipe(value: Any, where: str) -> Transcription:
         f'{where}.',
         optional=('photo', 'aliases', 'complete', 'step_photos'),
     )
+    value = without_method_heading(value)
     groups = _list(value, 'ingredient_groups', MAX_GROUPS, _group, where)
     if sum(len(group.lines) for group in groups) > draft_schema.MAX_LINES:
         raise ModelReplyError(f'{where}.ingredient_groups: must hold at most {draft_schema.MAX_LINES} lines in all')
@@ -467,6 +469,7 @@ def _recipe(value: Any, where: str) -> Transcription:
     if variant_of is not None and (isinstance(variant_of, bool) or not isinstance(variant_of, int)):
         raise ModelReplyError(f'{where}.variant_of: must be a whole number')
     steps = tuple(_list(value, 'steps', draft_schema.MAX_STEPS, _text, where))
+    steps = without_numbers(steps, cut=value['starts_before_document'] is True)
     step_photos, step_photo_problems = _step_photos(value.get('step_photos'), len(steps))
     return Transcription(
         kind=kind,
@@ -495,6 +498,55 @@ def _recipe(value: Any, where: str) -> Transcription:
         step_photos=step_photos,
         step_photo_problems=step_photo_problems,
     )
+
+
+_METHOD_HEADING = re.compile(
+    r'\s*(?:method(?: of preparation)?|preparation(?: method| steps)?|instructions|directions|steps'
+    r'|(?:אופן|הוראות|דרך|שלבי) ה?הכנה|ה?הכנה)\s*:?\s*',
+    re.IGNORECASE,
+)
+
+
+def without_method_heading(recipe: dict[str, Any]) -> dict[str, Any]:
+    """A recipe of a reply without a first step that is only the heading over them all ("Method:"), and with what names
+    a step by its place moved along. A heading of a part ("For the dough:") says something, and stays."""
+    steps = recipe.get('steps')
+    if not isinstance(steps, list) or len(steps) < 2 or not isinstance(steps[0], str):
+        return recipe
+    if _METHOD_HEADING.fullmatch(steps[0]) is None:
+        return recipe
+    recipe = recipe | {'steps': steps[1:]}
+    if isinstance(unsure := recipe.get('unsure'), list):
+        moved = {f'steps.{at}': f'steps.{at - 1}' for at in range(1, len(steps))}
+        recipe['unsure'] = [
+            moved.get(path, path) if isinstance(path, str) else path for path in unsure if path != 'steps.0'
+        ]
+    for name in ('step_uses', 'step_photos'):
+        if isinstance(entries := recipe.get(name), list):  # one of the heading itself gets -1, no step, and is dropped
+            recipe[name] = [
+                entry | {key: entry[key] - 1 for key in ('step', 'uses') if _index(entry.get(key))}
+                if isinstance(entry, dict)
+                else entry
+                for entry in entries
+            ]
+    return recipe
+
+
+_STEP_NUMBER = re.compile(r'\s*(\d{1,2})\s*[.)]\s+(?=\S)')
+
+
+def without_numbers(steps: tuple[str, ...], *, cut: bool = False) -> tuple[str, ...]:
+    """The steps without the numbers the document gives them, where every one has its own, in order: the app numbers
+    them itself. From 1, or from any number in a recipe `cut` off at the start; a gap keeps them all, since it may be
+    a step the model missed."""
+    numbers = [_STEP_NUMBER.match(step) for step in steps]
+    if not steps or None in numbers:
+        return steps
+    given = [int(number[1]) for number in numbers]
+    first = given[0] if cut else 1
+    if given != list(range(first, first + len(steps))):
+        return steps
+    return tuple(step[number.end() :] for step, number in zip(steps, numbers, strict=True))
 
 
 def _step_photos(value: Any, steps: int) -> tuple[tuple[StepPhotoBox, ...], tuple[str, ...]]:

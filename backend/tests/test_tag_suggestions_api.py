@@ -106,6 +106,12 @@ def test_a_local_model_costs_nothing_and_leaves_no_ledger_row(client, app):
     assert rows(app) == []
 
 
+def test_the_model_named_is_the_one_that_takes_text(client, app):
+    app.state.extractor = FakeExtractor(provider='ollama', local=True)
+    app.state.extractor.text_model = 'invented-words'
+    assert client.get(ESTIMATE).json()['model'] == 'invented-words'
+
+
 def test_only_a_type_tag_takes_a_recipe_off_the_untagged_shelf(client):
     make(client, 'Invented cake', ('Cakes', 'type'))
     make(client, 'Invented curd', ('Curds', 'type'), ('French', 'cuisine'))

@@ -115,33 +115,115 @@ sent.
 
 ## Turning it on: a local model (Ollama)
 
-A model on this PC reads photos and text. Nothing leaves the machine and nothing is charged, so the cost caps
-don't apply. It is slower than Claude and reads messy cards less well.
+Models on this PC read photos, PDFs and text. Nothing leaves the machine and nothing is charged, so the cost caps
+don't apply. It is slower than Claude, usually minutes a recipe, and it misreads more: **check every amount against the
+original** (see *Quality* below).
 
-1. Install [Ollama](https://ollama.com) and pull a vision model, for example `ollama pull qwen2.5vl:7b`.
-2. In `.env`: `RECIPEASY_EXTRACT_PROVIDER=ollama`, and `RECIPEASY_OLLAMA_MODEL=` the model you pulled
-   (default `qwen2.5vl:7b`).
-3. Optionally `RECIPEASY_OLLAMA_HOST` (default `http://127.0.0.1:11434`). It must be on this machine
+1. Install [Ollama](https://ollama.com) and pull two models, one that reads pictures and one that reads and translates
+   text: `ollama pull qwen2.5vl:7b` and `ollama pull gemma3:12b`. Each fits a graphics card with 12 GB.
+2. In `.env`: `RECIPEASY_EXTRACT_PROVIDER=ollama`.
+3. For other models, `RECIPEASY_OLLAMA_MODEL` (pictures) and `RECIPEASY_OLLAMA_TEXT_MODEL` (text). One model that does
+   both can be named in both: it is then loaded once. A model that runs on Ollama's own servers (its name ends in
+   `:cloud` or `-cloud`) is refused, and the server doesn't start: Ollama would send the original there. Don't name a
+   copy of one under another name, which Recipeasy can't tell. Pick models that can answer without thinking first. The app asks
+   them not to think, but some do anyway, spend the whole answer on it and write nothing, which fails with a message
+   that says so.
+4. Optionally `RECIPEASY_OLLAMA_HOST` (default `http://127.0.0.1:11434`). It must be on this machine
    (`127.0.0.1`, `localhost` or `[::1]`, any port). The server refuses to start otherwise, because the app tells
    you the original never leaves this PC.
-4. Restart Recipeasy.
+5. Restart Recipeasy.
 
-What is sent, to Ollama only: a photo as stored (metadata stripped), or a page's readable text or typed text,
-cleaned and inside `<document>` delimiters. The same fixed system instruction and JSON shape go with it, with no
-tools. **A PDF is refused**, with a reason, before anything is sent: Ollama's vision models read images, and
-turning a PDF into page images would mean rendering an untrusted file here. Read PDFs with Claude, or import a
-photo of each page.
+If the text model isn't installed, the picture model does its work, and the draft says so. The
+other way round it is never done: a text model may see a page too small to read its amounts.
+
+What is sent, to Ollama only: a photo as stored (metadata stripped), a PDF's pages (below), or a page's readable text
+or typed text, cleaned and inside `<document>` delimiters. A fixed system instruction and JSON shape go with it, with
+no tools. They are shorter than Claude's: a small model does worse the more it is asked, so it isn't asked for the dish
+photo, step photos, other names or which steps use which. Its reply goes through the same parser and checks as
+Claude's.
+
+**PDFs.** A PDF is never rendered. The isolated worker that splits long PDFs reads it, and it goes in one of two ways:
+
+- **every page is a scan**, one upright picture over nearly the whole page: the pictures are sent, up to 10. Text a
+  scanner hid behind the picture is ignored;
+- **every page has text**: the text is sent, not the pictures. If the PDF has any picture, even a tiny one, the draft
+  says that what is written only in them is missing, a fraction perhaps.
+
+Blank pages are left out. Anything else is refused with a reason and nothing is sent: a PDF that is partly scans and
+partly text, a page that is neither, a turned scan. Text a scanner recognised, hidden behind or under the picture, never
+counts as a page's text, so a scan with a page number stamped on it, or made of several strips, is refused too. So is a
+PDF with a character it gives no meaning for on a line with a number or a unit, because that is often a fraction, and
+"1½ cups" would read "1 cups". Elsewhere such a character is an icon, and left out. So is a PDF whose text is in
+Hebrew or another right-to-left script, because a PDF doesn't keep the order of such text and its amounts could end up
+on the wrong ingredient. Import the web page by its address, or photos of the pages. A scan in Hebrew is fine.
+
+Some fractions in a text PDF can still be lost with nothing to show for it: one drawn as lines, one whose font gives it
+the wrong character, or a small ½ set as separate figures that come out as "1 2". One that comes out as 11/2, which 1½
+does, is marked unsure. An amount of one lost sign alone, before a word that is no unit ("½ onion"), comes out with no
+amount. A scanner's text drawn in white, on a page that is not one picture, is taken for the page's own. Compare the
+amounts with the PDF.
+
+**Ingredients broken over rows.** A narrow column breaks one ingredient over several rows, and a model may copy each row
+as an ingredient. Recipeasy joins two of them only where the second can't stand alone, such as "(9 oz / 250g)" or
+"melted and cooled" after a comma, or the first can't end there, as after "or". Otherwise they stay two lines, for you to
+join: a wrong join would hide an ingredient. A joined line with two amounts or none is marked unsure, and so is one that
+starts with a sign that is no number, a fraction the model could not read.
+
+**Translation.** With *Translate imported recipes into English* on, a local model first copies the recipe in its own
+language. If that isn't English, the text model then translates it piece by piece, and Recipeasy checks each piece:
+
+- an ingredient's amount and unit are held back and never sent to be translated;
+- the model must return every piece once, under its number and repeating how it starts, or the whole answer is dropped:
+  a small model sometimes merges two lines, which would put each later name on another line's amount. The answer is
+  asked for once more, in two halves;
+- the numbers in a piece, in digits or in words, are compared with the original's, each with the unit after it (weights,
+  volumes, times, temperatures, lengths) and, among those of one kind, in the same order. An ingredient's egg size must
+  match too, and one given as a letter is written out ("3 L eggs" would be read as 3 litres);
+- a piece that doesn't pass, or that is still not in Latin letters, keeps its original words and is marked unsure. The
+  draft says how many were kept;
+- a piece with fewer sentences than its original, or much shorter, may have lost one, and is refused;
+- each refused piece is asked for once more, sentence by sentence, every sentence under a number of its own so that none
+  can be left out unseen;
+- if the translation fails half way, what was read is kept.
+
+**The wording is not checked**, only numbers, units, sentences and length, and the draft says so. A wrong ingredient name can still get through, and so can two names
+swapped within one step ("200 g sugar and 100 g flour" for flour and sugar). Number words are understood in Hebrew and,
+less fully, in French, German, Spanish and Italian. In another language more pieces keep their original.
 
 Limits instead of caps:
-- `RECIPEASY_MODEL_TIMEOUT_S` (default 600 s a reading).
-- Photos up to 10 MiB, and text up to 40 000 characters.
-- A context of 32 768 tokens, asked for on each reading: Ollama's default is 4 096 on most PCs, and it drops what doesn't fit without saying so. A larger context needs more memory, so a small graphics card may run the model slowly or on the processor.
+- `RECIPEASY_OLLAMA_TIMEOUT_S` (default 1 800 s, at most 7 200) for one whole reading, its translation included. A model
+  too big for the graphics card runs partly on the processor and may need it.
+- Photos and scanned pages up to 10 MiB each, and text up to 40 000 characters. A longer original is refused, not split.
+- A context of 32 768 tokens, asked for on each request: Ollama's default is 4 096 on most PCs, and it drops what doesn't fit without saying so. A larger context needs more memory, so a small graphics card may run the model slowly or on the processor.
 - A reading that fills the context fails ("too long for the local model"), and nothing is kept: part of a recipe would pass for all of it.
+- A reply that starts repeating itself, or that doesn't arrive whole, is stopped, and nothing is kept.
 
 Failures:
 - If Ollama isn't running, the reading fails with "is Ollama running?".
-- If the model isn't pulled, it says to run `ollama pull <model>`.
+- If the picture model isn't pulled, it says to run `ollama pull <model>`.
 - If Ollama is busy, try again.
+
+### Quality
+
+Tried on a 12 GB graphics card with the two default models, on seven scanned recipes from one printed book and two
+Hebrew web pages. That is a small sample, and other books and cards may do better or worse.
+
+- **Amounts on scans can't be trusted.** Of 48 ingredient lines, 40 came back exactly right. Most of the wrong ones were
+  small fractions, such as ⅓ or ¼ read as ½. On one blurred, curved page half the lines were wrong, one of them a weight in
+  grams. No model or way of sending the pages that was tried read small fractions reliably.
+- **A weight beside the amount helps.** On the six clear scans every weight was right, and Recipeasy uses the weight when a line has
+  both ("⅓ cup (66 g)"). A misread spoon of salt or yeast has no weight beside it, and nothing about it looks wrong.
+  So every amount that rests on a fraction, read from a picture and without a weight, is marked unsure, and every step
+  with a fraction in it.
+- **Steps were good:** all of them, in order, on every scan.
+- **Hebrew web pages were read well:** in the one tried from start to finish, every amount and unit was right, and the
+  English was right too. A Hebrew scan has not been measured. The translation request has since changed (each piece now
+  repeats how it starts), and the new form has not been measured.
+- **Time:** 6 to 36 seconds a scanned recipe, and up to three minutes for a Hebrew page read and translated. Loading a
+  model adds to that.
+
+If the original gives no weights, compare every amount with it before you save. Claude was not tried on the same pages,
+so there is no figure to set beside these.
 
 Proxies are never used for the local model, whatever the environment or the system says. Neither are redirects. The request goes straight to the loopback address.
 
@@ -173,7 +255,7 @@ original", with a link to the original; the note is never saved with the recipe.
 recipe as written, in its own language, exactly as before. The setting changes only later readings, and is kept in
 an export.
 
-Only the model translates. A page read from its recipe data or its text, and pasted text, are drafted by Recipeasy's
+Only a model translates. A local one does it in a pass of its own (*Turning it on: a local model*). A page read from its recipe data or its text, and pasted text, are drafted by Recipeasy's
 own rules in the page's language; while the setting is on, their review says so, and **Read again with …**
 translates it. An export you import is your own library, and is never translated.
 
@@ -231,6 +313,9 @@ Reading the page with the model leaves them on the same steps when it finds one 
 were imported. If you changed, moved or replaced a step first, or the page was already read once, they are on no step,
 for you to place.
 
+Where a document numbers all its steps in order ("1. Heat the oven"), the numbers are left out, whichever model read it:
+Recipeasy numbers the steps itself. So is a first step that is only the heading over them ("Method:").
+
 **Settings** has a *Reading imports with a model* line: which model reads imports and, for Claude, this month's
 spend against the cap. Both come from `GET /api/model-usage` and `GET /api/imports/{id}/extract/estimate`.
 
@@ -278,8 +363,8 @@ without sending anything.
 whole either:
 
 - Recipeasy splits it with pypdf, in a separate Python process with a time limit and a 256 MiB limit on what it
-  writes. On Linux and macOS that process also gets memory and CPU limits. This is the only time Recipeasy opens
-  a PDF. A PDF it can't open, an encrypted one, one with no pages, or one over 2 000 pages is refused. The work
+  writes. On Linux and macOS that process also gets memory and CPU limits. Recipeasy opens a PDF only there: for this,
+  to cut a photo from it, and to read it for a local model. A PDF it can't open, an encrypted one, one with no pages, or one over 2 000 pages is refused. The work
   files sit in the data dir only while it runs; any a crash leaves are removed at the next start.
 - The parts are as few and as even as the limits allow. Each part shares its last page with the next, so a
   recipe that runs across that page is whole in one of them.
