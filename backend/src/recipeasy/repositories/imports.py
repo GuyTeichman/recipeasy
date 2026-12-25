@@ -267,7 +267,14 @@ def original_paths(conn: sqlite3.Connection) -> set[str]:
     return {row[0] for row in conn.execute('SELECT original_path FROM import_job')}
 
 
-def update_draft(conn: sqlite3.Connection, job_id: str, document: Any, *, updated_at: str | None = None) -> None:
+def update_draft(
+    conn: sqlite3.Connection,
+    job_id: str,
+    document: Any,
+    *,
+    updated_at: str | None = None,
+    model_read_at: str | None = None,
+) -> None:
     """Replace a job's draft with `document`, validated and cleaned; any raw extractor output is dropped.
 
     InvalidFieldError where the draft breaks the schema; ConflictError once the job is saved; UnreadableError if
@@ -278,6 +285,9 @@ def update_draft(conn: sqlite3.Connection, job_id: str, document: Any, *, update
 
     With `updated_at`, the version the edit began from: ImportChangedError if the draft was stored since, unless it is
     this very draft (sent again, its first answer lost), which is left as it is.
+
+    `model_read_at` is the reading the draft goes on from, '' for none (#465; None: not said). When another ended since,
+    who read the stored draft is not who read this one: that is cleared, as only the last reading's name is known.
 
     A note beside the draft (lines of the text it left out) stays, as it is still true; why there was no draft goes.
     """
@@ -297,6 +307,8 @@ def update_draft(conn: sqlite3.Connection, job_id: str, document: Any, *, update
             raise _changed(job_id)
         note = row['draft_problem'] if row['draft'] is not None else None
         _set_draft(conn, job_id, dump_draft(draft), DRAFT_VERSION, None, note)
+        if model_read_at is not None and model_read_at != (row['model_extracted_at'] or ''):
+            set_read_by(conn, job_id, None)
 
 
 def _changed(job_id: str) -> ImportChangedError:

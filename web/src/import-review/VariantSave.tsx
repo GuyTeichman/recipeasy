@@ -294,6 +294,7 @@ export function SaveAsVariant({
       against:
         draft === null || base === '' ? null : base === 'linked' ? {} : { base_recipe_id: base },
       stored: choices.pairs,
+      tags: choices.tags,
     },
   ]);
   if (draft === null || proposal === undefined) return null;

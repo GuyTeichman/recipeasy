@@ -91,6 +91,39 @@ describe('a variant whose base is saved already', () => {
     expect(section()).toHaveTextContent('Not saved on the variant: the notes.');
   });
 
+  it('creates a tag read from the source only once the cook asks for it (#448)', async () => {
+    const draft = { ...lemonDraft(), tags: [{ name: 'Citrus thing', kind: 'other' as const }] };
+    const missing = {
+      part: 'tag' as const,
+      index: null,
+      reason: 'new_tag' as const,
+      message: 'no tag "Citrus thing" yet: to add it, press "Create tag"',
+      field: 'Citrus thing',
+    };
+    const calls = fakeApi(
+      savedBase({
+        'GET /api/tags': () => [200, []],
+        'GET /api/imports/j-lemon': () => [200, job('j-lemon', draft)],
+        'POST /api/imports/j-lemon/variant-proposal': (body) => {
+          const asked = (body as { create_tags?: string[] }).create_tags ?? [];
+          return [200, onSaved({ problems: asked.length > 0 ? [] : [missing], new_tags: asked })];
+        },
+      }),
+    );
+    const { router } = renderApp('/imports/j-lemon');
+    expect(await screen.findByText(/No tag "Citrus thing" yet/)).toBeInTheDocument();
+    expect(saveButton()).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create tag “Citrus thing”' }));
+    await waitFor(() => expect(saveButton()).toBeEnabled());
+    expect(within(section()).queryByText(/No tag/)).toBeNull();
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-sponge'));
+    expect(
+      calls.find((c) => c.path === '/api/imports/j-lemon/save-as-variant')?.body,
+    ).toMatchObject({ create_tags: ['Citrus thing'] });
+  });
+
   it('cannot be saved until the cook has checked what it leaves out', async () => {
     const calls = fakeApi(savedBase());
     const { router } = renderApp('/imports/j-lemon');
@@ -115,6 +148,7 @@ describe('a variant whose base is saved already', () => {
       name: 'Lemon sponge',
       operations: lemonProposal().operations,
       updated_at: LEMON_AT,
+      create_tags: [],
     });
   });
 
@@ -309,6 +343,12 @@ describe('a variant whose base is still in review (#378)', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/imports/j-base'));
     const last = calls.filter((c) => c.method === 'PUT').at(-1)?.body as Draft;
     expect(last.tags?.map((t) => t.name)).toContain('Citrus thing');
+    // And the base's page has it created with the variant (#448).
+    await waitFor(() =>
+      expect(
+        calls.findLast((c) => c.path === '/api/imports/j-lemon/variant-proposal')?.body,
+      ).toMatchObject({ base_import_id: 'j-base', create_tags: ['Citrus thing'] }),
+    );
   });
 
   it('keeps what is typed by itself', async () => {

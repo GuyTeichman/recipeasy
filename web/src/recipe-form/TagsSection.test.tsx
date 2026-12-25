@@ -4,6 +4,7 @@ import type { RecipeReplace, TagNodeOut } from '../api/generated/recipeasy.schem
 import { UNITS } from '../test/units';
 import { emptyDraft, type TagDraft } from './draft';
 import { RecipeForm } from './RecipeForm';
+import type { NewTags } from './TagsSection';
 import type { KnownTags } from './useKnownTags';
 
 const TAGS: TagNodeOut[] = [
@@ -19,7 +20,11 @@ const draftTag = (name: string, kind: TagDraft['kind'] = 'type'): TagDraft => ({
   kind,
 });
 
-function renderTags(tags: TagDraft[] = [], knownTags: KnownTags | undefined = KNOWN) {
+function renderTags(
+  tags: TagDraft[] = [],
+  knownTags: KnownTags | undefined = KNOWN,
+  newTags?: NewTags,
+) {
   const onSubmit = vi.fn<(body: RecipeReplace) => Promise<void>>(async () => {});
   const form = (known: KnownTags | undefined) => (
     <RecipeForm
@@ -29,6 +34,7 @@ function renderTags(tags: TagDraft[] = [], knownTags: KnownTags | undefined = KN
       onSubmit={onSubmit}
       submitLabel="Save"
       knownTags={known}
+      newTags={newTags}
     />
   );
   const { rerender } = render(form(knownTags));
@@ -293,5 +299,50 @@ describe('the tag box (#316)', () => {
     expect(box()).toHaveValue('French');
     expect(box()).toHaveFocus();
     expect(list()).toBeNull();
+  });
+});
+
+describe('a form told which new tags the cook asks to create (#448)', () => {
+  const asks = (onlyAsked: boolean, asked: string[] = []) => ({
+    onlyAsked,
+    has: (name: string) => asked.includes(name),
+    ask: vi.fn<(name: string) => void>(),
+    forget: vi.fn<(name: string) => void>(),
+  });
+
+  it('is told of one typed and created, and not of one there is', () => {
+    const newTags = asks(true);
+    renderTags([draftTag('')], KNOWN, newTags);
+    type('Citrus thing');
+    create('Citrus thing');
+    expect(newTags.ask.mock.calls).toEqual([['Citrus thing']]);
+    type('French');
+    expect(newTags.forget).toHaveBeenLastCalledWith('Citrus thing');
+    expect(newTags.ask).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not told while whether the tag is new is not known', () => {
+    const newTags = asks(true);
+    renderTags([draftTag('')], { ...KNOWN, complete: false }, newTags);
+    type('Citrus thing');
+    fireEvent.click(screen.getByRole('button', { name: 'Use tag “Citrus thing”' }));
+    expect(box()).toHaveValue('Citrus thing');
+    expect(newTags.ask).not.toHaveBeenCalled();
+  });
+
+  it('offers to create one already on the form, until asked for', () => {
+    const newTags = asks(true, ['Picnic']);
+    renderTags([draftTag('Citrus thing'), draftTag('Picnic'), draftTag('Cakes')], KNOWN, newTags);
+    expect(screen.getAllByRole('button', { name: /^Create tag/ })).toHaveLength(1);
+    create('Citrus thing');
+    expect(newTags.ask.mock.calls).toEqual([['Citrus thing']]);
+    expect(box()).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove tag 2' }));
+    expect(newTags.forget.mock.calls).toEqual([['Picnic']]);
+  });
+
+  it('offers nothing where every new tag is created anyway', () => {
+    renderTags([draftTag('Citrus thing')], KNOWN, asks(false));
+    expect(screen.queryByRole('button', { name: /^Create tag/ })).toBeNull();
   });
 });
