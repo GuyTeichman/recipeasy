@@ -53,12 +53,14 @@ told `proxy_set_header Host $http_host;`, and then every save is refused as comi
 ### Names it answers to
 
 A web page can point a name of its own at your machine and so pass for Recipeasy in your browser. So Recipeasy refuses
-a name it doesn't know, with a page that says "Recipeasy does not answer to the name …" (status 400). Nothing on this page needs a
+a name it doesn't know, with the message "Recipeasy does not answer to the name …" (status 400). Nothing on this page needs a
 setting for it. It answers to `localhost`, any IP address, a machine name without dots, and names ending in `.ts.net`,
 `.local`, `.home.arpa` or `.internal`; to any name through a proxy that listens on another port than Recipeasy's; and to
 any name at all with the mkcert fallback, where the browser checks the name against the certificate. If you open it
 over plain HTTP, on its own port, under another name (`http://recipes.example.com:8321`), put that name in
-`RECIPEASY_ALLOWED_HOSTS` (`recipes.example.com`, without `http://` or the port) and restart it.
+`RECIPEASY_ALLOWED_HOSTS` (`recipes.example.com`, without `http://` or the port) and restart it. The same goes for a
+proxy in front of a Recipeasy that itself runs on port 80: the browser's address then names no port, which reads as
+Recipeasy's own.
 
 ## The log
 

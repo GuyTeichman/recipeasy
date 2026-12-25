@@ -127,3 +127,23 @@ def test_the_setting_may_be_unset_or_empty(monkeypatch, value):
     if value is not None:
         monkeypatch.setenv('RECIPEASY_ALLOWED_HOSTS', value)
     assert Settings(_env_file=None).allowed_hosts == ()
+
+
+def test_a_request_without_a_host_is_answered(data_dir):
+    """A script speaking HTTP/1.0 sends none; every browser sends one. The test client always does, so take it off."""
+    app = create_app(data_dir=data_dir)
+
+    async def without_host(scope, receive, send):
+        if scope['type'] == 'http':
+            scope = {**scope, 'headers': [(k, v) for k, v in scope['headers'] if k != b'host']}
+        await app(scope, receive, send)
+
+    assert TestClient(without_host, base_url=HERE).get('/api/health').status_code == 200
+
+
+def test_the_name_is_checked_before_the_body_is_measured(data_dir):
+    client = TestClient(create_app(data_dir=data_dir), base_url=HERE)
+    too_big = b'x' * 20_000_000
+    assert client.post('/api/recipes', content=too_big).status_code == 413
+    refused = client.post('/api/recipes', content=too_big, headers={'Host': 'elsewhere.example:8321'})
+    assert refused.status_code == 400
