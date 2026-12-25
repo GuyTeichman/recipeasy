@@ -159,7 +159,11 @@ def test_a_reading_or_a_tag_run_must_say_which_reader(client, pc):
 def test_claude_without_credentials_says_so_and_nothing_is_sent(client, pc):
     pc.key = None
     claude, local = listed(client)
-    assert 'ant auth login' in claude['problem'] and local['problem'] is None
+    # Shown on Settings as "Not usable now: …": no setting or command in it (they are in the page's fold).
+    assert claude['problem'] == (
+        'No Claude credentials on the server: whoever runs it can sign in to Claude again or give it a key'
+    )
+    assert local['problem'] is None
     assert pc.claude_asked == []
 
 

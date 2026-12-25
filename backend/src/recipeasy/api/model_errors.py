@@ -1,5 +1,6 @@
 """A model call's refusals and failures as coded HTTP errors: the same for reading an import and suggesting tags."""
 
+import logging
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -10,6 +11,8 @@ from fastapi import Query, Request
 from recipeasy.api.errors import CodedError
 from recipeasy.domain.extractor import DocumentRefusedError, ExtractionFailedError, Extractor, Provider
 from recipeasy.services import model_budget, model_extraction
+
+log = logging.getLogger(__name__)
 
 _FAILURES = {
     'unavailable': 'model_unreachable',  # differs only in what it costs: the cook tries again either way
@@ -51,6 +54,8 @@ def model_call_errors() -> Iterator[None]:
     except DocumentRefusedError as exc:
         raise CodedError(422, 'document_refused', str(exc)) from exc
     except ExtractionFailedError as exc:
+        if exc.kind == 'auth':  # the page says it plainly; whoever runs the server needs the setting
+            log.warning('model call refused: %s', exc.for_server)
         status = 503 if exc.kind == 'busy' else 502
         headers = {'Retry-After': str(exc.retry_after_s)} if exc.retry_after_s is not None else None
         raise CodedError(status, _FAILURES[exc.kind], str(exc), headers=headers) from exc

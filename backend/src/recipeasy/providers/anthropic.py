@@ -34,7 +34,9 @@ if TYPE_CHECKING:
     import anthropic
 
 DEFAULT_MODEL = 'claude-opus-5-5'
-NO_CREDENTIALS = (
+# Plain words for Settings and an import (#389); the exact steps, for whoever runs the server, go to a command and log.
+NO_CREDENTIALS = 'No Claude credentials on the server: whoever runs it can sign in to Claude again or give it a key'
+NO_CREDENTIALS_FOR_SERVER = (
     'No Claude credentials: sign in with `ant auth login` (it lasts about 8 hours) or set RECIPEASY_ANTHROPIC_API_KEY'
 )
 NO_CREDITS = 'Claude cannot be charged: the account is out of credits or at its spend limit (see the Claude Console)'
@@ -112,7 +114,7 @@ class AnthropicExtractor:
                 api_key=self._api_key, timeout=self._timeout_s, max_retries=2, http_client=self._http_client
             )
         except anthropic.CredentialsError as exc:
-            raise ExtractionFailedError('auth', NO_CREDENTIALS) from exc
+            raise ExtractionFailedError('auth', NO_CREDENTIALS, for_server=NO_CREDENTIALS_FOR_SERVER) from exc
 
     def ready(self) -> None:
         """ExtractionFailedError if there are no credentials here for Claude. Nothing is sent, so a key that was
@@ -181,7 +183,7 @@ class AnthropicExtractor:
         try:
             counted = self._client().messages.count_tokens(messages=self._messages(document), **self._request(document))
         except anthropic.CredentialsError as exc:  # a sign-in that ran out mid-way
-            raise ExtractionFailedError('auth', NO_CREDENTIALS) from exc
+            raise ExtractionFailedError('auth', NO_CREDENTIALS, for_server=NO_CREDENTIALS_FOR_SERVER) from exc
         except anthropic.APIError as exc:
             raise _failure(exc) from exc
         return counted.input_tokens
@@ -208,7 +210,7 @@ class AnthropicExtractor:
                 )
             )
         except anthropic.CredentialsError as exc:  # a sign-in that ran out mid-way
-            raise ExtractionFailedError('auth', NO_CREDENTIALS) from exc
+            raise ExtractionFailedError('auth', NO_CREDENTIALS, for_server=NO_CREDENTIALS_FOR_SERVER) from exc
         except anthropic.APIError as exc:
             raise _failure(exc) from exc
         usage = message.usage
@@ -245,7 +247,9 @@ def _failure(exc: 'anthropic.APIError') -> ExtractionFailedError:
     if isinstance(exc, anthropic.AuthenticationError | anthropic.PermissionDeniedError):
         return ExtractionFailedError(
             'auth',
-            'Claude refused the credentials: sign in again with `ant auth login`, or check RECIPEASY_ANTHROPIC_API_KEY',
+            'Claude refused the credentials: whoever runs the server can sign in to Claude again or check its key',
+            for_server='Claude refused the credentials: sign in again with `ant auth login`, or check '
+            'RECIPEASY_ANTHROPIC_API_KEY',
         )
     # Neither ends by waiting a little, so it is not `busy`: the account is unpaid, or its spend limit is reached.
     unpaid = getattr(exc, 'status_code', None) == 402 or getattr(exc, 'type', None) == 'billing_error'

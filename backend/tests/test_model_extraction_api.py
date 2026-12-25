@@ -261,6 +261,16 @@ def test_a_failed_call_answers_with_the_reason_and_leaves_the_job_untouched(
     assert client.post(f'/api/imports/{job["id"]}/extract?reader=anthropic').status_code == 200
 
 
+def test_missing_credentials_are_said_plainly_and_with_the_setting_in_the_log(client, extractor, caplog):
+    extractor.replies = [
+        ExtractionFailedError('auth', 'No credentials on the server', for_server='Set RECIPEASY_INVENTED_KEY')
+    ]
+    job = upload(client)
+    response = client.post(f'/api/imports/{job["id"]}/extract?reader=anthropic')
+    assert response.json() == {'detail': 'No credentials on the server', 'code': 'model_auth'}
+    assert 'Set RECIPEASY_INVENTED_KEY' in caplog.text
+
+
 def test_a_busy_model_says_when_to_try_again(client, extractor):
     extractor.replies = [ExtractionFailedError('busy', 'The model is busy; try again in 30 s', retry_after_s=30)]
     job = upload(client)
