@@ -131,6 +131,10 @@ jobs:
         run: >-
           uv run --no-project --python 3.13 --with pytest==9.2.0 --with pytest-xdist==3.9.0
           pytest -q -n auto --durations 3 scripts/tests
+      # Going back ends with a restore, whose access list only Windows has.
+      - name: Who may open a restored data folder
+        if: runner.os == 'Windows'
+        run: uv run --project backend --locked pytest -q backend/tests/test_restore_permissions.py
 
   web:
     name: web

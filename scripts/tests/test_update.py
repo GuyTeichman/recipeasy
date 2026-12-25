@@ -38,6 +38,7 @@ MIGRATIONS = 'backend/src/recipeasy/db/migrations'
 OLD = 'v0.1.0'
 BAD_LOCK = 'v0.1.1'  # its uv.lock does not match, so `uv sync --locked` refuses it
 BROKEN = 'v0.1.2'  # migrates the database, then crashes
+SAME_DATABASE = 'v0.1.3'  # brings no migration
 NEW = 'v0.2.0'  # the newest release
 
 APP = '''
@@ -93,19 +94,42 @@ def backup():
     (settings.backup_dir / 'latest.txt').write_text(snapshot.name + '\\n')
 
 
+def shut_out(folder):
+    """Leave a folder as the one restored from an elevated console is to the server, without those rights: this user can
+    give it back to itself, as an administrator can, but not open a file in it."""
+    import subprocess
+    me = f"{os.environ['USERDOMAIN']}\\\\{os.environ['USERNAME']}"
+    keep = ['*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F', f'{me}:(CI)(RX,WDAC,WO)', f'{me}:(OI)(IO)(RA,RC,WDAC,WO)']
+    grants = [word for entry in keep for word in ('/grant', entry)]
+    subprocess.run(['icacls', folder, '/remove', '*S-1-3-4', *grants, '/Q'], check=True, stdout=subprocess.DEVNULL)
+    try:
+        (folder / 'recipeasy.db').read_text()
+    except PermissionError:
+        return
+    sys.exit('this test means nothing: the restored folder can be read')
+
+
 def restore():
-    import argparse
+    import argparse, tempfile
     parser = argparse.ArgumentParser()
     parser.add_argument('snapshot', type=Path)
     parser.add_argument('--data-dir', type=Path, required=True)
     parser.add_argument('--replace', action='store_true')
     args = parser.parse_args()
     manifest = json.loads((args.snapshot / 'MANIFEST.json').read_text())
+    if os.environ.get('FAKE_RESTORE_FAIL'):
+        sys.exit('the backup is damaged')
+    # As the real one up to 0.7.1: a folder made by mkdtemp, which Windows keeps closed when it is moved into place.
+    staging = Path(tempfile.mkdtemp(dir=args.data_dir.parent, prefix='.restoring-'))
+    shutil.copytree(args.snapshot, staging, dirs_exist_ok=True, copy_function=shutil.copyfile)
+    (staging / 'MANIFEST.json').unlink()
     if args.data_dir.exists():
         if not args.replace:
             sys.exit('not empty')
         args.data_dir.rename(f'{args.data_dir}.before-restore-1')
-    shutil.copytree(args.snapshot, args.data_dir)
+    staging.rename(args.data_dir)
+    if sys.platform == 'win32':
+        shut_out(args.data_dir)
     print('Restored a backup of', manifest['app_version'], 'with', VERSION)
 '''
 
@@ -115,10 +139,22 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 
 
+class Refused(ValueError):
+    # As pydantic's: its message quotes the value, `errors` leaves it out when asked to.
+    def __init__(self, name, value, why):
+        super().__init__(f'{name}: {why} [input_value={value!r}]')
+        self.found = {'loc': (name,), 'msg': why, 'input': value}
+
+    def errors(self, *, include_input=True, include_context=True):
+        return [{k: v for k, v in self.found.items() if k != 'input' or include_input}]
+
+
 class Settings:
     def __init__(self):
         lines = (ROOT / '.env').read_text(encoding='utf-8').splitlines()
         env = dict(line.split('=', 1) for line in lines)
+        if @PICKY@ and env.get('RECIPEASY_MODEL', '').endswith('-cloud'):
+            raise Refused('model', env['RECIPEASY_MODEL'], 'must run on this PC')
         self.port = int(env['RECIPEASY_PORT'])
         self.data_dir = Path(env['RECIPEASY_DATA_DIR'])
         self.backup_dir = Path(env['RECIPEASY_BACKUP_DIR']) if env.get('RECIPEASY_BACKUP_DIR') else None
@@ -168,12 +204,12 @@ def write_release(world: World, work: Path, tag: str) -> None:
     package = work / 'backend' / 'src' / 'recipeasy'
     (work / MIGRATIONS).mkdir(parents=True, exist_ok=True)
     (work / MIGRATIONS / '0001_first.sql').write_text('-- first\n')
-    if tag != OLD:
+    if tag not in (OLD, SAME_DATABASE):
         (work / MIGRATIONS / '0002_new.sql').write_text('-- new\n')
     app = APP.replace('@VERSION@', version).replace('@BROKEN@', str(tag == BROKEN))
     (package / '__init__.py').write_text(app, encoding='utf-8')
     (package / '__main__.py').write_text('from recipeasy import serve\n\nserve()\n')
-    (package / 'config.py').write_text(CONFIG, encoding='utf-8')
+    (package / 'config.py').write_text(CONFIG.replace('@PICKY@', str(tag != OLD)), encoding='utf-8')
     uv = re.search(r'\d+\.\d+\.\d+', world.run('uv', '--version', cwd=work)).group()
     (work / 'backend' / 'pyproject.toml').write_text(
         f'[project]\nname = "recipeasy"\nversion = "{version}"\nrequires-python = ">=3.11"\n'
@@ -217,7 +253,7 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> World:
     world = World(root, environment(root))
     work = root / 'work'
     world.run('git', 'init', '-q', work, cwd=root)
-    for tag in (OLD, BAD_LOCK, BROKEN, NEW):
+    for tag in (OLD, BAD_LOCK, BROKEN, SAME_DATABASE, NEW):
         write_release(world, work, tag)
     world.run('git', 'tag', 'v0.3.0-rc1', cwd=work)  # never the newest: a pre-release
     world.run('git', 'clone', '-q', '--bare', work, world.origin, cwd=root)
@@ -427,7 +463,7 @@ def test_updates_to_the_newest_release(host: Host) -> None:
     assert host.starts == ['0.1.0 on 1', '0.2.0 on 1']
     assert not host.off
     assert (host.backups / SNAPSHOT / 'recipeasy.db').read_text() == '1'  # made before the migration
-    assert host.calls == (['disable', 'stop', 'enable', 'start'] if WINDOWS else ['stop', 'enable', 'start'])
+    assert host.calls == (['disable', 'stop', 'enable', 'start'] if WINDOWS else ['disable', 'enable', 'start'])
 
 
 def test_updates_without_a_backup_folder(host: Host) -> None:
@@ -601,8 +637,33 @@ def commands(said: str) -> list[str]:
     return [line.strip() for line in said.split('update: FAILED:')[-1].splitlines() if line.startswith('  ')]
 
 
+def access(path: Path) -> str:
+    """Who may open a folder, as Windows tells it; its mode elsewhere."""
+    if not WINDOWS:
+        return oct(path.stat().st_mode)
+    said = subprocess.run(['icacls', path.name], cwd=path.parent, capture_output=True, check=True).stdout.decode('oem')
+    return '\n'.join(sorted(line.removeprefix(path.name).strip() for line in said.splitlines() if ':(' in line))
+
+
+def as_pasted(host: Host, line: str) -> str:
+    """The first printed command, for this test: only the stand-in for Task Scheduler and the releases differ."""
+    if not WINDOWS:
+        return line
+    assert line.startswith('powershell -ExecutionPolicy Bypass -File ')
+    line = line.replace('powershell -ExecutionPolicy Bypass -File', '&')
+    return f"{line} -Releases '{host.releases.as_uri()}' -WaitSeconds 4"
+
+
+@pytest.mark.parametrize('private', [False, True], ids=['', 'private-data-folder'])
 @pytest.mark.parametrize('backup', ['', '1'], ids=['', 'its-backup-fails-too'])
-def test_a_new_version_that_does_not_answer_is_left_on_and_the_printed_commands_go_back(host: Host, backup) -> None:
+def test_a_new_version_that_does_not_answer_is_left_on_and_the_printed_commands_go_back(
+    host: Host, backup, private
+) -> None:
+    if private and WINDOWS:
+        me = f'{os.environ["USERDOMAIN"]}\\{os.environ["USERNAME"]}'
+        command = ['icacls', host.data, '/inheritance:r', '/grant', f'{me}:(OI)(CI)F']
+        subprocess.run(command, capture_output=True, check=True)
+    before = access(host.data), access(host.data / 'recipeasy.db')
     code, said = host.update(BROKEN)
     assert code == 1
     assert f'Recipeasy {BROKEN} did not answer on port {host.port}' in said
@@ -612,15 +673,9 @@ def test_a_new_version_that_does_not_answer_is_left_on_and_the_printed_commands_
     assert host.starts == ['0.1.0 on 1', '0.1.2 on 1']  # the old one was not started on the migrated database
     assert f'The backup made before this update: {host.backups / SNAPSHOT}' in said
 
-    # What it printed, as printed; only PowerShell started by hand would miss the stand-in for Task Scheduler.
-    back, off, restore, on = commands(said)
-    assert back.endswith(OLD) or f'{OLD} ' in back
-    if WINDOWS:
-        assert back.startswith('powershell -ExecutionPolicy Bypass -File ')
-        back = back.replace('powershell -ExecutionPolicy Bypass -File', '&')
-        back += f" -Releases '{host.releases.as_uri()}' -WaitSeconds 4"
+    back, *restore = commands(said.split('The backup made before this update')[1])
     host.extra = {'FAKE_BACKUP_FAIL': backup}
-    went_back = host.shell(back)
+    went_back = host.shell(as_pasted(host, back))
     said = went_back.stdout + went_back.stderr
     assert went_back.returncode == 1
     assert f'Recipeasy {OLD} is installed but STOPPED' in said
@@ -628,12 +683,109 @@ def test_a_new_version_that_does_not_answer_is_left_on_and_the_printed_commands_
     assert host.installed() == (OLD, OLD)
     assert '0.1.0 on 2' not in host.starts
 
-    restored = host.shell('\n'.join((off, restore, on)))
-    assert restored.returncode == 0
+    # A restore that fails starts nothing: the database is still the newer version's.
+    host.extra = {'FAKE_RESTORE_FAIL': '1'}
+    host.shell('\n'.join(restore))
+    assert host.off
+    assert host.schema == 2
+    assert '0.1.0 on 2' not in host.starts
+
+    host.extra = {}
+    restored = host.shell('\n'.join(restore))
     assert 'Restored a backup of 0.1.0 with 0.1.0' in restored.stdout
     assert wait_for(host.answering) == OLD
     assert host.schema == 1
     assert not host.off
+    if WINDOWS:  # no wider, no narrower (elsewhere the restore itself sees to it)
+        assert (access(host.data), access(host.data / 'recipeasy.db')) == before
+
+
+def refuse_the_settings(host: Host) -> None:
+    with (host.repo / '.env').open('a') as env:
+        env.write('RECIPEASY_MODEL=invented-secret-cloud\n')
+
+
+def test_a_setting_the_new_version_refuses_brings_the_old_one_back(host: Host) -> None:
+    refuse_the_settings(host)
+    code, said = host.update()
+    assert code == 1
+    assert 'RECIPEASY_MODEL: must run on this PC' in said
+    assert 'invented-secret' not in said
+    assert 'recipeasy.log' not in said
+    assert_old_is_back(host, said)
+
+
+@pytest.mark.parametrize('version', [BROKEN, SAME_DATABASE])
+def test_going_back_needs_no_answer_from_the_version_it_leaves(host: Host, version: str) -> None:
+    host.update(version)
+    refuse_the_settings(host)
+    host.extra = {'FAKE_BACKUP_FAIL': '1'}
+    code, said = host.update(OLD)
+    assert host.installed() == (OLD, OLD)
+    assert 'RECIPEASY_MODEL: must run on this PC' in said
+    assert 'invented-secret' not in said
+    if version == SAME_DATABASE:  # nothing to restore
+        assert code == 0
+        assert host.answering() == OLD
+        return
+    assert code == 1
+    assert f'Recipeasy {OLD} is installed but STOPPED' in said
+    assert str(host.backups) in said
+    assert str(host.data).replace("'", "''") in said if WINDOWS else 'my\\ data' in said
+    assert host.off
+
+
+def test_a_newer_release_is_refused_while_the_installed_one_cannot_read_its_settings(host: Host) -> None:
+    host.update(SAME_DATABASE)
+    refuse_the_settings(host)
+    (host.state / 'calls').write_text('')
+    code, said = host.update(NEW)
+    assert code == 1
+    assert 'RECIPEASY_MODEL: must run on this PC' in said
+    assert host.calls == []
+    assert host.answering() == SAME_DATABASE
+
+
+def test_going_back_without_a_backup_folder_still_says_what_to_do(host: Host) -> None:
+    env = host.repo / '.env'
+    env.write_text(env.read_text().split('RECIPEASY_BACKUP_DIR')[0])
+    host.update(BROKEN)
+    code, said = host.update(OLD)
+    assert code == 1
+    assert f'Recipeasy {OLD} is installed but STOPPED' in said
+    assert commands(f'update: FAILED:{said}')
+
+
+@pytest.mark.skipif(not WINDOWS, reason='only Windows refuses to delete an open file')
+def test_going_back_never_leaves_the_newer_migration_with_the_older_version(host: Host) -> None:
+    host.update(BROKEN)
+    with (host.repo / MIGRATIONS / '0002_new.sql').open():
+        code, said = host.update(OLD)
+    assert code == 1
+    assert '0002_new.sql' in said
+    assert host.installed() == (BROKEN, BROKEN)  # put back whole, and on: the database is its own
+    assert not host.off
+    assert host.starts == ['0.1.0 on 1', '0.1.2 on 1', '0.1.2 on 2']
+
+
+@pytest.mark.parametrize('tag', [NEW, BAD_LOCK])
+def test_files_the_owner_put_there_are_left_alone(host: Host, tag: str) -> None:
+    mine = [host.repo / 'backend/src/recipeasy/notes.txt', host.repo / 'scripts/update-new.ps1']
+    for path in mine:
+        path.write_text('mine')
+    host.update(tag)
+    assert host.answering() == (NEW if tag == NEW else OLD)
+    assert [path.read_text() for path in mine] == ['mine', 'mine']
+
+
+def test_a_file_in_the_way_of_the_new_version_stops_the_update_first(host: Host) -> None:
+    mine = host.repo / MIGRATIONS / '0002_new.sql'
+    mine.write_text('-- mine')
+    code, said = host.update()
+    assert code == 1
+    assert '0002_new.sql' in said
+    assert host.calls == []
+    assert mine.read_text() == '-- mine'
 
 
 def test_an_ordinary_update_uses_the_installed_task_and_this_projects_releases() -> None:

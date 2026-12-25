@@ -368,8 +368,8 @@ whether the new version was started, because its first start may change the data
 
 | It failed | What you are left with |
 | --- | --- |
-| before step 5 | Nothing changed; the server was not stopped. |
-| at step 5 or 6 | The previous version is put back, code and web app together, and started. The database was not changed, so there is nothing to restore. A service that was already off stays off. |
+| before step 5 | Nothing changed; the server was not stopped. (When you go back to an older version, a failed backup or a refused setting is only a warning.) |
+| at step 5 or 6, or the new version does not accept a setting in `.env` | The previous version is put back, code and web app together, and started. The database was not changed, so there is nothing to restore. A service that was already off stays off. |
 | at step 5 or 6, and the previous version could not be put back (a file is held open, say) | The service is stopped and off, so that a mix of two versions never opens your database. The script prints the commands that repair it. |
 | at step 7 | The new version stays installed, with its service on. The previous one is never started. The script names the backup and prints the commands to go back. |
 
@@ -403,22 +403,26 @@ The update that failed prints these commands with your own paths and the backup'
    installs it and leaves it off: that is expected until step 3.
 2. Pick the snapshot: the one the failed update named, or the newest one whose `MANIFEST.json` has the previous version as `app_version`.
    `latest.txt` doesn't name it, because step 1 made a newer backup.
-3. Stop Recipeasy, restore with the previous version's own command, and start it again. Anything saved
-   since that snapshot isn't in it. The replaced data folder is kept beside the restored one, as
+3. Stop Recipeasy, restore with the previous version's own command, and start it again if that worked. On Windows, the
+   lines in between give the restored folder to your user, with the access list of the one it replaces: 0.7.1 and older
+   leave it open to administrators only, and the task runs without those rights. Paste them all into the same Windows
+   PowerShell. Anything saved since that snapshot isn't in it. The replaced data folder is kept beside the restored one, as
    `<folder>.before-restore-<time>`.
 
 ```powershell
 # PC, from an elevated PowerShell
 Disable-ScheduledTask -TaskName Recipeasy; Stop-ScheduledTask -TaskName Recipeasy
-C:\Recipeasy\backend\.venv\Scripts\recipeasy-restore.exe E:\recipeasy-backups\2026-12-18T030000Z --data-dir C:\Recipeasy\data --replace
-Enable-ScheduledTask -TaskName Recipeasy; Start-ScheduledTask -TaskName Recipeasy
+$data = Get-Item -LiteralPath 'D:\recipeasy-data'; $access = $data.GetAccessControl('Access').GetSecurityDescriptorSddlForm('Access')
+& 'C:\Recipeasy\backend\.venv\Scripts\recipeasy-restore.exe' 'E:\recipeasy-backups\2026-12-18T030000Z' --data-dir 'D:\recipeasy-data' --replace; $restored = $LASTEXITCODE -eq 0
+if ($restored) { icacls 'D:\recipeasy-data' /setowner "$env:USERDOMAIN\$env:USERNAME" /T /C /Q }
+if ($restored) { $rights = $data.GetAccessControl('Access'); $rights.SetSecurityDescriptorSddlForm($access, 'Access'); $data.SetAccessControl($rights) }
+if ($restored) { Enable-ScheduledTask -TaskName Recipeasy; Start-ScheduledTask -TaskName Recipeasy } else { 'NOT restored: Recipeasy stays off.' }
 ```
 
 ```bash
 # Pi
-sudo systemctl stop recipeasy
-~/recipeasy/backend/.venv/bin/recipeasy-restore /mnt/backup/recipeasy/2026-12-18T030000Z --data-dir ~/recipeasy/data --replace
-sudo systemctl start recipeasy
+sudo systemctl disable --now recipeasy
+~/recipeasy/backend/.venv/bin/recipeasy-restore /mnt/backup/recipeasy/2026-12-18T030000Z --data-dir ~/recipeasy/data --replace && sudo systemctl enable --now recipeasy
 ```
 
 ## If Tailscale goes away

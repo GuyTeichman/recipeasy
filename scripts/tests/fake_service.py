@@ -74,10 +74,10 @@ def main() -> None:
         sys.exit((STATE / 'off').exists())
     if action == 'is-active':
         sys.exit(not (STATE / 'pid').exists())
-    now = '--now' in sys.argv
+    now = '--now' in sys.argv  # with `disable`, stops it too
     with (STATE / 'calls').open('a') as calls:
         calls.write(f'{action}\n')
-    if fails(action):
+    if fails(action) or (now and action == 'disable' and fails('stop')):
         sys.exit(f'fake service: {action} fails, as this test wants')
     if action == 'enable':
         (STATE / 'off').unlink(missing_ok=True)

@@ -59,9 +59,38 @@ function Test-Answering {
     }
 }
 
+# Every call to Task Scheduler says -ErrorAction Stop: its commands are functions of a module, which take the setting
+# above from the console the script was started in, not from the script.
 function Start-Server {
-    Enable-ScheduledTask -TaskName $TaskName | Out-Null
-    Start-ScheduledTask -TaskName $TaskName
+    Enable-ScheduledTask -TaskName $TaskName -ErrorAction Stop | Out-Null
+    Start-ScheduledTask -TaskName $TaskName -ErrorAction Stop
+}
+
+# Asked of an installed version itself, which knows every way .env may be written and what it accepts there. It only
+# reads the settings, never the data. What it refuses is given by name: the library's own message quotes the values, and
+# one may be a password or a key. No double quotes in it: PowerShell 5.1 drops them from a native command's arguments.
+function Read-Setting {
+    param([string]$Version)
+    $ask = @'
+import json
+try:
+    from recipeasy.config import Settings
+    s = Settings()
+    print(json.dumps(dict(port=s.port, data_dir=str(s.data_dir), backup_dir=str(s.backup_dir or str()))))
+except Exception as e:
+    wrong = []
+    for one in e.errors(include_input=False, include_context=False) if hasattr(e, 'errors') else []:
+        name = '_'.join(str(part) for part in one['loc']).upper()
+        name = name if not name or name.startswith('RECIPEASY_') else 'RECIPEASY_' + name
+        wrong.append(': '.join(part for part in (name, one['msg']) if part))
+    print(json.dumps(dict(wrong=wrong or [type(e).__name__])))
+'@
+    $answer = Invoke-Checked { & (Join-Path $repo 'backend\.venv\Scripts\python.exe') -c $ask } "asking $Version for its settings"
+    $found = $answer | ConvertFrom-Json
+    if ($found.wrong) {
+        throw "$Version does not accept the settings in $(Join-Path $repo '.env'):`n- $($found.wrong -join "`n- ")`nCorrect them, then run the update again."
+    }
+    $found
 }
 
 # git says it failed to replace a file another program holds open, but exits with 0 and leaves the old one in place.
@@ -69,6 +98,22 @@ function Assert-CheckedOut {
     param([string]$What)
     $wrong = git status --porcelain --untracked-files=no
     if ($LASTEXITCODE -ne 0 -or $wrong) { throw "git could not put all files of $What in place: $wrong" }
+}
+
+# The files one version has and another has not. Not those that only changed their case, which Windows takes for the same.
+function Get-DroppedFile {
+    param([string]$From, [string]$To)
+    $kept = @(git ls-tree -r --name-only $To)
+    git diff --name-only --no-renames --diff-filter=D $From $To | Where-Object { $kept -notcontains $_ }
+}
+
+# Removes files of the version that is going, which git leaves behind when one is held open or a checkout dies halfway: a
+# migration among them would be run by the version that is coming. Only files by name, so none of the owner's own.
+function Remove-DroppedFile {
+    param([string[]]$Files)
+    foreach ($file in $Files) {
+        if ($file -and (Test-Path -LiteralPath $file)) { Remove-Item -LiteralPath $file -Force }
+    }
 }
 
 # Which release a commit is, or '' if it is none.
@@ -87,10 +132,7 @@ function Undo-Install {
         git reset --quiet $previous
         Invoke-Checked { git checkout --quiet --force --detach $previous } 'git checkout of the previous version'
     }
-    # A checkout that failed halfway leaves new files git does not track yet. A new migration among them would be run by
-    # the previous version. Nothing ignored (.env, data, .venv) is removed.
-    Invoke-Checked { git clean -fdq -- $package } 'removing the new version''s files'
-    if (git status --porcelain -- $package) { throw "$package is not as it was" }
+    Remove-DroppedFile $arriving
     Assert-CheckedOut 'the previous version'
     if ((Test-Path $dist) -and ((Test-Path $old) -or -not $hadDist)) { Move-Folder $dist $new }
     if (Test-Path $old) { Move-Folder $old $dist }
@@ -105,12 +147,25 @@ function Undo-Install {
 # A path as PowerShell takes it literally, for the commands printed to copy.
 function Format-Path { param([string]$Path) "'" + $Path.Replace("'", "''") + "'" }
 
+# The restore of 0.7.1 and older leaves a data folder only administrators can open, and the task runs without those
+# rights. So the folder's access list is noted before and put back after, no wider and no narrower, and the folder given
+# to the user the task runs as. The server is started only if the restore worked: else the database is still the newer one.
 function Write-RestoreCommand {
     param([string]$Snapshot)
     $restore = Join-Path $repo 'backend\.venv\Scripts\recipeasy-restore.exe'
+    $data = Format-Path $settings.data_dir
     Write-Host "  $taskOff"
-    Write-Host "  & $(Format-Path $restore) $(Format-Path $Snapshot) --data-dir $(Format-Path $settings.data_dir) --replace"
-    Write-Host "  $taskOn"
+    Write-Host "  `$data = Get-Item -LiteralPath $data; `$access = `$data.GetAccessControl('Access').GetSecurityDescriptorSddlForm('Access')"
+    Write-Host "  & $(Format-Path $restore) $(Format-Path $Snapshot) --data-dir $data --replace; `$restored = `$LASTEXITCODE -eq 0"
+    Write-Host "  if (`$restored) { icacls $data /setowner `"`$env:USERDOMAIN\`$env:USERNAME`" /T /C /Q }"
+    Write-Host "  if (`$restored) { `$rights = `$data.GetAccessControl('Access'); `$rights.SetSecurityDescriptorSddlForm(`$access, 'Access'); `$data.SetAccessControl(`$rights) }"
+    Write-Host "  if (`$restored) { $taskOn } else { 'NOT restored: Recipeasy stays off.' }"
+}
+
+function Write-LogHint {
+    if ($settings.data_dir) { Write-Host "What went wrong is at the end of $(Join-Path $settings.data_dir 'logs\recipeasy.log')" }
+    Write-Host 'If the log says nothing of this start, open an ordinary PowerShell, not an elevated one, and see what this says:'
+    Write-Host "  cd $(Format-Path (Join-Path $repo 'backend')); uv run --no-dev recipeasy"
 }
 
 # After a failure (or Ctrl+C): leaves the server in the best state that is safe, and says which that is.
@@ -129,7 +184,7 @@ function Complete-FailedUpdate {
             Write-Host "Recipeasy $Tag is installed but STOPPED: its task could not be started. To start it, as administrator:"
             Write-Host "  $taskOn"
         }
-        Write-Host "What went wrong is at the end of $(Join-Path $settings.data_dir 'logs\recipeasy.log')"
+        Write-LogHint
         Write-Host 'The previous version was not started: it cannot open a database the new one may have changed.'
         if (-not $snapshot) {
             Write-Host 'There is no backup from before this update (RECIPEASY_BACKUP_DIR is not set), so do not go back to an older'
@@ -141,8 +196,8 @@ function Complete-FailedUpdate {
             Write-Host 'To go back to an earlier version, see "If an update goes wrong" in docs/deploy.md.'
             return
         }
-        Write-Host "If it does not come up, go back to $from. In an elevated PowerShell, in this order (what was saved after that"
-        Write-Host 'backup is not in it; the data folder it replaces is kept beside it):'
+        Write-Host "If it does not come up, go back to $from. In one elevated Windows PowerShell, in this order (what was saved after"
+        Write-Host 'that backup is not in it; the data folder it replaces is kept beside it):'
         $script = Join-Path $repo 'scripts\update.ps1'
         # Only what differs from the defaults, so the line is the documented one on an ordinary install.
         $named = if ($TaskName -ne 'Recipeasy') { " -TaskName $(Format-Path $TaskName)" } else { '' }
@@ -161,7 +216,10 @@ function Complete-FailedUpdate {
             if ($snapshot) { Write-Host "The backup made before this update: $snapshot" }
             Write-Host 'Close whatever holds its files open, then in an elevated PowerShell:'
             Write-Host "  cd $(Format-Path $repo)"
-            Write-Host "  git checkout --force --detach $previous; git clean -fdq -- $package"
+            Write-Host "  git checkout --force --detach $previous"
+            foreach ($file in $arriving | Where-Object { $_ -like "$migrations*" -and (Test-Path -LiteralPath $_) }) {
+                Write-Host "  Remove-Item -Force -ErrorAction SilentlyContinue $(Format-Path $file)"
+            }
             if (Test-Path $old) {
                 if (Test-Path $dist) { Write-Host '  Remove-Item -Recurse -Force web\dist' }
                 Write-Host '  Move-Item web\dist.old web\dist'
@@ -186,8 +244,8 @@ function Complete-FailedUpdate {
         } else {
             Write-Host "$version is installed, but it does NOT answer on port $port. To start it, as administrator:"
             Write-Host "  $taskOn"
-            Write-Host "If that does not help, run 'uv sync --locked --no-dev' in $(Join-Path $repo 'backend') and start it again. The log is"
-            Write-Host "$(Join-Path $settings.data_dir 'logs\recipeasy.log')"
+            Write-Host "If that does not help, run 'uv sync --locked --no-dev' in $(Join-Path $repo 'backend') and start it again."
+            Write-LogHint
         }
     }
     Write-Host 'The database was not changed, so no backup needs restoring.'
@@ -202,14 +260,19 @@ $new = Join-Path $repo 'web\dist.new'
 $old = Join-Path $repo 'web\dist.old'
 $taskOn = "Enable-ScheduledTask -TaskName $TaskName; Start-ScheduledTask -TaskName $TaskName"
 $taskOff = "Disable-ScheduledTask -TaskName $TaskName; Stop-ScheduledTask -TaskName $TaskName"
+$migrations = "$package/db/migrations/"
 $snapshot = ''
 $from = ''
+# Until a version has answered: the app's default port, and no folders.
+$port = 8000
+$settings = [pscustomobject]@{ data_dir = ''; backup_dir = '' }
 # How far the update got, which is what decides what a failure may do:
 #   untouched   nothing was changed
 #   stopping    the task may be off, the installed version is whole
 #   installing  the code, packages or web app may be the new version's; the database is not
 #   started     the new version may have run, and migrated the database
 $stage = 'untouched'
+$mute = $false
 $startAsked = $false
 $finished = $false
 $why = 'it was interrupted'
@@ -231,19 +294,32 @@ try {
     Write-Host "Updating to $Tag"
     # Found out now, not once the server is stopped.
     Get-Command uv | Out-Null
-    $task = Get-ScheduledTask -TaskName $TaskName
+    $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction Stop
     $wasOn = $task.Settings.Enabled -or $task.State -eq 'Running'
-    # Asked of the installed version, which knows every way .env may be written. No double quotes: PowerShell 5.1 drops
-    # them from a native command's arguments.
-    $ask = 'import json; from recipeasy.config import Settings; s = Settings(); ' +
-        'print(json.dumps(dict(port=s.port, data_dir=str(s.data_dir), backup_dir=str(s.backup_dir or str()))))'
-    $answer = Invoke-Checked { & (Join-Path $repo 'backend\.venv\Scripts\python.exe') -c $ask } 'reading the settings'
-    $settings = $answer | ConvertFrom-Json
-    $port = $settings.port
+    $leaving = @(Get-DroppedFile $previous $Tag)
+    $arriving = @(Get-DroppedFile $Tag $previous)
+    $inTheWay = @($arriving | Where-Object { Test-Path -LiteralPath $_ })
+    if ($inTheWay) {
+        throw "$Tag brings files that are there already and not part of the installed version. Move them away: $inTheWay"
+    }
     # A version without all the installed one's migrations cannot open its database.
-    $migrations = "$package/db/migrations/"
-    $known = @(git ls-tree --name-only $Tag $migrations)
-    $goingBack = [bool](git ls-tree --name-only $previous $migrations | Where-Object { $known -notcontains $_ })
+    $goingBack = [bool]($leaving -like "$migrations*")
+    git merge-base --is-ancestor $Tag $previous
+    $older = $LASTEXITCODE -eq 0 -and (git rev-parse "$Tag^{commit}") -ne $previous
+    try {
+        $settings = Read-Setting 'The installed version'
+        $port = $settings.port
+    } catch {
+        # Going back is the way out of a version that does not work, so it cannot need that version's help.
+        if (-not ($goingBack -or $older)) { throw }
+        $mute = $true
+        Write-Host "WARNING: $_"
+        Write-Host "WARNING: going back to $Tag without it, and without a new backup."
+        # Only to see whether the server has stopped; the older version is asked for its own once it is there.
+        $line = Select-String -Path (Join-Path $repo '.env') -Pattern '^RECIPEASY_PORT=["'']?(\d+)' -ErrorAction SilentlyContinue |
+            Select-Object -Last 1
+        if ($line) { $port = [int]$line.Matches[0].Groups[1].Value }
+    }
 
     # Left by an update that was killed: the previous web app, which is the only one if there is no current one.
     if (Test-Path $old) {
@@ -269,14 +345,17 @@ try {
 
     # Backed up while the server still runs, so the (possibly slow) off-site upload adds no downtime; a save made in
     # the seconds after it is not in this snapshot. Exit code 2: no backup folder is set. Anything else that fails
-    # stops the update before it changes anything, unless it goes back to an older version: that one is not started
-    # here, and a version that cannot start may not be able to back up either.
-    & (Join-Path $repo 'backend\.venv\Scripts\recipeasy-backup.exe')
-    if ($LASTEXITCODE -eq 0) {
+    # stops the update before it changes anything, unless it goes back to an older version, which changes nothing in the
+    # database: a version that cannot start may not be able to back up either.
+    # One that refuses its settings cannot either, and would print their values.
+    if (-not $mute) { & (Join-Path $repo 'backend\.venv\Scripts\recipeasy-backup.exe') }
+    if ($mute) {
+        # Said above.
+    } elseif ($LASTEXITCODE -eq 0) {
         $snapshot = Join-Path $settings.backup_dir (Get-Content (Join-Path $settings.backup_dir 'latest.txt') -TotalCount 1)
     } elseif ($LASTEXITCODE -eq 2) {
         Write-Host 'WARNING: backups are off (RECIPEASY_BACKUP_DIR); updating without one.'
-    } elseif ($goingBack) {
+    } elseif ($goingBack -or $older) {
         Write-Host "WARNING: the backup failed; going back to $Tag without a new one."
     } else {
         throw 'the backup failed; not updating'
@@ -286,8 +365,8 @@ try {
     # while updating, so its every-5-minutes restart trigger (install-windows-task.ps1) cannot start the old server
     # halfway through.
     $stage = 'stopping'
-    Disable-ScheduledTask -TaskName $TaskName | Out-Null
-    Stop-ScheduledTask -TaskName $TaskName
+    Disable-ScheduledTask -TaskName $TaskName -ErrorAction Stop | Out-Null
+    Stop-ScheduledTask -TaskName $TaskName -ErrorAction Stop
     foreach ($i in 1..15) {
         if (-not (Test-Listening)) { break }
         Start-Sleep -Seconds 1
@@ -297,24 +376,30 @@ try {
     $stage = 'installing'
     Invoke-Checked { git checkout --quiet --detach $Tag } 'git checkout'
     Assert-CheckedOut $Tag
+    Remove-DroppedFile $leaving
     Push-Location backend
     try { Invoke-Checked { uv sync --locked --no-dev --quiet } 'uv sync' } finally { Pop-Location }
+    # Found out while the previous version can still come back, not by a server that does not start.
+    $accepted = Read-Setting "Recipeasy $Tag"
     if ($hadDist) { Move-Folder $dist $old }
     Move-Folder $new $dist
 
+    $settings = $accepted
     if ($goingBack) {
-        $finished = $true
         Remove-Item -Recurse -Force $old -ErrorAction SilentlyContinue
         Write-Host ''
         Write-Host "Recipeasy $Tag is installed but STOPPED, and its task is off: it cannot open the newer version's database."
-        Write-Host 'Restore the backup made before the update, in an elevated PowerShell. The update that failed named it; or it is'
-        Write-Host "the newest one in $($settings.backup_dir) whose MANIFEST.json has app_version $($Tag.Substring(1))."
-        Write-RestoreCommand (Join-Path $settings.backup_dir '<that backup>')
+        Write-Host 'Restore the backup made before the update, in one elevated Windows PowerShell. The failed update named it; or it is'
+        $backups = if ($settings.backup_dir) { $settings.backup_dir } else { '<your backup folder>' }
+        Write-Host "the newest one in $backups whose MANIFEST.json has app_version $($Tag.Substring(1))."
+        Write-RestoreCommand "$backups\<that backup>"
+        $finished = $true
         exit 1
     }
 
     # Set before the task is enabled, which alone may start the server. From here the previous version stays off.
     $stage = 'started'
+    $port = $settings.port
     Remove-Item -Recurse -Force $old -ErrorAction SilentlyContinue
     Start-Server
     $startAsked = $true
