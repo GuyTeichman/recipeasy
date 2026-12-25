@@ -53,7 +53,8 @@ describe('settings', () => {
       'GET /api/settings/kitchen-region': () => [200, { region: 'us' }],
       'PUT /api/settings/kitchen-region': () => [500, { detail: 'boom' }],
       'GET /api/readers': () => [200, { readers: [], installed: null }],
-      // Backups, model usage and translation read fine, so the only alert on the page is the kitchen region's.
+      // The other sections read fine, so the only alert on the page is the kitchen region's.
+      'GET /api/settings/kitniyot': () => [200, { on: true }],
       'GET /api/settings/translate-imports': () => [200, { on: true }],
       'GET /api/backup/status': () => [200, { state: 'not_configured', running: false }],
       'GET /api/model-usage': () => [
