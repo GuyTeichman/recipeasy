@@ -11,7 +11,7 @@ import sqlite3
 
 import pytest
 from flows import get, ingredient, post, put, replace_body
-from model_fakes import FakeExtractor
+from model_fakes import FakeExtractor, OnlyReader
 from model_fakes import ok as reply
 
 from recipeasy.domain import tag_suggestion
@@ -22,8 +22,9 @@ STARTER = {tag.name: tag.id for tag in STARTER_TAGS}
 
 @pytest.fixture
 def model(app):
-    app.state.extractor = FakeExtractor(input_tokens=2_000)  # $1 in / $5 out per million tokens
-    return app.state.extractor
+    fake = FakeExtractor(input_tokens=2_000)  # $1 in / $5 out per million tokens
+    app.state.readers = OnlyReader(fake)
+    return fake
 
 
 def answer(sent, by_title):
@@ -106,7 +107,9 @@ def test_untagged_recipes_are_read_reviewed_and_shelved(client, model, data_dir)
         return model_extract(document)
 
     model.extract = extract
-    suggested = post(client, '/api/tag-suggestions', {'recipe_ids': batch['recipe_ids']}, 200)
+    suggested = post(
+        client, '/api/tag-suggestions', {'recipe_ids': batch['recipe_ids'], 'reader': estimate['provider']}, 200
+    )
     assert suggested == {
         'suggestions': [
             {'recipe_id': curd['id'], 'title': 'Invented lemon curd', 'revision': 1, 'tag_ids': [STARTER['Curds']]},

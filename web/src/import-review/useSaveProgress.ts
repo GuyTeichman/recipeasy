@@ -318,7 +318,7 @@ export function useSaveProgress(
     };
   }, [auto]);
 
-  return { unsaved, saving, note, changed, sameAs, save, flush, keep, settled, recheck };
+  return { now, unsaved, saving, note, changed, sameAs, save, flush, keep, settled, recheck };
 }
 
 const PROGRESS_PARTS: Record<string, string> = { lines: 'ingredient', steps: 'step' };

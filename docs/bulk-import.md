@@ -9,7 +9,8 @@ which must already hold a database (start Recipeasy there once). The server may 
 
 ```text
 uv run recipeasy-batch-import [--folder PATH]... [--bookmarks-folder PATH]... [--bookmarks-file FILE]
-                              [--urls FILE]... [--extract] [--dry-run] [--data-dir DIR]
+                              [--urls FILE]... [--extract] [--reader claude|local]
+                              [--dry-run] [--data-dir DIR]
 ```
 
 - `--folder PATH`: every PDF and JPEG, PNG and WebP photo under the folder, at any depth. Other files are
@@ -20,6 +21,8 @@ uv run recipeasy-batch-import [--folder PATH]... [--bookmarks-folder PATH]... [-
   default profile is read (`%LOCALAPPDATA%\Google\Chrome\User Data\Default\Bookmarks`); another profile's file
   can be given with `--bookmarks-file`.
 - `--urls FILE`: one URL a line; blank lines and lines starting with `#` are left out.
+- `--reader claude` or `--reader local`: which model reads, with `--extract`: Claude, or the models on this PC. Without
+  it, the default one ([`model-extraction.md`](model-extraction.md), *Choosing who reads*).
 - `--extract`: have the model read the files, and the pages that hold no recipe data. Without it, files are
   captured and wait for the review page's **Read with …** button, and pages are drafted only from their recipe data.
 - `--dry-run`: list what would happen, with a rough estimate of the model's likely cost, and import nothing.

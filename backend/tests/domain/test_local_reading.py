@@ -455,10 +455,24 @@ def test_a_step_that_lost_a_sentence_keeps_its_original(english):
         ),  # a heading is no sentence
         ('מקררים את הבצק. (עדיף לילה שלם!) מרדדים.', 'Chill the dough. (Overnight is best!) Roll it out.'),
         ('Faire fondre le beurre. Ajouter le sucre.', 'Melt the butter. Add the sugar.'),  # English may be shorter
+        ('Размешивайте смесь до полного растворения сахара.', 'Stir until the sugar dissolves fully.'),
+        ('מבשלים דקה או שתיים.', 'Cook for a minute or two.'),
     ],
 )
 def test_a_whole_translation_holds(step, english):
     assert translated(step, english, step=True)[2] == 0
+
+
+@pytest.mark.parametrize(
+    ('line', 'english'),
+    [('300 g de pommes de terre', 'potatoes'), ('10 g de citronnelle fraîchement hachée', 'chopped lemongrass')],
+)
+def test_a_short_name_may_be_far_shorter_in_english(line, english):
+    assert translated(line, english)[2] == 0
+
+
+def test_a_short_hebrew_name_that_lost_half_of_it_is_refused():
+    assert translated('4 חלמונים L בטמפרטורת הסביבה', 'egg yolks L')[2] == 1
 
 
 def test_a_piece_that_was_refused_is_asked_for_sentence_by_sentence():

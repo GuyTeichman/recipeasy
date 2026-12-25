@@ -125,7 +125,7 @@ def import_and_read(page: Page, start, tmp_path, *recipes: dict):
     reply.write_text(json.dumps({'recipes': recipes}), encoding='utf-8')
     server = start(model_reply=reply)
     job = server.api.post('/api/imports/url', json={'url': 'https://recipes.example/sponge-card'}).json()
-    read = server.api.post(f'/api/imports/{job["id"]}/extract?replace=true')
+    read = server.api.post(f'/api/imports/{job["id"]}/extract?reader=ollama&replace=true')
     assert read.status_code == 200, read.text
     page.goto(f'{server.url}/imports/{job["id"]}')
     cook = Cook(page)

@@ -146,6 +146,7 @@ class ReadPage:
     scan: bytes | None  # the one upright image drawn over nearly the whole page, with nothing drawn over it
     blank: bool  # draws nothing at all
     pictures: bool  # draws any image: even a tiny one may be a fraction
+    dropped: bool  # a character without a meaning was left out: an icon, or the ½ of "½ onion"
 
 
 def read_pages(
@@ -167,12 +168,12 @@ def read_pages(
 
 
 def _read_page(entry: dict, image: Path) -> ReadPage:
-    text, flags = entry['text'], [entry[name] for name in ('odd', 'blank', 'pictures')]
+    text, flags = entry['text'], [entry[name] for name in ('odd', 'blank', 'pictures', 'dropped')]
     if not isinstance(text, str) or not all(isinstance(flag, bool) for flag in flags):
         raise ValueError('not a page')
     scan = image.read_bytes() if image.is_file() and image.stat().st_size <= MAX_IMAGE_BYTES else None
-    odd, blank, pictures = flags
-    return ReadPage(text, odd, scan, blank, pictures)
+    odd, blank, pictures, dropped = flags
+    return ReadPage(text, odd, scan, blank, pictures, dropped)
 
 
 def _rect(value: object) -> tuple[float, float, float, float] | None:
@@ -297,6 +298,12 @@ _FEW_CHARS = 200  # words over a picture of the whole page: a stamped number, no
 _FEW_UNSEEN = 40  # characters not seen on a page of text: a label or a tag, not a page a scanner read
 _FEW_ICONS = 10  # characters with no meaning on a page, before they are its font's and no longer icons
 _UNKNOWN = '\ufffd'
+# What a printed page puts an icon before: a label and its number, which no ingredient reads like.
+_AFTER_ICON = re.compile(
+    rf'\s*{_UNKNOWN}\s*(?:prep(?:aration)?|cook(?:ing)?|bak(?:e|ing)|total|active|hands-on|rest(?:ing)?|chill(?:ing)?'
+    r'|serves|servings|yields?|makes|difficulty|level|temps)(?:\s+time)?\s*:?\s*(?:\d|$)',
+    re.IGNORECASE,
+)
 # Bullets, as Word writes them in its symbol fonts; at the start of a line they are no amount.
 _BULLETS = '\uf0b7\uf0a7\uf0d8\uf0fc\uf076\uf0a8\uf06f'
 
@@ -316,7 +323,7 @@ def _read_all(pages, folder: Path, max_scans: int) -> list[dict]:  # noqa: ANN00
         solid = [not _see_through(xobject) for xobject, _, _ in drawn or []]
         faded = _may_fade(page)
         text, unseen, inline = _page_text(page)
-        text, odd = _legible(text)
+        text, odd, dropped = _legible(text)
         words = [before for before, is_text in ink if is_text]
         on_page = [n for n, share in enumerate(shares) if share > 0]
         is_scan = (
@@ -339,7 +346,7 @@ def _read_all(pages, folder: Path, max_scans: int) -> list[dict]:  # noqa: ANN00
         strips = whole and max(hides) < _WHOLE_PAGE and bool(words) and any(hides[words[0] :])
         recognised = unseen > max(_FEW_UNSEEN, len(text) // 10)
         if recognised or strips or covering >= _WHOLE_PAGE or (whole and len(text) < _FEW_CHARS):
-            text, odd = '', False
+            text, odd, dropped = '', False, False
         text = text[:room]
         room -= len(text)
         if is_scan and scans < max_scans:
@@ -352,6 +359,7 @@ def _read_all(pages, folder: Path, max_scans: int) -> list[dict]:  # noqa: ANN00
             {
                 'text': text,
                 'odd': odd,
+                'dropped': dropped,
                 # Annotations draw too.
                 'blank': not text and not odd and drawn is not None and not (on_page or ink or page.get('/Annots')),
                 'pictures': drawn is None or bool(on_page) or inline,
@@ -441,12 +449,14 @@ def _share(rect: tuple[float, float, float, float], box, area: float) -> float: 
     return max(width, 0) * max(height, 0) / area if area > 0 else 0
 
 
-def _legible(text: str) -> tuple[str, bool]:
-    """The text, and whether it was left out for a character with no meaning where an amount may be.
+def _legible(text: str) -> tuple[str, bool, bool]:
+    """The text, whether it was left out for a character with no meaning where an amount may be, and whether one was
+    dropped, unless it is before a label.
 
     Fonts most often lack the meaning of the odd glyphs, which are the fractions: "1<?> cups" would be read as 1 cup. So
     one is enough on a line with a number or a unit, or alone on a line between such lines. Elsewhere it is an icon,
-    and dropped, as is a bullet; but a page with many of them has a font that says too little.
+    and dropped, as it is before a label ("<clock> Prep 20 minutes"), as is a bullet; but
+    a page with many of them has a font that says too little.
     """
     from recipeasy.domain.translated_measures import may_be_amount, starts_with_unit  # noqa: PLC0415 (worker only)
 
@@ -454,17 +464,21 @@ def _legible(text: str) -> tuple[str, bool]:
     marked = ''.join(_UNKNOWN if _is_unknown(char) else char for char in _GLYPH_NAME.sub(_UNKNOWN, text))
     count = marked.count(_UNKNOWN)
     if count > max(_FEW_ICONS, len(marked) // 50) or count * 4 > sum(char.isalpha() for char in marked):
-        return '', count > 0
+        return '', count > 0, False
+    dropped = False
     lines = marked.split('\n')
     for at, line in enumerate(lines):
         if _UNKNOWN not in line:
             continue
+        if _AFTER_ICON.match(line) and line.count(_UNKNOWN) == 1:
+            continue
         rest = line.replace(_UNKNOWN, ' ').strip()
         before, after = lines[at - 1].rstrip() if at else '', lines[at + 1] if at + 1 < len(lines) else ''
         if may_be_amount(rest) or (not rest and (before[-1:].isnumeric() or starts_with_unit(after))):
-            return '', True
+            return '', True, False
+        dropped = True
     text = marked.replace(_UNKNOWN, '').strip()
-    return (text, False) if any(char.isalnum() for char in text) else ('', False)
+    return (text, False, dropped) if any(char.isalnum() for char in text) else ('', False, False)
 
 
 def _is_unknown(char: str) -> bool:

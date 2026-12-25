@@ -16,7 +16,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 from images import encode
-from model_fakes import CARD, FakeExtractor, ok, recipes, step_photo
+from model_fakes import CARD, FakeExtractor, OnlyReader, ok, recipes, step_photo
 from PIL import Image
 from test_import_photo_schema import migrated_to
 
@@ -48,7 +48,7 @@ def extractor():
 @pytest.fixture
 def app(data_dir, extractor):
     app = create_app(data_dir=data_dir)
-    app.state.extractor = extractor
+    app.state.readers = OnlyReader(extractor)
     return app
 
 
@@ -79,7 +79,7 @@ def upload(client, data=None, name='card.png', kind='image/png') -> str:
 
 
 def read(client, job_id, **params):
-    return answer(client.post(f'/api/imports/{job_id}/extract', params=params))
+    return answer(client.post(f'/api/imports/{job_id}/extract', params={'reader': 'anthropic'} | params))
 
 
 def files(data_dir) -> int:
@@ -119,7 +119,9 @@ def test_a_reading_in_flight_stands_when_a_photo_is_accepted_or_dismissed_meanwh
     extractor.replies = [ok(recipes(TWO))]
     extractor.gate, extractor.started = threading.Event(), threading.Event()
     answers = []
-    worker = threading.Thread(target=lambda: answers.append(client.post(f'{base}/extract', params={'replace': True})))
+    worker = threading.Thread(
+        target=lambda: answers.append(client.post(f'{base}/extract', params={'reader': 'anthropic', 'replace': True}))
+    )
     worker.start()
     try:
         assert extractor.started.wait(10)
@@ -656,7 +658,7 @@ def test_a_reading_that_cannot_be_stored_leaves_no_file(client, extractor, data_
     job_id = upload(client)
     monkeypatch.setattr(imports_repo, 'set_step_photos', refuse)
     with pytest.raises(RuntimeError):
-        client.post(f'/api/imports/{job_id}/extract')
+        client.post(f'/api/imports/{job_id}/extract?reader=anthropic')
     assert files(data_dir) == 0
     assert answer(client.get(f'/api/imports/{job_id}'))['draft'] is None
 

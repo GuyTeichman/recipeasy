@@ -100,6 +100,7 @@ class ImportJob:
     extracted_from: str | None = None
     # What the last model extraction left (#45): ok, invalid_output, no_recipe, refused or truncated; None if none ran.
     model_outcome: str | None = None
+    model_extracted_at: str | None = None  # when that was
     # A photo the cook added in the review (#220), stored under photos/; it becomes the recipe's when saved.
     photo: str | None = None
     # A photo offered for it (#220), cut from its original or fetched from its page; the cook accepts or dismisses it.
@@ -214,6 +215,7 @@ def get_job(conn: sqlite3.Connection, job_id: str) -> ImportJob:
         duplicates=tuple(Duplicate(d['id'], d['status'], d['recipe_id']) for d in duplicates),
         extracted_from=row['extracted_from'],
         model_outcome=row['model_outcome'],
+        model_extracted_at=row['model_extracted_at'],
         photo=row['photo'],
         suggested_photo=row['suggested_photo'],
         suggested_photo_note=row['suggested_photo_note'],

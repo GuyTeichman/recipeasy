@@ -11,7 +11,7 @@ import threading
 import pytest
 from fastapi.testclient import TestClient
 from images import encode
-from model_fakes import CARD, FakeExtractor, card, ok, recipes
+from model_fakes import CARD, FakeExtractor, OnlyReader, card, ok, recipes
 from PIL import Image
 
 from recipeasy import db, photos
@@ -242,18 +242,18 @@ def test_reading_again_deletes_the_photos_of_the_siblings_it_discards(data_dir):
     first = recipes(CARD | {'title': 'Invented sponge'}, CARD | {'title': 'Invented buttercream'})
     extractor.replies = [ok(first), ok(card(title='Read again'))]
     app = create_app(data_dir=data_dir)
-    app.state.extractor = extractor
+    app.state.readers = OnlyReader(extractor)
     with TestClient(app) as client:
         png = encode(Image.new('RGB', (64, 48), 'white'), 'PNG')
         job = answer(client.post('/api/imports/file', files={'file': ('card.png', png, 'image/png')}), 201)
-        answer(client.post(f'/api/imports/{job["id"]}/extract'))
+        answer(client.post(f'/api/imports/{job["id"]}/extract?reader=anthropic'))
         sibling = next(item['id'] for item in answer(client.get('/api/imports')) if item['id'] != job['id'])
         answer(put_photo(client, job['id'], jpeg('red')))
         answer(put_photo(client, sibling, jpeg('blue')))
         kept = column(data_dir, job['id'])
         assert len(stored_photos(data_dir)) == 2
 
-        answer(client.post(f'/api/imports/{job["id"]}/extract', params={'replace': 'true'}))
+        answer(client.post(f'/api/imports/{job["id"]}/extract', params={'reader': 'anthropic', 'replace': 'true'}))
 
         assert client.get(f'/api/imports/{sibling}').status_code == 404
         # The sibling's photo goes with it; the import read again keeps its own.
@@ -267,12 +267,14 @@ def test_a_photo_changed_while_the_model_reads_keeps_the_reading(data_dir):
     extractor.replies = [ok(card(title='Invented honey cake'))]
     extractor.gate = threading.Event()
     app = create_app(data_dir=data_dir)
-    app.state.extractor = extractor
+    app.state.readers = OnlyReader(extractor)
     with TestClient(app) as client:
         png = encode(Image.new('RGB', (64, 48), 'white'), 'PNG')
         job = answer(client.post('/api/imports/file', files={'file': ('card.png', png, 'image/png')}), 201)
         answers = []
-        worker = threading.Thread(target=lambda: answers.append(client.post(f'/api/imports/{job["id"]}/extract')))
+        worker = threading.Thread(
+            target=lambda: answers.append(client.post(f'/api/imports/{job["id"]}/extract?reader=anthropic'))
+        )
         worker.start()
         assert extractor.started.wait(10)
         url = answer(put_photo(client, job['id'], jpeg()))['photo_url']

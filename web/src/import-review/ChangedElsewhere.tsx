@@ -6,11 +6,14 @@ import { useState } from 'react';
  */
 export function ChangedElsewhere({
   typed,
+  read = false,
   onReload,
   onKeep,
 }: {
   /** Something here is not stored. */
   typed: boolean;
+  /** A model's reading changed it, perhaps one asked for here whose answer was lost. */
+  read?: boolean;
   /** Start afresh from the draft as it is now; false if it could not be fetched. */
   onReload: () => Promise<boolean>;
   /** Store what is here over it; false if that was refused. */
@@ -24,9 +27,11 @@ export function ChangedElsewhere({
   return (
     <div role="alert" className="changed-elsewhere">
       <p>
-        This draft was changed elsewhere, on another device or in another tab.{' '}
+        {read
+          ? 'A model has read this import since you opened it, and left a new draft.'
+          : 'This draft was changed elsewhere, on another device or in another tab.'}{' '}
         {typed
-          ? 'What you typed here is still on screen, but is not kept: reload to go on from the other, or keep what is here in its place.'
+          ? 'What you typed here is still on screen, but is not kept: reload to go on from the new one, or keep what is here in its place.'
           : 'Reload to go on from it.'}
       </p>
       {failed && <p>That did not work. Check that the server is running, then try again.</p>}

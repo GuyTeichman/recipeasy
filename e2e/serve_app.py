@@ -3,14 +3,16 @@
 Started by conftest.py as its own process, on a temporary data dir and a free port (never 8000). It is the app
 `recipeasy` serves, with one change: URL imports are fetched by the real fetcher over a mock transport that answers
 every address with an invented page from `pages/`, or a photo drawn here, so no test reaches the network. With
-`--model-reply`, the model is mocked at the `Extractor` `build_extractor` returns: a local one that answers every
-reading with that file's text.
+`--model-reply`, the models are mocked at the `Extractor` `build_extractor` returns: the ones on this PC answer every
+reading with that file's text, and Claude is out of credits.
 """
 
 import argparse
 import io
+import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from fractions import Fraction
 from functools import partial
 from pathlib import Path
 
@@ -18,9 +20,11 @@ import httpx
 import uvicorn
 from PIL import Image, ImageDraw
 from recipeasy.config import Settings
-from recipeasy.domain.extractor import ModelDocument, ModelReply
+from recipeasy.domain.extractor import ExtractionFailedError, ModelDocument, ModelReply, Price
 from recipeasy.fetcher import fetch_image, fetch_page
 from recipeasy.main import create_app
+from recipeasy.providers.anthropic import NO_CREDITS
+from recipeasy.services import readers
 from recipeasy.services.photo_suggestion import PAGE_PHOTO_LIMITS
 
 PAGES = Path(__file__).parent / 'pages'
@@ -43,12 +47,18 @@ def invented_site(request: httpx.Request) -> httpx.Response:
 
 @dataclass
 class InventedModel:
-    """A local model (nothing is charged) that reads every original as the reply it was given: never a network."""
+    """The models on this PC: they read every original as the reply they were given, never a network."""
 
     reply: str
+    model: str
+    text_model: str
     provider: str = 'ollama'
-    model: str = 'invented-model'
     local: bool = True
+    max_scan_pages: int = 10
+
+    def installed(self) -> dict[str, int | None]:
+        """The models a cook can choose from."""
+        return {'gemma3:12b': 8_100_000_000, 'invented:7b': None, 'qwen2.5vl:7b': 6_000_000_000}
 
     def check(self, document: ModelDocument) -> None:
         """Takes every document."""
@@ -58,19 +68,62 @@ class InventedModel:
         return ModelReply(text=self.reply, stop='end', model=self.model)
 
 
+@dataclass
+class BrokeClaude:
+    """Claude on an account with no credits: a reading fails, charged nothing."""
+
+    model: str
+    provider: str = 'anthropic'
+    local: bool = False
+    price: Price = field(default_factory=lambda: Price(Fraction(4), Fraction(20)))
+    fallback_price: None = None
+    max_pdf_pages: int = 100
+    max_pdf_bytes: None = None
+
+    def ready(self) -> None:
+        """It has credentials."""
+
+    def check(self, document: ModelDocument) -> None:
+        """Takes every document."""
+
+    def count_input_tokens(self, document: ModelDocument) -> int:
+        """Some."""
+        return 1_000
+
+    def extract(self, document: ModelDocument) -> ModelReply:
+        """Never read."""
+        raise ExtractionFailedError('auth', NO_CREDITS)
+
+
+def invented_readers(reply: str, default: str) -> None:
+    """Have the app build these two in place of the real ones, and `default` read unless another is chosen."""
+    os.environ['RECIPEASY_EXTRACT_PROVIDER'] = default
+
+    def build(settings: Settings, provider: str) -> InventedModel | BrokeClaude:
+        if provider == 'anthropic':
+            return BrokeClaude(settings.anthropic_model)
+        return InventedModel(reply, settings.ollama_model, settings.ollama_text_model)
+
+    readers.build_extractor = build
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data-dir', type=Path, required=True)
     parser.add_argument('--port', type=int, required=True)
     parser.add_argument('--model-reply', type=Path, help="a file holding the model's reply to every reading")
+    parser.add_argument(
+        '--claude-default', action='store_true', help='Claude, out of credits, reads unless told not to'
+    )
     args = parser.parse_args()
     Settings.model_config['env_file'] = None  # never the developer's .env: see conftest.start_server
+    if args.model_reply is not None:
+        reply = args.model_reply.read_text(encoding='utf-8')
+        invented_readers(reply, 'anthropic' if args.claude_default else 'ollama')
     app = create_app(data_dir=args.data_dir, schedule_backups=False)
     site = {'resolve': lambda host, port: [PUBLIC], 'transport': httpx.MockTransport(invented_site)}
     app.state.fetch_page = partial(fetch_page, **site)
     app.state.fetch_image = partial(fetch_image, limits=PAGE_PHOTO_LIMITS, **site)
-    if args.model_reply is not None:
-        app.state.extractor = InventedModel(args.model_reply.read_text(encoding='utf-8'))
     uvicorn.run(app, host='127.0.0.1', port=args.port, log_level='warning')
 
 

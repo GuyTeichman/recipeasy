@@ -12,7 +12,7 @@ Expected values are worked out by hand from the canned reply below.
 import pytest
 from flows import EGG, FLOUR, form_line, get, post, put, review_body
 from images import encode
-from model_fakes import CARD, FakeExtractor, ok, recipes
+from model_fakes import CARD, FakeExtractor, OnlyReader, ok, recipes
 from PIL import Image
 
 ROLL = CARD | {
@@ -41,7 +41,7 @@ ROLL = CARD | {
 @pytest.fixture
 def extractor(app):
     fake = FakeExtractor()
-    app.state.extractor = fake
+    app.state.readers = OnlyReader(fake)
     return fake
 
 
@@ -52,7 +52,7 @@ def test_a_step_the_model_read_as_using_an_earlier_one_saves_with_it_once_the_co
     job = response.json()
     extractor.replies = [ok(recipes(ROLL))]
 
-    post(client, f'/api/imports/{job["id"]}/extract', None, status=200)
+    post(client, f'/api/imports/{job["id"]}/extract?reader=anthropic', None, status=200)
     # What the review page reads: the stored draft.
     draft = get(client, f'/api/imports/{job["id"]}')['draft']
 

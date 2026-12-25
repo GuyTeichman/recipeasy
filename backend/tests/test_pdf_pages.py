@@ -754,7 +754,7 @@ def test_a_scanned_page_is_its_picture_and_a_blank_one_is_blank(tmp_path):
     scan, blank = read(joined(photo_pdf(), pdf(1)), tmp_path)
     assert image_size(scan.scan) == (300, 400)
     assert (scan.text, scan.blank) == ('', False)
-    assert blank == pdf_pages.ReadPage(text='', odd=False, scan=None, blank=True, pictures=False)
+    assert blank == pdf_pages.ReadPage(text='', odd=False, scan=None, blank=True, pictures=False, dropped=False)
 
 
 @pytest.mark.parametrize('content', [HIDDEN + WHOLE, WHOLE + HIDDEN, WORDS + WHOLE])
@@ -937,7 +937,41 @@ def test_one_character_with_no_meaning_leaves_the_page_s_text_out(tmp_path):
     ],
 )
 def test_which_characters_are_odd(text, kept, odd):
-    assert pdf_pages._legible(text) == (kept, odd)  # noqa: SLF001
+    assert pdf_pages._legible(text)[:2] == (kept, odd)  # noqa: SLF001
+
+
+@pytest.mark.parametrize(
+    ('text', 'kept'),
+    [
+        ('\ue001 Prep 20 minutes\nMix the flour well.', 'Prep 20 minutes\nMix the flour well.'),
+        ('\ue001 Serves 4 \nMix the flour well.', 'Serves 4 \nMix the flour well.'),
+        ('\ue001 Cooking time: 1 hour\nMix the flour.', 'Cooking time: 1 hour\nMix the flour.'),
+        ('Makes \ue0bd cup\nMix the flour well.', ''),  # not at the start: the amount
+        ('\ue0bd onion (100 g)\nMix the flour well.', ''),  # not a label
+        ('\ue0bd baking apple, 100 g\nMix the flour well.', ''),
+        ('\ue001 Prep \ue0bd hour\nMix the flour well.', ''),
+    ],
+)
+def test_an_icon_before_a_label_is_no_amount(text, kept):
+    assert pdf_pages._legible(text) == (kept, not kept, False)  # noqa: SLF001
+
+
+@pytest.mark.parametrize(
+    ('text', 'dropped'),
+    [
+        ('\ue0bd onion, chopped\nMix it well.', True),
+        ('Stir in \ue0bd onion\nMix it well.', True),
+        ('Onion \ue0bd\nMix it well.', True),
+        ('Lemon juice of \ue0bd\nMix it well.', True),
+        ('\ue0bd\nonion\nMix it well.', True),  # on a row of its own
+        ('Mix it well. \ue001\n\ue002\nBake.', True),  # icons, as far as anyone can see
+        ('\uf0b7 onion, chopped\nMix it well.', False),  # a bullet
+        ('\ue001 Prep\nMix it well.', False),
+    ],
+)
+def test_a_dropped_character_is_told_of(text, dropped):
+    """It may have been the ½ of "½ onion"."""
+    assert pdf_pages._legible(text)[1:] == (False, dropped)  # noqa: SLF001
 
 
 def test_text_in_a_font_whose_characters_cannot_be_told_is_no_text(tmp_path):

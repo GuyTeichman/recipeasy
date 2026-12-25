@@ -12,6 +12,7 @@ from fractions import Fraction
 from pypdf import PdfReader
 
 from recipeasy.domain.extractor import DocumentRefusedError, ExtractionFailedError, ModelDocument, ModelReply, Price
+from recipeasy.services.readers import Reader, Readers
 
 CARD = {
     'kind': 'recipe',
@@ -105,6 +106,35 @@ class FakeExtractor:
         if isinstance(reply, Exception):
             raise reply
         return reply
+
+
+class OnlyReader(Readers):
+    """The app's readers with a fake in one's place, the default; the other, if given, stands for the other one."""
+
+    def __init__(self, *extractors) -> None:
+        self.extractors = extractors
+
+    off = property(lambda self: not self.extractors)
+
+    def default(self, conn):
+        return self.extractors[0].provider if self.extractors else None
+
+    def describe(self, conn):
+        if not self.extractors:
+            return None
+        first = self.extractors[0]
+        return Reader(first.provider, first.model, getattr(first, 'text_model', None), default=True)
+
+    def get(self, conn, provider=None):
+        if provider is None or len(self.extractors) < 2:  # one alone stands for whichever is asked for
+            return self.extractors[0] if self.extractors else None
+        return next(extractor for extractor in self.extractors if extractor.provider == provider)
+
+    def all(self, conn, *, fresh=False):
+        return [
+            Reader(extractor.provider, extractor.model, None, default=n == 0)
+            for n, extractor in enumerate(self.extractors)
+        ]
 
 
 def ok(text: str | None = None, **kwargs) -> ModelReply:

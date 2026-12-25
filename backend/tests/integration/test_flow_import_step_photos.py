@@ -14,7 +14,7 @@ import httpx
 import pytest
 from flows import PUBLIC, get, post, put, review_body, serve_page
 from images import encode
-from model_fakes import CARD, FakeExtractor, ok, recipes, step_photo
+from model_fakes import CARD, FakeExtractor, OnlyReader, ok, recipes, step_photo
 from PIL import Image
 
 from recipeasy.fetcher import FetchLimits, fetch_image
@@ -28,7 +28,7 @@ PLACES = {RED: (0, 0, 400, 200), GREEN: (20, 300, 140, 400), BLUE: (160, 300, 24
 @pytest.fixture
 def extractor(app):
     fake = FakeExtractor()
-    app.state.extractor = fake
+    app.state.readers = OnlyReader(fake)
     return fake
 
 
@@ -97,7 +97,7 @@ def body_of(job) -> dict:
 
 def test_photos_offered_accepted_moved_and_saved_are_the_recipes_step_photos(client, extractor, data_dir):
     extractor.replies = [ok(recipes(READING))]
-    job = post(client, f'/api/imports/{upload(client)["id"]}/extract', None, status=200)
+    job = post(client, f'/api/imports/{upload(client)["id"]}/extract?reader=anthropic', None, status=200)
 
     first, second = on_steps(job)
     # Each cut is exactly the photo as drawn: blue is 80 x 100, green 120 x 100, yellow 120 x 140.
@@ -142,7 +142,7 @@ def test_a_base_keeps_its_step_photos_and_its_variant_none(client, extractor, da
         'step_photos': [step_photo(box(GREEN), 0)],
     }
     extractor.replies = [ok(recipes(plain, variant))]
-    base_job = post(client, f'/api/imports/{upload(client)["id"]}/extract', None, status=200)
+    base_job = post(client, f'/api/imports/{upload(client)["id"]}/extract?reader=anthropic', None, status=200)
     [variant_id] = [item['id'] for item in get(client, '/api/imports') if item['id'] != base_job['id']]
     blue, _, yellow = [photo['url'] for photos in on_steps(base_job) for photo in photos]
     [first, _], [last] = on_steps(base_job)
@@ -183,7 +183,7 @@ def test_a_variants_step_photo_made_its_photo_is_the_variants_own_once_saved(cli
         'step_photos': [step_photo(box(BLUE), 0), step_photo(box(GREEN), 1)],
     }
     extractor.replies = [ok(recipes(plain, variant))]
-    base_job = post(client, f'/api/imports/{upload(client)["id"]}/extract', None, status=200)
+    base_job = post(client, f'/api/imports/{upload(client)["id"]}/extract?reader=anthropic', None, status=200)
     [variant_id] = [item['id'] for item in get(client, '/api/imports') if item['id'] != base_job['id']]
     [[_], [dish]] = on_steps(get(client, f'/api/imports/{variant_id}'))
 
@@ -220,11 +220,11 @@ def test_reading_the_page_again_replaces_the_photos_and_leaves_no_file(client, e
     }
     extractor.replies = [ok(recipes(READING)), ok(recipes(again)), ok(recipes(CARD))]
     base = f'/api/imports/{upload(client)["id"]}'
-    offered = post(client, f'{base}/extract', None, status=200)['step_photos']
+    offered = post(client, f'{base}/extract?reader=anthropic', None, status=200)['step_photos']
     before = files(data_dir)
     post(client, f'{base}/step-photos/accept', {'photo_ids': [photo['id'] for photo in offered]}, status=200)
 
-    job = post(client, f'{base}/extract?replace=true', None, status=200)
+    job = post(client, f'{base}/extract?reader=anthropic&replace=true', None, status=200)
 
     # The draft is replaced whole, and with it the photos on its steps, accepted ones too: the new ones are offered.
     [[photo]] = on_steps(job)
@@ -233,7 +233,7 @@ def test_reading_the_page_again_replaces_the_photos_and_leaves_no_file(client, e
     assert files(data_dir) == {file_of(photo['url'])}
     assert not files(data_dir) & before
 
-    assert post(client, f'{base}/extract?replace=true', None, status=200)['step_photos'] == []
+    assert post(client, f'{base}/extract?reader=anthropic&replace=true', None, status=200)['step_photos'] == []
     assert files(data_dir) == set()
 
 
@@ -280,7 +280,7 @@ def test_a_web_pages_article_photos_are_offered_kept_through_translation_and_sav
     english = CARD | {'steps': steps}
     extractor.replies = [ok(recipes(english))]
     base = f'/api/imports/{job["id"]}'
-    job = post(client, f'{base}/extract?replace=true', None, status=200)
+    job = post(client, f'{base}/extract?reader=anthropic&replace=true', None, status=200)
     assert [step['text'] for step in job['draft']['steps']] == english['steps']
     assert job['suggested_photo_url'] == dish
     [green], [blue], [yellow] = on_steps(job)

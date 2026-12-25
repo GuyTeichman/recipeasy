@@ -5,13 +5,13 @@ what a model gives for an invented French card: English words, the card's own nu
 read. The draft says it was translated from French (the review page's note); the recipe saved from it is the English
 recipe the cook reviewed, with nothing of the note in it. With the setting off, the next reading copies as written.
 
-The model is `model_fakes.FakeExtractor` at the provider interface (`app.state.extractor`). Nothing is sent anywhere.
+The model is `model_fakes.FakeExtractor` at the provider interface (`app.state.readers`). Nothing is sent anywhere.
 """
 
 import pytest
 from flows import EGG, FLOUR, form_line, get, post, put, review_body
 from images import encode
-from model_fakes import CARD, FakeExtractor, ok, recipes, translated
+from model_fakes import CARD, FakeExtractor, OnlyReader, ok, recipes, translated
 from PIL import Image
 
 from recipeasy.domain import model_draft
@@ -29,7 +29,7 @@ HONEY_CAKE = CARD | {
 @pytest.fixture
 def extractor(app):
     fake = FakeExtractor()
-    app.state.extractor = fake
+    app.state.readers = OnlyReader(fake)
     return fake
 
 
@@ -46,7 +46,7 @@ def test_a_translated_photo_saves_as_the_english_recipe_the_cook_reviewed(client
     assert job['extraction']['translate'] is True  # the review page says a reading translates
     extractor.replies = [ok(translated(HONEY_CAKE, language='French'))]
 
-    out = post(client, f'/api/imports/{job["id"]}/extract', None, status=200)
+    out = post(client, f'/api/imports/{job["id"]}/extract?reader=anthropic', None, status=200)
 
     [sent] = extractor.sent
     assert sent.translate is True  # sent under the translating prompt and schema
@@ -104,7 +104,7 @@ def test_with_the_setting_off_the_next_reading_copies_the_card_as_written(client
     }
     extractor.replies = [ok(recipes(gateau))]
 
-    draft = post(client, f'/api/imports/{job["id"]}/extract', None, status=200)['draft']
+    draft = post(client, f'/api/imports/{job["id"]}/extract?reader=anthropic', None, status=200)['draft']
 
     [sent] = extractor.sent
     assert sent.translate is False

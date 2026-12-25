@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import Any, Literal, Protocol
 
+Provider = Literal['anthropic', 'ollama']
 DocumentKind = Literal['image', 'pdf', 'text', 'scan']
 Stop = Literal['end', 'max_tokens', 'refusal']
 # `unavailable`: the provider failed, or could not be connected to, before any output, so nothing is charged.
@@ -131,7 +132,7 @@ class Extractor(Protocol):
 
 def text_model(extractor: Extractor) -> str:
     """The model that takes text: a local provider may have another for it than for pictures (#442)."""
-    return getattr(extractor, 'text_model', extractor.model)
+    return getattr(extractor, 'text_model', None) or extractor.model
 
 
 def model_names(extractor: Extractor) -> str:
@@ -144,6 +145,10 @@ class LocalExtractor(Extractor, Protocol):
     """A provider on this machine. It takes no PDF: `model_extraction` gives it the text or the scanned pages (#442)."""
 
     max_scan_pages: int  # the most pictures of pages one reading may take
+
+    def installed(self) -> dict[str, int | None]:
+        """The models on this machine, by name; ExtractionFailedError if it does not answer. Asks no model."""
+        ...
 
 
 class PaidExtractor(Extractor, Protocol):

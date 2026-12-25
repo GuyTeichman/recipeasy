@@ -174,6 +174,10 @@ def install_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def _request_invalid(request: Request, exc: RequestValidationError) -> JSONResponse:
+        # A page open since before readers could be chosen (#442) can only show a message that is one text.
+        if any(error['type'] == 'missing' and error['loc'][1:] == ('reader',) for error in exc.errors()):
+            old = {'detail': 'This page is older than the server: reload it, then try again', 'code': 'reader_missing'}
+            return JSONResponse(status_code=422, content=old)
         # FastAPI's default handler, except that what it echoes (`input`, and `loc` for a bad key) is made encodable:
         # a lone surrogate or a NaN there made encoding the 422 fail, so the client got a 500. The rest is unchanged,
         # so `loc` and `msg` stay as they were and the web client still maps each error to its field.

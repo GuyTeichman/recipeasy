@@ -45,6 +45,8 @@ import type {
   DerivedTagGuideOut,
   Draft,
   ErrorMessage,
+  EstimateExtractionParams,
+  EstimateTagSuggestionsParams,
   ExtractImportParams,
   ExtractionEstimate,
   GetImportPhotoParams,
@@ -69,6 +71,7 @@ import type {
   IngredientReplace,
   KitchenRegionSetting,
   KitniyotSetting,
+  ListReadersParams,
   LookupIngredientParams,
   ModelUsageOut,
   PasswordChangeIn,
@@ -77,6 +80,8 @@ import type {
   QuantityCheckOut,
   QuantityReadingOut,
   ReadQuantityTextParams,
+  ReadersIn,
+  ReadersOut,
   RecipeCreate,
   RecipeDeletionOut,
   RecipeOut,
@@ -9299,8 +9304,20 @@ export const useCreateImportFromText = <
   return useMutation(getCreateImportFromTextMutationOptions(options), queryClient);
 };
 
-export const getEstimateExtractionUrl = (jobId: string) => {
-  return `/api/imports/${jobId}/extract/estimate`;
+export const getEstimateExtractionUrl = (jobId: string, params?: EstimateExtractionParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/imports/${jobId}/extract/estimate?${stringifiedParams}`
+    : `/api/imports/${jobId}/extract/estimate`;
 };
 
 /**
@@ -9309,16 +9326,17 @@ export const getEstimateExtractionUrl = (jobId: string) => {
  */
 export const estimateExtraction = async (
   jobId: string,
+  params?: EstimateExtractionParams,
   options?: Parameters<typeof apiFetch>[1],
 ): Promise<ExtractionEstimate> => {
-  return apiFetch<ExtractionEstimate>(getEstimateExtractionUrl(jobId), {
+  return apiFetch<ExtractionEstimate>(getEstimateExtractionUrl(jobId, params), {
     ...options,
     method: 'GET',
   });
 };
 
-export const getEstimateExtractionQueryKey = (jobId: string) => {
-  const queryKey = [`/api/imports/${jobId}/extract/estimate`] as const;
+export const getEstimateExtractionQueryKey = (jobId: string, params?: EstimateExtractionParams) => {
+  const queryKey = [`/api/imports/${jobId}/extract/estimate`, ...(params ? [params] : [])] as const;
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof estimateExtraction>>,
@@ -9331,6 +9349,7 @@ export const getEstimateExtractionQueryOptions = <
   TError = ErrorType<ErrorMessage | HTTPValidationError | CodedMessage>,
 >(
   jobId: string,
+  params?: EstimateExtractionParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof estimateExtraction>>, TError, TData>>;
     request?: SecondParameter<typeof apiFetch>;
@@ -9338,10 +9357,10 @@ export const getEstimateExtractionQueryOptions = <
 ) => {
   const { query: queryOptions, request: requestOptions } = options ?? {};
 
-  const queryKey = queryOptions?.queryKey ?? getEstimateExtractionQueryKey(jobId);
+  const queryKey = queryOptions?.queryKey ?? getEstimateExtractionQueryKey(jobId, params);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof estimateExtraction>>> = ({ signal }) =>
-    estimateExtraction(jobId, { signal, ...requestOptions });
+    estimateExtraction(jobId, params, { signal, ...requestOptions });
 
   return {
     queryKey,
@@ -9369,6 +9388,7 @@ export function useEstimateExtraction<
   TError = ErrorType<ErrorMessage | HTTPValidationError | CodedMessage>,
 >(
   jobId: string,
+  params: undefined | EstimateExtractionParams,
   options: {
     query: Partial<UseQueryOptions<Awaited<ReturnType<typeof estimateExtraction>>, TError, TData>> &
       Pick<
@@ -9394,6 +9414,7 @@ export function useEstimateExtraction<
   TError = ErrorType<ErrorMessage | HTTPValidationError | CodedMessage>,
 >(
   jobId: string,
+  params?: EstimateExtractionParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof estimateExtraction>>, TError, TData>
@@ -9421,6 +9442,7 @@ export function useEstimateExtraction<
   TError = ErrorType<ErrorMessage | HTTPValidationError | CodedMessage>,
 >(
   jobId: string,
+  params?: EstimateExtractionParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof estimateExtraction>>, TError, TData>>;
     request?: SecondParameter<typeof apiFetch>;
@@ -9438,6 +9460,7 @@ export function useEstimateExtraction<
   TError = ErrorType<ErrorMessage | HTTPValidationError | CodedMessage>,
 >(
   jobId: string,
+  params?: EstimateExtractionParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof estimateExtraction>>, TError, TData>>;
     request?: SecondParameter<typeof apiFetch>;
@@ -9446,7 +9469,7 @@ export function useEstimateExtraction<
 ): UseQueryResult<TData, TError> & {
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof estimateExtraction>>, TError>;
 } {
-  const queryOptions = getEstimateExtractionQueryOptions(jobId, options);
+  const queryOptions = getEstimateExtractionQueryOptions(jobId, params, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof estimateExtraction>>, TError>;
@@ -9455,7 +9478,7 @@ export function useEstimateExtraction<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
-export const getExtractImportUrl = (jobId: string, params?: ExtractImportParams) => {
+export const getExtractImportUrl = (jobId: string, params: ExtractImportParams) => {
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
@@ -9472,7 +9495,9 @@ export const getExtractImportUrl = (jobId: string, params?: ExtractImportParams)
 };
 
 /**
- * Have the configured model read the import's original, and store what it read as the draft (#45).
+ * Have a model read the import's original, and store what it read as the draft (#45).
+ *
+ * The model is `reader`; if it fails, no other is tried.
  *
  * Runs only when asked, one at a time on this server, inside the request. What is sent is the original exactly: a
  * photo as stored (metadata already stripped), a PDF as uploaded (its own metadata included), a page's readable text
@@ -9486,7 +9511,7 @@ export const getExtractImportUrl = (jobId: string, params?: ExtractImportParams)
  */
 export const extractImport = async (
   jobId: string,
-  params?: ExtractImportParams,
+  params: ExtractImportParams,
   options?: Parameters<typeof apiFetch>[1],
 ): Promise<ImportJobOut> => {
   return apiFetch<ImportJobOut>(getExtractImportUrl(jobId, params), {
@@ -9536,10 +9561,12 @@ export const getExtractImportMutationOptions = <
 export type ExtractImportMutationResult = NonNullable<Awaited<ReturnType<typeof extractImport>>>;
 
 export type ExtractImportMutationError = ErrorType<CodedMessage | ErrorMessage>;
-export type ExtractImportMutationVariables = { jobId: string; params?: ExtractImportParams };
+export type ExtractImportMutationVariables = { jobId: string; params: ExtractImportParams };
 
 /**
- * Have the configured model read the import's original, and store what it read as the draft (#45).
+ * Have a model read the import's original, and store what it read as the draft (#45).
+ *
+ * The model is `reader`; if it fails, no other is tried.
  *
  * Runs only when asked, one at a time on this server, inside the request. What is sent is the original exactly: a
  * photo as stored (metadata already stripped), a PDF as uploaded (its own metadata included), a page's readable text
@@ -12359,8 +12386,286 @@ export function useGetModelUsage<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
-export const getEstimateTagSuggestionsUrl = () => {
-  return `/api/tag-suggestions/estimate`;
+export const getListReadersUrl = (params?: ListReadersParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/readers?${stringifiedParams}` : `/api/readers`;
+};
+
+/**
+ * Which models can read, and why one cannot. Nothing is sent to read and nothing is charged.
+ *
+ * Claude is checked for credentials on this server, and Ollama is asked, on this machine only, which models it has.
+ * What was found holds for 30 seconds unless `fresh`.
+ * @summary List Readers
+ */
+export const listReaders = async (
+  params?: ListReadersParams,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ReadersOut> => {
+  return apiFetch<ReadersOut>(getListReadersUrl(params), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getListReadersQueryKey = (params?: ListReadersParams) => {
+  const queryKey = [`/api/readers`, ...(params ? [params] : [])] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listReaders>>,
+    ErrorType<HTTPValidationError>
+  >;
+};
+
+export const getListReadersQueryOptions = <
+  TData = Awaited<ReturnType<typeof listReaders>>,
+  TError = ErrorType<HTTPValidationError>,
+>(
+  params?: ListReadersParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listReaders>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListReadersQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listReaders>>> = ({ signal }) =>
+    listReaders(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listReaders>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listReaders>>, TError> };
+};
+
+export type ListReadersQueryResult = NonNullable<Awaited<ReturnType<typeof listReaders>>>;
+export type ListReadersQueryError = ErrorType<HTTPValidationError>;
+
+/**
+ * Which models can read, and why one cannot. Nothing is sent to read and nothing is charged.
+ *
+ * Claude is checked for credentials on this server, and Ollama is asked, on this machine only, which models it has.
+ * What was found holds for 30 seconds unless `fresh`.
+ * @summary List Readers
+ */
+export function useListReaders<
+  TData = Awaited<ReturnType<typeof listReaders>>,
+  TError = ErrorType<HTTPValidationError>,
+>(
+  params: undefined | ListReadersParams,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof listReaders>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listReaders>>,
+          TError,
+          Awaited<ReturnType<typeof listReaders>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listReaders>>, TError>;
+};
+/**
+ * Which models can read, and why one cannot. Nothing is sent to read and nothing is charged.
+ *
+ * Claude is checked for credentials on this server, and Ollama is asked, on this machine only, which models it has.
+ * What was found holds for 30 seconds unless `fresh`.
+ * @summary List Readers
+ */
+export function useListReaders<
+  TData = Awaited<ReturnType<typeof listReaders>>,
+  TError = ErrorType<HTTPValidationError>,
+>(
+  params?: ListReadersParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listReaders>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listReaders>>,
+          TError,
+          Awaited<ReturnType<typeof listReaders>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listReaders>>, TError>;
+};
+/**
+ * Which models can read, and why one cannot. Nothing is sent to read and nothing is charged.
+ *
+ * Claude is checked for credentials on this server, and Ollama is asked, on this machine only, which models it has.
+ * What was found holds for 30 seconds unless `fresh`.
+ * @summary List Readers
+ */
+export function useListReaders<
+  TData = Awaited<ReturnType<typeof listReaders>>,
+  TError = ErrorType<HTTPValidationError>,
+>(
+  params?: ListReadersParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listReaders>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listReaders>>, TError>;
+};
+/**
+ * Which models can read, and why one cannot. Nothing is sent to read and nothing is charged.
+ *
+ * Claude is checked for credentials on this server, and Ollama is asked, on this machine only, which models it has.
+ * What was found holds for 30 seconds unless `fresh`.
+ * @summary List Readers
+ */
+export function useListReaders<
+  TData = Awaited<ReturnType<typeof listReaders>>,
+  TError = ErrorType<HTTPValidationError>,
+>(
+  params?: ListReadersParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listReaders>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listReaders>>, TError>;
+} {
+  const queryOptions = getListReadersQueryOptions(params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listReaders>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getPutReadersUrl = () => {
+  return `/api/readers`;
+};
+
+/**
+ * Choose the default reader and the models on this PC, for later readings. 422 for a model not installed.
+ *
+ * A model already in use may stay although it is not installed, so that the default can be changed meanwhile.
+ * @summary Put Readers
+ */
+export const putReaders = async (
+  readersIn: ReadersIn,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ReadersOut> => {
+  return apiFetch<ReadersOut>(getPutReadersUrl(), {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(readersIn),
+  });
+};
+
+export const getPutReadersMutationKey = () => ['putReaders'] as const;
+
+export const getPutReadersMutationOptions = <
+  TError = ErrorType<HTTPValidationError | CodedMessage>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof putReaders>>,
+    TError,
+    PutReadersMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof putReaders>>,
+  TError,
+  PutReadersMutationVariables,
+  TContext
+> => {
+  const mutationKey = getPutReadersMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof putReaders>>,
+    PutReadersMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return putReaders(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type PutReadersMutationResult = NonNullable<Awaited<ReturnType<typeof putReaders>>>;
+export type PutReadersMutationBody = ReadersIn;
+export type PutReadersMutationError = ErrorType<HTTPValidationError | CodedMessage>;
+export type PutReadersMutationVariables = { data: ReadersIn };
+
+/**
+ * Choose the default reader and the models on this PC, for later readings. 422 for a model not installed.
+ *
+ * A model already in use may stay although it is not installed, so that the default can be changed meanwhile.
+ * @summary Put Readers
+ */
+export const usePutReaders = <
+  TError = ErrorType<HTTPValidationError | CodedMessage>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof putReaders>>,
+      TError,
+      PutReadersMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof putReaders>>,
+  TError,
+  PutReadersMutationVariables,
+  TContext
+> => {
+  return useMutation(getPutReadersMutationOptions(options), queryClient);
+};
+
+export const getEstimateTagSuggestionsUrl = (params?: EstimateTagSuggestionsParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/tag-suggestions/estimate?${stringifiedParams}`
+    : `/api/tag-suggestions/estimate`;
 };
 
 /**
@@ -12368,38 +12673,42 @@ export const getEstimateTagSuggestionsUrl = () => {
  * @summary Estimate Tag Suggestions
  */
 export const estimateTagSuggestions = async (
+  params?: EstimateTagSuggestionsParams,
   options?: Parameters<typeof apiFetch>[1],
 ): Promise<TagSuggestionEstimate> => {
-  return apiFetch<TagSuggestionEstimate>(getEstimateTagSuggestionsUrl(), {
+  return apiFetch<TagSuggestionEstimate>(getEstimateTagSuggestionsUrl(params), {
     ...options,
     method: 'GET',
   });
 };
 
-export const getEstimateTagSuggestionsQueryKey = () => {
-  const queryKey = [`/api/tag-suggestions/estimate`] as const;
+export const getEstimateTagSuggestionsQueryKey = (params?: EstimateTagSuggestionsParams) => {
+  const queryKey = [`/api/tag-suggestions/estimate`, ...(params ? [params] : [])] as const;
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof estimateTagSuggestions>>,
-    ErrorType<unknown>
+    ErrorType<HTTPValidationError>
   >;
 };
 
 export const getEstimateTagSuggestionsQueryOptions = <
   TData = Awaited<ReturnType<typeof estimateTagSuggestions>>,
-  TError = ErrorType<unknown>,
->(options?: {
-  query?: Partial<
-    UseQueryOptions<Awaited<ReturnType<typeof estimateTagSuggestions>>, TError, TData>
-  >;
-  request?: SecondParameter<typeof apiFetch>;
-}) => {
+  TError = ErrorType<HTTPValidationError>,
+>(
+  params?: EstimateTagSuggestionsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof estimateTagSuggestions>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
   const { query: queryOptions, request: requestOptions } = options ?? {};
 
-  const queryKey = queryOptions?.queryKey ?? getEstimateTagSuggestionsQueryKey();
+  const queryKey = queryOptions?.queryKey ?? getEstimateTagSuggestionsQueryKey(params);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof estimateTagSuggestions>>> = ({ signal }) =>
-    estimateTagSuggestions({ signal, ...requestOptions });
+    estimateTagSuggestions(params, { signal, ...requestOptions });
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof estimateTagSuggestions>>,
@@ -12411,7 +12720,7 @@ export const getEstimateTagSuggestionsQueryOptions = <
 export type EstimateTagSuggestionsQueryResult = NonNullable<
   Awaited<ReturnType<typeof estimateTagSuggestions>>
 >;
-export type EstimateTagSuggestionsQueryError = ErrorType<unknown>;
+export type EstimateTagSuggestionsQueryError = ErrorType<HTTPValidationError>;
 
 /**
  * How many recipes have no type tag, and what asking the model about them is likely to cost. Nothing is sent.
@@ -12419,8 +12728,9 @@ export type EstimateTagSuggestionsQueryError = ErrorType<unknown>;
  */
 export function useEstimateTagSuggestions<
   TData = Awaited<ReturnType<typeof estimateTagSuggestions>>,
-  TError = ErrorType<unknown>,
+  TError = ErrorType<HTTPValidationError>,
 >(
+  params: undefined | EstimateTagSuggestionsParams,
   options: {
     query: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof estimateTagSuggestions>>, TError, TData>
@@ -12445,8 +12755,9 @@ export function useEstimateTagSuggestions<
  */
 export function useEstimateTagSuggestions<
   TData = Awaited<ReturnType<typeof estimateTagSuggestions>>,
-  TError = ErrorType<unknown>,
+  TError = ErrorType<HTTPValidationError>,
 >(
+  params?: EstimateTagSuggestionsParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof estimateTagSuggestions>>, TError, TData>
@@ -12471,8 +12782,9 @@ export function useEstimateTagSuggestions<
  */
 export function useEstimateTagSuggestions<
   TData = Awaited<ReturnType<typeof estimateTagSuggestions>>,
-  TError = ErrorType<unknown>,
+  TError = ErrorType<HTTPValidationError>,
 >(
+  params?: EstimateTagSuggestionsParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof estimateTagSuggestions>>, TError, TData>
@@ -12489,8 +12801,9 @@ export function useEstimateTagSuggestions<
  */
 export function useEstimateTagSuggestions<
   TData = Awaited<ReturnType<typeof estimateTagSuggestions>>,
-  TError = ErrorType<unknown>,
+  TError = ErrorType<HTTPValidationError>,
 >(
+  params?: EstimateTagSuggestionsParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof estimateTagSuggestions>>, TError, TData>
@@ -12501,7 +12814,7 @@ export function useEstimateTagSuggestions<
 ): UseQueryResult<TData, TError> & {
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof estimateTagSuggestions>>, TError>;
 } {
-  const queryOptions = getEstimateTagSuggestionsQueryOptions(options);
+  const queryOptions = getEstimateTagSuggestionsQueryOptions(params, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof estimateTagSuggestions>>, TError>;
@@ -12515,7 +12828,7 @@ export const getSuggestTypeTagsUrl = () => {
 };
 
 /**
- * Have the configured model suggest type tags for one batch of untagged recipes. Stores nothing.
+ * Have the model of `reader` suggest type tags for one batch of untagged recipes. Stores nothing.
  *
  * What is sent is each recipe's title and the names of its ingredients and sub-recipes, and the names of the type tags
  * and how they are arranged; nothing else. Runs only when asked, one at a time with the reading of imports, under the
@@ -12581,7 +12894,7 @@ export type SuggestTypeTagsMutationError = ErrorType<CodedMessage | HTTPValidati
 export type SuggestTypeTagsMutationVariables = { data: TagSuggestionsIn };
 
 /**
- * Have the configured model suggest type tags for one batch of untagged recipes. Stores nothing.
+ * Have the model of `reader` suggest type tags for one batch of untagged recipes. Stores nothing.
  *
  * What is sent is each recipe's title and the names of its ingredients and sub-recipes, and the names of the type tags
  * and how they are arranged; nothing else. Runs only when asked, one at a time with the reading of imports, under the

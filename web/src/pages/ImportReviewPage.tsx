@@ -42,16 +42,22 @@ export function ImportReviewPage({ recipeOnly = false }: { recipeOnly?: boolean 
   useEffect(() => {
     shown.current = importId;
   }, [importId]);
-  const onRead = (id: string) => {
-    if (id === shown.current) setReadings((n) => n + 1);
-  };
-  // A reading elsewhere that ends brings a new draft: start the review afresh from it.
-  const runningState = job.data?.extraction.state;
-  const [wasRunning, setWasRunning] = useState(false);
-  if (runningState === 'running' && !wasRunning) setWasRunning(true);
-  if (runningState !== undefined && runningState !== 'running' && wasRunning) {
-    setWasRunning(false);
+  /** The last reading this review has seen the end of. */
+  const [seen, setSeen] = useState<{ id: string; at: string | null } | null>(null);
+  const onRead = (id: string, at: string | null) => {
+    if (id !== shown.current) return;
+    setSeen({ id, at });
     setReadings((n) => n + 1);
+  };
+  /** The review that holds something typed no reading may replace. */
+  const [holding, setHolding] = useState<string | null>(null);
+  const review = `${importId}:${readings}:${recipeOnly}`;
+  // One that ended without this page being told (in another window, a batch run, or after the connection
+  // dropped) brings a new draft: start the review afresh from it, unless that would lose what was typed.
+  const readAt = job.data?.model_read_at;
+  if (readAt !== undefined && (seen?.id !== importId || seen.at !== readAt)) {
+    setSeen({ id: importId, at: readAt });
+    if (seen?.id === importId && holding !== review) setReadings((n) => n + 1);
   }
   const ingredients = useListIngredients();
   const units = useListUnits({ query: { staleTime: Infinity } });
@@ -132,14 +138,14 @@ export function ImportReviewPage({ recipeOnly = false }: { recipeOnly?: boolean 
   return (
     <ImportReview
       // Another import's review, or a new reading of this one, starts afresh.
-      key={`${visit}:${recipeOnly}`}
+      key={review}
       {...shared}
       onRead={onRead}
       onReload={async () => {
-        const { isSuccess } = await job.refetch();
+        const { isSuccess, data } = await job.refetch();
         if (isSuccess) {
           setReloaded(importId);
-          onRead(importId);
+          onRead(importId, data.model_read_at);
         }
         return isSuccess;
       }}
@@ -151,6 +157,7 @@ export function ImportReviewPage({ recipeOnly = false }: { recipeOnly?: boolean 
       onUnsavedChange={(unsaved) => {
         if (!recipeOnly) setTyped(unsaved ? visit : null);
       }}
+      onHoldingChange={(holds) => setHolding(holds ? review : null)}
     />
   );
 }

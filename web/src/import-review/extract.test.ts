@@ -1,21 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import type { ExtractionOut } from '../api/generated/recipeasy.schemas';
-import { costText, extractFailure, extractLabel, usageText, whereText } from './extract';
+import type { Reader } from '../readers/readers';
+import { costText, extractFailure, extractLabel, monthText, whereText } from './extract';
 
-const CLAUDE: ExtractionOut = {
-  state: 'available',
+const CLAUDE: Reader = {
   provider: 'anthropic',
   model: 'claude-opus-5-5',
+  text_model: null,
   local: false,
-  translate: true,
+  problem: null,
+  picture_problem: null,
+  note: null,
 };
-const LOCAL: ExtractionOut = {
-  state: 'available',
-  provider: 'ollama',
-  model: 'llava',
-  local: true,
-  translate: true,
-};
+const LOCAL: Reader = { ...CLAUDE, provider: 'ollama', model: 'llava', local: true };
 
 function failure(status: number, info: unknown) {
   return Object.assign(new Error(), { status, info });
@@ -33,8 +29,13 @@ describe('whereText', () => {
   it('says where the original goes', () => {
     expect(whereText(CLAUDE)).toBe('Sends the original to Anthropic for claude-opus-5-5 to read.');
     expect(whereText(LOCAL)).toBe(
-      'Runs on this PC (llava): the original never leaves it, and it costs nothing.',
+      'Runs on this PC (llava): the original never leaves it, and it costs nothing. ' +
+        'It takes minutes and misreads more, so check every amount.',
     );
+    expect(whereText({ ...LOCAL, text_model: 'gemma' })).toContain(
+      '(llava for pictures and gemma for text)',
+    );
+    expect(whereText({ ...LOCAL, text_model: 'llava' })).toContain('(llava)');
   });
 });
 
@@ -55,39 +56,13 @@ describe('costText', () => {
   });
 });
 
-describe('usageText', () => {
-  it('names the model and the month’s spend for the cloud', () => {
-    const usage = {
-      provider: 'anthropic',
-      model: 'claude-opus-5-5',
-      local: false,
-      month_spent_usd: 1.234,
-      monthly_cap_usd: 20,
-    } as const;
-    expect(usageText(usage)).toBe(
-      'Imports are read by Claude (claude-opus-5-5) at Anthropic. This month: $1.24 of $20.00.',
+describe('monthText', () => {
+  it('gives the month’s spend, and nothing when there is none to give', () => {
+    const usage = { provider: 'ollama', model: 'llava', local: true } as const;
+    expect(monthText({ ...usage, month_spent_usd: 1.234, monthly_cap_usd: 20 })).toBe(
+      'this month: $1.24 of $20.00.',
     );
-  });
-
-  it('says a local model runs on this PC, and when extraction is off', () => {
-    const local = {
-      provider: 'ollama',
-      model: 'llava',
-      local: true,
-      month_spent_usd: null,
-      monthly_cap_usd: null,
-    } as const;
-    expect(usageText(local)).toBe('Imports are read by llava, on this PC.');
-    const off = {
-      provider: null,
-      model: null,
-      local: null,
-      month_spent_usd: null,
-      monthly_cap_usd: null,
-    };
-    expect(usageText(off)).toBe(
-      'Off: imports are drafted by rules only. Set RECIPEASY_EXTRACT_PROVIDER to have a model read them.',
-    );
+    expect(monthText({ ...usage, month_spent_usd: null, monthly_cap_usd: null })).toBe('');
   });
 });
 

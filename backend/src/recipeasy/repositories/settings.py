@@ -1,11 +1,13 @@
 """App-wide settings (the `setting` table, one row per key): kitniyot (#35), kitchen region (#67), shelves (#285),
-and whether a model reading an import translates it into English (#294)."""
+whether a model reading an import translates it into English (#294), and which model that is (#442)."""
 
 import sqlite3
+from collections.abc import Mapping
 
 from recipeasy import db
 from recipeasy.domain import shelves
 from recipeasy.domain.catalogue import REGIONS, Region
+from recipeasy.domain.extractor import Provider
 from recipeasy.domain.shelves import ShelfLayout
 
 # A cycle, as with `catalogue`: `resolved` reads the setting, and changing it rebuilds `resolved`. Both use
@@ -15,9 +17,12 @@ from recipeasy.repositories import resolved
 __all__ = [
     'kitchen_region',
     'kitniyot',
+    'local_models',
+    'reader',
     'restore_settings',
     'set_kitchen_region',
     'set_kitniyot',
+    'set_readers',
     'set_shelf_layout',
     'set_translate_imports',
     'shelf_layout',
@@ -28,6 +33,10 @@ _KITNIYOT = 'kitniyot'
 _KITCHEN_REGION = 'kitchen_region'
 _SHELVES = 'shelves'
 _TRANSLATE_IMPORTS = 'translate_imports'
+# About this server, not the library: an export leaves them out, and an import leaves them alone (#442).
+_READER = 'reader'
+_LOCAL_IMAGE_MODEL = 'local_image_model'
+_LOCAL_TEXT_MODEL = 'local_text_model'
 
 
 def kitniyot(conn: sqlite3.Connection) -> bool:
@@ -98,6 +107,31 @@ def _store_translate_imports(conn: sqlite3.Connection, on: bool) -> None:
             'INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value',
             (_TRANSLATE_IMPORTS, 'off'),
         )
+
+
+def reader(conn: sqlite3.Connection) -> Provider | None:
+    """The reader chosen as the default (#442); None while the server's own holds, or for an unreadable value."""
+    row = conn.execute('SELECT value FROM setting WHERE key = ?', (_READER,)).fetchone()
+    return row[0] if row is not None and row[0] in ('anthropic', 'ollama') else None
+
+
+def local_models(conn: sqlite3.Connection) -> tuple[str | None, str | None]:
+    """The models on this PC chosen to read pictures and text (#442), each None while the server's own holds."""
+    rows = dict(
+        conn.execute('SELECT key, value FROM setting WHERE key IN (?, ?)', (_LOCAL_IMAGE_MODEL, _LOCAL_TEXT_MODEL))
+    )
+    return rows.get(_LOCAL_IMAGE_MODEL) or None, rows.get(_LOCAL_TEXT_MODEL) or None
+
+
+def set_readers(conn: sqlite3.Connection, changes: Mapping[str, str | None]) -> None:
+    """Store those of `reader`, `image_model` and `text_model` that `changes` has; None is the server's own again."""
+    keys = {'reader': _READER, 'image_model': _LOCAL_IMAGE_MODEL, 'text_model': _LOCAL_TEXT_MODEL}
+    with db.transaction(conn):
+        for name, value in changes.items():
+            key = keys[name]
+            conn.execute('DELETE FROM setting WHERE key = ?', (key,))
+            if value is not None:
+                conn.execute('INSERT INTO setting (key, value) VALUES (?, ?)', (key, value))
 
 
 def _tag_ids(conn: sqlite3.Connection) -> set[str]:

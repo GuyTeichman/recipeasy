@@ -8,7 +8,7 @@ against its base, still in review, and both are saved in one step. Nothing is se
 
 import pytest
 from flows import EGG, FLOUR, get, post, put, search, serve_page, texts
-from model_fakes import CARD, FakeExtractor, ok, recipes
+from model_fakes import CARD, FakeExtractor, OnlyReader, ok, recipes
 
 BUTTER = '0a74503f-86fa-47f7-8a36-a621bb45d106'  # Butter, seeded
 SUGAR = '62172916-e38a-4e56-a9a8-ed8184544131'  # Granulated sugar, seeded
@@ -38,7 +38,7 @@ CHOCOLATE = SPONGE | {
 @pytest.fixture
 def extractor(app):
     fake = FakeExtractor()
-    app.state.extractor = fake
+    app.state.readers = OnlyReader(fake)
     return fake
 
 
@@ -56,7 +56,7 @@ def test_a_variant_read_beside_its_base_saves_as_a_variant_and_both_are_found(cl
     response = client.post('/api/imports/file', files={'file': ('card.pdf', PDF, 'application/pdf')})
     assert response.status_code == 201, response.text
     base_job = response.json()
-    base_draft = post(client, f'/api/imports/{base_job["id"]}/extract', None, status=200)['draft']
+    base_draft = post(client, f'/api/imports/{base_job["id"]}/extract?reader=anthropic', None, status=200)['draft']
     [variant_item] = [item for item in get(client, '/api/imports') if item['id'] != base_job['id']]
     variant_draft = get(client, f'/api/imports/{variant_item["id"]}')['draft']
     # The model read the second recipe as a variant of the first, and only its changes.
@@ -172,7 +172,9 @@ def test_a_web_page_read_by_the_model_keeps_its_source_on_the_recipe_and_its_var
         put(client, f'/api/imports/{job["id"]}/draft', job['draft'] | {'source': typed})
     extractor.replies = [ok(recipes(SPONGE, CHOCOLATE))]
 
-    base_draft = post(client, f'/api/imports/{job["id"]}/extract?replace=true', None, status=200)['draft']
+    base_draft = post(client, f'/api/imports/{job["id"]}/extract?reader=anthropic&replace=true', None, status=200)[
+        'draft'
+    ]
 
     [variant_item] = [item for item in get(client, '/api/imports') if item['id'] != job['id']]
     variant_draft = get(client, f'/api/imports/{variant_item["id"]}')['draft']
@@ -207,7 +209,7 @@ def test_a_source_typed_for_one_recipe_never_goes_to_another_of_the_same_origina
     job = client.post('/api/imports/file', files={'file': ('card.pdf', PDF, 'application/pdf')}).json()['id']
 
     def read_again():
-        post(client, f'/api/imports/{job}/extract?replace=true', None, status=200)
+        post(client, f'/api/imports/{job}/extract?reader=anthropic&replace=true', None, status=200)
         drafts = [get(client, f'/api/imports/{item["id"]}')['draft'] for item in get(client, '/api/imports')]
         return {draft['title']: draft['source'] for draft in drafts}
 
@@ -234,7 +236,7 @@ def test_reading_the_card_again_drafts_no_second_copy_of_a_variant_already_saved
     response = client.post('/api/imports/file', files={'file': ('card.pdf', PDF, 'application/pdf')})
     assert response.status_code == 201, response.text
     base_job = response.json()
-    post(client, f'/api/imports/{base_job["id"]}/extract', None, status=200)
+    post(client, f'/api/imports/{base_job["id"]}/extract?reader=anthropic', None, status=200)
     [variant_item] = [item for item in get(client, '/api/imports') if item['id'] != base_job['id']]
     variant_draft = get(client, f'/api/imports/{variant_item["id"]}')['draft']
     put(client, f'/api/imports/{variant_item["id"]}/draft', reviewed(variant_draft, [FLOUR, COCOA]))
@@ -259,7 +261,7 @@ def test_reading_the_card_again_drafts_no_second_copy_of_a_variant_already_saved
         {'base_recipe_id': sponge['id'], 'name': proposal['name'], 'operations': proposal['operations']},
     )
 
-    post(client, f'/api/imports/{base_job["id"]}/extract?replace=true', None, status=200)
+    post(client, f'/api/imports/{base_job["id"]}/extract?reader=anthropic&replace=true', None, status=200)
 
     assert [item['id'] for item in get(client, '/api/imports')] == [base_job['id']]
 
@@ -282,7 +284,7 @@ VEGAN_LOAF = LOAF | {
 def test_a_version_written_out_in_full_saves_as_a_variant_without_what_it_leaves_out(client, extractor):
     extractor.replies = [ok(recipes(LOAF, VEGAN_LOAF))]
     base_job = client.post('/api/imports/file', files={'file': ('card.pdf', PDF, 'application/pdf')}).json()
-    base_draft = post(client, f'/api/imports/{base_job["id"]}/extract', None, status=200)['draft']
+    base_draft = post(client, f'/api/imports/{base_job["id"]}/extract?reader=anthropic', None, status=200)['draft']
     [vegan] = [item['id'] for item in get(client, '/api/imports') if item['id'] != base_job['id']]
     vegan_job = get(client, f'/api/imports/{vegan}')
     assert vegan_job['draft_problem'] == (
@@ -341,7 +343,7 @@ def test_a_base_ingredient_not_matched_to_the_catalogue_is_shown_until_resolved_
     """The base's puree is in no catalogue: shown, not compared, and nothing saves until it is resolved (#318)."""
     extractor.replies = [ok(recipes(PLUM, PLAIN))]
     base = client.post('/api/imports/file', files={'file': ('card.pdf', PDF, 'application/pdf')}).json()['id']
-    base_draft = post(client, f'/api/imports/{base}/extract', None, status=200)['draft']
+    base_draft = post(client, f'/api/imports/{base}/extract?reader=anthropic', None, status=200)['draft']
     [plain] = [item['id'] for item in get(client, '/api/imports') if item['id'] != base]
     plain_draft = get(client, f'/api/imports/{plain}')['draft']
     base_draft = put(client, f'/api/imports/{base}/draft', reviewed(base_draft, [FLOUR, None, SUGAR]))['draft']

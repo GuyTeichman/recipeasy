@@ -20,7 +20,7 @@ from recipeasy import imports, photos
 from recipeasy.api.auth import Owner
 from recipeasy.api.deps import Connection, DataDir
 from recipeasy.api.errors import CONFLICT, NOT_FOUND, TOO_LARGE, UNSUPPORTED, CodedError, CodedMessage, ErrorMessage
-from recipeasy.api.model_errors import model_call_errors
+from recipeasy.api.model_errors import ReaderChoice, ReaderNamed, model_call_errors, reader_for
 from recipeasy.api.recipe_fields import Id
 from recipeasy.api.recipe_photos import (
     PHOTO_MULTIPART_OVERHEAD,
@@ -131,7 +131,8 @@ class DuplicateOut(BaseModel):
 
 
 class ExtractionOut(BaseModel):
-    """Model extraction for this import (#45): off, or which model would read it, and whether it is reading it now."""
+    """Model extraction for this import (#45): off, or the default reader (`GET /api/readers` has them all), and whether
+    one is reading it now."""
 
     state: Literal['off', 'available', 'running'] = Field(
         description='`off`: no provider is configured; `running`: a model is reading this import now'
@@ -198,6 +199,7 @@ class ImportJobOut(BaseModel):
     model_outcome: Literal['ok', 'invalid_output', 'no_recipe', 'refused', 'truncated'] | None = Field(
         description='What the last model extraction left; null if a model has not read it'
     )
+    model_read_at: str | None = Field(description='When that reading ended; null if a model has not read it')
     extraction: ExtractionOut
     offered_recipes: list[OfferedRecipeOut] = Field(
         default_factory=list, description="The title of each recipe or import the draft's lines are offered"
@@ -250,6 +252,7 @@ class ImportJobOut(BaseModel):
             duplicates=[DuplicateOut(id=d.id, status=d.status, recipe_id=d.recipe_id) for d in job.duplicates],
             extracted_from=job.extracted_from,
             model_outcome=job.model_outcome,
+            model_read_at=job.model_extracted_at,
             extraction=extraction,
             offered_recipes=offered or [],
             photo_url=None if job.photo is None else f'/api/imports/{job.id}/photo?v={photo_version(job.photo)}',
@@ -262,23 +265,25 @@ class ImportJobOut(BaseModel):
 
 
 def _extraction(request: Request, conn: Connection, job_id: str) -> ExtractionOut:
-    extractor = request.app.state.extractor
-    if extractor is None:
+    default = request.app.state.readers.describe(conn)
+    if default is None:
         return ExtractionOut(state='off', provider=None, model=None, local=None, translate=None)
     running = request.app.state.extraction.job_id == job_id
     return ExtractionOut(
         state='running' if running else 'available',
-        provider=extractor.provider,
-        model=model_names(extractor),
-        local=extractor.local,
+        provider=default.provider,
+        model=model_names(default),
+        local=default.local,
         translate=settings_repo.translate_imports(conn),
     )
 
 
 def _job_out(request: Request, conn: Connection, job_id: str) -> ImportJobOut:
+    # Looked at first: a reading that ends between the two must not show as ended without its draft, as a failed one.
+    extraction = _extraction(request, conn, job_id)
     job = imports_repo.get_job(conn, job_id)
     if job.draft is None or job.status != 'review':
-        return ImportJobOut.from_domain(job, _extraction(request, conn, job_id))
+        return ImportJobOut.from_domain(job, extraction)
     # Offers are worked out now, not kept from extraction: an import read later in a batch, or one saved since,
     # is offered as it is now (the stored offers are replaced; nothing is written).
     recipes = imports_repo.offerable_recipes(conn, besides=job_id)
@@ -286,7 +291,7 @@ def _job_out(request: Request, conn: Connection, job_id: str) -> ImportJobOut:
     titles = {(recipe.recipe_id, recipe.import_id): recipe.title for recipe in recipes}
     offered = {(offer['recipe_id'], offer['import_id']) for line in draft['lines'] for offer in line['recipe_offers']}
     out = [OfferedRecipeOut(recipe_id=key[0], import_id=key[1], title=titles[key]) for key in sorted(offered, key=str)]
-    return ImportJobOut.from_domain(dataclasses.replace(job, draft=draft), _extraction(request, conn, job_id), out)
+    return ImportJobOut.from_domain(dataclasses.replace(job, draft=draft), extraction, out)
 
 
 class ImportSummaryOut(BaseModel):
@@ -470,11 +475,11 @@ class ExtractionEstimate(BaseModel):
     dependencies=[Owner],
     responses=NOT_FOUND | {503: {'model': CodedMessage, 'description': '`extraction_off`'}},
 )
-def estimate_extraction(request: Request, conn: Connection, data_dir: DataDir, job_id: str) -> ExtractionEstimate:
+def estimate_extraction(
+    request: Request, conn: Connection, data_dir: DataDir, job_id: str, reader: ReaderChoice = None
+) -> ExtractionEstimate:
     """What the extract button shows before it is pressed: the likely cost, with nothing sent anywhere."""
-    extractor = request.app.state.extractor
-    if extractor is None:
-        raise CodedError(503, 'extraction_off', 'Model extraction is off: set RECIPEASY_EXTRACT_PROVIDER to turn it on')
+    extractor = reader_for(request, conn, reader)
     imports_repo.get_job(conn, job_id)  # 404 for no such import, whatever the model
     likely = model_extraction.likely_usd(conn, data_dir, job_id, extractor, request.app.state.budget)
     if extractor.local:
@@ -489,9 +494,16 @@ def estimate_extraction(request: Request, conn: Connection, data_dir: DataDir, j
 
 @router.post('/{job_id}/extract', dependencies=[Owner], responses=_EXTRACT_ERRORS)
 def extract_import(
-    request: Request, conn: Connection, data_dir: DataDir, job_id: str, replace: bool = False
+    request: Request,
+    conn: Connection,
+    data_dir: DataDir,
+    job_id: str,
+    reader: ReaderNamed,
+    replace: bool = False,
 ) -> ImportJobOut:
-    """Have the configured model read the import's original, and store what it read as the draft (#45).
+    """Have a model read the import's original, and store what it read as the draft (#45).
+
+    The model is `reader`; if it fails, no other is tried.
 
     Runs only when asked, one at a time on this server, inside the request. What is sent is the original exactly: a
     photo as stored (metadata already stripped), a PDF as uploaded (its own metadata included), a page's readable text
@@ -502,9 +514,7 @@ def extract_import(
     other imports an earlier extraction made from it that are still in review, and skips recipes already saved from
     them. A reading that finds none keeps the draft, and says why in `draft_problem`.
     """
-    extractor = request.app.state.extractor
-    if extractor is None:
-        raise CodedError(503, 'extraction_off', 'Model extraction is off: set RECIPEASY_EXTRACT_PROVIDER to turn it on')
+    extractor = reader_for(request, conn, reader)
     try:
         with model_call_errors():
             model_extraction.extract_job(

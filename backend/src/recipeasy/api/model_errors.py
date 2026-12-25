@@ -1,10 +1,14 @@
 """A model call's refusals and failures as coded HTTP errors: the same for reading an import and suggesting tags."""
 
+import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
+from typing import Annotated
+
+from fastapi import Query, Request
 
 from recipeasy.api.errors import CodedError
-from recipeasy.domain.extractor import DocumentRefusedError, ExtractionFailedError
+from recipeasy.domain.extractor import DocumentRefusedError, ExtractionFailedError, Extractor, Provider
 from recipeasy.services import model_budget, model_extraction
 
 _FAILURES = {
@@ -14,6 +18,22 @@ _FAILURES = {
     'failed': 'model_failed',
     'busy': 'model_busy',
 }
+
+ReaderChoice = Annotated[
+    Provider | None, Query(description='The reader to use (`GET /api/readers`); the default one if left out')
+]
+# For what sends something, and may be paid: the one the cook was shown, never the default of the moment.
+ReaderNamed = Annotated[Provider, Query(description='The reader to use (`GET /api/readers`), as the cook was told')]
+
+
+def reader_for(request: Request, conn: sqlite3.Connection, provider: Provider) -> Extractor:
+    """The reader asked for (#442); 503 `extraction_off` when there is none, 502 `model_failed`
+    when it is not set up. Never another than the one asked for."""
+    with model_call_errors():
+        extractor = request.app.state.readers.get(conn, provider)
+    if extractor is None:
+        raise CodedError(503, 'extraction_off', 'Model extraction is off: set RECIPEASY_EXTRACT_PROVIDER to turn it on')
+    return extractor
 
 
 @contextmanager

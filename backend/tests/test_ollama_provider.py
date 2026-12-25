@@ -128,7 +128,9 @@ def test_a_model_not_pulled_says_how_to_pull_it():
     with pytest.raises(ExtractionFailedError) as raised:
         extractor(Recorder(missing)).extract(PNG)
     assert raised.value.kind == 'failed'
-    assert str(raised.value) == 'The model llava is not on this PC: run `ollama pull llava`'
+    assert str(raised.value) == (
+        'The model llava is not on this PC: choose another in Settings, or run `ollama pull llava`'
+    )
 
 
 def test_another_error_is_a_failure_without_echoing_the_answer():
@@ -164,7 +166,7 @@ def test_a_loopback_host_is_taken(host, monkeypatch):
     monkeypatch.setenv('RECIPEASY_EXTRACT_PROVIDER', 'ollama')
     monkeypatch.setenv('RECIPEASY_OLLAMA_HOST', host)
     monkeypatch.setenv('RECIPEASY_OLLAMA_MODEL', 'llava')
-    model = build_extractor(Settings())
+    model = build_extractor(Settings(), 'ollama')
     assert (model.provider, model.model, model.local) == ('ollama', 'llava', True)
 
 
@@ -179,7 +181,7 @@ def test_a_proxy_in_the_environment_is_never_used(monkeypatch):
     monkeypatch.setenv('HTTP_PROXY', 'http://proxy.invalid:3128')
     monkeypatch.setenv('ALL_PROXY', 'http://proxy.invalid:3128')
     monkeypatch.setenv('RECIPEASY_EXTRACT_PROVIDER', 'ollama')
-    model = build_extractor(Settings())
+    model = build_extractor(Settings(), 'ollama')
     client = model._client
     assert client.trust_env is False
     assert client.follow_redirects is False
@@ -579,12 +581,12 @@ def test_both_models_and_the_time_limit_come_from_the_settings(monkeypatch):
     from recipeasy.services.model_extraction import build_extractor
 
     monkeypatch.setenv('RECIPEASY_EXTRACT_PROVIDER', 'ollama')
-    model = build_extractor(Settings())
+    model = build_extractor(Settings(), 'ollama')
     assert (model.model, model.text_model, model._timeout_s) == ('qwen2.5vl:7b', 'gemma3:12b', 1800)
     monkeypatch.setenv('RECIPEASY_OLLAMA_MODEL', 'one-for-both')
     monkeypatch.setenv('RECIPEASY_OLLAMA_TEXT_MODEL', 'one-for-both')
     monkeypatch.setenv('RECIPEASY_OLLAMA_TIMEOUT_S', '3600')
-    model = build_extractor(Settings())
+    model = build_extractor(Settings(), 'ollama')
     assert (model.model, model.text_model, model._timeout_s) == ('one-for-both', 'one-for-both', 3600)
 
 
@@ -599,3 +601,40 @@ def test_a_task_goes_with_its_own_prompt_schema_and_reply_limit():
         {'role': 'system', 'content': TASK.system},
         {'role': 'user', 'content': f'{document.text}\n\n{TASK.instruction}'},
     ]
+
+
+# ---- which models are here (#442) ----
+
+
+def tags(*models: dict | str) -> httpx.Response:
+    listed = [model if isinstance(model, dict) else {'name': model} for model in models]
+    return httpx.Response(200, json={'models': listed})
+
+
+def test_the_models_on_this_pc_are_listed_without_loading_one():
+    recorder = Recorder(tags({'name': 'invented-eyes:7b', 'size': 6_000_000_000}, 'invented-words:latest'))
+    assert extractor(recorder).installed() == {'invented-eyes:7b': 6_000_000_000, 'invented-words:latest': None}
+    [request] = recorder.requests
+    assert (request.method, str(request.url)) == ('GET', 'http://127.0.0.1:11434/api/tags')
+
+
+def test_a_model_on_ollama_s_own_servers_is_not_among_them_under_any_name():
+    copied = {'name': 'looks-local:7b', 'remote_model': 'invented:120b', 'remote_host': 'https://ollama.example:443'}
+    assert extractor(Recorder(tags('invented:120b-cloud', copied, {'name': 'here:7b', 'size': 'big'}))).installed() == {
+        'here:7b': None
+    }
+
+
+@pytest.mark.parametrize(
+    ('answer', 'said'),
+    [
+        (httpx.ConnectError('refused'), 'Ollama is not running on this PC'),
+        (httpx.ReadTimeout('slow'), 'Ollama is not running on this PC'),
+        (httpx.Response(200, text='<html>'), 'not an Ollama that lists its models'),
+        (httpx.Response(200, json={'models': ['a']}), 'not an Ollama that lists its models'),
+        (httpx.Response(404, json={}), 'not an Ollama that lists its models'),
+    ],
+)
+def test_no_list_of_models_is_a_failure_in_plain_words(answer, said):
+    with pytest.raises(ExtractionFailedError, match=said):
+        extractor(Recorder(answer)).installed()

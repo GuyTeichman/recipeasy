@@ -30,7 +30,7 @@ PAGE = (
 def run_batch(data_dir, model, *args):
     """`recipeasy-batch-import ARGS --extract` over the real database, with the fake model and the invented site."""
 
-    def factory(conn, data_dir, settings, *, extract):
+    def factory(conn, data_dir, settings, *, extract, reader):
         return batch_cli.DatabaseLibrary(
             conn,
             data_dir,

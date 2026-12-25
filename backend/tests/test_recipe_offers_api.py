@@ -9,7 +9,7 @@ import socket
 import pytest
 from fastapi.testclient import TestClient
 from images import encode
-from model_fakes import CARD, FakeExtractor, ok, recipes
+from model_fakes import CARD, FakeExtractor, OnlyReader, ok, recipes
 from PIL import Image
 
 from recipeasy.main import create_app
@@ -50,7 +50,7 @@ def extractor():
 @pytest.fixture
 def client(tmp_path, extractor):
     app = create_app(data_dir=tmp_path / 'data')
-    app.state.extractor = extractor
+    app.state.readers = OnlyReader(extractor)
     with TestClient(app) as test_client:
         yield test_client
 
@@ -66,7 +66,7 @@ def imported(client, extractor, found: dict) -> str:
     assert response.status_code == 201, response.text
     job_id = response.json()['id']
     extractor.replies = [ok(recipes(found))]
-    assert client.post(f'/api/imports/{job_id}/extract').status_code == 200
+    assert client.post(f'/api/imports/{job_id}/extract?reader=anthropic').status_code == 200
     return job_id
 
 

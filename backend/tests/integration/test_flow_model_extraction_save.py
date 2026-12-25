@@ -4,14 +4,14 @@
 what the model read. A photo of one card becomes a recipe. A photo holding a sponge and a layer cake built on it
 becomes two recipes, the second linked to the first, and the layer cake scales through it.
 
-The model is `model_fakes.FakeExtractor` at the provider interface (`app.state.extractor`, what `build_extractor`
+The model is `model_fakes.FakeExtractor` at the provider interface (`app.state.readers`, what `build_extractor`
 returns in the app). Its replies are JSON in the shape `model_draft.OUTPUT_SCHEMA` asks for. Nothing is sent anywhere.
 """
 
 import pytest
 from flows import EGG, FLOUR, form_line, get, post, review_body, texts
 from images import encode
-from model_fakes import CARD, FakeExtractor, ok, recipes
+from model_fakes import CARD, FakeExtractor, OnlyReader, ok, recipes
 from PIL import Image
 
 SPONGE = CARD | {
@@ -31,7 +31,7 @@ LAYER = CARD | {
 @pytest.fixture
 def extractor(app):
     fake = FakeExtractor()
-    app.state.extractor = fake
+    app.state.readers = OnlyReader(fake)
     return fake
 
 
@@ -50,7 +50,7 @@ def test_a_photo_read_by_the_model_saves_as_the_recipe_the_cook_reviewed(client,
     assert job['draft'] is None  # a photo has nothing to read without the model
     extractor.replies = [ok()]  # the invented honey cake: 200 g flour, 3 eggs, 100 g honey
 
-    draft = post(client, f'/api/imports/{job["id"]}/extract', None, status=200)['draft']
+    draft = post(client, f'/api/imports/{job["id"]}/extract?reader=anthropic', None, status=200)['draft']
 
     flour, eggs, honey = draft['lines']
     assert [(line['quantity_text'], line['quantity']) for line in draft['lines']] == [
@@ -90,7 +90,7 @@ def test_a_photo_read_by_the_model_saves_as_the_recipe_the_cook_reviewed(client,
 def test_two_recipes_on_one_photo_save_as_a_layer_cake_built_on_its_sponge(client, extractor):
     extractor.replies = [ok(recipes(SPONGE, LAYER))]
     job = upload_photo(client)
-    sponge_draft = post(client, f'/api/imports/{job["id"]}/extract', None, status=200)['draft']
+    sponge_draft = post(client, f'/api/imports/{job["id"]}/extract?reader=anthropic', None, status=200)['draft']
     assert sponge_draft['title'] == 'Invented chiffon sponge'
     [layer_job] = [item for item in get(client, '/api/imports') if item['id'] != job['id']]
     layer_draft = get(client, f'/api/imports/{layer_job["id"]}')['draft']
@@ -143,9 +143,9 @@ def test_a_page_titled_with_a_trailing_recipe_is_offered_to_another_imports_line
     }
     extractor.replies = [ok(recipes(buttercream)), ok(recipes(cake))]
     buttercream_job = upload_photo(client)
-    post(client, f'/api/imports/{buttercream_job["id"]}/extract', None, status=200)
+    post(client, f'/api/imports/{buttercream_job["id"]}/extract?reader=anthropic', None, status=200)
     cake_job = upload_photo(client)
-    cake_draft = post(client, f'/api/imports/{cake_job["id"]}/extract', None, status=200)['draft']
+    cake_draft = post(client, f'/api/imports/{cake_job["id"]}/extract?reader=anthropic', None, status=200)['draft']
 
     [line] = cake_draft['lines']
     assert (line['quantity'], line['unit'], line['name']) == (1, 'Recipe', 'Invented Swiss Buttercream')

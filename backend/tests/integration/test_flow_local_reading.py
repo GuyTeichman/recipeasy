@@ -12,6 +12,7 @@ import json
 import httpx
 import pytest
 from flows import EGG, FLOUR, form_line, get, post, review_body
+from model_fakes import OnlyReader
 from PIL import Image
 
 from recipeasy.providers.ollama import OllamaExtractor
@@ -76,13 +77,14 @@ class Ollama:
 @pytest.fixture
 def ollama(app):
     server = Ollama()
-    app.state.extractor = OllamaExtractor(
+    model = OllamaExtractor(
         model='invented-eyes',
         text_model='invented-words',
         host='http://127.0.0.1:11434',
         timeout_s=60,
         http_client=httpx.Client(transport=httpx.MockTransport(server)),
     )
+    app.state.readers = OnlyReader(model)
     return server
 
 
@@ -94,7 +96,7 @@ def test_a_hebrew_scan_read_on_this_pc_saves_as_the_english_recipe_with_its_own_
     job = response.json()
     assert job['extraction']['local'] is True
 
-    draft = post(client, f'/api/imports/{job["id"]}/extract', None, status=200)['draft']
+    draft = post(client, f'/api/imports/{job["id"]}/extract?reader=anthropic', None, status=200)['draft']
 
     reading, translating, again = ollama.asked
     assert '<document>\n1: שוקולד 70%\n</document>' in again['messages'][1]['content']  # only what was refused
