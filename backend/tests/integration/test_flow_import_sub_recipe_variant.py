@@ -2,7 +2,7 @@
 
 The recipe page must name the variant ("Invented ganache (Vegan ganache)") and show its contents, not the plain
 recipe's; so must the shopping list. Once in the ordinary review, and once in an import's variant, whose choice is
-saved as a change to its base.
+saved as a change to its base. A recipe used on two lines, in two variants, is told apart by them (#446).
 """
 
 import pytest
@@ -105,3 +105,45 @@ def test_a_variant_set_in_an_imported_variant_is_saved_as_a_change_to_its_base(c
     base = get(client, f'/api/recipes/{torte["id"]}/view')['lines'][1]
     assert (base['display_name'], base['sub_recipe']['variant']) == ('Invented ganache', None)
     assert [inner['name'] for inner in base['sub_recipe']['lines']] == ['Invented cream']
+
+
+def test_a_ganache_used_twice_is_paired_by_its_variant(client, job, ganache):
+    """A torte with 1 plain and 1 vegan ganache; its imported variant has the vegan one alone, twice as much (#446)."""
+    recipe, vegan = ganache
+    draft = job['draft']
+    flour, covering = draft['lines']
+    plain = form_line(covering, sub_recipe_id=recipe['id'])
+    lines = [form_line(flour, ingredient_id=FLOUR), plain, with_vegan(form_line(covering), ganache)]
+    torte = post(client, f'/api/imports/{job["id"]}/save', review_body(draft, lines))
+    again = post(client, '/api/imports/url', {'url': 'https://example.com/torte'})
+    flour, covering = again['draft']['lines']
+    double = picked(covering, ganache) | {'quantity_text': '2', 'quantity': 2}
+    changed = {
+        'title': 'All vegan torte',
+        'lines': [flour | {'ingredient_id': FLOUR, 'checked': ['ingredient']}, double],
+    }
+    put(client, f'/api/imports/{again["id"]}/draft', again['draft'] | changed)
+
+    proposal = post(client, f'/api/imports/{again["id"]}/variant-proposal', {'base_recipe_id': torte['id']}, 200)
+    _, plain_id, vegan_id = (line['id'] for line in torte['lines'])
+    assert proposal['operations'] == [
+        {'op': 'rescale_line', 'line_id': vegan_id, 'factor': 2},
+        {'op': 'remove_line', 'line_id': plain_id},
+    ]
+    assert [(p['base_line_id'], p['change'], p['certain']) for p in proposal['lines'][1:]] == [
+        (vegan_id, 'rescale', True),
+        (plain_id, 'remove', True),
+    ]
+    body = {
+        'base_recipe_id': torte['id'],
+        'name': 'All vegan torte',
+        'operations': proposal['operations'],
+        'updated_at': proposal['draft_updated_at'],
+    }
+    variant = post(client, f'/api/imports/{again["id"]}/save-as-variant', body)
+
+    _, only = get(client, f'/api/recipes/{torte["id"]}/variants/{variant["id"]}/view')['lines']
+    assert (only['text'], only['display_name']) == ('2×', 'Invented ganache (Vegan ganache)')
+    # 2 × 150 g of coconut milk, and none of the plain ganache's cream.
+    contents = [(inner['text'], inner['name']) for inner in only['sub_recipe']['lines']]
+    assert contents == [('300 g', 'Invented coconut milk')]

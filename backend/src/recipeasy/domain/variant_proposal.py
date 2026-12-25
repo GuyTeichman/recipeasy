@@ -10,8 +10,9 @@ comparison and reported, and the proposal is not complete until the cook fixes i
 yield, a tin, notes, a new order of the lines) is listed in `Proposal.not_expressed`, and the variant keeps its
 base's. Each pairing records whether it is **certain** or a **guess**, so a review can show the guesses to fix:
 
-- lines pair by ingredient (or sub-recipe) id in their group: certain. The same ingredient in another group pairs
-  only when it is the one candidate both ways: a guess.
+- lines pair by ingredient (or sub-recipe) id in their group: certain. A sub-recipe's line pairs with the one of the
+  same variant first; with none, and more than one line it could be, the pairing is a guess. The same ingredient in
+  another group pairs only when it is the one candidate both ways: a guess.
 - an unpaired base line and an unpaired draft line pair as a swap (`replace_line`, which keeps the steps' links to
   the line) only when both are in the same group and they sit in the same place between paired lines, or their
   ingredients are in the same top category, each the other's single best candidate: a guess. Otherwise the base
@@ -602,6 +603,11 @@ def _source_key(line: IngredientLine) -> tuple[str, str]:
     return 'recipe', line.sub_recipe_id or ''
 
 
+def _exact_key(line: IngredientLine) -> tuple[str, str, str | None]:
+    """What a line uses, a sub-recipe's variant included."""
+    return (*_source_key(line), line.sub_recipe_variant_id)
+
+
 def _group(line: IngredientLine) -> str:
     return fold(line.group_label or '')
 
@@ -679,34 +685,46 @@ class _Builder:
         # A changes-only draft often transcribes a line without its group: it may be any of the base's.
         return draft_group == base_group or (not self.whole and not draft_group)
 
+    def _free_lines(self) -> tuple[list[int], list[int]]:
+        """The base's and the draft's lines still to pair."""
+        return (
+            [b for b in range(len(self.blines)) if b not in self.line_of_base],
+            [d for d in range(len(self.dlines)) if d not in self.line_of_draft and d not in self.fixed_lines],
+        )
+
     def pair_lines(self) -> None:
-        """Pair by ingredient in its group (certain), then across groups or with no group given (a guess)."""
+        """Pair by ingredient in its group (certain), then across groups or with no group given (a guess).
+
+        A recipe used twice is told apart by its variant first (#446): the line of the same variant wins. Without
+        one, a line is still that recipe's, but which is certain only when there is no other it could be.
+        """
         for d, line in enumerate(self.dlines):
             if d in self.fixed_lines:
                 continue
             for b, base_line in enumerate(self.blines):
                 if (
                     b not in self.line_of_base
-                    and _source_key(base_line) == _source_key(line)
+                    and _exact_key(base_line) == _exact_key(line)
                     and _group(base_line) == _group(line)
                 ):
                     self._pair_line(d, b, True, 'ingredient')
                     break
-        free_d = [d for d in range(len(self.dlines)) if d not in self.line_of_draft and d not in self.fixed_lines]
+        free_b, free_d = self._free_lines()
         for d in free_d:
-            key = _source_key(self.dlines[d])
-            bases = [b for b, bl in enumerate(self.blines) if b not in self.line_of_base and _source_key(bl) == key]
-            if len(bases) != 1:
-                continue
-            drafts = [
-                other
-                for other in range(len(self.dlines))
-                if other not in self.line_of_draft
-                and other not in self.fixed_lines
-                and _source_key(self.dlines[other]) == key
-            ]
-            if drafts == [d]:
-                self._pair_line(d, bases[0], False, 'ingredient_other_group')
+            line = self.dlines[d]
+            place = _source_key(line), _group(line)
+            bases = [b for b in free_b if (_source_key(self.blines[b]), _group(self.blines[b])) == place]
+            drafts = [o for o in free_d if (_source_key(self.dlines[o]), _group(self.dlines[o])) == place]
+            left = [b for b in bases if b not in self.line_of_base]
+            if left:
+                self._pair_line(d, left[0], len(bases) == len(drafts) == 1, 'ingredient')
+        for key_of in (_exact_key, _source_key):
+            for d in self._free_lines()[1]:
+                key = key_of(self.dlines[d])
+                free_b, free_d = self._free_lines()
+                bases = [b for b in free_b if key_of(self.blines[b]) == key]
+                if len(bases) == 1 and [o for o in free_d if key_of(self.dlines[o]) == key] == [d]:
+                    self._pair_line(d, bases[0], False, 'ingredient_other_group')
 
     def _line_slots(
         self, lines: Sequence[IngredientLine], paired: Mapping[int, int], base_side: bool, skip: Collection[int] = ()
