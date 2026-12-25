@@ -107,7 +107,8 @@ def test_a_draft_kept_over_a_newer_reading_is_not_given_that_models_name(page: P
     page.reload()
     expect(title).to_have_value('Typed by hand')
     expect(summary).to_be_visible()
-    expect(summary).not_to_contain_text('qwen2.5vl')
+    expect(summary).to_contain_text('Compare it with the original before you save.')
+    expect(summary).not_to_contain_text(re.compile('read|qwen', re.IGNORECASE))  # nobody but the cook wrote it
     assert server.api.get(path).json()['read_by'] is None
 
     # Read again, it is named; an edit of that draft keeps the name.

@@ -7,7 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
-- An import's review says which model read it (#462): "Read by Claude" with the model's name, or the model on this PC, and the one that translated it if that was another. An import read before this still says "A model read this".
+- An import's review says which model read it (#462): "Read by Claude" with the model's name, or the model on this PC, and the one that translated it if that was another. Where that is not known, as for an import read before this, it only asks you to compare it with the original.
 - Choose who reads an import, Claude or a model on this PC (#442): the review offers both, with where the original goes and what it costs, and says why one cannot be used. Without its model for pictures, the one on this PC still reads text. When Claude cannot read it, for want of credits for example, the page says the model on this PC can; the app never switches by itself. "Suggest tags" and `recipeasy-batch-import --reader claude|local` have the same choice.
 - Settings has the default reader, and which of the models installed on this PC read pictures and text, one for each or one for both, with the size of each (#442). `RECIPEASY_EXTRACT_PROVIDER` is the default until you choose, and `none` still turns both off.
 - A reading shows how long it has been going on (#442). You can leave the page meanwhile, and the draft is there when it is done, also if the connection dropped; what you typed since then is kept until you choose.
@@ -24,7 +24,7 @@ All notable changes to this project are documented here. The format follows
 - A reading on this PC may take up to 30 minutes, set by `RECIPEASY_OLLAMA_TIMEOUT_S`; `RECIPEASY_MODEL_TIMEOUT_S` is now for Claude only (#442). It is asked for less than Claude, stops when it starts repeating itself, and marks every amount or step that rests on a small fraction in a picture as unsure. A model that runs on Ollama's own servers (`…-cloud`) is refused.
 
 ### Fixed
-- "Keep what is here" over a newer reading of an import no longer leaves that reading's model named as the one that read your draft. Which model read it is then not known, and the review says "A model read this" (#465).
+- "Keep what is here" over a newer reading of an import no longer leaves that reading's model named as the one that read your draft. Who read it is then not known, and the review only asks you to compare it with the original (#465).
 - A tag made with "Create tag" in the review of an imported variant is created when the variant is saved, and added to it; before, the variant's card asked for it to be created. A new tag that was only read from the source is still left out, and the message says where to create it (#448).
 - An imported variant of a recipe that uses another recipe twice, in two variants, is compared with the right line: the one in the same variant, also when the import does not say which group it is in. When it could be more than one line, the pairing is marked as a guess, and so is the removal of the other line (#446).
 - When the server goes out of reach just as a page is loading, the app no longer takes a late answer for the server being back. What was on screen, such as a shopping list, could then stay as last loaded for up to 10 seconds once the server really was back.
