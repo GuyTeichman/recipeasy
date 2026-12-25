@@ -235,7 +235,8 @@ export function assumedMeasures(draft: RecipeDraft, facts: Facts): string[] {
 }
 
 /**
- * Who read the draft, for what can be said of the parts no question is on. model: a model. before: the
+ * Who read the draft, for what can be said of the parts no question is on. model: a model, unless the import
+ * does not say which: the draft may then be typed by hand and kept over its reading (#465). before: the
  * last reading by a model failed and left what was there: a model's, if the import says which (#462), or one
  * from before that was recorded, or our rules'. rules: ours, from typed text or a page's. data: the page's own recipe data.
  */

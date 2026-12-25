@@ -212,7 +212,8 @@ class ImportJobOut(BaseModel):
     model_read_at: str | None = Field(description='When that reading ended; null if a model has not read it')
     read_by: ReadByOut | None = Field(
         description='Who read the draft (#462); a later reading that left none does not change it. Null if '
-        'no model read it, or one did before this was recorded (`model_outcome` is then `ok`)'
+        'no model read it, or it is not known which: it was read before this was recorded, or kept over a newer '
+        'reading (`model_outcome` is then `ok`)'
     )
     extraction: ExtractionOut
     offered_recipes: list[OfferedRecipeOut] = Field(
@@ -630,6 +631,13 @@ def update_import_draft(
     updated_at: Annotated[
         str | None, Query(description="The import's `updated_at` the edit began from; a draft stored since is a 409")
     ] = None,
+    model_read_at: Annotated[
+        str | None,
+        Query(
+            description="The import's `model_read_at` the edit began from, empty for null (#465): when a model has "
+            'read the import since, `read_by` is cleared, as it names that reading and not the one of this draft'
+        ),
+    ] = None,
 ) -> ImportJobOut:
     """Replace an import's draft with the reviewed one, which also drops any raw extractor output.
 
@@ -643,7 +651,7 @@ def update_import_draft(
     for step, sent in zip(document['steps'], body.steps, strict=True):
         if 'photos' not in sent.model_fields_set:
             del step['photos']
-    imports_repo.update_draft(conn, job_id, document, updated_at=updated_at)
+    imports_repo.update_draft(conn, job_id, document, updated_at=updated_at, model_read_at=model_read_at)
     return _job_out(request, conn, job_id)
 
 

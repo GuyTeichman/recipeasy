@@ -34,10 +34,16 @@ const pause = (ms: number) => act(() => new Promise((resolve) => setTimeout(reso
 function server(delay = 0) {
   let stored: ImportJobOut = job('j-cocoa', cocoaDraft());
   let version = 0;
-  const puts: { body: Draft; updatedAt: string | null }[] = [];
-  const store = (draft: Draft) => {
+  const puts: { body: Draft; updatedAt: string | null; readAt: string | null }[] = [];
+  /** `readAt`: a model's reading left it, then. */
+  const store = (draft: Draft, readAt = stored.model_read_at) => {
     version += 1;
-    stored = { ...stored, draft, updated_at: `2026-12-02T10:00:0${version}Z` };
+    stored = {
+      ...stored,
+      draft,
+      updated_at: `2026-12-02T10:00:0${version}Z`,
+      model_read_at: readAt,
+    };
     return stored;
   };
   const matched: Record<string, string> = { 'i-flour': 'b-flour', 'i-butter': 'b-butter' };
@@ -45,7 +51,7 @@ function server(delay = 0) {
     'GET /api/imports/j-cocoa': () => [200, stored],
     [PUT]: (body, query) => {
       const updatedAt = query.get('updated_at');
-      puts.push({ body: body as Draft, updatedAt });
+      puts.push({ body: body as Draft, updatedAt, readAt: query.get('model_read_at') });
       return updatedAt === null || updatedAt === stored.updated_at
         ? [200, store(body as Draft)]
         : [409, { detail: 'import j-cocoa was changed elsewhere', code: 'import_changed' }];
@@ -240,6 +246,39 @@ describe('a draft changed on another device', () => {
     expect(await screen.findByText('Your changes are kept.')).toBeInTheDocument();
   });
 
+  it('is kept over as a draft of the reading it was, not of the newer one (#465)', async () => {
+    const [ours, newer] = ['2026-12-02T09:00:00Z', '2026-12-02T09:30:00Z'];
+    const { answers, puts, store, now } = server();
+    store(cocoaDraft(), ours);
+    let refuse = false;
+    const refusedAt: (string | null)[] = [];
+    fakeApi({
+      ...answers,
+      [PUT]: (body, query) => {
+        if (!refuse) return answers[PUT]!(body, query);
+        refusedAt.push(query.get('model_read_at'));
+        return [500, { detail: 'the disk is full' }];
+      },
+    });
+    const card = await open();
+    const name = await edit(card);
+    store(theirs(), newer);
+    fireEvent.change(name, { target: { value: 'Mine' } });
+    const notice = (await screen.findByText(CHANGED)).closest<HTMLElement>('[role="alert"]')!;
+    refuse = true;
+    press(notice, 'Keep what is here');
+    await waitFor(() => expect(refusedAt).toEqual([ours]));
+    refuse = false;
+    // Tried again by itself at the next change: still of the reading it was opened with.
+    fireEvent.change(name, { target: { value: 'Mine too' } });
+    await waitFor(() => expect(now().draft?.title).toBe('Mine too'), { timeout: 3000 });
+    expect(puts.map((put) => put.readAt)).toEqual([ours, ours]);
+    // Stored, it is what the server has, which knows by now whose it is.
+    fireEvent.change(name, { target: { value: 'Mine at last' } });
+    await waitFor(() => expect(now().draft?.title).toBe('Mine at last'), { timeout: 3000 });
+    expect(puts.at(-1)!.readAt).toBe(newer);
+  });
+
   it('is said as soon as it is seen, and reloaded when asked', async () => {
     const { answers, puts, store } = server();
     fakeApi(answers);
@@ -264,10 +303,12 @@ describe('a draft changed on another device', () => {
     fakeApi(answers);
     const card = await open();
     const name = await edit(card);
-    store(cocoaDraft());
+    // A reading that left nothing: the draft is still of the one before, whose name stays (#465).
+    store(cocoaDraft(), '2026-12-02T09:30:00Z');
     fireEvent.change(name, { target: { value: 'Mine' } });
     await waitFor(() => expect(puts).toHaveLength(2), { timeout: 3000 });
     expect(puts[1]!.updatedAt).toBe('2026-12-02T10:00:01Z');
+    expect(puts.map((put) => put.readAt)).toEqual(['', '2026-12-02T09:30:00Z']);
     expect(await screen.findByText('Your changes are kept.')).toBeInTheDocument();
     expect(screen.queryByText(CHANGED)).toBeNull();
   });
@@ -393,7 +434,7 @@ describe('an autosave whose answer is lost', () => {
       ...made.answers,
       [PUT]: (body, query) => {
         const updatedAt = query.get('updated_at');
-        puts.push({ body: body as Draft, updatedAt });
+        puts.push({ body: body as Draft, updatedAt, readAt: query.get('model_read_at') });
         const again = JSON.stringify(body) === JSON.stringify(now().draft);
         if (updatedAt !== now().updated_at)
           return again ? [200, now()] : [409, { detail: 'changed', code: 'import_changed' }];

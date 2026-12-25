@@ -141,6 +141,48 @@ def test_a_variant_read_beside_its_base_saves_as_a_variant_and_both_are_found(cl
     assert not originals[0].exists()
 
 
+def test_a_tag_created_in_a_variants_review_is_created_and_added_when_both_are_saved(client, extractor):
+    """The cook presses "Create tag" for one new tag of the variant, and not for the other (#448)."""
+    extractor.replies = [ok(recipes(SPONGE, CHOCOLATE))]
+    base = client.post('/api/imports/file', files={'file': ('card.pdf', PDF, 'application/pdf')}).json()['id']
+    base_draft = post(client, f'/api/imports/{base}/extract?reader=anthropic', None, status=200)['draft']
+    [variation] = [item['id'] for item in get(client, '/api/imports') if item['id'] != base]
+    draft = get(client, f'/api/imports/{variation}')['draft']
+    put(client, f'/api/imports/{base}/draft', reviewed(base_draft, [FLOUR, BUTTER, SUGAR]))
+    tags = [{'name': 'Invented picnic', 'kind': 'occasion'}, {'name': 'Invented party', 'kind': 'occasion'}]
+    put(client, f'/api/imports/{variation}/draft', reviewed(draft, [FLOUR, COCOA]) | {'tags': tags})
+
+    asked = {'base_import_id': base, 'create_tags': ['Invented picnic']}
+    proposal = post(client, f'/api/imports/{variation}/variant-proposal', asked, status=200)
+    assert proposal['new_tags'] == ['Invented picnic']
+    assert [(p['reason'], p['field']) for p in proposal['problems']] == [
+        ('new_tag', 'Invented party'),
+        ('changes_text', 'variant_changes'),
+    ]
+    saved = post(
+        client,
+        f'/api/imports/{base}/save-with-variations',
+        {
+            'base_updated_at': proposal['base']['import_updated_at'],
+            'variations': [
+                {
+                    'import_id': variation,
+                    'operations': proposal['operations'],
+                    'updated_at': proposal['draft_updated_at'],
+                    'create_tags': proposal['new_tags'],
+                }
+            ],
+        },
+    )
+
+    [picnic] = [tag for tag in get(client, '/api/tags') if tag['name'].startswith('Invented')]
+    assert (picnic['name'], picnic['kind']) == ('Invented picnic', 'occasion')
+    recipe, variant = saved['recipe']['id'], saved['variants'][0]['id']
+    view = get(client, f'/api/recipes/{recipe}/variants/{variant}/view')
+    assert [tag['name'] for tag in view['tags']] == ['Invented picnic']
+    assert get(client, f'/api/recipes/{recipe}')['tags'] == []
+
+
 SPONGE_PAGE = (
     b'<html><head><title>Invented vanilla sponge</title><script type="application/ld+json">'
     b'{"@context":"https://schema.org","@type":"Recipe","name":"Invented vanilla sponge",'
