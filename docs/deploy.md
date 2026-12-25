@@ -371,7 +371,7 @@ whether the new version was started, because its first start may change the data
 | before step 5 | Nothing changed; the server was not stopped. (When you go back to an older version, a failed backup or a refused setting is only a warning.) |
 | at step 5 or 6, or the new version does not accept a setting in `.env` | The previous version is put back, code and web app together, and started. The database was not changed, so there is nothing to restore. A service that was already off stays off. |
 | at step 5 or 6, and the previous version could not be put back (a file is held open, say) | The service is stopped and off, so that a mix of two versions never opens your database. The script prints the commands that repair it. |
-| at step 7 | The new version stays installed, with its service on. The previous one is never started. The script names the backup and prints the commands to go back. |
+| at step 7 | The new version stays installed, with its service on. The previous one is never started. The script names the backup and prints the one command that [goes back](#if-an-update-goes-wrong). |
 
 Closing the window or a power cut is the one thing it cannot tidy up after: run it again, and if it refuses, see
 [If an update goes wrong](#if-an-update-goes-wrong).
@@ -397,26 +397,45 @@ An older version refuses to open a database a newer one has migrated, so going b
 version *and* the backup from before the update. **Install the previous version first:** restoring
 upgrades the restored database to whatever version does the restoring.
 
-The update that failed prints these commands with your own paths and the backup's name filled in.
+**One command does it.** Before a new version is first started, the update writes `go-back.ps1` (on the Pi `go-back.sh`)
+into the checkout, for that update and the backup made just before it. An update that fails prints the command; after one
+that went well, the file stays until the next update, should the new version disappoint:
+
+```powershell
+# PC, from an elevated PowerShell
+powershell -ExecutionPolicy Bypass -File C:\Recipeasy\go-back.ps1
+```
+
+```bash
+# Pi
+bash ~/recipeasy/go-back.sh
+```
+
+It says what it will do and asks first. It installs the previous version, restores the backup if the new version changed
+the database (else your data stays as it is), and starts the server. What was saved after the backup isn't in it; the
+replaced data folder is kept beside the restored one, as `<folder>.before-restore-<time>`. It stops at the first failure
+and says what state the server is in; put the cause right and run it again. It needs the internet for the previous
+version's web app: while it can't reach GitHub, it changes nothing.
+
+There is no such file without a backup, or if the version before was not a release. Then, or for another backup, do it
+by hand, **one line at a time**, going on only if the one before worked:
 
 1. Run `update` with the previous tag, e.g. `v0.4.0`. If that version cannot open the newer one's database, the script
    installs it and leaves it off: that is expected until step 3.
 2. Pick the snapshot: the one the failed update named, or the newest one whose `MANIFEST.json` has the previous version as `app_version`.
    `latest.txt` doesn't name it, because step 1 made a newer backup.
-3. Stop Recipeasy, restore with the previous version's own command, and start it again if that worked. On Windows, the
-   lines in between give the restored folder to your user, with the access list of the one it replaces: 0.7.1 and older
-   leave it open to administrators only, and the task runs without those rights. Paste them all into the same Windows
-   PowerShell. Anything saved since that snapshot isn't in it. The replaced data folder is kept beside the restored one, as
-   `<folder>.before-restore-<time>`.
+3. Stop Recipeasy, restore with the previous version's own command, and start it again. On Windows, the lines in between
+   give the restored folder to your user, with the access list of the one it replaces: 0.7.1 and older leave it open to
+   administrators only, and the task runs without those rights. Use one Windows PowerShell window for all of them.
 
 ```powershell
 # PC, from an elevated PowerShell
 Disable-ScheduledTask -TaskName Recipeasy; Stop-ScheduledTask -TaskName Recipeasy
 $data = Get-Item -LiteralPath 'D:\recipeasy-data'; $access = $data.GetAccessControl('Access').GetSecurityDescriptorSddlForm('Access')
-& 'C:\Recipeasy\backend\.venv\Scripts\recipeasy-restore.exe' 'E:\recipeasy-backups\2026-12-18T030000Z' --data-dir 'D:\recipeasy-data' --replace; $restored = $LASTEXITCODE -eq 0
-if ($restored) { icacls 'D:\recipeasy-data' /setowner "$env:USERDOMAIN\$env:USERNAME" /T /C /Q }
-if ($restored) { $rights = $data.GetAccessControl('Access'); $rights.SetSecurityDescriptorSddlForm($access, 'Access'); $data.SetAccessControl($rights) }
-if ($restored) { Enable-ScheduledTask -TaskName Recipeasy; Start-ScheduledTask -TaskName Recipeasy } else { 'NOT restored: Recipeasy stays off.' }
+& 'C:\Recipeasy\backend\.venv\Scripts\recipeasy-restore.exe' 'E:\recipeasy-backups\2026-12-18T030000Z' --data-dir 'D:\recipeasy-data' --replace
+icacls 'D:\recipeasy-data' /setowner "$env:USERDOMAIN\$env:USERNAME" /T /C /Q
+$rights = $data.GetAccessControl('Access'); $rights.SetSecurityDescriptorSddlForm($access, 'Access'); $data.SetAccessControl($rights)
+Enable-ScheduledTask -TaskName Recipeasy; Start-ScheduledTask -TaskName Recipeasy
 ```
 
 ```bash

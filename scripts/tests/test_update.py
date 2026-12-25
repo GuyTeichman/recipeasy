@@ -13,16 +13,19 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import socket
 import subprocess
 import sys
 import tarfile
+import threading
 import time
 import urllib.request
 import uuid
 from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -269,6 +272,11 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> World:
     return world
 
 
+def literal(path: Path | str) -> str:
+    """A path in PowerShell's quotes; it takes a typographic one for a quote too."""
+    return "'" + re.sub("(['\u2018\u2019])", r'\1\1', str(path)) + "'"
+
+
 @dataclass
 class Host:
     """One home host: the checkout, its data, backups and service."""
@@ -278,18 +286,23 @@ class Host:
     port: int
     name: str = field(default_factory=lambda: f'recipeasy-test-{uuid.uuid4().hex[:12]}')
     extra: dict[str, str] = field(default_factory=dict)
+    suffix: str = ''
 
     @property
     def repo(self) -> Path:
-        return self.root / "guy's app"  # a space and a quote, for the commands printed to copy
+        return self.root / f"guy's app{self.suffix}"  # a space and a quote, for the commands printed to copy
 
     @property
     def data(self) -> Path:
-        return self.root / 'my data'
+        return self.root / f'my data{self.suffix}'
 
     @property
     def backups(self) -> Path:
-        return self.root / 'my backups'
+        return self.root / f'my backups{self.suffix}'
+
+    @property
+    def go_back_file(self) -> Path:
+        return self.repo / ('go-back.ps1' if WINDOWS else 'go-back.sh')
 
     @property
     def state(self) -> Path:
@@ -320,7 +333,7 @@ class Host:
             | self.extra
         )
 
-    def shell(self, commands: str) -> subprocess.CompletedProcess[str]:
+    def shell(self, commands: str, typed: str = '') -> subprocess.CompletedProcess[str]:
         """Run commands as the author would paste them, with the service commands replaced."""
         if WINDOWS:
             file = self.root / 'commands.ps1'
@@ -329,18 +342,34 @@ class Host:
         else:
             line = ['bash', '-c', commands]
         done = subprocess.run(
-            line, cwd=self.root, env=self.env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120
+            line,
+            cwd=self.root,
+            env=self.env,
+            input=typed,
+            capture_output=True,
+            text=True,
+            errors='replace',
+            timeout=120,
         )
         print(done.stdout, done.stderr)
         assert 'CHANGED-UNDER-ITSELF' not in done.stdout
         return done
 
+    def go_back(self, command: str, typed: str = 'yes\n') -> tuple[int, str]:
+        """Run the one command a failed update printed; only the stand-in for Task Scheduler makes it differ."""
+        if WINDOWS:
+            assert command.startswith("powershell -ExecutionPolicy Bypass -File '")
+            command = command.replace('powershell -ExecutionPolicy Bypass -File', '&')
+        done = self.shell(command, typed)
+        return done.returncode, done.stdout + done.stderr
+
     def update(self, tag: str = '') -> tuple[int, str]:
         """Run the update script; its exit code and all it said."""
         script = self.repo / 'scripts' / SCRIPT
         if WINDOWS:
-            path = str(script).replace("'", "''")
-            command = f"& '{path}' {tag} -TaskName {self.name} -Releases '{self.releases.as_uri()}' -WaitSeconds 4"
+            command = (
+                f"& {literal(script)} {tag} -TaskName {self.name} -Releases '{self.releases.as_uri()}' -WaitSeconds 4"
+            )
         else:
             command = f'"{script}" {tag}'
         done = self.shell(command)
@@ -410,10 +439,10 @@ exec "$REAL_UV" "$@\"""",
 
 
 @pytest.fixture
-def host(world: World, tmp_path: Path):
+def host(world: World, tmp_path: Path, request: pytest.FixtureRequest):
     with socket.socket() as probe:
         probe.bind(('127.0.0.1', 0))
-        host = Host(world, tmp_path, probe.getsockname()[1])
+        host = Host(world, tmp_path, probe.getsockname()[1], suffix=getattr(request, 'param', ''))
     for folder in (host.data, host.backups, host.state, tmp_path / 'bin'):
         folder.mkdir()
     if not WINDOWS:
@@ -454,6 +483,7 @@ def assert_old_is_back(host: Host, said: str) -> None:
     assert host.installed() == (OLD, OLD)
     assert host.schema == 1
     assert not host.off
+    assert not host.go_back_file.exists()  # there is nothing to go back from
     assert all(start == '0.1.0 on 1' for start in host.starts)
     assert not (host.repo / MIGRATIONS / '0002_new.sql').exists()
     assert f'Recipeasy {OLD} is running, as before the update.' in said
@@ -664,25 +694,32 @@ def owner(path: Path) -> str:
     return subprocess.run(command, env=env, capture_output=True, text=True, check=True).stdout.strip()
 
 
-def as_pasted(host: Host, line: str) -> str:
-    """The first printed command, for this test: only the stand-in for Task Scheduler and the releases differ."""
-    if not WINDOWS:
-        return line
-    assert line.startswith('powershell -ExecutionPolicy Bypass -File ')
-    line = line.replace('powershell -ExecutionPolicy Bypass -File', '&')
-    return f"{line} -Releases '{host.releases.as_uri()}' -WaitSeconds 4"
+def assert_gone_back(host: Host, code: int, said: str) -> None:
+    assert code == 0
+    assert 'Restored a backup of 0.1.0 with 0.1.0' in said
+    assert f'Recipeasy {OLD} is running again on port {host.port}.' in said
+    assert host.answering() == OLD
+    assert host.installed() == (OLD, OLD)
+    assert host.schema == 1
+    assert not host.off
+    assert '0.1.0 on 2' not in host.starts  # never on the newer database
 
 
 @pytest.mark.parametrize('private', [False, True], ids=['', 'private-data-folder'])
-@pytest.mark.parametrize('backup', ['', '1'], ids=['', 'its-backup-fails-too'])
-def test_a_new_version_that_does_not_answer_is_left_on_and_the_printed_commands_go_back(
-    host: Host, backup, private
-) -> None:
+@pytest.mark.parametrize(
+    ('host', 'backup'),
+    [('', ''), ('', '1'), (' caf\u00e9 \u05e7\u05e4\u05d4 \u2019', '')],
+    ids=['', 'its-backup-fails-too', 'not-ascii'],
+    indirect=['host'],
+)
+def test_a_new_version_that_does_not_answer_is_left_on_and_one_command_goes_back(host: Host, backup, private) -> None:
     if private and WINDOWS:
         me = f'{os.environ["USERDOMAIN"]}\\{os.environ["USERNAME"]}'
         command = ['icacls', host.data, '/inheritance:r', '/grant', f'{me}:(OI)(CI)F']
         subprocess.run(command, capture_output=True, check=True)
     before = access(host.data), access(host.data / 'recipeasy.db')
+    with (host.repo / '.env').open('a', encoding='utf-8') as env:
+        env.write('RECIPEASY_LLM_API_KEY=invented-secret\n')
     code, said = host.update(BROKEN)
     assert code == 1
     assert f'Recipeasy {BROKEN} did not answer on port {host.port}' in said
@@ -690,35 +727,160 @@ def test_a_new_version_that_does_not_answer_is_left_on_and_the_printed_commands_
     assert host.installed() == (BROKEN, BROKEN)
     assert host.schema == 2
     assert host.starts == ['0.1.0 on 1', '0.1.2 on 1']  # the old one was not started on the migrated database
-    assert f'The backup made before this update: {host.backups / SNAPSHOT}' in said
+    assert 'The backup made before this update: ' in said
+    assert SNAPSHOT in said
+    written = host.go_back_file.read_text(encoding='utf-8-sig')
+    assert f'Goes back from Recipeasy {BROKEN} to {OLD}, with the backup {SNAPSHOT}' in written
+    assert 'invented-secret' not in written
+    assert host.world.run('git', 'status', '--porcelain', '--untracked-files=no', cwd=host.repo) == ''
 
-    back, *restore = commands(said.split('The backup made before this update')[1])
-    host.extra = {'FAKE_BACKUP_FAIL': backup}
-    went_back = host.shell(as_pasted(host, back))
-    said = went_back.stdout + went_back.stderr
-    assert went_back.returncode == 1
+    # The console's code page may not have the letters of the path, so the command is put together here.
+    if WINDOWS:
+        command = go_back_command(host)
+        assert 'powershell -ExecutionPolicy Bypass -File ' in commands(said)[-1]
+        if command.isascii():
+            assert commands(said)[-1] == command
+    else:
+        command = commands(said)[-1]
+    host.extra = {'FAKE_BACKUP_FAIL': backup, 'FAKE_RESTORE_FAIL': '1'}
+    code, said = host.go_back(command)
+    assert code == 1
+    assert 'go-back: STOPPED: the restore' in said
     assert f'Recipeasy {OLD} is installed but STOPPED' in said
+    assert 'The data folder is as it was.' in said
     assert host.off
     assert host.installed() == (OLD, OLD)
-    assert '0.1.0 on 2' not in host.starts
-
-    # A restore that fails starts nothing: the database is still the newer version's.
-    host.extra = {'FAKE_RESTORE_FAIL': '1'}
-    host.shell('\n'.join(restore))
-    assert host.off
     assert host.schema == 2
     assert '0.1.0 on 2' not in host.starts
 
     host.extra = {}
-    restored = host.shell('\n'.join(restore))
-    assert 'Restored a backup of 0.1.0 with 0.1.0' in restored.stdout
-    assert wait_for(host.answering) == OLD
-    assert host.schema == 1
-    assert not host.off
+    assert_gone_back(host, *host.go_back(command))
     if WINDOWS:  # no wider, no narrower (elsewhere the restore itself sees to it)
         assert (access(host.data), access(host.data / 'recipeasy.db')) == before
         me = f'{os.environ["USERDOMAIN"]}\\{os.environ["USERNAME"]}'
         assert [owner(host.data).lower(), owner(host.data / 'recipeasy.db').lower()] == [me.lower()] * 2
+
+    # Once more, by mistake, with a day's work since.
+    (host.data / 'saved since').write_text('a recipe')
+    code, said = host.go_back(command, typed='\n')
+    assert code == 1
+    assert 'so this was done before' in said
+    assert 'Nothing was changed.' in said
+    assert (host.data / 'saved since').read_text() == 'a recipe'
+    assert host.answering() == OLD
+
+
+def go_back_command(host: Host) -> str:
+    if not WINDOWS:
+        return f'bash {shlex.quote(str(host.go_back_file))}'
+    return f'powershell -ExecutionPolicy Bypass -File {literal(host.go_back_file)}'
+
+
+def test_going_back_restores_nothing_while_the_old_version_cannot_be_installed(host: Host) -> None:
+    host.update(BROKEN)
+    origin = host.world.run('git', 'remote', 'get-url', 'origin', cwd=host.repo).strip()
+    lose_the_origin(host)
+    code, said = host.go_back(go_back_command(host))
+    assert code == 1
+    assert f'go-back: STOPPED: {OLD} was not installed, so nothing was restored.' in said
+    assert f'Nothing was changed: Recipeasy {BROKEN} is still installed' in said
+    assert 'Restored' not in said
+    assert host.installed() == (BROKEN, BROKEN)
+    assert host.schema == 2
+    assert not host.off
+    host.world.run('git', 'remote', 'set-url', 'origin', origin, cwd=host.repo)
+    assert_gone_back(host, *host.go_back(go_back_command(host)))
+
+
+def test_going_back_can_be_taken_up_after_it_was_killed_halfway(host: Host) -> None:
+    host.update(BROKEN)
+    host.service('disable')
+    host.service('stop')
+    host.world.run('git', 'checkout', '-q', '--detach', OLD, cwd=host.repo)
+    (host.repo / 'web' / 'dist.new').mkdir()  # the packages and the web app are still the newer version's
+    assert_gone_back(host, *host.go_back(go_back_command(host)))
+
+
+def test_going_back_from_a_version_with_the_same_database_keeps_the_data(host: Host) -> None:
+    assert host.update(SAME_DATABASE)[0] == 0
+    (host.data / 'saved since').write_text('a recipe')
+    code, said = host.go_back(go_back_command(host))
+    assert code == 0
+    assert 'Restored' not in said
+    assert host.answering() == OLD
+    assert (host.data / 'saved since').read_text() == 'a recipe'
+
+
+def test_a_file_to_go_back_with_from_an_earlier_update_does_nothing(host: Host) -> None:
+    host.update(SAME_DATABASE)
+    kept = host.go_back_file.read_bytes()
+    host.update(NEW)
+    assert f'Goes back from Recipeasy {NEW} to {SAME_DATABASE}' in host.go_back_file.read_text(encoding='utf-8-sig')
+    host.go_back_file.write_bytes(kept)
+    code, said = host.go_back(go_back_command(host))
+    assert code == 1
+    assert 'It is out of date.' in said
+    assert 'Nothing was changed.' in said
+    assert host.answering() == NEW
+
+
+def in_a_terminal(host: Host, command: str) -> int:
+    """Run a command where a program can ask a question, with nobody there to answer."""
+    if WINDOWS:
+        file = host.root / 'commands.ps1'
+        file.write_text(command, encoding='utf-8-sig')
+        hidden = subprocess.STARTUPINFO(dwFlags=subprocess.STARTF_USESHOWWINDOW, wShowWindow=0)
+        line = ['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', HERE / 'stubs.ps1', file]
+        script = subprocess.Popen(line, env=host.env, startupinfo=hidden, creationflags=subprocess.CREATE_NEW_CONSOLE)
+    else:
+        import pty
+
+        master, slave = pty.openpty()
+        line = ['setsid', '--ctty', '--wait', 'bash', '-c', command]
+        script = subprocess.Popen(line, env=host.env, stdin=slave, stdout=subprocess.DEVNULL, stderr=slave)
+    try:
+        return script.wait(timeout=60)
+    except subprocess.TimeoutExpired:
+        if WINDOWS:
+            subprocess.run(['taskkill', '/F', '/T', '/PID', str(script.pid)], capture_output=True)
+        script.kill()
+        pytest.fail('it waits for an answer')
+
+
+def update_command(host: Host, tag: str) -> str:
+    script = str(host.repo / 'scripts' / SCRIPT)
+    if not WINDOWS:
+        return f'{shlex.quote(script)} {tag}'
+    return f"& {literal(script)} {tag} -TaskName {host.name} -Releases '{host.releases.as_uri()}' -WaitSeconds 4"
+
+
+@pytest.mark.skipif(not WINDOWS, reason='only on Windows does git ask about a file it cannot replace')
+def test_git_does_not_ask_about_a_file_held_open(host: Host) -> None:
+    with (host.repo / 'backend/src/recipeasy/__init__.py').open():
+        assert in_a_terminal(host, update_command(host, NEW)) == 1
+    assert host.answering() == OLD
+    assert host.installed() == (OLD, OLD)
+
+
+def test_git_does_not_ask_for_a_password(host: Host) -> None:
+    class Closed(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(401)
+            self.send_header('WWW-Authenticate', 'Basic realm="invented"')
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+
+        def log_message(self, *_: object) -> None:
+            pass
+
+    with ThreadingHTTPServer(('127.0.0.1', 0), Closed) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        origin = f'http://127.0.0.1:{server.server_port}/x.git'
+        host.world.run('git', 'remote', 'set-url', 'origin', origin, cwd=host.repo)
+        assert in_a_terminal(host, update_command(host, NEW)) not in (0, None)
+        server.shutdown()
+    assert host.calls == []
+    assert host.answering() == OLD
 
 
 def refuse_the_settings(host: Host) -> None:
@@ -749,10 +911,8 @@ def test_going_back_needs_no_answer_from_the_version_it_leaves(host: Host, versi
         assert code == 0
         assert host.answering() == OLD
         return
-    assert code == 1
+    assert code == 3
     assert f'Recipeasy {OLD} is installed but STOPPED' in said
-    assert str(host.backups) in said
-    assert str(host.data).replace("'", "''") in said if WINDOWS else 'my\\ data' in said
     assert host.off
 
 
@@ -767,14 +927,16 @@ def test_a_newer_release_is_refused_while_the_installed_one_cannot_read_its_sett
     assert host.answering() == SAME_DATABASE
 
 
-def test_going_back_without_a_backup_folder_still_says_what_to_do(host: Host) -> None:
+def test_without_a_backup_there_is_no_command_to_go_back(host: Host) -> None:
     env = host.repo / '.env'
     env.write_text(env.read_text().split('RECIPEASY_BACKUP_DIR')[0])
-    host.update(BROKEN)
-    code, said = host.update(OLD)
+    code, said = host.update(BROKEN)
     assert code == 1
+    assert 'There is no backup from before this update' in said
+    assert not host.go_back_file.exists()
+    code, said = host.update(OLD)
+    assert code == 3
     assert f'Recipeasy {OLD} is installed but STOPPED' in said
-    assert commands(f'update: FAILED:{said}')
 
 
 @pytest.mark.skipif(not WINDOWS, reason='only Windows refuses to delete an open file')

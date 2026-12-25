@@ -33,7 +33,7 @@ New-Module -Name FakeScheduledTasks {
         [CmdletBinding()] param([string]$TaskName)
         if ($TaskName -ne $env:FAKE_SERVICE_NAME) { Write-Error "no task $TaskName"; return }
         $on = -not (Test-Path (Join-Path $env:FAKE_SERVICE_DIR 'off'))
-        [pscustomobject]@{ State = 'Ready'; Settings = [pscustomobject]@{ Enabled = $on } }
+        [pscustomobject]@{ State = 'Ready'; Settings = [pscustomobject]@{ Enabled = $on }; Principal = [pscustomobject]@{ UserId = $env:USERNAME } }
     }
     function Register-ScheduledTask { throw 'not in a test' }
     function Unregister-ScheduledTask { throw 'not in a test' }

@@ -34,4 +34,4 @@ cleanly undone, so follow the order and stop at the **confirm** step for the aut
    restarts the service and checks `/api/health` ([`docs/deploy.md`](../../../docs/deploy.md#updating)).
    Tell the author the command; never run it for them. If the new version fails to start, the way
    back is the backup the script just made, not the old version alone (it cannot open a migrated
-   database): the script prints the commands, and `docs/deploy.md` explains them.
+   database): the script prints the one command that does it, and `docs/deploy.md` explains it.

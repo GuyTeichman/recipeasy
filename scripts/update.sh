@@ -54,7 +54,8 @@ import sys
 try:
     from recipeasy.config import Settings
     s = Settings()
-    print(s.port, s.data_dir, s.backup_dir or '', sep='\n')
+    data = s.data_dir.resolve() if s.data_dir.is_symlink() else s.data_dir
+    print(s.port, data, s.backup_dir or '', sep='\n')
 except Exception as e:
     wrong = []
     for one in e.errors(include_input=False, include_context=False) if hasattr(e, 'errors') else []:
@@ -83,11 +84,99 @@ restore_previous() {
     (cd backend && uv sync --locked --no-dev --quiet) || echo "update: uv sync of the previous version failed" >&2
 }
 
-print_restore() { # <snapshot>
-    echo "  sudo systemctl disable --now $service"
-    # Started only if the restore worked: else the database is still the newer one.
-    printf '  %q %q --data-dir %q --replace && %s\n' \
-        "$repo/backend/.venv/bin/recipeasy-restore" "$1" "$data_dir" "$service_on"
+# The way back, written before the new version first starts: one command to run instead of lines to paste, of which the
+# next would run when one fails. It lies in the checkout, but git does not track it, so no checkout replaces it.
+write_go_back() {
+    local restores=''
+    if grep -F "$migrations" <<<"$arriving" >/dev/null; then restores=yes; fi
+    {
+        echo '#!/usr/bin/env bash'
+        echo "# Goes back from Recipeasy $tag to $from, with the backup ${snapshot##*/} made just before that update."
+        echo "# Written by scripts/update.sh, which replaces it at the next update. Run it: bash go-back.sh"
+        printf '%s=%q\n' old "$from" old_commit "$previous" new "$tag" new_commit "$(git rev-parse HEAD)" repo "$repo" \
+            snapshot "$snapshot" data "$data_dir" port "$port" restores "$restores"
+        printf 'export %s=%q\n' RECIPEASY_SERVICE "$service" RECIPEASY_RELEASES "$releases" \
+            RECIPEASY_WAIT_SECONDS "$wait_seconds"
+        cat <<'BODY'
+main() {
+    set -euo pipefail
+    state='Nothing was changed.' doing='git' finished=no
+    trap finish EXIT
+    trap 'doing="interrupted ($doing)"; exit 130' HUP INT TERM
+    cd "$repo"
+    local head installed=no answer status=0 expected=0 deadline
+    head=$(git rev-parse HEAD)
+    if [ "$head" != "$new_commit" ] && [ "$head" != "$old_commit" ]; then
+        doing="this file goes back from $new to $old, and neither is installed. It is out of date"
+        return 1
+    fi
+    if [ -n "$restores" ] && [ ! -f "$snapshot/MANIFEST.json" ]; then
+        doing="the backup is not at $snapshot. Is its drive connected?"
+        return 1
+    fi
+    # The update moves dist.new into place last.
+    if [ "$head" = "$old_commit" ] && [ -z "$(git status --porcelain --untracked-files=no)" ] \
+        && [ -f web/dist/index.html ] && [ ! -e web/dist.new ]; then installed=yes; fi
+    echo "This goes back from Recipeasy $new to $old."
+    if [ -n "$restores" ]; then
+        echo "The data in $data is replaced by the backup ${snapshot##*/} (the time is UTC)."
+        echo "What was saved after it is not in it. The folder it replaces is kept beside it."
+    fi
+    if [ -n "$restores" ] && [ "$installed" = yes ] && systemctl is-enabled --quiet "$RECIPEASY_SERVICE"; then
+        echo "NOTE: $old is installed and its service is on, so this was done before. Going on would undo what was saved since."
+    fi
+    if [ "${1:-}" != --yes ]; then
+        doing='you did not type yes'
+        read -r -p 'Type yes to go on: ' answer
+        [ "$answer" = yes ]
+    fi
+
+    if [ "$installed" = no ]; then
+        state='What the server is left with is said above.'
+        if [ "$head" = "$old_commit" ]; then
+            # Cut short before: from the start again, by the newer script, since the older one may start the server.
+            doing="git checkout of $new"
+            git checkout --quiet --force --detach "$new_commit"
+        fi
+        doing="$old was not installed, so nothing was restored"
+        scripts/update.sh "$old" || status=$?
+        # 3: installed, and off until its data is back.
+        if [ -n "$restores" ]; then expected=3; fi
+        [ "$status" -eq "$expected" ]
+    fi
+    if [ -n "$restores" ]; then
+        doing="stopping the $RECIPEASY_SERVICE service"
+        sudo systemctl disable --quiet --now "$RECIPEASY_SERVICE"
+        state="Recipeasy $old is installed but STOPPED, and its service is off. The data folder is as it was."
+        doing='the restore'
+        backend/.venv/bin/recipeasy-restore "$snapshot" --data-dir "$data" --replace
+    fi
+    state="Recipeasy $old is installed with its data, but its service could not be started."
+    doing="starting the $RECIPEASY_SERVICE service"
+    sudo systemctl enable --quiet "$RECIPEASY_SERVICE"
+    sudo systemctl start "$RECIPEASY_SERVICE"
+    state="Recipeasy $old is installed with its data and its service is on. See: journalctl -u $RECIPEASY_SERVICE -n 50"
+    doing="no answer on port $port within $RECIPEASY_WAIT_SECONDS seconds"
+    deadline=$((SECONDS + RECIPEASY_WAIT_SECONDS))
+    until curl -fsS --max-time 2 "http://127.0.0.1:$port/api/health" >/dev/null 2>&1 \
+        || curl -fsSk --max-time 2 "https://127.0.0.1:$port/api/health" >/dev/null 2>&1; do
+        [ "$SECONDS" -lt "$deadline" ]
+        sleep 1
+    done
+    finished=yes
+    echo "Recipeasy $old is running again on port $port."
+}
+
+finish() {
+    [ "$finished" = no ] || return 0
+    printf '\n%s\n' "go-back: STOPPED: $doing." "$state" \
+        'Once the cause is put right, run the same command again: it goes on from where this is.' >&2
+    exit 1
+}
+
+main "$@"; exit $?
+BODY
+    } >"$go_back"
 }
 
 # Runs whenever the script ends, also by Ctrl+C or a dropped connection. After a failure it leaves the server in the
@@ -122,18 +211,17 @@ finish() {
             exit "$status"
         fi
         echo "The backup made before this update: $snapshot"
-        if [ -z "$from" ] || [ "$from" = "$tag" ]; then
+        if [ "$go_back_written" = no ]; then
             echo "To go back to an earlier version, see \"If an update goes wrong\" in docs/deploy.md."
             exit "$status"
         fi
-        echo "If it does not come up, go back to $from, in this order (what was saved after that backup is not in it; the"
-        echo "data folder it replaces is kept beside it):"
-        printf '  %s%q %s\n' "$([ "$service" = recipeasy ] || echo "RECIPEASY_SERVICE=$service ")" "$repo/scripts/update.sh" "$from"
-        print_restore "$snapshot"
+        echo "If it does not come up, go back to $from with that backup (it asks before it starts):"
+        printf '  bash %q\n' "$go_back"
         exit "$status"
     fi
     if [ "$stage" = installing ]; then
         echo "Going back to ${from:-$previous}."
+        if [ "$go_back_written" = yes ]; then rm -f "$go_back"; fi
         if ! restore_previous; then
             echo "Recipeasy is STOPPED and its service is off: the previous version could not be put back, and starting a mix of"
             echo "two versions could harm the database. The database was not changed, so no backup needs restoring."
@@ -187,6 +275,7 @@ main() {
     service_on="sudo systemctl enable --now $service"
     package=backend/src/recipeasy
     migrations="$package/db/migrations/"
+    go_back="$repo/go-back.sh" go_back_written=no
     snapshot='' from='' start_asked=no finished=no
     # Until a version has answered: the app's default port, and no folders.
     port=8000 data_dir='' backup_dir=''
@@ -201,7 +290,10 @@ main() {
     trap finish EXIT
     trap 'doing="interrupted ($doing)"; exit 130' HUP INT TERM
 
-    local releases archive settings file
+    # git must fail, not wait for a password.
+    export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -oBatchMode=yes}"
+
+    local archive settings file
     releases=${RECIPEASY_RELEASES:-https://github.com/GuyTeichman/recipeasy/releases/download}
     previous=$(git rev-parse HEAD)
     from=$(release_tag "$previous")
@@ -325,11 +417,20 @@ main() {
         {
             echo
             echo "Recipeasy $tag is installed but STOPPED, and its service is off: it cannot open the newer version's database."
-            echo "Restore the backup made before the update. The update that failed named it; or it is the newest one in"
-            echo "${backup_dir:-your backup folder} whose MANIFEST.json has app_version ${tag#v}."
-            print_restore "${backup_dir:-BACKUP_FOLDER}/THAT_BACKUP"
+            echo "It needs the backup from before the update. go-back.sh restores it, if that is what you are running or the"
+            echo "update that failed told you to; else see \"If an update goes wrong\" in docs/deploy.md."
         } >&2
-        return 1
+        return 3
+    fi
+
+    if [ "$older" = no ]; then
+        doing="writing $go_back"
+        # One for an earlier update would now be out of date.
+        rm -f "$go_back"
+        if [ -n "$snapshot" ] && [ -n "$from" ] && [ "$from" != "$tag" ]; then
+            go_back_written=yes
+            write_go_back
+        fi
     fi
 
     # Set before the service is started. From here the previous version stays off.
