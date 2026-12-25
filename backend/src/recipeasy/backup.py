@@ -665,6 +665,12 @@ def restore(snapshot_dir: Path, data_dir: Path, *, replace: bool = False, now: C
     folder it replaces is, or a new folder there would be: the server may run as less than the one who restores.
     """
     snapshot_dir, data_dir = Path(snapshot_dir), Path(data_dir)
+    if data_dir.is_symlink() or data_dir.is_junction():
+        # Where it leads is the data dir. The link would else be replaced by a folder on its own drive, as open as the
+        # link, which says nothing of who may open the data.
+        data_dir = data_dir.resolve()
+        if not data_dir.name:
+            raise BackupError(f'{data_dir} is a whole drive, which cannot be moved aside. Restore into a folder on it.')
     manifest = read_manifest(snapshot_dir)
     stamp = snapshot_name(now())
     occupied = False

@@ -105,6 +105,40 @@ def test_a_folder_that_replaces_another_is_open_to_the_same_people(home, snapsho
     assert access(moved) == folder
 
 
+def link(path: Path, target: Path) -> None:
+    """A junction, which needs no administrator, or elsewhere a symbolic link."""
+    if WINDOWS:
+        subprocess.run(['cmd', '/c', 'mklink', '/J', path, target], capture_output=True, check=True)
+    else:
+        path.symlink_to(target)
+
+
+@pytest.mark.parametrize('state', ['full', 'empty', 'gone'])
+def test_a_data_dir_that_is_a_link_is_restored_where_it_leads(home, snapshot, state):
+    (home / 'other drive').mkdir()
+    target = home / 'other drive' / 'private'
+    target.mkdir()
+    link(home / 'data', target)
+    narrow(target)
+    folder, file = made_normally(target)
+    if state == 'full':
+        (target / 'old').write_text('old')
+    if state == 'gone':
+        target.rmdir()
+        folder, file = made_normally(home / 'other drive' / 'ordinary')
+        (home / 'other drive' / 'ordinary').rmdir()
+    moved = backup.restore(snapshot, home / 'data', replace=True, now=lambda: NOW).moved_aside
+    assert (home / 'data').resolve() == target
+    assert access(target) == folder  # not the link's own, which lets others in
+    assert access(target / 'recipeasy.db') == file
+    if state == 'full':
+        assert moved == home / 'other drive' / 'private.before-restore-2026-12-18T030000Z'
+        assert (moved / 'old').read_text() == 'old'
+        assert access(moved) == folder
+    expected = {'private'} | ({moved.name} if moved else set())
+    assert {path.name for path in target.parent.iterdir()} == expected
+
+
 def test_nobody_else_can_open_it_while_the_restore_runs(home, snapshot, monkeypatch):
     seen = []
     check = backup._check_integrity

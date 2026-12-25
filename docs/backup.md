@@ -125,8 +125,8 @@ of any failure.
    was already missing when the backup was made is named, and everything else is restored.
    While it runs, only you can open the new folder. Then it gets the permissions of the folder it replaces, or of a
    new folder there. Recipeasy 0.7.1 and older leave that out: on Windows, restored from an elevated PowerShell, the
-   server cannot open the folder. The commands under
-   [If an update goes wrong](deploy.md#if-an-update-goes-wrong) put it right.
+   server cannot open the folder. `go-back.ps1`, or the lines under
+   [If an update goes wrong](deploy.md#if-an-update-goes-wrong), put it right.
 5. Point `RECIPEASY_DATA_DIR` at the restored folder if it's a new one, and start Recipeasy.
 6. Once everything looks right, delete the `.before-restore-…` folder.
 
