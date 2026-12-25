@@ -170,8 +170,16 @@ def reading(document: dict):
     )
 
 
-def proposal_for(document: dict, *, whole=True, base=BASE, tags=None):
-    return propose(base, reading(document), whole=whole, category_of=CATEGORIES.get, tags=tags or {}, new_id=ids())
+def proposal_for(document: dict, *, whole=True, base=BASE, tags=None, create_tags=()):
+    return propose(
+        base,
+        reading(document),
+        whole=whole,
+        category_of=CATEGORIES.get,
+        tags=tags or {},
+        create_tags=create_tags,
+        new_id=ids(),
+    )
 
 
 def applied(proposal, base=BASE, tags=None) -> Recipe:
@@ -601,6 +609,23 @@ def test_a_tag_the_library_has_is_added_by_id_and_a_new_one_reported():
     assert proposal.operations == (AddTag(op='add_tag', tag_id=CHOCOLATE_TAG),)
     [problem] = proposal.problems
     assert (problem.part, problem.reason, problem.field) == ('tag', ProblemReason.NEW_TAG, 'Invented party')
+    assert problem.message == (
+        'no tag "Invented party" yet: to add it, press "Create tag" under Tags in this variant\'s full review'
+    )
+    assert proposal.new_tags == ()
+
+
+def test_a_new_tag_the_cook_asked_for_is_for_the_save_to_create_and_no_problem():
+    tags = {CHOCOLATE_TAG: Tag(CHOCOLATE_TAG, 'Chocolate', 'other')}
+    names = [('Chocolate', 'other'), ('Invented party', 'occasion'), ('Invented picnic', 'occasion')]
+    document = draft(tags=[{'name': name, 'kind': kind} for name, kind in names])
+
+    # By name key; one there is now is added by its id, and one the draft has not is nothing to create.
+    proposal = proposal_for(document, tags=tags, create_tags=['invented  PARTY', 'chocolate', 'Invented feast'])
+
+    assert proposal.operations == (AddTag(op='add_tag', tag_id=CHOCOLATE_TAG),)
+    assert [(tag.name, tag.kind) for tag in proposal.new_tags] == [('Invented party', 'occasion')]
+    assert [(p.reason, p.field) for p in proposal.problems] == [(ProblemReason.NEW_TAG, 'Invented picnic')]
 
 
 def test_a_tag_of_no_name_is_neither_added_nor_asked_for():
@@ -782,6 +807,166 @@ def test_a_line_written_without_its_group_pairs_only_as_a_guess_and_never_betwee
     one_base = Recipe(id=BASE_ID, title='Invented cake', lines=(base.lines[0],))
     one = proposal_for(draft([line('75 g butter', 75, 'g', BUTTER)], []), whole=False, base=one_base)
     assert one.lines[0] == LinePairing(L_BUTTER, 0, 'rescale', False, 'ingredient_other_group')
+
+
+# ---- one sub-recipe on several lines (#446): 1 ganache (white) and 1 ganache (dark), by their variants ----
+
+GANACHE, WHITE, DARK, MINT = uid(61), uid(62), uid(63), uid(64)
+L_WHITE, L_DARK = uid(71), uid(72)
+
+
+def ganache_cake(*groups: str | None) -> Recipe:
+    """A cake with 1 white and 1 dark ganache, in these groups."""
+    lines = tuple(
+        IngredientLine(
+            id=line_id,
+            position=i,
+            group_label=group,
+            quantity_text='1',
+            quantity=1,
+            sub_recipe_id=GANACHE,
+            sub_recipe_variant_id=variant,
+        )
+        for i, (line_id, variant, group) in enumerate(zip((L_WHITE, L_DARK), (WHITE, DARK), groups, strict=True))
+    )
+    return Recipe(id=BASE_ID, title='Invented ganache cake', lines=lines)
+
+
+def ganache(variant: str | None, **fields) -> dict:
+    return line('1 ganache', 1, None, None, sub_recipe_id=GANACHE, sub_recipe_variant_id=variant, **fields)
+
+
+def pairs_of(proposal) -> list[tuple]:
+    return [(p.base_line_id, p.draft_line, p.change, p.certain, p.basis) for p in proposal.lines]
+
+
+def operations_of(proposal) -> list[tuple]:
+    """Each operation's name, its line and the variant it switches to."""
+    return [(op.op, op.line_id, getattr(op, 'variant_id', None)) for op in proposal.operations]
+
+
+@pytest.mark.parametrize(('whole', 'left'), [(True, 'remove'), (False, 'kept')])
+def test_a_sub_recipe_line_pairs_with_the_one_of_its_own_variant(whole, left):
+    proposal = proposal_for(draft([ganache(DARK)], []), whole=whole, base=ganache_cake(None, None))
+
+    assert pairs_of(proposal) == [(L_DARK, 0, 'same', True, 'ingredient'), (L_WHITE, None, left, True, None)]
+    assert operations_of(proposal) == ([('remove_line', L_WHITE, None)] if whole else [])
+
+
+def test_sub_recipe_lines_in_another_order_pair_by_variant():
+    proposal = proposal_for(draft([ganache(DARK), ganache(WHITE)], []), base=ganache_cake(None, None))
+
+    assert proposal.operations == ()
+    assert [p.base_line_id for p in proposal.lines] == [L_DARK, L_WHITE]
+
+
+def test_an_exact_match_is_taken_before_a_line_listed_earlier_is_switched():
+    # Mint comes first in the draft, but the dark one is there as it was: the white one became mint.
+    proposal = proposal_for(draft([ganache(MINT), ganache(DARK)], []), base=ganache_cake(None, None))
+
+    assert pairs_of(proposal) == [
+        (L_WHITE, 0, 'replace', True, 'ingredient'),
+        (L_DARK, 1, 'same', True, 'ingredient'),
+    ]
+    assert operations_of(proposal) == [('switch_sub_variant', L_WHITE, MINT)]
+
+
+@pytest.mark.parametrize('variant', [MINT, None])
+def test_with_no_exact_match_two_equally_good_lines_are_a_guess(variant):
+    proposal = proposal_for(draft([ganache(variant)], []), whole=False, base=ganache_cake(None, None))
+
+    assert pairs_of(proposal) == [(L_WHITE, 0, 'replace', False, 'ingredient'), (L_DARK, None, 'kept', True, None)]
+    assert operations_of(proposal) == [('switch_sub_variant', L_WHITE, variant)]
+
+
+def test_two_draft_lines_that_may_be_the_one_base_line_are_a_guess():
+    base = replace(ganache_cake(None, None), lines=ganache_cake(None, None).lines[:1])
+
+    proposal = proposal_for(draft([ganache(MINT), ganache(DARK)], []), base=base)
+
+    assert [(p.base_line_id, p.draft_line, p.certain) for p in proposal.lines] == [(L_WHITE, 0, False), (None, 1, True)]
+
+
+def test_a_sub_recipe_line_without_its_group_finds_the_one_of_its_variant_as_a_guess():
+    base = ganache_cake('Filling', 'Topping')
+
+    exact = proposal_for(draft([ganache(DARK)], []), whole=False, base=base)
+    neither = proposal_for(draft([ganache(MINT)], []), whole=False, base=base)
+
+    assert pairs_of(exact)[0] == (L_DARK, 0, 'same', False, 'ingredient_other_group')
+    assert exact.operations == ()
+    assert pairs_of(neither)[0][:3] == (None, 0, 'add')  # two groups it may belong to: never chosen
+
+
+# White in no group, dark in "Topping"; a draft's "2 dark ganache" with no group.
+TWO_DARK = ganache(DARK) | {'quantity': 2, 'quantity_text': '2'}
+
+
+def test_a_changes_only_line_without_its_group_is_the_one_of_its_variant_in_any_group():
+    # Not the white one in no group, rescaled and switched to dark.
+    proposal = proposal_for(draft([TWO_DARK], []), whole=False, base=ganache_cake(None, 'Topping'))
+
+    assert pairs_of(proposal) == [
+        (L_DARK, 0, 'rescale', False, 'ingredient_other_group'),
+        (L_WHITE, None, 'kept', True, None),
+    ]
+    result = [(row.id, row.quantity, row.sub_recipe_variant_id, row.group_label) for row in applied_lines(proposal)]
+    assert result == [(L_WHITE, 1, WHITE, None), (L_DARK, 2, DARK, 'Topping')]
+
+
+def applied_lines(proposal):
+    result = apply(ganache_cake(None, 'Topping'), proposal.operations, tags={}, variant_bases={})
+    return result.recipe.lines
+
+
+def test_in_a_whole_recipe_a_line_of_its_group_pairs_as_a_guess_while_its_variant_is_elsewhere():
+    # The white one became dark and the topping went, or the white one went and the topping moved: not known which.
+    proposal = proposal_for(draft([TWO_DARK], []), base=ganache_cake(None, 'Topping'))
+
+    assert pairs_of(proposal) == [(L_WHITE, 0, 'rescale', False, 'ingredient'), (L_DARK, None, 'remove', False, None)]
+
+
+def test_a_base_line_whose_variant_the_draft_has_in_another_group_pairs_as_a_guess():
+    # Mint where the white one was, and white in a new group: switched, or moved with mint added.
+    base = replace(ganache_cake(None, None), lines=ganache_cake(None, None).lines[:1])
+    proposal = proposal_for(draft([ganache(MINT), ganache(WHITE, group_label='Topping')], []), base=base)
+
+    assert pairs_of(proposal)[0] == (L_WHITE, 0, 'replace', False, 'ingredient')
+
+
+def test_a_whole_recipes_line_is_certain_when_the_other_group_has_its_own():
+    lines = [ganache(MINT), ganache(DARK, group_label='Topping')]
+    proposal = proposal_for(draft(lines, []), base=ganache_cake(None, 'Topping'))
+
+    assert pairs_of(proposal) == [
+        (L_WHITE, 0, 'replace', True, 'ingredient'),
+        (L_DARK, 1, 'same', True, 'ingredient'),
+    ]
+
+
+def test_a_changes_only_line_without_its_group_is_a_guess_while_another_group_has_the_recipe():
+    base = ganache_cake(None, 'Topping')
+    twice = replace(base, lines=(base.lines[0], replace(base.lines[1], sub_recipe_variant_id=WHITE)))
+
+    mint = proposal_for(draft([ganache(MINT)], []), whole=False, base=base)
+    white = proposal_for(draft([ganache(WHITE)], []), whole=False, base=twice)
+    known = proposal_for(draft([ganache(WHITE)], []), whole=False, base=base)
+
+    assert pairs_of(mint)[0] == (L_WHITE, 0, 'replace', False, 'ingredient')
+    assert pairs_of(white)[0] == (L_WHITE, 0, 'same', False, 'ingredient')  # a white one in each place
+    assert pairs_of(known)[0] == (L_WHITE, 0, 'same', True, 'ingredient')
+
+
+def test_a_removal_that_hangs_on_a_guessed_pairing_is_a_guess_until_the_cook_pairs_it():
+    base = ganache_cake(None, None)
+    document = draft([ganache(MINT)], [])
+    paired = propose(base, reading(document), new_id=ids(), line_pairs={0: L_DARK})
+
+    assert pairs_of(proposal_for(document, base=base)) == [
+        (L_WHITE, 0, 'replace', False, 'ingredient'),
+        (L_DARK, None, 'remove', False, None),
+    ]
+    assert pairs_of(paired) == [(L_DARK, 0, 'replace', True, 'cook'), (L_WHITE, None, 'remove', True, None)]
 
 
 def test_a_base_line_held_by_an_unread_line_of_its_name_is_never_swapped_away():

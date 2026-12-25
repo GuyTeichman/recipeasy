@@ -19,9 +19,10 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 from recipeasy import db
-from recipeasy.domain.catalogue import top_category
+from recipeasy.domain.catalogue import Tag, top_category
 from recipeasy.domain.errors import ConflictError, InvalidFieldError, NotFoundError
-from recipeasy.domain.patch import Operation
+from recipeasy.domain.names import name_key
+from recipeasy.domain.patch import AddTag, Operation
 from recipeasy.domain.recipe import Recipe
 from recipeasy.domain.regions import infer_region
 from recipeasy.domain.resolution import stale_operations
@@ -40,6 +41,7 @@ from recipeasy.repositories import catalogue, variant_review
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories import recipes as recipes_repo
 from recipeasy.repositories import resolution as resolution_repo
+from recipeasy.repositories import tags as tags_repo
 from recipeasy.repositories import variants as variants_repo
 from recipeasy.repositories.imports import ImportJob
 
@@ -99,12 +101,14 @@ def propose_variant(
     draft_holds: DraftHolds | None = None,
     line_pairs: Pairs = (),
     step_pairs: Pairs = (),
+    create_tags: Sequence[str] = (),
 ) -> ProposalResult:
     """Propose the patch turning a base into an import's draft; nothing is written.
 
     With neither base given, the draft's `variant_of_import` is the base: its recipe if saved, else its draft as a
     stand-in. `draft_holds` defaults to what the draft was read as (`_holds_whole`). `line_pairs` and
-    `step_pairs` are the cook's own pairings, made before the rest (`variant_proposal.propose`).
+    `step_pairs` are the cook's own pairings, made before the rest (`variant_proposal.propose`), and `create_tags`
+    the new tags the cook asked for, which only a save creates.
     NotFoundError, ConflictError (saved, or no draft) or InvalidFieldError (no base to compare with, or a
     pairing that names a line or step there is not) as the API maps them.
     """
@@ -121,6 +125,7 @@ def propose_variant(
             line_pairs=line_pairs,
             step_pairs=step_pairs,
             base_unread=base_ref.unread_lines,
+            create_tags=create_tags,
         )
         library = resolution_repo.library(conn)
         # By name alone, so that a variant whose patch cannot be read is named too.
@@ -140,20 +145,30 @@ def save_as_variant(
     name: str,
     operations: Callable[[], tuple[Operation, ...]],
     updated_at: str | None = None,
+    create_tags: Sequence[str] = (),
 ) -> imports_repo.SavedVariantJob:
     """Save an import as a variant of a saved recipe, with the operations given, and mark the import saved.
 
     `operations` gives them as stored, read inside the transaction (a typed portion is read against the base as it is
     then). Every variant rule applies, as for `POST /api/recipes/{id}/variants`; nothing is written if one fails.
     `updated_at`, if given, is the draft the operations were proposed from: one edited since is a ConflictError.
+    `create_tags` names tags of the draft to add, created in the same transaction if new (#448).
     """
     with db.transaction(conn):
         imports_repo.check_in_review(conn, job_id)
         job = _job_in_review(conn, job_id)
         _check_unchanged(job, updated_at)
-        source = (job.draft or {}).get('source')
+        draft = job.draft or {}
         return imports_repo.save_job_as_variant(
-            conn, job_id, lambda: _create_variant(conn, base_recipe_id, name, operations(), source)
+            conn,
+            job_id,
+            lambda: _create_variant(
+                conn,
+                base_recipe_id,
+                name,
+                _with_new_tags(conn, base_recipe_id, draft, operations(), create_tags),
+                draft.get('source'),
+            ),
         )
 
 
@@ -175,18 +190,19 @@ def save_with_base(
     operations: Callable[[Recipe], tuple[Operation, ...]] | None,
     base_updated_at: str | None,
     updated_at: str | None = None,
+    create_tags: Sequence[str] = (),
 ) -> SavedWithBase:
     """Save a base import as a recipe and this import as its variant, in one transaction: both or neither.
 
     The base is saved as its stand-in, under the stand-in's ids, so the cook's `operations` (proposed against the
     stand-in) target the saved lines; they then name the base draft they were proposed against (`base_updated_at`).
     Without operations, the proposal is made now and saved, refused if it has problems: the cook must see those.
-    `name` defaults to the draft's title.
+    `name` defaults to the draft's title; `create_tags` is as for `save_as_variant`.
     """
     saved = save_with_variations(
         conn,
         base_import_id,
-        [VariationToSave(job_id, name, operations, updated_at)],
+        [VariationToSave(job_id, name, operations, updated_at, create_tags)],
         base_updated_at=base_updated_at,
         where=(),
         base_field='base_import_id',
@@ -203,6 +219,7 @@ class VariationToSave:
     name: str | None
     operations: Callable[[Recipe], tuple[Operation, ...]] | None
     updated_at: str | None = None  # the draft the operations were proposed from; one edited since is refused
+    create_tags: Sequence[str] = ()  # tags of the draft to add, created first if new
 
 
 @dataclass(frozen=True)
@@ -268,11 +285,14 @@ def save_with_variations(
         for index, (variation, draft) in enumerate(zip(variations, drafts, strict=True)):
             at = (*where, index) if where else ()
             if variation.operations is None:
-                proposal = _propose(conn, saved_base.recipe, draft, whole=_holds_whole(draft))
+                proposal = _propose(
+                    conn, saved_base.recipe, draft, whole=_holds_whole(draft), create_tags=variation.create_tags
+                )
                 _refuse_problems(proposal.problems, frozenset(), (*at, 'proposal'))
                 ops = proposal.operations
             else:
                 ops = variation.operations(saved_base.recipe)
+            ops = _with_new_tags(conn, saved_base.recipe.id, draft, ops, variation.create_tags, at)
             variant_name = variation.name or (draft.get('title') or '').strip()
             if not variant_name:
                 raise InvalidFieldError((*at, 'name'), 'name the variant: the draft has no title')
@@ -457,6 +477,7 @@ def _propose(
     line_pairs: Pairs = (),
     step_pairs: Pairs = (),
     base_unread: Sequence[UnreadLine] = (),
+    create_tags: Sequence[str] = (),
 ) -> Proposal:
     """Compare, then check the proposal applies to its base with no stale operation (a bug if one does)."""
     library = resolution_repo.library(conn)
@@ -476,6 +497,7 @@ def _propose(
         whole=whole,
         category_of=category_of,
         tags=library.tags,
+        create_tags=create_tags,
         new_id=lambda: str(uuid.uuid4()),
         line_pairs=lines,
         step_pairs=steps,
@@ -531,6 +553,36 @@ def _refuse_problems(problems: Sequence[Problem], unsure: frozenset[str], where:
     if unsure:
         field = sorted(unsure)[0]
         raise InvalidFieldError((*where, field), f'the import could not read the {field}; check it first')
+
+
+def _with_new_tags(
+    conn: sqlite3.Connection,
+    base_recipe_id: str,
+    draft: Mapping[str, Any],
+    operations: tuple[Operation, ...],
+    names: Sequence[str],
+    where: tuple[str | int, ...] = (),
+) -> tuple[Operation, ...]:
+    """The operations, and one adding each tag named that they and the base lack, stored first if it is new.
+
+    Called inside the save's transaction, so a variant refused leaves no tag. InvalidFieldError for a name the draft
+    has no tag of: only what the cook reviewed is created. A tag of that name stored meanwhile is taken as it is.
+    """
+    drafted = {name_key(tag['name']): tag for tag in draft.get('tags') or ()}
+    has = {
+        row['tag_id'] for row in conn.execute('SELECT tag_id FROM recipe_tag WHERE recipe_id = ?', (base_recipe_id,))
+    }
+    has |= {operation.tag_id for operation in operations if isinstance(operation, AddTag)}
+    added: list[Operation] = []
+    for index, name in enumerate(names):
+        tag = drafted.get(name_key(name))
+        if tag is None:
+            raise InvalidFieldError((*where, 'create_tags', index), f'the draft has no tag "{name}"')
+        tag_id = tags_repo.store_tag(conn, Tag(str(uuid.uuid4()), tag['name'], tag['kind']))
+        if tag_id not in has:
+            has.add(tag_id)
+            added.append(AddTag(op='add_tag', tag_id=tag_id))
+    return (*operations, *added)
 
 
 def _create_variant(

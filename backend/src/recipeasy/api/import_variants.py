@@ -23,7 +23,7 @@ from recipeasy.api.recipe_responses import RecipeOut
 from recipeasy.api.variant_portions import OperationIn, stored_operations
 from recipeasy.api.variants import OPERATIONS_DESCRIPTION, VariantOut
 from recipeasy.domain.display import entered_amount
-from recipeasy.domain.draft import MAX_LINES, MAX_STEPS
+from recipeasy.domain.draft import MAX_LINES, MAX_STEPS, MAX_TAGS
 from recipeasy.domain.patch import Operation
 from recipeasy.domain.recipe import IngredientLine, Recipe
 from recipeasy.domain.variant_proposal import LineBasis, Problem, ProblemReason, StepBasis
@@ -35,6 +35,11 @@ router = APIRouter(prefix='/api/imports', tags=['imports'])
 
 DraftHolds = Literal['whole_recipe', 'changes_only']
 Change = Literal['same', 'rescale', 'replace', 'swap', 'add', 'remove', 'kept']
+
+CREATE_TAGS = (
+    "Names of the draft's tags the cook asked to create (#448), the proposal's `new_tags`: each is added to the "
+    'variant, stored with it if no tag has that name. 422 for a name the draft has no tag of'
+)
 
 # Each response holds only the fields an operation was given, so an explicit null stays distinct from "not given".
 _AS_STORED = {'response_model_exclude_unset': True}
@@ -82,6 +87,12 @@ class VariantProposalIn(BaseModel):
     )
     step_pairs: list[StepPairIn] = Field(
         default_factory=list, max_length=MAX_STEPS, description="The cook's pairings of draft steps, as `line_pairs`"
+    )
+    create_tags: list[Name] = Field(
+        default_factory=list,
+        max_length=MAX_TAGS,
+        description="Names of the draft's tags the cook asked to create (#448): one no tag has yet is in `new_tags`, "
+        'for the save to create, and is no problem. Nothing is created here',
     )
 
 
@@ -197,6 +208,10 @@ class VariantProposalOut(BaseModel):
         description="What the draft changes that no patch operation can, kept from the base: 'yield', "
         "'extra_yields', 'tin_size', 'description', 'notes', 'line_order', 'step_order'"
     )
+    new_tags: list[str] = Field(
+        description="The draft's tags, of those in the request's `create_tags`, that do not exist yet: a save sends "
+        'them back as its `create_tags`'
+    )
     complete: bool = Field(description='True when there are no problems: the operations say all the draft does')
 
 
@@ -211,6 +226,7 @@ class SaveAsVariantIn(BaseModel):
     updated_at: str | None = Field(
         default=None, description="The proposal's `draft_updated_at`: a draft edited since is a 409 (#290)"
     )
+    create_tags: list[Name] = Field(default_factory=list, max_length=MAX_TAGS, description=CREATE_TAGS)
 
 
 class SaveWithBaseIn(BaseModel):
@@ -232,6 +248,7 @@ class SaveWithBaseIn(BaseModel):
     updated_at: str | None = Field(
         default=None, description="The proposal's `draft_updated_at`: this draft edited since is a 409 (#290)"
     )
+    create_tags: list[Name] = Field(default_factory=list, max_length=MAX_TAGS, description=CREATE_TAGS)
 
 
 class VariationIn(BaseModel):
@@ -249,6 +266,7 @@ class VariationIn(BaseModel):
     updated_at: str | None = Field(
         default=None, description="Its proposal's `draft_updated_at`: a draft edited since is a 409"
     )
+    create_tags: list[Name] = Field(default_factory=list, max_length=MAX_TAGS, description=CREATE_TAGS)
 
 
 class SaveWithVariationsIn(BaseModel):
@@ -300,6 +318,7 @@ def propose_import_variant(conn: Connection, job_id: str, body: VariantProposalI
         draft_holds=body.draft_holds,
         line_pairs=[(pair.draft_line, pair.base_line_id) for pair in body.line_pairs],
         step_pairs=[(pair.draft_step, pair.base_step_id) for pair in body.step_pairs],
+        create_tags=body.create_tags,
     )
     proposal = result.proposal
     return VariantProposalOut(
@@ -344,6 +363,7 @@ def propose_import_variant(conn: Connection, job_id: str, body: VariantProposalI
         ],
         problems=_problems_out(proposal.problems),
         not_expressed=list(proposal.not_expressed),
+        new_tags=[tag.name for tag in proposal.new_tags],
         complete=not proposal.problems,
     )
 
@@ -372,6 +392,7 @@ def save_import_as_variant(conn: Connection, data_dir: DataDir, job_id: str, bod
         name=body.name,
         operations=operations,
         updated_at=body.updated_at,
+        create_tags=body.create_tags,
     )
     for photo in saved.unused_photos:  # offered and never taken, or a step's: only now that the save committed
         photos.remove(data_dir, photo)
@@ -403,6 +424,7 @@ def save_import_with_base(conn: Connection, data_dir: DataDir, job_id: str, body
         operations=None if sent is None else operations,
         base_updated_at=body.base_updated_at,
         updated_at=body.updated_at,
+        create_tags=body.create_tags,
     )
     for photo in saved.unused_photos:
         photos.remove(data_dir, photo)
@@ -437,7 +459,11 @@ def save_import_with_variations(
         job_id,
         [
             variant_import.VariationToSave(
-                variation.import_id, variation.name, operations(variation.operations), variation.updated_at
+                variation.import_id,
+                variation.name,
+                operations(variation.operations),
+                variation.updated_at,
+                variation.create_tags,
             )
             for variation in body.variations
         ],

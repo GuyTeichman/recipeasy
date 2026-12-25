@@ -30,14 +30,19 @@ const MEASURE: Record<string, string> = {
 
 /** What can be said of the parts no question is on: beside open questions, and once there is none. */
 const THE_REST: Record<ReadBy, (open: boolean, by: ReadByOut | null) => ReactNode> = {
-  model: (open, by) => (
-    <>
-      {by === null ? 'A model read this' : reader(by)}: {compare(open)}
-    </>
-  ),
+  // Not known by whom: a reading from before it was recorded, or a draft kept over a newer one, which may be
+  // typed by hand (#465). So nothing is said of it.
+  model: (open, by) =>
+    by === null ? (
+      sentence(compare(open))
+    ) : (
+      <>
+        {reader(by)}: {compare(open)}
+      </>
+    ),
   before: (open, by) => (
     <>
-      The last reading by a model failed, so this is what was read before it
+      The last reading by a model failed, so this is what was there before it
       {by !== null && <>. {reader(by)}</>}: {compare(open)}
     </>
   ),
@@ -50,6 +55,8 @@ const THE_REST: Record<ReadBy, (open: boolean, by: ReadByOut | null) => ReactNod
 };
 const compare = (open: boolean) =>
   open ? 'compare the rest with the original.' : 'compare it with the original before you save.';
+
+const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** "Read by qwen2.5vl:7b on this PC" (#462): the names are text from outside, each kept to itself. */
 function reader({ provider, model, translated_by }: ReadByOut): ReactNode {

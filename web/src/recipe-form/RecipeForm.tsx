@@ -9,7 +9,7 @@ import type { Catalogue } from './IngredientPicker';
 import { type LineRowProps, LinesSection } from './LinesSection';
 import type { TakenNames } from './names';
 import { StepsSection } from './StepsSection';
-import { TagsSection } from './TagsSection';
+import { type NewTags, TagsSection } from './TagsSection';
 import { TextField } from './TextField';
 import type { KnownTags } from './useKnownTags';
 import { useRecipeForm } from './useRecipeForm';
@@ -115,6 +115,8 @@ export interface RecipeFormProps {
   aliasSuggestions?: readonly string[];
   /** The stored tags, suggested as one is typed (#316); omitted, tags are plainly typed. */
   knownTags?: KnownTags;
+  /** Told which new tags the cook asks to create, where the save needs to know (#448). */
+  newTags?: NewTags;
 }
 
 /**
@@ -152,6 +154,7 @@ export function RecipeForm({
   takenNames,
   aliasSuggestions,
   knownTags,
+  newTags,
 }: RecipeFormProps) {
   const { form, formRef, submit, saving, unplaced, insertStepAt, stopAtTags } = useRecipeForm({
     initial,
@@ -198,7 +201,7 @@ export function RecipeForm({
         stepHint={stepHint}
         onInsert={insertStepAt}
       />
-      <TagsSection form={form} note={sectionNotes.tags} knownTags={knownTags} />
+      <TagsSection form={form} note={sectionNotes.tags} knownTags={knownTags} newTags={newTags} />
 
       <section className="form-section" aria-labelledby="source-heading">
         <h2 id="source-heading">Source and notes</h2>
