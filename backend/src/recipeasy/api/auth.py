@@ -6,8 +6,9 @@ when a route declares none, so a route added later can't be open by accident.
 
 While no account exists (and RECIPEASY_REQUIRE_LOGIN is off) nobody signs in and every route answers as before #47:
 the server is reached only from the host and the owner's own tailnet (ADR-0005). A write that a browser says came from
-another site's page is refused even then. Once the first owner is created on
-the server's terminal (`recipeasy-user add --owner`), every route needs a session from the next request on.
+another site's page is refused even then, and so, in every mode, is any request for a name that is not this server's
+(api/host_check.py). Once the first owner is created on the server's terminal (`recipeasy-user add --owner`), every
+route needs a session from the next request on.
 
 A session is a `__Host-` cookie: Secure, HttpOnly, SameSite=Lax, Path=/, no Domain. Browsers keep a Secure cookie
 set over plain `http://localhost` or `http://127.0.0.1` too (they count as secure contexts), so the host's own HTTP
@@ -105,14 +106,16 @@ def same_origin(request: Request) -> bool:
 
 
 def from_another_site(request: Request) -> bool:
-    """Whether a browser says this came from a page of another site: by its Origin, else its Sec-Fetch-Site.
+    """Whether a browser says this came from a page of another site, by its Sec-Fetch-Site or its Origin.
 
     The check while no account exists, when any page open on this machine could otherwise write. Looser than
     `same_origin`: the scheme may differ, since a proxy that ends HTTPS without saying so needs no sign-in to work.
     """
+    if request.headers.get('sec-fetch-site') in ('cross-site', 'same-site'):
+        return True
     origin = request.headers.get('origin')
     if origin is None:
-        return request.headers.get('sec-fetch-site') in ('cross-site', 'same-site')
+        return False
     host = request.headers.get('host', '')
     if origin.lower().partition('://')[2] == host.lower():
         return False

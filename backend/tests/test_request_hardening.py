@@ -153,6 +153,8 @@ def create(client, **headers):
         {'Origin': 'null'},  # a sandboxed frame, or a file
         {'Origin': 'http://127.0.0.1:8000.elsewhere.example'},
         {'Origin': 'https://elsewhere.example', 'Sec-Fetch-Site': 'same-origin'},
+        {'Origin': HERE, 'Sec-Fetch-Site': 'cross-site'},
+        {'Origin': HERE, 'Sec-Fetch-Site': 'same-site'},  # the same name over plain HTTP, on the other default port
         {'Sec-Fetch-Site': 'cross-site'},
         {'Sec-Fetch-Site': 'same-site'},
     ],

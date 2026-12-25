@@ -43,6 +43,9 @@ All notable changes to this project are documented here. The format follows
 - The review of an imported variant says the unit in "Was: 175 g flour" and "Now: 200 g flour", and in the lines it could not read, when the unit is only in the unit field (#429). An amount taken from brackets reads as that amount, "3 g" for "1/2 tsp (3g)".
 - Searching a variant's name finds the recipes that use that variant as a sub-recipe (#447): a torte covered with the "Zesty" variant of a ganache is found by "zesty", as it already was by "ganache". Existing libraries are indexed again at the first start.
 
+### Security
+- Another web page can no longer reach Recipeasy by pointing a name of its own at your machine (#356). A request for a name that isn't Recipeasy's is refused, with a message that says so. The PC itself, IP addresses, Tailscale, the mkcert fallback and an HTTPS proxy work as before, with nothing to set; `RECIPEASY_ALLOWED_HOSTS` adds a name of your own used over plain HTTP on Recipeasy's own port.
+
 ## [0.7.1] - 2026-12-24
 
 ### Added
