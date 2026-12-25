@@ -118,6 +118,7 @@ export function ImportWithVariants({
         against: draft === undefined ? null : { base_import_id: job.id },
         // Pairings made against a saved recipe picked on its own page are not for this base.
         stored: kept?.base == null ? (kept?.pairs ?? []) : [],
+        tags: kept?.tags ?? [],
       };
     }),
   );

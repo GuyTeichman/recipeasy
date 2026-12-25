@@ -170,8 +170,16 @@ def reading(document: dict):
     )
 
 
-def proposal_for(document: dict, *, whole=True, base=BASE, tags=None):
-    return propose(base, reading(document), whole=whole, category_of=CATEGORIES.get, tags=tags or {}, new_id=ids())
+def proposal_for(document: dict, *, whole=True, base=BASE, tags=None, create_tags=()):
+    return propose(
+        base,
+        reading(document),
+        whole=whole,
+        category_of=CATEGORIES.get,
+        tags=tags or {},
+        create_tags=create_tags,
+        new_id=ids(),
+    )
 
 
 def applied(proposal, base=BASE, tags=None) -> Recipe:
@@ -601,6 +609,23 @@ def test_a_tag_the_library_has_is_added_by_id_and_a_new_one_reported():
     assert proposal.operations == (AddTag(op='add_tag', tag_id=CHOCOLATE_TAG),)
     [problem] = proposal.problems
     assert (problem.part, problem.reason, problem.field) == ('tag', ProblemReason.NEW_TAG, 'Invented party')
+    assert problem.message == (
+        'no tag "Invented party" yet: to add it, press "Create tag" under Tags in this variant\'s full review'
+    )
+    assert proposal.new_tags == ()
+
+
+def test_a_new_tag_the_cook_asked_for_is_for_the_save_to_create_and_no_problem():
+    tags = {CHOCOLATE_TAG: Tag(CHOCOLATE_TAG, 'Chocolate', 'other')}
+    names = [('Chocolate', 'other'), ('Invented party', 'occasion'), ('Invented picnic', 'occasion')]
+    document = draft(tags=[{'name': name, 'kind': kind} for name, kind in names])
+
+    # By name key; one there is now is added by its id, and one the draft has not is nothing to create.
+    proposal = proposal_for(document, tags=tags, create_tags=['invented  PARTY', 'chocolate', 'Invented feast'])
+
+    assert proposal.operations == (AddTag(op='add_tag', tag_id=CHOCOLATE_TAG),)
+    assert [(tag.name, tag.kind) for tag in proposal.new_tags] == [('Invented party', 'occasion')]
+    assert [(p.reason, p.field) for p in proposal.problems] == [(ProblemReason.NEW_TAG, 'Invented picnic')]
 
 
 def test_a_tag_of_no_name_is_neither_added_nor_asked_for():

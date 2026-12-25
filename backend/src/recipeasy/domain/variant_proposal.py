@@ -113,7 +113,7 @@ class ProblemReason(StrEnum):
     NO_TEXT = 'no_text'  # a step with no text
     PORTION = 'portion'  # a step's portion text that cannot be read against its input
     NO_NAME = 'no_name'  # a draft with no title, which would be the variant's name
-    NEW_TAG = 'new_tag'  # a tag the library does not have: a patch adds only an existing one
+    NEW_TAG = 'new_tag'  # a tag the library does not have, and the cook has not asked to create
     META = 'meta'  # a time, servings or weight a variant cannot set (out of range)
     CHANGES_TEXT = 'changes_text'  # a change the source states in words, which the draft may not list
     CUT_OFF = 'cut_off'  # a version the document cuts off: the draft misses part of it
@@ -210,6 +210,7 @@ class Proposal:
     steps: tuple[StepPairing, ...]
     problems: tuple[Problem, ...]
     not_expressed: tuple[str, ...]
+    new_tags: tuple[Tag, ...] = ()  # the cook asked to create these (#448): the save does, and adds them
 
 
 # ---- reading a draft ----
@@ -497,6 +498,7 @@ def propose(
     whole: bool = True,
     category_of: Callable[[str], str | None] = lambda ingredient_id: None,
     tags: Mapping[str, Tag] | None = None,
+    create_tags: Collection[str] = (),
     new_id: Callable[[], str],
     line_pairs: Mapping[int, str | None] | None = None,
     step_pairs: Mapping[int, str | None] | None = None,
@@ -506,7 +508,9 @@ def propose(
 
     `whole`: the draft is the whole variant (what it lacks is removed); False for a draft of the changes only (what
     it lacks is kept). `category_of` gives an ingredient's top category id (None for none). `tags` are the library's
-    tags by id, to add the draft's by name. `new_id` mints the id of each line and step the patch adds.
+    tags by id, to add the draft's by name. `create_tags` names the draft's tags the cook asked to create: one the
+    library lacks is in `Proposal.new_tags`, as it has no id for an operation yet. `new_id` mints the id of each line
+    and step the patch adds.
 
     `line_pairs` and `step_pairs` are the cook's own pairings, by the draft's line or step index: the base line or
     step it is (certain, basis 'cook'), or None for none (an added one). They come first; the rest pair as above.
@@ -525,7 +529,8 @@ def propose(
     builder.pair_steps()
     builder.step_operations()
     operations = builder.operations
-    operations += _tag_operations(base, draft.recipe, tags or {}, problems)
+    tag_operations, new_tags = _tag_operations(base, draft.recipe, tags or {}, create_tags, problems)
+    operations += tag_operations
     meta = _meta_operation(base, draft.recipe, draft.unsure, problems)
     if meta is not None:
         operations.append(meta)
@@ -554,6 +559,7 @@ def propose(
         steps=tuple(builder.step_pairings()),
         problems=tuple(problems),
         not_expressed=_not_expressed(base, draft.recipe, builder.reordered()),
+        new_tags=tuple(new_tags),
     )
 
 
@@ -1171,11 +1177,16 @@ def _same_step(base: Step, body: StepBody) -> bool:
     )
 
 
-def _tag_operations(base: Recipe, draft: Recipe, tags: Mapping[str, Tag], problems: list[Problem]) -> list[Operation]:
-    """Add the draft's tags the base lacks, by name; never remove one (a draft without a tag says nothing of it)."""
+def _tag_operations(
+    base: Recipe, draft: Recipe, tags: Mapping[str, Tag], create: Collection[str], problems: list[Problem]
+) -> tuple[list[Operation], list[Tag]]:
+    """Add the draft's tags the base lacks, by name, and those of them to create first; never remove one (a draft
+    without a tag says nothing of it)."""
     have = {name_key(tag.name) for tag in base.tags}
     library = {name_key(tag.name): tag for tag in tags.values()}
+    asked = {name_key(name) for name in create}
     operations: list[Operation] = []
+    new: list[Tag] = []
     for tag in draft.tags:
         key = name_key(tag.name)
         if not key or key in have:  # no key: a tag row left empty in the review
@@ -1183,13 +1194,15 @@ def _tag_operations(base: Recipe, draft: Recipe, tags: Mapping[str, Tag], proble
         have.add(key)
         if key in library:
             operations.append(AddTag(op='add_tag', tag_id=library[key].id))
+        elif key in asked:
+            new.append(tag)
         else:
-            problems.append(
-                Problem(
-                    'tag', None, ProblemReason.NEW_TAG, f'no tag "{tag.name}" yet: create it to add it', field=tag.name
-                )
+            # Said with where to create it: only the review's "Create tag" does (#383, #448).
+            message = (
+                f'no tag "{tag.name}" yet: to add it, press "Create tag" under Tags in this variant\'s full review'
             )
-    return operations
+            problems.append(Problem('tag', None, ProblemReason.NEW_TAG, message, field=tag.name))
+    return operations, new
 
 
 def _meta_operation(base: Recipe, draft: Recipe, unsure: frozenset[str], problems: list[Problem]) -> SetMeta | None:
