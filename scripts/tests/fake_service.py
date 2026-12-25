@@ -27,6 +27,34 @@ def fails(action: str) -> bool:
     return False
 
 
+def began(process: int) -> str:
+    """When an open Windows process was started, which tells it from a later one with the same number."""
+    times = [ctypes.c_uint64() for _ in range(4)]
+    if not ctypes.WinDLL('kernel32').GetProcessTimes(ctypes.c_void_p(process), *(ctypes.byref(time) for time in times)):
+        raise ctypes.WinError()
+    return str(times[0].value)
+
+
+def end_on_windows(pid: str, start: str) -> None:
+    """End the server and its children, if it still runs: one that failed is gone, and its number soon another's."""
+    kernel = ctypes.WinDLL('kernel32')
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    process = kernel.OpenProcess(0x1000, False, int(pid))  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not process:
+        return
+    try:  # while it is open, its number is not given away
+        if began(process) == start:
+            done = subprocess.run(
+                ['taskkill', '/F', '/T', '/PID', pid], capture_output=True, text=True, errors='replace'
+            )
+            if done.returncode:
+                print(f'fake service: taskkill says {done.stderr}', file=sys.stderr)
+        else:
+            print(f'fake service: {pid} is another program now', file=sys.stderr)
+    finally:
+        kernel.CloseHandle(ctypes.c_void_p(process))
+
+
 def start() -> None:
     """Start the installed version's server, as the task and the unit do: one at a time."""
     if WINDOWS and (STATE / 'off').exists():
@@ -47,26 +75,7 @@ def start() -> None:
         stderr=subprocess.DEVNULL,
         **detached,
     )
-    (STATE / 'pid').write_text(str(server.pid))
-
-
-def end_on_windows(pid: int, noted: float) -> None:
-    """End a process and its children, unless it began after its number was noted.
-
-    A server that failed is gone already, and Windows soon gives its number to another program.
-    """
-    kernel = ctypes.WinDLL('kernel32')
-    kernel.OpenProcess.restype = ctypes.c_void_p
-    process = ctypes.c_void_p(kernel.OpenProcess(0x1000, False, pid))  # PROCESS_QUERY_LIMITED_INFORMATION
-    if not process:
-        return
-    try:  # while it is open, its number is not given away
-        began, *others = (ctypes.c_uint64() for _ in range(4))
-        found = kernel.GetProcessTimes(process, *(ctypes.byref(time) for time in (began, *others)))
-        if found and began.value / 1e7 - 11644473600 <= noted:  # counted from 1601, in 100 ns
-            subprocess.run(['taskkill', '/F', '/T', '/PID', str(pid)], capture_output=True)
-    finally:
-        kernel.CloseHandle(process)
+    (STATE / 'pid').write_text(f'{server.pid} {began(int(server._handle))}' if WINDOWS else str(server.pid))
 
 
 def stop() -> None:
@@ -75,7 +84,7 @@ def stop() -> None:
     if not pid.exists():
         return
     if WINDOWS:
-        end_on_windows(int(pid.read_text()), pid.stat().st_mtime)
+        end_on_windows(*pid.read_text().split())
     else:
         try:
             os.killpg(int(pid.read_text()), signal.SIGKILL)
