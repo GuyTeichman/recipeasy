@@ -680,10 +680,10 @@ def access(path: Path) -> str:
     """Who may open a folder, as Windows tells it (not whether that is inherited, "(I)"); its mode elsewhere."""
     if not WINDOWS:
         return oct(path.stat().st_mode)
+    # The first entry comes after the name, of which icacls writes the letters it lacks as "?".
     said = subprocess.run(['icacls', path.name], cwd=path.parent, capture_output=True, check=True).stdout.decode('oem')
-    return '\n'.join(
-        sorted(line.removeprefix(path.name).replace('(I)', '').strip() for line in said.splitlines() if ':(' in line)
-    )
+    entries = said[len(path.name) :].replace('(I)', '').splitlines()
+    return '\n'.join(sorted(line.strip() for line in entries if ':(' in line))
 
 
 def owner(path: Path) -> str:
