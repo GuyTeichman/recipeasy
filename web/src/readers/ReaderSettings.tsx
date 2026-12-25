@@ -12,6 +12,7 @@ import { LoadError } from '../api/LoadError';
 import { monthText } from '../import-review/extract';
 import { sentence } from '../recipe-form/draft';
 import { SettingsRow } from '../pages/SettingsParts';
+import { useQueuedSave } from '../pages/useQueuedSave';
 import { ReaderChoice } from './ReaderChoice';
 import { useReaders } from './readers';
 
@@ -47,14 +48,25 @@ export function ReaderSettings() {
   );
 }
 
-/** For the server's fold: where the model readers are set up. */
+/** For the server's fold: where the model readers are set up, and Claude's credentials. */
 export function ReaderServerDetails() {
+  const readers = useReaders();
+  const claude = readers.data?.readers.some((reader) => !reader.local) ?? false;
   return (
-    <p>
-      <strong>Reading imports with a model.</strong> A model reads imports once{' '}
-      <code>RECIPEASY_EXTRACT_PROVIDER</code> is set on the server. Claude&rsquo;s model, its caps
-      and time limits are set there too; see <code>docs/model-extraction.md</code>.
-    </p>
+    <>
+      <p>
+        <strong>Reading imports with a model.</strong> A model reads imports once{' '}
+        <code>RECIPEASY_EXTRACT_PROVIDER</code> is set on the server. Claude&rsquo;s model, its caps
+        and time limits are set there too; see <code>docs/model-extraction.md</code>.
+      </p>
+      {claude && (
+        <p>
+          <strong>Claude&rsquo;s credentials.</strong> Sign in on the server with{' '}
+          <code>ant auth login</code> (it lasts about 8 hours), or set{' '}
+          <code>RECIPEASY_ANTHROPIC_API_KEY</code> in its <code>.env</code> file.
+        </p>
+      )}
+    </>
   );
 }
 
@@ -69,21 +81,25 @@ function Choices({ found }: { found: ReadersOut }) {
       predicate: (query) => query.queryKey[0] !== getListReadersQueryKey()[0],
     });
   };
-  const save = usePutReaders({ mutation: { onSuccess: show } });
+  const mutation = usePutReaders({ mutation: { onSuccess: show } });
+  // Only what the cook changed: the rest may have been changed elsewhere since this page read it.
+  // A change made while one saves is merged into the next one sent (#477).
+  const save = useQueuedSave(
+    (change: ReadersIn) => mutation.mutateAsync({ data: change }),
+    (earlier, later) => ({ ...earlier, ...later }),
+  );
+  const wanted = save.wanted?.value ?? {};
   const [first] = found.readers;
   const local = found.readers.find((reader) => reader.local);
   if (first === undefined || local === undefined) return null;
+  // Shown at once while it saves, as the server will have it.
   const now = {
-    image_model: local.model,
-    text_model: local.text_model ?? local.model,
+    image_model: wanted.image_model ?? local.model,
+    text_model: wanted.text_model ?? local.text_model ?? local.model,
   };
   // One model for both stays so when it is changed: Ollama then loads it once.
   const same = now.text_model === now.image_model;
-  // Only what the cook changed: the rest may have been changed elsewhere since this page read it.
-  // Ignored while one is saving, not disabled: disabling drops the keyboard's focus (#477).
-  const put = (change: ReadersIn) => {
-    if (!save.isPending) save.mutate({ data: change });
-  };
+  const put = save.choose;
   const check = async () => {
     setChecking(true);
     setCheckFailed(false);
@@ -96,19 +112,17 @@ function Choices({ found }: { found: ReadersOut }) {
   };
   // In a fixed order: the server lists the default first, and a choice must not make them jump.
   const ordered = found.readers.toSorted((a, b) => Number(a.local) - Number(b.local));
-  const reason = save.isError ? apiError(save.error).reason : null;
+  const reason = save.failed ? apiError(save.error).reason : null;
   return (
     <>
       <p className="muted">
-        The default for imports and for suggesting tags; you can pick the other one each time.
-        Claude is Anthropic&rsquo;s: originals are sent there, and each reading costs money. A model
-        on this PC is free and sends nothing, but takes minutes and misreads more, so check every
-        amount.
+        The default for imports and suggesting tags. Claude: sent to Anthropic, costs money. This
+        PC: free and private, slower, misreads more; check amounts.
       </p>
       <ReaderChoice
         legend="Read with"
         readers={ordered}
-        chosen={first.provider}
+        chosen={wanted.reader ?? first.provider}
         onChoose={(reader) => put({ reader })}
       />
       <ModelSelect
@@ -127,9 +141,9 @@ function Choices({ found }: { found: ReadersOut }) {
         onChange={(text_model) => put({ text_model })}
       />
       <p className="muted">
-        The first must be able to see pictures. One model for both is loaded only once.
+        The first must see pictures; one model for both loads once.
         {found.installed?.some((each) => each.size_gb !== null) &&
-          ' The size beside each, as Ollama gives it, is the least memory it needs: what does not fit on the graphics card goes to ordinary memory, and is slower.'}
+          ' Its size is the least memory it needs; past the graphics card’s, it runs slower.'}
       </p>
       <p>
         <button
@@ -141,7 +155,11 @@ function Choices({ found }: { found: ReadersOut }) {
           {checking ? 'Checking…' : 'Check again'}
         </button>
       </p>
-      {save.isError && (
+      {/* Always mounted: a live region added together with its text is often not announced. */}
+      <p role="status" className="live-status">
+        {save.saving ? 'Saving…' : ''}
+      </p>
+      {save.failed && (
         <p role="alert" className="inline-error">
           {reason !== null ? sentence(reason) : checkServer('Could not save the choice')}
         </p>

@@ -287,7 +287,7 @@ normally keep only over HTTPS. Chrome, Edge and Firefox treat `http://127.0.0.1`
 so signing in there works (checked on Chromium 145 and Firefox 146). Safari doesn't, which only matters on a Mac
 host. Sign-in over plain HTTP from another machine is refused, so a password never crosses the network unencrypted.
 
-**Phones and the offline copy.** Signing out (Settings → You → Sign out) deletes the device's offline copy and the
+**Phones and the offline copy.** Signing out (Settings → You → Account → Sign out) deletes the device's offline copy and the
 account's drafts, after a warning if any draft isn't uploaded yet: upload them first from the Drafts page. If a phone
 is lost, reset its account's password with `recipeasy-user passwd` (or disable the account): the phone's session
 ends, and the first time the app reaches the server again it deletes its offline copy. A phone that never comes back

@@ -34,7 +34,7 @@ export function BackupSettings() {
     },
   });
   const status = query.data;
-  const section = useRef<HTMLElement>(null);
+  const section = useRef<HTMLDivElement>(null);
   const { hash } = useLocation();
   const loaded = status !== undefined;
   // The banner links here (#backups); the router does not scroll to a hash by itself.
@@ -62,10 +62,12 @@ export function BackupSettings() {
                   : `. Last backup: ${status.last_success_at ? formatWhen(status.last_success_at) : 'none yet'}.`)}
             </p>
           )}
-          <p className="muted">
-            Every night Recipeasy copies its recipes, photos and imports to a folder on a second
-            drive, and checks that the copy restores.
-          </p>
+          {off && (
+            <p className="muted">
+              Every night Recipeasy copies its recipes, photos and imports to a folder on a second
+              drive, and checks that the copy restores.
+            </p>
+          )}
         </>
       }
       control={
@@ -82,6 +84,23 @@ export function BackupSettings() {
       }
     >
       {query.isError && <LoadError what="the backup status" inline />}
+      {/* Set up once, then turned off: the status still says when the last one was, and why it failed. */}
+      {status && off && (status.last_success_at || status.last_error) && (
+        <dl className="backup-facts">
+          {status.last_success_at && (
+            <>
+              <dt>Last backup</dt>
+              <dd>{formatWhen(status.last_success_at)}</dd>
+            </>
+          )}
+          {status.last_error && (
+            <>
+              <dt>Last error</dt>
+              <dd className="backup-error">{status.last_error}</dd>
+            </>
+          )}
+        </dl>
+      )}
       {status && !off && (
         <>
           <dl className="backup-facts">
@@ -130,14 +149,33 @@ export function BackupSettings() {
   );
 }
 
-/** For the server's fold: where backups are set up. */
+/** For the server's fold: how to turn backups on, or once they are on, where to look when they fail. */
 export function BackupServerDetails() {
+  const status = useBackupStatus().data;
+  if (status === undefined) return null;
+  if (status.state === 'not_configured') {
+    return (
+      <p>
+        <strong>Backups.</strong> To turn them on, set <code>RECIPEASY_BACKUP_DIR</code> to a folder
+        on a second drive (for example <code>E:\recipeasy-backups</code>) in the server&rsquo;s{' '}
+        <code>.env</code> file, then restart Recipeasy. See <code>docs/backup.md</code>.
+      </p>
+    );
+  }
   return (
-    <p>
-      <strong>Backups.</strong> To turn them on, set <code>RECIPEASY_BACKUP_DIR</code> to a folder
-      on a second drive (for example <code>E:\recipeasy-backups</code>) in the server&rsquo;s{' '}
-      <code>.env</code> file, then restart Recipeasy. See <code>docs/backup.md</code>.
-    </p>
+    <>
+      <p>
+        <strong>Backups.</strong> They go to the folder set in <code>RECIPEASY_BACKUP_DIR</code>.
+        When they fail or fall behind, the table under &ldquo;The banner&rdquo; in{' '}
+        <code>docs/backup.md</code> says what each state means and what to do.
+      </p>
+      <p>
+        <strong>Off-site copy.</strong>{' '}
+        {status.offsite ? 'It is set with ' : 'An encrypted copy in the cloud can be added with '}
+        <code>RECIPEASY_OFFSITE_REPO</code> and <code>RECIPEASY_OFFSITE_PASSWORD_FILE</code> (both
+        are needed); see &ldquo;The off-site copy&rdquo; in <code>docs/backup.md</code>.
+      </p>
+    </>
   );
 }
 

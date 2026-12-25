@@ -27,6 +27,7 @@ import { ReaderServerDetails, ReaderSettings } from '../readers/ReaderSettings';
 import { REGION_LABELS } from '../recipe/format';
 import { plural } from '../text';
 import { ServerDetails, SettingsGroup, SettingsRow } from './SettingsParts';
+import { useQueuedSave } from './useQueuedSave';
 
 type Choice = NonNullable<KitchenRegionSettingRegion> | 'unset';
 
@@ -114,12 +115,7 @@ function You({ owner }: { owner: boolean }) {
         <SettingsRow
           headingId="accounts-heading"
           name="Accounts"
-          line={
-            <p className="muted">
-              Who can sign in, and whether they can change things: add accounts, reset a forgotten
-              password, sign someone out everywhere.
-            </p>
-          }
+          line={<p className="muted">Add accounts, reset passwords, sign people out.</p>}
           control={
             <EditLink to="/users" className="button-link">
               Manage accounts
@@ -184,13 +180,7 @@ function ExportImport() {
       headingId="export-heading"
       headingRef={headingRef}
       name="Export and import"
-      line={
-        <p className="muted">
-          Everything in one zip: recipes, variants, ingredients, tags, settings and photos, with a
-          page per recipe you can read without the app. It holds your own recipes, so keep it
-          private.
-        </p>
-      }
+      line={<p className="muted">Recipes, photos and settings in one zip. Keep it private.</p>}
       control={
         <a href={getExportLibraryUrl()} download className="button-link">
           Export everything
@@ -200,9 +190,8 @@ function ExportImport() {
       {empty && done === null && (
         <>
           <p className="muted">
-            To move your recipes here from another Recipeasy, import its export. This works only
-            while this app has no recipes; its ingredients and settings are replaced by the
-            export's.
+            Moving from another Recipeasy? Import its export while this app has no recipes; its
+            ingredients and settings replace these.
           </p>
           <input
             id={inputId}
@@ -245,17 +234,16 @@ function KitchenRegion() {
       onSuccess: (saved) => {
         queryClient.setQueryData(getGetKitchenRegionSettingQueryKey(), saved);
         // Every recipe view reads the setting, so none of them is current any more. Not waited for:
-        // the choice is saved, and the next one is ignored only while this one saves (#477).
+        // the choice is saved, and the next one should not wait for every page to refetch (#477).
         void queryClient.invalidateQueries();
       },
     },
   });
-  const current: Choice | undefined = query.data && (query.data.region ?? 'unset');
-  const choose = (choice: Choice) => {
-    // Ignored while one is saving, not disabled: disabling drops the keyboard's focus (#477).
-    if (mutation.isPending) return;
-    mutation.mutate({ data: { region: choice === 'unset' ? null : choice } });
-  };
+  const save = useQueuedSave((choice: Choice) =>
+    mutation.mutateAsync({ data: { region: choice === 'unset' ? null : choice } }),
+  );
+  const stored: Choice | undefined = query.data && (query.data.region ?? 'unset');
+  const current = save.wanted !== null ? save.wanted.value : stored;
   return (
     <SettingsRow
       headingId="kitchen-region-heading"
@@ -263,16 +251,15 @@ function KitchenRegion() {
       choices
       line={
         <p className="muted">
-          In Metric or Imperial, a recipe&rsquo;s eggs are shown as your own when a whole number of
-          them is within 5 % of what it needs: &ldquo;&asymp; 3 medium Egg (150 g)&rdquo;. Tap the
-          amount to see what the recipe says. Nothing stored changes.
+          Shows a recipe&rsquo;s eggs as the size you buy, in Metric or Imperial, when a whole
+          number is within 5 %. Display only.
         </p>
       }
       control={
         <>
           {query.isError && <LoadError what="the setting" inline />}
           {current !== undefined && (
-            <fieldset aria-busy={mutation.isPending}>
+            <fieldset>
               <legend className="sr-only">Eggs you buy</legend>
               {CHOICES.map((choice) => (
                 <label key={choice.value} className="settings-choice">
@@ -281,14 +268,18 @@ function KitchenRegion() {
                     name="kitchen-region"
                     value={choice.value}
                     checked={current === choice.value}
-                    onChange={() => choose(choice.value)}
+                    onChange={() => save.choose(choice.value)}
                   />{' '}
                   {choice.label} <span className="muted">{choice.hint}</span>
                 </label>
               ))}
             </fieldset>
           )}
-          {mutation.isError && (
+          {/* Always mounted: a live region added together with its text is often not announced. */}
+          <p role="status" className="live-status">
+            {save.saving ? 'Saving…' : ''}
+          </p>
+          {save.failed && (
             <p role="alert" className="inline-error">
               {checkServer('Could not save the kitchen region')}
             </p>
@@ -310,6 +301,8 @@ function TranslateImports() {
         queryClient.setQueryData(getGetTranslateImportsSettingQueryKey(), saved),
     },
   });
+  const save = useQueuedSave((on: boolean) => mutation.mutateAsync({ data: { on } }));
+  const on = save.wanted !== null ? save.wanted.value : query.data?.on;
   return (
     <SettingsRow
       headingId="translate-heading"
@@ -317,30 +310,27 @@ function TranslateImports() {
       choices
       line={
         <p className="muted">
-          A model reading a photo, PDF or page writes the recipe in English, keeping its amounts and
-          units, and the review says what language it came from. A page read from its recipe data,
-          pasted text and an export you import are never translated.
+          A model writes imported recipes in English, keeping amounts and units.
         </p>
       }
       control={
         <>
           {query.isError && <LoadError what="the setting" inline />}
-          {query.data && (
+          {on !== undefined && (
             <label className="settings-choice">
               <input
                 type="checkbox"
-                checked={query.data.on}
-                aria-busy={mutation.isPending}
-                onChange={(event) => {
-                  // Ignored while saving, not disabled, so the keyboard's focus stays here (#477).
-                  if (mutation.isPending) return;
-                  mutation.mutate({ data: { on: event.currentTarget.checked } });
-                }}
+                checked={on}
+                onChange={(event) => save.choose(event.currentTarget.checked)}
               />{' '}
               Translate imported recipes into English
             </label>
           )}
-          {mutation.isError && (
+          {/* Always mounted: a live region added together with its text is often not announced. */}
+          <p role="status" className="live-status">
+            {save.saving ? 'Saving…' : ''}
+          </p>
+          {save.failed && (
             <p role="alert" className="inline-error">
               {checkServer('Could not save the setting')}
             </p>

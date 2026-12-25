@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { BackupStatusOut } from '../api/generated/recipeasy.schemas';
 import { fakeApi } from '../test/fakeApi';
 import { renderApp } from '../test/render';
+import { settingsRow } from '../test/settings';
 
 const OK: BackupStatusOut = {
   state: 'ok',
@@ -80,7 +81,7 @@ describe('backup settings', () => {
     fakeApi({ 'GET /api/backup/status': () => [200, incomplete] });
     renderApp('/settings');
 
-    const section = await screen.findByRole('region', { name: 'Backups' });
+    const section = await settingsRow('Backups');
     await within(section).findByText('Incomplete');
     expect(section).toHaveTextContent(warning);
     const banner = screen.getByRole('complementary', { name: 'Backups' });
@@ -93,7 +94,7 @@ describe('backup settings', () => {
     fakeApi({ 'GET /api/backup/status': () => [200, OK] });
     renderApp('/settings');
 
-    const section = await screen.findByRole('region', { name: 'Backups' });
+    const section = await settingsRow('Backups');
     await within(section).findByText('Working');
     expect(section).toHaveTextContent('E:\\recipeasy-backups');
     expect(section).toHaveTextContent(/Last backup: .*2026/);
@@ -113,7 +114,7 @@ describe('backup settings', () => {
     });
     renderApp('/settings');
 
-    const section = await screen.findByRole('region', { name: 'Backups' });
+    const section = await settingsRow('Backups');
     await within(section).findByText('Failing');
     expect(section).toHaveTextContent('Last error');
     expect(section).toHaveTextContent('Is the backup drive connected?');
@@ -150,7 +151,7 @@ describe('backup settings', () => {
     });
     renderApp('/settings');
 
-    const section = await screen.findByRole('region', { name: 'Backups' });
+    const section = await settingsRow('Backups');
     await within(section).findByText('Not set up');
     expect(section).toHaveTextContent('Your recipes are not being backed up.');
     expect(section).not.toHaveTextContent('RECIPEASY_BACKUP_DIR');
@@ -159,6 +160,36 @@ describe('backup settings', () => {
     expect(fold).toHaveTextContent(
       'set RECIPEASY_BACKUP_DIR to a folder on a second drive (for example E:\\recipeasy-backups)',
     );
+  });
+
+  it('still shows the last backup and its error once backups are turned off', async () => {
+    // Set up once, then RECIPEASY_BACKUP_DIR removed: the status file still holds what happened.
+    fakeApi({
+      'GET /api/backup/status': () => [200, { ...FAILING, state: 'not_configured', target: null }],
+    });
+    renderApp('/settings');
+
+    const section = await settingsRow('Backups');
+    await within(section).findByText('Not set up');
+    expect(section).toHaveTextContent('Your recipes are not being backed up.');
+    expect(section).toHaveTextContent(/Last backup.*2026/);
+    expect(section).toHaveTextContent('Is the backup drive connected?');
+    expect(within(section).queryByText('Backup folder')).toBeNull();
+    expect(within(section).queryByRole('button')).toBeNull();
+  });
+
+  it('points whoever runs the server to the troubleshooting table while backups fail', async () => {
+    fakeApi({ 'GET /api/backup/status': () => [200, FAILING] });
+    renderApp('/settings');
+
+    const section = await settingsRow('Backups');
+    await within(section).findByText('Failing');
+    const fold = screen.getByText('Details for whoever runs the server').closest('details')!;
+    expect(fold).not.toHaveTextContent('To turn them on');
+    expect(fold).toHaveTextContent('RECIPEASY_BACKUP_DIR');
+    expect(fold).toHaveTextContent('the table under “The banner” in docs/backup.md');
+    // No off-site copy yet: how to add one.
+    expect(fold).toHaveTextContent('RECIPEASY_OFFSITE_REPO');
   });
 
   it('shows the off-site copy and its error', async () => {

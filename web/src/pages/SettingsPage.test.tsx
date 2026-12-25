@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setSession } from '../auth/session';
 import { type Answer, fakeApi } from '../test/fakeApi';
 import { renderApp } from '../test/render';
+import { settingsRow } from '../test/settings';
 
 // Invented accounts.
 const DANA = { id: 'u-dana', username: 'Dana', role: 'owner' as const };
@@ -25,6 +26,45 @@ function mainText(): string {
   return copy.textContent ?? '';
 }
 
+/** What only whoever runs the server needs: never in the page's main text (#389). */
+const SERVER_WORDS = ['RECIPEASY_', '.env', 'docs/', '`', 'ant auth'];
+
+const NOT_SET_UP = {
+  state: 'not_configured',
+  running: false,
+  target: null,
+  last_attempt_at: null,
+  last_success_at: null,
+  failing_since: null,
+  last_snapshot: null,
+  last_error: null,
+  warning: null,
+  warning_summary: null,
+  files: null,
+  bytes: null,
+  snapshots: null,
+  offsite: null,
+};
+
+const CLAUDE = {
+  provider: 'anthropic',
+  model: 'claude-opus-5-5',
+  text_model: null,
+  local: false,
+  default: true,
+  problem: null,
+  picture_problem: null,
+  note: null,
+};
+const LOCAL = {
+  ...CLAUDE,
+  provider: 'ollama',
+  model: 'llava',
+  text_model: 'gemma',
+  local: true,
+  default: false,
+};
+
 describe('the groups (#389)', () => {
   it('puts an owner’s settings in four groups, a row each', async () => {
     signedIn(DANA);
@@ -43,14 +83,41 @@ describe('the groups (#389)', () => {
       'Reading imports with a model',
       'Translating imports',
     ]);
-    expect(await rows('You')).toEqual(['Account', 'Sign out', 'Password', 'Accounts']);
+    expect(await rows('You')).toEqual(['Account', 'Password', 'Accounts']);
+  });
+
+  it('has the four groups as its only named regions, not each row', async () => {
+    signedIn(DANA);
+    fakeApi({});
+    renderApp('/settings');
+    await settingsRow('Translating imports');
+    const regions = screen
+      .getAllByRole('region')
+      .map((region) => region.getAttribute('aria-label') ?? region.getAttribute('aria-labelledby'));
+    expect(regions).toEqual([
+      'kitchen-heading',
+      'library-heading',
+      'imports-heading',
+      'you-heading',
+    ]);
+  });
+
+  it('signs out from the Account row, saying what signing out deletes', async () => {
+    signedIn(DANA);
+    fakeApi({});
+    renderApp('/settings');
+    const account = await settingsRow('Account');
+    expect(account).toHaveTextContent('Signed in as Dana (owner).');
+    expect(within(account).getByRole('button', { name: 'Sign out' })).toBeVisible();
+    expect(account).toHaveTextContent('Signing out deletes this device’s offline copy and drafts.');
+    expect(screen.queryByRole('heading', { name: 'Sign out' })).not.toBeInTheDocument();
   });
 
   it('shows a reader only what they may use, and asks for nothing else', async () => {
     signedIn(EZRA);
     const calls = fakeApi({});
     renderApp('/settings');
-    expect(await rows('You')).toEqual(['Account', 'Sign out', 'Password']);
+    expect(await rows('You')).toEqual(['Account', 'Password']);
     expect(await rows('Library')).toEqual(['Ingredients']);
     const groups = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
     expect(groups).toEqual(['Library', 'You']);
@@ -68,34 +135,14 @@ describe('the groups (#389)', () => {
   it('says in plain words what is off, with the server’s names in one fold', async () => {
     fakeApi({
       'GET /api/readers': () => [200, { readers: [], installed: null }],
-      'GET /api/backup/status': () => [
-        200,
-        {
-          state: 'not_configured',
-          running: false,
-          target: null,
-          last_attempt_at: null,
-          last_success_at: null,
-          failing_since: null,
-          last_snapshot: null,
-          last_error: null,
-          warning: null,
-          warning_summary: null,
-          files: null,
-          bytes: null,
-          snapshots: null,
-          offsite: null,
-        },
-      ],
+      'GET /api/backup/status': () => [200, NOT_SET_UP],
     });
     renderApp('/settings');
     const group = await screen.findByRole('region', { name: 'Imports and backups' });
     await within(group).findByText(/^Off: imports are drafted by rules only/);
     await within(group).findByText('Not set up');
-    expect(within(group).getByRole('region', { name: 'Backups' })).toHaveTextContent(
-      'Your recipes are not being backed up.',
-    );
-    for (const word of ['RECIPEASY_', '.env', 'docs/']) expect(mainText()).not.toContain(word);
+    expect(await settingsRow('Backups')).toHaveTextContent('Your recipes are not being backed up.');
+    for (const word of SERVER_WORDS) expect(mainText()).not.toContain(word);
 
     const folds = document.querySelectorAll('details');
     expect(folds).toHaveLength(1);
@@ -109,54 +156,183 @@ describe('the groups (#389)', () => {
     ])
       expect(fold).toHaveTextContent(word);
   });
+
+  it('keeps the server’s names in the fold while things fail, and fits the fold to the state', async () => {
+    // The server's own plain words for these failures (backup.py, offsite.py, providers/anthropic.py).
+    fakeApi({
+      'GET /api/readers': () => [
+        200,
+        {
+          readers: [
+            {
+              ...CLAUDE,
+              problem:
+                'No Claude credentials on the server: whoever runs it can sign in to Claude again or give it a key',
+            },
+            LOCAL,
+          ],
+          installed: [{ name: 'llava', size_gb: null }],
+        },
+      ],
+      'GET /api/backup/status': () => [
+        200,
+        {
+          ...NOT_SET_UP,
+          state: 'failing',
+          target: 'D:\\recipeasy-backups',
+          last_attempt_at: '2026-12-19T03:00:00Z',
+          failing_since: '2026-12-19T03:00:00Z',
+          last_error:
+            'The backup folder is on the same drive (volume) as the data (D:\\recipeasy-backups), so a failing ' +
+            'drive would take both. Choose a folder on a second drive.',
+          offsite: {
+            state: 'failing',
+            last_attempt_at: '2026-12-18T03:00:00Z',
+            last_success_at: null,
+            failing_since: '2026-12-18T03:00:00Z',
+            last_error:
+              'The off-site copy is half set up: it needs both a repository and a password file.',
+            last_check_at: null,
+            last_snapshot: null,
+          },
+        },
+      ],
+    });
+    renderApp('/settings');
+    const backups = await settingsRow('Backups');
+    await waitFor(() => expect(within(backups).getByRole('status')).toHaveTextContent('Failing'));
+    expect(backups).toHaveTextContent('Choose a folder on a second drive.');
+    expect(backups).toHaveTextContent('it needs both a repository and a password file');
+    expect(
+      await screen.findByText(/^Not usable now: No Claude credentials on the server/),
+    ).toBeVisible();
+    for (const word of SERVER_WORDS) expect(mainText()).not.toContain(word);
+
+    const fold = screen.getByText('Details for whoever runs the server').closest('details')!;
+    // Set up already: how to fix a failure, not how to turn them on.
+    expect(fold).not.toHaveTextContent('To turn them on');
+    for (const word of [
+      'docs/backup.md',
+      'The banner',
+      'RECIPEASY_OFFSITE_REPO',
+      'RECIPEASY_OFFSITE_PASSWORD_FILE',
+      'ant auth login',
+      'RECIPEASY_ANTHROPIC_API_KEY',
+    ])
+      expect(fold).toHaveTextContent(word);
+  });
 });
 
 describe('a choice while it saves (#477)', () => {
-  it('keeps the eggs’ radios usable, and ignores a second choice until the first is saved', async () => {
+  it('shows the eggs’ choice at once, keeps the radios usable, and saves the last one made meanwhile', async () => {
     let answer: (answer: Answer) => void = () => undefined;
     let stored: string | null = null;
     const calls = fakeApi({
+      // Every page is refetched after a save (the eggs show on each), this setting too.
       'GET /api/settings/kitchen-region': () => [200, { region: stored }],
       'PUT /api/settings/kitchen-region': () => new Promise<Answer>((done) => (answer = done)),
     });
     renderApp('/settings');
-    const eu = await screen.findByRole('radio', { name: /EU\/UK/ });
+    const row = await settingsRow('Eggs you buy');
+    const eu = await within(row).findByRole('radio', { name: /EU\/UK/ });
+    const us = within(row).getByRole('radio', { name: /^US/ });
     eu.focus();
     fireEvent.click(eu);
     await waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1));
-    // Not disabled, which would drop the keyboard's focus to the page.
+    // Shown as chosen while it saves, and not disabled, which would drop the keyboard's focus.
+    expect(eu).toBeChecked();
     expect(eu).toBeEnabled();
     expect(eu).toHaveFocus();
-    fireEvent.click(screen.getByRole('radio', { name: /^US/ }));
-    expect(screen.getByRole('radio', { name: /not set/i })).toBeChecked();
+    expect(within(row).getByRole('status')).toHaveTextContent('Saving…');
+    expect(within(row).getByRole('group')).not.toHaveAttribute('aria-busy');
 
+    // A second choice meanwhile is shown, and sent once the first is saved: never lost.
+    fireEvent.click(us);
+    expect(us).toBeChecked();
+    expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1);
     stored = 'eu';
     answer([200, { region: stored }]);
-    await waitFor(() => expect(eu).toBeChecked());
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(2));
+    expect(us).toBeChecked();
+    stored = 'us';
+    answer([200, { region: stored }]);
+    await waitFor(() => expect(within(row).getByRole('status')).toBeEmptyDOMElement());
+    expect(us).toBeChecked();
     expect(calls.filter((c) => c.method === 'PUT')).toEqual([
       { method: 'PUT', path: '/api/settings/kitchen-region', body: { region: 'eu' } },
+      { method: 'PUT', path: '/api/settings/kitchen-region', body: { region: 'us' } },
     ]);
   });
 
-  it('keeps the translation box usable, and ignores a second click until the first is saved', async () => {
+  it('shows the translation box’s change at once, and saves a second click made meanwhile', async () => {
     let answer: (answer: Answer) => void = () => undefined;
     const calls = fakeApi({
       'GET /api/settings/translate-imports': () => [200, { on: true }],
       'PUT /api/settings/translate-imports': () => new Promise<Answer>((done) => (answer = done)),
     });
     renderApp('/settings');
-    const box = await screen.findByRole('checkbox', {
+    const row = await settingsRow('Translating imports');
+    const box = await within(row).findByRole('checkbox', {
       name: 'Translate imported recipes into English',
     });
     await waitFor(() => expect(box).toBeChecked());
     fireEvent.click(box);
     await waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1));
+    expect(box).not.toBeChecked();
     expect(box).toBeEnabled();
+    expect(box).not.toHaveAttribute('aria-busy');
+    expect(within(row).getByRole('status')).toHaveTextContent('Saving…');
     fireEvent.click(box);
+    expect(box).toBeChecked();
     answer([200, { on: false }]);
-    await waitFor(() => expect(box).not.toBeChecked());
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(2));
+    answer([200, { on: true }]);
+    await waitFor(() => expect(within(row).getByRole('status')).toBeEmptyDOMElement());
+    expect(box).toBeChecked();
     expect(calls.filter((c) => c.method === 'PUT')).toEqual([
       { method: 'PUT', path: '/api/settings/translate-imports', body: { on: false } },
+      { method: 'PUT', path: '/api/settings/translate-imports', body: { on: true } },
+    ]);
+  });
+
+  it('shows the default reader at once, keeps it usable, and saves a model changed meanwhile', async () => {
+    let answer: (answer: Answer) => void = () => undefined;
+    const installed = [
+      { name: 'gemma', size_gb: 8.1 },
+      { name: 'llava', size_gb: null },
+    ];
+    const calls = fakeApi({
+      'GET /api/readers': () => [200, { readers: [CLAUDE, LOCAL], installed }],
+      'PUT /api/readers': () => new Promise<Answer>((done) => (answer = done)),
+    });
+    renderApp('/settings');
+    const row = await settingsRow('Reading imports with a model');
+    const local = await within(row).findByRole('radio', { name: /^A model on this PC/ });
+    const claude = within(row).getByRole('radio', { name: /^Claude/ });
+    await waitFor(() => expect(claude).toBeChecked());
+    local.focus();
+    fireEvent.click(local);
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1));
+    expect(local).toBeChecked();
+    expect(local).toBeEnabled();
+    expect(local).toHaveFocus();
+    expect(within(row).getByRole('status')).toHaveTextContent('Saving…');
+
+    const pictures = within(row).getByLabelText('On this PC, pictures and scans are read by');
+    expect(pictures).toBeEnabled();
+    fireEvent.change(pictures, { target: { value: 'gemma' } });
+    expect(pictures).toHaveValue('gemma');
+    expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1);
+
+    answer([200, { readers: [{ ...LOCAL, default: true }, CLAUDE], installed }]);
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(2));
+    answer([200, { readers: [{ ...LOCAL, model: 'gemma', default: true }, CLAUDE], installed }]);
+    await waitFor(() => expect(within(row).getByRole('status')).toBeEmptyDOMElement());
+    expect(local).toBeChecked();
+    expect(pictures).toHaveValue('gemma');
+    expect(calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([
+      { reader: 'ollama' },
+      { image_model: 'gemma' },
     ]);
   });
 });
@@ -233,7 +409,9 @@ describe('settings', () => {
 
 /** The export and import section: the backup section below it has alerts of its own. */
 function exportSection(): HTMLElement {
-  return screen.getByRole('region', { name: 'Export and import' });
+  return screen
+    .getByRole('heading', { level: 3, name: 'Export and import' })
+    .closest<HTMLElement>('.settings-row')!;
 }
 
 describe('model reading (#45, #442)', () => {
@@ -262,7 +440,7 @@ describe('model reading (#45, #442)', () => {
     month_spent_usd: 1.234,
     monthly_cap_usd: 20,
   };
-  const section = () => screen.findByRole('region', { name: 'Reading imports with a model' });
+  const section = () => settingsRow('Reading imports with a model');
   const radio = async (name: RegExp) => within(await section()).findByRole('radio', { name });
 
   it('shows both readers, the models on this PC and the month’s spend, and saves a choice', async () => {
@@ -578,7 +756,7 @@ describe('translating imports (#294)', () => {
       'PUT /api/settings/translate-imports': () => [500, { detail: 'boom' }],
     });
     renderApp('/settings');
-    const section = await screen.findByRole('region', { name: 'Translating imports' });
+    const section = await settingsRow('Translating imports');
     const box = await within(section).findByRole('checkbox');
     await waitFor(() => expect(box).toBeChecked());
     fireEvent.click(box);

@@ -7,6 +7,7 @@ import {
 } from '../api/generated/recipeasy';
 import { LoadError } from '../api/LoadError';
 import { SettingsRow } from '../pages/SettingsParts';
+import { useQueuedSave } from '../pages/useQueuedSave';
 
 const CHOICES = [
   {
@@ -34,11 +35,8 @@ export function KitniyotSettings() {
       },
     },
   });
-  const choose = (on: boolean) => {
-    // Ignored while one is saving, not disabled: disabling drops the keyboard's focus (#477).
-    if (mutation.isPending) return;
-    mutation.mutate({ data: { on } });
-  };
+  const save = useQueuedSave((on: boolean) => mutation.mutateAsync({ data: { on } }));
+  const current = save.wanted !== null ? save.wanted.value : query.data?.on;
   return (
     <SettingsRow
       headingId="kitniyot-heading"
@@ -46,25 +44,22 @@ export function KitniyotSettings() {
       choices
       line={
         <p className="muted">
-          Kitniyot are rice, corn, legumes (beans, soy, peanuts) and some seeds and spices. Choose
-          whether the Kosher for Passover tag excludes them too. When you change this, every
-          recipe&rsquo;s tags are worked out again. The tag still says what a recipe can be with
-          suitable products: check the ones you buy.
+          Whether Kosher for Passover also excludes kitniyot: rice, corn, legumes and some seeds.
         </p>
       }
       control={
         <>
           {query.isError && <LoadError what="the setting" inline />}
-          {query.data && (
-            <fieldset aria-busy={mutation.isPending}>
+          {current !== undefined && (
+            <fieldset>
               <legend className="sr-only">Kitniyot at Passover</legend>
               {CHOICES.map(({ on, label, hint }) => (
                 <label key={label} className="settings-choice">
                   <input
                     type="radio"
                     name="kitniyot"
-                    checked={query.data.on === on}
-                    onChange={() => choose(on)}
+                    checked={current === on}
+                    onChange={() => save.choose(on)}
                   />{' '}
                   {label} <span className="muted">{hint}</span>
                 </label>
@@ -73,9 +68,9 @@ export function KitniyotSettings() {
           )}
           {/* Always mounted: a live region added together with its text is often not announced. */}
           <p role="status" className="live-status">
-            {mutation.isPending && 'Working out every recipe’s tags again…'}
+            {save.saving ? 'Working out every recipe’s tags again…' : ''}
           </p>
-          {mutation.isError && (
+          {save.failed && (
             <p role="alert" className="inline-error">
               {checkServer('Could not save the setting')}
             </p>

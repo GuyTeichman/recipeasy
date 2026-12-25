@@ -11,12 +11,13 @@ import { fakeApi } from '../test/fakeApi';
 import { renderApp } from '../test/render';
 import { setSession } from '../auth/session';
 import { reportReachable, resetConnection } from '../offline/connection';
+import { settingsRow } from '../test/settings';
 
 const PATH = '/api/settings/kitniyot';
 const EXCLUDE = /^Exclude kitniyot/;
 const ALLOW = /^Allow kitniyot/;
 
-const section = () => screen.findByRole('region', { name: 'Kitniyot at Passover' });
+const section = () => settingsRow('Kitniyot at Passover');
 
 describe('the kitniyot setting (#339)', () => {
   afterEach(() => act(resetConnection));
@@ -38,7 +39,6 @@ describe('the kitniyot setting (#339)', () => {
     expect(allow).not.toBeChecked();
     expect(exclude.closest('label')).toHaveTextContent('Ashkenazi custom');
     expect(allow.closest('label')).toHaveTextContent('Sephardi custom');
-    expect(await section()).toHaveTextContent('every recipe’s tags are worked out again');
 
     fireEvent.click(allow);
     await waitFor(() => expect(allow).toBeChecked());
@@ -76,32 +76,42 @@ describe('the kitniyot setting (#339)', () => {
     expect(kept.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual([true, true, true]);
   });
 
-  it('says it is working while the server recalculates, and takes no second choice', async () => {
+  it('shows the choice at once, says it is working, and saves a second choice made meanwhile', async () => {
     let answer: (answer: Answer) => void = () => undefined;
-    let on = true;
     const calls = fakeApi({
-      [`GET ${PATH}`]: () => [200, { on }],
+      [`GET ${PATH}`]: () => [200, { on: true }],
       [`PUT ${PATH}`]: () => new Promise<Answer>((resolve) => (answer = resolve)),
     });
     renderApp('/settings');
     const found = within(await section());
-    fireEvent.click(await found.findByRole('radio', { name: ALLOW }));
+    const allow = await found.findByRole('radio', { name: ALLOW });
+    const exclude = found.getByRole('radio', { name: EXCLUDE });
+    allow.focus();
+    fireEvent.click(allow);
     await waitFor(() =>
       expect(found.getByRole('status')).toHaveTextContent('Working out every recipe’s tags again…'),
     );
-    // Not shown as chosen before the server has done it.
-    expect(found.getByRole('radio', { name: EXCLUDE })).toBeChecked();
-    // Not disabled either, which would drop the keyboard's focus (#477): a second choice is ignored.
-    expect(found.getByRole('radio', { name: ALLOW })).toBeEnabled();
-    fireEvent.click(found.getByRole('radio', { name: ALLOW }));
-    expect(found.getByRole('radio', { name: EXCLUDE })).toBeChecked();
-    expect(calls.filter((call) => call.method === 'PUT')).toHaveLength(1);
+    // Shown as chosen while the server works, the line above saying it is not done yet.
+    expect(allow).toBeChecked();
+    // Not disabled, which would drop the keyboard's focus (#477).
+    expect(allow).toBeEnabled();
+    expect(allow).toHaveFocus();
+    expect(found.getByRole('group')).not.toHaveAttribute('aria-busy');
 
-    on = false;
-    answer([200, { on }]);
-    await waitFor(() => expect(found.getByRole('radio', { name: ALLOW })).toBeChecked());
+    // A change back meanwhile is shown, and sent once the first is saved: never lost.
+    fireEvent.click(exclude);
+    expect(exclude).toBeChecked();
+    expect(calls.filter((call) => call.method === 'PUT')).toHaveLength(1);
+    answer([200, { on: false }]);
+    await waitFor(() => expect(calls.filter((call) => call.method === 'PUT')).toHaveLength(2));
+    expect(exclude).toBeChecked();
+    answer([200, { on: true }]);
     await waitFor(() => expect(found.getByRole('status')).toBeEmptyDOMElement());
-    expect(found.getByRole('radio', { name: EXCLUDE })).toBeEnabled();
+    expect(exclude).toBeChecked();
+    expect(calls.filter((call) => call.method === 'PUT').map((call) => call.body)).toEqual([
+      { on: false },
+      { on: true },
+    ]);
   });
 
   it('says so when it cannot be saved, and keeps the stored choice', async () => {
@@ -113,7 +123,9 @@ describe('the kitniyot setting (#339)', () => {
     const found = within(await section());
     fireEvent.click(await found.findByRole('radio', { name: EXCLUDE }));
     expect(await found.findByRole('alert')).toHaveTextContent(/could not save/i);
+    // Shown as chosen while it saved, then back to the stored choice.
     expect(found.getByRole('radio', { name: ALLOW })).toBeChecked();
+    expect(found.getByRole('status')).toBeEmptyDOMElement();
   });
 
   it('is off while offline, the page saying why, and on again with the connection', async () => {
@@ -137,7 +149,7 @@ describe('the kitniyot setting (#339)', () => {
     const calls = fakeApi({ [`GET ${PATH}`]: () => [200, { on: true }] });
     renderApp('/settings');
     expect(await screen.findByRole('heading', { name: 'Ingredients' })).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'Kitniyot at Passover' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Kitniyot at Passover' })).not.toBeInTheDocument();
     expect(calls.filter((call) => call.path === PATH)).toEqual([]);
   });
 });
