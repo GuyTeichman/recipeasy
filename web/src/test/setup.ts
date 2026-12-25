@@ -27,6 +27,8 @@ afterEach(async () => {
   // Each test starts in the default view, with no recent lucky picks (#285).
   localStorage.removeItem('recipeasy.recipesView');
   localStorage.removeItem('recipeasy.luckyRecent');
+  // Each test starts with the backup notice not hidden (#382).
+  localStorage.removeItem('recipeasy.backupNoticeHidden');
   reloadOfflineState();
   // Nor any choices made for a variant in review (#323).
   forgetChoices();

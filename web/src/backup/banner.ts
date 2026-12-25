@@ -24,6 +24,17 @@ export function backupBanner(
   return parts.length > 0 ? parts.join(' ') : null;
 }
 
+/**
+ * The words for a phone's narrow screen (#382), where there are shorter ones: while backups are
+ * simply not set up. Anything worse (a failure here or off-site) keeps its full words: null.
+ */
+export function backupBannerShort(status: BackupStatusOut | undefined): string | null {
+  if (status === undefined || typeof status !== 'object' || !('state' in status)) return null;
+  // Not set up here, a stale off-site copy is not mentioned (backupBanner); a failing one is.
+  if (status.state !== 'not_configured' || status.offsite?.state === 'failing') return null;
+  return NOT_BACKED_UP;
+}
+
 const NO_COPY_AWAY = 'Your recipes have no up-to-date copy away from home.';
 
 function offsiteBanner(

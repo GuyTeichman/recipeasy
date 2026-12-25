@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BackupStatusOut } from '../api/generated/recipeasy.schemas';
-import { backupBanner, formatBytes } from './banner';
+import { backupBanner, backupBannerShort, formatBytes } from './banner';
 
 const OK: BackupStatusOut = {
   state: 'ok',
@@ -164,6 +164,24 @@ describe('backupBanner with an off-site copy', () => {
     expect(backupBanner({ ...OK, offsite }, when)).toBe(
       'No off-site copy has been made yet. Your recipes have no up-to-date copy away from home.',
     );
+  });
+});
+
+// A phone's notice (#382): short for "not set up", the full words for anything worse.
+describe('backupBannerShort', () => {
+  it('is short while backups are not set up', () => {
+    expect(backupBannerShort({ ...OK, state: 'not_configured', target: null })).toBe(
+      'Your recipes are not being backed up.',
+    );
+  });
+
+  it('has nothing shorter for a failure, or once an off-site copy has something to say', () => {
+    expect(backupBannerShort({ ...OK, state: 'failing', last_error: 'x' })).toBeNull();
+    expect(backupBannerShort({ ...OK, state: 'stale' })).toBeNull();
+    const offsite = { ...OFFSITE_OK, state: 'failing' as const, last_error: 'y' };
+    expect(backupBannerShort({ ...OK, state: 'not_configured', offsite })).toBeNull();
+    expect(backupBannerShort(OK)).toBeNull();
+    expect(backupBannerShort(undefined)).toBeNull();
   });
 });
 
