@@ -147,3 +147,46 @@ def test_a_ganache_used_twice_is_paired_by_its_variant(client, job, ganache):
     # 2 × 150 g of coconut milk, and none of the plain ganache's cream.
     contents = [(inner['text'], inner['name']) for inner in only['sub_recipe']['lines']]
     assert contents == [('300 g', 'Invented coconut milk')]
+
+
+@pytest.mark.parametrize('holds', ['changes_only', 'whole_recipe'])
+def test_a_vegan_topping_is_found_from_a_line_that_names_no_group(client, job, ganache, holds):
+    """A torte with 1 plain ganache and, as its topping, 1 vegan one; the import says "2 vegan ganache" (#446)."""
+    recipe, vegan = ganache
+    draft = job['draft']
+    flour, covering = draft['lines']
+    topping = with_vegan(form_line(covering), ganache) | {'group_label': 'Topping'}
+    lines = [form_line(flour, ingredient_id=FLOUR), form_line(covering, sub_recipe_id=recipe['id']), topping]
+    torte = post(client, f'/api/imports/{job["id"]}/save', review_body(draft, lines))
+    _, plain_id, topping_id = (line['id'] for line in torte['lines'])
+    again = post(client, '/api/imports/url', {'url': 'https://example.com/torte'})
+    double = picked(again['draft']['lines'][1], ganache) | {'quantity_text': '2', 'quantity': 2}
+    put(client, f'/api/imports/{again["id"]}/draft', again['draft'] | {'title': 'Rich torte', 'lines': [double]})
+
+    asked = {'base_recipe_id': torte['id'], 'draft_holds': holds}
+    proposal = post(client, f'/api/imports/{again["id"]}/variant-proposal', asked, 200)
+    ganaches = [
+        (p['base_line_id'], p['change'], p['certain'])
+        for p in proposal['lines']
+        if p['base_line_id'] in (plain_id, topping_id)
+    ]
+    if holds == 'whole_recipe':  # switched and the topping gone, or the topping moved: both rows are asked about
+        assert ganaches == [(plain_id, 'rescale', False), (topping_id, 'remove', False)]
+        return
+    assert ganaches == [(topping_id, 'rescale', False), (plain_id, 'kept', True)]
+    body = {
+        'base_recipe_id': torte['id'],
+        'name': 'Rich torte',
+        'operations': proposal['operations'],
+        'updated_at': proposal['draft_updated_at'],
+    }
+    variant = post(client, f'/api/imports/{again["id"]}/save-as-variant', body)
+
+    view = get(client, f'/api/recipes/{torte["id"]}/variants/{variant["id"]}/view')['lines'][1:]
+    # 1 × 200 g of cream as before, and 2 × 150 g of coconut milk on top.
+    assert [(line['group_label'], line['text'], line['display_name']) for line in view] == [
+        (None, '1×', 'Invented ganache'),
+        ('Topping', '2×', 'Invented ganache (Vegan ganache)'),
+    ]
+    contents = [[(inner['text'], inner['name']) for inner in line['sub_recipe']['lines']] for line in view]
+    assert contents == [[('200 g', 'Invented cream')], [('300 g', 'Invented coconut milk')]]

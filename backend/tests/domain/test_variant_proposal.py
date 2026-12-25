@@ -898,6 +898,77 @@ def test_a_sub_recipe_line_without_its_group_finds_the_one_of_its_variant_as_a_g
     assert pairs_of(neither)[0][:3] == (None, 0, 'add')  # two groups it may belong to: never chosen
 
 
+# White in no group, dark in "Topping"; a draft's "2 dark ganache" with no group.
+TWO_DARK = ganache(DARK) | {'quantity': 2, 'quantity_text': '2'}
+
+
+def test_a_changes_only_line_without_its_group_is_the_one_of_its_variant_in_any_group():
+    # Not the white one in no group, rescaled and switched to dark.
+    proposal = proposal_for(draft([TWO_DARK], []), whole=False, base=ganache_cake(None, 'Topping'))
+
+    assert pairs_of(proposal) == [
+        (L_DARK, 0, 'rescale', False, 'ingredient_other_group'),
+        (L_WHITE, None, 'kept', True, None),
+    ]
+    result = [(row.id, row.quantity, row.sub_recipe_variant_id, row.group_label) for row in applied_lines(proposal)]
+    assert result == [(L_WHITE, 1, WHITE, None), (L_DARK, 2, DARK, 'Topping')]
+
+
+def applied_lines(proposal):
+    result = apply(ganache_cake(None, 'Topping'), proposal.operations, tags={}, variant_bases={})
+    return result.recipe.lines
+
+
+def test_in_a_whole_recipe_a_line_of_its_group_pairs_as_a_guess_while_its_variant_is_elsewhere():
+    # The white one became dark and the topping went, or the white one went and the topping moved: not known which.
+    proposal = proposal_for(draft([TWO_DARK], []), base=ganache_cake(None, 'Topping'))
+
+    assert pairs_of(proposal) == [(L_WHITE, 0, 'rescale', False, 'ingredient'), (L_DARK, None, 'remove', False, None)]
+
+
+def test_a_base_line_whose_variant_the_draft_has_in_another_group_pairs_as_a_guess():
+    # Mint where the white one was, and white in a new group: switched, or moved with mint added.
+    base = replace(ganache_cake(None, None), lines=ganache_cake(None, None).lines[:1])
+    proposal = proposal_for(draft([ganache(MINT), ganache(WHITE, group_label='Topping')], []), base=base)
+
+    assert pairs_of(proposal)[0] == (L_WHITE, 0, 'replace', False, 'ingredient')
+
+
+def test_a_whole_recipes_line_is_certain_when_the_other_group_has_its_own():
+    lines = [ganache(MINT), ganache(DARK, group_label='Topping')]
+    proposal = proposal_for(draft(lines, []), base=ganache_cake(None, 'Topping'))
+
+    assert pairs_of(proposal) == [
+        (L_WHITE, 0, 'replace', True, 'ingredient'),
+        (L_DARK, 1, 'same', True, 'ingredient'),
+    ]
+
+
+def test_a_changes_only_line_without_its_group_is_a_guess_while_another_group_has_the_recipe():
+    base = ganache_cake(None, 'Topping')
+    twice = replace(base, lines=(base.lines[0], replace(base.lines[1], sub_recipe_variant_id=WHITE)))
+
+    mint = proposal_for(draft([ganache(MINT)], []), whole=False, base=base)
+    white = proposal_for(draft([ganache(WHITE)], []), whole=False, base=twice)
+    known = proposal_for(draft([ganache(WHITE)], []), whole=False, base=base)
+
+    assert pairs_of(mint)[0] == (L_WHITE, 0, 'replace', False, 'ingredient')
+    assert pairs_of(white)[0] == (L_WHITE, 0, 'same', False, 'ingredient')  # a white one in each place
+    assert pairs_of(known)[0] == (L_WHITE, 0, 'same', True, 'ingredient')
+
+
+def test_a_removal_that_hangs_on_a_guessed_pairing_is_a_guess_until_the_cook_pairs_it():
+    base = ganache_cake(None, None)
+    document = draft([ganache(MINT)], [])
+    paired = propose(base, reading(document), new_id=ids(), line_pairs={0: L_DARK})
+
+    assert pairs_of(proposal_for(document, base=base)) == [
+        (L_WHITE, 0, 'replace', False, 'ingredient'),
+        (L_DARK, None, 'remove', False, None),
+    ]
+    assert pairs_of(paired) == [(L_DARK, 0, 'replace', True, 'cook'), (L_WHITE, None, 'remove', True, None)]
+
+
 def test_a_base_line_held_by_an_unread_line_of_its_name_is_never_swapped_away():
     # "eggs" names no ingredient yet: the base's Egg is held (plural or not), so the vanilla added in its place is an
     # add, never a swap of the eggs. The butter's removal is no longer sure while a draft line is unread.
