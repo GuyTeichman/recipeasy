@@ -57,6 +57,26 @@
   }
 }
 
+/* What "Add to list" did (#390): a row of its own under the title, and no gap while there is nothing to say. */
+.add-notice {
+  order: 2;
+  flex-basis: 100%;
+}
+
+.add-notice:not(.save-notice) {
+  position: absolute;
+}
+
+/* As wide as it was, so that the button beside it stays under the thumb. */
+.add-to-list {
+  min-width: 7.5rem;
+}
+
+.add-to-list[aria-disabled='true'] {
+  color: var(--muted);
+  cursor: default;
+}
+
 /* The photo beside the title, a button that enlarges it. */
 .recipe-photo-button {
   flex: none;

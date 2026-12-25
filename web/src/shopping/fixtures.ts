@@ -6,6 +6,7 @@ import type {
   ShoppingPartView,
   ShoppingTotalView,
 } from '../api/generated/recipeasy.schemas';
+import { CHOSEN_KEY } from './lists';
 
 /** A total as the backend sends it; only what a test sets differs from a plain amount. */
 export function total(fields: Partial<ShoppingTotalView> & Pick<ShoppingTotalView, 'text'>) {
@@ -332,3 +333,19 @@ export function combinedList(): CombinedShoppingListView {
     needs_review: [],
   };
 }
+
+/** Leave the current list with these entries (URL values), as another tab does: this one is not told. */
+export function asInAnotherTab(entries: string[]) {
+  const lists = JSON.parse(localStorage.getItem(CHOSEN_KEY)!) as {
+    current: string;
+    kept: Record<string, { chosen: string[]; revision: number }>;
+  };
+  const list = lists.kept[lists.current]!;
+  list.chosen = entries;
+  list.revision += 1;
+  localStorage.setItem(CHOSEN_KEY, JSON.stringify(lists));
+}
+
+/** Tell this tab that another changed the lists. */
+export const tellOfAnotherTab = () =>
+  void window.dispatchEvent(new StorageEvent('storage', { key: CHOSEN_KEY }));

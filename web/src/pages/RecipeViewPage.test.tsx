@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   LineView,
@@ -7,9 +7,11 @@ import type {
   SubRecipeView,
 } from '../api/generated/recipeasy.schemas';
 import { reportReachable } from '../offline/connection';
-import { reloadOfflineState } from '../offline/store';
+import { startOffline, stopOffline } from '../offline/controller';
+import { getOfflineState, reloadOfflineState } from '../offline/store';
 import { UNIT_PREFERENCE_KEY } from '../recipe/useUnitPreference';
 import { fakeApi } from '../test/fakeApi';
+import { FakeCache } from '../test/fakeCache';
 import { renderApp, requestedUrls, stubApi, withoutVariants } from '../test/render';
 import { openMenu, pick } from '../test/menus';
 import { settled } from '../test/settled';
@@ -214,11 +216,6 @@ describe('recipe view', () => {
     expect(menu.getByRole('menuitem', { name: 'Shopping list for this recipe' })).toHaveAttribute(
       'href',
       '/recipes/r1/shopping-list?factor=1.25',
-    );
-    // Onto the list across several recipes, at the same scale.
-    expect(screen.getByRole('link', { name: 'Add to list' })).toHaveAttribute(
-      'href',
-      '/shopping-list?add=r1_x1.25',
     );
   });
 
@@ -1180,6 +1177,27 @@ describe('recipe view offline', () => {
     expect(screen.getByText(/saved on this device unscaled and at 2×\./)).toBeInTheDocument();
   });
 
+  it('notes the page as viewed, at its scale, once the app is back (#467)', async () => {
+    startOffline({
+      fetch: async () => new Response('{}', { status: 404 }),
+      openCache: async () => new FakeCache().asCache(),
+      units: () => 'metric_weight',
+      now: Date.now,
+    });
+    try {
+      stubView(() => scaledBiscuits());
+      reportReachable(false);
+      renderApp('/recipes/r1?factor=1.25');
+      await screen.findByRole('heading', { level: 1, name: 'Lemon-thyme biscuits' });
+      expect(getOfflineState().recent).toEqual([]);
+      act(() => reportReachable(true));
+      expect(getOfflineState().recent).toEqual(['r1']);
+      expect(getOfflineState().scales).toEqual({ r1: { kind: 'factor', value: 1.25 } });
+    } finally {
+      stopOffline();
+    }
+  });
+
   it('disables setting the region', async () => {
     const base = biscuits();
     // An egg line waiting on the region, so the "Region unknown" buttons show.
@@ -1484,7 +1502,7 @@ describe('extra yields (#257)', () => {
     expect(cupcakes).toHaveTextContent('Check the tin size for the new amount');
   });
 
-  it('scales to a target in any yield, kept in the URL, and adds it to the list as it is', async () => {
+  it('scales to a target in any yield, kept in the URL', async () => {
     const fetchMock = stubView((url) =>
       url.searchParams.get('yield_amount') === '36' &&
       url.searchParams.get('yield_unit') === 'cupcakes'
@@ -1516,9 +1534,6 @@ describe('extra yields (#257)', () => {
       'href',
       '/recipes/r1/shopping-list?yield=36&yield_unit=cupcakes',
     );
-    expect(screen.getByRole('link', { name: 'Add to list' }).getAttribute('href')).toMatch(
-      /r1_y36_ucupcakes(&|$)/,
-    );
   });
 
   it('adds no extra-yield target to the list once it is refused, as the list would refuse it too', async () => {
@@ -1531,7 +1546,7 @@ describe('extra yields (#257)', () => {
     );
     renderApp('/recipes/r1?yield=99999&yield_unit=cupcakes');
     expect(await screen.findByText(/cannot be scaled that way/)).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Add to list' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add to list' })).not.toBeInTheDocument();
   });
 
   it('shows a sub-recipe’s extra yields when it is opened in place', async () => {

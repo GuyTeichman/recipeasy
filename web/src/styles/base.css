@@ -127,6 +127,17 @@ h3 {
   text-decoration: none;
 }
 
+.nav-count {
+  margin-left: 0.25rem;
+  padding: 0 0.375rem;
+  border-radius: 1rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+  color: var(--accent);
+  background: var(--paper);
+}
+
 .app-nav a.active {
   text-decoration: underline;
   text-underline-offset: 0.3em;
@@ -209,6 +220,26 @@ h3 {
   /* Room at the end of every page, so its last lines can scroll clear of the bar. */
   .page {
     padding-bottom: calc(1.5rem + var(--tab-bar-space));
+  }
+
+  /* The count of the shopping list on the basket's top corner, over the icon: the bar keeps its
+     height whether there is a count or not. */
+  .app-nav a {
+    position: relative;
+  }
+
+  .nav-count {
+    position: absolute;
+    top: 0.25rem;
+    /* Its right edge just past the basket's; with large text, kept inside the tab. */
+    right: max(0px, calc(50% - 1.75rem));
+    min-width: 1.25rem;
+    margin: 0;
+    padding: 0 0.3125rem;
+    font-size: 0.6875rem;
+    text-align: center;
+    color: var(--paper);
+    background: var(--accent);
   }
 }
 

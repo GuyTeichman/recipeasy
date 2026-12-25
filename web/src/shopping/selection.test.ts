@@ -6,9 +6,7 @@ import {
   chosenToParams,
   decodeChosen,
   encodeChosen,
-  loadChosen,
   MAX_CHOSEN,
-  saveChosen,
   toRequest,
 } from './selection';
 
@@ -128,23 +126,6 @@ describe('adding a recipe', () => {
   it('adds nothing to a full list', () => {
     const full = Array<Chosen>(MAX_CHOSEN).fill(dip);
     expect(addChosen(full, cake)).toBe(full);
-  });
-});
-
-describe('the remembered list', () => {
-  it('is what was saved last', () => {
-    expect(loadChosen()).toEqual([]);
-    saveChosen([cake, vegan]);
-    expect(loadChosen()).toEqual([cake, vegan]);
-    saveChosen([]);
-    expect(loadChosen()).toEqual([]);
-  });
-
-  it('ignores a stored value it cannot read', () => {
-    localStorage.setItem('recipeasy.shopping', '{not json');
-    expect(loadChosen()).toEqual([]);
-    localStorage.setItem('recipeasy.shopping', JSON.stringify(['nonsense', encodeChosen(dip)]));
-    expect(loadChosen()).toEqual([dip]);
   });
 });
 
