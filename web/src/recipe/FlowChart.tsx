@@ -7,6 +7,7 @@ import type {
   SubRecipeView,
 } from '../api/generated/recipeasy.schemas';
 import { Flags } from './Flags';
+import { SubRecipeIssues } from './SubRecipeIssues';
 import { type FlowCell, type FlowRow, layoutFlowChart } from './flowLayout';
 import {
   formatDuration,
@@ -135,15 +136,7 @@ function RowHeader({ row, onToggle }: { row: FlowRow; onToggle: () => void }) {
       )}
       <Flags flags={line.flags} />
       {sub && row.expanded && <SubRecipeFacts sub={sub} />}
-      {sub && !row.expanded && sub.has_flags && (
-        // Flags inside a closed sub-recipe would otherwise go unseen.
-        <ul className="flags">
-          <li className="flag">
-            <span aria-hidden="true">⚠ </span>
-            Something inside needs checking
-          </li>
-        </ul>
-      )}
+      {sub && !row.expanded && <SubRecipeIssues line={line} />}
       {sub && (
         <button
           type="button"

@@ -365,7 +365,7 @@ class ScalingFlagOut(BaseModel):
         'recipe or an extra yield: that yield in a counted or free-text unit is not whole, e.g. 2.5 layers; on a '
         'line: a count, '
         "or an amount in a free-text unit such as '2 cans', that is not whole). tin_size, step_needs_review: "
-        'unchanged, but may not fit the new batch. '
+        'unchanged, but may not fit the new batch (a step only when it says a time, a heat or an amount). '
         'unknown_sub_recipe_factor: on a sub-recipe line whose factor cannot be worked out, or with no quantity '
         "('as needed') in a scaled recipe; that sub-recipe is shown unscaled. portion_overused: the portions the "
         'method takes of a line or a step add up to more than the whole (at any factor)'

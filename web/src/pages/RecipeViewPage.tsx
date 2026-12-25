@@ -25,6 +25,7 @@ import { ScalePicker, UnitsPicker } from '../recipe/Pickers';
 import { RecipePhotoButton } from '../recipe/RecipePhoto';
 import { StepPhotos } from '../recipe/StepPhotos';
 import { Flags } from '../recipe/Flags';
+import { SubRecipeIssues } from '../recipe/SubRecipeIssues';
 import { FlowChart } from '../recipe/FlowChart';
 import {
   formatDuration,
@@ -253,7 +254,10 @@ export function RecipeViewPage() {
       )}
       {recipe.factor !== 1 && (
         <div className="scaled-banner" role="status">
-          Scaled {formatFactor(recipe.factor)}. Check the flagged lines and steps.
+          Scaled to {formatFactor(recipe.factor)}
+          {recipe.steps.length > 0
+            ? ': times, amounts and tin sizes written in the steps are not scaled.'
+            : '.'}
           <Flags
             flags={[
               ...new Set([...recipe.flags, ...recipe.extra_yields.flatMap((extra) => extra.flags)]),
@@ -649,15 +653,7 @@ function Line({ line, mark }: { line: LineView; mark?: Mark }) {
           {open ? 'Hide' : 'Show'} <span className="sr-only">{name}</span>
         </button>
       )}
-      {sub && sub.has_flags && !open && (
-        // Flags inside a closed sub-recipe would otherwise go unseen.
-        <ul className="flags">
-          <li className="flag">
-            <span aria-hidden="true">⚠ </span>
-            Something inside needs checking
-          </li>
-        </ul>
-      )}
+      {sub && !open && <SubRecipeIssues line={line} />}
       {sub && open && <SubRecipe id={panelId} sub={sub} />}
     </li>
   );
