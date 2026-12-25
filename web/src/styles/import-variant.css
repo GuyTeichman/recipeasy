@@ -323,5 +323,5 @@
 
 /* What is focused is scrolled clear of the sticky bar (as the variant editor's, variants.css). */
 html:has(.import-bundle) {
-  scroll-padding-block: 1rem 8rem;
+  scroll-padding-block: 1rem calc(8rem + var(--tab-bar-space)); /* and a phone's tab bar (#382) */
 }

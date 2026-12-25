@@ -178,7 +178,7 @@
 
 .line-item {
   min-width: 0;
-  scroll-margin-block: 1rem 6rem;
+  scroll-margin-block: 1rem calc(6rem + var(--tab-bar-space)); /* and a phone's tab bar (#382) */
 }
 
 /* A line with nothing to ask: what was read, on one row. */

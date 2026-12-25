@@ -208,44 +208,7 @@ h3 {
 
   /* Room at the end of every page, so its last lines can scroll clear of the bar. */
   .page {
-    padding-bottom: calc(1.5rem + var(--tab-bar-height) + env(safe-area-inset-bottom));
-  }
-
-  /* While something is typed in, the phone's keyboard is up: the bar steps aside, and a form's
-     Save bar sits right above the keyboard instead of behind the bar. */
-  :root:has(
-    input:is(
-        :not([type]),
-        [type='text'],
-        [type='search'],
-        [type='email'],
-        [type='url'],
-        [type='tel'],
-        [type='password'],
-        [type='number']
-      ):focus,
-    textarea:focus,
-    [contenteditable='true']:focus
-  ) {
-    --tab-bar-space: 0px;
-  }
-
-  :root:has(
-      input:is(
-          :not([type]),
-          [type='text'],
-          [type='search'],
-          [type='email'],
-          [type='url'],
-          [type='tel'],
-          [type='password'],
-          [type='number']
-        ):focus,
-      textarea:focus,
-      [contenteditable='true']:focus
-    )
-    .app-nav {
-    display: none;
+    padding-bottom: calc(1.5rem + var(--tab-bar-space));
   }
 }
 
