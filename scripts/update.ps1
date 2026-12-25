@@ -360,7 +360,6 @@ $dist = Join-Path $repo 'web\dist'
 $new = Join-Path $repo 'web\dist.new'
 $old = Join-Path $repo 'web\dist.old'
 $taskOn = "Enable-ScheduledTask -TaskName $TaskName; Start-ScheduledTask -TaskName $TaskName"
-$taskOff = "Disable-ScheduledTask -TaskName $TaskName; Stop-ScheduledTask -TaskName $TaskName"
 $migrations = "$package/db/migrations/"
 $goBack = Join-Path $repo 'go-back.ps1'
 $goBackCommand = "powershell -ExecutionPolicy Bypass -File $(Format-Literal $goBack)"
