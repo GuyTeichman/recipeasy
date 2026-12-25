@@ -84,6 +84,44 @@ def test_a_reading_that_ends_after_the_connection_dropped_is_shown(page: Page, s
     expect(page.get_by_label('Title')).to_have_value('Invented honey cake')
 
 
+def test_a_draft_kept_over_a_newer_reading_is_not_given_that_models_name(page: Page, start, tmp_path):
+    """Typed in while another window had the import read again: kept, it is no draft of that reading (#465)."""
+    reply, photo = tmp_path / 'reply.json', tmp_path / 'card.png'
+    reply.write_text(json.dumps({'recipes': [CARD], 'source_language': None}), encoding='utf-8')
+    Image.new('RGB', (300, 400), '#efe6d8').save(photo)
+    server = start(model_reply=reply)
+    with photo.open('rb') as file:
+        job = server.api.post('/api/imports/file', files={'file': ('card.png', file, 'image/png')}).json()
+    path = f'/api/imports/{job["id"]}'
+    summary = page.get_by_role('region', name='What needs you')
+
+    # Typed by hand first, then kept by "Keep for later"; a reading ends elsewhere.
+    page.goto(f'{server.url}/imports/{job["id"]}')
+    title = page.get_by_label('Title')
+    title.fill('Typed by hand')
+    server.api.post(f'{path}/extract?reader=ollama').raise_for_status()
+    page.get_by_role('button', name='Keep for later').click()
+    notice = page.get_by_role('alert').filter(has_text='A model has read this import since you opened it')
+    notice.get_by_role('button', name='Keep what is here').click()
+    expect(page.get_by_text('Progress saved.')).to_be_visible()
+    page.reload()
+    expect(title).to_have_value('Typed by hand')
+    expect(summary).to_be_visible()
+    expect(summary).not_to_contain_text('qwen2.5vl')
+    assert server.api.get(path).json()['read_by'] is None
+
+    # Read again, it is named; an edit of that draft keeps the name.
+    server.api.post(f'{path}/extract?reader=ollama&replace=true').raise_for_status()
+    page.reload()
+    expect(summary).to_contain_text('Read by qwen2.5vl:7b on this PC:')
+    title.fill('Invented honey loaf')
+    page.get_by_role('button', name='Keep for later').click()
+    expect(page.get_by_text('Progress saved.')).to_be_visible()
+    page.reload()
+    expect(title).to_have_value('Invented honey loaf')
+    expect(summary).to_contain_text('Read by qwen2.5vl:7b on this PC:')
+
+
 def test_a_long_model_name_wraps_on_a_phone(page: Page, start, tmp_path):
     """One word as long as a model's name may be: the page is no wider for it (#462)."""
     reply, photo = tmp_path / 'reply.json', tmp_path / 'card.png'

@@ -5201,6 +5201,24 @@
               "title": "Updated At"
             },
             "description": "The import's `updated_at` the edit began from; a draft stored since is a 409"
+          },
+          {
+            "name": "model_read_at",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The import's `model_read_at` the edit began from, empty for null (#465): when a model has read the import since, `read_by` is cleared, as it names that reading and not the one of this draft",
+              "title": "Model Read At"
+            },
+            "description": "The import's `model_read_at` the edit began from, empty for null (#465): when a model has read the import since, `read_by` is cleared, as it names that reading and not the one of this draft"
           }
         ],
         "requestBody": {
@@ -9857,7 +9875,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who read the draft (#462); a later reading that left none does not change it. Null if no model read it, or one did before this was recorded (`model_outcome` is then `ok`)"
+            "description": "Who read the draft (#462); a later reading that left none does not change it. Null if no model read it, or it is not known which: it was read before this was recorded, or kept over a newer reading (`model_outcome` is then `ok`)"
           },
           "extraction": {
             "$ref": "#/components/schemas/ExtractionOut"

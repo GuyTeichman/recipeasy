@@ -1594,7 +1594,7 @@ export interface ImportJobOut {
   model_outcome: ImportJobOutModelOutcome;
   /** When that reading ended; null if a model has not read it */
   model_read_at: string | null;
-  /** Who read the draft (#462); a later reading that left none does not change it. Null if no model read it, or one did before this was recorded (`model_outcome` is then `ok`) */
+  /** Who read the draft (#462); a later reading that left none does not change it. Null if no model read it, or it is not known which: it was read before this was recorded, or kept over a newer reading (`model_outcome` is then `ok`) */
   read_by: ReadByOut | null;
   extraction: ExtractionOut;
   /** The title of each recipe or import the draft's lines are offered */
@@ -4486,6 +4486,8 @@ export const ExtractImportReader = {
 export type UpdateImportDraftParams = {
   /** The import's `updated_at` the edit began from; a draft stored since is a 409 */
   updated_at?: string | null;
+  /** The import's `model_read_at` the edit began from, empty for null (#465): when a model has read the import since, `read_by` is cleared, as it names that reading and not the one of this draft */
+  model_read_at?: string | null;
 };
 
 export type GetImportPhotoParams = {
