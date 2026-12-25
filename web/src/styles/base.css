@@ -42,6 +42,8 @@ a {
   justify-content: space-between;
   padding: 0.75rem 1rem;
   padding-top: max(0.75rem, env(safe-area-inset-top));
+  /* Clear of a notch or rounded corner at the side, the page drawn to the edges (viewport-fit). */
+  padding-inline: max(1rem, env(safe-area-inset-left)) max(1rem, env(safe-area-inset-right));
   background: var(--accent);
 }
 
@@ -63,6 +65,7 @@ a {
   max-width: 64rem;
   margin: 0 auto;
   padding: 1.5rem 1rem;
+  padding-inline: max(1rem, env(safe-area-inset-left)) max(1rem, env(safe-area-inset-right));
 }
 
 h1 {
@@ -141,15 +144,21 @@ h3 {
    Settings, and the sections are a tab bar fixed at the bottom of the screen, in reach of a thumb.
    Screens only: on paper the header stays as it is. */
 @media screen and (max-width: 30rem) {
+  /* The bar's room as drawn at the usual text size; Layout.tsx measures the bar and puts its real
+     height here, which large text makes taller. */
   :root {
     --tab-bar-height: 3.75rem;
     --tab-bar-space: calc(var(--tab-bar-height) + env(safe-area-inset-bottom));
   }
 
+  /* Whatever the focus moves to (Tab, a lucky pick brought into view) is scrolled clear of the bar. */
+  html {
+    scroll-padding-bottom: calc(var(--tab-bar-space) + 0.5rem);
+  }
+
+  /* One row; with large text, Settings goes under the name rather than off the screen. */
   .app-header {
-    flex-wrap: nowrap;
-    padding: 0.25rem 1rem;
-    padding-top: max(0.25rem, env(safe-area-inset-top));
+    padding-block: max(0.25rem, env(safe-area-inset-top)) 0.25rem;
   }
 
   .app-name,
@@ -189,6 +198,9 @@ h3 {
     font-size: 0.75rem;
     line-height: 1.2;
     text-align: center;
+    /* With large text a name breaks inside its own tab rather than running into the next one. */
+    overflow-wrap: anywhere;
+    hyphens: auto;
     color: var(--muted);
   }
 
