@@ -38,6 +38,7 @@ from recipeasy.api import tag_suggestions as tag_suggestions_api
 from recipeasy.api import users as users_api
 from recipeasy.api.body_limit import DefaultBodyLimit
 from recipeasy.api.errors import install_error_handlers, reject_lone_surrogates
+from recipeasy.api.host_check import HostCheck
 from recipeasy.auth.ratelimit import SignInLimiter
 from recipeasy.backup import BackupScheduler, BackupService
 from recipeasy.config import Settings
@@ -85,6 +86,10 @@ def create_app(data_dir: Path | None = None, *, schedule_backups: bool = True) -
         openapi_url=None,  # FastAPI's own pages ask for no sign-in: _serve_api_pages adds them back behind it
     )
     app.add_middleware(DefaultBodyLimit)
+    # Added last, so it comes first: before the body is read, and for the web app's files too. With a certificate of
+    # its own the server speaks only HTTPS, where the browser has checked the name.
+    if settings.tls_cert is None:
+        app.add_middleware(HostCheck, allowed=(settings.host.lower(), *settings.allowed_hosts))
     app.state.data_dir = data_dir
     # Migrate before serving: a failed migration or a database from a newer version stops start-up
     # here instead of surfacing later as a confusing query error.

@@ -84,6 +84,21 @@ def test_behind_a_local_proxy_the_app_sees_https():
     assert direct.headers['location'].startswith('http://')
 
 
+def test_the_port_it_really_listens_on_tells_a_direct_request_from_a_proxied_one():
+    # The Host check (#356) goes by the socket's own port, as uvicorn reports it.
+    with serving(server_options(Settings(_env_file=None))) as port:
+        statuses = {
+            host: httpx.get(f'http://127.0.0.1:{port}/api/health', headers={'Host': host}).status_code
+            for host in (
+                f'127.0.0.1:{port}',  # the update scripts, curl, the host's browser
+                f'elsewhere.example:{port}',  # a name rebound to this machine
+                'pantry.tail0abc.ts.net',  # tailscale serve
+                'recipes.example.com',  # another proxy
+            )
+        }
+    assert list(statuses.values()) == [200, 400, 200, 200]
+
+
 def test_with_a_certificate_set_the_app_serves_https(monkeypatch, tmp_path):
     # The mkcert fallback is configuration only: a certificate and key in .env, no code change. A test CA stands in
     # for mkcert's; its leaf covers the names mkcert would be asked for.
@@ -101,10 +116,15 @@ def test_with_a_certificate_set_the_app_serves_https(monkeypatch, tmp_path):
     with serving(server_options(Settings(_env_file=None))) as port:
         response = httpx.get(f'https://127.0.0.1:{port}/api/health', verify=trusted)
         redirect = httpx.get(f'https://127.0.0.1:{port}/api/recipes/', verify=trusted, follow_redirects=False)
+        # Any name on the certificate, whatever it is: the browser has checked it (#356).
+        named = httpx.get(
+            f'https://127.0.0.1:{port}/api/health', verify=trusted, headers={'Host': f'recipes.example.com:{port}'}
+        )
         with pytest.raises(httpx.HTTPError):
             # Plain HTTP to a TLS port is refused, not served.
             httpx.get(f'http://127.0.0.1:{port}/api/health', timeout=5).raise_for_status()
 
     assert response.status_code == 200
     assert response.json() == {'status': 'ok'}
+    assert named.status_code == 200
     assert redirect.headers['location'].startswith('https://')
