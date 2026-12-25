@@ -221,6 +221,53 @@ def test_text_left_in_a_variants_tag_box_stops_done_and_is_no_tag(page: Page, st
     assert [tag['name'] for tag in server.api.get(f'/api/imports/{lemon}').json()['draft']['tags']] == ['Sponge cakes']
 
 
+def test_a_tag_created_in_a_variants_review_is_on_the_saved_variant(page: Page, start, tmp_path):
+    """Two new tags: one the cook creates in the variant's review, one only read from the source (#448)."""
+    server = import_and_read(page, start, tmp_path, SPONGE, LEMON)
+    base_url = page.url
+    [lemon] = [job['id'] for job in server.api.get('/api/imports').json() if job['title'] == 'Invented lemon sponge']
+    path = f'/api/imports/{lemon}'
+    draft = server.api.get(path).json()['draft'] | {'tags': [{'name': 'Invented picnic', 'kind': 'occasion'}]}
+    assert server.api.put(f'{path}/draft', json=draft).status_code == 200
+
+    def names() -> list[str]:
+        return [tag['name'] for tag in server.api.get('/api/tags').json() if tag['name'].startswith('Invented')]
+
+    page.reload()
+    card_of = card(page, 'Invented lemon sponge')
+    expect(card_of).to_contain_text(
+        'No tag "Invented picnic" yet: to add it, press "Create tag" under Tags in this variant\'s full review.'
+    )
+    card_of.get_by_role('button', name='Edit this variant').click()
+    card_of.get_by_role('link', name='Open its full review').click()
+    page.wait_for_url(f'{server.url}/imports/{lemon}')
+    expect(page.get_by_role('button', name='Create tag “Invented picnic”')).to_be_visible()
+    page.get_by_role('button', name='Add tag').click()
+    page.get_by_role('textbox', name='Tag 2').fill('Invented citrus')
+    page.get_by_role('button', name='Create tag “Invented citrus”').click()
+    page.get_by_role('link', name='Done', exact=True).click()
+    page.wait_for_url(f'{base_url}#variant-{lemon}')
+
+    # Told apart after a reload too; nothing is created before the save.
+    page.reload()
+    expect(card_of).to_contain_text('1 new tag, created when this is saved: Invented citrus')
+    expect(card_of).to_contain_text('No tag "Invented picnic" yet')
+    expect(card_of).not_to_contain_text('No tag "Invented citrus" yet')
+    assert names() == []
+    card_of.get_by_label('I have checked this: save the variant as shown').check()
+    page.get_by_role('button', name='Save recipe and 1 variant').click()
+
+    page.wait_for_url(re.compile(rf'/recipes/{ID}(\?.*)?$'))
+    assert names() == ['Invented citrus']
+    open_version(page, 'Invented lemon sponge')
+    expect(page.get_by_role('heading', level=1)).to_have_text('Invented lemon sponge')
+    expect(page.get_by_text('Invented citrus')).to_be_visible()
+    [recipe] = server.api.get('/api/recipes').json()
+    [variant] = server.api.get(f'/api/recipes/{recipe["id"]}/variants').json()
+    view = server.api.get(f'/api/recipes/{recipe["id"]}/variants/{variant["id"]}/view').json()
+    assert [tag['name'] for tag in view['tags']] == ['Invented citrus']
+
+
 PLUM = SPONGE | {
     'title': 'Invented plum cake',
     'ingredient_groups': [

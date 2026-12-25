@@ -21,6 +21,7 @@ const LEMON = {
   ],
   accepted: 'seen',
   aliases: [{ id: 'i-1', name: 'Plain flour', alias: 'farina' }],
+  tags: ['Citrus thing'],
 };
 
 it('reads back what was kept, leaving out any entry of another shape', async () => {
@@ -33,8 +34,16 @@ it('reads back what was kept, leaving out any entry of another shape', async () 
     badPair: { ...LEMON, pairs: [null] },
     badAlias: { ...LEMON, aliases: [{ id: 'i-1' }] },
     badName: { ...LEMON, name: 3 },
+    badTag: { ...LEMON, tags: [3] },
   };
   expect(await reloaded(JSON.stringify(stored))).toEqual({ lemon: LEMON });
+});
+
+it('keeps the choices made before new tags were kept with them (#448)', async () => {
+  const { tags: _, ...older } = LEMON;
+  expect(await reloaded(JSON.stringify({ lemon: older }))).toEqual({
+    lemon: { ...LEMON, tags: [] },
+  });
 });
 
 it.each(['null', '3', '"x"', '[]', '{', ''])('reads %s as nothing kept', async (stored) => {

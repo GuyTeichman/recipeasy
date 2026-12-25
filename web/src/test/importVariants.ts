@@ -163,6 +163,7 @@ export function lemonProposal(overrides: Partial<VariantProposalOut> = {}): Vari
       },
     ],
     not_expressed: ['notes'],
+    new_tags: [],
     complete: false,
     ...overrides,
   };
@@ -206,6 +207,7 @@ export function cocoaProposal(): VariantProposalOut {
     steps: [],
     problems: [],
     not_expressed: [],
+    new_tags: [],
     complete: true,
   };
 }

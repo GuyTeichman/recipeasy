@@ -11,16 +11,17 @@ import type {
 } from '../api/generated/recipeasy.schemas';
 import type { SavedState } from '../pages/RecipeViewPage';
 import { type RecipeDraft, sentence } from '../recipe-form/draft';
-import type { TakenNames } from '../recipe-form/names';
+import { nameKey, type TakenNames } from '../recipe-form/names';
 import { inputId } from '../recipe-form/formTools';
 import { readQuantity } from '../recipe-form/readQuantity';
 import { RecipeForm } from '../recipe-form/RecipeForm';
+import type { NewTags } from '../recipe-form/TagsSection';
 import { useCatalogue } from '../recipe-form/useCatalogue';
 import { useKnownTags } from '../recipe-form/useKnownTags';
 import { useUnsavedChangesWarning } from '../recipe-form/useUnsavedChangesWarning';
 import { ChangedElsewhere } from './ChangedElsewhere';
 import { useFocusAfter } from './focusInput';
-import { forgetChoices } from './choices';
+import { FRESH, forgetChoices, storedChoices, updateChoices, useChoices } from './choices';
 import { ImportPhoto } from './ImportPhoto';
 import { ModelReading } from './ModelReading';
 import { Duplicates, Original } from './Original';
@@ -180,6 +181,19 @@ export function ImportReview({
     draft: current,
     kept: grouped,
   });
+  // A variant's save creates only the new tags asked for (#448), kept as its other choices are.
+  const choices = useChoices()[job.id] ?? FRESH;
+  const setTags = (change: (was: readonly string[]) => string[]) =>
+    updateChoices(job.id, { tags: change((storedChoices()[job.id] ?? FRESH).tags) });
+  const without = (name: string) => (was: readonly string[]) =>
+    was.filter((other) => nameKey(other) !== nameKey(name));
+  const hasTag = (name: string) => choices.tags.some((other) => nameKey(other) === nameKey(name));
+  const newTags: NewTags = {
+    onlyAsked: isVariant || choices.base !== null,
+    has: hasTag,
+    ask: (name) => setTags((was) => [...without(name)(was), name]),
+    forget: (name) => hasTag(name) && setTags(without(name)),
+  };
   const [dirty, setDirty] = useState(false);
   const [reading, setReading] = useState(false);
   const busy = reading || job.extraction.state === 'running';
@@ -546,6 +560,7 @@ export function ImportReview({
               units={units}
               catalogue={catalogue}
               knownTags={knownTags}
+              newTags={isBase ? undefined : newTags}
               readQuantity={readQuantity}
               onSubmit={isBase ? leave : onSubmit}
               submitLabel={isBase ? 'Done' : 'Save recipe'}

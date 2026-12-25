@@ -1594,7 +1594,7 @@ export interface ImportJobOut {
   model_outcome: ImportJobOutModelOutcome;
   /** When that reading ended; null if a model has not read it */
   model_read_at: string | null;
-  /** Who read the draft (#462); a later reading that left none does not change it. Null if no model read it, or one did before this was recorded (`model_outcome` is then `ok`) */
+  /** Who read the draft (#462); a later reading that left none does not change it. Null if no model read it, or it is not known which: it was read before this was recorded, or kept over a newer reading (`model_outcome` is then `ok`) */
   read_by: ReadByOut | null;
   extraction: ExtractionOut;
   /** The title of each recipe or import the draft's lines are offered */
@@ -3225,6 +3225,11 @@ export interface SaveAsVariantIn {
   )[];
   /** The proposal's `draft_updated_at`: a draft edited since is a 409 (#290) */
   updated_at?: string | null;
+  /**
+   * Names of the draft's tags the cook asked to create (#448), the proposal's `new_tags`: each is added to the variant, stored with it if no tag has that name. 422 for a name the draft has no tag of
+   * @maxItems 50
+   */
+  create_tags?: string[];
 }
 
 /**
@@ -3255,6 +3260,11 @@ export interface SaveWithBaseIn {
   base_updated_at?: string | null;
   /** The proposal's `draft_updated_at`: this draft edited since is a 409 (#290) */
   updated_at?: string | null;
+  /**
+   * Names of the draft's tags the cook asked to create (#448), the proposal's `new_tags`: each is added to the variant, stored with it if no tag has that name. 422 for a name the draft has no tag of
+   * @maxItems 50
+   */
+  create_tags?: string[];
 }
 
 /**
@@ -3283,6 +3293,11 @@ export interface VariationIn {
     | null;
   /** Its proposal's `draft_updated_at`: a draft edited since is a 409 */
   updated_at?: string | null;
+  /**
+   * Names of the draft's tags the cook asked to create (#448), the proposal's `new_tags`: each is added to the variant, stored with it if no tag has that name. 422 for a name the draft has no tag of
+   * @maxItems 50
+   */
+  create_tags?: string[];
 }
 
 /**
@@ -4036,6 +4051,11 @@ export interface VariantProposalIn {
    * @maxItems 200
    */
   step_pairs?: StepPairIn[];
+  /**
+   * Names of the draft's tags the cook asked to create (#448): one no tag has yet is in `new_tags`, for the save to create, and is no problem. Nothing is created here
+   * @maxItems 50
+   */
+  create_tags?: string[];
 }
 
 export type VariantProposalOutDraftHolds =
@@ -4080,6 +4100,8 @@ export interface VariantProposalOut {
   problems: ProposalProblemOut[];
   /** What the draft changes that no patch operation can, kept from the base: 'yield', 'extra_yields', 'tin_size', 'description', 'notes', 'line_order', 'step_order' */
   not_expressed: string[];
+  /** The draft's tags, of those in the request's `create_tags`, that do not exist yet: a save sends them back as its `create_tags` */
+  new_tags: string[];
   /** True when there are no problems: the operations say all the draft does */
   complete: boolean;
 }
@@ -4464,6 +4486,8 @@ export const ExtractImportReader = {
 export type UpdateImportDraftParams = {
   /** The import's `updated_at` the edit began from; a draft stored since is a 409 */
   updated_at?: string | null;
+  /** The import's `model_read_at` the edit began from, empty for null (#465): when a model has read the import since, `read_by` is cleared, as it names that reading and not the one of this draft */
+  model_read_at?: string | null;
 };
 
 export type GetImportPhotoParams = {

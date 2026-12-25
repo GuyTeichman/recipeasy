@@ -16,6 +16,7 @@ import {
   restoredPairs,
   type StoredPair,
   storedPairs,
+  tagsToCreate,
 } from './variantProposal';
 
 /**
@@ -39,6 +40,8 @@ interface Asked {
   /** The base; null while none is picked. */
   against: Pick<VariantProposalIn, 'base_recipe_id' | 'base_import_id'> | null;
   stored: readonly StoredPair[];
+  /** New tags the cook asked to create (`Choices.tags`). */
+  tags: readonly string[];
 }
 
 const NOT_ASKED = {
@@ -61,8 +64,13 @@ const NOT_ASKED = {
  * the proposal without them comes first, for the lines as they are now; with none kept, it is all.
  */
 export function useProposals(asked: readonly Asked[]) {
-  const query = ({ id, version, against }: Asked, pairs: Pairs) => {
-    const body: VariantProposalIn = { ...against, ...pairsBody(pairs) };
+  const query = ({ id, version, job, against, tags }: Asked, pairs: Pairs) => {
+    const create = tagsToCreate(tags, job?.draft);
+    const body: VariantProposalIn = {
+      ...against,
+      ...pairsBody(pairs),
+      ...(create.length > 0 && { create_tags: create }),
+    };
     return {
       queryKey: proposalKey(id, version, body),
       queryFn: ({ signal }: { signal: AbortSignal }) => proposeImportVariant(id, body, { signal }),
