@@ -5,6 +5,7 @@ saved from an import of typed text and given a photo and two step photos.
 """
 
 import io
+import re
 
 import pytest
 from PIL import Image
@@ -182,3 +183,63 @@ def test_cancel_while_what_goes_with_it_is_read_asks_nothing(page: Page, server,
 
     assert questions == []
     assert server.api.get(f'/api/recipes/{sponge["id"]}').status_code == 200
+
+
+def test_two_slow_deletes_are_both_told_of_over_a_scrolled_form_without_covering_it(page: Page, server, sponge):
+    """The sponge's delete is refused in the end and the tart's is done, with the cook far down a new recipe (#457)."""
+    tart = made(server.api.post('/api/recipes', json={'title': 'Invented tart', 'steps': [{'text': 'Bake.'}]}))
+    held = []
+    page.on('dialog', lambda dialog: dialog.accept())
+    page.context.route(
+        re.compile(r'/api/recipes/[^/]+$|/api/recipes/[^/?]+\?'),
+        lambda route: held.append(route) if route.request.method == 'DELETE' else route.fallback(),
+    )
+    for count, recipe in enumerate([sponge, tart], start=1):
+        page.goto(server.url) if count == 1 else page.get_by_role('link', name='Recipes', exact=True).click()
+        page.get_by_role('main').get_by_role('link', name=recipe['title']).first.click()
+        choose(page, 'Edit')
+        page.get_by_role('button', name='Delete recipe').click()
+        expect(page.get_by_role('button', name='Deleting…')).to_be_visible()
+    page.get_by_role('link', name='Recipes', exact=True).click()
+    page.get_by_role('link', name='New recipe').first.click()
+    for _ in range(6):
+        page.get_by_role('button', name='Add step').click()
+    step = page.get_by_role('textbox', name='Step 3', exact=True)
+    step.fill('Fold in the')
+    step.evaluate('el => window.scrollBy(0, el.getBoundingClientRect().top - 4)')  # at the very top of the screen
+    assert step.bounding_box()['y'] < 10
+
+    held[0].fulfill(status=409, json={'detail': 'something uses it'})
+    lines = page.locator('.late-notices')
+    expect(lines.get_by_role('alert')).to_have_text([re.compile('^Invented plain sponge: .*something uses it')])
+    held[1].continue_()
+    expect(lines.get_by_role('alert')).to_have_text(
+        [re.compile('^Invented plain sponge: .*something uses it'), 'Deleted Invented tart.']
+    )
+
+    def clear_of_the_lines() -> None:
+        box, field = lines.bounding_box(), step.bounding_box()
+        assert 0 <= box['y'] < 1  # at the top of the screen
+        assert field['y'] >= box['y'] + box['height']
+        assert field['y'] + field['height'] < 844
+
+    clear_of_the_lines()
+    expect(step).to_be_focused()
+    page.keyboard.type(' flour.')
+    expect(step).to_have_value('Fold in the flour.')
+    clear_of_the_lines()
+    assert page.evaluate('document.documentElement.scrollWidth') == 390
+
+    # Shift+Tab to a field above scrolls it clear of the lines too.
+    for _ in range(12):
+        page.keyboard.press('Shift+Tab')
+        box = lines.bounding_box()
+        focused = page.evaluate('document.activeElement.getBoundingClientRect().top')
+        assert focused >= box['y'] + box['height']
+    step.focus()
+
+    lines.get_by_role('button', name='Dismiss: Deleted Invented tart.').click()
+    expect(lines.get_by_role('alert')).to_have_count(1)
+    expect(step).to_be_focused()
+    page.get_by_role('link', name='Search').click()
+    expect(lines).to_have_count(0)

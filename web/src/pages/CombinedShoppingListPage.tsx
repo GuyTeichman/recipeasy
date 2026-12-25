@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, Navigate, useLocation, useSearchParams } from 'react-router';
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { apiError, checkServer, isRefusal } from '../api/errors';
 import {
   useGetCombinedShoppingList,
@@ -34,29 +34,17 @@ import type { Entry } from '../shopping/marks';
 import { ShoppingRows } from '../shopping/ShoppingRows';
 import { useCopy } from '../shopping/useCopy';
 import { type ListMarks, useMarks } from '../shopping/useMarks';
+import { changeList, type Mark, openList, placeOf, showList, useLists } from '../shopping/lists';
 import {
   addChosen,
   type Chosen,
   chosenFromParams,
   chosenToParams,
-  decodeChosen,
   encodeChosen,
-  listPath,
-  loadChosen,
   MAX_CHOSEN,
-  saveChosen,
   toRequest,
 } from '../shopping/selection';
 import { isolated } from '../text';
-
-/** What the list page says about a recipe just added from its page ("Add to shopping list"). */
-export type AddedNotice = {
-  kind: 'added' | 'again' | 'full' | 'unreadable';
-  title: string | null;
-};
-
-/** What a recipe's "Add to shopping list" link passes to the list page. */
-export type AddState = { title: string };
 
 const STALE_MS = 30_000;
 
@@ -65,20 +53,25 @@ const LIST = 'chosen';
 
 /**
  * One shopping list across several recipes and variants, each with its own scale (/shopping-list).
- * The chosen recipes live in the URL (`?r=…`), and the last list is remembered in this browser, so
- * the header link and a recipe's "Add to shopping list" (`?add=…`) carry on from it.
+ * The chosen recipes live in the URL (`?r=…`), and the lists are remembered in this browser
+ * (`shopping/lists.ts`), so the header link and a recipe's "Add to list" carry on from the current one.
  */
 export function CombinedShoppingListPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const location = useLocation();
   const [units, setUnits] = useUnitPreference();
   const chosen = chosenFromParams(searchParams);
   const key = chosenToParams(chosen, new URLSearchParams()).toString();
-  const redirect = redirectTo(searchParams, location.state);
+  const { state, search } = useLocation();
+  const navigate = useNavigate();
+  const mark = state as Mark | null;
+  const lists = useLists();
+  const place = placeOf(lists, mark, chosen, searchParams.has('r'));
+  const changed = place.at === 'change' ? place.list : null;
+  const shown = place.at !== 'elsewhere';
   const recipes = useListRecipes({ query: { staleTime: STALE_MS } });
   const query = useGetCombinedShoppingList(toRequest(chosen, units), {
     query: {
-      enabled: redirect === null && chosen.length > 0,
+      enabled: shown && chosen.length > 0,
       // Keep showing the last list while a change loads; rows are matched to it by recipe, not trusted.
       placeholderData: (previous) => previous,
     },
@@ -89,7 +82,6 @@ export function CombinedShoppingListPage() {
     setLastShown(query.data);
   }
   const list = chosen.length === 0 ? undefined : (query.data ?? lastShown ?? undefined);
-  const shown = redirect === null;
   // By the list on screen, which is the one before a change until that loads: ticks go by its recipes.
   const listed = chosen.length === 0 ? [] : (list?.sources.map(entryOf) ?? null);
   const marks = useMarks(LIST, shown ? listed : null);
@@ -103,22 +95,36 @@ export function CombinedShoppingListPage() {
   const refused = query.isError && isRefusal(query.error);
   const [settingsOpen, setSettingsOpen] = useState(shown && chosen.length === 0);
 
-  // A list opened from a bookmark or another device becomes the one remembered here.
+  const at = place.at;
   useEffect(() => {
-    if (shown) saveChosen(chosenFromKey(key));
-  }, [key, shown]);
+    if (at !== 'new' && changed === null) return;
+    const now = chosenFromParams(new URLSearchParams(key));
+    // Its history entry is marked with the list it shows; the address stays as it is.
+    const marked = changed === null ? openList(now) : changeList(changed, now);
+    void navigate({ search }, { replace: true, state: marked });
+  }, [at, changed, key, search, navigate]);
+  // Once per list looked at: a tab left open does not take over from a list opened since in another.
+  const listId = mark?.list;
+  useEffect(() => {
+    if (listId !== undefined) showList(listId);
+  }, [listId]);
 
-  if (redirect !== null) return <Navigate replace to={redirect.to} state={redirect.notice} />;
+  if (place.at === 'elsewhere') return <Navigate replace to={place.to} state={place.mark} />;
 
-  /** Show another list: remembered at once, so leaving the page right after keeps it. */
+  /** Change the list: shown and remembered at once, so leaving the page right after keeps it. */
   const change = (next: Chosen[], replace = false) => {
-    saveChosen(next);
-    setSearchParams(chosenToParams(next, new URLSearchParams()), { replace });
+    const kept = mark === null ? undefined : lists.kept[mark.list];
+    // Unmarked, it is opened as a list of its own.
+    const state = kept === undefined ? null : { ...mark, revision: kept.revision + 1 };
+    setSearchParams(chosenToParams(next, new URLSearchParams()), {
+      replace,
+      state,
+      flushSync: true,
+    });
   };
   const titles = new Map((recipes.data ?? []).map((recipe) => [recipe.id, recipe.title]));
   const sources = list === undefined ? null : matched(list.sources, chosen);
   const labels = sources === null ? null : sourceLabels(sources);
-  const notice = (location.state as AddedNotice | null) ?? null;
   // An address with entries it cannot read (or past the most a list takes) says so, never drops them silently.
   const unread = searchParams.getAll('r').length - chosen.length;
 
@@ -130,7 +136,6 @@ export function CombinedShoppingListPage() {
         {list !== undefined && !refused && <CopyAndPrint onCopy={copyText} />}
       </p>
       <h1>Shopping list</h1>
-      {notice && <AddedMessage notice={notice} count={chosen.length} />}
       {unread > 0 && (
         <p role="status" className="inline-error no-print">
           {unread === 1 ? 'One recipe' : `${unread} recipes`} in this address{' '}
@@ -148,8 +153,8 @@ export function CombinedShoppingListPage() {
         <section className="controls chosen-recipes" aria-label="Recipes on the list">
           {chosen.length === 0 ? (
             <p className="muted">
-              No recipes on the list yet. Add one here, or with &ldquo;Add to shopping list&rdquo;
-              on a recipe&apos;s page.
+              No recipes on the list yet. Add one here, or with &ldquo;Add to list&rdquo; on a
+              recipe&apos;s page.
             </p>
           ) : (
             <ul className="chosen-list">
@@ -202,37 +207,6 @@ export function CombinedShoppingListPage() {
   );
 }
 
-/** The list a key (its search params) stands for. */
-function chosenFromKey(key: string): Chosen[] {
-  return chosenFromParams(new URLSearchParams(key));
-}
-
-/** Where to go instead of showing this URL: adding a recipe, or reopening the remembered list. */
-function redirectTo(
-  params: URLSearchParams,
-  state: unknown,
-): { to: string; notice: AddedNotice | null } | null {
-  const add = params.get('add');
-  if (add !== null) {
-    // The list the cook already has (this URL's, else the remembered one), with the recipe added last.
-    const base = params.has('r') ? chosenFromParams(params) : loadChosen();
-    const added = decodeChosen(add);
-    if (added === null) return { to: listPath(base), notice: { kind: 'unreadable', title: null } };
-    const next = addChosen(base, added);
-    const title = (state as AddState | null)?.title ?? null;
-    const again = base.some(
-      (c) => c.recipeId === added.recipeId && c.variantId === added.variantId,
-    );
-    const kind = next === base ? 'full' : again ? 'again' : 'added';
-    return { to: listPath(next), notice: { kind, title } };
-  }
-  if (!params.has('r')) {
-    const stored = loadChosen();
-    if (stored.length > 0) return { to: listPath(stored), notice: null };
-  }
-  return null;
-}
-
 /** A recipe on the list as ticks know it: its variant is another, and so is a copy at another scale. */
 function entryOf({ recipe_id, variant, factor }: ShoppingSourceView): Entry {
   return { id: variant === null ? recipe_id : `${recipe_id}_${variant.id}`, factor };
@@ -248,31 +222,6 @@ function matched(sources: ShoppingSourceView[], chosen: Chosen[]): ShoppingSourc
         (source.variant?.id ?? null) === chosen[i]!.variantId,
     );
   return same ? sources : null;
-}
-
-function AddedMessage({ notice, count }: { notice: AddedNotice; count: number }) {
-  const named = notice.title && isolated(notice.title);
-  const what = named ?? 'the recipe';
-  const whatFirst = named ?? 'The recipe';
-  const onIt = count === 1 ? '1 recipe' : `${count} recipes`;
-  const text = {
-    added: `Added ${what} to the list: ${onIt} on it.`,
-    again: `${whatFirst} was already on the list, so it is on it again at this scale, and both are added up. Remove one if you meant to change it.`,
-    full: `${whatFirst} was not added: a list holds at most ${MAX_CHOSEN} recipes. Remove one to make room.`,
-    unreadable: 'Nothing was added: the link to add a recipe could not be read.',
-  }[notice.kind];
-  return (
-    <p
-      role="status"
-      className={
-        notice.kind === 'full' || notice.kind === 'unreadable'
-          ? 'inline-error no-print'
-          : 'muted no-print'
-      }
-    >
-      {text}
-    </p>
-  );
 }
 
 function failureText(error: unknown, labels: string[], shown: boolean): string {

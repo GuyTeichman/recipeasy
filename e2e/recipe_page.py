@@ -1,6 +1,6 @@
-"""The recipe page's menus and variants line, as a cook works them."""
+"""The recipe page's menus, variants line and "Add to list", as a cook works them."""
 
-from playwright.sync_api import Page
+from playwright.sync_api import Page, expect
 
 
 def choose(page: Page, item: str) -> None:
@@ -26,3 +26,14 @@ def open_version(page: Page, name: str) -> None:
     nav = page.get_by_role('navigation', name='Original and variants')
     nav.get_by_role('button', name='variant').click()
     nav.get_by_role('link', name=name, exact=True).click()
+
+
+def add_to_list(page: Page) -> None:
+    """Put the recipe on the shopping list across recipes; the page stays."""
+    page.get_by_role('button', name='Add to list').click()
+    expect(page.get_by_role('button', name='Added', exact=True)).to_be_visible()
+
+
+def open_list(page: Page) -> None:
+    """Open the shopping list across recipes from the header."""
+    page.get_by_role('navigation', name='Main').get_by_role('link', name='Shopping').click()
