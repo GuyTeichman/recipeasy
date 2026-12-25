@@ -21,6 +21,45 @@
   font-weight: 600;
 }
 
+/* The words, then "Hide for a week" beside them where there is room, under them where not (#382). */
+.backup-banner:has(.backup-banner-hide) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  align-items: center;
+}
+
+.backup-banner p {
+  flex: 1 1 14rem;
+  margin: 0;
+}
+
+.backup-banner-hide {
+  min-height: 2.75rem; /* a comfortable touch target */
+  padding: 0 0.75rem;
+  border: 1px solid currentcolor;
+  border-radius: 0.5rem;
+  font: inherit;
+  color: inherit;
+  background: none;
+  cursor: pointer;
+}
+
+/* "Not set up" in fewer words on a phone; the same break as the header's (base.css). */
+.backup-banner-short {
+  display: none;
+}
+
+@media (max-width: 30rem) {
+  .backup-banner-wide {
+    display: none;
+  }
+
+  .backup-banner-short {
+    display: block;
+  }
+}
+
 .backup-facts {
   display: grid;
   grid-template-columns: max-content 1fr;
