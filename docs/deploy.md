@@ -361,10 +361,33 @@ The script does these steps in order:
    anything.
 5. Stops the service.
 6. Checks out the tag, runs `uv sync`, and swaps the new web app in.
-7. Starts the service again and waits until `/api/health` answers.
+7. Starts the service again and waits up to a minute until `/api/health` answers.
 
-If the checkout or `uv sync` fails at step 6, the script puts the previous version back and starts it,
-then reports the error. The web app is swapped only once both have succeeded.
+If anything fails, or you press Ctrl+C, the last lines say what state the server is in. What the script does depends on
+whether the new version was started, because its first start may change the database:
+
+| It failed | What you are left with |
+| --- | --- |
+| before step 5 | Nothing changed; the server was not stopped. |
+| at step 5 or 6 | The previous version is put back, code and web app together, and started. The database was not changed, so there is nothing to restore. A service that was already off stays off. |
+| at step 5 or 6, and the previous version could not be put back (a file is held open, say) | The service is stopped and off, so that a mix of two versions never opens your database. The script prints the commands that repair it. |
+| at step 7 | The new version stays installed, with its service on. The previous one is never started. The script names the backup and prints the commands to go back. |
+
+Closing the window or a power cut is the one thing it cannot tidy up after: run it again, and if it refuses, see
+[If an update goes wrong](#if-an-update-goes-wrong).
+
+The script updates its own file too, but the version that runs is the one you started. To use the newest release's script
+instead (to update from 0.7.1 or older, whose script lacks the table above), copy it beside the old one first:
+
+```powershell
+# PC, from an elevated PowerShell
+cd C:\Recipeasy
+git fetch --tags origin
+$tag = git tag --list 'v*.*.*' --sort=-v:refname | Select-Object -First 1
+git show "${tag}:scripts/update.ps1" > scripts\update-new.ps1
+powershell -ExecutionPolicy Bypass -File C:\Recipeasy\scripts\update-new.ps1
+del scripts\update-new.ps1
+```
 
 The data dir isn't touched. On its next start, the new version brings the database up to date.
 
@@ -374,9 +397,11 @@ An older version refuses to open a database a newer one has migrated, so going b
 version *and* the backup from before the update. **Install the previous version first:** restoring
 upgrades the restored database to whatever version does the restoring.
 
-1. Run `update` with the previous tag, e.g. `v0.4.0`. If the new version had migrated the database, it
-   ends by saying Recipeasy did not answer. That is expected until step 3.
-2. Pick the snapshot: the newest one whose `MANIFEST.json` has the previous version as `app_version`.
+The update that failed prints these commands with your own paths and the backup's name filled in.
+
+1. Run `update` with the previous tag, e.g. `v0.4.0`. If that version cannot open the newer one's database, the script
+   installs it and leaves it off: that is expected until step 3.
+2. Pick the snapshot: the one the failed update named, or the newest one whose `MANIFEST.json` has the previous version as `app_version`.
    `latest.txt` doesn't name it, because step 1 made a newer backup.
 3. Stop Recipeasy, restore with the previous version's own command, and start it again. Anything saved
    since that snapshot isn't in it. The replaced data folder is kept beside the restored one, as

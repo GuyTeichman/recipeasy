@@ -33,5 +33,5 @@ cleanly undone, so follow the order and stop at the **confirm** step for the aut
    (Pi). It backs up, checks out the tag, syncs the backend, swaps in the release's web app,
    restarts the service and checks `/api/health` ([`docs/deploy.md`](../../../docs/deploy.md#updating)).
    Tell the author the command; never run it for them. If the new version fails to start, the way
-   back is the backup the script just made, not the old version (it cannot open a migrated
-   database): see `docs/backup.md`.
+   back is the backup the script just made, not the old version alone (it cannot open a migrated
+   database): the script prints the commands, and `docs/deploy.md` explains them.

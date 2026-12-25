@@ -103,6 +103,35 @@ jobs:
           path: e2e/test-results/
           if-no-files-found: ignore
 
+  # scripts/update.ps1 and update.sh, each run for real against a local repository with only the service commands replaced
+  # (#357). The Windows runner is for Windows PowerShell 5.1, which the home PC runs the script in and Linux does not have,
+  # and for its file locking: a file held open is what fails an update there.
+  update-scripts:
+    name: update-scripts (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # Both linters are on GitHub's Linux image.
+      - name: Lint
+        if: runner.os == 'Linux'
+        run: |
+          shellcheck scripts/*.sh
+          pwsh -NoProfile -Command 'Invoke-ScriptAnalyzer scripts -Recurse -Settings scripts/PSScriptAnalyzerSettings.psd1 -EnableExit'
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: false
+      - name: Run the scripts
+        run: >-
+          uv run --no-project --python 3.13 --with pytest==9.2.0 --with pytest-xdist==3.9.0
+          pytest -q -n auto --durations 3 scripts/tests
+
   web:
     name: web
     runs-on: ubuntu-latest
