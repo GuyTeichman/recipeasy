@@ -338,7 +338,8 @@
           "weight_text": null
         }
       },
-      "photos": [], "flags": []
+      "photos": [],
+      "flags": ["step_needs_review"]
     }
   ]
 }

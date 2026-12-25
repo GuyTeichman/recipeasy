@@ -116,7 +116,10 @@ describe('sub-recipe lines on the recipe view', () => {
       'Hazelnut sponge: check the tin size, the leavening (Rising powder) and step 1 (times, heat or amounts)',
     );
     // It leads to the sponge at the scale it is made here, where the same things are flagged.
-    expect(within(issue).getByRole('link')).toHaveAttribute('href', '/recipes/r-sponge?factor=2');
+    expect(within(issue).getByRole('link', { name: 'Hazelnut sponge at 2×' })).toHaveAttribute(
+      'href',
+      '/recipes/r-sponge?factor=2',
+    );
     const crumbleLine = screen
       .getByRole('link', { name: 'Nib crumble' })
       .closest('li') as HTMLElement;

@@ -13,10 +13,11 @@ export function SubRecipeIssues({ line }: { line: LineView }) {
   if (issues.length === 0) return null;
   return (
     <ul className="flags">
-      {issues.map(({ id, name, to, check }) => (
+      {issues.map(({ id, name, to, scale, check }) => (
         <li key={id} className="flag">
           <span aria-hidden="true">⚠ </span>
-          <Link to={to}>
+          {/* The line's own link has the same name, and opens the recipe unscaled. */}
+          <Link to={to} aria-label={scale === null ? undefined : `${name} at ${scale}`}>
             <bdi>{name}</bdi>
           </Link>
           : check {check}

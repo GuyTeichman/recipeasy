@@ -155,9 +155,10 @@ Every quantity is stored twice: as entered, and normalised to grams or millilitr
 - Step text does not scale: a number typed into it stays as written. Once the recipe is scaled, a step is flagged to
   check only when it says a time, a heat or an amount, in its text or in its own time and temperature fields (#381,
   `domain/step_checks.py`): a warning on "Shape into balls" would hide the one on "Bake 30 minutes". Any number counts, in
-  digits or words, and so do words for a time or a measure alone ("overnight", "a splash", "כוס"), in English and Hebrew;
-  what is unsure is flagged, a text in a script the app has no words for always. A few plain non-amounts are not: "one at
-  a time", "cut in half", "step 2". One banner on a scaled recipe says that what its steps say is not scaled.
+  digits or words, and so do words alone for a time, a heat, a measure or a vague amount ("overnight", "over low", "כוס",
+  "some milk"), in English and Hebrew. What is unsure is flagged, and so is any text that shows no sign of being in either
+  language. A few plain non-amounts are not: "one at a time", "cut in half", "remove from the heat", "the mix from step
+  2" (but a step number beside words about a hob is flagged). "An onion" is not caught. One banner on a scaled recipe says that what its steps say is not scaled.
 - A closed sub-recipe line names what is flagged inside it, by recipe, each linked to that recipe's page at the scale it is
   made here: "Vanilla sponge: check the tin size and step 2 (times, heat or amounts)". With nothing flagged it says nothing.
 - Only a step's portions of its input lines scale: an amount ("reserve ½ cup") scales with the line, a

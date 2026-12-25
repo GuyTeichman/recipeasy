@@ -21,6 +21,7 @@ describe('subRecipeIssues', () => {
       id: 'r-cake',
       title: 'Plum cake',
       factor: 0.75,
+      factor_text: '0.75×',
       has_flags: true,
       flags: ['fractional_count'],
       yield_text: '1.5 layers',
@@ -57,6 +58,7 @@ describe('subRecipeIssues', () => {
         id: 'l',
         name: 'Plum cake',
         to: '/recipes/r-cake?factor=0.75',
+        scale: '0.75×',
         check:
           'the tin size, the yield (1.5 layers and 13.5 cupcakes: not a whole number), ' +
           'the leavening (Baking soda), 2½ eggs (not a whole number), ' +
@@ -73,6 +75,7 @@ describe('subRecipeIssues', () => {
       title: 'Oat cream',
       variant: { id: 'v1', name: 'Thick' },
       factor: 0.5,
+      factor_text: '0.5×',
       has_flags: true,
       steps: [stepView({ id: 's1', text: 'Whip 2 min.', flags: ['step_needs_review'] })],
     });
@@ -86,12 +89,13 @@ describe('subRecipeIssues', () => {
       id: 'l-cream',
       name: 'Oat cream (Thick)',
       to: '/recipes/r-cream/variants/v1?factor=0.5',
+      scale: '0.5×',
       check: 'step 1 (times, heat or amounts)',
     };
     expect(subRecipeIssues(subLine('l', filling), true)).toEqual([found]);
     // Offline, only the unscaled page is sure to open.
     expect(subRecipeIssues(subLine('l', filling), false)).toEqual([
-      { ...found, to: '/recipes/r-cream/variants/v1' },
+      { ...found, to: '/recipes/r-cream/variants/v1', scale: null },
     ]);
   });
 });

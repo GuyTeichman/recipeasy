@@ -15,6 +15,8 @@ export interface SubRecipeIssue {
   name: string;
   /** Its page, at the scale it is made here, so what is named is flagged there too. */
   to: string;
+  /** The scale it opens at ("2×"), when that is not the recipe as written. */
+  scale: string | null;
   /** What to check, to read after "check": "the tin size and step 1 (times, heat or amounts)". */
   check: string;
 }
@@ -28,6 +30,7 @@ export function subRecipeIssues(line: LineView, scaled: boolean): SubRecipeIssue
   const sub = line.sub_recipe;
   if (!sub?.has_flags) return [];
   const toCheck = ownIssues(sub);
+  const query = scaled ? factorQuery(sub.factor) : '';
   const own =
     toCheck.length === 0
       ? []
@@ -35,7 +38,8 @@ export function subRecipeIssues(line: LineView, scaled: boolean): SubRecipeIssue
           {
             id: line.id,
             name: line.display_name ?? line.name ?? sub.title,
-            to: subRecipePath(line) + (scaled ? factorQuery(sub.factor) : ''),
+            to: subRecipePath(line) + query,
+            scale: query === '' ? null : sub.factor_text,
             check: listed(toCheck),
           },
         ];
