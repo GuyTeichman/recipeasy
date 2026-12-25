@@ -20,6 +20,11 @@ const OK: BackupStatusOut = {
 };
 const NOT_SET_UP: BackupStatusOut = { ...OK, state: 'not_configured', target: null };
 const STALE: BackupStatusOut = { ...OK, state: 'stale' };
+const INCOMPLETE: BackupStatusOut = {
+  ...OK,
+  state: 'incomplete',
+  warning_summary: 'The last backup is missing 1 photo: Plum jam.',
+};
 const FAILING: BackupStatusOut = { ...OK, state: 'failing', last_error: 'No drive.' };
 const OFFSITE_FAILING: BackupStatusOut = {
   ...OK,
@@ -62,15 +67,19 @@ describe('hiding the backup notice for a week (#382)', () => {
 
   it('comes back at once for a different problem than the one hidden', () => {
     hideForAWeek(NOT_SET_UP, NOON);
-    // Backups were set up meanwhile, but none has been made since: a new warning.
-    expect(isHidden(STALE, NOON + 60_000)).toBe(false);
+    // Backups were set up meanwhile, and the first one lacks a photo: a new warning.
+    expect(isHidden(INCOMPLETE, NOON + 60_000)).toBe(false);
   });
 
-  it('never hides a failing backup, here or off-site', () => {
+  it('never hides a failing backup, here or off-site, nor one with no backup for two days', () => {
     expect(canHide(FAILING)).toBe(false);
     expect(canHide(OFFSITE_FAILING)).toBe(false);
+    expect(canHide(STALE)).toBe(false);
+    expect(canHide({ ...OK, offsite: { ...OFFSITE_FAILING.offsite!, state: 'stale' } })).toBe(
+      false,
+    );
     expect(canHide(NOT_SET_UP)).toBe(true);
-    expect(canHide(STALE)).toBe(true);
+    expect(canHide(INCOMPLETE)).toBe(true);
 
     hideForAWeek(FAILING, NOON);
     expect(isHidden(FAILING, NOON)).toBe(false);
@@ -80,6 +89,14 @@ describe('hiding the backup notice for a week (#382)', () => {
   it('shows a failure that starts while a lesser warning is hidden', () => {
     hideForAWeek(NOT_SET_UP, NOON);
     expect(isHidden(OFFSITE_FAILING, NOON + 60_000)).toBe(false);
+  });
+
+  it('is not hidden longer than a week by a hide stored while the clock was ahead', () => {
+    // Hidden on 1 January 2027 by a clock a month fast; the clock now says 1 December 2026.
+    hideForAWeek(NOT_SET_UP, Date.UTC(2027, 0, 1, 12, 0, 0));
+    expect(isHidden(NOT_SET_UP, NOON)).toBe(false);
+    // Back to the hide's own time, the stored end is exactly a week off: within it.
+    expect(isHidden(NOT_SET_UP, Date.UTC(2027, 0, 1, 12, 0, 0))).toBe(true);
   });
 
   it('shows the notice when what is stored cannot be read', () => {

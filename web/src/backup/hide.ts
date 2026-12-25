@@ -7,13 +7,19 @@ export const BANNER_HIDDEN_KEY = 'recipeasy.backupNoticeHidden';
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** Which warning this is: a hide covers only the one hidden, so a new problem shows at once. */
-function kind(status: BackupStatusOut): string {
+export function kind(status: BackupStatusOut): string {
   return `${status.state}/${status.offsite?.state ?? 'none'}`;
 }
 
-/** Whether the notice may be hidden: never while a backup, here or off-site, is failing. */
+// Failing, or no backup for two days (a failure that gave no message), here or off-site.
+const SERIOUS = new Set(['failing', 'stale']);
+
+/**
+ * Whether the notice may be hidden: never while a backup, here or off-site, is failing or has not
+ * been made for two days. "Not set up" and "incomplete" (made, but without a missing photo) may.
+ */
 export function canHide(status: BackupStatusOut): boolean {
-  return status.state !== 'failing' && status.offsite?.state !== 'failing';
+  return !SERIOUS.has(status.state) && !SERIOUS.has(status.offsite?.state ?? 'none');
 }
 
 /** Hide the notice on this device for seven days from `now` (ms), if it may be hidden. */
@@ -36,7 +42,10 @@ export function isHidden(status: BackupStatusOut, now: number): boolean {
     const stored: unknown = JSON.parse(localStorage.getItem(BANNER_HIDDEN_KEY) ?? 'null');
     if (typeof stored !== 'object' || stored === null) return false;
     const { until, kind: hidden } = stored as Record<string, unknown>;
-    return typeof until === 'number' && now < until && hidden === kind(status);
+    // Never more than a week ahead either, so a clock that was fast can't hide it for longer.
+    return (
+      typeof until === 'number' && now < until && until - now <= WEEK_MS && hidden === kind(status)
+    );
   } catch {
     return false;
   }

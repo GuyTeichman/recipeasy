@@ -1,3 +1,4 @@
+import { QueryClient } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { BackupStatusOut } from '../api/generated/recipeasy.schemas';
@@ -155,6 +156,43 @@ describe('the backup banner', () => {
     renderApp('/');
     const banner = await screen.findByRole('complementary', { name: 'Backups' });
     expect(within(banner).queryByRole('button', { name: 'Hide for a week' })).toBeNull();
+  });
+
+  it('cannot be hidden while no backup has been made for two days', async () => {
+    fakeApi({
+      'GET /api/recipes': () => [200, []],
+      'GET /api/backup/status': () => [200, { ...OK, state: 'stale' }],
+    });
+    renderApp('/');
+    const banner = await screen.findByRole('complementary', { name: 'Backups' });
+    expect(banner).toHaveTextContent('No backup since');
+    expect(within(banner).queryByRole('button', { name: 'Hide for a week' })).toBeNull();
+  });
+
+  it('shows a failure that starts while the page stays open after "not set up" was hidden', async () => {
+    let status: BackupStatusOut = NOT_SET_UP;
+    fakeApi({
+      'GET /api/recipes': () => [200, []],
+      'GET /api/backup/status': () => [200, status],
+    });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { router } = renderApp('/', queryClient);
+    const banner = await screen.findByRole('complementary', { name: 'Backups' });
+    fireEvent.click(within(banner).getByRole('button', { name: 'Hide for a week' }));
+    expect(screen.queryByRole('complementary', { name: 'Backups' })).toBeNull();
+
+    // The status is asked for again (the page's poll) and backups are now failing.
+    status = FAILING;
+    await act(() => queryClient.invalidateQueries());
+    const failing = await screen.findByRole('complementary', { name: 'Backups' });
+    expect(failing).toHaveTextContent('Backups are failing since');
+
+    // And on Settings, reached without a reload.
+    await act(() => router.navigate('/settings'));
+    await screen.findByRole('heading', { name: 'Settings', level: 1 });
+    expect(screen.getByRole('complementary', { name: 'Backups' })).toHaveTextContent(
+      'Backups are failing since',
+    );
   });
 });
 
