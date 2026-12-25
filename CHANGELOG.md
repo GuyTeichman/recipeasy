@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-25
+
 ### Added
 - An import's review says which model read it (#462): "Read by Claude" with the model's name, or the model on this PC, and the one that translated it if that was another. Where that is not known, as for an import read before this, it only asks you to compare it with the original.
 - Choose who reads an import, Claude or a model on this PC (#442): the review offers both, with where the original goes and what it costs, and says why one cannot be used. Without its model for pictures, the one on this PC still reads text. When Claude cannot read it, for want of credits for example, the page says the model on this PC can; the app never switches by itself. "Suggest tags" and `recipeasy-batch-import --reader claude|local` have the same choice.
