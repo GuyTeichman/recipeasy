@@ -35,6 +35,7 @@ Settings go in the `.env` file at the root of the host's checkout. It is gitigno
 | `RECIPEASY_DATA_DIR` | `./data` | The library: database, photos, import originals. |
 | `RECIPEASY_HOST` | `127.0.0.1` | Where to listen. Change it only for the [mkcert fallback](#fallback-mkcert-no-tailscale). |
 | `RECIPEASY_PORT` | `8000` | The port. |
+| `RECIPEASY_ALLOWED_HOSTS` | unset | Names of your own to answer to over plain HTTP, separated by commas. Seldom needed: see [below](#names-it-answers-to). |
 | `RECIPEASY_WEB_DIR` | `./web/dist` | The built web app. Empty: serve the API only. |
 | `RECIPEASY_TLS_CERT`, `RECIPEASY_TLS_KEY` | unset | The certificate and key for the mkcert fallback. Set both or neither. |
 | `RECIPEASY_REQUIRE_LOGIN` | `0` | `1`: refuse to start while no account exists. See [Accounts and sign-in](#accounts-and-sign-in). |
@@ -48,6 +49,16 @@ doesn't accept it from anyone else. This is fixed in code. `FORWARDED_ALLOW_IPS`
 
 Any other proxy in front must pass the browser's original `Host` header, as `tailscale serve` does. nginx replaces it unless
 told `proxy_set_header Host $http_host;`, and then every save is refused as coming from another site.
+
+### Names it answers to
+
+A web page can point a name of its own at your machine and so pass for Recipeasy in your browser. So Recipeasy refuses
+a name it doesn't know, with a page that says "Recipeasy does not answer to the name …" (status 400). Nothing on this page needs a
+setting for it. It answers to `localhost`, any IP address, a machine name without dots, and names ending in `.ts.net`,
+`.local`, `.home.arpa` or `.internal`; to any name through a proxy that listens on another port than Recipeasy's; and to
+any name at all with the mkcert fallback, where the browser checks the name against the certificate. If you open it
+over plain HTTP, on its own port, under another name (`http://recipes.example.com:8321`), put that name in
+`RECIPEASY_ALLOWED_HOSTS` (`recipes.example.com`, without `http://` or the port) and restart it.
 
 ## The log
 
