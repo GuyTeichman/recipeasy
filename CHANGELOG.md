@@ -20,6 +20,7 @@ All notable changes to this project are documented here. The format follows
 - A second model for text on this PC, `RECIPEASY_OLLAMA_TEXT_MODEL` (#442), beside the one that reads pictures. By default it is `gemma3:12b`: run `ollama pull gemma3:12b`, or the picture model does its work and the draft says so.
 
 ### Changed
+- A scaled recipe warns only where there is something to check (#381): a step is flagged only when it says a time, a temperature or heat, or an amount, and one line at the top says that what the steps say is not scaled. A line that uses another recipe names what to check in it, "Vanilla sponge: check the tin size and step 2 (times, heat or amounts)", with a link to it at that scale, instead of "Something inside needs checking".
 - Settings is in four groups, Kitchen, Library, Imports and backups, and You, each a card with a row per setting saying what it does or how it stands (#389). The names only whoever runs the server needs, such as `RECIPEASY_BACKUP_DIR` and `.env`, are folded away in "Details for whoever runs the server". The eggs you buy is what "Kitchen region" was.
 - On Accounts, "Delete account" stands apart from Reset password and the other buttons, and still asks first; the password fields there and in Settings look like the app's other fields (#389).
 - The recipe a variant changes is called "Original" or "the original recipe" on every screen and in messages, where it was "Base recipe" or "the base" (#388). Where a message about an import could mean either that recipe or what was imported, the second is now "the document".

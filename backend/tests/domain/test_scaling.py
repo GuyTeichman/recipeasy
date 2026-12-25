@@ -421,7 +421,7 @@ def test_no_tin_no_tin_flag():
     ]
 
 
-def test_every_step_is_flagged():
+def test_a_step_is_flagged_only_when_it_says_a_time_a_heat_or_an_amount():
     timed = Step(id='s-rest', position=0, text='Rest the dough.', duration_s=1800)
     heated = Step(id='s-oven', position=1, text='Heat the oven.', temperature=350, temperature_unit='F')
     text_only = Step(id='s-bake', position=2, text='Bake 30 min at 180 C.')  # time only in the text
@@ -433,7 +433,6 @@ def test_every_step_is_flagged():
         ScalingFlag(FlagTarget.STEP, 's-rest', FlagReason.STEP_NEEDS_REVIEW),
         ScalingFlag(FlagTarget.STEP, 's-oven', FlagReason.STEP_NEEDS_REVIEW),
         ScalingFlag(FlagTarget.STEP, 's-bake', FlagReason.STEP_NEEDS_REVIEW),
-        ScalingFlag(FlagTarget.STEP, 's-shape', FlagReason.STEP_NEEDS_REVIEW),
     )
 
 
@@ -442,8 +441,7 @@ def test_all_flags_for_the_sample_in_order():
     assert result.flags == (
         ScalingFlag(FlagTarget.LINE, 'l-eggs', FlagReason.FRACTIONAL_COUNT),  # 2 x 1.25 = 2.5
         ScalingFlag(FlagTarget.LINE, 'l-soda', FlagReason.LEAVENING),
-        ScalingFlag(FlagTarget.STEP, 's-cream', FlagReason.STEP_NEEDS_REVIEW),
-        ScalingFlag(FlagTarget.STEP, 's-mix', FlagReason.STEP_NEEDS_REVIEW),
+        # Creaming and beating in say nothing that depends on the scale; the bake has a time and a temperature.
         ScalingFlag(FlagTarget.STEP, 's-bake', FlagReason.STEP_NEEDS_REVIEW),
     )
 
@@ -649,7 +647,7 @@ def test_yield_flag_comes_after_lines_and_before_the_tin():
         layers(2, 'layers'),
         tin_size='20 cm round',
         lines=(line('l-eggs', 0, 3, 'egg', 'egg'),),
-        steps=(Step(id='s-bake', position=0, text='Bake.'),),
+        steps=(Step(id='s-bake', position=0, text='Bake 25 min.'),),
     )
     result = scale(recipe, 1.25, leavening_ingredient_ids=LEAVENERS)
     assert result.flags == (
