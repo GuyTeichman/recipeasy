@@ -111,7 +111,7 @@ main() {
         return 1
     fi
     if [ -n "$restores" ] && [ ! -f "$snapshot/MANIFEST.json" ]; then
-        doing="the backup is not at $snapshot. Is its drive connected?"
+        doing="the backup is not at $snapshot. Its drive may not be connected; or $old has run again since, and then cleaned it up"
         return 1
     fi
     # The update moves dist.new into place last.
@@ -259,7 +259,7 @@ finish() {
             echo "  journalctl -u $service -n 50"
         fi
     fi
-    echo "The database was not changed, so no backup needs restoring."
+    echo "This run did not change the database, so it leaves nothing to restore."
     if [ -n "$snapshot" ]; then echo "The backup made before this update: $snapshot"; fi
     exit "$status"
 }

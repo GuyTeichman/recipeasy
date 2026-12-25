@@ -195,7 +195,7 @@ try {
         throw "this file goes back from $new to $old, and neither is installed. It is out of date"
     }
     if ($restores -and -not (Test-Path -LiteralPath (Join-Path $snapshot 'MANIFEST.json'))) {
-        throw "the backup is not at $snapshot. Is its drive connected?"
+        throw "the backup is not at $snapshot. Its drive may not be connected; or $old has run again since, and then cleaned it up"
     }
     # The update moves dist.new into place last.
     $installed = $head -eq $oldCommit -and -not (git status --porcelain --untracked-files=no) -and
@@ -342,7 +342,7 @@ function Complete-FailedUpdate {
             Write-LogHint
         }
     }
-    Write-Host 'The database was not changed, so no backup needs restoring.'
+    Write-Host 'This run did not change the database, so it leaves nothing to restore.'
     if ($snapshot) { Write-Host "The backup made before this update: $snapshot" }
 }
 

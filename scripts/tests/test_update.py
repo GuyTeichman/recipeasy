@@ -487,7 +487,7 @@ def assert_old_is_back(host: Host, said: str) -> None:
     assert all(start == '0.1.0 on 1' for start in host.starts)
     assert not (host.repo / MIGRATIONS / '0002_new.sql').exists()
     assert f'Recipeasy {OLD} is running, as before the update.' in said
-    assert 'The database was not changed, so no backup needs restoring.' in said
+    assert 'This run did not change the database, so it leaves nothing to restore.' in said
     assert SNAPSHOT in said
     assert 'recipeasy-restore' not in said
 
@@ -798,6 +798,19 @@ def test_going_back_can_be_taken_up_after_it_was_killed_halfway(host: Host) -> N
     host.service('stop')
     host.world.run('git', 'checkout', '-q', '--detach', OLD, cwd=host.repo)
     (host.repo / 'web' / 'dist.new').mkdir()  # the packages and the web app are still the newer version's
+    assert_gone_back(host, *host.go_back(go_back_command(host)))
+
+
+def test_going_back_without_the_backup_at_hand_changes_nothing(host: Host) -> None:
+    host.update(BROKEN)
+    host.backups.rename(host.root / 'unplugged')
+    code, said = host.go_back(go_back_command(host))
+    assert code == 1
+    assert 'the backup is not at' in said
+    assert 'Nothing was changed.' in said
+    assert host.installed() == (BROKEN, BROKEN)
+    assert not host.off
+    (host.root / 'unplugged').rename(host.backups)
     assert_gone_back(host, *host.go_back(go_back_command(host)))
 
 
