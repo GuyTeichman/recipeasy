@@ -40,6 +40,7 @@ from recipeasy.domain.extractor import (
     ModelReply,
     PaidExtractor,
     Provider,
+    ReadBy,
     cost_microusd,
 )
 from recipeasy.domain.html_text import page_text
@@ -227,6 +228,7 @@ class ReadReply:
     notes: tuple[str | None, ...] = ()  # what the cook must know beside each draft (a variant, text cut)
     photos: tuple[PhotoBox | None, ...] = ()  # where each recipe's dish photo is, as the model said (#220)
     step_photos: tuple[tuple[StepPhotoBox, ...], ...] = ()  # and where each recipe's step photos are (#310)
+    read_by: tuple[ReadBy | None, ...] = ()  # who read each draft (#462): the parts of a PDF may differ
     # (recipe, from 1; what; why) for each box refused as read (#246)
     refused_photos: tuple[tuple[int, str, str], ...] = ()
     raw: str | None = None
@@ -674,7 +676,8 @@ def _read_part(
     def on_reply(reply: ModelReply) -> tuple[ReadReply, Outcome]:
         read = _on_whole_pages(read_reply(reply, translated=part.document.translate), part)
         read = _with_notes(read, reply.note, part.note)
-        return read, read.outcome
+        by = _read_by(extractor.provider, reply)
+        return dataclasses.replace(read, read_by=(by,) * len(read.drafts)), read.outcome
 
     reply, read, _ = charged_call(
         conn, extractor, part.document, tokens=part.tokens, job_id=job_id, budget=budget, read=on_reply
@@ -689,6 +692,20 @@ def _read_part(
         where = '' if part.first is None else f' pages {part.first}-{part.last}'
         log.info('import %s%s: recipe %d: the %s photo box is refused: %s', job_id, where, recipe, what, why)
     return read
+
+
+MAX_MODEL_NAME = 200  # as long as Settings takes one
+
+
+def _read_by(provider: Provider, reply: ModelReply) -> ReadBy | None:
+    """The models a reply came from, their names cleaned like any text from outside; None if none is left to name."""
+
+    def clean(name: str) -> str:
+        return ' '.join(draft_schema.clean_text(name).split())[:MAX_MODEL_NAME].strip()
+
+    model = clean(reply.model)
+    translators = tuple(name for name in map(clean, reply.translated_by) if name)
+    return ReadBy(provider, model, translators) if model else None
 
 
 def _with_notes(read: ReadReply, *said: str | None) -> ReadReply:
@@ -742,7 +759,9 @@ def _join(reads: list[tuple[Part, ReadReply]], stopped: str | None) -> ReadReply
         # Prefer a part whose paid reply is kept as raw text for the cook; its pages are named.
         part, read = next(((p, r) for p, r in reads if r.raw is not None), reads[0])
         return ReadReply(read.outcome, raw=read.raw, problem=said)
-    entries: list[tuple[dict[str, Any], int | None, str | None, PhotoBox | None, tuple[StepPhotoBox, ...]]] = []
+    entries: list[
+        tuple[dict[str, Any], int | None, str | None, PhotoBox | None, tuple[StepPhotoBox, ...], ReadBy | None]
+    ] = []
     replaced: dict[int, int] = {}  # a draft found twice, at a shared page -> the one kept
     previous_last: int | None = None
     for read in found:
@@ -750,7 +769,8 @@ def _join(reads: list[tuple[Part, ReadReply]], stopped: str | None) -> ReadReply
         for index, draft in enumerate(read.drafts):
             base = read.bases[index]
             base = None if base is None else offset + base
-            entries.append((draft, base, read.notes[index], read.photos[index], read.step_photos[index]))
+            found_there = (read.photos[index], read.step_photos[index], read.read_by[index])
+            entries.append((draft, base, read.notes[index], *found_there))
         if previous_last is not None and read.drafts:
             first = offset
             title = fold(entries[first][0]['title'] or '')
@@ -790,16 +810,18 @@ def _join(reads: list[tuple[Part, ReadReply]], stopped: str | None) -> ReadReply
         notes[0] = said if notes[0] is None else f'{notes[0]} {said}'
     boxes = tuple(entries[index][3] for index in kept)
     steps = tuple(entries[index][4] for index in kept)
+    read_by = tuple(entries[index][5] for index in kept)
     return ReadReply(
-        'ok', drafts=drafts, bases=tuple(bases), notes=tuple(notes), photos=boxes, step_photos=steps, problem=said
-    )
+        'ok', drafts=drafts, bases=tuple(bases), notes=tuple(notes), photos=boxes, step_photos=steps, read_by=read_by,
+        problem=said,
+    )  # fmt: skip
 
 
 # What a draft says of itself for being read as a variant or not (a variant is offered no aliases), not of the recipe.
 _KIND_FIELDS = ('variant_complete', 'variant_cut_off', 'alias_suggestions')
 
 
-def _copy_rank(entry: tuple[dict[str, Any], int | None, str | None, PhotoBox | None]) -> tuple[int, bool]:
+def _copy_rank(entry: tuple[Any, ...]) -> tuple[int, bool]:
     """Which of two copies of a recipe to keep: the fuller, then the one linked to its base (#320)."""
     draft, base = entry[0], entry[1]
     recipe = {field: value for field, value in draft.items() if field not in _KIND_FIELDS}
@@ -852,7 +874,8 @@ def _store(
     """Store what a reply left on the job (and new siblings), the model's outcome noted on each, in one transaction.
 
     Only a reply with recipes replaces anything: one that found none, was refused, cut off or unreadable leaves a
-    job's draft and its siblings as they were, and only says why. A recipe already saved from a sibling is skipped.
+    job's draft, with who read it (#462), and its siblings as they were, and only says why. A recipe already saved
+    from a sibling is skipped.
     ChangedError, storing nothing, if the job changed while the model read it.
 
     `suggested` holds the photos already stored for each draft, or None to leave suggestions alone: each job stored is
@@ -902,6 +925,7 @@ def _store(
             if read.notes[index] is not None:
                 imports_repo.note_problem(conn, job_id, read.notes[index])
             imports_repo.record_model_outcome(conn, job_id, read.outcome)
+            imports_repo.set_read_by(conn, job_id, read.read_by[index])
             if suggested is not None:
                 previous = imports_repo.set_suggested_photo(conn, job_id, suggested[index].dish)
                 unused += [previous] if previous is not None else []

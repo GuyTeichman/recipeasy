@@ -138,27 +138,33 @@ class OllamaExtractor:
             read = local_reading.completed(answer.text, from_image=document.kind != 'text')
         except model_draft.ModelReplyError:
             return self._reply(answer.text, answer, model, note=stand_in)  # the parser says what is wrong with it
-        notes = [stand_in]
+        notes, translators = [stand_in], ()
         spoken = local_reading.document_language(read) if language else None
         if spoken is None:
             read.pop('source_language', None)
         else:
-            read, said = self._translate(read, spoken, deadline)
+            read, said, translators = self._translate(read, spoken, deadline)
             notes += [note for note in said if note != stand_in]
         note = ' '.join(note for note in notes if note) or None
-        return self._reply(json.dumps(read, ensure_ascii=False), answer, model, note=note)
+        text = json.dumps(read, ensure_ascii=False)
+        return self._reply(text, answer, model, note=note, translated_by=translators)
 
-    def _translate(self, read: dict[str, Any], language: str, deadline: float) -> tuple[dict[str, Any], list[str]]:
-        """What was read, translated by the text model and checked, with what to tell the cook of it. A failure on the
-        way leaves the rest as written: the reading itself is not lost."""
+    def _translate(
+        self, read: dict[str, Any], language: str, deadline: float
+    ) -> tuple[dict[str, Any], list[str], tuple[str, ...]]:
+        """What was read, translated by the text model and checked, with what to tell the cook of it, and the models
+        that translated it (none if no translation could be used). A failure on the way leaves the rest as written: the
+        reading itself is not lost."""
         items = local_reading.translation_items(read)
         notes: list[str] = []
-        found, failed = self._translations(items, deadline, notes)
+        answered: list[str] = []
+        found, failed = self._translations(items, deadline, notes, answered)
         # What does not hold, such as a step that lost a sentence, is asked for once more, sentence by sentence.
         parts = {} if failed else local_reading.parts_to_ask_again(items, found)
         again: dict[local_reading.Item, str] = {}
         if parts:
-            again, failed = self._translations([part for each in parts.values() for part in each], deadline, notes)
+            pieces = [part for each in parts.values() for part in each]
+            again, failed = self._translations(pieces, deadline, notes, answered)
         whole = local_reading.put_together(parts, again)
         read, kept = local_reading.with_translations(read, items, found, language, by_sentence=whole)
         if failed:
@@ -170,12 +176,13 @@ class OllamaExtractor:
             )
         if kept < len(items):
             notes.append('Only the numbers, units and length of the translation are checked, never its wording.')
-        return read, notes
+        return read, notes, tuple(answered) if kept < len(items) else ()
 
     def _translations(
-        self, items: Sequence[local_reading.Item], deadline: float, notes: list[str]
+        self, items: Sequence[local_reading.Item], deadline: float, notes: list[str], answered: list[str]
     ) -> tuple[dict[local_reading.Item, str], ExtractionFailedError | None]:
-        """What the text model says of each piece, unchecked, and the failure that stopped it, if one did."""
+        """What the text model says of each piece, unchecked, and the failure that stopped it, if one did. Adds to
+        `notes` what the cook must know, and to `answered` each model that gave a translation."""
         found: dict[local_reading.Item, str] = {}
         # An answer whose lines cannot be told apart is asked for once more, in two halves: the same request again would
         # get the same answer.
@@ -184,7 +191,7 @@ class OllamaExtractor:
             batch, again = waiting.pop(0)
             content = f'{local_reading.numbered(batch)}\n\n{local_reading.TRANSLATION_INSTRUCTION}'
             try:
-                _, answer, stand_in = self._ask_text(
+                model, answer, stand_in = self._ask_text(
                     local_reading.TRANSLATION_SYSTEM_PROMPT,
                     {'role': 'user', 'content': content},
                     local_reading.TRANSLATION_SCHEMA,
@@ -198,6 +205,7 @@ class OllamaExtractor:
             said = local_reading.read_translations(answer.text, batch)
             if said is not None:
                 found |= said
+                answered += [model] if model not in answered else []
             elif again and len(batch) > 1:
                 middle = len(batch) // 2
                 waiting[:0] = [(batch[:middle], False), (batch[middle:], False)]
@@ -219,7 +227,9 @@ class OllamaExtractor:
         )
         return self.model, answer, note
 
-    def _reply(self, text: str, answer: _Answer, model: str, *, note: str | None) -> ModelReply:
+    def _reply(
+        self, text: str, answer: _Answer, model: str, *, note: str | None, translated_by: tuple[str, ...] = ()
+    ) -> ModelReply:
         return ModelReply(
             text=text,
             stop='max_tokens' if answer.cut else 'end',
@@ -227,6 +237,7 @@ class OllamaExtractor:
             input_tokens=answer.tokens_in,
             output_tokens=answer.tokens_out,
             note=note,
+            translated_by=translated_by,
         )
 
     def installed(self) -> dict[str, int | None]:

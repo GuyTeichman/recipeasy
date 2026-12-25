@@ -145,6 +145,16 @@ class ExtractionOut(BaseModel):
     )
 
 
+class ReadByOut(BaseModel):
+    """Who read an import's draft (#462): the model that was used, whatever is chosen in Settings now."""
+
+    provider: Literal['anthropic', 'ollama'] = Field(description='`ollama`: the models on this PC')
+    model: str = Field(description='The model that read the original. Text from outside: show it as text')
+    translated_by: list[str] = Field(
+        description='The models that then translated it, on this PC; empty if nothing was translated apart'
+    )
+
+
 class ImportStepPhotoOut(BaseModel):
     """A photo suggested for a step of an import in review (#310)."""
 
@@ -200,6 +210,10 @@ class ImportJobOut(BaseModel):
         description='What the last model extraction left; null if a model has not read it'
     )
     model_read_at: str | None = Field(description='When that reading ended; null if a model has not read it')
+    read_by: ReadByOut | None = Field(
+        description='Who read the draft (#462); a later reading that left none does not change it. Null if '
+        'no model read it, or one did before this was recorded (`model_outcome` is then `ok`)'
+    )
     extraction: ExtractionOut
     offered_recipes: list[OfferedRecipeOut] = Field(
         default_factory=list, description="The title of each recipe or import the draft's lines are offered"
@@ -253,6 +267,13 @@ class ImportJobOut(BaseModel):
             extracted_from=job.extracted_from,
             model_outcome=job.model_outcome,
             model_read_at=job.model_extracted_at,
+            read_by=None
+            if job.read_by is None
+            else ReadByOut(
+                provider=job.read_by.provider,
+                model=job.read_by.model,
+                translated_by=list(job.read_by.translated_by),
+            ),
             extraction=extraction,
             offered_recipes=offered or [],
             photo_url=None if job.photo is None else f'/api/imports/{job.id}/photo?v={photo_version(job.photo)}',

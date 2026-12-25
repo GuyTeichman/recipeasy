@@ -1,3 +1,5 @@
+import { Fragment, type ReactNode } from 'react';
+import type { ReadByOut } from '../api/generated/recipeasy.schemas';
 import { inputId } from '../recipe-form/formTools';
 import { listed, plural } from '../text';
 import { focusInput } from './focusInput';
@@ -27,10 +29,18 @@ const MEASURE: Record<string, string> = {
 };
 
 /** What can be said of the parts no question is on: beside open questions, and once there is none. */
-const THE_REST: Record<ReadBy, (open: boolean) => string> = {
-  model: (open) => `A model read this: ${compare(open)}`,
-  before: (open) =>
-    `The last reading by a model failed, so this is what was read before it: ${compare(open)}`,
+const THE_REST: Record<ReadBy, (open: boolean, by: ReadByOut | null) => ReactNode> = {
+  model: (open, by) => (
+    <>
+      {by === null ? 'A model read this' : reader(by)}: {compare(open)}
+    </>
+  ),
+  before: (open, by) => (
+    <>
+      The last reading by a model failed, so this is what was read before it
+      {by !== null && <>. {reader(by)}</>}: {compare(open)}
+    </>
+  ),
   rules: (open) => `Read from the text by rules: ${compare(open)}`,
   // Not "as written": a site's own metric amounts may stand in for the ones in its lines.
   data: (open) =>
@@ -41,16 +51,41 @@ const THE_REST: Record<ReadBy, (open: boolean) => string> = {
 const compare = (open: boolean) =>
   open ? 'compare the rest with the original.' : 'compare it with the original before you save.';
 
+/** "Read by qwen2.5vl:7b on this PC" (#462): the names are text from outside, each kept to itself. */
+function reader({ provider, model, translated_by }: ReadByOut): ReactNode {
+  const read = <bdi>{model}</bdi>;
+  if (provider === 'anthropic') return <>Read by Claude ({read})</>;
+  // One that did both is named once.
+  const translators = translated_by.filter((name) => name !== model);
+  if (translators.length === 0) return <>Read by {read} on this PC</>;
+  return (
+    <>
+      Read by {read} and translated by{' '}
+      {translators.map((name, i) => (
+        <Fragment key={name}>
+          {i > 0 && ' and '}
+          <bdi>{name}</bdi>
+        </Fragment>
+      ))}
+      , both on this PC
+    </>
+  );
+}
+
 /** What needs the cook, each thing a link to where it is, and what can be said of everything else (#376). */
 export function ReviewSummary({
   things,
   readBy,
+  by,
   guesses,
   measures,
   unchecked,
 }: {
   things: readonly Things[];
-  readBy: ReadBy;
+  /** Null when nothing was read: the cook fills it in. */
+  readBy: ReadBy | null;
+  /** The model that read it; null if none did, or it is not known which. */
+  by: ReadByOut | null;
   /** Whether anything carries a dot. */
   guesses: boolean;
   /** The US measures a bare "cup" or "pint" was read as. */
@@ -98,7 +133,7 @@ export function ReviewSummary({
         </ul>
       )}
       <p className="muted">
-        {THE_REST[readBy](count > 0)}
+        {readBy !== null && THE_REST[readBy](count > 0, by)}
         {guesses && ' A dot marks a small guess.'}
         {measures.length > 0 &&
           ` Each ${listed(measures.map((unit) => MEASURE[unit] ?? unit))} is taken as the US one: the original does not say.`}

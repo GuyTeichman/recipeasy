@@ -336,6 +336,7 @@ def test_a_hebrew_reading_is_copied_first_then_translated_with_its_amounts_held_
     assert recipe['ingredient_groups'][0]['lines'] == ['2 כוסות flour', '3 eggs', '100 גרם honey']
     assert recipe['steps'] == ['Bake 40 minutes at 180°.']
     assert recipe['unsure'] == [] and out.note == NOT_CHECKED and len(recorder.requests) == 2
+    assert (out.model, out.translated_by) == ('llava', ('llava',))
 
 
 def test_a_translation_that_changes_a_number_is_not_used_and_the_note_says_so():
@@ -411,6 +412,7 @@ def test_a_translation_that_fails_keeps_what_was_read():
     read = json.loads(out.text)
     assert read['recipes'][0]['ingredient_groups'][0]['lines'] == ['2 כוסות קמח', '3 ביצים', '100 גרם דבש']
     assert read['source_language'] is None  # nothing was translated, so nothing says it was
+    assert out.translated_by == ()
     assert out.note.startswith('The translation stopped: The local model is busy')
 
 
@@ -418,6 +420,7 @@ def test_an_english_reading_is_not_translated():
     recorder = Recorder(reply())
     out = extractor(recorder).extract(ModelDocument('text', 'text/plain', text=TEXT.text, translate=True))
     assert len(recorder.requests) == 1 and 'source_language' not in json.loads(out.text)
+    assert out.translated_by == ()
 
 
 def test_with_translation_off_a_hebrew_reading_stays_as_written():
@@ -435,7 +438,8 @@ def test_pictures_go_to_the_image_model_and_text_to_the_text_model():
     recorder = Recorder(reply(hebrew_card()), answer, reply())
     model = extractor(recorder, text_model='gemma')
     scan = ModelDocument('scan', 'application/pdf', pages=(b'page one', b'page two'), translate=True)
-    assert model.extract(scan).model == 'llava'  # the one that read it
+    read = model.extract(scan)
+    assert (read.model, read.translated_by) == ('llava', ('gemma',))
     assert model.extract(TEXT).model == 'gemma'
     assert [recorder.body(n)['model'] for n in range(3)] == ['llava', 'gemma', 'gemma']
     user = recorder.body(0)['messages'][1]
@@ -453,6 +457,25 @@ def test_a_text_model_not_installed_is_stood_in_for_by_the_image_model_and_said(
         'The text model gemma is not on this PC, so llava read or translated the text instead; `ollama pull gemma` '
         'installs it.'
     )
+
+
+def test_a_translation_the_image_model_stood_in_for_is_said_to_be_its_own():
+    missing = httpx.Response(404, json={'error': "model 'gemma' not found"})
+    answer = reply(english('Invented honey cake', 'flour', 'eggs', 'honey', 'Bake 40 minutes at 180°.'))
+    recorder = Recorder(reply(hebrew_card()), missing, answer)
+    photo = ModelDocument('image', 'image/png', data=PNG.data, translate=True)
+    out = extractor(recorder, text_model='gemma').extract(photo)
+    assert [recorder.body(n)['model'] for n in range(3)] == ['llava', 'gemma', 'llava']
+    assert (out.model, out.translated_by) == ('llava', ('llava',))
+
+
+def test_a_translation_none_of_which_could_be_used_names_no_translator():
+    # Every piece still in Hebrew, then asked for once more in the same words.
+    same = ('עוגת דבש מומצאת', 'קמח', 'ביצים', 'דבש', 'לאפות 40 דקות ב-180 מעלות.')
+    recorder = Recorder(reply(hebrew_card()), *[reply(english(*same)) for _ in range(9)])
+    out = extractor(recorder, text_model='gemma').extract(HEBREW)
+    assert json.loads(out.text)['source_language'] is None
+    assert out.translated_by == ()
 
 
 def test_an_image_model_not_installed_is_never_stood_in_for():

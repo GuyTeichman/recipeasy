@@ -35,6 +35,7 @@ from recipeasy.domain.draft import (
     validate_draft,
 )
 from recipeasy.domain.errors import ConflictError, ImportChangedError, InvalidFieldError, NotFoundError, UnreadableError
+from recipeasy.domain.extractor import ReadBy
 from recipeasy.domain.model_draft import RecipeName
 from recipeasy.domain.recipe import MAX_STEP_PHOTOS, Recipe, StepPhoto
 from recipeasy.domain.variant import Variant
@@ -101,6 +102,8 @@ class ImportJob:
     # What the last model extraction left (#45): ok, invalid_output, no_recipe, refused or truncated; None if none ran.
     model_outcome: str | None = None
     model_extracted_at: str | None = None  # when that was
+    # Who read the draft (#462); None if no model did, or one did before this was stored.
+    read_by: ReadBy | None = None
     # A photo the cook added in the review (#220), stored under photos/; it becomes the recipe's when saved.
     photo: str | None = None
     # A photo offered for it (#220), cut from its original or fetched from its page; the cook accepts or dismisses it.
@@ -216,6 +219,7 @@ def get_job(conn: sqlite3.Connection, job_id: str) -> ImportJob:
         extracted_from=row['extracted_from'],
         model_outcome=row['model_outcome'],
         model_extracted_at=row['model_extracted_at'],
+        read_by=_read_by(row),
         photo=row['photo'],
         suggested_photo=row['suggested_photo'],
         suggested_photo_note=row['suggested_photo_note'],
@@ -331,6 +335,23 @@ def record_model_outcome(conn: sqlite3.Connection, job_id: str, outcome: str) ->
         f'UPDATE import_job SET model_outcome = ?, model_extracted_at = {_NOW}, updated_at = {_NOW} WHERE id = ?',
         (outcome, job_id),
     )
+
+
+def set_read_by(conn: sqlite3.Connection, job_id: str, read_by: ReadBy | None) -> None:
+    """Store who read the draft (#462), in the same transaction as that draft; None: not known."""
+    provider = models = None
+    if read_by is not None:
+        provider = read_by.provider
+        used = {'model': read_by.model, 'translated_by': read_by.translated_by}
+        models = json.dumps(used, ensure_ascii=False)
+    conn.execute('UPDATE import_job SET read_provider = ?, read_models = ? WHERE id = ?', (provider, models, job_id))
+
+
+def _read_by(row: sqlite3.Row) -> ReadBy | None:
+    used = json.loads(row['read_models'] or '{}')
+    if not used.get('model'):
+        return None
+    return ReadBy(row['read_provider'], used['model'], tuple(used.get('translated_by', ())))
 
 
 def saved_recipe_names(conn: sqlite3.Connection) -> list[RecipeName]:

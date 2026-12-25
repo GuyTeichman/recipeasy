@@ -38,7 +38,8 @@ def test_0030_keeps_every_job_of_a_version_29_database_and_gives_none_a_step_pho
 
     assert db.migrate(conn)[0] == 30  # later migrations may follow
 
-    assert [tuple(row) for row in conn.execute('SELECT * FROM import_job')] == before
+    after = [tuple(row)[: len(before[0])] for row in conn.execute('SELECT * FROM import_job')]
+    assert after == before  # every column it had, unchanged
     assert conn.execute('SELECT count(*) FROM import_step_photo').fetchone()[0] == 0
 
 

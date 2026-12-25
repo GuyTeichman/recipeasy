@@ -45,6 +45,8 @@ def test_a_card_claude_cannot_read_is_read_on_this_pc_when_the_cook_says_so(page
     expect(page.get_by_role('button', name='Read again with the local model')).to_be_visible(timeout=20_000)
     draft = server.api.get(f'/api/imports/{job["id"]}').json()['draft']
     assert (draft['title'], [line['quantity'] for line in draft['lines']]) == ('Invented honey cake', [250, 100])
+    read_by = page.get_by_role('region', name='What needs you').get_by_text('Read by qwen2.5vl:7b on this PC:')
+    expect(read_by).to_be_visible()
 
     page.goto(f'{server.url}/settings')
     section = page.get_by_role('region', name='Reading imports with a model')
@@ -76,5 +78,31 @@ def test_a_reading_that_ends_after_the_connection_dropped_is_shown(page: Page, s
     page.get_by_role('button', name='Read with the local model').click()
     expect(page.get_by_label('Title')).to_have_value('Invented honey cake', timeout=20_000)
     expect(page.get_by_text('Could not read it')).to_have_count(0)
+    summary = page.get_by_role('region', name='What needs you')
+    expect(summary).to_contain_text('Read by qwen2.5vl:7b on this PC:')
     page.reload()
     expect(page.get_by_label('Title')).to_have_value('Invented honey cake')
+
+
+def test_a_long_model_name_wraps_on_a_phone(page: Page, start, tmp_path):
+    """One word as long as a model's name may be: the page is no wider for it (#462)."""
+    reply, photo = tmp_path / 'reply.json', tmp_path / 'card.png'
+    reply.write_text(json.dumps({'recipes': [CARD], 'source_language': None}), encoding='utf-8')
+    Image.new('RGB', (300, 400), '#efe6d8').save(photo)
+    server = start(model_reply=reply)
+    with photo.open('rb') as file:
+        job = server.api.post('/api/imports/file', files={'file': ('card.png', file, 'image/png')}).json()
+    server.api.post(f'/api/imports/{job["id"]}/extract?reader=ollama').raise_for_status()
+    name = 'invented' * 25
+
+    def renamed(route):
+        response = route.fetch()
+        read = response.json()
+        assert read['read_by'] == {'provider': 'ollama', 'model': 'qwen2.5vl:7b', 'translated_by': []}
+        read['read_by']['model'] = name
+        route.fulfill(response=response, json=read)
+
+    page.route(f'**/api/imports/{job["id"]}', renamed)
+    page.goto(f'{server.url}/imports/{job["id"]}')
+    expect(page.get_by_role('region', name='What needs you')).to_contain_text(f'Read by {name} on this PC:')
+    assert page.evaluate('document.documentElement.scrollWidth') == 390
