@@ -51,11 +51,13 @@ class OffsiteError(Exception):
     """The off-site copy failed; the message is written for the cook.
 
     `uploaded` is True when the snapshot did reach the repository and a later step (clean-up, check) failed.
+    `for_server` is the same with the exact setting, for whoever runs the server: logged, never in the status.
     """
 
-    def __init__(self, message: str, *, uploaded: bool = False):
+    def __init__(self, message: str, *, uploaded: bool = False, for_server: str | None = None):
         super().__init__(message)
         self.uploaded = uploaded
+        self.for_server = for_server or message
 
 
 @dataclass(frozen=True)
@@ -77,7 +79,10 @@ def run_restic(args: Sequence[str], *, env: Mapping[str, str], timeout: float) -
     """Run the installed restic; OffsiteError if it is not installed or does not finish in time."""
     program = shutil.which('restic')
     if program is None:
-        raise OffsiteError("restic isn't installed (not found on PATH). See docs/backup.md.")
+        raise OffsiteError(
+            "restic isn't installed on the server (not found on PATH).",
+            for_server="restic isn't installed (not found on PATH). See docs/backup.md.",
+        )
     try:
         done = subprocess.run(
             [program, *args],
@@ -133,22 +138,30 @@ class Offsite:
         """
         if not self.repo or self.password_file is None:
             raise OffsiteError(
-                'The off-site copy needs both RECIPEASY_OFFSITE_REPO and RECIPEASY_OFFSITE_PASSWORD_FILE.'
+                'The off-site copy is half set up: it needs both a repository and a password file.',
+                for_server='The off-site copy needs both RECIPEASY_OFFSITE_REPO and RECIPEASY_OFFSITE_PASSWORD_FILE.',
             )
-        # These messages reach the status and the banner, so they name the setting, never the path.
+        # These messages reach the status and the banner, so they name neither the path nor the setting (#389):
+        # `for_server`, for the log and a command, names the setting.
         if not self.password_file.is_absolute():
             raise OffsiteError(
-                'The off-site password file set in RECIPEASY_OFFSITE_PASSWORD_FILE must be an absolute path, '
-                'outside the Recipeasy code folder.'
+                'The off-site password file must be set as an absolute path, outside the Recipeasy code folder.',
+                for_server='The off-site password file set in RECIPEASY_OFFSITE_PASSWORD_FILE must be an absolute '
+                'path, outside the Recipeasy code folder.',
             )
         if self.password_file.resolve().is_relative_to(REPO_ROOT):
             # The code folder is a public git repository: the password is one `git add` away from published.
             raise OffsiteError(
-                'The off-site password file set in RECIPEASY_OFFSITE_PASSWORD_FILE is inside the Recipeasy code '
-                'folder. Keep it elsewhere, and a copy in a password manager.'
+                'The off-site password file is inside the Recipeasy code folder. Keep it elsewhere, and a copy in a '
+                'password manager.',
+                for_server='The off-site password file set in RECIPEASY_OFFSITE_PASSWORD_FILE is inside the '
+                'Recipeasy code folder. Keep it elsewhere, and a copy in a password manager.',
             )
         if not self.password_file.is_file():
-            raise OffsiteError("The off-site password file set in RECIPEASY_OFFSITE_PASSWORD_FILE isn't there.")
+            raise OffsiteError(
+                "The off-site password file isn't there.",
+                for_server="The off-site password file set in RECIPEASY_OFFSITE_PASSWORD_FILE isn't there.",
+            )
         env = self._env()
         self._run(['backup', '--tag', TAG, str(snapshot_dir)], env, UPLOAD_TIMEOUT_S, 'upload')
         if prune:
@@ -189,11 +202,18 @@ class Offsite:
         try:
             result = (self.runner or run_restic)(args, env=env, timeout=timeout)
         except OffsiteError as exc:
-            raise OffsiteError(self._scrub(str(exc)), uploaded=uploaded) from None
+            raise OffsiteError(
+                self._scrub(str(exc)), uploaded=uploaded, for_server=self._scrub(exc.for_server)
+            ) from None
         if result.returncode != 0:
             stderr = self._scrub(result.stderr)
             log.warning('off-site: restic %s exited with %d: %s', args[0], result.returncode, stderr.strip())
-            raise OffsiteError(f'The off-site {what} failed: {_reason(stderr)}', uploaded=uploaded)
+            reason = _reason(stderr)
+            raise OffsiteError(
+                f'The off-site {what} failed: {reason}',
+                uploaded=uploaded,
+                for_server=f'The off-site {what} failed: {_REASONS_FOR_SERVER.get(reason, reason)}',
+            )
         return result
 
     def _scrub(self, text: str) -> str:
@@ -205,13 +225,20 @@ class Offsite:
         return text
 
 
+NO_REPOSITORY = "there's no restic repository there yet; whoever runs the server creates it once."
+# A reason with the command for whoever runs the server, for the log and a command's output: never in the status.
+_REASONS_FOR_SERVER = {
+    NO_REPOSITORY: "there's no restic repository there yet; create it once with `restic init` (see docs/backup.md).",
+}
+
+
 def _reason(stderr: str) -> str:
     """restic's complaint as one line for the cook, with a hint for the usual ones."""
     text = stderr.lower()
     if 'wrong password' in text:
         return 'restic could not open the repository with the password in the password file.'
     if 'repository does not exist' in text or 'unable to open config file' in text or 'is there a repository' in text:
-        return "there's no restic repository there yet; create it once with `restic init` (see docs/backup.md)."
+        return NO_REPOSITORY
     if 'rclone' in text and ('not found' in text or 'executable file not found' in text):
         return "rclone isn't installed (not found on PATH)."
     lines = [line.strip() for line in stderr.splitlines() if line.strip()]

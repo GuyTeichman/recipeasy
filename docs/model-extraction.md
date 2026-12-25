@@ -118,8 +118,9 @@ stops asking.
 1. **Give it credentials, either way:**
    - **Sign in** with Anthropic's CLI: `ant auth login` opens a browser to sign in to the Claude Console (an
      account separate from claude.ai), and no key is created or stored here. The sign-in lasts about 8 hours.
-     When it runs out, extraction fails with "No Claude credentials: sign in with `ant auth login`…". Sign in
-     again; there's no need to restart Recipeasy.
+     When it runs out, Settings and an import say "No Claude credentials on the server…", and the server log
+     and `recipeasy-batch-import` say "No Claude credentials: sign in with `ant auth login`…". Sign in again;
+     there's no need to restart Recipeasy.
    - **Or set a key** from the Claude Console in `.env` as `RECIPEASY_ANTHROPIC_API_KEY=…`. The older name
      `RECIPEASY_LLM_API_KEY` is also read. An empty value counts as unset. Never commit `.env`.
 

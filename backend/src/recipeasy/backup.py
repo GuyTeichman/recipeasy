@@ -125,7 +125,14 @@ log = logging.getLogger(__name__)
 
 
 class BackupError(Exception):
-    """A backup or restore refused or failed; the message is written for the cook, not as a traceback."""
+    """A backup or restore refused or failed; the message is written for the cook, not as a traceback.
+
+    `for_server` is the same with the exact setting, for whoever runs the server: logged, never in the status.
+    """
+
+    def __init__(self, message: str, *, for_server: str | None = None):
+        super().__init__(message)
+        self.for_server = for_server or message
 
 
 @dataclass(frozen=True)
@@ -448,10 +455,11 @@ def _check_target(data_dir: Path, backup_dir: Path, *, allow_same_device: bool) 
             f'The backup folder ({backup_dir}) is inside the Recipeasy code folder. Choose a folder on a second drive.'
         )
     if not allow_same_device and device_of(data_dir) == device_of(backup_dir):
-        raise BackupError(
+        plain = (
             f'The backup folder is on the same drive (volume) as the data ({backup_dir}), so a failing drive would '
-            'take both. Choose a folder on a second drive, or set RECIPEASY_BACKUP_ALLOW_SAME_DEVICE=1 to allow it.'
+            'take both. Choose a folder on a second drive.'
         )
+        raise BackupError(plain, for_server=f'{plain[:-1]}, or set RECIPEASY_BACKUP_ALLOW_SAME_DEVICE=1 to allow it.')
 
 
 def device_of(path: Path) -> int:
@@ -957,7 +965,7 @@ class BackupService:
             )
         except BackupError as exc:
             error = str(exc)
-            log.warning('backup failed: %s', error)
+            log.warning('backup failed: %s', exc.for_server)  # with the setting, for whoever runs the server
         except Exception as exc:  # noqa: BLE001 - any failure must reach the status, not kill the scheduler
             error = describe_error(exc)
             log.exception('backup failed')
@@ -994,7 +1002,7 @@ class BackupService:
             outcome = self.offsite.upload(snapshot, check=check, prune=prune)
         except OffsiteError as exc:
             outcome, error, uploaded = None, str(exc), exc.uploaded
-            log.warning('off-site copy failed: %s', error)
+            log.warning('off-site copy failed: %s', exc.for_server)
         except Exception as exc:  # noqa: BLE001 - reported in the status like any other failure
             outcome, error = None, f'The off-site copy failed unexpectedly ({type(exc).__name__}); see the server log.'
             log.exception('off-site copy failed')

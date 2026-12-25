@@ -46,11 +46,13 @@ def test_changing_the_kitniyot_setting_reaches_recipe_pages_and_search(page: Pag
 
     def choose(name: str) -> None:
         page.get_by_role('link', name='Settings', exact=True).click()
-        section = page.get_by_role('region', name='Kitniyot at Passover')
+        heading = page.get_by_role('heading', name='Kitniyot at Passover', level=3)
+        section = page.locator('.settings-row').filter(has=heading)
         radio = section.get_by_role('radio', name=name)
         expect(radio).not_to_be_checked()
         radio.click()
-        expect(radio).to_be_checked()
+        expect(radio).to_be_checked()  # at once, while it saves (#477)
+        expect(section.get_by_role('status')).to_be_empty()  # saved, every recipe's tags worked out again
         expect(radio).to_be_enabled()
 
     page.goto(server.url)

@@ -49,7 +49,8 @@ def test_a_card_claude_cannot_read_is_read_on_this_pc_when_the_cook_says_so(page
     expect(read_by).to_be_visible()
 
     page.goto(f'{server.url}/settings')
-    section = page.get_by_role('region', name='Reading imports with a model')
+    heading = page.get_by_role('heading', name='Reading imports with a model', level=3)
+    section = page.locator('.settings-row').filter(has=heading)
     expect(section).to_contain_text('Claude this month: $0.00 of $20.00.')
     section.get_by_role('radio', name=re.compile('A model on this PC')).click()
     expect(section.get_by_role('radio', name=re.compile('A model on this PC'))).to_be_checked()

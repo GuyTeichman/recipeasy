@@ -612,14 +612,17 @@ def test_failing_since_is_the_first_failure_and_a_success_clears_it(library, dat
     assert status['last_success_at'] == '2026-12-18T05:00:00Z'
 
 
-def test_a_backup_dir_on_the_same_drive_as_the_data_is_refused(library, data_dir, backup_dir):
+def test_a_backup_dir_on_the_same_drive_as_the_data_is_refused(library, data_dir, backup_dir, caplog):
     backups = BackupService(data_dir, backup_dir, clock=Clock())
 
     assert backups.run() is False
 
-    error = backups.status()['last_error']
-    assert error.startswith('The backup folder is on the same drive (volume) as the data')
-    assert 'RECIPEASY_BACKUP_ALLOW_SAME_DEVICE' in error
+    # Plain words for Settings and the banner; the setting that allows it only in the log (and a command's stderr).
+    assert backups.status()['last_error'] == (
+        f'The backup folder is on the same drive (volume) as the data ({backup_dir}), so a failing drive would '
+        'take both. Choose a folder on a second drive.'
+    )
+    assert 'set RECIPEASY_BACKUP_ALLOW_SAME_DEVICE=1 to allow it' in caplog.text
     assert snapshot_dirs(backup_dir) == []
 
 

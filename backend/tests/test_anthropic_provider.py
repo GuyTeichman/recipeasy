@@ -243,8 +243,16 @@ def test_it_is_ready_with_a_key_and_says_what_is_missing_without_sending_anythin
     model = AnthropicExtractor(
         model='claude-opus-5-5', price=PRICES['claude-opus-5-5'], api_key=None, timeout_s=30, http_client=client
     )
-    with pytest.raises(ExtractionFailedError, match='ant auth login'):
+    with pytest.raises(ExtractionFailedError) as raised:
         model.ready()
+    # Plain words for Settings ("Not usable now") and an import; the exact steps for whoever runs the server.
+    assert str(raised.value) == (
+        'No Claude credentials on the server: whoever runs it can sign in to Claude again or give it a key'
+    )
+    assert raised.value.for_server == (
+        'No Claude credentials: sign in with `ant auth login` (it lasts about 8 hours) or set '
+        'RECIPEASY_ANTHROPIC_API_KEY'
+    )
     assert recorder.requests == []
 
 
@@ -335,8 +343,9 @@ def test_no_key_and_no_sign_in_is_an_auth_failure_at_call_time_not_at_start(no_c
         with pytest.raises(ExtractionFailedError) as raised:
             call(PNG)
         assert raised.value.kind == 'auth'
-        assert 'ant auth login' in str(raised.value)
-        assert 'RECIPEASY_ANTHROPIC_API_KEY' in str(raised.value)
+        assert 'RECIPEASY_' not in str(raised.value) and 'ant auth login' not in str(raised.value)
+        assert 'ant auth login' in raised.value.for_server
+        assert 'RECIPEASY_ANTHROPIC_API_KEY' in raised.value.for_server
     assert recorder.requests == []
 
 
