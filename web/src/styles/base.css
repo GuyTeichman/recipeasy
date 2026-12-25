@@ -150,7 +150,8 @@ h3 {
 
   /* All five, with Drafts and the count of the shopping list, on one row. */
   .app-nav:has(> :nth-child(5)) {
-    column-gap: 0.5rem;
+    column-gap: 0.375rem;
+    font-size: 0.9375rem;
   }
 }
 
