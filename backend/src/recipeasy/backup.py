@@ -63,6 +63,7 @@ from recipeasy import db, imports, locks, logs, photos
 from recipeasy.config import REPO_ROOT, Settings
 from recipeasy.missing_files import MissingFile, name_files, used_by
 from recipeasy.offsite import Offsite, OffsiteError, check_due
+from recipeasy.permissions import copy_permissions
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories import recipe_photos as photos_repo
 from recipeasy.repositories import resolved
@@ -659,6 +660,9 @@ def restore(snapshot_dir: Path, data_dir: Path, *, replace: bool = False, now: C
     against the manifest, the database's integrity, its schema (an older one is migrated, a newer one refused),
     its resolved recipes, and the counts. Only then is the staging folder put in place. A replaced data dir is
     moved to `<dir>.before-restore-<time>`, never deleted.
+
+    Only the user who runs it (and administrators) can open the staging folder. In place, it is open to whoever the
+    folder it replaces is, or a new folder there would be: the server may run as less than the one who restores.
     """
     snapshot_dir, data_dir = Path(snapshot_dir), Path(data_dir)
     manifest = read_manifest(snapshot_dir)
@@ -705,11 +709,27 @@ def restore(snapshot_dir: Path, data_dir: Path, *, replace: bool = False, now: C
             conn.close()
         if counts != manifest['counts']:
             raise BackupError(f'The restored data holds {counts}, but the backup recorded {manifest["counts"]}.')
+        _open_as_data_dir(staging, data_dir)
         moved_aside = _put_in_place(staging, data_dir, occupied=occupied, stamp=stamp)
     except BaseException:
         _remove_tree(staging)
         raise
     return RestoreResult(counts, moved_aside, absent)
+
+
+def _open_as_data_dir(staging: Path, data_dir: Path) -> None:
+    """Give the checked staging folder the permissions of `data_dir`, or of a new folder there if there is none."""
+    ordinary = staging.with_name(f'{staging.name}-new')
+    like = data_dir if data_dir.exists() else ordinary
+    try:
+        if like is ordinary:
+            ordinary.mkdir()
+        copy_permissions(like, staging)
+    except OSError as exc:  # a drive that keeps none, say: the data is restored either way
+        log.warning('restore: %s may open to you only: its permissions could not be set (%s)', data_dir, exc)
+    finally:
+        if ordinary.exists():
+            ordinary.rmdir()
 
 
 def _put_in_place(staging: Path, data_dir: Path, *, occupied: bool, stamp: str) -> Path | None:
