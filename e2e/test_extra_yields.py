@@ -6,7 +6,7 @@ hand in comments.
 
 from playwright.sync_api import Page, expect
 
-from recipe_page import choose, set_scale
+from recipe_page import add_to_list, choose, open_list, set_scale
 
 
 def test_another_yield_is_added_in_the_form_shown_and_scaled(page: Page, server):
@@ -62,7 +62,8 @@ def test_another_yield_is_added_in_the_form_shown_and_scaled(page: Page, server)
     expect(page.locator('section.ingredients li.line .amount').first).to_have_text('750 g')
 
     # Onto the list across recipes at that target, where 9 cupcakes are half a batch: 150 g, there after a reload too.
-    page.get_by_role('link', name='Add to list').click()
+    add_to_list(page)
+    open_list(page)
     expect(flour_row).to_contain_text('750 g')
     page.get_by_text('Recipes, scales and units').click()
     page.get_by_text('Scale: makes 45 cupcakes (2.5×)').click()

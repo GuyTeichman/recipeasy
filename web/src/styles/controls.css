@@ -35,12 +35,17 @@
   padding-top: env(safe-area-inset-top);
 }
 
-.late-notices .save-notice {
+/* A notice with a button at its end. */
+.late-notices .save-notice,
+.add-notice.save-notice {
   display: flex;
   gap: 0 0.75rem;
   align-items: center;
   justify-content: space-between;
   margin: 0;
+}
+
+.late-notices .save-notice {
   box-shadow: 0 1px 4px rgb(43 29 23 / 25%);
 }
 
@@ -48,7 +53,8 @@
   margin-top: 0.25rem;
 }
 
-.late-notices p {
+.late-notices p,
+.add-notice p {
   margin: 0;
   overflow-wrap: anywhere;
 }

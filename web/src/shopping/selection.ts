@@ -1,11 +1,12 @@
+import { useMemo, useSyncExternalStore } from 'react';
 import type { CombinedShoppingListIn, DisplayPreference } from '../api/generated/recipeasy.schemas';
 import { isValidScale, isWeightUnit, parseAmount, type Scale, scaleToQuery } from '../recipe/scale';
 
 /**
  * The recipes chosen for one shopping list, each with its own variant and scale. Nothing is stored
  * on the server: the list lives in the page URL (`?r=…&r=…`, so it can be bookmarked or shared),
- * and the last one is remembered in this browser, so the header link and a recipe's "Add to
- * shopping list" carry on from it.
+ * and the last one is remembered in this browser, so the header link opens it, with its count, and a
+ * recipe's "Add to list" adds to it.
  */
 export type Chosen = { recipeId: string; variantId: string | null; scale: Scale | null };
 
@@ -98,8 +99,25 @@ export function addChosen(chosen: Chosen[], added: Chosen): Chosen[] {
   return chosen.length >= MAX_CHOSEN ? chosen : [...chosen, added];
 }
 
+/** The list of this visit, while the browser keeps nothing (storage is off or full). */
+let unsaved: Chosen[] | null = null;
+/** Whether the list was changed off its page (`changedOffPage`). */
+let offPage = false;
+const listeners = new Set<() => void>();
+
+function emit() {
+  for (const listener of listeners) listener();
+}
+
+window.addEventListener('storage', ({ key }) => {
+  if (key !== CHOSEN_KEY && key !== null) return;
+  offPage = true;
+  emit();
+});
+
 /** The list remembered in this browser; empty when none is, or it cannot be read. */
 export function loadChosen(): Chosen[] {
+  if (unsaved !== null) return unsaved;
   try {
     const stored: unknown = JSON.parse(localStorage.getItem(CHOSEN_KEY) ?? '[]');
     return Array.isArray(stored) ? read(stored) : [];
@@ -113,20 +131,81 @@ export function loadChosen(): Chosen[] {
 export function saveChosen(chosen: Chosen[]): void {
   try {
     localStorage.setItem(CHOSEN_KEY, JSON.stringify(chosen.map(encodeChosen)));
+    unsaved = null;
   } catch {
-    // Not remembered; the URL still holds it.
+    unsaved = chosen;
   }
+  offPage = false;
+  emit();
+}
+
+/** Forget the list on this device: another account, or nobody, uses it now (#47). */
+export function forgetChosen(): void {
+  unsaved = null;
+  try {
+    localStorage.removeItem(CHOSEN_KEY);
+  } catch {
+    // Nothing stored.
+  }
+  emit();
+}
+
+/**
+ * Whether the remembered list was changed off the list's page since that last showed it: from a
+ * recipe's page, or in another tab. The list in that page's address is then out of date (#390).
+ */
+export const changedOffPage = (): boolean => offPage;
+
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+};
+const rememberedKey = () => JSON.stringify(loadChosen().map(encodeChosen));
+
+/** The remembered list, kept current as it changes here or in another tab. */
+export function useChosen(): Chosen[] {
+  const key = useSyncExternalStore(subscribe, rememberedKey);
+  return useMemo(() => read(JSON.parse(key) as unknown[]), [key]);
+}
+
+/** A recipe added to the list from its own page, and how many copies like it were there before. */
+export interface AddedCopy {
+  one: Chosen;
+  before: number;
+}
+
+const copiesOf = (one: Chosen, chosen: Chosen[]) =>
+  chosen.filter((other) => encodeChosen(other) === encodeChosen(one)).length;
+
+/** Whether an added copy is on this list still, at the scale it was added at. */
+export const isStillOn = ({ one, before }: AddedCopy, chosen: Chosen[]): boolean =>
+  copiesOf(one, chosen) > before;
+
+/** Add a recipe to the remembered list; null when it is full. */
+export function addToList(one: Chosen): AddedCopy | null {
+  const chosen = loadChosen();
+  const next = addChosen(chosen, one);
+  if (next === chosen) return null;
+  saveChosen(next);
+  offPage = true;
+  return { one, before: copiesOf(one, chosen) };
+}
+
+/** Take an added copy off the remembered list, unless it has gone, or was rescaled there, since. */
+export function undoAdd(added: AddedCopy): void {
+  const chosen = loadChosen();
+  if (!isStillOn(added, chosen)) return;
+  const at = chosen.findLastIndex((other) => encodeChosen(other) === encodeChosen(added.one));
+  saveChosen(chosen.filter((_, index) => index !== at));
+  offPage = true;
 }
 
 /** The page path for a list: /shopping-list?r=…&r=… */
 export function listPath(chosen: Chosen[]): string {
   const params = chosenToParams(chosen, new URLSearchParams()).toString();
   return params ? `/shopping-list?${params}` : '/shopping-list';
-}
-
-/** The path that adds a recipe to the remembered (or current) list: the list page reads `add`. */
-export function addPath(added: Chosen): string {
-  return `/shopping-list?${new URLSearchParams({ add: encodeChosen(added) })}`;
 }
 
 /** The request for a list across the chosen recipes. */

@@ -1,4 +1,4 @@
-import { apiError, checkServer } from '../api/errors';
+import { apiError, checkServer, isRefusal } from '../api/errors';
 import { useCanWrite } from '../auth/session';
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -40,7 +40,7 @@ import {
   yieldWithAside,
 } from '../recipe/format';
 import { baseScale, type Scale, scaleFromParams, scaleToParams, viewParams } from '../recipe/scale';
-import { addPath } from '../shopping/selection';
+import { AddToList } from '../shopping/AddToList';
 import { useUnitPreference } from '../recipe/useUnitPreference';
 import { useWakeLock } from '../recipe/useWakeLock';
 import { useOffline } from '../offline/connection';
@@ -291,26 +291,18 @@ export function RecipeViewPage() {
   return (
     <article className="recipe">
       <header className="recipe-header">
-        <div className="recipe-actions">
-          {/* Onto the list across several recipes, at the scale shown, keeping what is on it already.
-              Not a target in an extra yield that this page could not use: the list could not either. */}
-          {!(extraTarget && view.isError) && (
-            <Link
-              to={addPath({
-                recipeId: recipe.id,
-                variantId: asVariant?.variant.id ?? null,
-                scale,
-              })}
-              state={{ title }}
-              className="button-link"
-            >
-              Add to list
-            </Link>
-          )}
+        <AddToList
+          // Another recipe or variant starts its own.
+          key={page}
+          recipe={{ recipeId: recipe.id, variantId: asVariant?.variant.id ?? null, scale }}
+          yieldUnit={recipe.yield_unit}
+          // Not at a scale this page could not use: the list could not either.
+          offered={!(view.isError && (extraTarget || isRefusal(view.error)))}
+        >
           <MenuButton label="More actions" items={more}>
             <span aria-hidden="true">⋯</span>
           </MenuButton>
-        </div>
+        </AddToList>
         <RecipePhotoButton
           url={recipe.photo_url}
           title={asVariant?.photo_is_base ? recipe.title : title}

@@ -20,7 +20,7 @@ import { forgetChoices } from '../import-review/choices';
 import { signOut } from '../api/generated/recipeasy';
 import { clearOfflineCopy } from '../offline/controller';
 import { MARKS_KEY } from '../shopping/marks';
-import { CHOSEN_KEY } from '../shopping/selection';
+import { forgetChosen } from '../shopping/selection';
 import { onSessionChange, signedOutHere } from './session';
 
 export interface DeviceEnv {
@@ -47,8 +47,8 @@ export function handleSessionChanges(env: DeviceEnv): () => void {
 }
 
 function forgetShoppingList() {
+  forgetChosen();
   try {
-    localStorage.removeItem(CHOSEN_KEY);
     localStorage.removeItem(MARKS_KEY);
   } catch {
     // Nothing stored.

@@ -5,15 +5,18 @@ import { BackupBanner } from './backup/BackupBanner';
 import { useDrafts } from './drafts/start';
 import { LateNoticeLine } from './LateNoticeLine';
 import { OfflineBanner } from './offline/OfflineParts';
+import { useChosen } from './shopping/selection';
+import { plural } from './text';
 import { usePageHeading } from './usePageHeading';
 
 /**
- * The frame around every page: the app name, the main sections (and the drafts on this device, if
- * any) and the settings link, a warning while backups are not working, then the page, which also
+ * The frame around every page: the app name, the main sections (how many recipes are on the shopping
+ * list, and the drafts on this device, if any) and the settings link, a warning while backups are not working, then the page, which also
  * names the browser tab and takes the keyboard focus when it opens.
  */
 export function Layout() {
   const drafts = useDrafts();
+  const onList = useChosen().length;
   // A reader (#47) changes nothing: no importing, no drafts, no backups to worry about.
   const owner = useCanWrite();
   const main = useRef<HTMLElement>(null);
@@ -31,7 +34,15 @@ export function Layout() {
           </NavLink>
           <NavLink to="/search">Search</NavLink>
           {owner && <NavLink to="/imports">Import</NavLink>}
-          <NavLink to="/shopping-list">Shopping</NavLink>
+          <NavLink
+            to="/shopping-list"
+            aria-label={
+              onList === 0 ? undefined : `Shopping, ${plural(onList, 'recipe')} on the list`
+            }
+          >
+            Shopping
+            {onList > 0 && <span className="nav-count">{onList}</span>}
+          </NavLink>
           {/* Only while the device keeps some: they wait there to be uploaded (#106). */}
           {owner && drafts != null && drafts.length > 0 && (
             <NavLink to="/drafts">Drafts ({drafts.length})</NavLink>

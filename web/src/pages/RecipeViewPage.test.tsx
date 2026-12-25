@@ -217,11 +217,6 @@ describe('recipe view', () => {
       'href',
       '/recipes/r1/shopping-list?factor=1.25',
     );
-    // Onto the list across several recipes, at the same scale.
-    expect(screen.getByRole('link', { name: 'Add to list' })).toHaveAttribute(
-      'href',
-      '/shopping-list?add=r1_x1.25',
-    );
   });
 
   it('shows step photos under their step and enlarges one when tapped', async () => {
@@ -1505,7 +1500,7 @@ describe('extra yields (#257)', () => {
     expect(cupcakes).toHaveTextContent('Check the tin size for the new amount');
   });
 
-  it('scales to a target in any yield, kept in the URL, and adds it to the list as it is', async () => {
+  it('scales to a target in any yield, kept in the URL', async () => {
     const fetchMock = stubView((url) =>
       url.searchParams.get('yield_amount') === '36' &&
       url.searchParams.get('yield_unit') === 'cupcakes'
@@ -1537,9 +1532,6 @@ describe('extra yields (#257)', () => {
       'href',
       '/recipes/r1/shopping-list?yield=36&yield_unit=cupcakes',
     );
-    expect(screen.getByRole('link', { name: 'Add to list' }).getAttribute('href')).toMatch(
-      /r1_y36_ucupcakes(&|$)/,
-    );
   });
 
   it('adds no extra-yield target to the list once it is refused, as the list would refuse it too', async () => {
@@ -1552,7 +1544,7 @@ describe('extra yields (#257)', () => {
     );
     renderApp('/recipes/r1?yield=99999&yield_unit=cupcakes');
     expect(await screen.findByText(/cannot be scaled that way/)).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Add to list' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add to list' })).not.toBeInTheDocument();
   });
 
   it('shows a sub-recipe’s extra yields when it is opened in place', async () => {
