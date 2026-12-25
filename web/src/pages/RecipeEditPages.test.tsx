@@ -1787,6 +1787,37 @@ describe('deleting a recipe (#340)', () => {
         expect(screen.getByLabelText('Title')).toHaveValue('Oat bars');
       },
     );
+
+    it('says how each of two ended, the one that failed too (#457)', async () => {
+      const refused = held([409, { detail: HAS_VARIANT }]);
+      const gone = held([204, null]);
+      api({
+        'DELETE /api/recipes/r-soda': () => refused.answered,
+        'GET /api/recipes/r-tart': () => [
+          200,
+          { ...sodaBread(), id: 'r-tart', title: 'Test tart' },
+        ],
+        'GET /api/recipes/r-tart/deletion': () => [200, DELETION],
+        'DELETE /api/recipes/r-tart': () => gone.answered,
+      });
+      vi.spyOn(window, 'confirm').mockReturnValue(true);
+      const { router } = renderApp('/recipes/r-soda/edit');
+      fireEvent.click(await button());
+      expect(await screen.findByRole('button', { name: 'Deleting…' })).toBeInTheDocument();
+      await act(() => router.navigate('/recipes/r-tart/edit'));
+      expect(await screen.findByRole('heading', { name: 'Edit Test tart' })).toBeInTheDocument();
+      fireEvent.click(await button());
+      expect(await screen.findByRole('button', { name: 'Deleting…' })).toBeInTheDocument();
+      await act(() => router.navigate('/recipes/new'));
+      await screen.findByLabelText('Title');
+
+      await refused.send();
+      await gone.send();
+      expect(await screen.findByText('Deleted Test tart.')).toBeInTheDocument();
+      expect(
+        screen.getByText(`Test soda bread: Could not delete it: ${HAS_VARIANT}.`),
+      ).toBeInTheDocument();
+    });
   });
 
   it('is off while offline', async () => {

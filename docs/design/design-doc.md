@@ -213,8 +213,9 @@ A variant is resolved by applying its patch to the base, then resolving each sub
   of the recipe's revision and of exactly the photos, imports and originals listed, those that stay included, so
   if any of them changed since, nothing is deleted (`deletion_changed`). When no answer to the delete comes, the
   page asks the server whether the recipe is still there before saying how it ended. A cook who has gone to
-  another page is not asked and not moved: a delete already sent says there how it ended. A local draft of it on
-  the device stays.
+  another page is not asked and not moved: a delete already sent says there how it ended, each one on a line of its own
+  at the top of the screen, however far the page is scrolled, until it is dismissed or yet another page is opened
+  (#457). A local draft of it on the device stays.
 - A line a patch adds or replaces obeys the same rules as a recipe's own lines, and cannot make the
   variant contain its own base. Saving is also refused if a recipe would contain itself through a variant
   a line chooses (what its patch adds or switches to).

@@ -24,6 +24,35 @@
   background: var(--flag-bg);
 }
 
+/* What ended after its page was left (#457): kept at the top of the screen, over a scrolled page. */
+.late-notices {
+  position: sticky;
+  top: 0;
+  z-index: 6; /* over an open menu */
+  overflow-y: auto;
+  max-height: 40vh; /* several leave the page usable on a phone */
+  margin-bottom: 1rem;
+  padding-top: env(safe-area-inset-top);
+}
+
+.late-notices .save-notice {
+  display: flex;
+  gap: 0 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  box-shadow: 0 1px 4px rgb(43 29 23 / 25%);
+}
+
+.late-notices .save-notice + .save-notice {
+  margin-top: 0.25rem;
+}
+
+.late-notices p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .flags {
   margin: 0.25rem 0 0;
   padding: 0;
