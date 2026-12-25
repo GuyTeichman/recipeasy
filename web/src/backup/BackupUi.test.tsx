@@ -49,7 +49,7 @@ describe('the backup banner', () => {
     expect(banner).toHaveTextContent("The backup folder isn't there");
     expect(banner).toHaveTextContent('Your recipes are not being backed up.');
     fireEvent.click(within(banner).getByRole('link', { name: 'Backup settings' }));
-    expect(await screen.findByRole('heading', { name: 'Backups', level: 2 })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Backups', level: 3 })).toBeInTheDocument();
   });
 
   it('is not shown while backups are ok', async () => {
@@ -187,6 +187,7 @@ describe('backup settings', () => {
     const section = await screen.findByRole('region', { name: 'Backups' });
     await within(section).findByText('Working');
     expect(section).toHaveTextContent('E:\\recipeasy-backups');
+    expect(section).toHaveTextContent(/Last backup: .*2026/);
     expect(section).toHaveTextContent('Backups kept7');
     expect(section).toHaveTextContent('3 files (photos and imports), 183.5 MB in all');
     expect(within(section).queryByText('Last error')).toBeNull();
@@ -223,7 +224,7 @@ describe('backup settings', () => {
     expect(within(section).queryByText('Last error')).toBeNull();
   });
 
-  it('explains how to turn backups on when they are not set up', async () => {
+  it('says plainly that backups are not set up, and how in the fold for the server', async () => {
     fakeApi({
       'GET /api/backup/status': () => [
         200,
@@ -242,8 +243,13 @@ describe('backup settings', () => {
 
     const section = await screen.findByRole('region', { name: 'Backups' });
     await within(section).findByText('Not set up');
-    expect(section).toHaveTextContent('RECIPEASY_BACKUP_DIR');
+    expect(section).toHaveTextContent('Your recipes are not being backed up.');
+    expect(section).not.toHaveTextContent('RECIPEASY_BACKUP_DIR');
     expect(within(section).queryByRole('button')).toBeNull();
+    const fold = screen.getByText('Details for whoever runs the server').closest('details')!;
+    expect(fold).toHaveTextContent(
+      'set RECIPEASY_BACKUP_DIR to a folder on a second drive (for example E:\\recipeasy-backups)',
+    );
   });
 
   it('shows the off-site copy and its error', async () => {

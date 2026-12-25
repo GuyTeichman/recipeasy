@@ -79,7 +79,7 @@ describe('the kitniyot setting (#339)', () => {
   it('says it is working while the server recalculates, and takes no second choice', async () => {
     let answer: (answer: Answer) => void = () => undefined;
     let on = true;
-    fakeApi({
+    const calls = fakeApi({
       [`GET ${PATH}`]: () => [200, { on }],
       [`PUT ${PATH}`]: () => new Promise<Answer>((resolve) => (answer = resolve)),
     });
@@ -91,7 +91,11 @@ describe('the kitniyot setting (#339)', () => {
     );
     // Not shown as chosen before the server has done it.
     expect(found.getByRole('radio', { name: EXCLUDE })).toBeChecked();
-    expect(found.getByRole('radio', { name: EXCLUDE })).toBeDisabled();
+    // Not disabled either, which would drop the keyboard's focus (#477): a second choice is ignored.
+    expect(found.getByRole('radio', { name: ALLOW })).toBeEnabled();
+    fireEvent.click(found.getByRole('radio', { name: ALLOW }));
+    expect(found.getByRole('radio', { name: EXCLUDE })).toBeChecked();
+    expect(calls.filter((call) => call.method === 'PUT')).toHaveLength(1);
 
     on = false;
     answer([200, { on }]);

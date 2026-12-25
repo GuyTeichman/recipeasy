@@ -21,8 +21,9 @@ silently left alone:
   ``ingredient.leavening``), never guessed from the line's name. The list is a required argument
   so a caller cannot skip the check by omission;
 - the tin size, which stays as written;
-- every step, which stays as written: times, heat and pan sizes may live only in its text (an amount
-  a step takes of a line, "reserve 120 g", scales with the line; a fraction of it stays that fraction).
+- a step that says a time, a heat or an amount, in its text or its own fields (``step_checks``): it stays as
+  written (an amount a step takes of a line, its portion, scales with the line; a fraction of it stays that
+  fraction). A step that says none of these reads the same at any scale, and is not flagged.
 
 A sub-recipe line is scaled like any other: a multiple ("2 x sponge", however spelled, or a bare
 number: see ``recipe.takes_multiple``) is multiplied by the factor (it is not a count, so 2.5x is
@@ -69,6 +70,7 @@ from recipeasy.domain.recipe import (
     same_measure,
     takes_multiple,
 )
+from recipeasy.domain.step_checks import says_time_heat_or_amount
 from recipeasy.domain.units import Dimension, Quantity, UnitError, UnknownUnitError, convert, get_unit
 
 __all__ = [
@@ -147,7 +149,7 @@ class FlagReason(StrEnum):
     LEAVENING = 'leavening'  # scaled, but leavening does not scale linearly
     UNREADABLE_RANGE = 'unreadable_range'  # scaled, but the typed range's low end is unreadable or above its high end
     TIN_SIZE = 'tin_size'  # unchanged: a bigger batch needs a bigger or another tin
-    STEP_NEEDS_REVIEW = 'step_needs_review'  # unchanged: times, heat or text amounts may not fit the new batch
+    STEP_NEEDS_REVIEW = 'step_needs_review'  # unchanged: its times, heat or text amounts may not fit the new batch
     # On a sub-recipe line: no factor can be worked out from it (or it has no quantity, and its recipe is
     # scaled), so its sub-recipe is shown unscaled
     UNKNOWN_SUB_RECIPE_FACTOR = 'unknown_sub_recipe_factor'
@@ -280,7 +282,11 @@ def scale(recipe: Recipe, factor: float, *, leavening_ingredient_ids: Collection
             flags.append(ScalingFlag(FlagTarget.EXTRA_YIELD, recipe.id, FlagReason.FRACTIONAL_COUNT, index))
         if extra.tin is not None:
             flags.append(ScalingFlag(FlagTarget.EXTRA_YIELD, recipe.id, FlagReason.TIN_SIZE, index))
-    flags.extend(ScalingFlag(FlagTarget.STEP, step.id, FlagReason.STEP_NEEDS_REVIEW) for step in recipe.steps)
+    flags.extend(
+        ScalingFlag(FlagTarget.STEP, step.id, FlagReason.STEP_NEEDS_REVIEW)
+        for step in recipe.steps
+        if says_time_heat_or_amount(step)
+    )
     # Each line's own ratio, not the factor, so a step's amount of a line always moves exactly as the line did.
     ratios = {
         old.id: new.quantity / old.quantity

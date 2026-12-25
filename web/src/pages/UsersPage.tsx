@@ -13,6 +13,7 @@ import {
 import type { UserAccountOut, UserCreateRole } from '../api/generated/recipeasy.schemas';
 import { accountErrorText } from '../auth/messages';
 import { setSession } from '../auth/session';
+import { ServerDetails } from './SettingsParts';
 
 const ROLE_HINTS: Record<UserCreateRole, string> = {
   owner: 'Owner: everything, accounts included',
@@ -40,9 +41,15 @@ export function UsersPage() {
       <h1>Accounts</h1>
       <p className="muted">
         Everyone shares one library. An owner can change everything; a reader can read, search and
-        make shopping lists. A forgotten password is reset here, or with{' '}
-        <code>recipeasy-user passwd</code> on the server.
+        make shopping lists. A forgotten password is reset here.
       </p>
+      <ServerDetails>
+        <p>
+          A forgotten password can also be reset on the server, with{' '}
+          <code>recipeasy-user passwd &lt;username&gt;</code>: the way back in when no owner can
+          sign in.
+        </p>
+      </ServerDetails>
       {accounts.data !== undefined && accounts.isError && (
         <p role="alert" className="inline-error">
           Could not reload the accounts: showing them as last loaded.
@@ -155,17 +162,6 @@ function AccountRow({ account }: { account: UserAccountOut }) {
         <button type="button" disabled={busy} onClick={() => setResetting(!resetting)}>
           Reset password
         </button>
-        <button
-          type="button"
-          className="danger"
-          disabled={busy}
-          onClick={() => {
-            if (window.confirm(`Delete ${name}'s account? They are signed out everywhere.`))
-              remove.mutate({ userId: account.id });
-          }}
-        >
-          Delete
-        </button>
       </p>
       {resetting && (
         <form onSubmit={reset} className="account-reset">
@@ -191,6 +187,20 @@ function AccountRow({ account }: { account: UserAccountOut }) {
           {accountErrorText(error)}
         </p>
       )}
+      {/* Apart from the other buttons, so a slip of the finger on Reset password cannot reach it (#389). */}
+      <p className="account-delete">
+        <button
+          type="button"
+          className="danger"
+          disabled={busy}
+          onClick={() => {
+            if (window.confirm(`Delete ${name}'s account? They are signed out everywhere.`))
+              remove.mutate({ userId: account.id });
+          }}
+        >
+          Delete account
+        </button>
+      </p>
     </li>
   );
 }

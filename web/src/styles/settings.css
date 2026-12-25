@@ -1,9 +1,95 @@
 /* ---- settings and backup ---- */
 
-.settings-section fieldset {
+.settings-section fieldset,
+.settings-row fieldset {
   margin: 0;
   padding: 0;
   border: none;
+}
+
+/* Settings in groups (#389): a card per group, a row per setting, its control beside it on a wide
+   screen and under it on a phone. */
+.settings-group {
+  margin: 1.25rem 0;
+  padding: 0 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--card);
+}
+.settings-group > h2 {
+  margin: 0;
+  padding: 0.875rem 0 0.5rem;
+}
+.settings-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem 1.5rem;
+  padding: 0.875rem 0;
+  border-top: 1px solid var(--line);
+}
+.settings-group > h2 + .settings-row {
+  border-top: none;
+  padding-top: 0.25rem;
+}
+.settings-row h3 {
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--ink);
+}
+.settings-row h4 {
+  margin: 0.75rem 0 0.25rem;
+  font-size: 1rem;
+}
+.settings-line p,
+.settings-row-control > p,
+.settings-row-more > p {
+  margin: 0.25rem 0 0;
+}
+.settings-row-more > :first-child {
+  margin-top: 0;
+}
+.settings-row-control .settings-choice {
+  padding: 0.25rem 0;
+}
+@media (min-width: 40rem) {
+  .settings-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .settings-row.choices {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .settings-row-control {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+  .settings-row.choices .settings-row-control {
+    justify-self: stretch;
+  }
+  .settings-row-more {
+    grid-column: 1 / -1;
+  }
+}
+.server-details {
+  margin: 0 0 1rem;
+}
+/* In a group's card, the fold runs the card's width under its last row. */
+.settings-group > .server-details {
+  margin: 0 -1rem;
+  padding: 0 1rem;
+  border-top: 1px solid var(--line);
+}
+.server-details summary {
+  padding: 0.625rem 0; /* a comfortable touch target, keeping the disclosure triangle */
+  color: var(--muted);
+  cursor: pointer;
+}
+.server-details p {
+  margin: 0.25rem 0 0.75rem;
+  overflow-wrap: anywhere; /* a variable name or a path can be wider than a phone */
 }
 
 .backup-banner {
@@ -109,6 +195,21 @@
 .change-password {
   max-width: 24rem;
 }
+.account-form .field {
+  max-width: 24rem;
+}
+/* Like the app's other inputs (#389): the browser's default ones are thin and low on a phone. */
+.account-form .field input,
+.account-form .field select {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.375rem 0.5rem;
+  border: 1px solid var(--muted);
+  border-radius: 0.5rem;
+  font: inherit;
+  color: var(--ink);
+  background: #fff;
+}
 .sign-out-warning .actions {
   display: flex;
   gap: 0.5rem;
@@ -153,6 +254,12 @@
 .account-form button.danger {
   border-color: #9b2c1f;
   color: #9b2c1f;
+}
+/* Delete stands apart from Reset password and the rest, so it is not pressed by a slip (#389). */
+.account-delete {
+  margin: 0.75rem 0 0;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
 }
 .account-reset {
   margin-top: 0.75rem;

@@ -35,6 +35,7 @@ Settings go in the `.env` file at the root of the host's checkout. It is gitigno
 | `RECIPEASY_DATA_DIR` | `./data` | The library: database, photos, import originals. |
 | `RECIPEASY_HOST` | `127.0.0.1` | Where to listen. Change it only for the [mkcert fallback](#fallback-mkcert-no-tailscale). |
 | `RECIPEASY_PORT` | `8000` | The port. |
+| `RECIPEASY_ALLOWED_HOSTS` | unset | Names of your own to answer to over plain HTTP, separated by commas. Seldom needed: see [below](#names-it-answers-to). |
 | `RECIPEASY_WEB_DIR` | `./web/dist` | The built web app. Empty: serve the API only. |
 | `RECIPEASY_TLS_CERT`, `RECIPEASY_TLS_KEY` | unset | The certificate and key for the mkcert fallback. Set both or neither. |
 | `RECIPEASY_REQUIRE_LOGIN` | `0` | `1`: refuse to start while no account exists. See [Accounts and sign-in](#accounts-and-sign-in). |
@@ -48,6 +49,18 @@ doesn't accept it from anyone else. This is fixed in code. `FORWARDED_ALLOW_IPS`
 
 Any other proxy in front must pass the browser's original `Host` header, as `tailscale serve` does. nginx replaces it unless
 told `proxy_set_header Host $http_host;`, and then every save is refused as coming from another site.
+
+### Names it answers to
+
+A web page can point a name of its own at your machine and so pass for Recipeasy in your browser. So Recipeasy refuses
+a name it doesn't know, with the message "Recipeasy does not answer to the name …" (status 400). Nothing on this page needs a
+setting for it. It answers to `localhost`, any IP address, a machine name without dots, and names ending in `.ts.net`,
+`.local`, `.home.arpa` or `.internal`; to any name through a proxy that listens on another port than Recipeasy's; and to
+any name at all with the mkcert fallback, where the browser checks the name against the certificate. If you open it
+over plain HTTP, on its own port, under another name (`http://recipes.example.com:8321`), put that name in
+`RECIPEASY_ALLOWED_HOSTS` (`recipes.example.com`, without `http://` or the port) and restart it. The same goes for a
+proxy in front of a Recipeasy that itself runs on port 80: the browser's address then names no port, which reads as
+Recipeasy's own.
 
 ## The log
 
@@ -244,7 +257,7 @@ from its next request on, every page asks you to sign in. Open the app and sign 
 the PC (<http://127.0.0.1:8321>) and on the phone (`https://<machine>.<tailnet>.ts.net`). Start-up's log line says
 which mode is on ("Sign-in required: 1 account(s)", or "No accounts").
 
-**More accounts:** an owner adds them on the app's Users page (Settings → Accounts → Manage accounts), which also
+**More accounts:** an owner adds them on the app's Users page (Settings → You → Manage accounts), which also
 changes roles, disables an account, resets a forgotten password and shows which accounts are signed in where. A
 lost phone: disable its account or reset its password there, and every device of that account is signed out at once.
 The same on the terminal:
@@ -274,7 +287,7 @@ normally keep only over HTTPS. Chrome, Edge and Firefox treat `http://127.0.0.1`
 so signing in there works (checked on Chromium 145 and Firefox 146). Safari doesn't, which only matters on a Mac
 host. Sign-in over plain HTTP from another machine is refused, so a password never crosses the network unencrypted.
 
-**Phones and the offline copy.** Signing out (Settings → Account) deletes the device's offline copy and the
+**Phones and the offline copy.** Signing out (Settings → You → Sign out) deletes the device's offline copy and the
 account's drafts, after a warning if any draft isn't uploaded yet: upload them first from the Drafts page. If a phone
 is lost, reset its account's password with `recipeasy-user passwd` (or disable the account): the phone's session
 ends, and the first time the app reaches the server again it deletes its offline copy. A phone that never comes back

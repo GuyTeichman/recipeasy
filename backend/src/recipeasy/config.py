@@ -1,11 +1,11 @@
 import re
 from decimal import Decimal
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 from urllib.parse import urlsplit
 
 from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 if TYPE_CHECKING:
     from recipeasy.domain.extractor import Price
@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     # phone (docs/deploy.md). 0.0.0.0 is for the mkcert fallback, with TLS set below.
     host: str = '127.0.0.1'
     port: int = 8000
+    # Names of your own the server also answers to (#356), separated by commas. Seldom needed: api/host_check.py says
+    # which names are answered without it.
+    allowed_hosts: Annotated[tuple[str, ...], NoDecode] = ()
     # The built web app (`npm run build`, or the release's web archive), served beside the API. Empty: API only.
     web_dir: Path | None = REPO_ROOT / 'web' / 'dist'
     # The mkcert fallback (docs/deploy.md): serve HTTPS directly with this certificate and key. Both or neither.
@@ -87,6 +90,20 @@ class Settings(BaseSettings):
         if isinstance(value, SecretStr):
             value = value.get_secret_value()
         return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator('allowed_hosts', mode='before')
+    @classmethod
+    def _plain_host_names(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        names = [name.strip().lower().removesuffix('.') for name in value.split(',') if name.strip()]
+        for name in names:
+            if not re.fullmatch(r'[a-z0-9._-]+', name):
+                raise ValueError(
+                    f'RECIPEASY_ALLOWED_HOSTS takes plain names separated by commas, such as recipes.example.com, '
+                    f'without https:// or a port: not {name}'
+                )
+        return tuple(names)
 
     @field_validator('data_dir')
     @classmethod

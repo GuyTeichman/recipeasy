@@ -206,7 +206,7 @@ Without it, the copy on Drive can't be read by anyone, including you.
    RECIPEASY_OFFSITE_PASSWORD_FILE=C:\recipeasy-secrets\restic-password.txt
    ```
 
-   Leave both unset to turn the off-site copy off. Settings → Backups shows the off-site copy's
+   Leave both unset to turn the off-site copy off. Settings → Imports and backups → Backups shows the off-site copy's
    last upload, last check and last error. To try it straight away, use **Back up now**.
 
 **How it behaves:**
