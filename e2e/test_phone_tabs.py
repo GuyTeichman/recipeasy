@@ -116,3 +116,59 @@ def test_moving_between_places_with_the_tab_bar_and_putting_off_the_backup_notic
     # On paper there is no tab bar: the header's links stay in their row.
     page.emulate_media(media='print')
     assert page.locator('.app-nav').evaluate('nav => getComputedStyle(nav).position') == 'static'
+
+
+def long_recipe(api) -> str:
+    """An invented recipe of 14 seeded ingredients: its shopping list runs well past one screen."""
+    seeded = [item['id'] for item in api.get('/api/ingredients').json()][:14]
+    lines = [{'ingredient_id': item, 'quantity_text': '50 g', 'unit': 'g'} for item in seeded]
+    response = api.post('/api/recipes', json={'title': 'Invented pantry loaf', 'lines': lines})
+    assert response.status_code == 201, response.text
+    return response.json()['id']
+
+
+def test_tabbing_down_a_long_list_keeps_the_focus_above_the_tab_bar(page: Page, server):
+    recipe = long_recipe(server.api)
+    page.goto(f'{server.url}/shopping-list?r={recipe}')
+    expect(page.get_by_role('heading', level=1)).to_have_text('Shopping list')
+    top_of_bar = box(page.get_by_role('navigation', name='Main'))['y']
+    page.locator('main a').first.focus()
+    seen = 0
+    # Down the page to its end, where the focus leaves the page.
+    while page.evaluate('document.activeElement !== document.body'):
+        bottom = page.evaluate('document.activeElement.getBoundingClientRect().bottom')
+        assert bottom <= top_of_bar, page.evaluate('document.activeElement.outerHTML')
+        page.keyboard.press('Tab')
+        seen += 1
+        assert seen < 200
+    assert seen > 20  # well past the first screen
+
+
+def test_large_text_on_a_small_phone(page: Page, server):
+    """At 320 px with the text at twice its size: nothing off the screen, no labels over each other, and the end of a
+    page still scrolls clear of the bar, however tall the bar grows."""
+    recipe = long_recipe(server.api)
+    page.set_viewport_size({'width': 320, 'height': 640})
+    page.add_init_script(
+        "document.addEventListener('DOMContentLoaded', () => { document.documentElement.style.fontSize = '200%'; })"
+    )
+    page.goto(f'{server.url}/shopping-list?r={recipe}')
+    expect(page.get_by_role('heading', level=1)).to_have_text('Shopping list')
+    settings = box(page.get_by_role('link', name='Settings', exact=True))
+    assert settings['x'] + settings['width'] <= 320
+    # The header and the bar fit the screen (the list's own controls are another matter).
+    for frame in ('.app-header', '.app-nav'):
+        assert page.locator(frame).evaluate('e => e.scrollWidth <= 320 && e.getBoundingClientRect().right <= 320')
+
+    tabs = page.get_by_role('navigation', name='Main').get_by_role('link')
+    boxes = [box(tabs.nth(i)) for i in range(tabs.count())]
+    for left, right in zip(boxes, boxes[1:], strict=False):
+        assert left['x'] + left['width'] <= right['x'] + 0.5
+    for i in range(tabs.count()):
+        # Each label fits in its tab, broken over lines if it must.
+        assert tabs.nth(i).evaluate('a => a.scrollWidth <= a.clientWidth && a.scrollHeight <= a.clientHeight')
+
+    page.mouse.wheel(0, 50_000)
+    page.wait_for_function('window.scrollY + innerHeight >= document.documentElement.scrollHeight - 1')
+    last = page.locator('main p').last
+    assert box(last)['y'] + box(last)['height'] <= box(page.get_by_role('navigation', name='Main'))['y']

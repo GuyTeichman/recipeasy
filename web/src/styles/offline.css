@@ -4,6 +4,7 @@
 .offline-banner {
   margin: 0;
   padding: 0.5rem 1rem;
+  padding-inline: max(1rem, env(safe-area-inset-left)) max(1rem, env(safe-area-inset-right));
   border-bottom: 1px solid #1f3b4d;
   color: #fff;
   background: #2c4a5e;
