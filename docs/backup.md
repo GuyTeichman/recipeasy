@@ -98,7 +98,17 @@ or off-site, can't be hidden at all.
 | failing | The last attempt failed; the reason is shown, e.g. "The backup folder isn't there (E:\recipeasy-backups not found). Is the backup drive connected?" | Fix the cause (connect the drive, free space), then **Back up now**. Otherwise the next hourly check retries. |
 | incomplete | The backup was made and can be restored, but a photo or import original was already missing from the data folder. The banner names the recipe; Settings also names the file. | Copy the file back from an older backup's `photos` or `imports` folder, or upload the photo again, or remove it. Then **Back up now**. Until then, the newest backup that holds the file is kept, however old. |
 | stale | No successful backup for 48 hours, or none yet | Check that Recipeasy is running and the drive is connected. |
-| not_configured | `RECIPEASY_BACKUP_DIR` isn't set | Set it (above). |
+| not_configured | `RECIPEASY_BACKUP_DIR` isn't set | Set it (above). Settings still shows the last backup and its error, if backups were set up before. |
+
+The page and the banner say a failure in plain words; the server log, and `recipeasy-backup` on the terminal,
+also name the setting. The usual ones:
+
+| The page says | What to do |
+|---|---|
+| The backup folder is on the same drive (volume) as the data … Choose a folder on a second drive. | Set `RECIPEASY_BACKUP_DIR` to a folder on a second drive, or set `RECIPEASY_BACKUP_ALLOW_SAME_DEVICE=1` to allow it (see *Only one drive* above). |
+| The off-site copy is half set up: it needs both a repository and a password file. | Set both `RECIPEASY_OFFSITE_REPO` and `RECIPEASY_OFFSITE_PASSWORD_FILE` ([The off-site copy](#the-off-site-copy-google-drive-encrypted)). |
+| The off-site password file must be set as an absolute path … / is inside the Recipeasy code folder / isn't there. | Point `RECIPEASY_OFFSITE_PASSWORD_FILE` at the file by its full path, outside the code folder. |
+| restic isn't installed on the server … / there's no restic repository there yet … | Install restic, or create the repository once with `restic init` (*One-time setup* below). |
 
 The status is kept in `backup-status.json` in the data folder. The server log has the full details
 of any failure.

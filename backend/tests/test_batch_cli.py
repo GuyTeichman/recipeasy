@@ -217,6 +217,19 @@ def test_a_refused_key_stops_the_run_and_leaves_the_rest_for_later(data_dir, car
     assert 'Stopped: The API key was refused; check RECIPEASY_LLM_API_KEY. 2 item(s) left' in out
 
 
+def test_a_run_without_credentials_stops_naming_the_setting_for_whoever_runs_it(data_dir, cards):
+    (cards / 'empty.pdf').unlink()
+    (cards / 'renamed.jpg').unlink()
+    missing = ExtractionFailedError('auth', 'No credentials on the server', for_server='Set RECIPEASY_INVENTED_KEY')
+    model = FakeExtractor(replies=[missing])
+
+    code, out = run(data_dir, '--folder', str(cards), '--extract', library=library(model))
+
+    assert code == 1
+    # The terminal is the server's: it gets the exact setting, not the page's plain words.
+    assert 'Stopped: Set RECIPEASY_INVENTED_KEY. 2 item(s) left' in out
+
+
 def test_a_busy_model_is_waited_for_once_as_told(data_dir, cards):
     (cards / 'empty.pdf').unlink()
     (cards / 'renamed.jpg').unlink()

@@ -30,6 +30,8 @@ export function SettingsGroup({
  * One setting: its name, a short line saying what it does or how it stands, and its control
  * (beside the text on a wide screen, under it on a phone). `children` go under both, full width.
  * `choices` gives the control half the row, for radio buttons whose explanations must stay visible.
+ * A plain element under its heading, not a region: the groups are the page's landmarks, and a
+ * region per row would add some fifteen more for a screen reader to wade through.
  */
 export function SettingsRow({
   headingId,
@@ -48,17 +50,12 @@ export function SettingsRow({
   control?: ReactNode;
   choices?: boolean;
   id?: string;
-  sectionRef?: Ref<HTMLElement>;
+  sectionRef?: Ref<HTMLDivElement>;
   headingRef?: Ref<HTMLHeadingElement>;
   children?: ReactNode;
 }) {
   return (
-    <section
-      ref={sectionRef}
-      id={id}
-      aria-labelledby={headingId}
-      className={choices ? 'settings-row choices' : 'settings-row'}
-    >
+    <div ref={sectionRef} id={id} className={choices ? 'settings-row choices' : 'settings-row'}>
       <div className="settings-row-text">
         <h3 id={headingId} ref={headingRef} tabIndex={headingRef === undefined ? undefined : -1}>
           {name}
@@ -67,7 +64,7 @@ export function SettingsRow({
       </div>
       {control !== undefined && <div className="settings-row-control">{control}</div>}
       {children !== undefined && <div className="settings-row-more">{children}</div>}
-    </section>
+    </div>
   );
 }
 

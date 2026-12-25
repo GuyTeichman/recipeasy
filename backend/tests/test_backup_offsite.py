@@ -247,23 +247,26 @@ def test_an_off_site_success_clears_the_failure(data_dir, backup_dir, password_f
     assert offsite_status['last_success_at'] == '2026-12-19T03:00:00Z'
 
 
-def test_a_missing_password_file_fails_without_running_restic(data_dir, backup_dir, tmp_path):
+def test_a_missing_password_file_fails_without_running_restic(data_dir, backup_dir, tmp_path, caplog):
     restic = FakeRestic()
     missing = tmp_path / 'nowhere' / 'password.txt'
     backups = service(data_dir, backup_dir, remote_for(missing, restic))
     assert backups.run() is True
     assert restic.calls == []
-    assert backups.status()['offsite']['last_error'] == (
-        "The off-site password file set in RECIPEASY_OFFSITE_PASSWORD_FILE isn't there."
-    )
+    # Plain words for Settings and the banner; the setting's name in the log only.
+    assert backups.status()['offsite']['last_error'] == "The off-site password file isn't there."
+    assert "The off-site password file set in RECIPEASY_OFFSITE_PASSWORD_FILE isn't there." in caplog.text
 
 
-def test_a_relative_password_file_is_refused(data_dir, backup_dir):
+def test_a_relative_password_file_is_refused(data_dir, backup_dir, caplog):
     restic = FakeRestic()
     backups = service(data_dir, backup_dir, remote_for(Path('restic-password.txt'), restic))
     assert backups.run() is True
     assert restic.calls == []
-    assert 'absolute path' in backups.status()['offsite']['last_error']
+    assert backups.status()['offsite']['last_error'] == (
+        'The off-site password file must be set as an absolute path, outside the Recipeasy code folder.'
+    )
+    assert 'RECIPEASY_OFFSITE_PASSWORD_FILE must be an absolute path' in caplog.text
 
 
 def test_a_password_file_inside_the_code_folder_is_refused(data_dir, backup_dir, tmp_path, monkeypatch):
@@ -275,17 +278,21 @@ def test_a_password_file_inside_the_code_folder_is_refused(data_dir, backup_dir,
     backups = service(data_dir, backup_dir, remote_for(repo / 'password.txt', restic))
     assert backups.run() is True
     assert restic.calls == []
-    assert 'inside the Recipeasy code folder' in backups.status()['offsite']['last_error']
+    assert backups.status()['offsite']['last_error'] == (
+        'The off-site password file is inside the Recipeasy code folder. Keep it elsewhere, and a copy in a '
+        'password manager.'
+    )
 
 
-def test_only_one_of_the_two_settings_is_a_failure(data_dir, backup_dir):
+def test_only_one_of_the_two_settings_is_a_failure(data_dir, backup_dir, caplog):
     restic = FakeRestic()
     backups = service(data_dir, backup_dir, Offsite(REPO, None, runner=restic))
     assert backups.run() is True
     assert restic.calls == []
     assert backups.status()['offsite']['last_error'] == (
-        'The off-site copy needs both RECIPEASY_OFFSITE_REPO and RECIPEASY_OFFSITE_PASSWORD_FILE.'
+        'The off-site copy is half set up: it needs both a repository and a password file.'
     )
+    assert 'The off-site copy needs both RECIPEASY_OFFSITE_REPO and RECIPEASY_OFFSITE_PASSWORD_FILE.' in caplog.text
 
 
 def test_a_failed_local_backup_uploads_nothing(tmp_path, data_dir, password_file):
@@ -321,7 +328,7 @@ def test_an_off_site_copy_never_made_is_stale(data_dir, backup_dir, password_fil
         (
             'Fatal: unable to open config file: Stat: file does not exist\nIs there a repository at the following '
             'location?\nrclone:gdrive:recipeasy\n',
-            "there's no restic repository there yet; create it once with `restic init` (see docs/backup.md).",
+            "there's no restic repository there yet; whoever runs the server creates it once.",
         ),
         (
             'Fatal: wrong password or no key found\n',
@@ -338,8 +345,22 @@ def test_restic_complaints_read_as_one_line_for_the_cook(stderr, reason):
 
 def test_without_restic_installed_the_reason_says_so(monkeypatch):
     monkeypatch.setattr(shutil, 'which', lambda name: None)
-    with pytest.raises(OffsiteError, match="restic isn't installed"):
+    with pytest.raises(OffsiteError) as raised:
         offsite.run_restic(['version'], env={}, timeout=10)
+    assert str(raised.value) == "restic isn't installed on the server (not found on PATH)."
+    assert raised.value.for_server == "restic isn't installed (not found on PATH). See docs/backup.md."
+
+
+def test_a_missing_repository_is_said_plainly_and_with_the_command_in_the_log(
+    data_dir, backup_dir, password_file, caplog
+):
+    restic = FakeRestic(backup='Fatal: unable to open config file\nIs there a repository at the following')
+    backups = service(data_dir, backup_dir, remote_for(password_file, restic))
+    assert backups.run() is True
+    assert backups.status()['offsite']['last_error'] == (
+        "The off-site upload failed: there's no restic repository there yet; whoever runs the server creates it once."
+    )
+    assert 'create it once with `restic init` (see docs/backup.md)' in caplog.text
 
 
 def test_a_failed_weekly_check_still_records_the_upload(data_dir, backup_dir, password_file):

@@ -100,7 +100,10 @@ def test_one_that_cannot_be_used_says_why_and_the_other_stays(client, pc):
     assert local['problem'].startswith('Ollama is not running on this PC')
     pc.models = ['invented:latest']
     problem = listed(client, fresh=True)[1]['problem']
-    assert problem.startswith(f'Neither {EYES} nor {WORDS} is on this PC') and 'in Settings' in problem
+    assert problem == (
+        f'Neither {EYES} nor {WORDS} is on this PC: choose others in Settings, or whoever runs the server can install '
+        'them'
+    )
     pc.models = [EYES]  # it reads pictures, and does the other's work
     [_, local] = listed(client, fresh=True)
     assert (local['problem'], local['note']) == (
@@ -115,8 +118,8 @@ def test_without_the_picture_model_the_text_model_still_reads_text_and_suggests_
     [_, local] = listed(client)
     assert (local['problem'], local['note']) == (None, None)
     assert local['picture_problem'] == (
-        f'The model {EYES}, which reads pictures and scans, is not on this PC: choose another in Settings, or run '
-        f'`ollama pull {EYES}`'
+        f'The model {EYES}, which reads pictures and scans, is not on this PC: choose another in Settings, or '
+        'whoever runs the server can install it'
     )
     job = client.post('/api/imports/text', json={'text': 'An invented honey cake.'}).json()['id']
     out = client.post(f'/api/imports/{job}/extract', params={'reader': 'ollama', 'replace': True})
@@ -159,7 +162,11 @@ def test_a_reading_or_a_tag_run_must_say_which_reader(client, pc):
 def test_claude_without_credentials_says_so_and_nothing_is_sent(client, pc):
     pc.key = None
     claude, local = listed(client)
-    assert 'ant auth login' in claude['problem'] and local['problem'] is None
+    # Shown on Settings as "Not usable now: …": no setting or command in it (they are in the page's fold).
+    assert claude['problem'] == (
+        'No Claude credentials on the server: whoever runs it can sign in to Claude again or give it a key'
+    )
+    assert local['problem'] is None
     assert pc.claude_asked == []
 
 

@@ -227,7 +227,7 @@ class DatabaseLibrary(Library):
         try:
             self.extractor = (extractor or Readers(settings).get(conn, reader)) if extract else None
         except ExtractionFailedError as exc:
-            raise batch_import.StopRun(str(exc)) from exc
+            raise batch_import.StopRun(exc.for_server) from exc
         if extract and self.extractor is None:
             raise batch_import.StopRun('model extraction is off: set RECIPEASY_EXTRACT_PROVIDER to use --extract')
         # One extraction at a time in this process; the run is sequential, so it is never contended here. Across
@@ -319,8 +319,8 @@ class DatabaseLibrary(Library):
         except model_budget.BudgetExceededError as exc:  # the month's cap: every further call would be refused
             raise batch_import.StopRun(str(exc)) from exc
         except ExtractionFailedError as exc:
-            if exc.kind == 'auth':  # every further call would be refused too
-                raise batch_import.StopRun(str(exc)) from exc
+            if exc.kind == 'auth':  # every further call would be refused too; the terminal is the server's
+                raise batch_import.StopRun(exc.for_server) from exc
             raise
 
     def _extract_job(self, job_id: str) -> model_extraction.Extracted:

@@ -96,13 +96,17 @@ class ExtractionFailedError(Exception):
     """The provider could not answer: unavailable, unreachable, busy, the key refused, or another failure. The job is
     untouched.
 
-    str() is the reason in plain words, never the key or the document.
+    str() is the reason in plain words, never the key or the document: Settings and an import show it. `for_server`
+    is the same with the exact setting or command, for whoever runs the server (a command's output, the log).
     """
 
-    def __init__(self, kind: FailureKind, message: str, *, retry_after_s: int | None = None) -> None:
+    def __init__(
+        self, kind: FailureKind, message: str, *, retry_after_s: int | None = None, for_server: str | None = None
+    ) -> None:
         super().__init__(message)
         self.kind = kind
         self.retry_after_s = retry_after_s
+        self.for_server = for_server or message
 
 
 @dataclass(frozen=True)

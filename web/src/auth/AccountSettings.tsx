@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { type FormEvent, useId, useState } from 'react';
+import { type FormEvent, type ReactNode, useId, useState } from 'react';
 import { apiError } from '../api/errors';
 import { useChangePassword } from '../api/generated/recipeasy';
 import { useDrafts } from '../drafts/start';
@@ -8,16 +8,17 @@ import { deleteVisibleDrafts } from '../drafts/store';
 import { signOutHere } from './device';
 import { useSession } from './session';
 
-/** Settings' rows for the account once accounts exist (#47): who is signed in, signing out, the password. */
+/**
+ * Settings' rows for the account once accounts exist (#47): who is signed in with the Sign out button
+ * beside it, and the password.
+ */
 export function AccountSettings() {
   const session = useSession();
   if (session.user === null) return null;
   return (
     <>
-      <SettingsRow
-        headingId="account-heading"
-        name="Account"
-        line={
+      <Account
+        who={
           <p>
             Signed in as <strong>{session.user.username}</strong> (
             {session.user.role === 'owner'
@@ -27,7 +28,6 @@ export function AccountSettings() {
           </p>
         }
       />
-      <SignOut />
       <SettingsRow
         headingId="password-heading"
         name="Password"
@@ -39,7 +39,8 @@ export function AccountSettings() {
   );
 }
 
-function SignOut() {
+/** Who is signed in, and signing out, which first asks while this device holds unsent drafts. */
+function Account({ who }: { who: ReactNode }) {
   const queryClient = useQueryClient();
   const drafts = useDrafts();
   const [confirming, setConfirming] = useState(false);
@@ -61,55 +62,54 @@ function SignOut() {
     }
   };
 
-  const line = (
-    <p className="muted">
-      Signing out deletes this device&apos;s offline copy and its drafts, so nobody else holding it
-      can read them.
+  // Under the row, full width: the warning about unsent drafts, or why signing out failed.
+  const more = confirming ? (
+    <div role="alert" className="inline-error sign-out-warning">
+      <p>
+        {unsent === 1 ? '1 draft on this device is' : `${unsent} drafts on this device are`} not
+        uploaded. Signing out deletes {unsent === 1 ? 'it' : 'them'} from this device, with the
+        offline copy. Upload {unsent === 1 ? 'it' : 'them'} from the Drafts page first to keep{' '}
+        {unsent === 1 ? 'it' : 'them'}.
+      </p>
+      <p className="actions">
+        <button type="button" className="danger" disabled={busy} onClick={() => void signOut()}>
+          Sign out and delete {unsent === 1 ? 'it' : 'them'}
+        </button>
+        <button type="button" onClick={() => setConfirming(false)}>
+          Cancel
+        </button>
+      </p>
+      {error !== null && <p>{error}</p>}
+    </div>
+  ) : error !== null ? (
+    <p role="alert" className="inline-error">
+      {error}
     </p>
-  );
-  if (confirming) {
-    return (
-      <SettingsRow headingId="sign-out-heading" name="Sign out" line={line}>
-        <div role="alert" className="inline-error sign-out-warning">
-          <p>
-            {unsent === 1 ? '1 draft on this device is' : `${unsent} drafts on this device are`} not
-            uploaded. Signing out deletes {unsent === 1 ? 'it' : 'them'} from this device, with the
-            offline copy. Upload {unsent === 1 ? 'it' : 'them'} from the Drafts page first to keep{' '}
-            {unsent === 1 ? 'it' : 'them'}.
-          </p>
-          <p className="actions">
-            <button type="button" className="danger" disabled={busy} onClick={() => void signOut()}>
-              Sign out and delete {unsent === 1 ? 'it' : 'them'}
-            </button>
-            <button type="button" onClick={() => setConfirming(false)}>
-              Cancel
-            </button>
-          </p>
-          {error !== null && <p>{error}</p>}
-        </div>
-      </SettingsRow>
-    );
-  }
+  ) : undefined;
+
   return (
     <SettingsRow
-      headingId="sign-out-heading"
-      name="Sign out"
-      line={line}
+      headingId="account-heading"
+      name="Account"
+      line={
+        <>
+          {who}
+          <p className="muted">Signing out deletes this device&rsquo;s offline copy and drafts.</p>
+        </>
+      }
       control={
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => (unsent > 0 ? setConfirming(true) : void signOut())}
-        >
-          {busy ? 'Signing out…' : 'Sign out'}
-        </button>
+        confirming ? undefined : (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => (unsent > 0 ? setConfirming(true) : void signOut())}
+          >
+            {busy ? 'Signing out…' : 'Sign out'}
+          </button>
+        )
       }
     >
-      {error !== null && (
-        <p role="alert" className="inline-error">
-          {error}
-        </p>
-      )}
+      {more}
     </SettingsRow>
   );
 }
