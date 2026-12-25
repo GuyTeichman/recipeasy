@@ -5,7 +5,7 @@ import { BackupBanner } from './backup/BackupBanner';
 import { useDrafts } from './drafts/start';
 import { LateNoticeLine } from './LateNoticeLine';
 import { OfflineBanner } from './offline/OfflineParts';
-import { useChosen } from './shopping/selection';
+import { currentChosen, useLists } from './shopping/lists';
 import { plural } from './text';
 import { usePageHeading } from './usePageHeading';
 
@@ -16,7 +16,7 @@ import { usePageHeading } from './usePageHeading';
  */
 export function Layout() {
   const drafts = useDrafts();
-  const onList = useChosen().length;
+  const onList = currentChosen(useLists()).length;
   // A reader (#47) changes nothing: no importing, no drafts, no backups to worry about.
   const owner = useCanWrite();
   const main = useRef<HTMLElement>(null);

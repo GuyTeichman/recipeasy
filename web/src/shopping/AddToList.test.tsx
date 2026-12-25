@@ -6,7 +6,9 @@ import { recipeView } from '../test/builders';
 import { type Answer, fakeApi } from '../test/fakeApi';
 import { pick } from '../test/menus';
 import { renderApp } from '../test/render';
-import { CHOSEN_KEY, encodeChosen, loadChosen, MAX_CHOSEN, saveChosen } from './selection';
+import { asInAnotherTab, tellOfAnotherTab } from './fixtures';
+import { loadChosen, saveChosen } from './lists';
+import { encodeChosen, MAX_CHOSEN } from './selection';
 
 const SCONES = '00000000-0000-4000-8000-000000000001';
 const OTHER = '00000000-0000-4000-8000-000000000002';
@@ -41,8 +43,8 @@ const header = () =>
 
 /** Another tab of the app leaves this list, and this one hears of it. */
 function elsewhere(entries: string[]) {
-  localStorage.setItem(CHOSEN_KEY, JSON.stringify(entries));
-  act(() => void window.dispatchEvent(new StorageEvent('storage', { key: CHOSEN_KEY })));
+  asInAnotherTab(entries);
+  act(tellOfAnotherTab);
 }
 
 beforeEach(() => {
@@ -191,7 +193,7 @@ describe('"Add to list" on a recipe’s page (#390)', () => {
       renderApp(`/recipes/${SCONES}`);
       fireEvent.click(await add());
       expect(onList()).toEqual([SCONES, SCONES]);
-      localStorage.setItem(CHOSEN_KEY, JSON.stringify([SCONES]));
+      asInAnotherTab([SCONES]);
       fireEvent.click(undo());
       expect(onList()).toEqual([SCONES]);
     });

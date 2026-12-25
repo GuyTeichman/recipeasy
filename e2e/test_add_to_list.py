@@ -85,8 +85,88 @@ def test_back_to_the_list_and_a_list_open_in_another_tab_have_what_was_added_sin
     other.close()
 
 
-def test_the_header_keeps_its_sections_on_one_row_on_a_phone(page: Page, server, recipes):
+def id_of(path: str) -> str:
+    return path.removeprefix('/recipes/')
+
+
+@pytest.mark.parametrize('how', ['by the header and Back twice', 'with a reload before Back'])
+def test_an_older_address_in_the_history_never_beats_the_list_as_it_is(page: Page, server, recipes, how):
+    """The scones on the list, then added again at 2x from their page: 200 + 400 = 600 g, by any way back."""
+    flour = page.locator('.shopping-row label', has_text='Test flour')
+    page.goto(server.url + recipes[0])
+    add_to_list(page)
+    open_list(page)
+    expect(flour).to_contain_text('200 g')
+    page.get_by_text('Recipes, scales and units').click()
+    page.get_by_role('link', name='Invented scones').click()
+    set_scale(page, '2×')
+    add_to_list(page)
+    if how.startswith('with'):
+        page.reload()
+        expect(shopping(page)).to_have_accessible_name('Shopping, 2 recipes on the list')
+    else:
+        open_list(page)
+        expect(flour).to_contain_text('600 g')
+        page.go_back()
+        expect(page.get_by_role('heading', name='Invented scones')).to_be_visible()
+    page.go_back()
+    expect(flour).to_contain_text('600 g')
+    expect(shopping(page)).to_have_accessible_name('Shopping, 2 recipes on the list')
+    page.reload()
+    expect(flour).to_contain_text('600 g')
+    page.go_back()  # one step, to the page before the list
+    expect(page.get_by_role('heading', name='Invented scones')).to_be_visible()
+
+
+def test_a_tab_reloaded_at_its_old_address_shows_what_was_added_meanwhile(page: Page, server, recipes):
+    """As a phone does with a tab it dropped: here the tab is on another site while the crackers are added."""
+    scones, crackers, _ = recipes
+    flour = page.locator('.shopping-row label', has_text='Test flour')
+    page.goto(f'{server.url}/shopping-list?r={id_of(scones)}')
+    expect(flour).to_contain_text('200 g')
+    page.goto('about:blank')
+    other = page.context.new_page()
+    other.goto(server.url + crackers)
+    add_to_list(other)
+    page.go_back()
+    expect(flour).to_contain_text('350 g')  # 200 + 150
+    expect(shopping(other)).to_have_accessible_name('Shopping, 2 recipes on the list')
+
+
+def test_a_list_opened_by_its_address_replaces_no_other(page: Page, server, recipes):
+    """The scones' list open, with the crackers added; the buns' opened in a second tab, then in the first."""
+    scones, crackers, buns = recipes
+    flour = page.locator('.shopping-row label', has_text='Test flour')
+    page.goto(f'{server.url}/shopping-list?r={id_of(scones)}')
+    expect(flour).to_contain_text('200 g')
+    other = page.context.new_page()
+    other.goto(server.url + crackers)
+    add_to_list(other)
+    expect(flour).to_contain_text('350 g')
+    shared = f'{server.url}/shopping-list?r={id_of(buns)}'
+    other.goto(shared)
+    others = other.locator('.shopping-row label', has_text='Test flour')
+    expect(others).to_contain_text('90 g')
+    expect(shopping(page)).to_have_accessible_name('Shopping, 1 recipe on the list')  # this tab has heard of it
+    expect(flour).to_contain_text('350 g')
+    page.reload()
+    expect(flour).to_contain_text('350 g')
+    expect(others).to_contain_text('90 g')
+
+    page.goto(shared)
+    expect(flour).to_contain_text('90 g')
+    page.go_back()
+    expect(flour).to_contain_text('350 g')
+    # The list shown last is the one recipes are added to: 350 + 90.
+    other.goto(server.url + buns)
+    add_to_list(other)
+    expect(flour).to_contain_text('440 g')
+
+
+@pytest.mark.parametrize('width', [390, 375, 360])
+def test_the_header_keeps_its_sections_on_one_row_on_a_phone(page: Page, server, recipes, width):
     """With as many recipes as a list takes. (With Drafts too it fits in a phone's own font, not in every font.)"""
+    page.set_viewport_size({'width': width, 'height': 800})
     page.goto(server.url)
     entries = [recipes[0].removeprefix('/recipes/')] * 30
     page.evaluate('entries => localStorage.setItem("recipeasy.shopping", JSON.stringify(entries))', entries)
@@ -95,4 +175,4 @@ def test_the_header_keeps_its_sections_on_one_row_on_a_phone(page: Page, server,
     links = page.get_by_role('navigation', name='Main').get_by_role('link')
     expect(links).to_have_text(['Recipes', 'Search', 'Import', 'Shopping30'])
     assert len({round(link.bounding_box()['y']) for link in links.all()}) == 1
-    assert page.evaluate('document.documentElement.scrollWidth') == 390
+    assert page.evaluate('document.documentElement.scrollWidth') == width

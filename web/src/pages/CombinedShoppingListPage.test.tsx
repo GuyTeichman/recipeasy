@@ -2,8 +2,15 @@ import { QueryClient } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CombinedShoppingListIn } from '../api/generated/recipeasy.schemas';
-import { combinedList, source, total } from '../shopping/fixtures';
-import { addToList, CHOSEN_KEY, encodeChosen, loadChosen, saveChosen } from '../shopping/selection';
+import {
+  asInAnotherTab,
+  combinedList,
+  source,
+  tellOfAnotherTab,
+  total,
+} from '../shopping/fixtures';
+import { addToList, loadChosen, saveChosen } from '../shopping/lists';
+import { encodeChosen } from '../shopping/selection';
 import { MARKS_KEY } from '../shopping/marks';
 import { VIEW_KEY } from '../shopping/useListView';
 import { type Answer, fakeApi } from '../test/fakeApi';
@@ -264,8 +271,8 @@ describe('shopping list across several recipes', () => {
       const calls = api();
       const { router } = renderApp(`/shopping-list?r=${CAKE}`);
       await screen.findByText(/left to buy/);
-      localStorage.setItem(CHOSEN_KEY, JSON.stringify([CAKE, TART]));
-      act(() => void window.dispatchEvent(new StorageEvent('storage', { key: CHOSEN_KEY })));
+      asInAnotherTab([CAKE, TART]);
+      act(tellOfAnotherTab);
       await waitFor(() => expect(router.state.location.search).toBe(`?r=${CAKE}&r=${TART}`));
       await waitFor(() => expect(asked(calls).at(-1)!.recipes).toHaveLength(2));
     });

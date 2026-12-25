@@ -1,16 +1,7 @@
 import { type ReactNode, useRef, useState } from 'react';
 import { scaleLabel } from '../recipe/format';
-import {
-  type AddedCopy,
-  addToList,
-  type Chosen,
-  encodeChosen,
-  isStillOn,
-  loadChosen,
-  MAX_CHOSEN,
-  undoAdd,
-  useChosen,
-} from './selection';
+import { type AddedCopy, addToList, isStillOn, loadChosen, undoAdd, useLists } from './lists';
+import { type Chosen, encodeChosen, MAX_CHOSEN } from './selection';
 
 /** What the last press did: a copy added (`again`: beside another of the recipe), or why nothing was. */
 type Outcome = (AddedCopy & { kind: 'added'; again: boolean }) | { kind: 'full' | 'undone' };
@@ -32,10 +23,10 @@ export function AddToList({
   /** The buttons after it. */
   children: ReactNode;
 }) {
-  const list = useChosen();
+  const lists = useLists();
   const [last, setLast] = useState<Outcome | null>(null);
   const button = useRef<HTMLButtonElement>(null);
-  const outcome = last?.kind === 'added' && !isStillOn(last, list) ? null : last;
+  const outcome = last?.kind === 'added' && !isStillOn(last, lists) ? null : last;
   const added = outcome?.kind === 'added' ? outcome : null;
   // Added just as it is shown: a second press, a double tap say, adds no second copy.
   const done = added !== null && encodeChosen(added.one) === encodeChosen(recipe);

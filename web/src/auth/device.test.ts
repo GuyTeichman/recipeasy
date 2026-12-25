@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MARKS_KEY } from '../shopping/marks';
-import { CHOSEN_KEY } from '../shopping/selection';
+import { CHOSEN_KEY, loadChosen, saveChosen } from '../shopping/lists';
 import { fakeApi } from '../test/fakeApi';
 import { handleSessionChanges, signOutHere } from './device';
 import { getSession, resetSession, sessionEnded, setSession, SIGNED_OUT } from './session';
@@ -19,6 +19,21 @@ afterEach(() => {
 });
 
 describe('the device across sessions (#47)', () => {
+  it('forgets on sign-out a shopping list that could not be stored either', async () => {
+    as(DANA);
+    fakeApi({ 'DELETE /api/session': () => [204, null] });
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    const recipeId = '00000000-0000-4000-8000-000000000001';
+    saveChosen([{ recipeId, variantId: null, scale: null }]);
+    full.mockRestore();
+    expect(loadChosen()).toHaveLength(1);
+
+    await signOutHere({ clearQueries: () => undefined, deleteDrafts: async () => undefined });
+    expect(loadChosen()).toEqual([]);
+  });
+
   it('keeps the screens for the same account, starts afresh for another', async () => {
     const env = { clearQueries: vi.fn<() => void>(), refreshOffline: vi.fn<() => void>() };
     const stop = handleSessionChanges(env);
