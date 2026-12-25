@@ -2775,19 +2775,19 @@ describe('who read the draft (#462)', () => {
       'Read by llava on this PC: compare it with the original before you save.',
     ],
     [
-      'an import from before it was recorded',
+      'one it is not known of: from before it was recorded, or a draft kept over a newer reading',
       { read_by: null },
-      'A model read this: compare it with the original before you save.',
+      'Nothing left to answerCompare it with the original before you save.',
     ],
     [
       'a draft a failed reading left as it was',
       { model_outcome: 'no_recipe', read_by: local('llava') },
-      'The last reading by a model failed, so this is what was read before it. Read by llava on this PC: compare it with the original before you save.',
+      'The last reading by a model failed, so this is what was there before it. Read by llava on this PC: compare it with the original before you save.',
     ],
     [
       'one from before it was recorded, after a failed reading',
       { model_outcome: 'no_recipe', read_by: null },
-      'The last reading by a model failed, so this is what was read before it: compare it with the original before you save.',
+      'The last reading by a model failed, so this is what was there before it: compare it with the original before you save.',
     ],
   ])('is said of %s', async (_, fields, says) => {
     fakeApi(reviewRoutes({}, photoJob({ draft: honeyCake(), model_outcome: 'ok', ...fields })));

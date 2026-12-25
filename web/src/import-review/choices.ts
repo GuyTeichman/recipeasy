@@ -26,6 +26,8 @@ export interface Choices {
   accepted: string | null;
   /** Names ticked to be remembered as aliases (#177), once the recipe is saved. */
   aliases: readonly KeptAlias[];
+  /** New tags the cook pressed "Create tag" for (#448): created when it is saved as a variant. */
+  tags: readonly string[];
 }
 
 export const FRESH: Choices = {
@@ -35,6 +37,7 @@ export const FRESH: Choices = {
   pairs: [],
   accepted: null,
   aliases: [],
+  tags: [],
 };
 export const CHOICES_KEY = 'recipeasy.variantChoices';
 
@@ -68,7 +71,9 @@ function isChoices(value: unknown): value is Choices {
     Array.isArray(choices.pairs) &&
     choices.pairs.every(isPair) &&
     Array.isArray(choices.aliases) &&
-    choices.aliases.every(isAlias)
+    choices.aliases.every(isAlias) &&
+    Array.isArray(choices.tags) &&
+    choices.tags.every((name) => typeof name === 'string')
   );
 }
 
@@ -76,7 +81,11 @@ function isChoices(value: unknown): value is Choices {
 function read(): AllChoices {
   try {
     const stored: unknown = JSON.parse(localStorage.getItem(CHOICES_KEY) ?? '{}');
-    const entries = Object.entries(stored ?? {}) as [string, unknown][];
+    // One kept before tags were (#448) has none: the rest of it still stands.
+    const entries = Object.entries(stored ?? {}).map(([id, kept]): [string, unknown] => [
+      id,
+      kept !== null && typeof kept === 'object' ? { tags: FRESH.tags, ...kept } : kept,
+    ]);
     return Object.fromEntries(
       entries.filter((entry): entry is [string, Choices] => isChoices(entry[1])),
     );

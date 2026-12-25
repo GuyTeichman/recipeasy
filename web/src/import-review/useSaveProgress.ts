@@ -31,6 +31,8 @@ interface Sent {
   draft: Draft;
   /** The version it goes on from. */
   version: string;
+  /** The reading it goes on from: when that ended, null for none. */
+  reading: string | null;
   current: RecipeDraft;
   now: string;
 }
@@ -51,7 +53,7 @@ export const AUTOSAVE_MS = 800;
  * A save whose answer was lost may have been stored: it is sent again, which the server takes as the same.
  */
 export function useSaveProgress(
-  job: Pick<ImportJobOut, 'id' | 'updated_at' | 'draft'>,
+  job: Pick<ImportJobOut, 'id' | 'updated_at' | 'model_read_at' | 'draft'>,
   { review, initial, current, checked, suggestions, photos }: Standing,
   { tags }: KnownTags,
   {
@@ -76,6 +78,17 @@ export function useSaveProgress(
   /** The version the next save goes on from, for saves that follow one another between two renders. */
   const version = useRef(job.updated_at);
   const ownDraft = useRef(own.draft);
+  /**
+   * The reading what is here goes on from, and that of the server's draft: apart once the cook kept this over
+   * a newer one, until it is stored, so that it is not given that model's name (#465).
+   */
+  const reading = useRef(job.model_read_at);
+  const theirReading = useRef(job.model_read_at);
+  /** The server's draft was read again, and is still the one gone on from. */
+  const readAgain = (at: string | null) => {
+    if (reading.current === theirReading.current) reading.current = at;
+    theirReading.current = at;
+  };
   const take = (out: ImportJobOut) => {
     version.current = out.updated_at;
     ownDraft.current = JSON.stringify(out.draft);
@@ -109,8 +122,10 @@ export function useSaveProgress(
   // A reading that left the draft as it was gives it a new version, and is no change of it.
   const sameAs = foreign && JSON.stringify(job.draft) === own.draft ? job.updated_at : null;
   useEffect(() => {
-    if (sameAs !== null) version.current = sameAs;
-  }, [sameAs]);
+    if (sameAs === null) return;
+    version.current = sameAs;
+    readAgain(job.model_read_at);
+  }, [sameAs, job.model_read_at]);
   // Our own save may be seen before its answer, or without one.
   const changed = outdated || (foreign && sameAs === null && !saving && !unanswered);
   // Seen without one: saving again, once for each version seen, tells whose it is.
@@ -129,6 +144,7 @@ export function useSaveProgress(
     // A reload already on its way must not put the old draft back.
     await queryClient.cancelQueries({ queryKey: getGetImportQueryKey(jobId) });
     take(out);
+    reading.current = theirReading.current = out.model_read_at;
     setLost(null);
     onStored?.(out, sent.current);
     // The form keeps its state; the cache holds what is stored, for the next visit.
@@ -149,7 +165,7 @@ export function useSaveProgress(
     if (sent === null) return false;
     let out;
     try {
-      out = await updateImportDraft(jobId, sent.draft, { updated_at: sent.version });
+      out = await updateImportDraft(jobId, sent.draft, basedOn(sent));
     } catch (error) {
       if (apiError(error).status === undefined) throw error;
       setLost(null);
@@ -169,6 +185,7 @@ export function useSaveProgress(
       const out = await getImport(jobId);
       if (out.status === 'review' && JSON.stringify(out.draft) === ownDraft.current) {
         take(out);
+        readAgain(out.model_read_at);
         return true;
       }
       queryClient.setQueryData(getGetImportQueryKey(jobId), out);
@@ -203,11 +220,17 @@ export function useSaveProgress(
     setNote(null);
     try {
       const send = async () => {
-        const sent = { draft: built.draft, version: version.current, current, now };
+        const sent = {
+          draft: built.draft,
+          version: version.current,
+          reading: reading.current,
+          current,
+          now,
+        };
         const out = await updateImportDraft(
           jobId,
           sent.draft,
-          { updated_at: sent.version },
+          basedOn(sent),
           // A page put away may be dropped with its requests; the browser takes at most 64 KB so.
           { keepalive: keepalive && JSON.stringify(sent.draft).length < 20_000 },
         ).catch((error: unknown) => {
@@ -273,6 +296,7 @@ export function useSaveProgress(
         return true;
       }
       take(out);
+      theirReading.current = out.model_read_at; // what is here is still of the reading it was
       setLost(null);
     } catch {
       return false;
@@ -320,6 +344,12 @@ export function useSaveProgress(
 
   return { now, unsaved, saving, note, changed, sameAs, save, flush, keep, settled, recheck };
 }
+
+/** What a save says it goes on from; '' for a draft no model had read. */
+const basedOn = (sent: Sent) => ({
+  updated_at: sent.version,
+  model_read_at: sent.reading ?? '',
+});
 
 const PROGRESS_PARTS: Record<string, string> = { lines: 'ingredient', steps: 'step' };
 

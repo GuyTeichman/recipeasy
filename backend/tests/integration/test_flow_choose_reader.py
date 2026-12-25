@@ -8,7 +8,7 @@ import io
 
 import httpx2
 import pytest
-from flows import EGG, FLOUR, form_line, get, post, put, review_body
+from flows import EGG, FLOUR, form_line, get, ok, post, put, review_body
 from model_fakes import NO_RECIPE, card
 from PIL import Image
 from reader_fakes import OUT_OF_CREDITS, Pc
@@ -124,3 +124,49 @@ def test_a_batch_run_records_its_reader_too(client, data_dir, tmp_path, pc):
     job = get(client, f'/api/imports/{listed["id"]}')
     assert job['draft']['title'] == 'Invented honey cake'
     assert job['read_by'] == {'provider': 'ollama', 'model': 'qwen2.5vl:7b', 'translated_by': []}
+
+
+def kept_over(client, job: str, opened: dict, title: str) -> dict:
+    """What "Keep what is here" does (#465): the draft as opened, retitled, over the stored one; then the import."""
+    now = get(client, f'/api/imports/{job}')
+    path = f'/api/imports/{job}/draft'
+    params = {'updated_at': now['updated_at'], 'model_read_at': opened['model_read_at'] or ''}
+    draft = (opened['draft'] or {}) | {'title': title}
+    ok(client.put(path, params=params, json=draft))
+    return get(client, f'/api/imports/{job}')
+
+
+def test_a_draft_kept_over_a_newer_reading_does_not_take_that_models_name(client, pc):
+    job = photographed(client)
+    empty = get(client, f'/api/imports/{job}')
+    pc.reply = card(title='Invented flat cake')
+    read = post(client, f'/api/imports/{job}/extract?reader=ollama', None, status=200)
+    local = {'provider': 'ollama', 'model': 'qwen2.5vl:7b', 'translated_by': []}
+    again = f'/api/imports/{job}/extract?reader=anthropic&replace=true'
+
+    # Only edited in another window since: it is still the draft the model on this PC read.
+    put(client, f'/api/imports/{job}/draft', read['draft'] | {'title': 'Typed in another window'})
+    kept = kept_over(client, job, read, 'Typed here')
+    assert (kept['draft']['title'], kept['read_by']) == ('Typed here', local)
+
+    # Read by Claude since: neither its name, nor a guess at another.
+    pc.claude = httpx2.Response(200, json=message(card(title='Invented tall cake')))
+    claudes = post(client, again, None, status=200)
+    assert claudes['read_by']['provider'] == 'anthropic'
+    kept = kept_over(client, job, read, 'Typed here too')
+    assert (kept['draft']['title'], kept['read_by']) == ('Typed here too', None)
+    assert kept['model_read_at'] == claudes['model_read_at']  # when it was last read stays known
+    # The next edit goes on from that, and names nobody either.
+    assert kept_over(client, job, kept, 'Typed after')['read_by'] is None
+
+    # Another reading names itself again; what was typed before any reading was read by none.
+    assert post(client, again, None, status=200)['read_by']['provider'] == 'anthropic'
+    assert kept_over(client, job, empty, 'Typed by hand')['read_by'] is None
+
+
+def test_a_save_that_does_not_say_its_reading_changes_no_name(client, pc):
+    job = photographed(client)
+    pc.reply = card(title='Invented flat cake')
+    read = post(client, f'/api/imports/{job}/extract?reader=ollama', None, status=200)
+    stored = put(client, f'/api/imports/{job}/draft', read['draft'] | {'title': 'Typed'})
+    assert stored['read_by'] == read['read_by']

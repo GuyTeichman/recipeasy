@@ -375,23 +375,24 @@ def test_a_base_line_is_named_with_the_sub_recipe_variant_it_uses(client):
         client.post('/api/recipes', json={'title': 'Invented icing', 'measured_weight_g': 600, 'lines': []}), 201
     )
     path = f'/api/recipes/{icing["id"]}/variants'
-    plain, dark = (answer(client.post(path, json={'name': name}), 201) for name in ('Plain', 'Dark'))
+    names = ('Plain', 'Dark', 'White')
+    plain, dark, white = (answer(client.post(path, json={'name': name}), 201) for name in names)
     iced = {'quantity_text': '1', 'sub_recipe_id': icing['id']}
     lines = [iced | {'sub_recipe_variant_id': plain['id']}, iced | {'group_label': 'Top', 'prep_note': 'warm'}]
     # Its unit only in the unit field: said with the amount, before the variant (#429).
     by_weight = {'quantity_text': '300', 'unit': 'g', 'sub_recipe_id': icing['id'], 'group_label': 'Side'}
     lines.append(by_weight | {'sub_recipe_variant_id': dark['id']})
     base = answer(client.post('/api/recipes', json={'title': 'Invented bun', 'lines': lines}), 201)
-    # The draft takes the dark icing where the base has the plain one.
+    # The draft takes a white icing where the base has the plain one.
     drafted = {'text': '1 icing', 'quantity_text': '1', 'quantity': 1, 'sub_recipe_id': icing['id']}
-    job = new_import(client, {'title': 'Dark bun', 'lines': [drafted | {'sub_recipe_variant_id': dark['id']}]})
+    job = new_import(client, {'title': 'White bun', 'lines': [drafted | {'sub_recipe_variant_id': white['id']}]})
 
     proposal = propose(client, job['id'], {'base_recipe_id': base['id'], 'draft_holds': 'changes_only'})
 
     texts = [line['text'] for line in proposal['base_lines']]
     assert texts == ['1 Invented icing (Plain)', '1 Invented icing, warm', '300 g Invented icing (Dark)']
     switched = base['lines'][0]['id']
-    assert proposal['operations'] == [{'op': 'switch_sub_variant', 'line_id': switched, 'variant_id': dark['id']}]
+    assert proposal['operations'] == [{'op': 'switch_sub_variant', 'line_id': switched, 'variant_id': white['id']}]
 
 
 def test_a_drafted_sub_recipe_variant_since_deleted_is_a_problem_not_a_variant_that_changes_nothing(client):
@@ -1103,3 +1104,128 @@ def test_save_as_variant_refuses_a_draft_edited_since_its_proposal(client, spong
     answer(client.post(f'/api/imports/{job["id"]}/save-as-variant', json=body), 409)
 
     assert job_row(data_dir, job['id'])['status'] == 'review'
+
+
+# ---- tags the cook asked to create (#448) ----
+
+PARTY = {'name': 'Invented party', 'kind': 'occasion'}
+
+
+def tag_names(client) -> list[str]:
+    return [tag['name'] for tag in answer(client.get('/api/tags'))]
+
+
+def variant_tags(client, recipe_id, variant_id) -> list[tuple[str, str]]:
+    view = answer(client.get(f'/api/recipes/{recipe_id}/variants/{variant_id}/view'))
+    return [(tag['name'], tag['kind']) for tag in view['tags']]
+
+
+def test_a_tag_the_cook_asked_for_is_created_with_the_variant_and_not_before(client, sponge):
+    job = new_import(client, chocolate_draft(tags=[PARTY]))
+    asked = {'base_recipe_id': sponge['id'], 'create_tags': ['invented party']}
+
+    unasked = propose(client, job['id'], {'base_recipe_id': sponge['id']})
+    proposal = propose(client, job['id'], asked)
+
+    assert (unasked['new_tags'], unasked['complete']) == ([], False)
+    assert (proposal['new_tags'], proposal['problems'], proposal['complete']) == (['Invented party'], [], True)
+    assert 'Invented party' not in tag_names(client)
+
+    body = {
+        'base_recipe_id': sponge['id'],
+        'name': 'Chocolate',
+        'operations': proposal['operations'],
+        'updated_at': proposal['draft_updated_at'],
+        'create_tags': proposal['new_tags'],
+    }
+    variant = answer(client.post(f'/api/imports/{job["id"]}/save-as-variant', json=body), 201)
+
+    assert tag_names(client).count('Invented party') == 1
+    assert variant_tags(client, sponge['id'], variant['id']) == [('Invented party', 'occasion')]
+    assert answer(client.get(f'/api/recipes/{sponge["id"]}'))['tags'] == []  # the original recipe has none of it
+
+
+def test_a_tag_is_not_created_when_the_variant_is_refused(client, sponge):
+    job = new_import(client, chocolate_draft(tags=[PARTY]))
+    broken = {'op': 'remove_line', 'line_id': UNKNOWN}
+    body = {
+        'base_recipe_id': sponge['id'],
+        'name': 'Chocolate',
+        'operations': [broken],
+        'create_tags': ['Invented party'],
+    }
+
+    answer(client.post(f'/api/imports/{job["id"]}/save-as-variant', json=body), 422)
+
+    assert 'Invented party' not in tag_names(client)
+
+
+def test_a_tag_the_draft_does_not_have_is_never_created(client, sponge):
+    job = new_import(client, chocolate_draft(tags=[PARTY]))
+    body = {'base_recipe_id': sponge['id'], 'name': 'Chocolate', 'operations': []}
+
+    path = f'/api/imports/{job["id"]}/save-as-variant'
+    refused = answer(client.post(path, json=body | {'create_tags': ['Invented party', 'Invented feast']}), 422)
+
+    assert refused['detail'][0]['loc'] == ['body', 'create_tags', 1]
+    assert not {'Invented party', 'Invented feast'} & set(tag_names(client))
+
+
+def test_a_tag_created_elsewhere_since_the_proposal_is_used_as_it_is(client, sponge):
+    job = new_import(client, chocolate_draft(tags=[PARTY]))
+    proposal = propose(client, job['id'], {'base_recipe_id': sponge['id'], 'create_tags': ['Invented party']})
+    answer(client.post('/api/tags', json={'name': 'INVENTED PARTY', 'kind': 'other'}))
+    body = {
+        'base_recipe_id': sponge['id'],
+        'name': 'Chocolate',
+        'operations': proposal['operations'],
+        'create_tags': proposal['new_tags'],
+    }
+
+    variant = answer(client.post(f'/api/imports/{job["id"]}/save-as-variant', json=body), 201)
+
+    assert variant_tags(client, sponge['id'], variant['id']) == [('INVENTED PARTY', 'other')]
+
+
+def test_variants_saved_with_their_base_share_a_tag_created_for_both(client):
+    base = new_import(client, sponge_draft())
+    cocoa = new_import(client, chocolate_draft(tags=[PARTY]))
+    oil = new_import(client, sponge_draft(title='Invented oil sponge', tags=[PARTY]))
+    proposal = propose(client, cocoa['id'], {'base_import_id': base['id'], 'create_tags': ['Invented party']})
+    refused = {'variations': [{'import_id': oil['id'], 'create_tags': ['Invented party', 'Invented feast']}]}
+    loc = save_with_variations(client, base['id'], refused, 422)['detail'][0]['loc']
+    assert loc[-4:] == ['variations', 0, 'create_tags', 1]
+    body = {
+        'base_updated_at': proposal['base']['import_updated_at'],
+        'variations': [
+            {
+                'import_id': cocoa['id'],
+                'operations': proposal['operations'],
+                'updated_at': proposal['draft_updated_at'],
+                'create_tags': proposal['new_tags'],
+            },
+            # Proposed as it is saved: nothing is left for the cook to check.
+            {'import_id': oil['id'], 'create_tags': ['Invented party']},
+        ],
+    }
+
+    saved = save_with_variations(client, base['id'], body)
+
+    assert tag_names(client).count('Invented party') == 1
+    for variant in saved['variants']:
+        assert variant_tags(client, saved['recipe']['id'], variant['id']) == [('Invented party', 'occasion')]
+
+
+def test_save_with_base_creates_the_tag_asked_for_unless_the_base_has_it(client):
+    base = new_import(client, sponge_draft(tags=[PARTY]))
+    job = new_import(client, chocolate_draft(tags=[PARTY, {'name': 'Invented picnic', 'kind': 'occasion'}]))
+    body = {'base_import_id': base['id'], 'create_tags': ['Invented party', 'Invented picnic']}
+
+    saved = answer(client.post(f'/api/imports/{job["id"]}/save-with-base', json=body), 201)
+
+    # The party tag is the original recipe's, which saving it created: the variant has only the picnic of its own.
+    assert [op['op'] for op in saved['variant']['operations']].count('add_tag') == 1
+    assert sorted(variant_tags(client, saved['recipe']['id'], saved['variant']['id'])) == [
+        ('Invented party', 'occasion'),
+        ('Invented picnic', 'occasion'),
+    ]
