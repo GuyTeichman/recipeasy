@@ -127,9 +127,9 @@ class Settings:
 
 def environment(root: Path) -> dict[str, str]:
     """An environment with nothing of this machine's setup: no Recipeasy settings, no git config, no shared cache."""
-    env = {
-        k: v for k, v in os.environ.items() if not k.upper().startswith(('RECIPEASY_', 'GIT_', 'VIRTUAL_ENV', 'UV_'))
-    }
+    # PSModulePath: a PowerShell 7 above us (GitHub's default shell) puts its own modules in it, which 5.1 cannot load.
+    dropped = ('RECIPEASY_', 'GIT_', 'VIRTUAL_ENV', 'UV_', 'PSMODULEPATH')
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith(dropped)}
     return env | {
         'GIT_CONFIG_GLOBAL': str(root / 'gitconfig'),
         'GIT_CONFIG_NOSYSTEM': '1',
