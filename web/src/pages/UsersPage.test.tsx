@@ -151,10 +151,14 @@ describe('the Users page (#47)', () => {
       .mockReturnValueOnce(true);
     renderApp('/users');
     const ezra = await row('Ezra');
-    fireEvent.click(within(ezra).getByRole('button', { name: 'Delete' }));
+    // Apart from Reset password and the other buttons (#389), not one slip away.
+    const reset = within(ezra).getByRole('button', { name: 'Reset password' });
+    const remove = within(ezra).getByRole('button', { name: 'Delete account' });
+    expect(reset.parentElement).not.toBe(remove.parentElement);
+    fireEvent.click(remove);
     await settled();
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
-    fireEvent.click(within(ezra).getByRole('button', { name: 'Delete' }));
+    fireEvent.click(within(ezra).getByRole('button', { name: 'Delete account' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE')).toBe(true));
     expect(confirm).toHaveBeenCalledTimes(2);
     confirm.mockRestore();
