@@ -20,6 +20,8 @@ All notable changes to this project are documented here. The format follows
 - A second model for text on this PC, `RECIPEASY_OLLAMA_TEXT_MODEL` (#442), beside the one that reads pictures. By default it is `gemma3:12b`: run `ollama pull gemma3:12b`, or the picture model does its work and the draft says so.
 
 ### Changed
+- On a phone the header is one row, the app's name and Settings, and Recipes, Search, Import and Shopping (and Drafts, while there are some) are a tab bar at the bottom of the screen, each with an icon (#382). Save bars sit above it.
+- The backup warning shows only on the Recipes page and Settings, and not while offline (#382). "Hide for a week" puts it off on that device; a failing backup can't be hidden. On a phone, "not set up" is said in fewer words.
 - The recipe a variant changes is called "Original" or "the original recipe" on every screen and in messages, where it was "Base recipe" or "the base" (#388). Where a message about an import could mean either that recipe or what was imported, the second is now "the document".
 - Steps a document numbers itself ("1. Heat the oven") come in without their numbers, and without a "Method:" heading as the first step, when a model reads it, so they no longer show as "1. 1. Heat the oven" (#442).
 - A reading on this PC may take up to 30 minutes, set by `RECIPEASY_OLLAMA_TIMEOUT_S`; `RECIPEASY_MODEL_TIMEOUT_S` is now for Claude only (#442). It is asked for less than Claude, stops when it starts repeating itself, and marks every amount or step that rests on a small fraction in a picture as unsure. A model that runs on Ollama's own servers (`…-cloud`) is refused.
