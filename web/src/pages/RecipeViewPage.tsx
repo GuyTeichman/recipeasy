@@ -125,14 +125,15 @@ export function RecipeViewPage() {
   const writable = useCanWrite();
   const page = pageKey(recipeId, variantId);
   const { scales } = useOfflineState();
-  // Each loaded page is offered to the offline copy at its scale (the copy skips it when offline).
+  // Each loaded page is offered to the offline copy at its scale; one loaded while the app is offline,
+  // which may be for a moment only, once it is back (#467).
   const loaded = view.data !== undefined && !view.isPlaceholderData;
   const scaleKind = scale?.kind;
   const scaleValue = scale?.value;
   const scaleUnit = scale?.kind === 'weight' ? scale.unit : undefined;
   const scaleYieldUnit = scale?.kind === 'yield' ? scale.unit : undefined;
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || offline) return;
     const shown: Scale | null =
       scaleKind === undefined || scaleValue === undefined
         ? null
@@ -144,7 +145,7 @@ export function RecipeViewPage() {
             ? { kind: scaleKind, value: scaleValue, unit: scaleYieldUnit }
             : { kind: scaleKind, value: scaleValue };
     noteViewed(page, shown);
-  }, [loaded, page, scaleKind, scaleValue, scaleUnit, scaleYieldUnit]);
+  }, [loaded, offline, page, scaleKind, scaleValue, scaleUnit, scaleYieldUnit]);
 
   if (recipe === undefined) {
     if (!view.isError) return <p role="status">Loading recipe…</p>;

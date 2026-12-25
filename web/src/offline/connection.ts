@@ -110,6 +110,19 @@ const isApi = (url: URL) => url.origin === location.origin && /^\/api(\/|$)/.tes
  */
 export function observeFetch(target: { fetch: typeof fetch }, hooks: FetchHooks) {
   const original = target.fetch.bind(target);
+  // The question late answers have asked and not had answered yet, by its number: they share it, unless
+  // a request failed since it was sent, as its answer then says nothing new.
+  let asked = 0;
+  const askOnce = () => {
+    if (asked > lastFailed) return;
+    const answer = askServer(target);
+    const number = (asked = sent);
+    void answer
+      .catch(() => undefined)
+      .finally(() => {
+        if (asked === number) asked = 0;
+      });
+  };
   target.fetch = async (input, init) => {
     // Not `new Request(input, init)`: that would take the body of a Request passed in.
     const url = new URL(input instanceof Request ? input.url : String(input), location.href);
@@ -127,7 +140,7 @@ export function observeFetch(target: { fetch: typeof fetch }, hooks: FetchHooks)
       const fromCopy = response.headers.has(OFFLINE_HEADER);
       if (fromCopy || isGatewayError(response)) failed();
       else if (number > lastFailed) reportReachable(true);
-      else if (isOffline()) void askServer(target).catch(() => undefined);
+      else if (isOffline()) askOnce();
       if (!fromCopy && response.ok && method !== 'GET' && method !== 'HEAD') {
         hooks.onChange();
       }

@@ -25,6 +25,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 - When the server goes out of reach just as a page is loading, the app no longer takes a late answer for the server being back. What was on screen, such as a shopping list, could then stay as last loaded for up to 10 seconds once the server really was back.
+- A recipe opened during a brief loss of connection is kept for offline use with its photos and scale, as any recipe you open is, once the connection is back (#467).
 - A page opened or reloaded just as Recipeasy was setting itself up on a device works offline too. Until it was loaded again, it could not open recipes without a connection.
 - Text left in a tag box when you save no longer becomes a tag, and with it a shelf: saving, or "Done" in a draft or an import's review, points at the box. Text is taken as a new tag only when you press "Create tag" under it (#383).
 - A draft's photo is no longer stuck on the device when its recipe was saved elsewhere before the photo was uploaded. A photo the recipe was given meanwhile is replaced only if you try again after being told (#404).

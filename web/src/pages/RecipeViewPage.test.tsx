@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   LineView,
@@ -7,9 +7,11 @@ import type {
   SubRecipeView,
 } from '../api/generated/recipeasy.schemas';
 import { reportReachable } from '../offline/connection';
-import { reloadOfflineState } from '../offline/store';
+import { startOffline, stopOffline } from '../offline/controller';
+import { getOfflineState, reloadOfflineState } from '../offline/store';
 import { UNIT_PREFERENCE_KEY } from '../recipe/useUnitPreference';
 import { fakeApi } from '../test/fakeApi';
+import { FakeCache } from '../test/fakeCache';
 import { renderApp, requestedUrls, stubApi, withoutVariants } from '../test/render';
 import { openMenu, pick } from '../test/menus';
 import { settled } from '../test/settled';
@@ -1176,6 +1178,27 @@ describe('recipe view offline', () => {
     reloadOfflineState();
     await openOffline();
     expect(screen.getByText(/saved on this device unscaled and at 2×\./)).toBeInTheDocument();
+  });
+
+  it('notes the page as viewed, at its scale, once the app is back (#467)', async () => {
+    startOffline({
+      fetch: async () => new Response('{}', { status: 404 }),
+      openCache: async () => new FakeCache().asCache(),
+      units: () => 'metric_weight',
+      now: Date.now,
+    });
+    try {
+      stubView(() => scaledBiscuits());
+      reportReachable(false);
+      renderApp('/recipes/r1?factor=1.25');
+      await screen.findByRole('heading', { level: 1, name: 'Lemon-thyme biscuits' });
+      expect(getOfflineState().recent).toEqual([]);
+      act(() => reportReachable(true));
+      expect(getOfflineState().recent).toEqual(['r1']);
+      expect(getOfflineState().scales).toEqual({ r1: { kind: 'factor', value: 1.25 } });
+    } finally {
+      stopOffline();
+    }
   });
 
   it('disables setting the region', async () => {
