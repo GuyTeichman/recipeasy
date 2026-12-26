@@ -610,6 +610,30 @@
   border: none;
 }
 
+/* A step's "Uses" in groups (#484): each group's choices wrap under its small heading. */
+.step-inputs fieldset.uses-groups {
+  display: block;
+}
+
+.uses-group legend:not(.sr-only) {
+  padding: 0.5rem 0 0.125rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
+.uses-group legend .muted {
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.recipe-form .show-all-inputs {
+  min-height: 2.75rem;
+}
+
 /* A step input: its checkbox, and once ticked, a small "how much" field beside it. */
 .input-choice {
   display: inline-flex;

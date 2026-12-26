@@ -308,8 +308,8 @@ describe('RecipeForm', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
-    const earlier = screen.getByRole('group', { name: 'Earlier steps step 1 uses' });
-    expect(earlier).toHaveAccessibleDescription(
+    const uses = screen.getByRole('group', { name: 'What step 1 uses' });
+    expect(uses).toHaveAccessibleDescription(
       'Step 1 can only use earlier steps; untick step 2 or move it up.',
     );
   });
@@ -322,6 +322,66 @@ describe('RecipeForm', () => {
     fireEvent.click(within(step1).getByRole('checkbox', { name: /golden syrup/ }));
 
     expect(uses).toHaveAttribute('open');
+  });
+
+  it("groups a step's Uses list: its own inputs, what no step uses yet, then all the rest (#484)", async () => {
+    // A third step, "Cut into squares.": the oats (step 2) and syrup (step 1) are used already, and
+    // so is step 1's result (by step 2); step 2's result is used by nothing yet.
+    const draft = flapjack();
+    const cut = { ...draft.steps[0]!, key: 's-cut', id: 's-cut', text: 'Cut into squares.' };
+    const onSubmit = renderForm({
+      ...draft,
+      steps: [...draft.steps, { ...cut, inputLineKeys: [], inputStepKeys: [] }],
+    });
+    const step3 = within(screen.getByRole('listitem', { name: 'Step 3' }));
+    fireEvent.click(step3.getByText('Uses'));
+
+    const notYet = step3.getByRole('group', { name: 'Ingredients not used yet' });
+    expect(within(notYet).getAllByRole('checkbox')).toEqual([
+      within(notYet).getByRole('checkbox', { name: 'Step 2: Stir in the oats and bake.' }),
+    ]);
+    // The rest wait behind a disclosure, out of the way until asked for.
+    expect(step3.queryByRole('checkbox', { name: /^200 g oats/ })).toBeNull();
+    const all = step3.getByRole('button', { name: 'Show all 2 ingredients and 2 steps' });
+    expect(all).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(all);
+    expect(all).toHaveAttribute('aria-expanded', 'true');
+    expect(step3.getByRole('checkbox', { name: '200 g oats, used in step 2' })).not.toBeChecked();
+    expect(
+      step3.getByRole('checkbox', { name: /^3 \S+ golden syrup, used in step 1$/ }),
+    ).not.toBeChecked();
+    expect(
+      step3.getByRole('checkbox', { name: 'Step 1: Melt the syrup., used in step 2' }),
+    ).not.toBeChecked();
+
+    // Ticked, step 2 is the step's own: listed first, and saved.
+    fireEvent.click(within(notYet).getByRole('checkbox'));
+    const own = step3.getByRole('group', { name: 'In this step' });
+    expect(within(own).getByRole('checkbox', { name: /^Step 2/ })).toBeChecked();
+    expect(step3.queryByRole('group', { name: 'Ingredients not used yet' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    expect(saved(onSubmit).steps.map((s) => [s.input_lines, s.input_steps])).toEqual([
+      [[1], []],
+      [[0], [0]],
+      [[], [1]],
+    ]);
+  });
+
+  it('offers a line no step uses under every step, and has no "Show all" with nothing more', () => {
+    const draft = flapjack();
+    renderForm({
+      ...draft,
+      steps: draft.steps.map((s) => ({ ...s, inputLineKeys: [], inputStepKeys: [] })),
+    });
+    const step1 = within(screen.getByRole('listitem', { name: 'Step 1' }));
+    fireEvent.click(step1.getByText('Uses'));
+    const notYet = step1.getByRole('group', { name: 'Ingredients not used yet' });
+    expect(within(notYet).getByRole('checkbox', { name: '200 g oats' })).toBeInTheDocument();
+    expect(
+      within(notYet).getByRole('checkbox', { name: /^3 \S+ golden syrup$/ }),
+    ).toBeInTheDocument();
+    expect(step1.queryByRole('button', { name: /^Show all/ })).toBeNull();
   });
 
   it('clears the multiple unit when a recipe line switches to an ingredient', async () => {
@@ -1076,6 +1136,8 @@ describe('step input portions', () => {
     renderForm(flapjack());
     const mix = screen.getByRole('listitem', { name: 'Step 2' });
 
+    // Step 1 uses the syrup already: it waits under "Show all".
+    fireEvent.click(within(mix).getByRole('button', { name: /^Show all/ }));
     fireEvent.click(within(mix).getByRole('checkbox', { name: /golden syrup/ }));
     expect(within(mix).getByRole('textbox', { name: /How much of .*golden syrup/ })).toHaveValue(
       '',

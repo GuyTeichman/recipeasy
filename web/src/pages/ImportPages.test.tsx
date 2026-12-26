@@ -1450,7 +1450,7 @@ function shortbread(): Draft {
 const step = (n: number) => screen.getByRole('listitem', { name: `Step ${n}` });
 
 describe('suggested step inputs', () => {
-  it('uses only the suggestions the cook confirms, sent as the form sends inputs', async () => {
+  it('uses only the suggestions the cook accepts, sent as the form sends inputs (#484)', async () => {
     const calls = fakeApi(
       reviewRoutes(
         { 'POST /api/imports/j1/save': () => [201, savedRecipe()] },
@@ -1460,33 +1460,41 @@ describe('suggested step inputs', () => {
     const { router } = renderApp('/imports/j1');
     await screen.findByLabelText('Title');
 
-    // Nothing is an input yet: each suggestion waits under its step.
-    const first = within(step(1)).getByRole('list', { name: 'Suggested inputs for step 1' });
-    expect(within(step(1)).getByRole('checkbox', { name: '200 g Plain flour' })).not.toBeChecked();
-    const use = within(first).getByRole('button', {
-      name: 'Use ½ of 200 g Plain flour (named loosely, as “flour”) in step 1',
+    // Nothing is an input yet: each suggestion waits first in its step's "Uses", ticked but dashed.
+    const first = within(step(1)).getByRole('group', { name: /^Suggested/ });
+    expect(first).toHaveAccessibleName('Suggested · not used until you accept');
+    const flour = within(first).getByRole('checkbox', {
+      name: '½ of 200 g Plain flour, as “flour”',
     });
-    expect(use).toHaveTextContent('+ ½ of 200 g Plain flour (as “flour”)');
-    fireEvent.click(use);
-    expect(within(step(1)).getByRole('checkbox', { name: '200 g Plain flour' })).toBeChecked();
+    expect(flour).toBeChecked();
+    // Listed once, as the suggestion: not again under the ingredients not used yet.
+    expect(within(step(1)).queryByRole('checkbox', { name: '200 g Plain flour' })).toBeNull();
+    expect(within(step(1)).getByText('Uses (1 suggested)')).toBeInTheDocument();
+    fireEvent.click(within(first).getByRole('button', { name: 'Accept 1 suggestion for step 1' }));
+    const own = within(step(1)).getByRole('group', { name: 'In this step' });
+    expect(within(own).getByRole('checkbox', { name: '200 g Plain flour' })).toBeChecked();
     expect(within(step(1)).getByLabelText('How much of 200 g Plain flour')).toHaveValue('½');
-    expect(within(step(1)).queryByRole('list', { name: /^Suggested/ })).toBeNull();
+    expect(within(step(1)).queryByRole('group', { name: /^Suggested/ })).toBeNull();
+    // Focus moves to what the step now uses, not to the page.
+    await waitFor(() =>
+      expect(within(own).getByRole('checkbox', { name: '200 g Plain flour' })).toHaveFocus(),
+    );
 
     // A name two lines answer to: the cook picks which.
-    const second = within(step(2)).getByRole('list', { name: 'Suggested inputs for step 2' });
+    const second = within(step(2)).getByRole('list', { name: 'Choices for step 2' });
     expect(second).toHaveTextContent('“sugar”: which one?');
+    expect(within(step(2)).queryByRole('button', { name: /^Accept/ })).toBeNull();
     fireEvent.click(
       within(second).getByRole('button', { name: 'Use 30 g Caster sugar for “sugar” in step 2' }),
     );
     expect(within(step(2)).getByRole('checkbox', { name: '30 g Caster sugar' })).toBeChecked();
     expect(within(step(2)).getByRole('checkbox', { name: '100 g Caster sugar' })).not.toBeChecked();
 
-    // A suggestion dropped is never used.
+    // Cleared, a suggestion is never used.
     fireEvent.click(
-      within(step(3)).getByRole('button', { name: 'Drop the suggestion “flour” from step 3' }),
+      within(step(3)).getByRole('button', { name: 'Clear the suggestions for step 3' }),
     );
-    expect(within(step(3)).queryByRole('list', { name: /^Suggested/ })).toBeNull();
-    // The step's last chip gone, focus moves to what the step uses, not to the page.
+    expect(within(step(3)).queryByRole('group', { name: /^Suggested/ })).toBeNull();
     await waitFor(() => expect(within(step(3)).getByText('Uses')).toHaveFocus());
     expect(screen.queryByRole('button', { name: 'Skip all suggestions' })).toBeNull();
 
@@ -1500,6 +1508,47 @@ describe('suggested step inputs', () => {
     ]);
   });
 
+  it('saves a suggestion left ticked but not accepted as nothing (rule 7)', async () => {
+    const calls = fakeApi(
+      reviewRoutes(
+        { 'POST /api/imports/j1/save': () => [201, savedRecipe()] },
+        job({ draft: shortbread() }),
+      ),
+    );
+    const { router } = renderApp('/imports/j1');
+    await screen.findByLabelText('Title');
+    expect(
+      within(step(1)).getByRole('checkbox', { name: /^½ of 200 g Plain flour/ }),
+    ).toBeChecked();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-new'));
+    const save = calls.find((c) => c.path === '/api/imports/j1/save')!;
+    for (const sent of (save.body as { steps: { input_lines: number[] }[] }).steps) {
+      expect(sent.input_lines).toEqual([]);
+    }
+  });
+
+  it('names the ingredients and steps no step uses, above the method, as they are used (#484)', async () => {
+    fakeApi(reviewRoutes({}, job({ draft: shortbread() })));
+    renderApp('/imports/j1');
+    await screen.findByLabelText('Title');
+
+    // Three lines, none used; steps 1 and 2 used by no later step (step 3 is the last).
+    const counter = () => screen.getByText(/no step uses yet:/).closest('p')!;
+    expect(counter()).toHaveTextContent(
+      '3 ingredients no step uses yet: 200 g Plain flour, 100 g Caster sugar and 30 g Caster sugar',
+    );
+    expect(screen.getByText('No later step uses steps 1 and 2.')).toBeInTheDocument();
+    // Read where it stands, not announced at every tick.
+    expect(counter().closest('[role="status"], [aria-live]')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Accept 1 suggestion for step 1' }));
+    expect(counter()).toHaveTextContent(
+      '2 ingredients no step uses yet: 100 g Caster sugar and 30 g Caster sugar',
+    );
+  });
+
   it('skips every suggestion at once, leaving plain-text steps', async () => {
     const calls = fakeApi(
       reviewRoutes(
@@ -1510,9 +1559,9 @@ describe('suggested step inputs', () => {
     const { router } = renderApp('/imports/j1');
     await screen.findByLabelText('Title');
 
-    expect(screen.getAllByRole('list', { name: /^Suggested inputs/ })).toHaveLength(3);
+    expect(screen.getAllByRole('group', { name: /^Suggested/ })).toHaveLength(3);
     fireEvent.click(screen.getByRole('button', { name: 'Skip all suggestions' }));
-    expect(screen.queryAllByRole('list', { name: /^Suggested inputs/ })).toHaveLength(0);
+    expect(screen.queryAllByRole('group', { name: /^Suggested/ })).toHaveLength(0);
     const skipped = await screen.findByText(/^Suggestions skipped/);
     await waitFor(() => expect(skipped).toHaveFocus());
     expect(skipped).toHaveAttribute('role', 'status');
@@ -1525,7 +1574,7 @@ describe('suggested step inputs', () => {
     }
   });
 
-  it('uses an earlier step a model suggested only once the cook confirms it (#230)', async () => {
+  it('uses an earlier step a model suggested only once the cook accepts it (#230)', async () => {
     const roll = {
       title: 'Test sponge roll',
       lines: [],
@@ -1560,22 +1609,22 @@ describe('suggested step inputs', () => {
     const { router } = renderApp('/imports/j1');
     await screen.findByLabelText('Title');
 
-    // Offered under the step, never ticked by itself.
-    const third = within(step(3)).getByRole('list', { name: 'Suggested inputs for step 3' });
-    expect(within(step(3)).getByRole('checkbox', { name: /^Step 1/ })).not.toBeChecked();
-    const use = within(third).getByRole('button', {
-      name: 'Use step 1 (named loosely, as “the egg mixture”) in step 3',
-    });
-    expect(use).toHaveTextContent('+ step 1 (as “the egg mixture”)');
-    fireEvent.click(use);
+    // Offered first in the step's "Uses", never used by itself.
+    const third = within(step(3)).getByRole('group', { name: /^Suggested/ });
+    expect(
+      within(third).getByRole('checkbox', { name: 'step 1, as “the egg mixture”' }),
+    ).toBeChecked();
+    expect(within(step(3)).queryByRole('checkbox', { name: /^Step 1/, checked: true })).toBeNull();
+    fireEvent.click(within(third).getByRole('button', { name: 'Accept 1 suggestion for step 3' }));
     expect(within(step(3)).getByRole('checkbox', { name: /^Step 1/ })).toBeChecked();
-    expect(within(step(3)).queryByRole('list', { name: /^Suggested/ })).toBeNull();
+    expect(within(step(3)).queryByRole('group', { name: /^Suggested/ })).toBeNull();
 
     // With the fraction the model read: half of step 2.
+    expect(
+      within(step(4)).getByRole('checkbox', { name: '½ of step 2, as “half the whipped cream”' }),
+    ).toBeChecked();
     fireEvent.click(
-      within(step(4)).getByRole('button', {
-        name: 'Use ½ of step 2 (named loosely, as “half the whipped cream”) in step 4',
-      }),
+      within(step(4)).getByRole('button', { name: 'Accept 1 suggestion for step 4' }),
     );
     expect(within(step(4)).getByRole('checkbox', { name: /^Step 2/ })).toBeChecked();
     expect(within(step(4)).getByLabelText('How much of step 2')).toHaveValue('½');
@@ -1591,7 +1640,7 @@ describe('suggested step inputs', () => {
     ]);
   });
 
-  it('offers an earlier step the order suggests, named by no words, with why it was suggested (#484)', async () => {
+  it('shows why each was suggested, and accepts only those left ticked (#484)', async () => {
     const draft = {
       title: 'Test sponge',
       lines: [],
@@ -1612,21 +1661,38 @@ describe('suggested step inputs', () => {
         },
       ],
     };
-    fakeApi(reviewRoutes({}, job({ draft })));
-    renderApp('/imports/j1');
+    const calls = fakeApi(
+      reviewRoutes({ 'POST /api/imports/j1/save': () => [201, savedRecipe()] }, job({ draft })),
+    );
+    const { router } = renderApp('/imports/j1');
     await screen.findByLabelText('Title');
 
-    const third = within(step(3)).getByRole('list', { name: 'Suggested inputs for step 3' });
-    // No words named it, so the chip quotes none; it says why on hover.
-    const follows = within(third).getByRole('button', { name: 'Use step 2 in step 3' });
-    expect(follows).toHaveTextContent(/^\+ step 2$/);
-    expect(follows).toHaveAttribute('title', 'follows on from step 2');
-    const setUp = within(third).getByRole('button', { name: 'Use step 1 in step 3' });
-    expect(setUp).toHaveTextContent(/^\+ step 1$/);
-    expect(setUp).toHaveAttribute('title', 'set up in step 1');
+    const third = within(step(3)).getByRole('group', { name: /^Suggested/ });
+    // No words named them: each says only why.
+    const follows = within(third).getByRole('checkbox', { name: 'step 2, follows on from step 2' });
+    const setUp = within(third).getByRole('checkbox', { name: 'step 1, set up in step 1' });
     expect(
-      within(third).getByRole('button', { name: 'Drop the suggestion “step 2” from step 3' }),
-    ).toBeInTheDocument();
+      within(third).getByRole('button', { name: 'Accept 2 suggestions for step 3' }),
+    ).toHaveTextContent('Accept these 2');
+    fireEvent.click(setUp);
+    expect(setUp).not.toBeChecked();
+    expect(follows).toBeChecked();
+    const accept = within(third).getByRole('button', { name: 'Accept 1 suggestion for step 3' });
+    expect(accept).toHaveTextContent('Accept this one');
+    fireEvent.click(accept);
+
+    // The one unticked is left out, and goes: the cook has seen it.
+    expect(within(step(3)).queryByRole('group', { name: /^Suggested/ })).toBeNull();
+    const own = within(step(3)).getByRole('group', { name: 'In this step' });
+    expect(within(own).getByRole('checkbox', { name: /^Step 2/ })).toBeChecked();
+    expect(within(step(3)).queryByRole('checkbox', { name: /^Step 1/, checked: true })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-new'));
+    const save = calls.find((c) => c.path === '/api/imports/j1/save')!;
+    expect(
+      (save.body as { steps: { input_steps: number[] }[] }).steps.map((s) => s.input_steps),
+    ).toEqual([[], [], [1]]);
   });
 });
 

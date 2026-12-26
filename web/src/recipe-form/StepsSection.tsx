@@ -175,15 +175,21 @@ export function StepFields({
           {errorFor(`${path}.temperature`)}
         </div>
       </div>
-      <StepUses form={form} step={step} index={index} units={units} change={change} />
-      {stepHint?.(step, index + 1, {
-        change: (patch) => change(patch, 'input_lines', 'input_steps'),
-        lineLabel: (lineKey) => {
-          const lineIndex = draft.lines.findIndex((l) => l.key === lineKey);
-          const line = draft.lines[lineIndex];
-          return line === undefined ? '' : lineLabel(line, lineIndex, units);
-        },
-      })}
+      <StepUses
+        form={form}
+        step={step}
+        index={index}
+        units={units}
+        change={change}
+        hint={stepHint?.(step, index + 1, {
+          change: (patch) => change(patch, 'input_lines', 'input_steps'),
+          lineLabel: (lineKey) => {
+            const lineIndex = draft.lines.findIndex((l) => l.key === lineKey);
+            const line = draft.lines[lineIndex];
+            return line === undefined ? '' : lineLabel(line, lineIndex, units);
+          },
+        })}
+      />
       {stepPhotos?.(step, index + 1)}
       {itemErrors('steps', step.key)}
     </>

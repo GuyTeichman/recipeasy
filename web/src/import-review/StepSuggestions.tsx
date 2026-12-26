@@ -1,104 +1,179 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { Aside } from '../recipe-form/Aside';
+import { plural } from '../text';
 import type { StepSuggestion } from './review';
 
+/** A suggested input the cook takes: its line, or the earlier step (#230), and the fraction read. */
+export interface Pick {
+  inputKey: string;
+  portion: string | null;
+  kind: 'line' | 'step';
+}
+
 /**
- * A step's suggested inputs as chips: tap one to make its line, or the earlier step a model read it
- * as using (#230), an input of the step (with the fraction the text says, if any), or × to drop it.
- * A name several lines answer to offers each of them; nothing is used until the cook taps it.
+ * A step's suggested inputs, first in its "Uses" (#484): each one line or step, ticked but dashed,
+ * since none is used until the cook presses "Accept these N", with why it was suggested. Unticked,
+ * it is left out. A name several lines answer to asks which one; nothing is used until it is picked.
  */
 export function StepSuggestions({
   stepNumber,
   suggestions,
   lineLabel,
   stepLabel,
-  confirm,
+  accept,
   drop,
 }: {
   stepNumber: number;
   suggestions: StepSuggestion[];
   lineLabel: (lineKey: string) => string;
   stepLabel: (stepKey: string) => string;
-  confirm: (key: string, inputKey: string, portion: string | null, kind: 'line' | 'step') => void;
-  drop: (key: string) => void;
+  /** Use these inputs, and drop the suggestions by `keys` (those taken, and those unticked). */
+  accept: (picks: Pick[], keys: string[]) => void;
+  /** Drop the suggestions by `keys`, using none. */
+  drop: (keys: string[]) => void;
 }) {
-  // A tapped chip goes: focus moves to the next one left, else to the step's "Uses" list (where a
-  // confirmed line now is), never to the page. The wrapper stays, empty, to find the step by.
+  // Once acted on, focus goes to what is left to settle, else to what the step now uses, else to its
+  // "Uses", never to the page. The wrapper stays, empty, to find the step by.
   const wrapper = useRef<HTMLDivElement>(null);
   const acted = useRef(false);
   useLayoutEffect(() => {
     if (!acted.current) return;
     acted.current = false;
+    const step = wrapper.current?.closest('li');
     const next =
-      wrapper.current?.querySelector('button') ??
-      wrapper.current?.closest('li')?.querySelector('summary');
+      wrapper.current?.querySelector<HTMLElement>('input, button') ??
+      step?.querySelector<HTMLElement>('.uses-own input') ??
+      step?.querySelector<HTMLElement>('summary');
     next?.focus();
   });
   const act = (action: () => void) => () => {
     acted.current = true;
     action();
   };
-  const amount = (portion: string | null, name: string) =>
-    portion === null ? name : `${portion} of ${name}`;
+  // The suggestions the cook unticked, by key: left out of "Accept".
+  const [unticked, setUnticked] = useState<ReadonlySet<string>>(new Set());
+
+  const inputsOf = (suggestion: StepSuggestion) =>
+    suggestion.stepKeys.length > 0 ? suggestion.stepKeys : suggestion.lineKeys;
+  const pick = (suggestion: StepSuggestion, inputKey: string): Pick => ({
+    inputKey,
+    portion: suggestion.portion,
+    kind: suggestion.stepKeys.length > 0 ? 'step' : 'line',
+  });
+  const nameOf = (suggestion: StepSuggestion, inputKey: string) => {
+    const name = (suggestion.stepKeys.length > 0 ? stepLabel : lineLabel)(inputKey);
+    return suggestion.portion === null ? name : `${suggestion.portion} of ${name}`;
+  };
+
   if (suggestions.length === 0) return <div ref={wrapper} hidden />;
+  const single = suggestions.filter((s) => inputsOf(s).length === 1);
+  const choices = suggestions.filter((s) => inputsOf(s).length > 1);
+  const ticked = single.filter((s) => !unticked.has(s.key));
   return (
     <div ref={wrapper} className="step-suggestions">
-      <p className="muted small">Suggested from the text:</p>
-      <ul className="chips" aria-label={`Suggested inputs for step ${stepNumber}`}>
-        {suggestions.map((suggestion) => {
-          const { key, lineKeys, stepKeys, mention, portion, confidence, reason } = suggestion;
-          const kind = stepKeys.length > 0 ? 'step' : 'line';
-          const inputKeys = kind === 'step' ? stepKeys : lineKeys;
-          const label = kind === 'step' ? stepLabel : lineLabel;
-          const only = inputKeys.length === 1 ? inputKeys[0] : undefined;
-          // What a sighted cook reads on the chip, spoken too: how loosely it was named. A step the
-          // order of the steps suggests (#484) is named by no words: it says nothing of them.
-          const how =
-            mention === ''
-              ? ''
-              : confidence === 'medium'
-                ? ` (named loosely, as “${mention}”)`
-                : confidence === 'low'
-                  ? ` for “${mention}”`
-                  : '';
-          const use = (inputKey: string) => (
-            <button
-              key={inputKey}
-              type="button"
-              className="chip-use"
-              aria-label={`Use ${amount(portion, label(inputKey))}${how} in step ${stepNumber}`}
-              title={reason ?? undefined}
-              onClick={act(() => confirm(key, inputKey, portion, kind))}
-            >
-              + {amount(portion, label(inputKey))}
-              {confidence === 'medium' && mention !== '' && (
-                <span className="muted"> (as “{mention}”)</span>
-              )}
-            </button>
-          );
+      <fieldset className="uses-group">
+        <legend>
+          Suggested <span className="muted">· not used until you accept</span>
+        </legend>
+        {single.map((suggestion) => {
+          const why = reasonOf(suggestion);
           return (
-            <li key={key} className={confidence === 'high' ? 'suggestion' : 'suggestion unsure'}>
-              {only !== undefined ? (
-                use(only)
-              ) : (
-                <>
-                  <span className="suggestion-question">“{mention}”: which one?</span>
-                  {inputKeys.map(use)}
-                </>
-              )}
-              <button
-                type="button"
-                className="chip-remove"
-                aria-label={`Drop the suggestion “${mention || inputKeys.map(label).join(', ')}” from step ${stepNumber}`}
-                onClick={act(() => drop(key))}
-              >
-                ×
-              </button>
-            </li>
+            <label
+              key={suggestion.key}
+              className={
+                suggestion.confidence === 'high' ? 'check suggested' : 'check suggested unsure'
+              }
+            >
+              <input
+                type="checkbox"
+                checked={!unticked.has(suggestion.key)}
+                onChange={(event) => {
+                  const now = new Set(unticked);
+                  if (event.target.checked) now.delete(suggestion.key);
+                  else now.add(suggestion.key);
+                  setUnticked(now);
+                }}
+              />
+              <span>
+                <strong>
+                  <bdi>{nameOf(suggestion, inputsOf(suggestion)[0]!)}</bdi>
+                </strong>
+                {why && <Aside text={why} />}
+              </span>
+            </label>
           );
         })}
-      </ul>
+        {choices.length > 0 && (
+          <ul className="chips" aria-label={`Choices for step ${stepNumber}`}>
+            {choices.map((suggestion) => {
+              const { key, mention } = suggestion;
+              const why = reasonOf(suggestion);
+              return (
+                <li key={key} className="suggestion unsure">
+                  <span className="suggestion-question">
+                    “{mention}”: which one?
+                    {why && <span className="muted"> ({why})</span>}
+                  </span>
+                  {inputsOf(suggestion).map((inputKey) => (
+                    <button
+                      key={inputKey}
+                      type="button"
+                      className="chip-use"
+                      aria-label={`Use ${nameOf(suggestion, inputKey)} for “${mention}” in step ${stepNumber}`}
+                      onClick={act(() => accept([pick(suggestion, inputKey)], [key]))}
+                    >
+                      + {nameOf(suggestion, inputKey)}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className="chip-remove"
+                    aria-label={`Drop the choice “${mention}” from step ${stepNumber}`}
+                    onClick={act(() => drop([key]))}
+                  >
+                    ×
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <div className="suggestion-actions">
+          {ticked.length > 0 && (
+            <button
+              type="button"
+              className="primary"
+              aria-label={`Accept ${plural(ticked.length, 'suggestion')} for step ${stepNumber}`}
+              onClick={act(() =>
+                accept(
+                  ticked.map((s) => pick(s, inputsOf(s)[0]!)),
+                  single.map((s) => s.key),
+                ),
+              )}
+            >
+              {ticked.length === 1 ? 'Accept this one' : `Accept these ${ticked.length}`}
+            </button>
+          )}
+          <button
+            type="button"
+            aria-label={`Clear the suggestions for step ${stepNumber}`}
+            onClick={act(() => drop(suggestions.map((s) => s.key)))}
+          >
+            Clear
+          </button>
+        </div>
+      </fieldset>
     </div>
   );
+}
+
+/**
+ * Why a suggestion was made, in the app's words ("named", "follows on from step 3"), with the words
+ * that named it when they did so loosely; empty if nothing says.
+ */
+function reasonOf({ reason, mention, confidence }: StepSuggestion): string {
+  const loose = mention !== '' && confidence !== 'high' ? `as “${mention}”` : '';
+  return [reason ?? '', loose].filter(Boolean).join(', ') || (mention !== '' ? 'named' : '');
 }
 
 /**
@@ -116,8 +191,8 @@ export function SuggestionsNote({ skipped, skip }: { skipped: boolean; skip: () 
     </p>
   ) : (
     <p className="suggestions-note">
-      Under each step are the ingredients and earlier steps it seems to use. None is used until you
-      confirm it: tap one to use it, or × to drop it.{' '}
+      Each step suggests the ingredients and earlier steps it seems to use, ticked but not used
+      until you press Accept: untick any that are wrong first.{' '}
       <button type="button" className="link-button" onClick={skip}>
         Skip all suggestions
       </button>

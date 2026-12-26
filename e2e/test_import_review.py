@@ -1,8 +1,9 @@
-"""Import a page → review → edit an amount → save → the recipe page shows that amount (#222).
+"""Import a page → review → edit an amount → accept a step's inputs → save → the recipe page shows both (#222, #484).
 
 The flow behind #222: the parser, the review form and the read endpoint each passed their own tests while an edited
 amount could save a different number. Here the real form reads the real draft, and the cook's typing goes to the
-real server. The page is `pages/almond-shortcake.html`, served by `serve_app.py` in place of the internet.
+real server. The step inputs the rules suggest (#484) are used only once the cook accepts them, with one press. The
+page is `pages/almond-shortcake.html`, served by `serve_app.py` in place of the internet.
 """
 
 import re
@@ -28,6 +29,21 @@ def test_an_amount_edited_in_review_is_the_amount_the_recipe_page_shows(page: Pa
     expect(butter.get_by_label('Amount')).to_have_value('225 g')
     # The cook reads 240 g of butter on the page, not 225 g: an amount no other line has.
     butter.get_by_label('Amount').fill('240 g')
+
+    # Step 1 creams the butter and beats in the eggs: both suggested, ticked but not used until accepted.
+    # Above the method, the counter names every ingredient no step uses yet: all three.
+    counter = page.locator('.unused-inputs')
+    expect(counter).to_contain_text('3 ingredients no step uses yet')
+    step1 = page.get_by_role('listitem', name='Step 1', exact=True)
+    suggested = step1.get_by_role('group', name=re.compile('^Suggested'))
+    expect(suggested.get_by_role('checkbox')).to_have_count(2)
+    step1.get_by_role('button', name='Accept 2 suggestions for step 1').click()
+    expect(suggested).to_have_count(0)
+    own = step1.get_by_role('group', name='In this step')
+    expect(own.get_by_role('checkbox', checked=True)).to_have_count(2)
+    # The flour is left: step 2's suggestions are never accepted, so it uses nothing.
+    expect(counter).to_contain_text('1 ingredient no step uses yet')
+    expect(counter).to_contain_text('flour', ignore_case=True)
     page.get_by_role('button', name='Save recipe').click()
 
     # The recipe page: 240 g butter, the eggs and flour as read.
@@ -48,3 +64,13 @@ def test_an_amount_edited_in_review_is_the_amount_the_recipe_page_shows(page: Pa
         ('3', 3, None),
         ('250 g', 250, 'g'),
     ]
+    # Step 1 uses the butter and the eggs, as accepted; step 2's suggestions, never accepted, are not saved.
+    butter_id, eggs_id, _ = (line['id'] for line in stored['lines'])
+    assert [(sorted(step['input_line_ids']), step['input_step_ids']) for step in stored['steps']] == [
+        (sorted([butter_id, eggs_id]), []),
+        ([], []),
+    ]
+    # And the recipe page shows it: in the flow chart, step 1 spans the butter and eggs rows.
+    page.goto(f'{page.url.split("?")[0]}?view=chart')
+    step_cell = page.locator('td.flow-step', has_text='Cream the butter')
+    expect(step_cell).to_have_attribute('rowspan', '2')

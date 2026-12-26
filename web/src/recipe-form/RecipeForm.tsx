@@ -9,6 +9,7 @@ import type { Catalogue } from './IngredientPicker';
 import { type LineRowProps, LinesSection } from './LinesSection';
 import type { TakenNames } from './names';
 import { StepsSection } from './StepsSection';
+import type { UsesHint } from './StepUses';
 import { type NewTags, TagsSection } from './TagsSection';
 import { TextField } from './TextField';
 import type { KnownTags } from './useKnownTags';
@@ -80,9 +81,9 @@ export interface RecipeFormProps {
    */
   amountsAsTyped?: boolean;
   /**
-   * Extra content under a step, before its photos (an import's review shows its suggested inputs
-   * this way). `change` replaces the step's own fields, as its controls would; `lineLabel` names a
-   * line by its key as the step's "Uses" list does.
+   * What a step's "Uses" list shows first (an import's review shows its suggested inputs this way,
+   * #484), and how many wait. `change` replaces the step's own fields, as its controls would;
+   * `lineLabel` names a line by its key as the step's "Uses" list does.
    */
   stepHint?: (
     step: StepDraft,
@@ -91,7 +92,7 @@ export interface RecipeFormProps {
       change: (patch: Partial<StepDraft>) => void;
       lineLabel: (lineKey: string) => string;
     },
-  ) => ReactNode;
+  ) => UsesHint;
   /**
    * A note on an input, by error path ("title", "lines.<key>.unit", "lines.<key>" for the whole
    * line, "region"): shown under it and read with it, such as how sure an import is of the value.
