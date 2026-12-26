@@ -104,9 +104,9 @@ describe('MenuButton in a bar stuck to the screen’s foot (#485)', () => {
         <MenuButton
           label="More actions"
           items={[
-            { key: 'narrow', label: 'Show source', className: 'hidden-here', onSelect: vi.fn() },
-            { key: 'one', label: 'One', onSelect: vi.fn() },
-            { key: 'two', label: 'Two', onSelect: vi.fn() },
+            { key: 'narrow', label: 'Show source', className: 'hidden-here', onSelect: vi.fn<() => void>() },
+            { key: 'one', label: 'One', onSelect: vi.fn<() => void>() },
+            { key: 'two', label: 'Two', onSelect: vi.fn<() => void>() },
           ]}
         >
           ⋯
