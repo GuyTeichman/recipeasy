@@ -149,6 +149,13 @@ export function ImportReviewPage({ recipeOnly = false }: { recipeOnly?: boolean 
         }
         return isSuccess;
       }}
+      onRestart={async () => {
+        // The server's draft if it answers, else the one last had from it: this page's last save
+        // is put in the cache as it is stored.
+        const { data } = await job.refetch();
+        setReloaded(importId);
+        onRead(importId, (data ?? job.data)?.model_read_at ?? null);
+      }}
       reloaded={reloaded === importId}
       recipes={recipes.data ?? NO_RECIPES}
       unitsFailed={units.isError}

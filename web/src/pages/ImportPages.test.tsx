@@ -11,6 +11,7 @@ import { UNITS } from '../test/units';
 import { REPLACE_QUESTION, REPLACE_TYPED_QUESTION } from '../import-review/extract';
 import { REMOVE_IMPORT_PHOTO_QUESTION } from '../import-review/ImportPhoto';
 import { DISCARD_IMPORT_QUESTION } from './ImportReviewPage';
+import { DISCARD_CHANGES_QUESTION } from '../import-review/ImportReview';
 import { DISCARD_QUESTION } from '../recipe-form/useUnsavedChangesWarning';
 import { importJob, variantListEntry, variantSummary } from '../test/builders';
 
@@ -228,7 +229,7 @@ describe('tags in the import review (#316)', () => {
     );
     renderApp('/imports/j1');
     await screen.findByText('Cuisine', { selector: '.tag-kind' });
-    fireEvent.click(screen.getByRole('button', { name: 'Keep for later' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
     await waitFor(() =>
       expect(calls.find((c) => c.method === 'PUT')?.body).toMatchObject({
         tags: [{ name: 'french', kind: 'cuisine' }],
@@ -1264,7 +1265,7 @@ describe('saving progress on the import review (#220)', () => {
     await waitFor(() => expect(confirm).toHaveBeenCalledWith(DISCARD_QUESTION));
     expect(screen.getByLabelText('Title')).toHaveValue('Test oat bars, chewy');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Keep for later' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
     expect(await screen.findByText('Progress saved. The import stays in review.')).toHaveAttribute(
       'role',
       'status',
@@ -1325,7 +1326,7 @@ describe('saving progress on the import review (#220)', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     const { router } = renderApp('/imports/j1');
     fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Changed' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Keep for later' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Progress not saved: Must be at most 200 characters.',
     );
@@ -1351,10 +1352,84 @@ describe('saving progress on the import review (#220)', () => {
     );
     renderApp('/imports/j1');
     fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Changed' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Keep for later' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Progress not saved: ingredient 2, prep note: Must be at most 200 characters.',
     );
+  });
+
+  it('discards the changes since the draft was last saved, once the cook confirms (#485)', async () => {
+    // The server holds what was last stored, as a reload would read it.
+    let stored = job();
+    const calls = fakeApi(
+      reviewRoutes({
+        'GET /api/imports/j1': () => [200, stored],
+        'PUT /api/imports/j1/draft': (body) => {
+          stored = job({ draft: body as Draft, updated_at: '2026-12-01T11:00:00Z' });
+          return [200, stored];
+        },
+      }),
+    );
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const { router } = renderApp('/imports/j1');
+
+    // Nothing to discard on opening.
+    const title = await screen.findByLabelText('Title');
+    expect(screen.queryByRole('button', { name: 'Discard changes' })).toBeNull();
+    fireEvent.change(title, { target: { value: 'Test oat bars, chewy' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    expect(await screen.findByText('Progress saved. The import stays in review.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Discard changes' })).toBeNull();
+
+    // A mistake after the save: a new title and a pick for the tied line.
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Oops' } });
+    fireEvent.click(within(ingredient(2)).getByRole('button', { name: 'Pâte' }));
+    // Asked first: staying keeps the form as it is.
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
+    expect(confirm).toHaveBeenCalledWith(DISCARD_CHANGES_QUESTION);
+    expect(screen.getByLabelText('Title')).toHaveValue('Oops');
+
+    confirm.mockReturnValue(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
+    // Back to the draft as saved: its title, and the tied line still asked.
+    await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue('Test oat bars, chewy'));
+    expect(within(ingredient(2)).getByRole('button', { name: 'Pâte' })).toBeInTheDocument();
+    expect(within(ingredient(2)).getByRole('button', { name: 'Pâté' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Discard changes' })).toBeNull();
+    // The button pressed is gone: focus starts at the top.
+    expect(screen.getByRole('heading', { name: 'Review the import' })).toHaveFocus();
+    // The import is still there, and nothing was deleted or saved as a recipe.
+    expect(screen.getByRole('button', { name: 'Discard import' })).toBeInTheDocument();
+    expect(calls.some((c) => c.method === 'DELETE' || c.path === '/api/imports/j1/save')).toBe(
+      false,
+    );
+
+    // Nothing unsaved: leaving does not ask.
+    confirm.mockClear();
+    await router.navigate('/imports');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/imports'));
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('discards the changes to the draft last saved here when the server does not answer (#485)', async () => {
+    let down = false;
+    fakeApi(
+      reviewRoutes({
+        'GET /api/imports/j1': () => (down ? [503, { detail: 'down' }] : [200, job()]),
+        'PUT /api/imports/j1/draft': (body) => [200, job({ draft: body as Draft })],
+      }),
+    );
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderApp('/imports/j1');
+    fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Saved title' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    expect(await screen.findByText('Progress saved. The import stays in review.')).toBeVisible();
+
+    down = true;
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Oops' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
+    await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue('Saved title'));
+    expect(screen.queryByRole('button', { name: 'Discard changes' })).toBeNull();
   });
 
   it('stops saying progress is saved once the form changes again', async () => {
@@ -1365,7 +1440,7 @@ describe('saving progress on the import review (#220)', () => {
     );
     renderApp('/imports/j1');
     fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Changed' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Keep for later' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
     expect(await screen.findByText('Progress saved. The import stays in review.')).toBeVisible();
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Changed again' } });
     expect(screen.queryByText('Progress saved. The import stays in review.')).toBeNull();

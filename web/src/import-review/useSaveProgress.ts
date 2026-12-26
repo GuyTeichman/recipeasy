@@ -44,7 +44,7 @@ export const IMPORT_CHANGED = 'import_changed';
 export const AUTOSAVE_MS = 800;
 
 /**
- * "Keep for later" (#220): whether anything is unsaved, storing it, and what came of that. With `auto`
+ * "Save draft" (#220): whether anything is unsaved, storing it, and what came of that. With `auto`
  * (#378) each change is stored by itself once settled, one save at a time; what was refused is tried
  * again at the next change, when the connection is back, or when asked.
  *
@@ -97,7 +97,7 @@ export function useSaveProgress(
       draft: JSON.stringify(out.draft),
     }));
   };
-  // What "Keep for later" last stored (#220): leaving asks only about what came after it. Checked
+  // What "Save draft" last stored (#220): leaving asks only about what came after it. Checked
   // marks and the photos' steps count too, since they are stored with the draft.
   const snapshot = (draft: RecipeDraft, marks: ReadonlySet<string>, placement: Placement) =>
     JSON.stringify([draft, [...marks].sort(), placement]);

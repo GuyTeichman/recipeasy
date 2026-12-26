@@ -81,6 +81,10 @@ function baseOf(
   };
 }
 
+/** Asked before "Discard changes" (#485): it is not "Discard import", which deletes the import. */
+export const DISCARD_CHANGES_QUESTION =
+  'Discard your changes? The review goes back to the draft as last saved.';
+
 /** What needs the cook, in order: what the form marks as refused, or a line with a question. */
 const FIRST_TO_FIX = '[aria-invalid="true"], .item-error, .form-errors, li:has(.line-asked)';
 
@@ -117,6 +121,7 @@ export function ImportReview({
   unitsFailed,
   onRead,
   onReload,
+  onRestart,
   reloaded = false,
   isBase = false,
   variantsFound = false,
@@ -135,6 +140,8 @@ export function ImportReview({
   onRead: (importId: string, readAt: string | null) => void;
   /** Start afresh from the draft as it is now; false if it could not be fetched. */
   onReload: () => Promise<boolean>;
+  /** Start afresh from the draft as last saved (#485): the server's, or the one last had from it. */
+  onRestart: () => Promise<void>;
   /** It did: focus starts at the top, as the button pressed is gone. */
   reloaded?: boolean;
   names: ReadonlyMap<string, string>;
@@ -403,6 +410,11 @@ export function ImportReview({
       )}
     </p>
   );
+  /** Back to the draft as last saved, once the cook confirms (#485): the form starts afresh from it. */
+  const discardChanges = async () => {
+    if (!window.confirm(DISCARD_CHANGES_QUESTION)) return;
+    await onRestart();
+  };
   const leave = async () => {
     if (back !== null) await navigate(back);
   };
@@ -453,8 +465,8 @@ export function ImportReview({
       )}
       {variantsFound && (
         <p className="save-notice">
-          Variants were found with this recipe. Press “Keep for later” to go on to them, or save
-          this recipe alone: they stay in review.
+          Variants were found with this recipe. Press “Save draft” to go on to them, or save this
+          recipe alone: they stay in review.
         </p>
       )}
       {base && (
@@ -464,7 +476,7 @@ export function ImportReview({
             <bdi>{base.title}</bdi>
           </Link>
           {base.saved
-            ? ', already saved. Fix it here and press “Keep for later”, then save it as a variant.'
+            ? ', already saved. Fix it here and press “Save draft”, then save it as a variant.'
             : ', to be saved with it there. What you change here is kept as you go.'}
         </p>
       )}
@@ -670,13 +682,26 @@ export function ImportReview({
               }
               cancel={
                 !grouped && (
-                  <button
-                    type="button"
-                    disabled={progress.saving || discarding}
-                    onClick={() => void progress.save()}
-                  >
-                    {progress.saving ? 'Keeping…' : 'Keep for later'}
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      disabled={progress.saving || discarding}
+                      onClick={() => void progress.save()}
+                    >
+                      {progress.saving ? 'Saving…' : 'Save draft'}
+                    </button>
+                    {/* Only while there is something to discard; a lesser button than saving it. */}
+                    {unsaved && (
+                      <button
+                        type="button"
+                        className="link-button"
+                        disabled={progress.saving || discarding || saving}
+                        onClick={() => void discardChanges()}
+                      >
+                        Discard changes
+                      </button>
+                    )}
+                  </>
                 )
               }
             />

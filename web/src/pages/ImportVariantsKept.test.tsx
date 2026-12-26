@@ -401,7 +401,7 @@ describe('a draft changed on another device', () => {
         draft: { ...spongeDraft(), title: 'Theirs' },
         updated_at: '2026-12-02T10:00:09Z',
       };
-      fireEvent.click(screen.getByRole('button', { name: 'Keep for later' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
       press((await screen.findByText(CHANGED)).closest<HTMLElement>('[role="alert"]')!, choice);
       await waitFor(() => expect(screen.queryByText(CHANGED)).toBeNull());
       expect(screen.getByRole('heading', { name: 'Review the import' })).toHaveFocus();

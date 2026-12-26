@@ -1,5 +1,7 @@
 """Import a page → review → edit an amount → save → the recipe page shows that amount (#222).
 
+On the way the amount is saved as a draft, read back after a reload, and a slip after it discarded (#485).
+
 The flow behind #222: the parser, the review form and the read endpoint each passed their own tests while an edited
 amount could save a different number. Here the real form reads the real draft, and the cook's typing goes to the
 real server. The page is `pages/almond-shortcake.html`, served by `serve_app.py` in place of the internet.
@@ -28,6 +30,25 @@ def test_an_amount_edited_in_review_is_the_amount_the_recipe_page_shows(page: Pa
     expect(butter.get_by_label('Amount')).to_have_value('225 g')
     # The cook reads 240 g of butter on the page, not 225 g: an amount no other line has.
     butter.get_by_label('Amount').fill('240 g')
+
+    # Saved as a draft (#485): nothing is left unsaved, and it is there after a reload.
+    expect(page.get_by_role('button', name='Discard changes')).to_be_visible()
+    page.get_by_role('button', name='Save draft').click()
+    expect(page.get_by_text('Progress saved')).to_be_visible()
+    expect(page.get_by_role('button', name='Discard changes')).to_have_count(0)
+    page.reload()
+    expect(edit_line(page, 1).get_by_label('Amount')).to_have_value('240 g')
+
+    # A slip after it, discarded once confirmed: the form is the draft as saved again.
+    line(page, 1).get_by_label('Amount').fill('2400 g')
+    page.get_by_label('Title').fill('Invented almond slip')
+    questions = []
+    page.on('dialog', lambda dialog: (questions.append(dialog.message), dialog.accept()))
+    page.get_by_role('button', name='Discard changes').click()
+    expect(page.get_by_label('Title')).to_have_value('Invented almond shortcake')
+    expect(edit_line(page, 1).get_by_label('Amount')).to_have_value('240 g')
+    expect(page.get_by_role('button', name='Discard changes')).to_have_count(0)
+    assert questions == ['Discard your changes? The review goes back to the draft as last saved.']
     page.get_by_role('button', name='Save recipe').click()
 
     # The recipe page: 240 g butter, the eggs and flour as read.

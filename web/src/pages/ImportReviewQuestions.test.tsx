@@ -175,7 +175,7 @@ describe('a review that asks only what it must (#376)', () => {
     const calls = open();
     await screen.findByLabelText('Title');
     fireEvent.click(button(3, 'Keep the range'));
-    fireEvent.click(screen.getByRole('button', { name: 'Keep for later' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
     await screen.findByText(/^Progress saved/);
     const sent = calls.find((c) => c.method === 'PUT')!.body as Draft;
     expect(sent.lines?.[2]).toMatchObject({
@@ -240,7 +240,7 @@ describe('a review that asks only what it must (#376)', () => {
     fireEvent.click(button(3, 'Back to what was read'));
 
     // The number read goes with the text again, and nothing is stored as the cook's word.
-    fireEvent.click(screen.getByRole('button', { name: 'Keep for later' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
     await screen.findByText(/^Progress saved/);
     const sent = calls.find((c) => c.method === 'PUT')!.body as Draft;
     expect(sent.lines?.[2]).toMatchObject({

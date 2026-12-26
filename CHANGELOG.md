@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- The import review's "Keep for later" is now "Save draft" (#485), and "Discard changes" beside it, shown while something is not saved, asks first and brings the review back to the draft as last saved. "Discard import" still deletes the whole import.
+
 ## [0.8.0] - 2026-12-25
 
 ### Added
