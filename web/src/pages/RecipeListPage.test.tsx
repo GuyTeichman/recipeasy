@@ -109,11 +109,12 @@ describe('recipe list', () => {
     );
   });
 
-  it('lists each variant beside the recipes, by its own name, linking to its page (#283)', async () => {
+  it('lists each variant under its own name, after its original (#283, #385)', async () => {
     stubLists(
       [
-        summary({ id: 'a', title: 'Fig galette' }),
         summary({ id: 'b', title: 'Vanilla ice cream', work_time_s: 1200 }),
+        summary({ id: 'a', title: 'Fig galette' }),
+        summary({ id: 'c', title: 'Walnut cake' }),
       ],
       [
         variantEntry({
@@ -123,22 +124,30 @@ describe('recipe list', () => {
           base_title: 'Vanilla ice cream',
           work_time_s: 1800,
         }),
+        variantEntry({
+          id: 'q',
+          recipe_id: 'b',
+          name: 'Coffee ice cream',
+          base_title: 'Vanilla ice cream',
+        }),
       ],
     );
     renderApp('/?view=list');
 
     const items = await screen.findAllByRole('listitem');
-    // Sorted with the recipes by name: Fig, Pandan, Vanilla, not grouped under its base.
+    // The recipes by name; each variant right after its original, the variants by name.
     expect(items.map((item) => item.querySelector('.recipe-card-title')?.textContent)).toEqual([
       'Fig galette',
-      'Pandan ice cream',
       'Vanilla ice cream',
+      'Coffee ice cream',
+      'Pandan ice cream',
+      'Walnut cake',
     ]);
-    const pandan = within(items[1]!).getByRole('link');
+    const pandan = within(items[3]!).getByRole('link');
     expect(pandan).toHaveAttribute('href', '/recipes/b/variants/p');
     // Its own name, the base it varies, and its own times as resolved (the patch's 30 min, not 20).
     expect(pandan).toHaveTextContent(/^Pandan ice creamVariant of Vanilla ice creamWork 30 min$/);
-    expect(within(items[1]!).getByText('Variant of Vanilla ice cream')).toHaveClass('muted');
+    expect(within(items[3]!).getByText('Variant of Vanilla ice cream')).toHaveClass('muted');
   });
 
   it("shows a variant's photo: its own, or the base's the server gives in its place", async () => {
@@ -149,7 +158,8 @@ describe('recipe list', () => {
     renderApp('/?view=list');
 
     const items = await screen.findAllByRole('listitem');
-    expect(items[0]!.querySelector('img')).toHaveAttribute('src', '/api/recipes/b/photo?v=base');
+    // The variant follows its original.
+    expect(items[1]!.querySelector('img')).toHaveAttribute('src', '/api/recipes/b/photo?v=base');
   });
 
   it('still lists the recipes when the variants cannot be loaded, and says so', async () => {
