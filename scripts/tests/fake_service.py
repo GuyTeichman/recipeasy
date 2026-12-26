@@ -1,8 +1,9 @@
 """Stands in for Task Scheduler and systemd in test_update.py: `fake_service.py <action> <name>`.
 
 What a service is, is files in the folder FAKE_SERVICE_DIR: `off` exists while it is disabled, `pid` holds its server's
-process, and `calls` lists what the update script asked for. FAKE_SERVICE_FAIL names actions that fail: "start" every
-time, "start:1" the first time only. It knows only the test's own service, and has no way to reach a real one.
+process, `calls` lists what the update script asked for, and `notes` the stand-in's own remarks, kept out of what the
+script says. FAKE_SERVICE_FAIL names actions that fail: "start" every time, "start:1" the first time only. It knows only
+the test's own service, and has no way to reach a real one.
 """
 
 import ctypes
@@ -35,11 +36,19 @@ def began(process: int) -> str:
     return str(times[0].value)
 
 
+def note(message: str) -> None:
+    """Keep a remark of the stand-in's own in its folder, for a failed test to show: never in what the update script
+    says, which the tests read (a real Stop-ScheduledTask says nothing)."""
+    with (STATE / 'notes').open('a', encoding='utf-8') as notes:
+        notes.write(f'fake service: {message}\n')
+
+
 def end_on_windows(pid: str, start: str) -> None:
     """End the server and its children, if it still runs: one that failed is gone, and its number soon another's."""
     kernel = ctypes.WinDLL('kernel32')
     kernel.OpenProcess.restype = ctypes.c_void_p
-    process = kernel.OpenProcess(0x1000, False, int(pid))  # PROCESS_QUERY_LIMITED_INFORMATION
+    # PROCESS_QUERY_LIMITED_INFORMATION, and SYNCHRONIZE to wait for it to end.
+    process = kernel.OpenProcess(0x1000 | 0x100000, False, int(pid))
     if not process:
         return
     try:  # while it is open, its number is not given away
@@ -47,10 +56,12 @@ def end_on_windows(pid: str, start: str) -> None:
             done = subprocess.run(
                 ['taskkill', '/F', '/T', '/PID', pid], capture_output=True, text=True, errors='replace'
             )
-            if done.returncode:
-                print(f'fake service: taskkill says {done.stderr}', file=sys.stderr)
+            # taskkill also fails on a child that ended as the tree was walked ("There is no running instance of
+            # the task", #490): what counts is whether the server itself ended.
+            if kernel.WaitForSingleObject(ctypes.c_void_p(process), 10_000) != 0:  # WAIT_OBJECT_0
+                note(f'the server {pid} still runs; taskkill says {done.stdout}{done.stderr}')
         else:
-            print(f'fake service: {pid} is another program now', file=sys.stderr)
+            note(f'{pid} is another program now')
     finally:
         kernel.CloseHandle(ctypes.c_void_p(process))
 
