@@ -1454,6 +1454,24 @@ describe('RecipeForm: the ingredient line card', () => {
     ]);
   });
 
+  it('keeps what is typed in a line when a line is added above it, or it moves up, to the top', () => {
+    renderForm({ ...emptyDraft(), title: 'Porridge' });
+    for (let n = 0; n < 2; n++)
+      fireEvent.click(screen.getByRole('button', { name: 'Add ingredient' }));
+    const box = (n: number) => lineOf(n).getByRole('combobox', { name: 'Ingredient' });
+    // Typed, not picked: only the box holds it.
+    type(box(1), 'rolled');
+    openMore(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Add a line above line 1' }));
+    expect(box(2)).toHaveDisplayValue('rolled');
+    type(box(3), 'maple');
+    openMore(3);
+    fireEvent.click(screen.getByRole('button', { name: 'Move line 3 up' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Move line 2 up' }));
+    expect(box(1)).toHaveDisplayValue('maple');
+    expect(box(3)).toHaveDisplayValue('rolled');
+  });
+
   it('adds a line below another, there, with the cursor in it; each step keeps its lines', async () => {
     const onSubmit = renderForm(flapjack());
     openMore(1);

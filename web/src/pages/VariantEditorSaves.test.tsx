@@ -275,8 +275,9 @@ describe('what a new variant sends', () => {
     row('Ingredient', 1);
     openMore(1);
     fireEvent.click(screen.getByRole('button', { name: 'Add a line above line 1' }));
-    // The new line is first, open, with the cursor in its amount; the oats are line 2.
-    const first = row('Ingredient', 1);
+    // The new line is first, open, with the cursor in its amount; the oats are line 2. Queried as it
+    // is, not through row(), which would open it.
+    const first = within(screen.getByRole('listitem', { name: 'Ingredient 1' }));
     expect(first.getByLabelText('Amount')).toHaveFocus();
     type(first.getByLabelText('Amount'), '20');
     type(first.getByLabelText('Unit'), 'g');
@@ -284,7 +285,7 @@ describe('what a new variant sends', () => {
     row('Ingredient', 3); // the butter
     openMore(3);
     fireEvent.click(screen.getByRole('button', { name: 'Add a line below line 3' }));
-    const fourth = row('Ingredient', 4);
+    const fourth = within(screen.getByRole('listitem', { name: 'Ingredient 4' }));
     expect(fourth.getByLabelText('Amount')).toHaveFocus();
     type(fourth.getByLabelText('Amount'), '30');
     type(fourth.getByLabelText('Unit'), 'g');

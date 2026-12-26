@@ -134,13 +134,16 @@ export function LinesSection({
       {note}
       {lines.length === 0 && <p className="muted">No ingredients yet.</p>}
       <div className="line-groups">
-        {groups.map((group) => {
+        {groups.map((group, groupIndex) => {
           const first = group[0]!;
           const start = lines.indexOf(first);
           const name = first.groupLabel.trim();
           const hasHeading = headed.has(first.key);
           return (
-            <Fragment key={first.key}>
+            // By place, not by its first line: a line put or moved above that one would draw the whole
+            // group anew, losing what its lines hold unsaved (text typed in an ingredient box, unpicked).
+            // The heading holds no state of its own, and each line is keyed by its own key in the list.
+            <Fragment key={groupIndex}>
               {hasHeading && (
                 <GroupHeading
                   form={form}
