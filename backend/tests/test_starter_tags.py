@@ -440,3 +440,38 @@ def test_a_current_export_keeps_its_tags_as_they_are_with_no_catch_up(tmp_path):
     assert BY_NAME['Sauces'].id not in tags
     assert tags[BY_NAME['Caramel'].id]['parents'] == [BY_NAME['Glazes & syrups'].id]
     assert len(tags) == len(STARTER_TAGS) - 1
+
+
+def custards_at_the_top_with_three_levels_below(conn) -> None:
+    """At schema 32: Custards & pastry creams moved to the top, the cook's Flan › Caramel flan › Tiny flan below."""
+    custards = BY_NAME['Custards & pastry creams']
+    tags_repo.update_tag(conn, Tag(custards.id, custards.name, 'type'), [])
+    above = custards.id
+    for name in ('Flan', 'Caramel flan', 'Tiny flan'):
+        made = tags_repo.store_tag(conn, Tag(str(uuid.uuid4()), name, 'type'))
+        tags_repo.update_tag(conn, Tag(made, name, 'type'), [above])
+        above = made
+
+
+def test_custards_is_not_put_under_puddings_where_a_path_would_be_five_levels(tmp_path):
+    # Puddings & spoon desserts › Custards & pastry creams › Flan › Caramel flan › Tiny flan would be 5 levels.
+    conn = pre_starter(tmp_path / 'a', SECOND)
+    custards_at_the_top_with_three_levels_below(conn)
+    conn.close()
+    (tmp_path / 'b').mkdir()
+    shutil.copy(tmp_path / 'a' / db.DATABASE_FILENAME, tmp_path / 'b' / db.DATABASE_FILENAME)
+    migrated = db.connect(tmp_path / 'a' / db.DATABASE_FILENAME)
+    caught_up = db.connect(tmp_path / 'b' / db.DATABASE_FILENAME)
+
+    db.migrate(migrated)
+    assert BY_NAME['Custards & pastry creams'].id not in tags_repo.links(migrated)
+    assert BY_NAME['Puddings & spoon desserts'].id in stored_tags(migrated)
+
+    db.migrate(caught_up)
+    caught_up.execute(
+        'DELETE FROM tag WHERE id IN (SELECT value FROM json_each(?))', (json.dumps([t.id for t in SECOND.tags]),)
+    )
+    tags_repo.seed_starter_tags(caught_up, SECOND)
+    assert snapshot(migrated) == snapshot(caught_up)
+    migrated.close()
+    caught_up.close()
