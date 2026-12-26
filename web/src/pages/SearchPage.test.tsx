@@ -9,7 +9,7 @@ import type {
 import { reportReachable } from '../offline/connection';
 import { justAfter } from '../test/justAfter';
 import { renderApp, requestedUrls, stubApi } from '../test/render';
-import { tagOut } from '../test/builders';
+import { tagOut, variantListEntry } from '../test/builders';
 
 // Invented ids, in the lowercase uuid form the app mints.
 const CAKE_TAG = '0b6c1d2e-0000-4000-8000-0000000000a1';
@@ -92,6 +92,7 @@ const SOUP = hit({ recipe_id: 'soup', title: 'Leek soup' });
 function stubSearch(
   hits: SearchHitOut[] | [number, unknown],
   guide: [number, unknown] = [200, GUIDE],
+  variants: [number, unknown] = [200, []],
 ) {
   return stubApi((url) => {
     switch (url.pathname) {
@@ -101,6 +102,8 @@ function stubSearch(
           : [200, hits];
       case '/api/derived-tags':
         return guide;
+      case '/api/variants':
+        return variants;
       case '/api/tags':
         return [200, [tagOut({ id: CAKE_TAG, name: 'Cake', kind: 'type' })]];
       case '/api/ingredient-categories':
@@ -538,6 +541,159 @@ describe('search page', () => {
     expect(
       screen.getByRole('checkbox', { name: 'Group variants under their recipe' }),
     ).toBeChecked();
+  });
+
+  describe('grouped, with the variants that did not match behind "N more"', () => {
+    // Pound cake has three variants; the search found only Lemon drizzle. Leek soup has none.
+    const VARIANTS = [
+      variantListEntry({ id: 'dairy', recipe_id: 'pound', name: 'Dairy free' }),
+      variantListEntry({ id: 'lemon', recipe_id: 'pound', name: 'Lemon drizzle' }),
+      variantListEntry({ id: 'small', recipe_id: 'pound', name: 'Two small loaves' }),
+    ];
+
+    it('counts recipes, and opens and closes the others', async () => {
+      stubSearch([LEMON, SOUP], [200, GUIDE], [200, VARIANTS]);
+      renderApp('/search?q=lemon&group=1');
+      // One hit in each of two recipes.
+      expect(await screen.findByText('2 recipes')).toBeInTheDocument();
+      const more = await screen.findByRole('button', {
+        name: 'Pound cake: 2 more variants that don’t match',
+      });
+      expect(more).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByRole('list', { name: 'Other variants of Pound cake' })).toBeNull();
+
+      fireEvent.click(more);
+      const others = screen.getByRole('list', { name: 'Other variants of Pound cake' });
+      expect(more).toHaveAttribute('aria-expanded', 'true');
+      expect(more).toHaveAccessibleName('Pound cake: Hide the other variants');
+      expect(more).toHaveAttribute('aria-controls', others.id);
+      expect(
+        within(others)
+          .getAllByRole('link')
+          .map((link) => [link.textContent, link.getAttribute('href')]),
+      ).toEqual([
+        ['Dairy free', '/recipes/pound/variants/dairy'],
+        ['Two small loaves', '/recipes/pound/variants/small'],
+      ]);
+      // The match stays a full card, above them.
+      expect(
+        within(screen.getByRole('list', { name: 'Matching variants of Pound cake' }))
+          .getAllByRole('heading')
+          .map((heading) => heading.textContent),
+      ).toEqual(['Lemon drizzle']);
+
+      fireEvent.click(more);
+      expect(more).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByRole('list', { name: 'Other variants of Pound cake' })).toBeNull();
+    });
+
+    it('offers every variant when only the recipe itself matched, one in the singular', async () => {
+      stubSearch([POUND], [200, GUIDE], [200, VARIANTS.slice(0, 1)]);
+      renderApp('/search?group=1');
+      expect(await screen.findByText('1 recipe')).toBeInTheDocument();
+      fireEvent.click(
+        await screen.findByRole('button', {
+          name: 'Pound cake: 1 more variant that doesn’t match',
+        }),
+      );
+      expect(
+        within(screen.getByRole('list', { name: 'Other variants of Pound cake' })).getByRole(
+          'link',
+        ),
+      ).toHaveTextContent('Dairy free');
+    });
+
+    it('offers nothing more when every variant matched, or there are none', async () => {
+      // Soda bread's one variant did not match, so its button shows the list is in.
+      const bread = hit({ recipe_id: 'bread', title: 'Soda bread' });
+      const seeded = variantListEntry({ id: 'seeded', recipe_id: 'bread', name: 'Seeded' });
+      stubSearch([LEMON, SOUP, bread], [200, GUIDE], [200, [VARIANTS[1], seeded]]);
+      renderApp('/search?group=1');
+      const more = await screen.findByRole('button', {
+        name: 'Soda bread: 1 more variant that doesn’t match',
+      });
+      expect(screen.getAllByRole('button', { name: /more variant/ })).toEqual([more]);
+    });
+
+    it('counts a recipe once when it and its variant both matched', async () => {
+      // Two hits, one recipe.
+      stubSearch([POUND, LEMON], [200, GUIDE], [200, VARIANTS]);
+      renderApp('/search?group=1');
+      expect(await screen.findByText('1 recipe')).toBeInTheDocument();
+    });
+
+    it('names each recipe on its button, so two read apart', async () => {
+      const bread = hit({ recipe_id: 'bread', title: 'Soda bread' });
+      const seeded = variantListEntry({ id: 'seeded', recipe_id: 'bread', name: 'Seeded' });
+      stubSearch([LEMON, bread], [200, GUIDE], [200, [...VARIANTS, seeded]]);
+      renderApp('/search?group=1');
+      await screen.findByRole('button', { name: 'Soda bread: 1 more variant that doesn’t match' });
+      expect(
+        screen.getAllByRole('button', { name: /more variant/ }).map((b) => b.textContent),
+      ).toEqual([
+        'Pound cake: 2 more variants that don’t match',
+        'Soda bread: 1 more variant that doesn’t match',
+      ]);
+    });
+
+    it('never says a variant it could not read does not match (rule 7)', async () => {
+      // Found by its name only, so whether its contents match is not known.
+      const future = variantListEntry({
+        id: 'future',
+        recipe_id: 'pound',
+        name: 'From a newer version',
+        problem: 'unreadable',
+      });
+      stubSearch([LEMON], [200, GUIDE], [200, [...VARIANTS, future]]);
+      renderApp('/search?group=1');
+      const more = await screen.findByRole('button', {
+        name: 'Pound cake: 3 more variants: 2 don’t match, 1 couldn’t be read',
+      });
+      fireEvent.click(more);
+      const others = screen.getByRole('list', { name: 'Other variants of Pound cake' });
+      expect(
+        within(others)
+          .getAllByRole('listitem')
+          .map((item) => item.textContent),
+        // In the order the variant list sends them.
+      ).toEqual(['Dairy free', 'Two small loaves', 'From a newer version (couldn’t be read)']);
+    });
+
+    it('says only what it knows when no other variant could be read', async () => {
+      const future = variantListEntry({
+        id: 'future',
+        recipe_id: 'pound',
+        name: 'From a newer version',
+        problem: 'unresolvable',
+      });
+      stubSearch([POUND], [200, GUIDE], [200, [future]]);
+      renderApp('/search?group=1');
+      expect(
+        await screen.findByRole('button', {
+          name: 'Pound cake: 1 more variant that couldn’t be read',
+        }),
+      ).toBeInTheDocument();
+    });
+
+    it('still shows the matches when the variants cannot be loaded', async () => {
+      stubSearch([LEMON], [200, GUIDE], [500, { detail: 'boom' }]);
+      renderApp('/search?group=1');
+      expect(
+        await screen.findByRole('list', { name: 'Matching variants of Pound cake' }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /more variant/ })).toBeNull();
+      expect(
+        await screen.findByText('The other variants of these recipes could not be loaded.'),
+      ).toBeInTheDocument();
+    });
+
+    it('leaves the ungrouped list as it is, and does not ask for the variants', async () => {
+      const fetchMock = stubSearch([LEMON, SOUP], [200, GUIDE], [200, VARIANTS]);
+      renderApp('/search?q=lemon');
+      expect(await screen.findByText('2 results')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /more variant/ })).toBeNull();
+      expect(requestedUrls(fetchMock).map((url) => url.pathname)).not.toContain('/api/variants');
+    });
   });
 
   it('says when nothing matches, and offers to clear the filters', async () => {

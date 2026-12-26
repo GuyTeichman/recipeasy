@@ -372,6 +372,23 @@ export function insertStep(draft: RecipeDraft, index: number): RecipeDraft {
 }
 
 /**
+ * The draft with an empty line just above or below the line `key`, in its group, and the new line's
+ * key; an unknown key leaves the draft as it is. Steps name their inputs by key, so each keeps its own.
+ */
+export function insertLine(
+  draft: RecipeDraft,
+  key: string,
+  where: 'above' | 'below',
+): { draft: RecipeDraft; key: string } {
+  const index = draft.lines.findIndex((line) => line.key === key);
+  const line = { ...emptyLine(), groupLabel: draft.lines[index]?.groupLabel ?? '' };
+  if (index === -1) return { draft, key: line.key };
+  const lines = [...draft.lines];
+  lines.splice(where === 'above' ? index : index + 1, 0, line);
+  return { draft: { ...draft, lines }, key: line.key };
+}
+
+/**
  * Whether text may hold two amounts, "1 lb 2 oz": a number, words and another number, outside brackets
  * and not a range. A line saved before those were summed can hold only the first (1 lb), so such text
  * is read again once the cook has typed in it, even back to what it was. Only the server reads it.
