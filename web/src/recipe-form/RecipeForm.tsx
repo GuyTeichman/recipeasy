@@ -85,6 +85,11 @@ export interface RecipeFormProps {
    * #484), and how many wait. `change` replaces the step's own fields, as its controls would;
    * `lineLabel` names a line by its key as the step's "Uses" list does.
    */
+  /**
+   * An import's line as the original names it, by form key, for a line with no ingredient picked
+   * (#484): what a step's "Uses" list calls it in place of a bare number. Null for none.
+   */
+  writtenName?: (lineKey: string) => string | null;
   stepHint?: (
     step: StepDraft,
     stepNumber: number,
@@ -148,6 +153,7 @@ export function RecipeForm({
   lineRow,
   amountsAsTyped,
   stepHint,
+  writtenName,
   fieldNotes,
   validate,
   unchecked,
@@ -200,6 +206,7 @@ export function RecipeForm({
         stepPhotos={stepPhotos}
         confirmRemoveStep={confirmRemoveStep}
         stepHint={stepHint}
+        writtenName={writtenName}
         onInsert={insertStepAt}
       />
       <TagsSection form={form} note={sectionNotes.tags} knownTags={knownTags} newTags={newTags} />

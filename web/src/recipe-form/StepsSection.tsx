@@ -8,7 +8,7 @@ import { StepUses } from './StepUses';
 
 type StepParts = Pick<
   RecipeFormProps,
-  'units' | 'stepPhotos' | 'confirmRemoveStep' | 'stepHint'
+  'units' | 'stepPhotos' | 'confirmRemoveStep' | 'stepHint' | 'writtenName'
 > & {
   /** Insert an empty step at `index` (the step count adds it last) and focus its text. */
   onInsert: (index: number) => void;
@@ -106,9 +106,10 @@ export function StepFields({
   units,
   stepPhotos,
   stepHint,
+  writtenName,
 }: { form: FormTools; step: StepDraft; index: number } & Pick<
   RecipeFormProps,
-  'units' | 'stepPhotos' | 'stepHint'
+  'units' | 'stepPhotos' | 'stepHint' | 'writtenName'
 >) {
   const { draft, update, field, errorFor, itemErrors } = form;
   const path = `steps.${step.key}`;
@@ -181,12 +182,15 @@ export function StepFields({
         index={index}
         units={units}
         change={change}
+        writtenName={writtenName}
         hint={stepHint?.(step, index + 1, {
           change: (patch) => change(patch, 'input_lines', 'input_steps'),
           lineLabel: (lineKey) => {
             const lineIndex = draft.lines.findIndex((l) => l.key === lineKey);
             const line = draft.lines[lineIndex];
-            return line === undefined ? '' : lineLabel(line, lineIndex, units);
+            return line === undefined
+              ? ''
+              : lineLabel(line, lineIndex, units, writtenName?.(lineKey));
           },
         })}
       />

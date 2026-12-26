@@ -336,13 +336,15 @@ describe('RecipeForm', () => {
     const step3 = within(screen.getByRole('listitem', { name: 'Step 3' }));
     fireEvent.click(step3.getByText('Uses'));
 
-    const notYet = step3.getByRole('group', { name: 'Ingredients not used yet' });
+    // It lists a step, so it is not only ingredients.
+    const notYet = step3.getByRole('group', { name: 'Not used yet' });
     expect(within(notYet).getAllByRole('checkbox')).toEqual([
       within(notYet).getByRole('checkbox', { name: 'Step 2: Stir in the oats and bake.' }),
     ]);
     // The rest wait behind a disclosure, out of the way until asked for.
     expect(step3.queryByRole('checkbox', { name: /^200 g oats/ })).toBeNull();
-    const all = step3.getByRole('button', { name: 'Show all 2 ingredients and 2 steps' });
+    // Counted as what it reveals: the oats, the syrup and step 1.
+    const all = step3.getByRole('button', { name: 'Show the other 2 ingredients and 1 step' });
     expect(all).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(all);
     expect(all).toHaveAttribute('aria-expanded', 'true');
@@ -354,11 +356,32 @@ describe('RecipeForm', () => {
       step3.getByRole('checkbox', { name: 'Step 1: Melt the syrup., used in step 2' }),
     ).not.toBeChecked();
 
-    // Ticked, step 2 is the step's own: listed first, and saved.
-    fireEvent.click(within(notYet).getByRole('checkbox'));
-    const own = step3.getByRole('group', { name: 'In this step' });
+    // Ticked, step 2 stays where it is, with the focus: a tick never moves a box.
+    const box = within(notYet).getByRole('checkbox');
+    box.focus();
+    fireEvent.click(box);
+    expect(box).toBeChecked();
+    expect(box.isConnected).toBe(true);
+    expect(box).toHaveFocus();
+    expect(within(notYet).getByRole('checkbox')).toBe(box);
+    // So does one ticked under "Show all", which stays open.
+    const oats = step3.getByRole('checkbox', { name: '200 g oats, used in step 2' });
+    oats.focus();
+    fireEvent.click(oats);
+    expect(oats).toBeChecked();
+    expect(oats).toHaveFocus();
+    expect(all).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(oats);
+
+    // Closed and opened again, "Uses" lists the step's own first.
+    const details = step3.getByText(/^Uses/).closest('details')!;
+    fireEvent.click(step3.getByText(/^Uses/));
+    await waitFor(() => expect(details).not.toHaveAttribute('open'));
+    await act(async () => {});
+    fireEvent.click(step3.getByText(/^Uses/));
+    const own = await step3.findByRole('group', { name: 'In this step' });
     expect(within(own).getByRole('checkbox', { name: /^Step 2/ })).toBeChecked();
-    expect(step3.queryByRole('group', { name: 'Ingredients not used yet' })).toBeNull();
+    expect(step3.queryByRole('group', { name: /not used yet/i })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
     expect(saved(onSubmit).steps.map((s) => [s.input_lines, s.input_steps])).toEqual([
@@ -366,6 +389,38 @@ describe('RecipeForm', () => {
       [[0], [0]],
       [[], [1]],
     ]);
+  });
+
+  it("keeps an input unticked from the step's own where it was, with the focus (#484)", () => {
+    renderForm(flapjack());
+    const step1 = within(screen.getByRole('listitem', { name: 'Step 1' }));
+    const own = step1.getByRole('group', { name: 'In this step' });
+    const syrup = within(own).getByRole('checkbox', { name: /golden syrup/ });
+    syrup.focus();
+    fireEvent.click(syrup);
+    expect(syrup).not.toBeChecked();
+    expect(syrup.isConnected).toBe(true);
+    expect(syrup).toHaveFocus();
+    expect(within(own).getByRole('checkbox', { name: /golden syrup/ })).toBe(syrup);
+  });
+
+  it('names a line with no amount or ingredient by what it says, never "Line N" (#484)', () => {
+    const draft = flapjack();
+    const blank: LineDraft = {
+      ...draft.lines[0]!,
+      key: 'l-new',
+      id: undefined,
+      quantityText: '',
+      known: undefined,
+      unit: null,
+      item: null,
+    };
+    renderForm({ ...draft, lines: [...draft.lines, blank] }, undefined, {
+      writtenName: (key) => (key === 'l-new' ? 'zest of 2 lemons' : null),
+    });
+    const step1 = within(screen.getByRole('listitem', { name: 'Step 1' }));
+    fireEvent.click(step1.getByText(/^Uses/));
+    expect(step1.getByRole('checkbox', { name: 'zest of 2 lemons' })).toBeInTheDocument();
   });
 
   it('offers a line no step uses under every step, and has no "Show all" with nothing more', () => {
@@ -381,7 +436,7 @@ describe('RecipeForm', () => {
     expect(
       within(notYet).getByRole('checkbox', { name: /^3 \S+ golden syrup$/ }),
     ).toBeInTheDocument();
-    expect(step1.queryByRole('button', { name: /^Show all/ })).toBeNull();
+    expect(step1.queryByRole('button', { name: /^Show the other/ })).toBeNull();
   });
 
   it('clears the multiple unit when a recipe line switches to an ingredient', async () => {
@@ -1137,7 +1192,7 @@ describe('step input portions', () => {
     const mix = screen.getByRole('listitem', { name: 'Step 2' });
 
     // Step 1 uses the syrup already: it waits under "Show all".
-    fireEvent.click(within(mix).getByRole('button', { name: /^Show all/ }));
+    fireEvent.click(within(mix).getByRole('button', { name: /^Show the other/ }));
     fireEvent.click(within(mix).getByRole('checkbox', { name: /golden syrup/ }));
     expect(within(mix).getByRole('textbox', { name: /How much of .*golden syrup/ })).toHaveValue(
       '',

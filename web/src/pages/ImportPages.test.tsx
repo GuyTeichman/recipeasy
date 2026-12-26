@@ -1529,24 +1529,38 @@ describe('suggested step inputs', () => {
     }
   });
 
-  it('names the ingredients and steps no step uses, above the method, as they are used (#484)', async () => {
+  it('names what the steps leave unused, used only in part, or used twice, above the method (#484)', async () => {
     fakeApi(reviewRoutes({}, job({ draft: shortbread() })));
     renderApp('/imports/j1');
     await screen.findByLabelText('Title');
+    const notes = () =>
+      within(screen.getByRole('list', { name: 'How the steps use the ingredients' }))
+        .getAllByRole('listitem')
+        .map((item) => item.textContent);
 
     // Three lines, none used; steps 1 and 2 used by no later step (step 3 is the last).
-    const counter = () => screen.getByText(/no step uses yet:/).closest('p')!;
-    expect(counter()).toHaveTextContent(
-      '3 ingredients no step uses yet: 200 g Plain flour, 100 g Caster sugar and 30 g Caster sugar',
-    );
-    expect(screen.getByText('No later step uses steps 1 and 2.')).toBeInTheDocument();
+    expect(notes()).toEqual([
+      '3 ingredients no step uses yet: 200 g Plain flour, 100 g Caster sugar and 30 g Caster sugar.',
+      'No later step uses steps 1 and 2.',
+    ]);
     // Read where it stands, not announced at every tick.
-    expect(counter().closest('[role="status"], [aria-live]')).toBeNull();
+    const list = screen.getByRole('list', { name: 'How the steps use the ingredients' });
+    expect(list.closest('[role="status"], [aria-live]')).toBeNull();
 
+    // Step 1 takes half the flour: the other half is used by no step.
     fireEvent.click(screen.getByRole('button', { name: 'Accept 1 suggestion for step 1' }));
-    expect(counter()).toHaveTextContent(
-      '2 ingredients no step uses yet: 100 g Caster sugar and 30 g Caster sugar',
-    );
+    expect(notes()).toEqual([
+      '2 ingredients no step uses yet: 100 g Caster sugar and 30 g Caster sugar.',
+      'No later step uses steps 1 and 2.',
+      'Only ½ of 200 g Plain flour is used.',
+    ]);
+    // Step 3 then takes all of it: more than there is.
+    fireEvent.click(screen.getByRole('button', { name: 'Accept 1 suggestion for step 3' }));
+    expect(notes()).toEqual([
+      '2 ingredients no step uses yet: 100 g Caster sugar and 30 g Caster sugar.',
+      'No later step uses steps 1 and 2.',
+      '200 g Plain flour is used whole by step 3 and in part by step 1.',
+    ]);
   });
 
   it('skips every suggestion at once, leaving plain-text steps', async () => {
@@ -1640,7 +1654,7 @@ describe('suggested step inputs', () => {
     ]);
   });
 
-  it('shows why each was suggested, and accepts only those left ticked (#484)', async () => {
+  it('shows why each was suggested, drops one unticked, and accepts those left (#484)', async () => {
     const draft = {
       title: 'Test sponge',
       lines: [],
@@ -1662,7 +1676,13 @@ describe('suggested step inputs', () => {
       ],
     };
     const calls = fakeApi(
-      reviewRoutes({ 'POST /api/imports/j1/save': () => [201, savedRecipe()] }, job({ draft })),
+      reviewRoutes(
+        {
+          'POST /api/imports/j1/save': () => [201, savedRecipe()],
+          'PUT /api/imports/j1/draft': (body) => [200, job({ draft: body as Draft })],
+        },
+        job({ draft }),
+      ),
     );
     const { router } = renderApp('/imports/j1');
     await screen.findByLabelText('Title');
@@ -1674,14 +1694,24 @@ describe('suggested step inputs', () => {
     expect(
       within(third).getByRole('button', { name: 'Accept 2 suggestions for step 3' }),
     ).toHaveTextContent('Accept these 2');
+    // Unticked, a suggestion is dropped at once, the focus going to the one left.
+    setUp.focus();
     fireEvent.click(setUp);
-    expect(setUp).not.toBeChecked();
+    expect(setUp.isConnected).toBe(false);
+    await waitFor(() => expect(follows).toHaveFocus());
     expect(follows).toBeChecked();
+    // Kept for later, it is not among the suggestions stored, so it never comes back ticked.
+    fireEvent.click(screen.getByRole('button', { name: 'Keep for later' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
+    const kept = calls.find((c) => c.method === 'PUT')!.body as Draft;
+    expect(kept.steps?.[2]?.suggested_inputs).toEqual([
+      expect.objectContaining({ steps: [1], reason: 'follows on from step 2' }),
+    ]);
     const accept = within(third).getByRole('button', { name: 'Accept 1 suggestion for step 3' });
     expect(accept).toHaveTextContent('Accept this one');
     fireEvent.click(accept);
 
-    // The one unticked is left out, and goes: the cook has seen it.
+    // Only the one left ticked is used.
     expect(within(step(3)).queryByRole('group', { name: /^Suggested/ })).toBeNull();
     const own = within(step(3)).getByRole('group', { name: 'In this step' });
     expect(within(own).getByRole('checkbox', { name: /^Step 2/ })).toBeChecked();

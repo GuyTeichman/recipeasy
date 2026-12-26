@@ -1,47 +1,27 @@
-import { listed, plural } from '../text';
 import type { RecipeDraft } from './draft';
-import { unusedInputs } from './usage';
+import { usageNotes } from './usage';
 
 /**
- * What no step uses yet (#484): the ingredients, and the steps but the last whose result nothing
- * uses, named for the cook to settle before saving. Not a live region: it changes with every tick,
- * and is read where it stands. Nothing when every one is used.
+ * What the steps leave unused or use twice (#484): each ingredient, and each step but the last,
+ * should be used once, or in parts that make the whole. Named for the cook to settle before saving.
+ * Not a live region: it changes with every tick, and is read where it stands. Nothing when all is
+ * well.
  */
 export function UnusedInputs({
   draft,
-  lineLabel,
+  name,
 }: {
   draft: Pick<RecipeDraft, 'lines' | 'steps'>;
-  /** A line by its key, as the steps' "Uses" lists name it. */
-  lineLabel: (lineKey: string) => string;
+  /** A line by its key, as the steps' "Uses" lists name it; null for a blank one. */
+  name: (lineKey: string) => string | null;
 }) {
-  const unused = unusedInputs(draft);
-  if (unused.lines.length + unused.steps.length === 0) return null;
-  const numbers = unused.steps.map((key) =>
-    String(draft.steps.findIndex((s) => s.key === key) + 1),
-  );
+  const notes = usageNotes(draft, name);
+  if (notes.length === 0) return null;
   return (
-    <div className="unused-inputs">
-      {unused.lines.length > 0 && (
-        <p>
-          <strong>{plural(unused.lines.length, 'ingredient')} no step uses yet:</strong>{' '}
-          {unused.lines.map((key, i) => (
-            <span key={key}>
-              {i > 0 && (i === unused.lines.length - 1 ? ' and ' : ', ')}
-              <bdi>{lineLabel(key)}</bdi>
-            </span>
-          ))}
-        </p>
-      )}
-      {numbers.length > 0 && (
-        <p>
-          <strong>
-            {numbers.length === 1
-              ? `No later step uses step ${numbers[0]}.`
-              : `No later step uses steps ${listed(numbers)}.`}
-          </strong>
-        </p>
-      )}
-    </div>
+    <ul className="unused-inputs" aria-label="How the steps use the ingredients">
+      {notes.map((note) => (
+        <li key={note}>{note}</li>
+      ))}
+    </ul>
   );
 }

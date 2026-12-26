@@ -429,9 +429,10 @@
   border-inline-start: 4px solid var(--flag-border);
   border-radius: 0.375rem;
   background: var(--flag-bg);
+  list-style: none;
 }
 
-.unused-inputs p {
+.unused-inputs li {
   margin: 0.25rem 0;
 }
 

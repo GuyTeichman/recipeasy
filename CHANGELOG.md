@@ -7,11 +7,11 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
-- Reviewing what each step uses is faster (#484): a step's suggestions come first in its "Uses", ticked but marked as not yet used, each with why it was suggested, and one press of "Accept these N" takes those left ticked ("Clear" drops them). Nothing suggested is saved unless you accept it.
-- A step's "Uses" list shows what the step uses, then the ingredients no step uses yet, with the rest under "Show all N ingredients and M steps", each marked with the step it is used in (#484), in the recipe form too.
+- Reviewing what each step uses is faster (#484): a step's suggestions come first in its "Uses", ticked but marked as not yet used, each with why it was suggested, and one press of "Accept these N" takes them; untick one to drop it, or "Clear" them all. Nothing suggested is saved unless you accept it.
+- A step's "Uses" list shows what the step uses, then the ingredients no step uses yet, with the rest under "Show the other N ingredients and M steps", each marked with the other steps it is used in (#484), in the recipe form too. A tick never moves a box, and a line with no ingredient picked is named by its own words, not "Line 6".
 
 ### Added
-- Above the method, the import review names the ingredients no step uses yet, and the steps whose result no later step uses, so you can settle them before saving (#484).
+- Above the method, the import review names what the steps leave unsettled, so you can fix it before saving (#484): ingredients no step uses yet, steps no later step uses, something two steps use whole, and something only partly used.
 
 ## [0.9.0] - 2026-12-26
 

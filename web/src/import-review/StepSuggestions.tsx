@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { Aside } from '../recipe-form/Aside';
 import { plural } from '../text';
 import type { StepSuggestion } from './review';
@@ -13,7 +13,8 @@ export interface Pick {
 /**
  * A step's suggested inputs, first in its "Uses" (#484): each one line or step, ticked but dashed,
  * since none is used until the cook presses "Accept these N", with why it was suggested. Unticked,
- * it is left out. A name several lines answer to asks which one; nothing is used until it is picked.
+ * it is dropped at once, as with "Keep for later" it would otherwise come back ticked; the line or
+ * step is still there to tick below. A name several lines answer to asks which one; nothing is used until it is picked.
  */
 export function StepSuggestions({
   stepNumber,
@@ -27,7 +28,7 @@ export function StepSuggestions({
   suggestions: StepSuggestion[];
   lineLabel: (lineKey: string) => string;
   stepLabel: (stepKey: string) => string;
-  /** Use these inputs, and drop the suggestions by `keys` (those taken, and those unticked). */
+  /** Use these inputs, and drop the suggestions by `keys`. */
   accept: (picks: Pick[], keys: string[]) => void;
   /** Drop the suggestions by `keys`, using none. */
   drop: (keys: string[]) => void;
@@ -36,11 +37,17 @@ export function StepSuggestions({
   // "Uses", never to the page. The wrapper stays, empty, to find the step by.
   const wrapper = useRef<HTMLDivElement>(null);
   const acted = useRef(false);
+  // The place of a suggestion just unticked: the one after it takes the focus.
+  const untickedAt = useRef<number | null>(null);
   useLayoutEffect(() => {
     if (!acted.current) return;
     acted.current = false;
+    const at = untickedAt.current;
+    untickedAt.current = null;
     const step = wrapper.current?.closest('li');
+    const boxes = wrapper.current?.querySelectorAll<HTMLElement>('.suggested input') ?? [];
     const next =
+      (at === null ? undefined : boxes[Math.min(at, boxes.length - 1)]) ??
       wrapper.current?.querySelector<HTMLElement>('input, button') ??
       step?.querySelector<HTMLElement>('.uses-own input') ??
       step?.querySelector<HTMLElement>('summary');
@@ -50,8 +57,11 @@ export function StepSuggestions({
     acted.current = true;
     action();
   };
-  // The suggestions the cook unticked, by key: left out of "Accept".
-  const [unticked, setUnticked] = useState<ReadonlySet<string>>(new Set());
+  const untick = (at: number, key: string) => {
+    untickedAt.current = at;
+    acted.current = true;
+    drop([key]);
+  };
 
   const inputsOf = (suggestion: StepSuggestion) =>
     suggestion.stepKeys.length > 0 ? suggestion.stepKeys : suggestion.lineKeys;
@@ -68,14 +78,13 @@ export function StepSuggestions({
   if (suggestions.length === 0) return <div ref={wrapper} hidden />;
   const single = suggestions.filter((s) => inputsOf(s).length === 1);
   const choices = suggestions.filter((s) => inputsOf(s).length > 1);
-  const ticked = single.filter((s) => !unticked.has(s.key));
   return (
     <div ref={wrapper} className="step-suggestions">
       <fieldset className="uses-group">
         <legend>
           Suggested <span className="muted">· not used until you accept</span>
         </legend>
-        {single.map((suggestion) => {
+        {single.map((suggestion, at) => {
           const why = reasonOf(suggestion);
           return (
             <label
@@ -84,16 +93,7 @@ export function StepSuggestions({
                 suggestion.confidence === 'high' ? 'check suggested' : 'check suggested unsure'
               }
             >
-              <input
-                type="checkbox"
-                checked={!unticked.has(suggestion.key)}
-                onChange={(event) => {
-                  const now = new Set(unticked);
-                  if (event.target.checked) now.delete(suggestion.key);
-                  else now.add(suggestion.key);
-                  setUnticked(now);
-                }}
-              />
+              <input type="checkbox" checked onChange={() => untick(at, suggestion.key)} />
               <span>
                 <strong>
                   <bdi>{nameOf(suggestion, inputsOf(suggestion)[0]!)}</bdi>
@@ -139,19 +139,19 @@ export function StepSuggestions({
           </ul>
         )}
         <div className="suggestion-actions">
-          {ticked.length > 0 && (
+          {single.length > 0 && (
             <button
               type="button"
               className="primary"
-              aria-label={`Accept ${plural(ticked.length, 'suggestion')} for step ${stepNumber}`}
+              aria-label={`Accept ${plural(single.length, 'suggestion')} for step ${stepNumber}`}
               onClick={act(() =>
                 accept(
-                  ticked.map((s) => pick(s, inputsOf(s)[0]!)),
+                  single.map((s) => pick(s, inputsOf(s)[0]!)),
                   single.map((s) => s.key),
                 ),
               )}
             >
-              {ticked.length === 1 ? 'Accept this one' : `Accept these ${ticked.length}`}
+              {single.length === 1 ? 'Accept this one' : `Accept these ${single.length}`}
             </button>
           )}
           <button
@@ -192,7 +192,7 @@ export function SuggestionsNote({ skipped, skip }: { skipped: boolean; skip: () 
   ) : (
     <p className="suggestions-note">
       Each step suggests the ingredients and earlier steps it seems to use, ticked but not used
-      until you press Accept: untick any that are wrong first.{' '}
+      until you press Accept: untick any that are wrong to drop them first.{' '}
       <button type="button" className="link-button" onClick={skip}>
         Skip all suggestions
       </button>

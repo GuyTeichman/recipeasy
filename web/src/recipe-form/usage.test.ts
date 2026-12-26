@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyLine, emptyStep, type LineDraft, type StepDraft } from './draft';
-import { unusedInputs, usesGroups } from './usage';
+import { unusedInputs, usageNotes, usesGroups } from './usage';
 
 const line = (key: string): LineDraft => ({ ...emptyLine(), key });
 const step = (key: string, lines: string[] = [], steps: string[] = []): StepDraft => ({
@@ -105,5 +105,70 @@ describe('unusedInputs', () => {
 
   it('has nothing to say of a recipe with no steps', () => {
     expect(unusedInputs({ lines: [line('a')], steps: [] })).toEqual({ lines: [], steps: [] });
+  });
+});
+
+describe('usageNotes', () => {
+  const portioned = (
+    key: string,
+    lines: Record<string, string>,
+    steps: Record<string, string> = {},
+  ): StepDraft => ({
+    ...step(key, Object.keys(lines), Object.keys(steps)),
+    portions: Object.fromEntries(
+      Object.entries({ ...lines, ...steps }).filter(([, portion]) => portion !== ''),
+    ),
+  });
+  // Each line by its key; the blank one has no name at all.
+  const names = (key: string) => (key === 'blank' ? null : key);
+
+  it('names what is unused, used whole twice, used whole and in part, or only partly used', () => {
+    // Worked out by hand. Butter: whole in steps 1 and 3. Sugar: only ½ (step 1). Milk: whole in
+    // step 2, "1 tbsp" in step 4. Flour: only ½ (step 4). Juice: ½ + ¾, more than all. Cream:
+    // "100 ml" only, which says nothing of how much is left. Zest: no step. Icing: optional, unused.
+    // Blank: nothing to name. Step 1 used whole by step 2; step 2 by ⅓ + ⅔, all of it; step 3 by
+    // nothing; step 4 is the last.
+    const draft = {
+      lines: [
+        ...['butter', 'sugar', 'eggs', 'milk', 'flour', 'juice', 'cream', 'zest'].map(line),
+        { ...line('icing'), optional: true },
+        line('blank'),
+      ],
+      steps: [
+        portioned('s1', { butter: '', sugar: '½', juice: '½' }),
+        portioned('s2', { eggs: '', milk: '' }, { s1: '' }),
+        portioned('s3', { butter: '' }, { s2: '1/3' }),
+        portioned('s4', { milk: '1 tbsp', flour: '½', juice: '¾', cream: '100 ml' }, { s2: '⅔' }),
+      ],
+    };
+    expect(usageNotes(draft, names)).toEqual([
+      '1 ingredient no step uses yet: zest.',
+      'No later step uses step 3.',
+      'butter is used whole by steps 1 and 3.',
+      'Only ½ of sugar is used.',
+      'milk is used whole by step 2 and in part by step 4.',
+      'Only ½ of flour is used.',
+      'More than all of juice is used: ½ in step 1 and ¾ in step 4.',
+    ]);
+  });
+
+  it('says the same of an earlier step, and nothing of a recipe used as it should be', () => {
+    const twice = {
+      lines: [line('a')],
+      steps: [step('s1', ['a']), step('s2', [], ['s1']), step('s3', [], ['s1'])],
+    };
+    expect(usageNotes(twice, names)).toEqual([
+      'No later step uses step 2.',
+      'Step 1 is used whole by steps 2 and 3.',
+    ]);
+    const halves = {
+      lines: [line('a')],
+      steps: [
+        portioned('s1', { a: '½' }),
+        portioned('s2', { a: '1/2' }),
+        step('s3', [], ['s1', 's2']),
+      ],
+    };
+    expect(usageNotes(halves, names)).toEqual([]);
   });
 });

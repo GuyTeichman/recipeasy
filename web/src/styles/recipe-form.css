@@ -630,6 +630,17 @@
   text-transform: none;
 }
 
+/* One choice a row in each group, so the groups read alike and a long name wraps on its own. */
+.uses-group .input-choice {
+  display: flex;
+  flex-basis: 100%;
+  margin-right: 0;
+}
+
+.uses-group .check input {
+  flex: none;
+}
+
 .recipe-form .show-all-inputs {
   min-height: 2.75rem;
 }

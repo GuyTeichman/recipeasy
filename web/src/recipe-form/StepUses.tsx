@@ -1,11 +1,11 @@
 import { type ReactNode, useState } from 'react';
 import type { UnitOut } from '../api/generated/recipeasy.schemas';
 import { listed, plural } from '../text';
+import { Aside } from './Aside';
 import type { StepDraft } from './draft';
 import { type FormTools, inputId } from './formTools';
 import { lineLabel } from './lineLabel';
-import { Aside } from './Aside';
-import { usesGroups } from './usage';
+import { type Place, placesOf, stepUsers, usesGroups } from './usage';
 
 /** What the page shows first in a step's "Uses" (an import's suggestions, #484), and how many. */
 export interface UsesHint {
@@ -19,7 +19,11 @@ export interface UsesHint {
 /**
  * What a step uses, ticked from the ingredient lines and the earlier steps, and how much of each.
  * Grouped so the likely ones come first (#484): what the step uses, then what no step uses yet, and
- * the rest behind "Show all", each marked with the steps it is used in.
+ * the rest behind "Show the other…", each marked with the other steps it is used in.
+ *
+ * Each box keeps the group it was in when "Uses" was opened: a tick never moves it, so the focus
+ * stays on it and an unticked one never hides behind "Show the other…". The groups are worked out
+ * again when "Uses" is opened, and when suggestions are accepted or cleared.
  */
 export function StepUses({
   form,
@@ -28,6 +32,7 @@ export function StepUses({
   units,
   change,
   hint,
+  writtenName,
 }: {
   form: FormTools;
   step: StepDraft;
@@ -36,26 +41,39 @@ export function StepUses({
   /** Change the step, clearing the errors of its `fields`. */
   change: (patch: Partial<StepDraft>, ...fields: string[]) => void;
   hint?: UsesHint;
+  /** An import's line as the original names it, for a line with no ingredient picked. */
+  writtenName?: (lineKey: string) => string | null;
 }) {
   const { draft, errors, field, describedBy, errorFor } = form;
-  const [showAll, setShowAll] = useState(false);
   const path = `steps.${step.key}`;
   const label = `step ${index + 1}`;
-  const all = usesGroups(draft, index);
-  const unshown = <T,>(keys: T[], key: (item: T) => string) =>
-    keys.filter((item) => !hint?.shown.includes(key(item)));
-  const same = (key: string) => key;
-  const groups = {
-    own: all.own,
-    notYet: {
-      lines: unshown(all.notYet.lines, same),
-      steps: unshown(all.notYet.steps, same),
-    },
-    rest: {
-      lines: unshown(all.rest.lines, (item) => item.key),
-      steps: unshown(all.rest.steps, (item) => item.key),
-    },
+  const waiting = hint?.waiting ?? 0;
+  const live = placesOf(usesGroups(draft, index));
+  const [frozen, setFrozen] = useState(live);
+  const [showAll, setShowAll] = useState(false);
+  // Suggestions accepted or cleared: what they settled is now the step's own, or not used yet.
+  const [seenWaiting, setSeenWaiting] = useState(waiting);
+  if (waiting !== seenWaiting) {
+    setSeenWaiting(waiting);
+    setFrozen(live);
+  }
+  const reopened = () => {
+    setFrozen(live);
+    setShowAll(false);
   };
+  const users = stepUsers(draft);
+  const otherSteps = (key: string) => (users.get(key) ?? []).filter((n) => n !== index + 1);
+  const shown = (key: string) => hint?.shown.includes(key) ?? false;
+  /** A choice's group: as it was when the groups were last worked out, else as it is now. */
+  const placeOf = (key: string): Place | undefined =>
+    live.has(key) ? (frozen.get(key) ?? live.get(key)) : undefined;
+  const group = (place: Place) => ({
+    lines: draft.lines.filter((l) => placeOf(l.key) === place && !shown(l.key)),
+    steps: draft.steps.filter((s) => placeOf(s.key) === place && !shown(s.key)),
+  });
+  const own = group('own');
+  const notYet = group('notYet');
+  const rest = group('rest');
 
   /** The "how much" field beside an input the step uses; blank is the whole. */
   const portionField = (inputKey: string, name: string) => {
@@ -81,19 +99,23 @@ export function StepUses({
   };
 
   /** Where else an input is used, read with its name: "200 g oats, used in step 2". */
-  const usedIn = (numbers: readonly number[]) =>
-    numbers.length > 0 && (
-      <Aside
-        text={`used in ${numbers.length === 1 ? 'step' : 'steps'} ${listed(numbers.map(String))}`}
-      />
+  const usedIn = (key: string) => {
+    const numbers = otherSteps(key);
+    return (
+      numbers.length > 0 && (
+        <Aside
+          text={`used in ${numbers.length === 1 ? 'step' : 'steps'} ${listed(numbers.map(String))}`}
+        />
+      )
     );
+  };
 
-  const lineChoice = (key: string, numbers: readonly number[] = []) => {
+  const lineChoice = (key: string) => {
     const lineIndex = draft.lines.findIndex((l) => l.key === key);
     const line = draft.lines[lineIndex];
     if (line === undefined) return null;
     const used = step.inputLineKeys.includes(key);
-    const name = lineLabel(line, lineIndex, units);
+    const name = lineLabel(line, lineIndex, units, writtenName?.(key));
     return (
       <div key={key} className="input-choice">
         <label className="check">
@@ -115,7 +137,7 @@ export function StepUses({
           {/* One flex item, so the name and where it is used wrap as a sentence. */}
           <span>
             <bdi>{name}</bdi>
-            {usedIn(numbers)}
+            {usedIn(key)}
           </span>
         </label>
         {used && portionField(key, name)}
@@ -123,9 +145,8 @@ export function StepUses({
     );
   };
 
-  const stepChoice = (key: string, numbers: readonly number[] = []) => {
-    const choice = draft.steps.find((s) => s.key === key);
-    if (choice === undefined) return null;
+  const stepChoice = (choice: StepDraft) => {
+    const { key } = choice;
     const number = draft.steps.indexOf(choice) + 1;
     const used = step.inputStepKeys.includes(key);
     return (
@@ -153,7 +174,7 @@ export function StepUses({
                 : <bdi>{truncate(choice.text)}</bdi>
               </span>
             )}
-            {usedIn(numbers)}
+            {usedIn(key)}
           </span>
         </label>
         {used && portionField(key, `step ${number}`)}
@@ -161,19 +182,18 @@ export function StepUses({
     );
   };
 
-  const ownCount = groups.own.lines.length + groups.own.steps.length;
-  const notYetCount = groups.notYet.lines.length + groups.notYet.steps.length;
-  const restCount = groups.rest.lines.length + groups.rest.steps.length;
-  if (ownCount + notYetCount + restCount === 0 && !hint?.waiting) return null;
+  const count = (g: typeof own) => g.lines.length + g.steps.length;
+  if (live.size === 0 && waiting === 0) return null;
   const errorPaths = [`${path}.input_lines`, `${path}.input_steps`];
   const described = errorPaths.map(describedBy).filter(Boolean).join(' ');
   return (
     <StepInputs
       count={step.inputLineKeys.length + step.inputStepKeys.length}
-      waiting={hint?.waiting ?? 0}
+      waiting={waiting}
       hasError={Object.keys(errors).some(
         (p) => errorPaths.includes(p) || p.startsWith(`${path}.portion.`),
       )}
+      onOpen={reopened}
     >
       <fieldset
         id={inputId(`${path}.input_lines`)}
@@ -183,21 +203,21 @@ export function StepUses({
       >
         <legend className="sr-only">What {label} uses</legend>
         {hint?.content}
-        {ownCount > 0 && (
+        {count(own) > 0 && (
           <fieldset className="uses-group uses-own">
             <legend>In this step</legend>
-            {groups.own.lines.map((key) => lineChoice(key))}
-            {groups.own.steps.map((key) => stepChoice(key))}
+            {own.lines.map((l) => lineChoice(l.key))}
+            {own.steps.map(stepChoice)}
           </fieldset>
         )}
-        {notYetCount > 0 && (
+        {count(notYet) > 0 && (
           <fieldset className="uses-group">
-            <legend>Ingredients not used yet</legend>
-            {groups.notYet.lines.map((key) => lineChoice(key))}
-            {groups.notYet.steps.map((key) => stepChoice(key))}
+            <legend>{notYet.steps.length > 0 ? 'Not used yet' : 'Ingredients not used yet'}</legend>
+            {notYet.lines.map((l) => lineChoice(l.key))}
+            {notYet.steps.map(stepChoice)}
           </fieldset>
         )}
-        {restCount > 0 && (
+        {count(rest) > 0 && (
           <>
             <button
               type="button"
@@ -205,13 +225,13 @@ export function StepUses({
               aria-expanded={showAll}
               onClick={() => setShowAll(!showAll)}
             >
-              {showAllLabel(draft.lines.length, index)}
+              {showOtherLabel(rest.lines.length, rest.steps.length)}
             </button>
             {showAll && (
               <fieldset className="uses-group">
                 <legend className="sr-only">The other ingredients and earlier steps</legend>
-                {groups.rest.lines.map(({ key, usedIn }) => lineChoice(key, usedIn))}
-                {groups.rest.steps.map(({ key, usedIn }) => stepChoice(key, usedIn))}
+                {rest.lines.map((l) => lineChoice(l.key))}
+                {rest.steps.map(stepChoice)}
               </fieldset>
             )}
           </>
@@ -223,29 +243,31 @@ export function StepUses({
   );
 }
 
-/** "Show all 8 ingredients and 3 steps": every line, and every step before this one. */
-function showAllLabel(lines: number, steps: number): string {
+/** "Show the other 5 ingredients and 2 steps": what it reveals. */
+function showOtherLabel(lines: number, steps: number): string {
   const parts = [
     lines > 0 ? plural(lines, 'ingredient') : '',
     steps > 0 ? plural(steps, 'step') : '',
   ].filter(Boolean);
-  return `Show all ${listed(parts)}`;
+  return `Show the other ${listed(parts)}`;
 }
 
 /**
  * A step's "Uses" disclosure. It opens on its own when the step uses something, has suggestions
  * waiting or an error, and otherwise stays as the user left it: unticking the last item does not
- * snap it shut.
+ * snap it shut. `onOpen` is called each time the cook opens it.
  */
 function StepInputs({
   count,
   waiting,
   hasError,
+  onOpen,
   children,
 }: {
   count: number;
   waiting: number;
   hasError: boolean;
+  onOpen: () => void;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(count > 0 || waiting > 0);
@@ -256,7 +278,11 @@ function StepInputs({
     <details
       className="step-inputs"
       open={open || hasError}
-      onToggle={(event) => setOpen(event.currentTarget.open)}
+      onToggle={(event) => {
+        const now = event.currentTarget.open;
+        if (now && !open) onOpen();
+        setOpen(now);
+      }}
     >
       <summary>
         Uses

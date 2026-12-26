@@ -13,7 +13,7 @@ import type { SavedState } from '../pages/RecipeViewPage';
 import { type RecipeDraft, sentence } from '../recipe-form/draft';
 import { nameKey, type TakenNames } from '../recipe-form/names';
 import { inputId } from '../recipe-form/formTools';
-import { lineLabel } from '../recipe-form/lineLabel';
+import { blankLine, lineLabel } from '../recipe-form/lineLabel';
 import { readQuantity } from '../recipe-form/readQuantity';
 import { RecipeForm } from '../recipe-form/RecipeForm';
 import { UnusedInputs } from '../recipe-form/UnusedInputs';
@@ -168,11 +168,10 @@ export function ImportReview({
       ...was,
       [stepKey]: (was[stepKey] ?? []).filter((suggestion) => !keys.includes(suggestion.key)),
     }));
-  /** A line as the steps name it: one with nothing picked yet as the original names it. */
-  const reviewLineLabel = (lineKey: string, formLabel: (lineKey: string) => string) => {
-    const picked = current.lines.find((line) => line.key === lineKey)?.item;
-    const name = picked ? null : review.lines[lineKey]?.name;
-    return name ? `${formLabel(lineKey)} ${name}` : formLabel(lineKey);
+  /** A line with nothing picked yet, as the original names it (#484), else as it writes it. */
+  const writtenName = (lineKey: string) => {
+    const imported = review.lines[lineKey];
+    return imported ? (imported.name ?? imported.text) || null : null;
   };
   // A variant's own base (#323): where it is reviewed, or its recipe once saved.
   const baseId = isBase ? null : (job.draft?.variant_of_import ?? null);
@@ -636,13 +635,14 @@ export function ImportReview({
                     )}
                     <UnusedInputs
                       draft={current}
-                      lineLabel={(lineKey) =>
-                        reviewLineLabel(lineKey, (key) => {
-                          const index = current.lines.findIndex((line) => line.key === key);
-                          const line = current.lines[index];
-                          return line === undefined ? '' : lineLabel(line, index, units);
-                        })
-                      }
+                      name={(key) => {
+                        const index = current.lines.findIndex((line) => line.key === key);
+                        const line = current.lines[index];
+                        const written = writtenName(key);
+                        return line === undefined || blankLine(line, written)
+                          ? null
+                          : lineLabel(line, index, units, written);
+                      }}
                     />
                     <StepPhotosNote
                       stepPhotos={stepPhotos}
@@ -652,6 +652,7 @@ export function ImportReview({
                   </>
                 ),
               }}
+              writtenName={writtenName}
               stepHint={(step, stepNumber, { change, lineLabel: formLabel }) => {
                 const open = openSuggestions(suggestions, current, step.key);
                 return {
@@ -665,7 +666,7 @@ export function ImportReview({
                     <StepSuggestions
                       stepNumber={stepNumber}
                       suggestions={open}
-                      lineLabel={(lineKey) => reviewLineLabel(lineKey, formLabel)}
+                      lineLabel={formLabel}
                       stepLabel={(stepKey) =>
                         `step ${current.steps.findIndex((s) => s.key === stepKey) + 1}`
                       }
