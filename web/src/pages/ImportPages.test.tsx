@@ -1450,6 +1450,36 @@ function shortbread(): Draft {
 const step = (n: number) => screen.getByRole('listitem', { name: `Step ${n}` });
 
 describe('suggested step inputs', () => {
+  it('keeps a box ticked meanwhile where it is when a suggestion is unticked (#484)', async () => {
+    const draft: Draft = {
+      ...shortbread(),
+      steps: [
+        {
+          text: 'Rub the flour into the sugar.',
+          suggested_inputs: [
+            { lines: [0], mention: 'flour', confidence: 'high', reason: 'named' },
+            { lines: [1], mention: 'sugar', confidence: 'high', reason: 'named' },
+          ],
+        },
+      ],
+    };
+    fakeApi(reviewRoutes({}, job({ draft })));
+    renderApp('/imports/j1');
+    await screen.findByLabelText('Title');
+
+    const notYet = within(step(1)).getByRole('group', { name: 'Ingredients not used yet' });
+    const topping = within(notYet).getByRole('checkbox', { name: '30 g Caster sugar' });
+    topping.focus();
+    fireEvent.click(topping);
+    fireEvent.click(within(step(1)).getByRole('checkbox', { name: /^200 g Plain flour/ }));
+    // The flour suggestion is dropped; the box ticked meanwhile has not moved.
+    expect(topping.isConnected).toBe(true);
+    expect(topping).toBeChecked();
+    expect(within(notYet).getByRole('checkbox', { name: '30 g Caster sugar' })).toBe(topping);
+    // And the flour is back in the list, to tick by hand.
+    expect(within(notYet).getByRole('checkbox', { name: '200 g Plain flour' })).not.toBeChecked();
+  });
+
   it('uses only the suggestions the cook accepts, sent as the form sends inputs (#484)', async () => {
     const calls = fakeApi(
       reviewRoutes(
@@ -1554,12 +1584,11 @@ describe('suggested step inputs', () => {
       'No later step uses steps 1 and 2.',
       'Only ½ of 200 g Plain flour is used.',
     ]);
-    // Step 3 then takes all of it: more than there is.
+    // Step 3 then takes "the remaining flour": what is left, so all of it is used, once.
     fireEvent.click(screen.getByRole('button', { name: 'Accept 1 suggestion for step 3' }));
     expect(notes()).toEqual([
       '2 ingredients no step uses yet: 100 g Caster sugar and 30 g Caster sugar.',
       'No later step uses steps 1 and 2.',
-      '200 g Plain flour is used whole by step 3 and in part by step 1.',
     ]);
   });
 

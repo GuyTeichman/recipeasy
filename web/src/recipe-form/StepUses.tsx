@@ -14,6 +14,8 @@ export interface UsesHint {
   waiting: number;
   /** The lines and steps shown as suggestions, by key: not listed again below them. */
   shown: readonly string[];
+  /** Grows each time the suggestions are accepted or cleared: the groups are worked out again. */
+  settled: number;
 }
 
 /**
@@ -52,9 +54,10 @@ export function StepUses({
   const [frozen, setFrozen] = useState(live);
   const [showAll, setShowAll] = useState(false);
   // Suggestions accepted or cleared: what they settled is now the step's own, or not used yet.
-  const [seenWaiting, setSeenWaiting] = useState(waiting);
-  if (waiting !== seenWaiting) {
-    setSeenWaiting(waiting);
+  const settled = hint?.settled ?? 0;
+  const [seenSettled, setSeenSettled] = useState(settled);
+  if (settled !== seenSettled) {
+    setSeenSettled(settled);
     setFrozen(live);
   }
   const reopened = () => {

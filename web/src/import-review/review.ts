@@ -805,3 +805,17 @@ export function progressDraft(
   };
   return { draft };
 }
+
+/**
+ * What a step's "Uses" list calls a line with no ingredient picked (#484): the import's name for it,
+ * or, while the line has no amount either, its words as written ("zest of 2 lemons"), which would
+ * repeat an amount the cook has since typed. Null for none.
+ */
+export function writtenName(
+  imported: ImportedLine | undefined,
+  line: LineDraft | undefined,
+): string | null {
+  if (imported === undefined || line === undefined) return null;
+  if (line.quantityText.trim() !== '') return imported.name || null;
+  return imported.name || imported.text || null;
+}

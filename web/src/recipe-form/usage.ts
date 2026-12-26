@@ -142,8 +142,9 @@ const steps = (numbers: readonly number[]) =>
  * What the recipe's step inputs leave wrong, by the rule that each ingredient, and each step but the
  * last, is used once, or in parts that add up to the whole (#484): what no step uses, what two steps
  * use whole, and what is used only in part, or more than whole. Plain sentences, in the recipe's
- * order. `name` names a line by key, null for a blank one; an optional or blank line is never named
- * as unused. A portion given as an amount ("1 tbsp") says nothing of the rest: nothing is claimed.
+ * order. A blank portion is the whole, or what is left beside other uses, as the server reads it.
+ * `name` names a line by key, null for a blank one; an optional or blank line is never named as
+ * unused. A portion given as an amount ("1 tbsp") says nothing of the rest: nothing is claimed.
  */
 export function usageNotes(draft: Usage, name: (lineKey: string) => string | null): string[] {
   const unused = unusedInputs(draft);
@@ -154,9 +155,12 @@ export function usageNotes(draft: Usage, name: (lineKey: string) => string | nul
   });
   const notes: string[] = [];
   if (unusedLines.length > 0) {
-    notes.push(
-      `${plural(unusedLines.length, 'ingredient')} no step uses yet: ${listed(unusedLines.map(isolated))}.`,
+    const times = new Map<string, number>();
+    for (const called of unusedLines) times.set(called, (times.get(called) ?? 0) + 1);
+    const named = [...times].map(([called, n]) =>
+      n === 1 ? isolated(called) : `${isolated(called)}, ${n === 2 ? 'twice' : `${n} times`}`,
     );
+    notes.push(`${plural(unusedLines.length, 'ingredient')} no step uses yet: ${listed(named)}.`);
   }
   if (unused.steps.length > 0) {
     const numbers = unused.steps.map((key) => draft.steps.findIndex((s) => s.key === key) + 1);
@@ -174,30 +178,41 @@ export function usageNotes(draft: Usage, name: (lineKey: string) => string | nul
     })),
   ];
   for (const { key, called, start } of inputs) {
-    const uses = draft.steps.flatMap((s, i) =>
-      s.inputLineKeys.includes(key) || s.inputStepKeys.includes(key)
-        ? [{ number: i + 1, fraction: portionFraction(s.portions[key] ?? '') }]
-        : [],
+    const uses = draft.steps.flatMap((s, i) => {
+      if (!s.inputLineKeys.includes(key) && !s.inputStepKeys.includes(key)) return [];
+      const text = (s.portions[key] ?? '').trim();
+      return [{ number: i + 1, text, fraction: portionFraction(text) }];
+    });
+    // As the server reads them (domain/portions.py): a blank portion is the whole, or what is left
+    // beside other uses; a whole typed out ("1") is the whole; any other is a part.
+    const blank = uses.filter((use) => use.text === '');
+    const typedWhole = uses.filter(
+      (use) => use.text !== '' && use.fraction !== null && Math.abs(use.fraction - 1) < SAME,
     );
-    const whole = uses.filter((use) => use.fraction !== null && Math.abs(use.fraction - 1) < SAME);
-    const parts = uses.filter((use) => !whole.includes(use));
-    if (whole.length >= 2) {
-      notes.push(`${start} is used whole by ${steps(whole.map((use) => use.number))}.`);
-    } else if (whole.length === 1 && parts.length > 0) {
-      notes.push(
-        `${start} is used whole by step ${whole[0]!.number} and in part by ${steps(parts.map((use) => use.number))}.`,
-      );
-    } else if (
-      whole.length === 0 &&
-      parts.length > 0 &&
-      parts.every((use) => use.fraction !== null)
-    ) {
-      const sum = parts.reduce((total, use) => total + use.fraction!, 0);
-      if (sum < 1 - SAME) notes.push(`Only ${fractionText(sum)} of ${called} is used.`);
-      else if (sum > 1 + SAME) {
-        const each = parts.map((use) => `${fractionText(use.fraction!)} in step ${use.number}`);
-        notes.push(`More than all of ${called} is used: ${listed(each)}.`);
+    const parts = uses.filter((use) => use.text !== '' && !typedWhole.includes(use));
+    const whole = [...blank, ...typedWhole].sort((a, b) => a.number - b.number);
+    if (parts.length === 0) {
+      if (whole.length >= 2) {
+        notes.push(`${start} is used whole by ${steps(whole.map((use) => use.number))}.`);
       }
+      continue;
+    }
+    if (typedWhole.length > 0) {
+      notes.push(
+        `${start} is used whole by ${steps(typedWhole.map((use) => use.number))} and in part by ${steps(parts.map((use) => use.number))}.`,
+      );
+      continue;
+    }
+    // An amount ("1 tbsp") says nothing of how much is left: nothing is claimed.
+    if (!parts.every((use) => use.fraction !== null)) continue;
+    const sum = parts.reduce((total, use) => total + use.fraction!, 0);
+    // A decimal is rounded as typed ("0.33" for a third): within 2 % of the whole is the whole.
+    const near = parts.some((use) => /\./.test(use.text)) ? 0.02 : SAME;
+    if (sum > 1 + near) {
+      const each = parts.map((use) => `${fractionText(use.fraction!)} in step ${use.number}`);
+      notes.push(`More than all of ${called} is used: ${listed(each)}.`);
+    } else if (blank.length === 0 && sum < 1 - near) {
+      notes.push(`Only ${fractionText(sum)} of ${called} is used.`);
     }
   }
   return notes;

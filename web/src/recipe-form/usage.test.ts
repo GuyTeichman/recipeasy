@@ -123,8 +123,9 @@ describe('usageNotes', () => {
   const names = (key: string) => (key === 'blank' ? null : key);
 
   it('names what is unused, used whole twice, used whole and in part, or only partly used', () => {
-    // Worked out by hand. Butter: whole in steps 1 and 3. Sugar: only ½ (step 1). Milk: whole in
-    // step 2, "1 tbsp" in step 4. Flour: only ½ (step 4). Juice: ½ + ¾, more than all. Cream:
+    // Worked out by hand, as the server reads portions: a blank one is the whole, or what is left
+    // beside other uses. Butter: blank in steps 1 and 3, with no part: whole twice. Sugar: only ½
+    // (step 1). Milk: blank in step 2 beside "1 tbsp" in step 4: the rest, fine. Flour: only ½ (step 4). Juice: ½ + ¾, more than all. Cream:
     // "100 ml" only, which says nothing of how much is left. Zest: no step. Icing: optional, unused.
     // Blank: nothing to name. Step 1 used whole by step 2; step 2 by ⅓ + ⅔, all of it; step 3 by
     // nothing; step 4 is the last.
@@ -146,9 +147,59 @@ describe('usageNotes', () => {
       'No later step uses step 3.',
       'butter is used whole by steps 1 and 3.',
       'Only ½ of sugar is used.',
-      'milk is used whole by step 2 and in part by step 4.',
       'Only ½ of flour is used.',
       'More than all of juice is used: ½ in step 1 and ¾ in step 4.',
+    ]);
+  });
+
+  it('reads a blank portion beside a part as what is left, as the server does', () => {
+    // "Half the flour" in step 1, "the remaining flour" in step 2: all of it, once.
+    const halfAndRest = {
+      lines: [line('flour')],
+      steps: [portioned('s1', { flour: '½' }), portioned('s2', { flour: '' }, { s1: '' })],
+    };
+    expect(usageNotes(halfAndRest, names)).toEqual([]);
+    // A whole typed out as 1, beside a part, is more than there is.
+    const wholeAndHalf = {
+      lines: [line('flour')],
+      steps: [portioned('s1', { flour: '1' }), portioned('s2', { flour: '½' }, { s1: '' })],
+    };
+    expect(usageNotes(wholeAndHalf, names)).toEqual([
+      'flour is used whole by step 1 and in part by step 2.',
+    ]);
+    // Parts over the whole are too much even with a blank one beside them; with a blank, never short.
+    const over = {
+      lines: [line('flour')],
+      steps: [
+        portioned('s1', { flour: '¾' }),
+        portioned('s2', { flour: '½' }, { s1: '' }),
+        portioned('s3', { flour: '' }, { s2: '' }),
+      ],
+    };
+    expect(usageNotes(over, names)).toEqual([
+      'More than all of flour is used: ¾ in step 1 and ½ in step 2.',
+    ]);
+  });
+
+  it('claims no shortfall for decimals that round to the whole', () => {
+    // 0.333 × 3 = 0.999 and 0.33 × 3 = 0.99: within 2 %, a third each. 0.3 × 3 = 0.9 is short.
+    const thirds = (portion: string) => ({
+      lines: [line('a')],
+      steps: [
+        portioned('s1', { a: portion }),
+        portioned('s2', { a: portion }, { s1: '' }),
+        portioned('s3', { a: portion }, { s2: '' }),
+      ],
+    });
+    expect(usageNotes(thirds('0.333'), names)).toEqual([]);
+    expect(usageNotes(thirds('0.33'), names)).toEqual([]);
+    expect(usageNotes(thirds('0.3'), names)).toEqual(['Only 9/10 of a is used.']);
+  });
+
+  it('tells apart unused lines with the same name', () => {
+    const salts = { lines: [line('a'), line('b'), line('c')], steps: [step('s1', ['c'])] };
+    expect(usageNotes(salts, () => 'salt')).toEqual([
+      '2 ingredients no step uses yet: salt, twice.',
     ]);
   });
 

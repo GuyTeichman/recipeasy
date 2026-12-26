@@ -49,6 +49,7 @@ import {
   reviewFromImport,
   savingErrors,
   titleErrors,
+  writtenName,
 } from './review';
 import { type LineOpen, ReviewLine } from './ReviewLine';
 import { questionNotes } from './reviewNotes';
@@ -163,16 +164,22 @@ export function ImportReview({
   const anySuggestion = current.steps.some(
     (step) => openSuggestions(suggestions, current, step.key).length > 0,
   );
-  const dropSuggestions = (stepKey: string, keys: readonly string[]) =>
+  // How many times each step's suggestions were accepted or cleared, by step key: then its "Uses"
+  // groups are worked out again; one unticked leaves them be (#484).
+  const [settled, setSettled] = useState<Readonly<Record<string, number>>>({});
+  const dropSuggestions = (stepKey: string, keys: readonly string[], settle = false) => {
     setSuggestions((was) => ({
       ...was,
       [stepKey]: (was[stepKey] ?? []).filter((suggestion) => !keys.includes(suggestion.key)),
     }));
-  /** A line with nothing picked yet, as the original names it (#484), else as it writes it. */
-  const writtenName = (lineKey: string) => {
-    const imported = review.lines[lineKey];
-    return imported ? (imported.name ?? imported.text) || null : null;
+    if (settle) setSettled((was) => ({ ...was, [stepKey]: (was[stepKey] ?? 0) + 1 }));
   };
+  /** A line with nothing picked yet, as the import names it (#484). */
+  const wordsOf = (lineKey: string) =>
+    writtenName(
+      review.lines[lineKey],
+      current.lines.find((line) => line.key === lineKey),
+    );
   // A variant's own base (#323): where it is reviewed, or its recipe once saved.
   const baseId = isBase ? null : (job.draft?.variant_of_import ?? null);
   const isVariant = baseId !== null;
@@ -638,7 +645,7 @@ export function ImportReview({
                       name={(key) => {
                         const index = current.lines.findIndex((line) => line.key === key);
                         const line = current.lines[index];
-                        const written = writtenName(key);
+                        const written = wordsOf(key);
                         return line === undefined || blankLine(line, written)
                           ? null
                           : lineLabel(line, index, units, written);
@@ -652,11 +659,12 @@ export function ImportReview({
                   </>
                 ),
               }}
-              writtenName={writtenName}
+              writtenName={wordsOf}
               stepHint={(step, stepNumber, { change, lineLabel: formLabel }) => {
                 const open = openSuggestions(suggestions, current, step.key);
                 return {
                   waiting: open.length,
+                  settled: settled[step.key] ?? 0,
                   // A suggestion of one line or step stands for it; a choice's lines stay listed.
                   shown: open.flatMap((suggestion) => {
                     const keys = [...suggestion.lineKeys, ...suggestion.stepKeys];
@@ -678,9 +686,9 @@ export function ImportReview({
                         }
                         const { inputLineKeys, inputStepKeys, portions } = now;
                         change({ inputLineKeys, inputStepKeys, portions });
-                        dropSuggestions(step.key, keys);
+                        dropSuggestions(step.key, keys, true);
                       }}
-                      drop={(keys) => dropSuggestions(step.key, keys)}
+                      drop={(keys, settle) => dropSuggestions(step.key, keys, settle)}
                     />
                   ),
                 };

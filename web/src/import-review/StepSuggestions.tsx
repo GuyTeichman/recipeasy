@@ -30,8 +30,11 @@ export function StepSuggestions({
   stepLabel: (stepKey: string) => string;
   /** Use these inputs, and drop the suggestions by `keys`. */
   accept: (picks: Pick[], keys: string[]) => void;
-  /** Drop the suggestions by `keys`, using none. */
-  drop: (keys: string[]) => void;
+  /**
+   * Drop the suggestions by `keys`, using none; `settle` when they are all dealt with ("Clear"),
+   * so the step's "Uses" groups are worked out again. One unticked leaves them be.
+   */
+  drop: (keys: string[], settle?: boolean) => void;
 }) {
   // Once acted on, focus goes to what is left to settle, else to what the step now uses, else to its
   // "Uses", never to the page. The wrapper stays, empty, to find the step by.
@@ -157,7 +160,12 @@ export function StepSuggestions({
           <button
             type="button"
             aria-label={`Clear the suggestions for step ${stepNumber}`}
-            onClick={act(() => drop(suggestions.map((s) => s.key)))}
+            onClick={act(() =>
+              drop(
+                suggestions.map((s) => s.key),
+                true,
+              ),
+            )}
           >
             Clear
           </button>
