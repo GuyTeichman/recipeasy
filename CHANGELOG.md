@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- On the Recipes page a recipe's cards sit together, the original first and then its variants by name (#385), on the shelves, a tag's page and the list. Each variant keeps its own card; the original stays where it sorts (newest first on the shelves, by name in the list), and a variant on a shelf without its original sorts by itself.
+
 ## [0.8.0] - 2026-12-25
 
 ### Added
