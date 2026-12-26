@@ -4,15 +4,20 @@ import { Link, useSearchParams } from 'react-router';
 import { checkServer } from '../api/errors';
 import {
   useGetDerivedTagGuide,
+  useListAllVariants,
   useSearchRecipes,
   type SearchRecipesQueryError,
 } from '../api/generated/recipeasy';
-import type { DerivedTagGuideOut, SearchHitOut } from '../api/generated/recipeasy.schemas';
+import type {
+  DerivedTagGuideOut,
+  SearchHitOut,
+  VariantListEntryOut,
+} from '../api/generated/recipeasy.schemas';
 import { useOffline } from '../offline/connection';
 import { EditLink } from '../offline/OfflineParts';
 import { containsLine } from '../diet/diet';
 import { formatDuration } from '../recipe/format';
-import { groupHits } from '../search/results';
+import { groupHits, moreVariantsLabel, otherVariants, type HitGroup } from '../search/results';
 import { BEST_CASE, focusAddFilter } from '../search/filters';
 import { SearchFilters } from '../search/SearchFilters';
 import {
@@ -136,6 +141,8 @@ function Results({
   onClearFilters: () => void;
 }) {
   const offline = useOffline();
+  // Grouped, each recipe can show its variants the search did not find; ungrouped, none are needed.
+  const variants = useListAllVariants({ query: { enabled: state.group, staleTime: 30_000 } });
   if (search.isPending) return <p role="status">Searching…</p>;
   if (search.isError) {
     if (search.error.status === 422)
@@ -175,15 +182,14 @@ function Results({
   // What the derived tags say shows only beside the caveat, so both hang on one condition: a guide that
   // loaded and is not in error. A failed refetch keeps stale data, which must not show alone.
   const guideData = guide.isSuccess ? guide.data : undefined;
+  const groups = state.group ? groupHits(hits) : null;
+  // Grouped, a recipe is one entry however many of its variants matched, so the count is of recipes.
+  const [count, noun] = groups === null ? [hits.length, 'result'] : [groups.length, 'recipe'];
   return (
     <>
       <h2 className="search-count">
         <span role="status">
-          {search.isFetching
-            ? 'Searching…'
-            : hits.length === 1
-              ? '1 result'
-              : `${hits.length} results`}
+          {search.isFetching ? 'Searching…' : count === 1 ? `1 ${noun}` : `${count} ${noun}s`}
         </span>
       </h2>
       {showsDerived &&
@@ -195,8 +201,9 @@ function Results({
             Diet and allergen tags could not be loaded, so they are not shown.
           </p>
         ) : null)}
-      {state.group ? (
-        <GroupedResults hits={hits} guide={guideData} />
+      {groups !== null ? (
+        // A list that failed or has not loaded yet only hides the others: the matches stand alone.
+        <GroupedResults groups={groups} variants={variants.data} guide={guideData} />
       ) : (
         <ul className="result-list">
           {hits.map((hit) => (
@@ -210,33 +217,88 @@ function Results({
   );
 }
 
-function GroupedResults({ hits, guide }: { hits: SearchHitOut[]; guide?: DerivedTagGuideOut }) {
+function GroupedResults({
+  groups,
+  variants,
+  guide,
+}: {
+  groups: HitGroup[];
+  variants?: VariantListEntryOut[];
+  guide?: DerivedTagGuideOut;
+}) {
   return (
     <ul className="result-list grouped">
-      {groupHits(hits).map((group) => (
+      {groups.map((group) => (
         <li key={group.recipeId} className="result-group">
-          {group.base ? (
-            <ResultCard hit={group.base} guide={guide} />
-          ) : (
-            <p className="result-group-base">
-              <Link to={`/recipes/${group.recipeId}`} dir="auto">
-                {group.title}
-              </Link>{' '}
-              <span className="muted">(the recipe itself doesn&rsquo;t match)</span>
-            </p>
-          )}
-          {group.variants.length > 0 && (
-            <ul className="result-variants" aria-label={`Matching variants of ${group.title}`}>
-              {group.variants.map((hit) => (
-                <li key={hit.variant_id}>
-                  <ResultCard hit={hit} guide={guide} />
+          <ResultGroup
+            group={group}
+            others={variants === undefined ? [] : otherVariants(group, variants)}
+            guide={guide}
+          />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** A recipe, the variants of it that matched, then a control that shows the ones that did not. */
+function ResultGroup({
+  group,
+  others,
+  guide,
+}: {
+  group: HitGroup;
+  others: VariantListEntryOut[];
+  guide?: DerivedTagGuideOut;
+}) {
+  const [open, setOpen] = useState(false);
+  const othersId = useId();
+  return (
+    <>
+      {group.base ? (
+        <ResultCard hit={group.base} guide={guide} />
+      ) : (
+        <p className="result-group-base">
+          <Link to={`/recipes/${group.recipeId}`} dir="auto">
+            {group.title}
+          </Link>{' '}
+          <span className="muted">(the recipe itself doesn&rsquo;t match)</span>
+        </p>
+      )}
+      {group.variants.length > 0 && (
+        <ul className="result-variants" aria-label={`Matching variants of ${group.title}`}>
+          {group.variants.map((hit) => (
+            <li key={hit.variant_id}>
+              <ResultCard hit={hit} guide={guide} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {others.length > 0 && (
+        <div className="result-others">
+          <button
+            type="button"
+            className="text-button"
+            aria-expanded={open}
+            aria-controls={open ? othersId : undefined}
+            onClick={() => setOpen(!open)}
+          >
+            {open ? 'Hide the variants that don’t match' : moreVariantsLabel(others.length)}
+          </button>
+          {open && (
+            <ul id={othersId} aria-label={`Other variants of ${group.title}`}>
+              {others.map((variant) => (
+                <li key={variant.id}>
+                  <Link to={`/recipes/${group.recipeId}/variants/${variant.id}`} dir="auto">
+                    {variant.name}
+                  </Link>
                 </li>
               ))}
             </ul>
           )}
-        </li>
-      ))}
-    </ul>
+        </div>
+      )}
+    </>
   );
 }
 

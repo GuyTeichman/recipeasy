@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- Search grouped by recipe (#341) lists a recipe's variants that matched, then "2 more variants that don't match", which shows the others; the count is then of recipes.
+
 ## [0.8.0] - 2026-12-25
 
 ### Added

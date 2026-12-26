@@ -4,6 +4,7 @@ import type {
   DerivedTagsOut,
   DerivedTagsOutKosherLabel,
   SearchHitOut,
+  VariantListEntryOut,
 } from '../api/generated/recipeasy.schemas';
 
 export type BadgeValue = 'yes' | 'no' | 'unknown';
@@ -82,6 +83,24 @@ export function groupHits(hits: SearchHitOut[]): HitGroup[] {
     else group.variants.push(hit);
   }
   return [...groups.values()];
+}
+
+/** The group's recipe's variants that the search did not find, in the order `variants` has them. */
+export function otherVariants(
+  group: HitGroup,
+  variants: VariantListEntryOut[],
+): VariantListEntryOut[] {
+  const found = new Set(group.variants.map((hit) => hit.variant_id));
+  return variants.filter(
+    (variant) => variant.recipe_id === group.recipeId && !found.has(variant.id),
+  );
+}
+
+/** What the control that shows the others says while they are hidden. */
+export function moreVariantsLabel(count: number): string {
+  return count === 1
+    ? '1 more variant that doesn’t match'
+    : `${count} more variants that don’t match`;
 }
 
 /** Something a filter offers: its id and the name to show. */

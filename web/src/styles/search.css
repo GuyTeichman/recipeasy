@@ -247,6 +247,33 @@
   list-style: none;
 }
 
+/* The variants that did not match, behind a button, set in under the matches. */
+.result-others {
+  margin: 0.25rem 0 0 0.75rem;
+  padding: 0 0 0 0.75rem;
+  border-left: 3px solid var(--line);
+}
+
+.result-others .text-button {
+  padding: 0;
+  text-align: start;
+  text-decoration: underline;
+}
+
+.result-others ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.result-others li {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
 .derived-badges {
   display: flex;
   flex-wrap: wrap;

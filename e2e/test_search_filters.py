@@ -112,3 +112,38 @@ def test_a_variant_that_needs_review_does_not_read_as_clean(page: Page, server):
     expect(contains('Invented butter cake')).to_have_text('Contains: gluten')
     expect(contains('Invented lean cake')).to_have_text('Contains: not known')
     expect(contains('Invented lemon soup')).to_have_count(0)
+
+
+def test_grouped_search_shows_the_matching_variant_then_the_others_on_request(page: Page, server):
+    """A loaf with three variants, one named for poppy seeds: the search finds only that one (#341)."""
+    library(server.api)
+    recipes = {recipe['title']: recipe['id'] for recipe in server.api.get('/api/recipes').json()}
+    loaf = recipes['Invented butter cake']
+    for name in ['Invented poppy seed', 'Two small loaves', 'Dairy-free with oil']:
+        response = server.api.post(f'/api/recipes/{loaf}/variants', json={'name': name, 'operations': []})
+        assert response.status_code == 201, response.text
+
+    page.goto(f'{server.url}/search?q=poppy')
+    # Ungrouped, as before: the one variant, counted as one result.
+    expect(page.locator('.search-count')).to_have_text('1 result')
+    expect(page.get_by_role('button', name=re.compile('more variant'))).to_have_count(0)
+
+    group = page.get_by_role('checkbox', name='Group variants under their recipe')
+    group.click()  # checked once the address says so, so not check(), which looks at once
+    expect(group).to_be_checked()
+    expect(page.locator('.search-count')).to_have_text('1 recipe')
+    expect(page.get_by_text('(the recipe itself doesn’t match)')).to_be_visible()
+    matches = page.get_by_role('list', name='Matching variants of Invented butter cake')
+    expect(matches.get_by_role('heading')).to_have_text(['Invented poppy seed'])
+    # Three variants, one matched: two more, which open from the keyboard.
+    more = page.get_by_role('button', name='2 more variants that don’t match')
+    more.focus()
+    page.keyboard.press('Enter')
+    others = page.get_by_role('list', name='Other variants of Invented butter cake')
+    # By name, as the variant list orders them.
+    expect(others.get_by_role('link')).to_have_text(['Dairy-free with oil', 'Two small loaves'])
+    expect(page.get_by_role('button', name='Hide the variants that don’t match')).to_be_focused()
+
+    others.get_by_role('link', name='Two small loaves').click()
+    page.wait_for_url(re.compile(r'/recipes/[0-9a-f-]{36}/variants/[0-9a-f-]{36}(\?.*)?$'))
+    expect(page.get_by_role('heading', level=1)).to_have_text('Two small loaves')
