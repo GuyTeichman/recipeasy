@@ -7,7 +7,6 @@ browser brought back, and the draft uploaded from the Drafts page.
 
 import io
 import re
-import time
 
 from PIL import Image
 from playwright.sync_api import Page, expect
@@ -16,20 +15,36 @@ from recipeasy.api.recipe_requests import RecipeReplace
 from recipe_page import set_units
 
 
-def wait_until_answered_offline(page: Page, path: str) -> None:
+def wait_until_answered_offline(page: Page, path: str, seconds: float = 15) -> None:
     """Wait until `path` would be answered offline: the app has saved it, and its service worker answers this page.
 
     Both, in either order: the page fills the copy itself while the worker is still installing, and until the worker
     controls the page a request made offline just fails, however full the copy (#238). A page the worker missed as it
     took over asks to be claimed (web/src/offline/claim.ts), so this needs no second load.
-    Polled from here: `wait_for_function` takes the promise of an async predicate for a true answer, and never waits.
+    Looked for in the page every 20 ms (a saved response says nothing when it is written), in one call rather than one
+    round trip a look. If it never comes, the failure says which part is missing and what the copy held then (#490).
     """
-    ready = """async (path) => navigator.serviceWorker.controller !== null
-        && Boolean(await (await caches.open('recipeasy-offline-v1')).match(path, {ignoreVary: true}))"""
-    deadline = time.monotonic() + 15
-    while not page.evaluate(ready, path):
-        assert time.monotonic() < deadline, f'{path} is not answered offline yet'
-        page.wait_for_timeout(50)
+    missing = page.evaluate(
+        """async ([path, ms]) => {
+            const workers = navigator.serviceWorker;
+            const until = performance.now() + ms;
+            const copy = () => caches.open('recipeasy-offline-v1');
+            const saved = async () => Boolean(await (await copy()).match(path, {ignoreVary: true}));
+            while (performance.now() < until) {
+                if (workers.controller !== null && await saved()) return null;
+                await new Promise((resolve) => setTimeout(resolve, 20));
+            }
+            const registration = await workers.getRegistration();
+            return {
+                controlled: workers.controller !== null,
+                saved: await saved(),
+                worker: ['installing', 'waiting', 'active'].map((which) => registration?.[which]?.state ?? null),
+                copy: (await (await copy()).keys()).map((request) => new URL(request.url).pathname),
+            };
+        }""",
+        [path, seconds * 1000],
+    )
+    assert missing is None, f'{path} is not answered offline yet: {missing}'
 
 
 def test_an_offline_copy_of_another_version_is_dropped(page: Page, server):
