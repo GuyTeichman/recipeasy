@@ -564,8 +564,8 @@ function crumble(): Draft {
       {
         text: 'Rub half the butter into the oats.',
         suggested_inputs: [
-          { lines: [0], mention: 'butter', portion: '½', confidence: 'high' },
-          { lines: [3], mention: 'oats' },
+          { lines: [0], mention: 'butter', portion: '½', confidence: 'high', reason: 'named' },
+          { lines: [3], mention: 'oats' }, // from a draft stored before a suggestion said why
         ],
       },
       {
@@ -606,6 +606,7 @@ describe('suggested step inputs', () => {
         mention: 'butter',
         portion: '½',
         confidence: 'high',
+        reason: 'named',
       },
       {
         key: expect.any(String),
@@ -614,6 +615,7 @@ describe('suggested step inputs', () => {
         mention: 'oats',
         portion: null,
         confidence: 'high',
+        reason: null,
       },
     ]);
     expect(review.suggestions[stir!.key]).toEqual([
@@ -624,6 +626,7 @@ describe('suggested step inputs', () => {
         mention: 'sugar',
         portion: null,
         confidence: 'low',
+        reason: null,
       },
     ]);
     expect(review.suggestions[bake!.key]).toBeUndefined();
@@ -699,14 +702,26 @@ function roll(): Draft {
       {
         text: 'Fold the flour into the egg mixture.',
         suggested_inputs: [
-          { steps: [0], mention: 'the egg mixture', portion: null, confidence: 'medium' },
+          {
+            steps: [0],
+            mention: 'the egg mixture',
+            portion: null,
+            confidence: 'medium',
+            reason: 'named loosely',
+          },
         ],
       },
       {
         text: 'Spread with half the whipped cream.',
         suggested_inputs: [
           { lines: [0], mention: 'cream', portion: '½', confidence: 'medium' },
-          { steps: [1], mention: 'half the whipped cream', portion: '½', confidence: 'medium' },
+          {
+            steps: [1],
+            mention: 'half the whipped cream',
+            portion: '½',
+            confidence: 'medium',
+            reason: "the model's reading",
+          },
         ],
       },
     ],
@@ -742,6 +757,7 @@ describe('suggested earlier steps (#230)', () => {
         mention: 'the egg mixture',
         portion: null,
         confidence: 'medium',
+        reason: 'named loosely',
       },
     ]);
     expect(review.suggestions[spread!]).toEqual([
@@ -810,19 +826,29 @@ describe('suggested earlier steps (#230)', () => {
       [],
       [], // its step was removed
       [
-        { lines: [0], steps: [], mention: 'cream', portion: '½', confidence: 'medium' },
+        // Kept for later with why each was suggested (#484), or null where the import did not say.
+        {
+          lines: [0],
+          steps: [],
+          mention: 'cream',
+          portion: '½',
+          confidence: 'medium',
+          reason: null,
+        },
         {
           lines: [],
           steps: [0],
           mention: 'half the whipped cream',
           portion: '½',
           confidence: 'medium',
+          reason: "the model's reading",
         },
       ],
     ]);
     const back = reviewFromImport(result.draft, NAMES);
     expect(back.review.suggestions[back.draft.steps[2]!.key]![1]).toMatchObject({
       stepKeys: [back.draft.steps[0]!.key],
+      reason: "the model's reading",
     });
   });
 

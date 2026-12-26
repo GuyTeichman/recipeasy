@@ -45,28 +45,34 @@ export function StepSuggestions({
       <p className="muted small">Suggested from the text:</p>
       <ul className="chips" aria-label={`Suggested inputs for step ${stepNumber}`}>
         {suggestions.map((suggestion) => {
-          const { key, lineKeys, stepKeys, mention, portion, confidence } = suggestion;
+          const { key, lineKeys, stepKeys, mention, portion, confidence, reason } = suggestion;
           const kind = stepKeys.length > 0 ? 'step' : 'line';
           const inputKeys = kind === 'step' ? stepKeys : lineKeys;
           const label = kind === 'step' ? stepLabel : lineLabel;
           const only = inputKeys.length === 1 ? inputKeys[0] : undefined;
-          // What a sighted cook reads on the chip, spoken too: how loosely it was named.
+          // What a sighted cook reads on the chip, spoken too: how loosely it was named. A step the
+          // order of the steps suggests (#484) is named by no words: it says nothing of them.
           const how =
-            confidence === 'medium'
-              ? ` (named loosely, as “${mention}”)`
-              : confidence === 'low'
-                ? ` for “${mention}”`
-                : '';
+            mention === ''
+              ? ''
+              : confidence === 'medium'
+                ? ` (named loosely, as “${mention}”)`
+                : confidence === 'low'
+                  ? ` for “${mention}”`
+                  : '';
           const use = (inputKey: string) => (
             <button
               key={inputKey}
               type="button"
               className="chip-use"
               aria-label={`Use ${amount(portion, label(inputKey))}${how} in step ${stepNumber}`}
+              title={reason ?? undefined}
               onClick={act(() => confirm(key, inputKey, portion, kind))}
             >
               + {amount(portion, label(inputKey))}
-              {confidence === 'medium' && <span className="muted"> (as “{mention}”)</span>}
+              {confidence === 'medium' && mention !== '' && (
+                <span className="muted"> (as “{mention}”)</span>
+              )}
             </button>
           );
           return (
@@ -82,7 +88,7 @@ export function StepSuggestions({
               <button
                 type="button"
                 className="chip-remove"
-                aria-label={`Drop the suggestion “${mention}” from step ${stepNumber}`}
+                aria-label={`Drop the suggestion “${mention || inputKeys.map(label).join(', ')}” from step ${stepNumber}`}
                 onClick={act(() => drop(key))}
               >
                 ×

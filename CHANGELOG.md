@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- The review suggests which earlier steps each step uses, from the recipe's order (#484): a step that carries on uses the one before it, the step that bakes uses the one that heated the oven and lined the tin, "Meanwhile" starts a new part, "the filling" is the latest step of the filling, and the last step takes what is left. Where a step says "sugar" beside two sugars, the first one not used yet is offered instead of a choice. Hebrew steps find "והסוכר" as the sugar. Each suggestion says why on hover; none is used until you tap it.
+- When a model reads an import, it is also asked which ingredients and earlier steps each step uses, and its answer is merged with the app's own suggestions: where both agree it is offered more surely, where they differ you choose (#484). It costs about a cent more on Claude, and if it fails the reading keeps the app's suggestions.
+
+### Changed
+- Settings says plainly that imports are read by rules, with no model, until you ask for one; the reader choice is now "When you ask for a model, use" (#484).
+
 ## [0.8.0] - 2026-12-25
 
 ### Added

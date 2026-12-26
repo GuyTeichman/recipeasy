@@ -1557,6 +1557,44 @@ describe('suggested step inputs', () => {
       expect.objectContaining({ input_steps: [1], portions: [{ step: 1, text: '½' }] }),
     ]);
   });
+
+  it('offers an earlier step the order suggests, named by no words, with why it was suggested (#484)', async () => {
+    const draft = {
+      title: 'Test sponge',
+      lines: [],
+      steps: [
+        { text: 'Heat the oven and line a tin.' },
+        { text: 'Whisk the eggs.' },
+        {
+          text: 'Bake for 20 minutes.',
+          suggested_inputs: [
+            {
+              steps: [1],
+              mention: '',
+              confidence: 'low' as const,
+              reason: 'follows on from step 2',
+            },
+            { steps: [0], mention: '', confidence: 'medium' as const, reason: 'set up in step 1' },
+          ],
+        },
+      ],
+    };
+    fakeApi(reviewRoutes({}, job({ draft })));
+    renderApp('/imports/j1');
+    await screen.findByLabelText('Title');
+
+    const third = within(step(3)).getByRole('list', { name: 'Suggested inputs for step 3' });
+    // No words named it, so the chip quotes none; it says why on hover.
+    const follows = within(third).getByRole('button', { name: 'Use step 2 in step 3' });
+    expect(follows).toHaveTextContent(/^\+ step 2$/);
+    expect(follows).toHaveAttribute('title', 'follows on from step 2');
+    const setUp = within(third).getByRole('button', { name: 'Use step 1 in step 3' });
+    expect(setUp).toHaveTextContent(/^\+ step 1$/);
+    expect(setUp).toHaveAttribute('title', 'set up in step 1');
+    expect(
+      within(third).getByRole('button', { name: 'Drop the suggestion “step 2” from step 3' }),
+    ).toBeInTheDocument();
+  });
 });
 
 /** An invented soda bread: 2 cups of flour and a tablespoon of soda, where a teaspoon was likely meant. */
