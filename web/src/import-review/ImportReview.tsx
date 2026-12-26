@@ -13,8 +13,10 @@ import type { SavedState } from '../pages/RecipeViewPage';
 import { type RecipeDraft, sentence } from '../recipe-form/draft';
 import { nameKey, type TakenNames } from '../recipe-form/names';
 import { inputId } from '../recipe-form/formTools';
+import { blankLine, lineLabel } from '../recipe-form/lineLabel';
 import { readQuantity } from '../recipe-form/readQuantity';
 import { RecipeForm } from '../recipe-form/RecipeForm';
+import { UnusedInputs } from '../recipe-form/UnusedInputs';
 import type { NewTags } from '../recipe-form/TagsSection';
 import { useCatalogue } from '../recipe-form/useCatalogue';
 import { useKnownTags } from '../recipe-form/useKnownTags';
@@ -47,6 +49,7 @@ import {
   reviewFromImport,
   savingErrors,
   titleErrors,
+  writtenName,
 } from './review';
 import { type LineOpen, ReviewLine } from './ReviewLine';
 import { questionNotes } from './reviewNotes';
@@ -161,11 +164,22 @@ export function ImportReview({
   const anySuggestion = current.steps.some(
     (step) => openSuggestions(suggestions, current, step.key).length > 0,
   );
-  const dropSuggestion = (stepKey: string, key: string) =>
+  // How many times each step's suggestions were accepted or cleared, by step key: then its "Uses"
+  // groups are worked out again; one unticked leaves them be (#484).
+  const [settled, setSettled] = useState<Readonly<Record<string, number>>>({});
+  const dropSuggestions = (stepKey: string, keys: readonly string[], settle = false) => {
     setSuggestions((was) => ({
       ...was,
-      [stepKey]: (was[stepKey] ?? []).filter((suggestion) => suggestion.key !== key),
+      [stepKey]: (was[stepKey] ?? []).filter((suggestion) => !keys.includes(suggestion.key)),
     }));
+    if (settle) setSettled((was) => ({ ...was, [stepKey]: (was[stepKey] ?? 0) + 1 }));
+  };
+  /** A line with nothing picked yet, as the import names it (#484). */
+  const wordsOf = (lineKey: string) =>
+    writtenName(
+      review.lines[lineKey],
+      current.lines.find((line) => line.key === lineKey),
+    );
   // A variant's own base (#323): where it is reviewed, or its recipe once saved.
   const baseId = isBase ? null : (job.draft?.variant_of_import ?? null);
   const isVariant = baseId !== null;
@@ -626,6 +640,17 @@ export function ImportReview({
                         }}
                       />
                     )}
+                    <UnusedInputs
+                      draft={current}
+                      name={(key) => {
+                        const index = current.lines.findIndex((line) => line.key === key);
+                        const line = current.lines[index];
+                        const written = wordsOf(key);
+                        return line === undefined || blankLine(line, written)
+                          ? null
+                          : lineLabel(line, index, units, written);
+                      }}
+                    />
                     <StepPhotosNote
                       stepPhotos={stepPhotos}
                       steps={current.steps}
@@ -634,26 +659,40 @@ export function ImportReview({
                   </>
                 ),
               }}
-              stepHint={(step, stepNumber, { change, lineLabel }) => (
-                <StepSuggestions
-                  stepNumber={stepNumber}
-                  suggestions={openSuggestions(suggestions, current, step.key)}
-                  lineLabel={(lineKey) => {
-                    // A line with nothing picked yet is named as the original names it.
-                    const picked = current.lines.find((line) => line.key === lineKey)?.item;
-                    const name = picked ? null : review.lines[lineKey]?.name;
-                    return name ? `${lineLabel(lineKey)} ${name}` : lineLabel(lineKey);
-                  }}
-                  stepLabel={(stepKey) =>
-                    `step ${current.steps.findIndex((s) => s.key === stepKey) + 1}`
-                  }
-                  confirm={(key, inputKey, portion, kind) => {
-                    change(confirmedInputs(step, inputKey, portion, kind));
-                    dropSuggestion(step.key, key); // a choice is made once one of its lines is picked
-                  }}
-                  drop={(key) => dropSuggestion(step.key, key)}
-                />
-              )}
+              writtenName={wordsOf}
+              stepHint={(step, stepNumber, { change, lineLabel: formLabel }) => {
+                const open = openSuggestions(suggestions, current, step.key);
+                return {
+                  waiting: open.length,
+                  settled: settled[step.key] ?? 0,
+                  // A suggestion of one line or step stands for it; a choice's lines stay listed.
+                  shown: open.flatMap((suggestion) => {
+                    const keys = [...suggestion.lineKeys, ...suggestion.stepKeys];
+                    return keys.length === 1 ? keys : [];
+                  }),
+                  content: (
+                    <StepSuggestions
+                      stepNumber={stepNumber}
+                      suggestions={open}
+                      lineLabel={formLabel}
+                      stepLabel={(stepKey) =>
+                        `step ${current.steps.findIndex((s) => s.key === stepKey) + 1}`
+                      }
+                      accept={(picks, keys) => {
+                        // Only on the cook's press, after seeing them (rule 7): each taken as a tick would.
+                        let now = step;
+                        for (const { inputKey, portion, kind } of picks) {
+                          now = { ...now, ...confirmedInputs(now, inputKey, portion, kind) };
+                        }
+                        const { inputLineKeys, inputStepKeys, portions } = now;
+                        change({ inputLineKeys, inputStepKeys, portions });
+                        dropSuggestions(step.key, keys, true);
+                      }}
+                      drop={(keys, settle) => dropSuggestions(step.key, keys, settle)}
+                    />
+                  ),
+                };
+              }}
               stepPhotos={(step, stepNumber) => (
                 <StepPhotoSuggestions
                   stepKey={step.key}
