@@ -175,8 +175,8 @@ describe('a review that asks only what it must (#376)', () => {
     const calls = open();
     await screen.findByLabelText('Title');
     fireEvent.click(button(3, 'Keep the range'));
-    fireEvent.click(screen.getByRole('button', { name: 'Keep for later' }));
-    await screen.findByText(/^Progress saved/);
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    await screen.findByText(/^Draft saved/);
     const sent = calls.find((c) => c.method === 'PUT')!.body as Draft;
     expect(sent.lines?.[2]).toMatchObject({
       quantity_text: '2–3 tbsp',
@@ -240,8 +240,8 @@ describe('a review that asks only what it must (#376)', () => {
     fireEvent.click(button(3, 'Back to what was read'));
 
     // The number read goes with the text again, and nothing is stored as the cook's word.
-    fireEvent.click(screen.getByRole('button', { name: 'Keep for later' }));
-    await screen.findByText(/^Progress saved/);
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    await screen.findByText(/^Draft saved/);
     const sent = calls.find((c) => c.method === 'PUT')!.body as Draft;
     expect(sent.lines?.[2]).toMatchObject({
       quantity_text: '2–3 tbsp',
@@ -378,9 +378,11 @@ describe('a review that asks only what it must (#376)', () => {
     open();
     await screen.findByLabelText('Title');
     fireEvent.focus(button(3, 'Use 2'));
-    const opener = screen.getByRole('button', { name: 'Original' });
+    // In "More actions" (#485): focus is given back to that button.
+    const opener = screen.getByRole('button', { name: 'More actions' });
     opener.focus();
     fireEvent.click(opener);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Show source' }));
     const sheet = screen.getByRole('dialog', { name: 'Original' });
     expect(document.documentElement.style.overflow).toBe('hidden');
     expect(within(sheet).getByRole('button', { name: 'Close' })).toHaveFocus();

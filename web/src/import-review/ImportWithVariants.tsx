@@ -68,9 +68,12 @@ export function ImportWithVariants({
   taken,
   known,
   units,
+  focusHeading = false,
 }: {
   job: ImportJobOut;
   variants: readonly FoundVariant[];
+  /** Focus starts at the heading when no card is named: the button that led here is gone. */
+  focusHeading?: boolean;
   /** The catalogue's ingredients by id. */
   names: ReadonlyMap<string, string>;
   recipeTitles: ReadonlyMap<string, string>;
@@ -97,11 +100,13 @@ export function ImportWithVariants({
 
   // Back at the card the cook left from, or the one a link names.
   const { hash } = useLocation();
+  const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     const card = hash.slice(1) || (leftAt?.importId === job.id ? leftAt.card : '');
     leftAt = null;
-    goTo(card);
-  }, [hash, job.id]);
+    if (card === '' && focusHeading) heading.current?.focus();
+    else goTo(card);
+  }, [hash, job.id, focusHeading]);
 
   const drafts = useQueries({
     queries: variants.map((variant) => getGetImportQueryOptions(variant.id)),
@@ -310,7 +315,7 @@ export function ImportWithVariants({
       <p className="back">
         <Link to="/imports">All imports</Link>
       </p>
-      <h1>
+      <h1 ref={heading} tabIndex={-1}>
         <bdi>{title}</bdi>
       </h1>
       <section className="bundle-card" aria-labelledby="bundle-recipe">

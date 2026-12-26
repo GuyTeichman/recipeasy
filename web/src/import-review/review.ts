@@ -643,7 +643,7 @@ const nonNegative: Fits = (value) =>
   value === null || value === undefined || (Number.isFinite(value) && value >= 0);
 
 /**
- * The import's draft as the review stands (#220), to store with "Keep for later": the form's values,
+ * The import's draft as the review stands (#220), to store with "Save draft": the form's values,
  * what the import read that the form does not show, the suggestions still open, and the parts the
  * cook has confirmed. A number the draft cannot hold (not a number, below zero, or not whole where
  * it must be) is named in `problem` instead, for the cook to fix or clear first.
@@ -673,7 +673,7 @@ export function progressDraft(
   });
   if (unreadable.length > 0) {
     return {
-      problem: `To save progress, fix or clear ${unreadable.join(', ')}: ${
+      problem: `To save the draft, fix or clear ${unreadable.join(', ')}: ${
         unreadable.length > 1 ? 'they are not numbers' : 'it is not a number'
       } the draft can keep (never below zero, and whole for times, servings and complexity).`,
     };

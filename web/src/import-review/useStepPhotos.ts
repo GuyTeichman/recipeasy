@@ -37,7 +37,7 @@ const NO_PHOTOS: ImportStepPhotoOut[] = [];
 /**
  * The photos suggested for an import's steps (#310). Using or dismissing one, or making it the recipe's
  * own (#437), is stored at once, and only the photos are taken from the answer, so what the cook has
- * typed stands. Which step a photo is on is part of the review: stored with "Keep for later" and "Save
+ * typed stands. Which step a photo is on is part of the review: stored with "Save draft" and "Save
  * recipe". The id of one that is gone may stay in the placement, where it counts for nothing (`photosOn`):
  * taken out, it would read as an edit not yet saved.
  */

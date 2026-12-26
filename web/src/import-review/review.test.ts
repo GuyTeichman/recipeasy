@@ -1086,7 +1086,7 @@ describe('saving progress (#220)', () => {
   });
 
   it('says nothing of an original amount that only repeats the number shown', () => {
-    // Progress saved before the text was kept: the number alone, once "1/2 tsp (3g)".
+    // Draft saved before the text was kept: the number alone, once "1/2 tsp (3g)".
     const { review, draft } = reviewFromImport(
       {
         lines: [
@@ -1103,7 +1103,7 @@ describe('saving progress (#220)', () => {
     const current = { ...initial, servingsLow: '2.5', yieldQuantity: 'lots' };
     expect(progressDraft(review, initial, current, new Set(), {})).toEqual({
       problem:
-        'To save progress, fix or clear the yield, the servings: they are not numbers the draft can keep (never below zero, and whole for times, servings and complexity).',
+        'To save the draft, fix or clear the yield, the servings: they are not numbers the draft can keep (never below zero, and whole for times, servings and complexity).',
     });
   });
 

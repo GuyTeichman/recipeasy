@@ -117,11 +117,19 @@ def test_a_cook_answers_what_the_review_asks_and_saves_what_it_shows(page: Page,
     expect(lemon.get_by_label('Amount')).to_be_focused()
 
     # The original over the page, at the line being worked on; nothing typed is lost by looking.
-    original = page.get_by_role('button', name='Original')
     place = page.evaluate('[scrollY, document.body.getBoundingClientRect().width]')
+
     # As a finger does: `click()` scrolls first, and the bar the button is in stays put however far that goes.
-    box = original.bounding_box()
-    page.mouse.click(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
+    # "Show source" is in "More actions" (#485); moving in it with the keys scrolls nothing either.
+    def tap(target):
+        box = target.bounding_box()
+        page.mouse.click(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
+
+    tap(page.get_by_role('button', name='More actions'))
+    for key in ('ArrowDown', 'End', 'Home', 'ArrowUp'):
+        page.keyboard.press(key)
+    assert page.evaluate('[scrollY, document.body.getBoundingClientRect().width]') == place
+    tap(page.get_by_role('menuitem', name='Show source'))
     sheet = page.get_by_role('dialog', name='Original')
     expect(sheet.get_by_role('button', name='Close')).to_be_focused()
     expect(sheet.locator('mark')).to_have_text('lemon juice, half a cup')
@@ -136,7 +144,7 @@ def test_a_cook_answers_what_the_review_asks_and_saves_what_it_shows(page: Page,
     page.keyboard.press('Escape')
     expect(sheet).to_have_count(0)
     assert page.evaluate('[scrollY, document.body.getBoundingClientRect().width]') == place
-    expect(original).to_be_focused()
+    expect(page.get_by_role('button', name='More actions')).to_be_focused()
 
     lemon.get_by_label('Amount').fill('30 ml')
     lemon.get_by_role('button', name='Done with line 5').click()
@@ -208,8 +216,8 @@ def test_what_was_kept_as_it_is_is_not_asked_again_and_save_still_refuses_what_w
     expect(milk).to_contain_text('Left as it is, it is saved with no amount.')
     milk.get_by_role('button', name='Leave it without an amount').click()
     expect(count).to_have_text('1 thing needs you')
-    page.get_by_role('button', name='Keep for later').click()
-    expect(page.get_by_text('Progress saved')).to_be_visible()
+    page.get_by_role('button', name='Save draft').click()
+    expect(page.get_by_text('Draft saved')).to_be_visible()
     page.reload()
     expect(count).to_have_text('1 thing needs you')
 

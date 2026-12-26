@@ -1,4 +1,4 @@
-"""An imported "1/2 tsp (3g)" is shown as 3 g with the original's words beside it, also after "Keep for later".
+"""An imported "1/2 tsp (3g)" is shown as 3 g with the original's words beside it, also after "Save draft".
 
 Saving progress wrote the shown number over the original's text, so the note came back as "From the original: 3".
 """
@@ -22,8 +22,8 @@ def test_the_originals_amount_stays_beside_the_line_through_saved_progress(page:
     expect(line.get_by_text('From the original: 1/2 tsp (3g)')).to_be_visible()
 
     page.get_by_label('Description').fill('Plain.')
-    page.get_by_role('button', name='Keep for later').click()
-    expect(page.get_by_text('Progress saved')).to_be_visible()
+    page.get_by_role('button', name='Save draft').click()
+    expect(page.get_by_text('Draft saved')).to_be_visible()
     page.reload()
     edit_line(page, 1)
     expect(line.get_by_role('textbox', name='Amount')).to_have_value('3')

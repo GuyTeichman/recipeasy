@@ -61,6 +61,7 @@ import { IMPORT_CHANGED, useSaveProgress } from './useSaveProgress';
 import { useStepPhotos } from './useStepPhotos';
 import { SaveAsVariant, VARIANT_SAVE_ID } from './VariantSave';
 import { isolated } from '../text';
+import { MenuButton } from '../recipe/Menu';
 import { SubRecipeVariantSelect } from '../variant/SubRecipeVariantSelect';
 import { useVariantNames } from '../variant/useVariantNames';
 
@@ -80,6 +81,10 @@ function baseOf(
     saved,
   };
 }
+
+/** Asked before "Discard changes" (#485): it is not "Discard import", which deletes the import. */
+export const DISCARD_CHANGES_QUESTION =
+  'Discard your changes? The review goes back to the draft as last saved.';
 
 /** What needs the cook, in order: what the form marks as refused, or a line with a question. */
 const FIRST_TO_FIX = '[aria-invalid="true"], .item-error, .form-errors, li:has(.line-asked)';
@@ -117,6 +122,7 @@ export function ImportReview({
   unitsFailed,
   onRead,
   onReload,
+  onRestart,
   reloaded = false,
   isBase = false,
   variantsFound = false,
@@ -135,6 +141,8 @@ export function ImportReview({
   onRead: (importId: string, readAt: string | null) => void;
   /** Start afresh from the draft as it is now; false if it could not be fetched. */
   onReload: () => Promise<boolean>;
+  /** Start afresh from the draft as last saved (#485): the server's, or the one last had from it. */
+  onRestart: () => Promise<void>;
   /** It did: focus starts at the top, as the button pressed is gone. */
   reloaded?: boolean;
   names: ReadonlyMap<string, string>;
@@ -195,6 +203,8 @@ export function ImportReview({
     forget: (name) => hasTag(name) && setTags(without(name)),
   };
   const [dirty, setDirty] = useState(false);
+  /** "Discard changes" was confirmed: the review waits to start afresh from the saved draft (#485). */
+  const [restarting, setRestarting] = useState(false);
   const [reading, setReading] = useState(false);
   const busy = reading || job.extraction.state === 'running';
   const [dishPhotoBusy, setDishPhotoBusy] = useState(false);
@@ -395,7 +405,7 @@ export function ImportReview({
         'Progress kept.'
       ) : base?.saved ? (
         <>
-          Progress saved.{' '}
+          Draft saved.{' '}
           <Link to={`/imports/${job.id}#${VARIANT_SAVE_ID}`}>Next: save it as a variant</Link>
         </>
       ) : (
@@ -403,6 +413,19 @@ export function ImportReview({
       )}
     </p>
   );
+  /** Back to the draft as last saved, once the cook confirms (#485): the form starts afresh from it. */
+  const discardChanges = async () => {
+    if (!window.confirm(DISCARD_CHANGES_QUESTION)) return;
+    // Held until it starts afresh: what is typed meanwhile would go unasked.
+    setRestarting(true);
+    await onRestart();
+  };
+  // Listed always, so that the bar does not change; usable only while something is unsaved.
+  const discardHint = !unsaved
+    ? 'Nothing changed since it was saved'
+    : photosHeld || discarding
+      ? 'Wait until this is done'
+      : undefined;
   const leave = async () => {
     if (back !== null) await navigate(back);
   };
@@ -425,7 +448,7 @@ export function ImportReview({
           </Link>
         )}
       </p>
-      <div className="review-discard" inert={busy || photoBusy}>
+      <div className="review-discard" inert={busy || photoBusy || restarting}>
         <button
           type="button"
           className="link-button"
@@ -453,8 +476,8 @@ export function ImportReview({
       )}
       {variantsFound && (
         <p className="save-notice">
-          Variants were found with this recipe. Press “Keep for later” to go on to them, or save
-          this recipe alone: they stay in review.
+          Variants were found with this recipe. Press “Save draft” to go on to them, or save this
+          recipe alone: they stay in review.
         </p>
       )}
       {base && (
@@ -464,7 +487,7 @@ export function ImportReview({
             <bdi>{base.title}</bdi>
           </Link>
           {base.saved
-            ? ', already saved. Fix it here and press “Keep for later”, then save it as a variant.'
+            ? ', already saved. Fix it here and press “Save draft”, then save it as a variant.'
             : ', to be saved with it there. What you change here is kept as you go.'}
         </p>
       )}
@@ -539,7 +562,7 @@ export function ImportReview({
         </p>
       )}
       {/* Out of reach while a model reads it: what is typed then would be replaced. */}
-      <div className="import-review" inert={busy}>
+      <div className="import-review" inert={busy || restarting}>
         <Original job={job} image={image} />
         <div className="import-form">
           {/* Saved at once, apart from the form: the import keeps it until the recipe is saved. */}
@@ -664,19 +687,51 @@ export function ImportReview({
                 />
               )}
               beforeSubmit={
-                <button type="button" className="show-original" onClick={showOriginal}>
-                  Original
-                </button>
+                // Where the bar is short (#485), it is in "More actions".
+                grouped && (
+                  <button type="button" className="show-original" onClick={showOriginal}>
+                    Show source
+                  </button>
+                )
               }
               cancel={
                 !grouped && (
-                  <button
-                    type="button"
-                    disabled={progress.saving || discarding}
-                    onClick={() => void progress.save()}
-                  >
-                    {progress.saving ? 'Keeping…' : 'Keep for later'}
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      disabled={progress.saving || discarding || restarting}
+                      onClick={() => void progress.save()}
+                    >
+                      {progress.saving ? 'Saving…' : 'Save draft'}
+                    </button>
+                    {/* What is used less, kept off the bar so that it keeps one row (#485). */}
+                    <MenuButton
+                      label={restarting ? 'Discarding changes…' : 'More actions'}
+                      disabled={restarting}
+                      items={[
+                        {
+                          key: 'source',
+                          label: 'Show source',
+                          // Beside the form where it is wide enough: there it is in sight already.
+                          className: 'show-original',
+                          onSelect: showOriginal,
+                        },
+                        {
+                          key: 'discard',
+                          label: 'Discard changes',
+                          disabled: discardHint !== undefined,
+                          hint: discardHint,
+                          onSelect: () => void discardChanges(),
+                        },
+                      ]}
+                    >
+                      <span aria-hidden="true">⋯</span>
+                    </MenuButton>
+                    {/* Said, as the button is off meanwhile: there from the start, so that it is heard. */}
+                    <span role="status" className="sr-only">
+                      {restarting && 'Discarding changes…'}
+                    </span>
+                  </>
                 )
               }
             />

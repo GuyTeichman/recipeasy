@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- The import review's "Keep for later" is now "Save draft" (#485), and its bar keeps one row: "Save recipe", "Save draft" and "⋯" (More actions). In "⋯", "Discard changes", usable while something is not saved, asks first and brings the review back to the draft as last saved; "Discard import" still deletes the whole import. On a phone "⋯" also has "Show source", once the "Original" button, which opens what was imported.
+
 ## [0.9.0] - 2026-12-26
 
 ### Added

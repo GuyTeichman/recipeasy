@@ -446,7 +446,7 @@ export function SaveAsVariant({
           {notKept && <p className="field-hint">{notKept}</p>}
           {unsaved && (
             <p className="field-hint">
-              Press “Keep for later” first: the variant is made from this draft as last saved.
+              Press “Save draft” first: the variant is made from this draft as last saved.
             </p>
           )}
           <button type="button" disabled={blocked || saving} onClick={() => void save()}>

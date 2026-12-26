@@ -96,15 +96,15 @@ def test_a_draft_kept_over_a_newer_reading_is_not_given_that_models_name(page: P
     path = f'/api/imports/{job["id"]}'
     summary = page.get_by_role('region', name='What needs you')
 
-    # Typed by hand first, then kept by "Keep for later"; a reading ends elsewhere.
+    # Typed by hand first, then kept by "Save draft"; a reading ends elsewhere.
     page.goto(f'{server.url}/imports/{job["id"]}')
     title = page.get_by_label('Title')
     title.fill('Typed by hand')
     server.api.post(f'{path}/extract?reader=ollama').raise_for_status()
-    page.get_by_role('button', name='Keep for later').click()
+    page.get_by_role('button', name='Save draft').click()
     notice = page.get_by_role('alert').filter(has_text='A model has read this import since you opened it')
     notice.get_by_role('button', name='Keep what is here').click()
-    expect(page.get_by_text('Progress saved.')).to_be_visible()
+    expect(page.get_by_text('Draft saved.')).to_be_visible()
     page.reload()
     expect(title).to_have_value('Typed by hand')
     expect(summary).to_be_visible()
@@ -117,8 +117,8 @@ def test_a_draft_kept_over_a_newer_reading_is_not_given_that_models_name(page: P
     page.reload()
     expect(summary).to_contain_text('Read by qwen2.5vl:7b on this PC:')
     title.fill('Invented honey loaf')
-    page.get_by_role('button', name='Keep for later').click()
-    expect(page.get_by_text('Progress saved.')).to_be_visible()
+    page.get_by_role('button', name='Save draft').click()
+    expect(page.get_by_text('Draft saved.')).to_be_visible()
     page.reload()
     expect(title).to_have_value('Invented honey loaf')
     expect(summary).to_contain_text('Read by qwen2.5vl:7b on this PC:')
