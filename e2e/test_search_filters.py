@@ -136,13 +136,13 @@ def test_grouped_search_shows_the_matching_variant_then_the_others_on_request(pa
     matches = page.get_by_role('list', name='Matching variants of Invented butter cake')
     expect(matches.get_by_role('heading')).to_have_text(['Invented poppy seed'])
     # Three variants, one matched: two more, which open from the keyboard.
-    more = page.get_by_role('button', name='2 more variants that don’t match')
+    more = page.get_by_role('button', name='Invented butter cake: 2 more variants that don’t match')
     more.focus()
     page.keyboard.press('Enter')
     others = page.get_by_role('list', name='Other variants of Invented butter cake')
     # By name, as the variant list orders them.
     expect(others.get_by_role('link')).to_have_text(['Dairy-free with oil', 'Two small loaves'])
-    expect(page.get_by_role('button', name='Hide the variants that don’t match')).to_be_focused()
+    expect(page.get_by_role('button', name='Invented butter cake: Hide the other variants')).to_be_focused()
 
     others.get_by_role('link', name='Two small loaves').click()
     page.wait_for_url(re.compile(r'/recipes/[0-9a-f-]{36}/variants/[0-9a-f-]{36}(\?.*)?$'))

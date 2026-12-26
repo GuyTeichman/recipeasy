@@ -269,6 +269,8 @@
 .result-others li {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 0 0.375rem;
   min-height: 2.75rem;
   border-top: 1px solid var(--line);
   overflow-wrap: anywhere;

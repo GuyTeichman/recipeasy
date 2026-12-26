@@ -203,7 +203,12 @@ function Results({
         ) : null)}
       {groups !== null ? (
         // A list that failed or has not loaded yet only hides the others: the matches stand alone.
-        <GroupedResults groups={groups} variants={variants.data} guide={guideData} />
+        <>
+          {variants.isError && (
+            <p className="muted">The other variants of these recipes could not be loaded.</p>
+          )}
+          <GroupedResults groups={groups} variants={variants.data} guide={guideData} />
+        </>
       ) : (
         <ul className="result-list">
           {hits.map((hit) => (
@@ -253,6 +258,7 @@ function ResultGroup({
 }) {
   const [open, setOpen] = useState(false);
   const othersId = useId();
+  const unread = others.filter((variant) => variant.problem !== null).length;
   return (
     <>
       {group.base ? (
@@ -283,7 +289,9 @@ function ResultGroup({
             aria-controls={open ? othersId : undefined}
             onClick={() => setOpen(!open)}
           >
-            {open ? 'Hide the variants that don’t match' : moreVariantsLabel(others.length)}
+            {/* Named for its recipe, so a list of these buttons reads each apart. */}
+            <span className="sr-only">{group.title}:</span>{' '}
+            {open ? 'Hide the other variants' : moreVariantsLabel(others.length - unread, unread)}
           </button>
           {open && (
             <ul id={othersId} aria-label={`Other variants of ${group.title}`}>
@@ -292,6 +300,12 @@ function ResultGroup({
                   <Link to={`/recipes/${group.recipeId}/variants/${variant.id}`} dir="auto">
                     {variant.name}
                   </Link>
+                  {variant.problem !== null && (
+                    <>
+                      {' '}
+                      <span className="muted">(couldn&rsquo;t be read)</span>
+                    </>
+                  )}
                 </li>
               ))}
             </ul>

@@ -96,11 +96,17 @@ export function otherVariants(
   );
 }
 
-/** What the control that shows the others says while they are hidden. */
-export function moreVariantsLabel(count: number): string {
-  return count === 1
-    ? '1 more variant that doesn’t match'
-    : `${count} more variants that don’t match`;
+/**
+ * What the control that shows the others says while they are hidden. A variant that could not be
+ * read was searched by its name only, so it is counted apart, never said not to match (rule 7).
+ */
+export function moreVariantsLabel(unmatched: number, unread: number): string {
+  const variants = (count: number) => (count === 1 ? '1 more variant' : `${count} more variants`);
+  if (unread === 0)
+    return `${variants(unmatched)} that ${unmatched === 1 ? 'doesn’t' : 'don’t'} match`;
+  if (unmatched === 0) return `${variants(unread)} that couldn’t be read`;
+  const match = unmatched === 1 ? 'doesn’t match' : 'don’t match';
+  return `${variants(unmatched + unread)}: ${unmatched} ${match}, ${unread} couldn’t be read`;
 }
 
 /** Something a filter offers: its id and the name to show. */

@@ -554,16 +554,18 @@ describe('search page', () => {
     it('counts recipes, and opens and closes the others', async () => {
       stubSearch([LEMON, SOUP], [200, GUIDE], [200, VARIANTS]);
       renderApp('/search?q=lemon&group=1');
-      // Two hits under two recipes, whatever their variants.
+      // One hit in each of two recipes.
       expect(await screen.findByText('2 recipes')).toBeInTheDocument();
-      const more = await screen.findByRole('button', { name: '2 more variants that don’t match' });
+      const more = await screen.findByRole('button', {
+        name: 'Pound cake: 2 more variants that don’t match',
+      });
       expect(more).toHaveAttribute('aria-expanded', 'false');
       expect(screen.queryByRole('list', { name: 'Other variants of Pound cake' })).toBeNull();
 
       fireEvent.click(more);
       const others = screen.getByRole('list', { name: 'Other variants of Pound cake' });
       expect(more).toHaveAttribute('aria-expanded', 'true');
-      expect(more).toHaveAccessibleName('Hide the variants that don’t match');
+      expect(more).toHaveAccessibleName('Pound cake: Hide the other variants');
       expect(more).toHaveAttribute('aria-controls', others.id);
       expect(
         within(others)
@@ -590,7 +592,9 @@ describe('search page', () => {
       renderApp('/search?group=1');
       expect(await screen.findByText('1 recipe')).toBeInTheDocument();
       fireEvent.click(
-        await screen.findByRole('button', { name: '1 more variant that doesn’t match' }),
+        await screen.findByRole('button', {
+          name: 'Pound cake: 1 more variant that doesn’t match',
+        }),
       );
       expect(
         within(screen.getByRole('list', { name: 'Other variants of Pound cake' })).getByRole(
@@ -605,9 +609,70 @@ describe('search page', () => {
       const seeded = variantListEntry({ id: 'seeded', recipe_id: 'bread', name: 'Seeded' });
       stubSearch([LEMON, SOUP, bread], [200, GUIDE], [200, [VARIANTS[1], seeded]]);
       renderApp('/search?group=1');
-      const more = await screen.findByRole('button', { name: '1 more variant that doesn’t match' });
+      const more = await screen.findByRole('button', {
+        name: 'Soda bread: 1 more variant that doesn’t match',
+      });
       expect(screen.getAllByRole('button', { name: /more variant/ })).toEqual([more]);
-      expect(more.closest('.result-group')).toHaveTextContent('Soda bread');
+    });
+
+    it('counts a recipe once when it and its variant both matched', async () => {
+      // Two hits, one recipe.
+      stubSearch([POUND, LEMON], [200, GUIDE], [200, VARIANTS]);
+      renderApp('/search?group=1');
+      expect(await screen.findByText('1 recipe')).toBeInTheDocument();
+    });
+
+    it('names each recipe on its button, so two read apart', async () => {
+      const bread = hit({ recipe_id: 'bread', title: 'Soda bread' });
+      const seeded = variantListEntry({ id: 'seeded', recipe_id: 'bread', name: 'Seeded' });
+      stubSearch([LEMON, bread], [200, GUIDE], [200, [...VARIANTS, seeded]]);
+      renderApp('/search?group=1');
+      await screen.findByRole('button', { name: 'Soda bread: 1 more variant that doesn’t match' });
+      expect(
+        screen.getAllByRole('button', { name: /more variant/ }).map((b) => b.textContent),
+      ).toEqual([
+        'Pound cake: 2 more variants that don’t match',
+        'Soda bread: 1 more variant that doesn’t match',
+      ]);
+    });
+
+    it('never says a variant it could not read does not match (rule 7)', async () => {
+      // Found by its name only, so whether its contents match is not known.
+      const future = variantListEntry({
+        id: 'future',
+        recipe_id: 'pound',
+        name: 'From a newer version',
+        problem: 'unreadable',
+      });
+      stubSearch([LEMON], [200, GUIDE], [200, [...VARIANTS, future]]);
+      renderApp('/search?group=1');
+      const more = await screen.findByRole('button', {
+        name: 'Pound cake: 3 more variants: 2 don’t match, 1 couldn’t be read',
+      });
+      fireEvent.click(more);
+      const others = screen.getByRole('list', { name: 'Other variants of Pound cake' });
+      expect(
+        within(others)
+          .getAllByRole('listitem')
+          .map((item) => item.textContent),
+        // In the order the variant list sends them.
+      ).toEqual(['Dairy free', 'Two small loaves', 'From a newer version (couldn’t be read)']);
+    });
+
+    it('says only what it knows when no other variant could be read', async () => {
+      const future = variantListEntry({
+        id: 'future',
+        recipe_id: 'pound',
+        name: 'From a newer version',
+        problem: 'unresolvable',
+      });
+      stubSearch([POUND], [200, GUIDE], [200, [future]]);
+      renderApp('/search?group=1');
+      expect(
+        await screen.findByRole('button', {
+          name: 'Pound cake: 1 more variant that couldn’t be read',
+        }),
+      ).toBeInTheDocument();
     });
 
     it('still shows the matches when the variants cannot be loaded', async () => {
@@ -617,6 +682,9 @@ describe('search page', () => {
         await screen.findByRole('list', { name: 'Matching variants of Pound cake' }),
       ).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /more variant/ })).toBeNull();
+      expect(
+        await screen.findByText('The other variants of these recipes could not be loaded.'),
+      ).toBeInTheDocument();
     });
 
     it('leaves the ungrouped list as it is, and does not ask for the variants', async () => {

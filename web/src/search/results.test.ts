@@ -255,8 +255,15 @@ describe('otherVariants', () => {
 
 describe('moreVariantsLabel', () => {
   it('counts the others, one in the singular', () => {
-    expect(moreVariantsLabel(1)).toBe('1 more variant that doesn’t match');
-    expect(moreVariantsLabel(2)).toBe('2 more variants that don’t match');
+    expect(moreVariantsLabel(1, 0)).toBe('1 more variant that doesn’t match');
+    expect(moreVariantsLabel(2, 0)).toBe('2 more variants that don’t match');
+  });
+
+  it('counts apart those it could not read, which it never says do not match', () => {
+    expect(moreVariantsLabel(0, 1)).toBe('1 more variant that couldn’t be read');
+    expect(moreVariantsLabel(0, 2)).toBe('2 more variants that couldn’t be read');
+    expect(moreVariantsLabel(2, 1)).toBe('3 more variants: 2 don’t match, 1 couldn’t be read');
+    expect(moreVariantsLabel(1, 1)).toBe('2 more variants: 1 doesn’t match, 1 couldn’t be read');
   });
 });
 
