@@ -245,7 +245,7 @@ export function useSaveProgress(
           if (apiError(error).code === IMPORT_CHANGED && (await recheck())) return send();
           throw error;
         });
-      setNote({ text: 'Progress saved. The import stays in review.', failed: false });
+      setNote({ text: 'Draft saved. The import stays in review.', failed: false });
       return true;
     } catch (error) {
       const { status, code, reason, problems } = apiError(error);
@@ -255,8 +255,8 @@ export function useSaveProgress(
       setNote({
         text:
           reason !== null
-            ? `Progress not saved: ${place}${place ? reason : sentence(reason)}`
-            : checkServer('Progress not saved'),
+            ? `Draft not saved: ${place}${place ? reason : sentence(reason)}`
+            : checkServer('Draft not saved'),
         failed: true,
       });
       // Saved as a recipe meanwhile (another tab): show that rather than a form that cannot save.

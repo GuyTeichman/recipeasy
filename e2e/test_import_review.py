@@ -34,7 +34,7 @@ def test_an_amount_edited_in_review_is_the_amount_the_recipe_page_shows(page: Pa
     # Saved as a draft (#485): nothing is left unsaved, and it is there after a reload.
     expect(page.get_by_role('button', name='Discard changes')).to_be_visible()
     page.get_by_role('button', name='Save draft').click()
-    expect(page.get_by_text('Progress saved')).to_be_visible()
+    expect(page.get_by_text('Draft saved')).to_be_visible()
     expect(page.get_by_role('button', name='Discard changes')).to_have_count(0)
     page.reload()
     expect(edit_line(page, 1).get_by_label('Amount')).to_have_value('240 g')

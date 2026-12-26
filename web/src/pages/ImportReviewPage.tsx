@@ -1,19 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { LoadError } from '../api/LoadError';
+import { useQueryClient } from '@tanstack/react-query';
 import {
+  getGetImportQueryKey,
+  getImport,
   useGetImport,
   useListIngredients,
   useListRecipes,
   useListUnits,
 } from '../api/generated/recipeasy';
-import type { RecipeSummaryOut, UnitOut } from '../api/generated/recipeasy.schemas';
+import type { ImportJobOut, RecipeSummaryOut, UnitOut } from '../api/generated/recipeasy.schemas';
 import { ImportReview } from '../import-review/ImportReview';
 import { ImportWithVariants } from '../import-review/ImportWithVariants';
 import { useWaitingImports } from '../import-review/useWaitingImports';
 import { variantsOf } from '../import-review/variantProposal';
 import { takenNames } from '../recipe-form/names';
 import { useOpenedOnce } from '../recipe-form/useOpenedOnce';
+import { isOffline } from '../offline/connection';
 
 export { DISCARD_IMPORT_QUESTION } from '../import-review/useDiscardImport';
 
@@ -27,6 +31,7 @@ const NO_RECIPES: RecipeSummaryOut[] = [];
  */
 export function ImportReviewPage({ recipeOnly = false }: { recipeOnly?: boolean }) {
   const { importId = '' } = useParams();
+  const queryClient = useQueryClient();
   // While a model reads it elsewhere (another window, a batch run), look again every few seconds.
   const job = useGetImport(importId, {
     query: {
@@ -133,7 +138,15 @@ export function ImportReviewPage({ recipeOnly = false }: { recipeOnly?: boolean 
   };
   const visit = `${importId}:${readings}`;
   if (variants.length > 0 && !recipeOnly && typed !== visit) {
-    return <ImportWithVariants key={importId} {...shared} variants={variants} />;
+    return (
+      <ImportWithVariants
+        key={importId}
+        {...shared}
+        variants={variants}
+        // Come to from a review started afresh, whose button pressed is gone.
+        focusHeading={reloaded === importId}
+      />
+    );
   }
   return (
     <ImportReview
@@ -150,11 +163,19 @@ export function ImportReviewPage({ recipeOnly = false }: { recipeOnly?: boolean 
         return isSuccess;
       }}
       onRestart={async () => {
-        // The server's draft if it answers, else the one last had from it: this page's last save
-        // is put in the cache as it is stored.
-        const { data } = await job.refetch();
+        // The server's draft, asked once; else, or while offline (where the offline copy would answer),
+        // the one last had from it: this page's last save is put in the cache as it is stored.
+        const key = getGetImportQueryKey(importId);
+        await queryClient.cancelQueries({ queryKey: key });
+        if (!isOffline()) {
+          try {
+            queryClient.setQueryData(key, await getImport(importId));
+          } catch {
+            // Gone on with from the one last had.
+          }
+        }
         setReloaded(importId);
-        onRead(importId, (data ?? job.data)?.model_read_at ?? null);
+        onRead(importId, queryClient.getQueryData<ImportJobOut>(key)?.model_read_at ?? null);
       }}
       reloaded={reloaded === importId}
       recipes={recipes.data ?? NO_RECIPES}

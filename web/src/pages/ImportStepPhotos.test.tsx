@@ -177,7 +177,7 @@ describe('step photos an import suggests (#310)', () => {
     expect(step(2).queryByRole('img')).toBeNull();
     expect(screen.queryByText(/^Best guess/)).toBeNull(); // the cook says where it goes
     click('Save draft');
-    expect(await screen.findByText(/^Progress saved/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Draft saved/)).toBeInTheDocument();
     expect(sentPhotos(calls, '/api/imports/j1/draft')).toEqual([['p-whisk', 'p-bake'], []]);
   });
 
@@ -289,6 +289,18 @@ describe('step photos an import suggests (#310)', () => {
       expect(changed()).toBe(true);
     },
   );
+
+  it('cannot discard the changes while a photo is changed (#485)', async () => {
+    const accept = later();
+    open({ 'POST /api/imports/j1/step-photos/p-whisk/accept': () => accept.answer });
+    fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Typed' } });
+    const discard = screen.getByRole('button', { name: 'Discard changes' });
+    expect(discard).toBeEnabled();
+    click('Use photo 1 of step 1');
+    await waitFor(() => expect(discard).toBeDisabled());
+    accept.give([200, job([{ ...WHISK, accepted: true }, BAKE])]);
+    await waitFor(() => expect(discard).toBeEnabled());
+  });
 
   it('holds the dish photo while a step photo is changed', async () => {
     const accept = later();

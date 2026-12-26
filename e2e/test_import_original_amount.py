@@ -23,7 +23,7 @@ def test_the_originals_amount_stays_beside_the_line_through_saved_progress(page:
 
     page.get_by_label('Description').fill('Plain.')
     page.get_by_role('button', name='Save draft').click()
-    expect(page.get_by_text('Progress saved')).to_be_visible()
+    expect(page.get_by_text('Draft saved')).to_be_visible()
     page.reload()
     edit_line(page, 1)
     expect(line.get_by_role('textbox', name='Amount')).to_have_value('3')

@@ -202,6 +202,8 @@ export function ImportReview({
     forget: (name) => hasTag(name) && setTags(without(name)),
   };
   const [dirty, setDirty] = useState(false);
+  /** "Discard changes" was confirmed: the review waits to start afresh from the saved draft (#485). */
+  const [restarting, setRestarting] = useState(false);
   const [reading, setReading] = useState(false);
   const busy = reading || job.extraction.state === 'running';
   const [dishPhotoBusy, setDishPhotoBusy] = useState(false);
@@ -402,7 +404,7 @@ export function ImportReview({
         'Progress kept.'
       ) : base?.saved ? (
         <>
-          Progress saved.{' '}
+          Draft saved.{' '}
           <Link to={`/imports/${job.id}#${VARIANT_SAVE_ID}`}>Next: save it as a variant</Link>
         </>
       ) : (
@@ -413,6 +415,8 @@ export function ImportReview({
   /** Back to the draft as last saved, once the cook confirms (#485): the form starts afresh from it. */
   const discardChanges = async () => {
     if (!window.confirm(DISCARD_CHANGES_QUESTION)) return;
+    // Held until it starts afresh: what is typed meanwhile would go unasked.
+    setRestarting(true);
     await onRestart();
   };
   const leave = async () => {
@@ -437,7 +441,7 @@ export function ImportReview({
           </Link>
         )}
       </p>
-      <div className="review-discard" inert={busy || photoBusy}>
+      <div className="review-discard" inert={busy || photoBusy || restarting}>
         <button
           type="button"
           className="link-button"
@@ -551,7 +555,7 @@ export function ImportReview({
         </p>
       )}
       {/* Out of reach while a model reads it: what is typed then would be replaced. */}
-      <div className="import-review" inert={busy}>
+      <div className="import-review" inert={busy || restarting}>
         <Original job={job} image={image} />
         <div className="import-form">
           {/* Saved at once, apart from the form: the import keeps it until the recipe is saved. */}
@@ -685,7 +689,7 @@ export function ImportReview({
                   <>
                     <button
                       type="button"
-                      disabled={progress.saving || discarding}
+                      disabled={progress.saving || discarding || restarting}
                       onClick={() => void progress.save()}
                     >
                       {progress.saving ? 'Saving…' : 'Save draft'}
@@ -695,10 +699,10 @@ export function ImportReview({
                       <button
                         type="button"
                         className="link-button"
-                        disabled={progress.saving || discarding || saving}
+                        disabled={photosHeld || discarding || restarting}
                         onClick={() => void discardChanges()}
                       >
-                        Discard changes
+                        {restarting ? 'Discarding…' : 'Discard changes'}
                       </button>
                     )}
                   </>

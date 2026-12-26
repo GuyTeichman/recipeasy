@@ -670,7 +670,7 @@ export function progressDraft(
   });
   if (unreadable.length > 0) {
     return {
-      problem: `To save progress, fix or clear ${unreadable.join(', ')}: ${
+      problem: `To save the draft, fix or clear ${unreadable.join(', ')}: ${
         unreadable.length > 1 ? 'they are not numbers' : 'it is not a number'
       } the draft can keep (never below zero, and whole for times, servings and complexity).`,
     };

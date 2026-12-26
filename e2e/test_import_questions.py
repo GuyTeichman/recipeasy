@@ -207,7 +207,7 @@ def test_what_was_kept_as_it_is_is_not_asked_again_and_save_still_refuses_what_w
     milk.get_by_role('button', name='Leave it without an amount').click()
     expect(count).to_have_text('1 thing needs you')
     page.get_by_role('button', name='Save draft').click()
-    expect(page.get_by_text('Progress saved')).to_be_visible()
+    expect(page.get_by_text('Draft saved')).to_be_visible()
     page.reload()
     expect(count).to_have_text('1 thing needs you')
 

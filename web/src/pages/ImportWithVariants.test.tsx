@@ -341,7 +341,7 @@ describe('editing a variant in place', () => {
     await edit();
     const name = await screen.findByLabelText('Variant name');
     fireEvent.change(name, { target: { value: 'Dark sponge' } });
-    expect(await screen.findByRole('alert')).toHaveTextContent('Progress not saved');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Draft not saved');
     expect(name).toHaveValue('Dark sponge');
     expect(await screen.findByText('Your last change is not kept yet')).toBeInTheDocument();
 
@@ -409,6 +409,25 @@ describe('the recipe’s own review', () => {
       expect(calls.some((c) => c.path === '/api/imports/j-base/save')).toBe(true),
     );
     expect(calls.find((c) => c.method === 'PUT')?.body).toMatchObject({ aliases: ['beurre'] });
+  });
+
+  it('takes its place once what was typed is discarded, with focus on its heading (#485)', async () => {
+    let imports = [IMPORTS[0]!];
+    fakeApi(routes({ 'GET /api/imports': () => [200, imports] }));
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const queryClient = new QueryClient();
+    renderApp('/imports/j-base', queryClient);
+    fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Plain sponge' } });
+    imports = IMPORTS;
+    await queryClient.invalidateQueries({ queryKey: getListImportsQueryKey() });
+    expect(await screen.findByText(/^Variants were found with this recipe/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Variants found with it (2)' }),
+    ).toBeVisible();
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1, name: 'Invented sponge' })).toHaveFocus(),
+    );
   });
 
   it('never takes the place of an ordinary review something was typed in', async () => {

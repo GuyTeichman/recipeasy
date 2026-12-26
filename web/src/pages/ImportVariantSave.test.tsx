@@ -384,6 +384,6 @@ it('changes nothing for an import without variants', async () => {
   expect(screen.getByRole('button', { name: 'Discard import' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Save recipe' })).toHaveClass('primary');
   fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
-  await screen.findByText('Progress saved. The import stays in review.');
+  await screen.findByText('Draft saved. The import stays in review.');
   expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1);
 });

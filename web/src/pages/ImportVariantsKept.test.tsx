@@ -454,7 +454,7 @@ describe('an autosave whose answer is lost', () => {
     const amount = await openButter(card);
     fireEvent.change(amount, { target: { value: '90 g' } });
     await waitFor(() => expect(puts).toHaveLength(1), { timeout: 3000 });
-    expect(await screen.findByText(/^Progress not saved/)).toBeVisible();
+    expect(await screen.findByText(/^Draft not saved/)).toBeVisible();
     fireEvent.change(amount, { target: { value: '80 g' } });
     await waitFor(() => expect(now().draft?.lines?.at(-1)?.quantity_text).toBe('80 g'), {
       timeout: 3000,
@@ -473,7 +473,7 @@ describe('an autosave whose answer is lost', () => {
     const card = await open(client);
     fireEvent.change(await edit(card), { target: { value: 'Mine' } });
     await waitFor(() => expect(puts).toHaveLength(1), { timeout: 3000 });
-    await screen.findByText(/^Progress not saved/);
+    await screen.findByText(/^Draft not saved/);
     act(() => void client.invalidateQueries());
     expect(await screen.findByText('Your changes are kept.', {}, { timeout: 3000 })).toBeVisible();
     expect(screen.queryByText(CHANGED)).toBeNull();
@@ -487,7 +487,7 @@ describe('an autosave whose answer is lost', () => {
     const before = (name as HTMLInputElement).value;
     fireEvent.change(name, { target: { value: 'Mine' } });
     await waitFor(() => expect(puts).toHaveLength(1), { timeout: 3000 });
-    await screen.findByText(/^Progress not saved/);
+    await screen.findByText(/^Draft not saved/);
     expect(now().draft?.title).toBe('Mine');
     fireEvent.change(name, { target: { value: before } });
     await waitFor(() => expect(now().draft?.title).toBe(before), { timeout: 3000 });
@@ -502,7 +502,7 @@ describe('an autosave whose answer is lost', () => {
     const name = await edit(card);
     fireEvent.change(name, { target: { value: 'Mine' } });
     await waitFor(() => expect(puts).toHaveLength(1), { timeout: 3000 });
-    await screen.findByText(/^Progress not saved/);
+    await screen.findByText(/^Draft not saved/);
     store({ ...cocoaDraft(), title: 'Theirs' });
     fireEvent.change(name, { target: { value: 'Mine too' } });
     expect(await screen.findByText(CHANGED, {}, { timeout: 3000 })).toBeVisible();
