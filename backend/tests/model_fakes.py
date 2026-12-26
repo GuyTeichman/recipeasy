@@ -11,6 +11,7 @@ from fractions import Fraction
 
 from pypdf import PdfReader
 
+from recipeasy.domain import step_input_reading
 from recipeasy.domain.extractor import DocumentRefusedError, ExtractionFailedError, ModelDocument, ModelReply, Price
 from recipeasy.services.readers import Reader, Readers
 
@@ -31,7 +32,6 @@ CARD = {
     'starts_before_document': False,
     'continues_after_document': False,
     'unsure': ['ingredient_groups.0.lines.2'],
-    'step_uses': [],
 }
 NO_RECIPE = '{"recipes": []}'
 
@@ -78,8 +78,14 @@ class FakeExtractor:
     # The most PDF bytes one request may carry (Claude's 32 MB request, base64); None for no limit.
     max_pdf_bytes: int | None = None
     max_scan_pages: int = 10  # a local provider's side (local=True)
+    # The step inputs asked of the model over a draft it read (#484): answered from these, apart from `replies`, and
+    # recorded in `asked`; with none left, with no step's inputs, at no cost.
+    step_replies: list = field(default_factory=list)
+    asked: list[ModelDocument] = field(default_factory=list)
 
     def count_input_tokens(self, document: ModelDocument) -> int:
+        if document.task is step_input_reading.TASK:
+            return self.input_tokens  # counted as any call is; `counted` keeps the readings'
         self.counted.append(document)
         if self.tokens_per_page is None or document.kind != 'pdf':
             return self.input_tokens
@@ -98,6 +104,12 @@ class FakeExtractor:
             raise DocumentRefusedError(f'the PDF is over {self.max_pdf_bytes} bytes')
 
     def extract(self, document: ModelDocument) -> ModelReply:
+        if document.task is step_input_reading.TASK:
+            self.asked.append(document)
+            reply = self.step_replies.pop(0) if self.step_replies else no_step_inputs()
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
         self.sent.append(document)
         self.started.set()
         if self.gate is not None:
@@ -139,6 +151,12 @@ class OnlyReader(Readers):
 
 def ok(text: str | None = None, **kwargs) -> ModelReply:
     return ModelReply(text=card() if text is None else text, stop='end', model='invented-model', **kwargs)
+
+
+def no_step_inputs() -> ModelReply:
+    """The step inputs a model read in no step (#484), at no cost: the rules' suggestions stand."""
+    text = json.dumps({'steps': [], 'unused': []})
+    return ModelReply(text=text, stop='end', model='invented-model', input_tokens=0, output_tokens=0)
 
 
 def unreachable() -> ExtractionFailedError:

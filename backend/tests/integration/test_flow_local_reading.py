@@ -15,6 +15,7 @@ from flows import EGG, FLOUR, form_line, get, post, review_body
 from model_fakes import OnlyReader
 from PIL import Image
 
+from recipeasy.domain import step_input_reading
 from recipeasy.providers.ollama import OllamaExtractor
 
 # The invented card: 2 cups flour, 3 eggs, 200 g chocolate 70%, ½ tsp salt; bake 40 minutes at 180 degrees.
@@ -58,6 +59,10 @@ class Ollama:
         self.asked.append(body)
         if body['model'] == 'invented-eyes':
             answer = {'recipes': [CARD], 'source_language': 'Hebrew'}
+        elif body['messages'][0]['content'] == step_input_reading.SYSTEM_PROMPT:
+            # Which lines and steps each step uses (#484), over the draft read: the one step bakes them all.
+            uses = [{'id': f'L{n}', 'fraction': None, 'evidence': ''} for n in range(1, 5)]
+            answer = {'steps': [{'step': 'S1', 'starts_new': False, 'uses': uses}], 'unused': []}
         else:
             document = body['messages'][1]['content'].split('<document>\n')[1].split('\n</document>')[0]
             pieces = dict(line.split(': ', 1) for line in document.splitlines())
@@ -102,13 +107,16 @@ def test_a_hebrew_scan_read_on_this_pc_saves_as_the_english_recipe_with_its_own_
     # Each model for what it did (#462): the one read the scan, the other translated it.
     assert read['read_by'] == {'provider': 'ollama', 'model': 'invented-eyes', 'translated_by': ['invented-words']}
 
-    reading, translating, again = ollama.asked
+    reading, translating, again, steps = ollama.asked
     assert '<document>\n1: שוקולד 70%\n</document>' in again['messages'][1]['content']  # only what was refused
     [picture] = reading['messages'][1]['images']
     with Image.open(io.BytesIO(base64.b64decode(picture))) as image:
         assert image.size == (600, 800)  # the page's own picture
     assert (reading['model'], translating['model']) == ('invented-eyes', 'invented-words')
     assert 'images' not in translating['messages'][1]
+    # Then the text model is asked what each step uses, over the draft read (#484): its lines and steps by id.
+    assert steps['model'] == 'invented-words' and 'images' not in steps['messages'][1]
+    assert '<document>\nINGREDIENT LINES\nL1: ' in steps['messages'][1]['content']
 
     assert (draft['title'], draft['source_language']) == ('Invented chocolate cake', 'Hebrew')
     # An Israeli cup stays one, and the chocolate keeps its own words: 70% never becomes 60%.
@@ -122,6 +130,11 @@ def test_a_hebrew_scan_read_on_this_pc_saves_as_the_english_recipe_with_its_own_
     # Marked for the cook: the kept line, and the ½ a small model may have misread. The rest are not.
     assert ['low' in line['confidence'].values() for line in draft['lines']] == [False, False, True, True]
     assert [step['text'] for step in draft['steps']] == ['Bake for 40 minutes at 180 degrees.']
+    # The words name no line, so the rules offer none; the model's reading offers all four, only offered (rule 7).
+    assert [(s['lines'], s['confidence'], s['reason']) for s in draft['steps'][0]['suggested_inputs']] == [
+        ([n], 'medium', "the model's reading") for n in range(4)
+    ]
+    assert draft['steps'][0]['input_lines'] == []
 
     flour, eggs, chocolate, salt = draft['lines']
     chocolate_id = post(client, '/api/ingredients', {'name': 'Test dark chocolate'})['id']

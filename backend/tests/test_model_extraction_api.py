@@ -711,10 +711,14 @@ def test_a_paid_call_is_counted_reserved_and_settled_at_its_usage(client, extrac
     job = upload(client)
     assert client.post(f'/api/imports/{job["id"]}/extract?reader=anthropic').status_code == 200
     assert len(extractor.counted) == 1
-    # Settled: 1 200 x 1 + 800 x 5 = 5 200 micro-dollars.
+    # Settled: 1 200 x 1 + 800 x 5 = 5 200 micro-dollars. Then the step inputs asked over the draft read (#484), for
+    # the same import: 1 000 tokens counted, 6 000 out at most, so 1 000 + 30 000 reserved; the fake's answer is free.
+    assert len(extractor.asked) == 1
     assert ledger(data_dir) == [
         {'outcome': 'ok', 'reserved_microusd': 81_000, 'cost_microusd': 5_200, 'input_tokens': 1200,
-         'output_tokens': 800, 'import_job_id': job['id']}
+         'output_tokens': 800, 'import_job_id': job['id']},
+        {'outcome': 'ok', 'reserved_microusd': 31_000, 'cost_microusd': 0, 'input_tokens': 0,
+         'output_tokens': 0, 'import_job_id': job['id']},
     ]  # fmt: skip
 
 

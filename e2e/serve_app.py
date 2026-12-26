@@ -4,7 +4,7 @@ Started by conftest.py as its own process, on a temporary data dir and a free po
 `recipeasy` serves, with one change: URL imports are fetched by the real fetcher over a mock transport that answers
 every address with an invented page from `pages/`, or a photo drawn here, so no test reaches the network. With
 `--model-reply`, the models are mocked at the `Extractor` `build_extractor` returns: the ones on this PC answer every
-reading with that file's text, and Claude is out of credits.
+reading with that file's text (and what each step uses with nothing), and Claude is out of credits.
 """
 
 import argparse
@@ -20,6 +20,7 @@ import httpx
 import uvicorn
 from PIL import Image, ImageDraw
 from recipeasy.config import Settings
+from recipeasy.domain import step_input_reading
 from recipeasy.domain.extractor import ExtractionFailedError, ModelDocument, ModelReply, Price
 from recipeasy.fetcher import fetch_image, fetch_page
 from recipeasy.main import create_app
@@ -64,7 +65,9 @@ class InventedModel:
         """Takes every document."""
 
     def extract(self, document: ModelDocument) -> ModelReply:
-        """The reply, whatever was sent."""
+        """The reply, whatever was sent; asked what each step uses (#484), it reads no step's, so the rules' stand."""
+        if document.task is step_input_reading.TASK:
+            return ModelReply(text='{"steps": [], "unused": []}', stop='end', model=self.text_model)
         return ModelReply(text=self.reply, stop='end', model=self.model)
 
 

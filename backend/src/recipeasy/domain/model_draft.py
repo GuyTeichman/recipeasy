@@ -13,10 +13,9 @@ and suggests step inputs (#46). The model never sets an ingredient, a quantity n
 or a picture: it may say where the photos of the dish (#220) and of each step (#310) are, which our code cuts out and
 only offers to the cook.
 
-The model may also say which **earlier steps** a step uses ("fold in the egg mixture": step 1), with a fraction where
-the text states one (#230). Words alone cannot tell which step made "the egg mixture"; a model reading the whole
-recipe can. Each link is checked (`_step_uses`): one off the rules is dropped, never failing the draft, and the rest
-are only offered on the step, beside the lines our reader suggests, for the cook to confirm.
+Which lines and earlier steps each step uses is not asked here: once the draft is read, a second small request over
+it asks just that (`step_input_reading`, #484), and our order rules suggest them whatever it answers. A reply that
+still carries the `step_uses` this prompt once asked for (#230, until `PROMPT_VERSION` 10) is read with it ignored.
 
 Every reply is untrusted (rule 8): it is parsed and validated here before anything is read from it (unknown fields
 refused, types strict, sizes capped), then the draft is validated again by `draft.validate_draft`. Nothing in it is
@@ -29,7 +28,6 @@ Pure: no network, no database. The providers that send the request live outside 
 """
 
 import json
-import math
 import re
 import unicodedata
 from collections.abc import Callable
@@ -80,8 +78,9 @@ __all__ = [
 # Bumped whenever the prompt or the schema changes, so a reply can be told apart from an older one.
 # 3: the steps a step uses (#230); 4: the dish photo's place (#220); 5: every yield stated, "or" and all (#259);
 # 6: the other names a recipe is given (#270); 7: translated into English, when the setting is on (#294);
-# 8: a version written out in full is a complete variant (#320); 9: the step photos' places (#310)
-PROMPT_VERSION = 9
+# 8: a version written out in full is a complete variant (#320); 9: the step photos' places (#310);
+# 10: no "step_uses": the steps a step uses are asked for apart, over the draft read (#484)
+PROMPT_VERSION = 10
 
 _UNSURE_AND_EMPTY = (
     'Mark anything you cannot read clearly as unsure, by listing its path within that recipe (such as '
@@ -122,9 +121,7 @@ USER_INSTRUCTION = (
     '(another cake, or a filling or sauce it is used with) is kind "recipe", even if it shares a theme or an '
     'occasion; when unsure, use "recipe". A recipe '
     'that uses another recipe keeps that line as written. If a recipe is cut off where the document begins or ends, '
-    'set "starts_before_document" or "continues_after_document". In "step_uses", list each step that uses what an '
-    'earlier step made (such as "the egg mixture"): its index, the earlier step\'s index, the words that name it, '
-    'and the fraction if the text states one (such as 0.5 for "half the batter"), else null. '
+    'set "starts_before_document" or "continues_after_document". '
     "If the document shows a photograph of a recipe's "
     'finished dish, give where it is in that recipe\'s "photo": "page", the page it is on (1 for the document\'s '
     'first page; null for a single image), "width" and "height", the size in pixels of that page or image as you see '
@@ -142,7 +139,7 @@ USER_INSTRUCTION = (
     'empty if it gives none, and never make one up.'
 )
 # Translation on (#294): the same transcription, then how to translate it. "As written" above then means the same
-# text in English; "step_uses" words must still be words the (English) step says, or `_step_uses` drops them.
+# text in English.
 TRANSLATING_USER_INSTRUCTION = USER_INSTRUCTION + (
     ' Translate as you transcribe: unless the document is already in English, write the title, other names, group '
     'labels, ingredient lines, steps, notes, description, changes, yield and servings in English wherever this asks '
@@ -150,7 +147,7 @@ TRANSLATING_USER_INSTRUCTION = USER_INSTRUCTION + (
     'in its own words (such as "200 גרם קמח" as "200 גרם flour" and "2 כוסות סוכר" as "2 כוסות sugar"); never '
     'translate a unit or turn one unit into another. Name each ingredient as an English-speaking cook would (such as '
     '"sucre glace" as "icing sugar"). A document already in English is copied exactly as written, nothing reworded '
-    'or renamed. In "step_uses", give the words as your English step says them. In "source_language", give the '
+    'or renamed. In "source_language", give the '
     'English name of the language the document is written in (such as "French" or "Hebrew"), or null if it is '
     'already in English.'
 )
@@ -161,13 +158,6 @@ MAX_UNSURE = 500
 MAX_GROUPS = 50
 MAX_RECIPES = 50
 MAX_MINUTES = MAX_DURATION_S // 60
-# Earlier steps a step may be suggested (#230): at most this many a step, and this many entries read a recipe.
-MAX_STEP_SUGGESTIONS = 5
-MAX_STEP_USES = draft_schema.MAX_STEPS
-# How near a model's fraction must be to a kitchen fraction to be it: 0.33 is ⅓, 0.4 is none.
-_FRACTION_TOLERANCE = 0.005
-_KITCHEN_FRACTIONS = {'½': 1 / 2, '⅓': 1 / 3, '⅔': 2 / 3, '¼': 1 / 4, '¾': 3 / 4}
-assert set(_KITCHEN_FRACTIONS) == set(draft_schema.SUGGESTED_PORTIONS)
 
 _MEDIUM, _LOW = 'medium', 'low'
 _LINE_PARTS = ('quantity', 'unit', 'item_size', 'name', 'prep_note', 'optional')
@@ -209,20 +199,6 @@ RECIPE_SCHEMA: dict[str, Any] = {
         'starts_before_document': {'type': 'boolean'},
         'continues_after_document': {'type': 'boolean'},
         'unsure': {'type': 'array', 'items': {'type': 'string'}},
-        'step_uses': {
-            'type': 'array',
-            'items': {
-                'type': 'object',
-                'properties': {
-                    'step': {'type': 'integer'},
-                    'uses': {'type': 'integer'},
-                    'words': {'type': 'string'},
-                    'fraction': {'type': ['number', 'null']},
-                },
-                'required': ['step', 'uses', 'words', 'fraction'],
-                'additionalProperties': False,
-            },
-        },
         # Optional (#320): whether a variant is written out in full; a reply without it is read as before.
         'complete': {'type': 'boolean'},
         # Optional (#270): a reply without it is read as before. Checked by `draft.suggested_aliases`, never trusted.
@@ -273,7 +249,6 @@ RECIPE_SCHEMA: dict[str, Any] = {
         'starts_before_document',
         'continues_after_document',
         'unsure',
-        'step_uses',
     ],  # fmt: skip
     'additionalProperties': False,
 }
@@ -321,16 +296,6 @@ class Group:
 
 
 @dataclass(frozen=True)
-class StepUse:
-    """An earlier step a step uses, as the model read it and `_step_uses` checked it: both by index in the recipe."""
-
-    step: int
-    uses: int  # always before `step`
-    words: str  # the step's words that name it ("the egg mixture"), as its text says them
-    portion: str | None  # a kitchen fraction ('½'), or None: the whole, or what is left
-
-
-@dataclass(frozen=True)
 class StepPhotoBox:
     """Where the model says a photo of a step is (#310), the step by index in the recipe."""
 
@@ -361,7 +326,6 @@ class Transcription:
     unsure: frozenset[str]
     # Where the model says the dish photo is (#220), in its own frame; None if it gave none, or none that holds.
     photo: PhotoBox | None = None
-    step_uses: tuple[StepUse, ...] = ()
     photo_problem: str | None = None  # why a box the model gave was refused, for the log (#246); never shown
     # Other names the document gives the recipe (#270), as `draft.suggested_aliases` kept them: only ever suggested.
     aliases: tuple[str, ...] = ()
@@ -451,12 +415,12 @@ def language_name(value: Any) -> str | None:
 def _recipe(value: Any, where: str) -> Transcription:
     if not isinstance(value, dict):
         raise ModelReplyError(f'{where}: must be an object')
-    # `step_uses` may be left out: it only ever offers, so a reply without it is read with none (#230).
+    # `step_uses` (#230) is no longer asked for (#484): a reply from before that has it is read with it ignored.
     _fields(
-        {'step_uses': None} | value,
+        value,
         RECIPE_SCHEMA['required'],
         f'{where}.',
-        optional=('photo', 'aliases', 'complete', 'step_photos'),
+        optional=('photo', 'aliases', 'complete', 'step_photos', 'step_uses'),
     )
     value = without_method_heading(value)
     groups = _list(value, 'ingredient_groups', MAX_GROUPS, _group, where)
@@ -488,7 +452,6 @@ def _recipe(value: Any, where: str) -> Transcription:
         starts_before=_flag(value['starts_before_document'], f'{where}.starts_before_document'),
         continues_after=_flag(value['continues_after_document'], f'{where}.continues_after_document'),
         unsure=frozenset(_list(value, 'unsure', MAX_UNSURE, _text, where)),
-        step_uses=_step_uses(value.get('step_uses'), steps),
         # A box that does not hold is no box: the transcription, paid for, is kept all the same.
         photo=read_photo_box(value.get('photo')),
         photo_problem=photo_box_problem(value.get('photo')),
@@ -521,14 +484,11 @@ def without_method_heading(recipe: dict[str, Any]) -> dict[str, Any]:
         recipe['unsure'] = [
             moved.get(path, path) if isinstance(path, str) else path for path in unsure if path != 'steps.0'
         ]
-    for name in ('step_uses', 'step_photos'):
-        if isinstance(entries := recipe.get(name), list):  # one of the heading itself gets -1, no step, and is dropped
-            recipe[name] = [
-                entry | {key: entry[key] - 1 for key in ('step', 'uses') if _index(entry.get(key))}
-                if isinstance(entry, dict)
-                else entry
-                for entry in entries
-            ]
+    if isinstance(entries := recipe.get('step_photos'), list):  # one of the heading itself gets -1, no step: dropped
+        recipe['step_photos'] = [
+            entry | {'step': entry['step'] - 1} if isinstance(entry, dict) and _index(entry.get('step')) else entry
+            for entry in entries
+        ]
     return recipe
 
 
@@ -581,68 +541,8 @@ def _step_photos(value: Any, steps: int) -> tuple[tuple[StepPhotoBox, ...], tupl
     return tuple(kept), tuple(problems)
 
 
-def _step_uses(value: Any, steps: tuple[str, ...]) -> tuple[StepUse, ...]:
-    """The earlier steps each step uses, as the model listed them, keeping only what fits the rules (rule 8).
-
-    An entry is dropped unless it is an object of exactly the schema's fields, `step` is one of the recipe's steps,
-    `uses` an earlier one, `words` text that step says, and `fraction` null or a kitchen fraction (0 < f <= 1; 1 is
-    the whole). At most `MAX_STEP_USES` entries are read, and a step keeps at most `MAX_STEP_SUGGESTIONS`. A step
-    named twice for one step ("half the whites … the rest of the whites") is one suggestion with no portion. Nothing
-    here fails the reply: a link is only ever offered.
-    """
-    if not isinstance(value, list):
-        return ()
-    found: dict[tuple[int, int], StepUse] = {}
-    per_step: dict[int, int] = {}
-    for entry in value[:MAX_STEP_USES]:
-        use = _step_use(entry, steps)
-        if use is None:
-            continue
-        key = (use.step, use.uses)
-        if key in found:
-            if found[key] != use:  # named twice ("half … the rest"): the whole, or what is left
-                found[key] = replace(found[key], portion=None)
-        elif per_step.get(use.step, 0) < MAX_STEP_SUGGESTIONS:
-            found[key] = use
-            per_step[use.step] = per_step.get(use.step, 0) + 1
-    return tuple(found.values())
-
-
-def _step_use(entry: Any, steps: tuple[str, ...]) -> StepUse | None:
-    """One entry of `step_uses` checked, or None to drop it."""
-    if not isinstance(entry, dict) or set(entry) != {'step', 'uses', 'words', 'fraction'}:
-        return None
-    step, uses, words, fraction = entry['step'], entry['uses'], entry['words'], entry['fraction']
-    if not (_index(step) and _index(uses) and uses < step < len(steps)):
-        return None
-    if not isinstance(words, str):
-        return None
-    words = ' '.join(draft_schema.clean_text(words).split())
-    if not words or len(words) > draft_schema.MAX_NAME or not _says(steps[step], words):
-        return None  # words the step does not say name nothing in it
-    if fraction is None:
-        return StepUse(step, uses, words, None)
-    # The range alone: NaN and ±inf fail it, and an int too large for a float is compared without converting it
-    # (`math.isfinite` would raise on one).
-    if isinstance(fraction, bool) or not isinstance(fraction, int | float) or not 0 < fraction <= 1:
-        return None
-    if math.isclose(fraction, 1):
-        return StepUse(step, uses, words, None)
-    portion = next(
-        (text for text, share in _KITCHEN_FRACTIONS.items() if abs(fraction - share) <= _FRACTION_TOLERANCE), None
-    )
-    # A fraction no suggestion can say is dropped with its link: suggesting the whole would claim more (rule 7).
-    return None if portion is None else StepUse(step, uses, words, portion)
-
-
 def _index(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
-
-
-def _says(text: str, words: str) -> bool:
-    """Whether a step's text says `words`, whole words only ("e" is not in "egg"): spaces collapsed, case folded."""
-    said = ' '.join(draft_schema.clean_text(text).split()).casefold()
-    return re.search(rf'(?<!\w){re.escape(words.casefold())}(?!\w)', said) is not None
 
 
 def _keep_bases(recipes: list[Transcription]) -> list[Transcription]:
@@ -820,10 +720,6 @@ def draft_from_recipe(reply: Transcription) -> dict[str, Any]:
             lines.append(_cap_line(line, _MEDIUM if sure and len(text) <= draft_schema.MAX_LINE_LENGTH else _LOW))
     draft['lines'] = lines
     draft['steps'] = [_step(text, f'steps.{s}' in unsure) for s, text in enumerate(reply.steps)]
-    for use in reply.step_uses:  # only offered: never an input until the cook confirms it (rule 7)
-        draft['steps'][use.step]['suggested_inputs'].append(
-            {'lines': [], 'steps': [use.uses], 'mention': use.words, 'portion': use.portion, 'confidence': _MEDIUM}
-        )
     draft['variant_changes'] = [change[: draft_schema.MAX_TEXT] for change in reply.changes]
     draft['variant_complete'] = reply.complete
     is_version = reply.kind == 'variant' or reply.complete
