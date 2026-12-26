@@ -22,6 +22,7 @@ from typing import Literal
 
 from recipeasy import db
 from recipeasy.config import Settings
+from recipeasy.domain import step_input_reading
 from recipeasy.domain.errors import ConflictError
 from recipeasy.domain.extractor import ModelReply, ModelTask, PaidExtractor, Price, cost_microusd
 from recipeasy.providers.anthropic import MAX_TOKENS
@@ -75,6 +76,11 @@ def worst_case_microusd(pricing: CallPricing, input_tokens: int, max_output_toke
 def likely_microusd(pricing: CallPricing, input_tokens: int) -> int:
     """What a call usually costs: the input and a typical reply, with no fallback."""
     return cost_microusd(pricing.price, input_tokens, TYPICAL_OUTPUT_TOKENS)
+
+
+def likely_step_inputs_microusd(price: Price) -> int:
+    """What asking the step inputs after a reading usually costs (#484): the task and a draft, and a typical reply."""
+    return cost_microusd(price, step_input_reading.TYPICAL_INPUT_TOKENS, step_input_reading.TYPICAL_OUTPUT_TOKENS)
 
 
 def usd(microusd: int) -> Decimal:

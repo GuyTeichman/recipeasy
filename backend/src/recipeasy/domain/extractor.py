@@ -24,12 +24,14 @@ FailureKind = Literal['unavailable', 'unreachable', 'busy', 'auth', 'failed']
 @dataclass(frozen=True)
 class ModelTask:
     """What to ask about a document other than to transcribe it (#288): the prompt, the reply's JSON schema, and the
-    most tokens a reply may take, which is also what the cost caps reserve for one."""
+    most tokens a reply may take, which is also what the cost caps reserve for one. `timeout_s` is a local model's
+    time limit for it, when shorter than a reading's (#484); None for the reading's."""
 
     system: str
     instruction: str
     schema: dict[str, Any]
     max_tokens: int
+    timeout_s: float | None = None
 
 
 @dataclass(frozen=True)

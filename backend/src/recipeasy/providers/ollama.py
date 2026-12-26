@@ -109,8 +109,12 @@ class OllamaExtractor:
         deadline = self._clock() + self._timeout_s
         if document.task is not None:
             task = document.task
+            # A task may have less time than a reading: the step inputs, asked after one (#484).
+            limit = min(self._timeout_s, task.timeout_s or self._timeout_s)
             user = {'role': 'user', 'content': f'{document.text}\n\n{task.instruction}'}
-            model, answer, stand_in = self._ask_text(task.system, user, task.schema, task.max_tokens, deadline)
+            model, answer, stand_in = self._ask_text(
+                task.system, user, task.schema, task.max_tokens, self._clock() + limit, limit_s=limit
+            )
             return self._reply(answer.text, answer, model, note=stand_in)
         return self._read(document, deadline)
 
@@ -212,15 +216,22 @@ class OllamaExtractor:
         return found, None
 
     def _ask_text(
-        self, system: str, user: dict[str, Any], schema: dict[str, Any], max_tokens: int, deadline: float
+        self,
+        system: str,
+        user: dict[str, Any],
+        schema: dict[str, Any],
+        max_tokens: int,
+        deadline: float,
+        limit_s: float | None = None,
     ) -> tuple[str, _Answer, str | None]:
         """Ask the text model, or the image model if it is not installed: which answered, its answer, and a note."""
         try:
-            return self.text_model, self._ask(self.text_model, system, user, schema, max_tokens, deadline), None
+            answer = self._ask(self.text_model, system, user, schema, max_tokens, deadline, limit_s)
+            return self.text_model, answer, None
         except _NotInstalled:
             if self.text_model == self.model:
                 raise
-        answer = self._ask(self.model, system, user, schema, max_tokens, deadline)
+        answer = self._ask(self.model, system, user, schema, max_tokens, deadline, limit_s)
         note = (
             f'The text model {self.text_model} is not on this PC, so {self.model} read or translated the text instead; '
             f'`ollama pull {self.text_model}` installs it.'
@@ -274,8 +285,10 @@ class OllamaExtractor:
         schema: dict[str, Any],
         max_tokens: int,
         deadline: float,
+        limit_s: float | None = None,
     ) -> _Answer:
-        """One request's answer, read as it is written, so that one that never ends is given up early."""
+        """One request's answer, read as it is written, so that one that never ends is given up early. `limit_s` is the
+        time the deadline allows, if not the reading's."""
         body = {
             'model': model,
             'stream': True,
@@ -286,7 +299,7 @@ class OllamaExtractor:
         }
         slow = ExtractionFailedError(
             'unreachable',
-            f'The local model did not finish within {self._timeout_s:g} s; try again, or allow it more time '
+            f'The local model did not finish within {limit_s or self._timeout_s:g} s; try again, or allow it more time '
             '(RECIPEASY_OLLAMA_TIMEOUT_S)',
         )
         left = deadline - self._clock()

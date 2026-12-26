@@ -25,6 +25,7 @@ new ingredient would get, for the cook to accept or change; nothing is ever crea
 Pure: the catalogue comes in as entries, and nothing here touches the database.
 """
 
+import re
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -100,6 +101,21 @@ def hebrew_forms(folded: str) -> set[str]:
     head, _, last = folded.rpartition(' ')
     prefix = f'{head} ' if head else ''
     return {prefix + form for form in hebrew_singulars(last)}
+
+
+# Hebrew writes "and", "the" and a few more onto the word (#484): והקקאו is "and the cocoa". Longest first.
+_HEBREW_PREFIXES = ('וה', 'שה', 'מה', 'בה', 'לה', 'כה', 'ו', 'ה')
+_HEBREW_LETTER = re.compile('[\u05d0-\u05ea]')
+
+
+def hebrew_unprefixed(word: str) -> list[tuple[str, str]]:
+    """A folded Hebrew word read without the prefix written onto it, as (prefix, word), longest prefix first; empty
+    for a word with none, or with fewer than two letters left. A guess: the caller reads the word whole first."""
+    return [
+        (prefix, word[len(prefix) :])
+        for prefix in _HEBREW_PREFIXES
+        if word.startswith(prefix) and len(word) - len(prefix) >= 2 and _HEBREW_LETTER.match(word, len(prefix))
+    ]
 
 
 def _trigrams(folded: str) -> frozenset[str]:

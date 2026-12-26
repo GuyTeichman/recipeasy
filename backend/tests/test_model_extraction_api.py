@@ -711,10 +711,15 @@ def test_a_paid_call_is_counted_reserved_and_settled_at_its_usage(client, extrac
     job = upload(client)
     assert client.post(f'/api/imports/{job["id"]}/extract?reader=anthropic').status_code == 200
     assert len(extractor.counted) == 1
-    # Settled: 1 200 x 1 + 800 x 5 = 5 200 micro-dollars.
+    # Settled: 1 200 x 1 + 800 x 5 = 5 200 micro-dollars. Then the step inputs asked over the draft read (#484), for
+    # the same import: 1 000 tokens counted, and for its 2 steps 4 000 + 2 x 400 = 4 800 out at most, so 1 000 + 24 000
+    # reserved; the fake's answer is free.
+    assert len(extractor.asked) == 1
     assert ledger(data_dir) == [
         {'outcome': 'ok', 'reserved_microusd': 81_000, 'cost_microusd': 5_200, 'input_tokens': 1200,
-         'output_tokens': 800, 'import_job_id': job['id']}
+         'output_tokens': 800, 'import_job_id': job['id']},
+        {'outcome': 'ok', 'reserved_microusd': 25_000, 'cost_microusd': 0, 'input_tokens': 0,
+         'output_tokens': 0, 'import_job_id': job['id']},
     ]  # fmt: skip
 
 
@@ -1085,7 +1090,8 @@ def test_the_estimate_is_worked_out_locally_and_sends_nothing(app, client, extra
     assert response.status_code == 200
     # A photo: 2 000 tokens of prompt + 1 600 of photo, and a typical 3 000-token reply at $1 / $5 a million:
     # 3 600 + 15 000 = 18 600 micro-dollars.
-    assert response.json() == {'likely_usd': 0.0186, 'month_spent_usd': 0.0, 'monthly_cap_usd': 20.0}
+    # Then the step inputs asked over the draft read (#484): 1 500 tokens in, 1 500 out typically, 9 000 more.
+    assert response.json() == {'likely_usd': 0.0276, 'month_spent_usd': 0.0, 'monthly_cap_usd': 20.0}
     assert extractor.counted == [] and extractor.sent == []
 
 
@@ -1096,7 +1102,8 @@ def test_the_estimate_of_typed_text_counts_its_characters(app, client, extractor
     assert response.status_code == 201, response.text
     out = client.get(f'/api/imports/{response.json()["id"]}/extract/estimate').json()
     # 2 000 + 1 500 = 3 500 tokens in, + 15 000 for the reply = 18 500 micro-dollars.
-    assert out['likely_usd'] == 0.0185
+    # Then the step inputs asked over the draft read (#484): 1 500 tokens in, 1 500 out typically, 9 000 more.
+    assert out['likely_usd'] == 0.0275
 
 
 def test_the_months_spend_counts_what_is_reserved(app, client, extractor):
@@ -1297,9 +1304,10 @@ def test_an_encrypted_pdf_the_api_would_not_count_says_it_is_encrypted(client, e
 def test_the_estimate_of_a_long_pdf_counts_each_part_its_prompt_and_reply(app, client, extractor):
     # 150 pages at 3 000 tokens = 450 000, over 200 000 a request: 3 parts, each with its 2 000-token prompt and a
     # typical 3 000-token reply. In: 450 000 + 6 000 = 456 000 at $1 a million; out: 9 000 at $5. $0.456 + $0.045.
+    # Then the step inputs, once (#484): $0.0015 + $0.0075.
     job = upload(client, long_pdf(150), 'book.pdf', 'application/pdf')
     out = client.get(f'/api/imports/{job["id"]}/extract/estimate').json()
-    assert out['likely_usd'] == 0.501
+    assert out['likely_usd'] == 0.51
 
 
 # ---- translated into English (#294) ----

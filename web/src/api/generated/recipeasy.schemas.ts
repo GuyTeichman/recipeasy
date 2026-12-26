@@ -1105,6 +1105,8 @@ export interface DraftSuggestedInput {
   portion?: DraftSuggestedInputPortion;
   /** `low` for a choice between lines */
   confidence?: DraftSuggestedInputConfidence;
+  /** Why it was suggested, in the app's own words ("named", "follows on from step 3", "first unused sugar"); null if it does not say */
+  reason?: string | null;
 }
 
 export type DraftStepCheckedItem = (typeof DraftStepCheckedItem)[keyof typeof DraftStepCheckedItem];

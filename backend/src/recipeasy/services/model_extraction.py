@@ -30,7 +30,7 @@ from typing import Any, Literal
 from recipeasy import batch_import, db, imports, locks, pdf_pages, photos
 from recipeasy.config import Settings
 from recipeasy.domain import draft as draft_schema
-from recipeasy.domain import model_draft, schema_org
+from recipeasy.domain import model_draft, schema_org, step_input_reading
 from recipeasy.domain.errors import ConflictError, NotFoundError, UnreadableError
 from recipeasy.domain.extractor import (
     DocumentRefusedError,
@@ -215,7 +215,9 @@ def likely_usd(
         content = batch_import.PHOTO_TOKENS
     tokens_in = parts * batch_import.PROMPT_TOKENS + content
     tokens_out = parts * model_budget.TYPICAL_OUTPUT_TOKENS
-    return float(model_budget.usd(cost_microusd(paid.price, tokens_in, tokens_out)))
+    # Then the step inputs, asked over the draft read (#484): once, for the one recipe most readings find.
+    likely = cost_microusd(paid.price, tokens_in, tokens_out) + model_budget.likely_step_inputs_microusd(paid.price)
+    return float(model_budget.usd(likely))
 
 
 @dataclass(frozen=True)
@@ -340,10 +342,14 @@ def extract_job(
                 )
                 break
         read = _join(reads, stopped)
+        # Matched and suggested before the transaction (it reads the catalogue), then each draft's step inputs asked
+        # of the same model (#484): what it answers only adds to the rules' suggestions, and its failure loses nothing.
+        drafts = [prepare_draft(conn, job.id, draft) for draft in read.drafts]
+        drafts = [_with_step_inputs(conn, extractor, draft, job.id, budget) for draft in drafts]
         # Cut before the transaction (the PDF worker may take a while); deleted again if nothing comes to own them.
         suggested = _suggested_photos(document, read, data_dir, job_id)
         try:
-            return _store(conn, data_dir, job, read, before=before, has_draft=has_draft, suggested=suggested)
+            return _store(conn, data_dir, job, read, drafts, before=before, has_draft=has_draft, suggested=suggested)
         except BaseException:
             for found in suggested or []:
                 for path in found.paths:
@@ -671,6 +677,66 @@ def charged_call[Read](
     return reply, found, outcome
 
 
+def _with_step_inputs(
+    conn: sqlite3.Connection,
+    extractor: Extractor,
+    draft: dict[str, Any],
+    job_id: str,
+    budget: model_budget.Budget | None,
+) -> dict[str, Any]:
+    """The draft with what the model reads each step to use set beside the rules' suggestions (#484), in one more call
+    over the draft read; the draft as it was if there is nothing to ask, or the call or its reply fails.
+
+    Counted and capped as every call is (`charged_call`), for this import. Never fails the reading, which is paid for:
+    the rules' suggestions stand.
+    """
+    if not step_input_reading.wanted(draft):
+        return draft
+    document = step_input_reading.document_for(draft)
+
+    def on_reply(reply: ModelReply) -> tuple[list[list[step_input_reading.ModelUse]] | None, Outcome]:
+        if reply.stop == 'refusal':
+            return None, 'refused'
+        if reply.stop == 'max_tokens':
+            return None, 'truncated'
+        try:
+            return step_input_reading.parse_reply(reply.text, draft), 'ok'
+        except model_draft.ModelReplyError:
+            return None, 'invalid_output'
+
+    try:
+        extractor.check(document)
+        tokens = None if extractor.local else extractor.count_input_tokens(document)  # type: ignore[attr-defined]
+        reply, uses, outcome = charged_call(
+            conn, extractor, document, tokens=tokens, job_id=job_id, budget=budget, read=on_reply
+        )
+    except (
+        DocumentRefusedError,
+        ExtractionFailedError,
+        model_budget.BudgetExceededError,
+        model_budget.OverLimitError,
+    ) as exc:
+        # Never the content: only what identifies the call, and why it was not answered, in the app's own words.
+        log.warning('import %s: the step inputs were not asked of the model: %s', job_id, type(exc).__name__)
+        return draft
+    except Exception:  # noqa: BLE001 - a bug here may never cost the cook the reading, paid for already
+        log.exception('import %s: asking the model for the step inputs failed', job_id)
+        return draft
+    log.info(
+        'import %s: %s %s read the step inputs: %s, %s in / %s out tokens',
+        job_id, extractor.provider, reply.model, outcome, reply.input_tokens, reply.output_tokens,
+    )  # fmt: skip
+    if uses is None:
+        return draft
+    try:
+        merged = step_input_reading.merge(draft, uses)
+        draft_schema.validate_draft(merged)
+    except Exception:  # noqa: BLE001 - a bug in merging may never cost the cook the draft read
+        log.exception('import %s: merging the step inputs failed', job_id)
+        return draft
+    return merged
+
+
 def _read_part(
     conn: sqlite3.Connection, extractor: Extractor, part: Part, job_id: str, budget: model_budget.Budget | None
 ) -> ReadReply:
@@ -869,12 +935,15 @@ def _store(
     data_dir: Path,
     job: ImportJob,
     read: ReadReply,
+    drafts: list[dict[str, Any]],
     *,
     before: tuple[Any, ...],
     has_draft: bool,
     suggested: list[Suggested] | None = None,
 ) -> Extracted:
     """Store what a reply left on the job (and new siblings), the model's outcome noted on each, in one transaction.
+
+    `drafts` are the reply's, matched and suggested (`prepare_draft`, `_with_step_inputs`).
 
     Only a reply with recipes replaces anything: one that found none, was refused, cut off or unreadable leaves a
     job's draft, with who read it (#462), and its siblings as they were, and only says why. A recipe already saved
@@ -889,7 +958,6 @@ def _store(
     in_place = suggested is None and read.outcome == 'ok' and _steps_in_place(job, read.drafts, data_dir)
     sources = _sources(job, read)
     unused: list[str] = []
-    drafts = [prepare_draft(conn, job.id, draft) for draft in read.drafts]  # reads the catalogue; no write yet
     existing = imports_repo.saved_recipe_names(conn)
     with db.transaction(conn):
         if imports_repo.draft_state(conn, job.id) != before:

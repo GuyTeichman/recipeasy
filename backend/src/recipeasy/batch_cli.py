@@ -342,7 +342,9 @@ class DatabaseLibrary(Library):
             return 0.0  # a local model, or no model: free
         pricing = model_budget.CallPricing(paid.price, paid.fallback_price)
         tokens = batch_import.estimate_input_tokens(data)
-        return float(model_budget.usd(model_budget.likely_microusd(pricing, tokens)))
+        # The reading, then the step inputs asked over its draft (#484).
+        likely = model_budget.likely_microusd(pricing, tokens) + model_budget.likely_step_inputs_microusd(paid.price)
+        return float(model_budget.usd(likely))
 
     def month_spent_usd(self) -> float | None:
         """This month's cloud spend, settled and reserved; None when no cloud model is used."""

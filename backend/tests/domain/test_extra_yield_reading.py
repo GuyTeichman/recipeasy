@@ -49,7 +49,6 @@ RECIPE = {
     'starts_before_document': False,
     'continues_after_document': False,
     'unsure': [],
-    'step_uses': [],
 }
 
 
