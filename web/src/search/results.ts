@@ -4,6 +4,7 @@ import type {
   DerivedTagsOut,
   DerivedTagsOutKosherLabel,
   SearchHitOut,
+  VariantListEntryOut,
 } from '../api/generated/recipeasy.schemas';
 
 export type BadgeValue = 'yes' | 'no' | 'unknown';
@@ -82,6 +83,30 @@ export function groupHits(hits: SearchHitOut[]): HitGroup[] {
     else group.variants.push(hit);
   }
   return [...groups.values()];
+}
+
+/** The group's recipe's variants that the search did not find, in the order `variants` has them. */
+export function otherVariants(
+  group: HitGroup,
+  variants: VariantListEntryOut[],
+): VariantListEntryOut[] {
+  const found = new Set(group.variants.map((hit) => hit.variant_id));
+  return variants.filter(
+    (variant) => variant.recipe_id === group.recipeId && !found.has(variant.id),
+  );
+}
+
+/**
+ * What the control that shows the others says while they are hidden. A variant that could not be
+ * read was searched by its name only, so it is counted apart, never said not to match (rule 7).
+ */
+export function moreVariantsLabel(unmatched: number, unread: number): string {
+  const variants = (count: number) => (count === 1 ? '1 more variant' : `${count} more variants`);
+  if (unread === 0)
+    return `${variants(unmatched)} that ${unmatched === 1 ? 'doesn’t' : 'don’t'} match`;
+  if (unmatched === 0) return `${variants(unread)} that couldn’t be read`;
+  const match = unmatched === 1 ? 'doesn’t match' : 'don’t match';
+  return `${variants(unmatched + unread)}: ${unmatched} ${match}, ${unread} couldn’t be read`;
 }
 
 /** Something a filter offers: its id and the name to show. */
