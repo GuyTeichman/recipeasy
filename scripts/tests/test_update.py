@@ -845,6 +845,9 @@ def in_a_terminal(host: Host, command: str) -> int:
     if WINDOWS:
         file = host.root / 'commands.ps1'
         file.write_text(command, encoding='utf-8-sig')
+        # A console of its own with a window that is never shown, also where Windows Terminal is the default terminal
+        # (#490). Not CREATE_NO_WINDOW: in a console without a window git's prompt (through bash's /dev/tty) fails at
+        # once instead of waiting, so this test would pass even for a script that lets git ask.
         hidden = subprocess.STARTUPINFO(dwFlags=subprocess.STARTF_USESHOWWINDOW, wShowWindow=0)
         line = ['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', HERE / 'stubs.ps1', file]
         script = subprocess.Popen(line, env=host.env, startupinfo=hidden, creationflags=subprocess.CREATE_NEW_CONSOLE)
