@@ -352,6 +352,9 @@ class Host:
             timeout=120,
         )
         print(done.stdout, done.stderr)
+        notes = self.state / 'notes'  # the stand-in service's own remarks, kept out of what the script said
+        if notes.exists():
+            print(notes.read_text(encoding='utf-8'))
         assert 'CHANGED-UNDER-ITSELF' not in done.stdout
         return done
 

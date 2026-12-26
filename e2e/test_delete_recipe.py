@@ -179,7 +179,9 @@ def test_cancel_while_what_goes_with_it_is_read_asks_nothing(page: Page, server,
 
     with page.context.expect_event('response', lambda response: response.url.endswith('/deletion')):
         held[0].continue_()
-    page.wait_for_timeout(500)  # nothing is to happen, so there is nothing else to wait for
+    # On purpose a fixed wait: what is checked is that nothing happens (no question, no delete) once the answer is in,
+    # and nothing gives a sign of that. Half a second is many times what the page takes to act on an answer.
+    page.wait_for_timeout(500)
 
     assert questions == []
     assert server.api.get(f'/api/recipes/{sponge["id"]}').status_code == 200

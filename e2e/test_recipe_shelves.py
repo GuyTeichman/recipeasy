@@ -7,8 +7,6 @@ Hiding is saved on the server, so it holds after a reload, and a recipe reached 
 drawn, while one on a visible shelf too still is.
 """
 
-import time
-
 from playwright.sync_api import Page, expect
 
 SPONGE = 'Invented vanilla sponge'
@@ -94,18 +92,27 @@ def test_recipes_land_on_their_shelves_and_the_dice_skip_hidden_ones(page: Page,
 
     # Hide Fillings and Sauces. The curd and the caramel are on no other shelf; the ganache still is.
     # A click, not uncheck(): the box follows the stored layout, a render after the click.
-    page.get_by_text('Arrange shelves').click()
-    for name, left in (('Fillings', 4), ('Sauces', 3)):
-        box = page.get_by_role('checkbox', name=f'Show {name}')
-        box.click()
-        expect(box).not_to_be_checked()
-        expect(page.locator('section.shelf')).to_have_count(left)
-    # Saved on the server, so it holds after a reload, and on any other device.
     hidden = {tag['id'] for tag in server.api.get('/api/tags').json() if tag['name'] in ('Fillings', 'Sauces')}
-    deadline = time.monotonic() + 5
-    while set(server.api.get('/api/settings/shelves').json()['hidden']) != hidden:
-        assert time.monotonic() < deadline, 'the hidden shelves were not saved'
-        time.sleep(0.1)
+
+    def saves_both(response) -> bool:
+        """The save of the layout with both hidden: the last tap's (one made meanwhile is skipped for it)."""
+        request = response.request
+        return (
+            request.method == 'PUT'
+            and response.url.endswith('/api/settings/shelves')
+            and set(request.post_data_json['hidden']) == hidden
+        )
+
+    page.get_by_text('Arrange shelves').click()
+    with page.expect_response(saves_both) as saved:
+        for name, left in (('Fillings', 4), ('Sauces', 3)):
+            box = page.get_by_role('checkbox', name=f'Show {name}')
+            box.click()
+            expect(box).not_to_be_checked()
+            expect(page.locator('section.shelf')).to_have_count(left)
+    # Saved on the server, so it holds after a reload, and on any other device.
+    assert saved.value.ok
+    assert set(server.api.get('/api/settings/shelves').json()['hidden']) == hidden
     page.reload()
     expect(page.locator('section.shelf')).to_have_count(3)
     assert shelves(page) == [('Cakes', [SPONGE]), ('Frostings', [GANACHE]), ('Glazes & syrups', [GANACHE])]

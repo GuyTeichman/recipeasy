@@ -251,8 +251,26 @@ by placeholders.
 2. restic recreates the snapshot's full original path under the target, for example
    `D:\from-drive\E\recipeasy-backups\2026-12-18T030000Z`. Find the folder that holds
    `MANIFEST.json`.
+
+   If the backups folder was under `C:\Users`, restic may end with
+   `failed to restore timestamp of "...\C\Users": Access is denied` and `Fatal: There were 1 errors`.
+   The files are restored all the same, but the restored `D:\from-drive\C\Users` can't be deleted
+   normally until `icacls D:\from-drive\C /reset /T` gives it ordinary permissions. To avoid it,
+   restore only the snapshot's own folder, into a fresh folder named for the backup:
+
+   ```powershell
+   restic snapshots --tag recipeasy          # note the ID of the copy you want, e.g. 4d39c69e
+   restic ls 4d39c69e                        # its folder's path in restic's form, e.g. /C/Users/me/recipeasy-backups/2026-12-18T030000Z
+   restic restore '4d39c69e:/C/Users/me/recipeasy-backups/2026-12-18T030000Z' --tag recipeasy --target D:\from-drive\2026-12-18T030000Z
+   ```
+
+   The path after the ID is the one `restic ls` prints, with forward slashes (restic refuses
+   backslashes there). In this form `MANIFEST.json` is directly in the target,
+   `D:\from-drive\2026-12-18T030000Z`, and that is the folder to restore in step 3.
 3. Restore it with `recipeasy-restore` as above (Restoring, step 3):
 
    ```bash
    uv run recipeasy-restore D:\from-drive\E\recipeasy-backups\2026-12-18T030000Z --data-dir D:\recipeasy-data-restored
    ```
+
+   Restored as the snapshot's own folder, it is `D:\from-drive\2026-12-18T030000Z` instead.
