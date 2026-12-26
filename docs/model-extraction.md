@@ -27,6 +27,8 @@ number, which lines and earlier steps each step uses ("fold in the egg mixture" 
 (a line or an earlier step the draft has, a kitchen fraction, words the step says) and merged with what the app's own
 rules suggest: both agree, it is offered more surely; they differ, you choose. Each suggestion says why. It is counted
 and capped like any call, and if it fails the reading keeps the rules' suggestions. None is used until you tap it.
+A reading on this PC makes this second request too, to the text model, with a time limit of its own: 5 minutes at
+most (or `RECIPEASY_OLLAMA_TIMEOUT_S`, if that is shorter), after the reading's.
 
 Extraction is **off** by default (`RECIPEASY_EXTRACT_PROVIDER=none`), and imports work as before. Once it's on,
 it runs only when you ask: the **Read with …** button on an import, or `recipeasy-batch-import --extract`
@@ -392,7 +394,8 @@ How the caps are kept:
 A typical recipe card or a few-page PDF costs a few cents on `claude-opus-5-5` ($4 in / $20 out per million
 tokens). Asking afterwards what each step uses is a second request of about 600 input tokens of instruction and
 schema plus the draft's text, and a few hundred output tokens: about a cent for a typical recipe on `claude-opus-5-5`.
-The likely cost shown on the button does not include it yet. A 4-page scanned PDF was about $0.04. `recipeasy-batch-import --extract --dry-run` estimates a folder
+Its reply may take 4 000 tokens and 400 a step (thinking included), at most 16 000, which is what the caps reserve.
+The likely cost on the button, and the batch dry run, count it once (1 500 tokens in, 1 500 out). A 4-page scanned PDF was about $0.04. `recipeasy-batch-import --extract --dry-run` estimates a folder
 without sending anything.
 
 **Long PDFs.** A PDF over 100 pages (the API's limit), over `RECIPEASY_MODEL_MAX_INPUT_TOKENS`, or over the

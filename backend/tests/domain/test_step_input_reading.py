@@ -50,7 +50,7 @@ def uses(step: str, *found: tuple[str, float | None, str], starts_new: bool = Fa
 def test_the_draft_is_sent_as_ids_inside_the_document_delimiters_under_its_own_task():
     document = reading.document_for(SHORTBREAD)
     assert document.kind == 'text'
-    assert document.task is reading.TASK
+    assert reading.is_task(document.task) and not reading.is_task(None)
     assert document.text == (
         '<document>\n'
         'INGREDIENT LINES\n'
@@ -181,11 +181,12 @@ def test_the_rules_and_the_model_disagreeing_offer_both_as_a_choice():
 
 
 def test_a_steps_link_the_model_alone_names_is_offered_as_its_reading():
-    # Step 4, the last: the rules link step 3 (follows on) and nothing else is left. The model also names step 2.
+    # Step 4, the last: its sugar is the topping's, another group than step 3's lines, so it starts a part of its own;
+    # as the last step it takes step 3, the one result left. The model also names step 2.
     text = reply(uses('S4', ('L4', None, 'the sugar'), ('S3', None, ''), ('S2', 0.5, '')))
     assert offered(merged(SHORTBREAD, text), 4) == [
         ([3], [], 'high', 'first unused sugar; the model agrees'),
-        ([], [2], 'medium', 'follows on from step 3; the model agrees'),
+        ([], [2], 'medium', 'the last step takes what is left; the model agrees'),
         ([], [1], 'medium', "the model's reading"),
     ]
     assert merged(SHORTBREAD, text)['steps'][3]['suggested_inputs'][-1]['portion'] == '½'
@@ -216,6 +217,81 @@ def test_a_choice_the_rules_left_is_settled_by_the_model_picking_one_of_it():
     assert offered(draft, 2)[0] == ([0, 1], [], 'low', 'each one is used already')
     after = merged(draft, reply(uses('S2', ('L2', None, 'the sugar'), ('S1', None, ''))))
     assert offered(after, 2)[0] == ([1], [], 'medium', "the model's pick")
+    assert after['steps'][1]['suggested_inputs'][0]['mention'] == 'sugar'  # the rules' words, not the model's
+
+
+def test_a_choice_the_model_names_each_of_stays_one_choice():
+    draft = draft_of(
+        [(None, '100 g brown sugar'), (None, '50 g caster sugar')],
+        ['Mix the brown sugar and caster sugar.', 'Sprinkle with the sugar.'],
+    )
+    after = merged(draft, reply(uses('S2', ('L1', None, 'the sugar'), ('L2', None, 'the sugar'))))
+    # Not the choice and each sugar again besides: the one choice, which the model's reading does not settle.
+    assert offered(after, 2) == [
+        ([0, 1], [], 'low', 'each one is used already; the model names each'),
+        ([], [0], 'low', 'follows on from step 1'),
+    ]
+
+
+def test_a_line_of_another_name_the_model_names_is_its_own_suggestion_not_a_choice():
+    # Step 2: the model names the butter (as the rules do) and the flour, which the rules did not; the rules' sugar
+    # stays as it was, never a choice with the flour.
+    text = reply(uses('S2', ('L1', None, 'the butter'), ('L3', None, '')))
+    assert offered(merged(SHORTBREAD, text), 2) == [
+        ([0], [], 'high', 'named; the model agrees'),
+        ([1], [], 'medium', 'first unused sugar'),
+        ([2], [], 'medium', "the model's reading"),
+    ]
+
+
+def test_agreeing_on_a_line_means_agreeing_on_how_much_of_it():
+    draft = draft_of(
+        [(None, '200 g butter'), (None, '300 g flour')],
+        ['Rub half the butter into the flour.', 'Melt the rest of the butter and stir it in.'],
+    )
+    assert offered(draft, 1)[0] == ([0], [], 'high', 'named')
+    assert draft['steps'][0]['suggested_inputs'][0]['portion'] == '½'
+    # The same half: they agree.
+    after = merged(draft, reply(uses('S1', ('L1', 0.5, 'the butter'))))
+    assert offered(after, 1)[0] == ([0], [], 'high', 'named; the model agrees')
+    # The whole, where the text says half: no agreement, and the rules' half stands as it was.
+    after = merged(draft, reply(uses('S1', ('L1', None, 'the butter'))))
+    assert offered(after, 1) == offered(draft, 1)
+    # Another fraction: the rules' stands, and the model's is offered beside it, never dropped.
+    after = merged(draft, reply(uses('S1', ('L1', 1 / 3, 'the butter'))))
+    assert offered(after, 1) == [*offered(draft, 1), ([0], [], 'low', 'the model reads ⅓')]
+    assert after['steps'][0]['suggested_inputs'][-1]['portion'] == '⅓'
+
+
+def test_a_line_only_the_model_names_that_an_earlier_step_used_whole_is_offered_at_low():
+    # Step 3 of the shortbread: the model names the butter, all of which step 2 creamed.
+    text = reply(uses('S3', ('L3', None, 'the flour'), ('L1', None, '')))
+    assert offered(merged(SHORTBREAD, text), 3)[-1] == ([0], [], 'low', 'already used in step 2')
+    # A part of it is no such repeat.
+    text = reply(uses('S3', ('L3', None, 'the flour'), ('L1', 0.5, '')))
+    assert offered(merged(SHORTBREAD, text), 3)[-1] == ([0], [], 'medium', "the model's reading")
+
+
+def test_a_step_named_twice_keeps_its_first_answer_and_the_steps_after_it_are_read():
+    text = reply(
+        uses('S1'),
+        uses('S2', ('L1', None, 'the butter')),
+        uses('S2', ('L2', None, 'sugar')),  # again: ignored
+        uses('S3', ('L3', None, 'the flour')),
+        uses('S4', ('L4', None, 'the sugar')),  # past as many entries as there are steps: still read
+    )
+    found = reading.parse_reply(text, SHORTBREAD)
+    assert found[1] == [reading.ModelUse('line', 0, None, 'the butter')]
+    assert found[2] == [reading.ModelUse('line', 2, None, 'the flour')]
+    assert found[3] == [reading.ModelUse('line', 3, None, 'the sugar')]
+
+
+def test_the_reply_may_take_more_tokens_for_more_steps_up_to_a_cap():
+    # 4 000 tokens and 400 a step (thinking included), at most 16 000; the local model has its own time limit.
+    assert reading.document_for(SHORTBREAD).task.max_tokens == 4_000 + 4 * 400
+    long = draft_of([], [f'Step {n}.' for n in range(1, 41)])
+    assert reading.document_for(long).task.max_tokens == 16_000
+    assert reading.TASK.timeout_s == reading.LOCAL_TIMEOUT_S == 300
 
 
 def test_nothing_merged_is_ever_an_input_until_the_cook_confirms_it():

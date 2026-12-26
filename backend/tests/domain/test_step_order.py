@@ -449,3 +449,88 @@ def test_a_choice_settles_on_a_line_the_step_does_not_take_already():
     draft = suggest_step_inputs(draft, [])
     # "brown sugar" names line 0; "sugar" beside it is the one the step has not taken: line 1.
     assert [s['lines'] for s in draft['steps'][0]['suggested_inputs']] == [[0], [1]]
+
+
+def steps_of(lines: list[tuple[str | None, str]], texts: list[str]) -> dict:
+    """An invented draft of these (group, line)s and steps, its inputs suggested."""
+    draft = validate_draft(
+        {'lines': [draft_line(text, label) for label, text in lines], 'steps': [{'text': t} for t in texts]}
+    )
+    return suggest_step_inputs(draft, [])
+
+
+def test_a_first_step_that_makes_something_is_no_set_up_step():
+    # "Prepare the dough" names lines: it makes the dough, it does not get an oven or a tin ready.
+    draft = steps_of(
+        [(None, '300 g flour'), (None, '200 ml water')],
+        [
+            'Prepare the dough: mix the flour with the water.',
+            'Knead for 10 minutes.',
+            'Shape into a loaf and bake for 30 minutes.',
+        ],
+    )
+    assert [s for s in reasons(draft, 2) if s[1]] == [([], [0], 'low', 'follows on from step 1')]
+    assert [s for s in reasons(draft, 3) if s[1]] == [([], [1], 'low', 'follows on from step 2')]
+
+
+@pytest.mark.parametrize(
+    'first',
+    [
+        'Oil a baking tray.',  # a tin word: it gets the tray ready
+        'Line a 20 cm tin with baking paper.',
+        'Preheat the oven to 200°C.',
+    ],
+)
+def test_a_step_that_only_gets_the_oven_or_a_tin_ready_is_set_up(first):
+    draft = steps_of(
+        [(None, '300 g flour'), (None, '200 ml water')],
+        [first, 'Mix the flour with the water.', 'Spread on the tray and bake for 20 minutes.'],
+    )
+    assert [s for s in reasons(draft, 2) if s[1]] == []  # nothing to carry on from: step 1 is set-up
+    assert [s for s in reasons(draft, 3) if s[1]] == [
+        ([], [1], 'low', 'follows on from step 2'),
+        ([], [0], 'low', 'set up in step 1'),
+    ]
+
+
+def test_for_the_best_results_starts_nothing_new():
+    # "For the best results" names no group and nothing made: the step carries on, and as the last takes what is left.
+    draft = steps_of(
+        [(None, '200 g flour'), (None, '100 g butter')],
+        ['Rub the butter into the flour.', 'Bake for 20 minutes.', 'For the best results, cool completely.'],
+    )
+    assert [s for s in reasons(draft, 3) if s[1]] == [([], [1], 'low', 'follows on from step 2')]
+
+
+def test_for_a_group_or_a_made_thing_starts_something_new():
+    draft = steps_of(
+        [(None, '200 g flour'), (None, '100 g butter'), ('For the glaze', '100 g icing sugar')],
+        [
+            'Rub the butter into the flour and bake for 20 minutes.',
+            'For the glaze, mix the icing sugar with a little water.',
+            'For the sauce, warm the cream.',  # a made thing, though no group says so
+            'Drizzle the glaze and the sauce over the cake.',
+        ],
+    )
+    assert [s for s in reasons(draft, 2) if s[1]] == []
+    assert [s for s in reasons(draft, 3) if s[1]] == []
+
+
+def test_a_step_using_only_another_groups_lines_starts_a_new_part():
+    # The cake step follows the syrup step in the list, but uses none of its group's lines and names no part of it:
+    # it starts the cake, and "brush with the syrup" links the syrup by name.
+    draft = steps_of(
+        [('Syrup', '100 g sugar'), ('Syrup', '100 ml water'), (None, '200 g flour'), (None, '3 eggs')],
+        [
+            'Boil the sugar and water for 2 minutes.',
+            'Whisk the eggs and fold in the flour.',
+            'Bake for 25 minutes.',
+            'Brush the cake with the syrup.',
+        ],
+    )
+    assert [s for s in reasons(draft, 2) if s[1]] == []
+    assert [s for s in reasons(draft, 3) if s[1]] == [([], [1], 'low', 'follows on from step 2')]
+    assert [s for s in reasons(draft, 4) if s[1]] == [
+        ([], [0], 'medium', 'named'),
+        ([], [2], 'low', 'the latest part not used yet'),  # "the cake": no group names it
+    ]

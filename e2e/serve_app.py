@@ -66,7 +66,7 @@ class InventedModel:
 
     def extract(self, document: ModelDocument) -> ModelReply:
         """The reply, whatever was sent; asked what each step uses (#484), it reads no step's, so the rules' stand."""
-        if document.task is step_input_reading.TASK:
+        if step_input_reading.is_task(document.task):
             return ModelReply(text='{"steps": [], "unused": []}', stop='end', model=self.text_model)
         return ModelReply(text=self.reply, stop='end', model=self.model)
 

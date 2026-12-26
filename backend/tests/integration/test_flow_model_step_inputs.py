@@ -152,7 +152,7 @@ def test_a_models_reading_asks_it_the_step_inputs_and_merges_them_with_the_rules
     # One reading of the photo, then one request over the draft read: its lines and steps by id, as text only.
     assert len(extractor.sent) == 1 and extractor.sent[0].kind == 'image'
     [asked] = extractor.asked
-    assert asked.kind == 'text' and asked.task is step_input_reading.TASK and asked.data == b''
+    assert asked.kind == 'text' and step_input_reading.is_task(asked.task) and asked.data == b''
     assert asked.text.startswith('<document>\nINGREDIENT LINES\nL1: 3 eggs\n')
     assert 'L5 [To finish]: 1 tbsp sugar\nSTEPS\nS1: Heat the oven' in asked.text
     # Both calls count, each reserved against the caps and settled: the second at its cost, $1 in and $5 out per
@@ -235,3 +235,19 @@ def test_the_model_on_this_pc_is_asked_the_step_inputs_too(client, app):
     job_id = read_photo(client, local, reader='ollama')
     assert len(local.asked) == 1
     assert offered(get(client, f'/api/imports/{job_id}')['draft']) == MERGED
+
+
+def test_the_step_inputs_are_not_asked_when_the_month_has_no_room_for_them(client, app, extractor, data_dir):
+    from decimal import Decimal
+
+    from recipeasy.services.model_budget import Budget
+
+    # $0.10 a month. The reading reserves 1 000 tokens in at $1/M and 16 000 out at $5/M: $0.081, kept, as its canned
+    # reply gives no usage. The step inputs of 5 steps would reserve 1 000 in and 4 000 + 5 x 400 = 6 000 out: $0.031,
+    # and $0.112 is over the cap. Nothing is sent for them, and the reading keeps the rules' suggestions.
+    app.state.budget = Budget(Decimal('0.10'), Decimal('3'), 200_000)
+    job_id = read_photo(client, extractor)
+    assert extractor.asked == []
+    assert [row['reserved_microusd'] for row in ledger(data_dir, job_id)] == [81_000]
+    job = get(client, f'/api/imports/{job_id}')
+    assert job['model_outcome'] == 'ok' and offered(job['draft']) == RULES

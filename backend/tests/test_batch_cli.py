@@ -567,10 +567,11 @@ def test_a_dry_run_prices_each_file_locally_and_sends_nothing(data_dir, cards):
     model = FakeExtractor()  # $1 in / $5 out per million tokens
     _, out = run(data_dir, '--folder', str(cards), '--extract', '--dry-run', library=library(model))
 
-    # Likely cost a file: its locally estimated input at $1/M, and a typical 3 000-token reply at $5/M (0.015).
+    # Likely cost a file: its locally estimated input at $1/M, and a typical 3 000-token reply at $5/M (0.015); then
+    # the step inputs asked over the draft (#484), 1 500 tokens in and 1 500 out: 1 500 + 7 500 (0.009).
     files = [cards / 'honey-cake.pdf', cards / 'cakes' / 'sponge.png']
     sizes = [batch_import.estimate_input_tokens(path.read_bytes()) for path in files]
-    expected = (sum(sizes) + 2 * 15_000) / 1_000_000
+    expected = (sum(sizes) + 2 * 15_000 + 2 * 9_000) / 1_000_000
     assert f'Estimated model cost for 2 file(s): about ${expected:.2f} (rough)' in out
     assert 'no estimate' not in out
     assert model.sent == [] and model.counted == []

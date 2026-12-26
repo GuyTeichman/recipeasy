@@ -15,6 +15,7 @@ Pure: no network, no database.
 """
 
 import copy
+import dataclasses
 import json
 import math
 import re
@@ -25,6 +26,7 @@ from recipeasy.domain import draft as draft_schema
 from recipeasy.domain.extractor import ModelDocument, ModelTask
 from recipeasy.domain.ingredient_matching import fold, name_forms
 from recipeasy.domain.model_draft import ModelReplyError, wrap_text
+from recipeasy.domain.step_order import USED_ALREADY
 
 HIGH, MEDIUM, LOW = 'high', 'medium', 'low'
 _RAISED = {LOW: MEDIUM, MEDIUM: HIGH, HIGH: HIGH}
@@ -33,6 +35,8 @@ AGREES = 'the model agrees'
 DIFFER = 'the rules and the model differ'
 MODEL_ONLY = "the model's reading"
 MODEL_PICK = "the model's pick"
+NAMES_EACH = 'the model names each'
+READS = 'the model reads {}'
 
 MAX_REPLY_CHARS = 200_000
 MAX_USES = 50  # read of a step: no step uses more
@@ -104,9 +108,26 @@ OUTPUT_SCHEMA: dict[str, Any] = {
     'required': ['steps', 'unused'],
     'additionalProperties': False,
 }
-# A reply for a long recipe (30 steps of a few uses each) is a few thousand tokens; the caps reserve this many.
-MAX_TOKENS = 6_000
-TASK = ModelTask(system=SYSTEM_PROMPT, instruction=INSTRUCTION, schema=OUTPUT_SCHEMA, max_tokens=MAX_TOKENS)
+# The most a reply may take, thinking included (Claude thinks first): a few uses a step, more for more steps, at most
+# a reading's limit. The caps reserve this many; a reply is settled at what it took.
+BASE_TOKENS, TOKENS_A_STEP, MAX_TOKENS = 4_000, 400, 16_000
+# On this PC, after a reading that may have taken most of its own limit: the step inputs are worth this long at most.
+LOCAL_TIMEOUT_S = 300
+TASK = ModelTask(
+    system=SYSTEM_PROMPT,
+    instruction=INSTRUCTION,
+    schema=OUTPUT_SCHEMA,
+    max_tokens=BASE_TOKENS,
+    timeout_s=LOCAL_TIMEOUT_S,
+)
+# For the likely cost shown before a reading (nothing is sent to price it): the task and a draft, and a typical reply.
+TYPICAL_INPUT_TOKENS = 1_500
+TYPICAL_OUTPUT_TOKENS = 1_500
+
+
+def is_task(task: ModelTask | None) -> bool:
+    """Whether a document's task is this one, whatever reply limit its draft gave it."""
+    return task is not None and task.system == SYSTEM_PROMPT and task.instruction == INSTRUCTION
 
 
 @dataclass(frozen=True)
@@ -142,7 +163,9 @@ def render(draft: dict[str, Any]) -> str:
 
 def document_for(draft: dict[str, Any]) -> ModelDocument:
     """What is sent: the draft as text, inside the document delimiters, under the step-inputs task."""
-    return ModelDocument('text', 'text/plain', text=wrap_text(render(draft)), task=TASK)
+    tokens = min(MAX_TOKENS, BASE_TOKENS + TOKENS_A_STEP * len(draft['steps']))
+    task = dataclasses.replace(TASK, max_tokens=tokens)
+    return ModelDocument('text', 'text/plain', text=wrap_text(render(draft)), task=task)
 
 
 def parse_reply(text: str, draft: dict[str, Any]) -> list[list[ModelUse]]:
@@ -158,12 +181,17 @@ def parse_reply(text: str, draft: dict[str, Any]) -> list[list[ModelUse]]:
         raise ModelReplyError('the reply must be an object with a list of steps')
     lines, steps = len(draft['lines']), len(draft['steps'])
     found: list[list[ModelUse]] = [[] for _ in range(steps)]
-    for entry in document['steps'][:steps]:
+    answered: set[int] = set()
+    # Every entry, bounded by the reply's size: one repeated, or off the rules, never hides the steps after it.
+    for entry in document['steps']:
+        if len(answered) == steps:
+            break
         if not isinstance(entry, dict) or not isinstance(entry.get('uses'), list):
             continue
         at = _index(entry.get('step'), 'S', steps)
-        if at is None or found[at]:
+        if at is None or at in answered:
             continue  # a step named twice keeps its first answer
+        answered.add(at)
         said: set[tuple[str, int]] = set()
         for use in entry['uses'][:MAX_USES]:
             checked = _use(use, at, lines, draft['steps'][at]['text'] or '')
@@ -224,20 +252,37 @@ def merge(draft: dict[str, Any], uses: list[list[ModelUse]]) -> dict[str, Any]:
     """A copy of the draft with the model's reading set beside the rules' suggestions (see the module's docstring)."""
     draft = copy.deepcopy(draft)
     names = [name_forms(fold(line.get('name') or '')) - {''} for line in draft['lines']]
-    for step, found in zip(draft['steps'], uses, strict=True):
+    whole: dict[int, int] = {}  # a line -> the first step offered all of it
+    for i, (step, found) in enumerate(zip(draft['steps'], uses, strict=True)):
         theirs = {
             'lines': {use.index: use for use in found if use.kind == 'line'},
             'steps': {use.index: use for use in found if use.kind == 'step'},
         }
         rules = step['suggested_inputs']
-        # What both name, first: only what is left of the model's reading can differ from the rules.
-        ours = {field: {s[field][0] for s in rules if len(s[field]) == 1} for field in ('lines', 'steps')}
-        agreed = {field: ours[field] & theirs[field].keys() for field in ours}
-        free = {field: {k: u for k, u in theirs[field].items() if k not in ours[field]} for field in theirs}
+        # What both name, first: only what is left of the model's reading can differ from the rules. Both name it
+        # only if both take as much of it: the whole and a half are not the same use.
+        singles = {field: {s[field][0]: s for s in rules if len(s[field]) == 1} for field in ('lines', 'steps')}
+        agreed = {field: {k for k, s in singles[field].items() if _same(theirs[field].get(k), s)} for field in singles}
+        # The same, in another share: the rules' stands, and the model's is offered beside it if it says one.
+        shares = [
+            (field, k, theirs[field][k])
+            for field in singles
+            for k in singles[field].keys() & theirs[field].keys()
+            if k not in agreed[field] and theirs[field][k].portion is not None
+        ]
+        free = {field: {k: u for k, u in theirs[field].items() if k not in singles[field]} for field in theirs}
         merged = [_merged(s, agreed, free, names) for s in rules]
-        merged += [_suggestion('lines', [k], use, MEDIUM, MODEL_ONLY) for k, use in free['lines'].items()]
+        merged += [_suggestion(field, [k], use, LOW, READS.format(use.portion)) for field, k, use in shares]
+        for k, use in free['lines'].items():
+            if k in whole and use.portion is None:  # all of it went into an earlier step already
+                merged.append(_suggestion('lines', [k], use, LOW, USED_ALREADY.format(whole[k] + 1)))
+            else:
+                merged.append(_suggestion('lines', [k], use, MEDIUM, MODEL_ONLY))
         merged += [_suggestion('steps', [k], use, MEDIUM, MODEL_ONLY) for k, use in free['steps'].items()]
         step['suggested_inputs'] = merged[: draft_schema.MAX_SUGGESTIONS]
+        for s in step['suggested_inputs']:
+            if len(s['lines']) == 1 and s['portion'] is None:
+                whole.setdefault(s['lines'][0], i)  # the first such step: a repeat later never moves it
     return draft
 
 
@@ -252,7 +297,12 @@ def _merged(
     mine, theirs = suggestion[field], free[field]
     if len(mine) > 1:  # a choice the rules left: the model picking one of it settles it
         picked = [index for index in mine if index in theirs]
-        if len(picked) != 1:
+        if len(picked) > 1:  # it names each: still the cook's choice, offered once
+            for index in picked:
+                theirs.pop(index)
+            reason = f'{suggestion["reason"]}; {NAMES_EACH}' if suggestion.get('reason') else NAMES_EACH
+            return suggestion | {'reason': reason[: draft_schema.MAX_NAME]}
+        if not picked:
             return suggestion
         use = theirs.pop(picked[0])
         return suggestion | {field: picked, 'confidence': MEDIUM, 'reason': MODEL_PICK} | _words(suggestion, use)
@@ -267,6 +317,11 @@ def _merged(
         return suggestion
     use = theirs.pop(other)
     return suggestion | {field: sorted([index, other]), 'confidence': LOW, 'reason': DIFFER} | _words(suggestion, use)
+
+
+def _same(use: ModelUse | None, suggestion: dict[str, Any]) -> bool:
+    """Whether the model's use is the rules' suggestion: there, and as much of it."""
+    return use is not None and use.portion == suggestion['portion']
 
 
 def _words(suggestion: dict[str, Any], use: ModelUse) -> dict[str, Any]:

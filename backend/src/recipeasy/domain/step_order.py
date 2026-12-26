@@ -43,12 +43,16 @@ WHAT_IS_LEFT = 'the last step takes what is left'
 USED_ALREADY = 'already used in step {}'
 ALL_USED = 'each one is used already'
 
-# A sentence that only gets the oven or a tin ready.
+# A sentence that only gets the oven or a tin ready: it starts so, and says the oven or the tin.
 _SET_UP = re.compile(
-    r'\s*(?:pre-?heat|(?:heat|turn on|set) the oven|line|grease|oil|butter and flour|prepare|spray|'
+    r'\s*(?:pre-?heat|(?:heat|turn on|set) the oven|line|grease|oil|butter and flour|spray|'
     r'מחממים|לחמם|חממו|משמנים|לשמן|מרפדים|לרפד)\b',
     re.IGNORECASE,
 )
+_OVEN_OR_TIN = re.compile(
+    r'\b(?:oven|tins?|pans?|trays?|dish(?:es)?|moulds?|molds?|sheets?|ramekins?|cases)\b|°', re.IGNORECASE
+)
+_OVEN_OR_TIN_HE = frozenset({'תנור', 'תבנית', 'תבניות', 'מגש', 'מגשים'})
 # What a set-up step's oven or tin is used by: a step that bakes, or puts something in "the tin".
 _BAKES = re.compile(r'\b(?:bake[sd]?|baking|roast|oven)\b', re.IGNORECASE)
 _BAKES_HE = frozenset({'אופים', 'לאפות', 'אפו', 'תנור'})
@@ -58,17 +62,19 @@ _TINS_HE = frozenset({'תבנית', 'תבניות', 'מגש', 'מגשים'})
 # Words that start something new: no earlier step goes into it.
 _STARTS_NEW = re.compile(
     r'\s*(?:meanwhile|separately|in (?:a|another) (?:(?:clean|separate|second|large|small|medium|mixing)\s+)*'
-    r'(?:bowl|pan|saucepan|pot|jug)|in another|for the \w+|to make the \w+|'
+    r'(?:bowl|pan|saucepan|pot|jug)|in another|'
     r'בינתיים|במקביל|בקערה (?:נפרדת|אחרת)|להכנת)',
     re.IGNORECASE,
 )
+# "For the syrup, …": something new only when it names a part (a group's label, or a thing a recipe makes), never
+# "For the best results".
 _PART = re.compile(r'\s*(?:for|to make) the (\w+)', re.IGNORECASE)
 # Something a recipe makes: "the egg mixture", "the sauce".
-_MADE = re.compile(
-    r'\b(?:the\s+)?(\w+\s+)?(mixture|mix|batter|dough|sauce|dressing|syrup|glaze|filling|topping|meringue|'
-    r'ganache|buttercream|custard|marinade|paste|sponges?|cake|crust)\b',
-    re.IGNORECASE,
-)
+_MADE_WORDS = (
+    'mixture mix batter dough sauce dressing syrup glaze filling topping meringue ganache buttercream custard '
+    'marinade paste sponges? cake crust'
+).split()
+_MADE = re.compile(rf'\b(?:the\s+)?(\w+\s+)?({"|".join(_MADE_WORDS)})\b', re.IGNORECASE)
 # Before "mixture", words that name no line: "the" or "each" mixture.
 _NOT_A_LEAD = frozenset('the a an each both your every all with over into and this that'.split())
 # Before a name, words that split its line ("the rest of the butter"); after it, the part of an egg used.
@@ -106,8 +112,25 @@ def _names(label: str) -> set[str]:
 
 
 def _is_set_up(text: str) -> bool:
+    """Whether every sentence of a step gets the oven or a tin ready ("Line a tin", "Preheat the oven")."""
     parts = [part for part in _SENTENCES.findall(text) if part.strip()]
-    return bool(parts) and all(_SET_UP.match(part) for part in parts)
+    return bool(parts) and all(
+        _SET_UP.match(part) and (_OVEN_OR_TIN.search(part) or _words(part) & _OVEN_OR_TIN_HE) for part in parts
+    )
+
+
+def _starts_new(text: str, labels: list[str | None]) -> bool:
+    """Whether a step's words start a part of its own: "Meanwhile", "In another bowl", "For the syrup"."""
+    if _STARTS_NEW.match(text):
+        return True
+    match = _PART.match(text)
+    if match is None:
+        return False
+    word = name_forms(fold(match.group(1)))
+    return bool(word & _MADE_NAMES or any(word & _names(label) for label in labels if label))
+
+
+_MADE_NAMES = frozenset(word.rstrip('?').removesuffix('s') for word in _MADE_WORDS) | {'sponges'}
 
 
 def _fills_or_bakes(text: str, words: set[str]) -> bool:
@@ -134,6 +157,7 @@ def order_suggestions(draft: dict[str, Any]) -> dict[str, Any]:
     taken_by: dict[int, int] = {}  # a step -> the step that took its result
     part: dict[int, set[str]] = {}  # a step -> the words that name the part it makes
     set_ups: set[int] = set()  # the set-up steps no later step used yet
+    groups: list[set[str | None]] = []  # each step's: the groups of the lines it names
 
     def head(step: int) -> int:
         while step in taken_by:
@@ -155,11 +179,16 @@ def order_suggestions(draft: dict[str, Any]) -> dict[str, Any]:
                 whole.setdefault(s['lines'][0], i)
 
         links: list[dict[str, Any]] = []
+        groups.append({labels[index] for index in mine})
+        # Lines all of other groups than the step before's: a part of its own, as the list is (the cake after the
+        # syrup). It still links a part it names.
+        new_part = bool(i and groups[i] and groups[i - 1] and not groups[i] & groups[i - 1])
 
         last = i == len(steps) - 1
-        if _is_set_up(text) and (not mine or i == 0):
+        # A set-up step uses no line whole: "grease the tin with a little of the butter" at most.
+        if _is_set_up(text) and not any(whole.get(index) == i for index in mine):
             set_ups.add(i)
-        elif not _STARTS_NEW.match(text):
+        elif not _starts_new(text, labels):
             heads = sorted({head(j) for j in range(i) if j not in set_ups and head(j) != i})
             for j in heads:  # a part a group makes, by its label
                 if part.get(j) and part[j] & words:
@@ -176,11 +205,11 @@ def order_suggestions(draft: dict[str, Any]) -> dict[str, Any]:
                         unresolved = True
                 elif fold(made) != 'cream' and not any(part.get(s['steps'][0], set()) & _words(made) for s in links):
                     unresolved = True
-            if not links:
+            if not links and not new_part:
                 latest = next((j for j in range(i - 1, -1, -1) if j not in set_ups and j not in taken_by), None)
                 if latest is not None:
                     _link(links, i, latest, LOW, FOLLOWS_ON.format(latest + 1))
-            if unresolved:
+            if unresolved and not new_part:
                 taken = {s['steps'][0] for s in links}
                 other = next((h for h in reversed(heads) if h not in taken and h not in taken_by), None)
                 if other is not None:
@@ -188,10 +217,10 @@ def order_suggestions(draft: dict[str, Any]) -> dict[str, Any]:
             if _fills_or_bakes(text, words):
                 for j in sorted(set_ups):
                     _link(links, i, j, LOW, SET_UP_LATER.format(j + 1))
-            if last:
-                for j in range(i):
-                    if j not in taken_by and all(j not in s['steps'] for s in links):
-                        _link(links, i, j, LOW, WHAT_IS_LEFT)
+        if last:  # everything ends up in the dish, whatever the last step's words
+            for j in range(i):
+                if j not in taken_by and all(j not in s['steps'] for s in links):
+                    _link(links, i, j, LOW, WHAT_IS_LEFT)
         for s in links:
             taken_by.setdefault(s['steps'][0], i)
             set_ups.discard(s['steps'][0])

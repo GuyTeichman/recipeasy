@@ -84,7 +84,7 @@ class FakeExtractor:
     asked: list[ModelDocument] = field(default_factory=list)
 
     def count_input_tokens(self, document: ModelDocument) -> int:
-        if document.task is step_input_reading.TASK:
+        if step_input_reading.is_task(document.task):
             return self.input_tokens  # counted as any call is; `counted` keeps the readings'
         self.counted.append(document)
         if self.tokens_per_page is None or document.kind != 'pdf':
@@ -104,7 +104,7 @@ class FakeExtractor:
             raise DocumentRefusedError(f'the PDF is over {self.max_pdf_bytes} bytes')
 
     def extract(self, document: ModelDocument) -> ModelReply:
-        if document.task is step_input_reading.TASK:
+        if step_input_reading.is_task(document.task):
             self.asked.append(document)
             reply = self.step_replies.pop(0) if self.step_replies else no_step_inputs()
             if isinstance(reply, Exception):

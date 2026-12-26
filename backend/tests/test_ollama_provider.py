@@ -661,3 +661,18 @@ def test_a_model_on_ollama_s_own_servers_is_not_among_them_under_any_name():
 def test_no_list_of_models_is_a_failure_in_plain_words(answer, said):
     with pytest.raises(ExtractionFailedError, match=said):
         extractor(Recorder(answer)).installed()
+
+
+def test_a_task_with_its_own_time_limit_is_given_up_at_it():
+    # A task may have less time than a reading (the step inputs, #484): here 60 s of the reading's 120, with 25 s
+    # going by at each look at the clock.
+    from dataclasses import replace
+
+    from recipeasy.domain import step_input_reading
+
+    task = replace(step_input_reading.TASK, timeout_s=60)
+    document = ModelDocument('text', 'text/plain', text='<document>\nS1: Bake.\n</document>', task=task)
+    now = iter(range(0, 100_000, 25))
+    chunks = [said('{"steps": [')] * 10
+    with pytest.raises(ExtractionFailedError, match='did not finish within 60 s'):
+        extractor(Recorder(stream(*chunks)), clock=lambda: float(next(now))).extract(document)

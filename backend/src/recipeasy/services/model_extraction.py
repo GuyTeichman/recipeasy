@@ -215,7 +215,9 @@ def likely_usd(
         content = batch_import.PHOTO_TOKENS
     tokens_in = parts * batch_import.PROMPT_TOKENS + content
     tokens_out = parts * model_budget.TYPICAL_OUTPUT_TOKENS
-    return float(model_budget.usd(cost_microusd(paid.price, tokens_in, tokens_out)))
+    # Then the step inputs, asked over the draft read (#484): once, for the one recipe most readings find.
+    likely = cost_microusd(paid.price, tokens_in, tokens_out) + model_budget.likely_step_inputs_microusd(paid.price)
+    return float(model_budget.usd(likely))
 
 
 @dataclass(frozen=True)
