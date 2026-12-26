@@ -98,9 +98,10 @@ describe('recipe shelves', () => {
     renderApp('/');
     await screen.findByRole('heading', { name: /Cakes/ });
     // The default order (Cakes … Frostings, Fillings, Sauces), Untagged last. The mocha sponge
-    // reaches Cakes through Layer cakes and both component shelves through Ganache.
+    // reaches Cakes through Layer cakes and both component shelves through Ganache. Newer than its
+    // original, it still follows it on Cakes (#385); where the original is not, it sorts by itself.
     expect(shelvesShown()).toEqual([
-      ['Cakes 3', ['Invented mocha sponge', 'Invented basque cheesecake', 'Invented sponge']],
+      ['Cakes 3', ['Invented basque cheesecake', 'Invented sponge', 'Invented mocha sponge']],
       ['Frostings 2', ['Invented mocha sponge', 'Invented ganache']],
       ['Fillings 2', ['Invented mocha sponge', 'Invented ganache']],
       ['Sauces 1', ['Invented caramel sauce']],
@@ -335,7 +336,7 @@ describe('a shelf page', () => {
     expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Cakes');
     expect(shelvesShown()).toEqual([
       ['Cheesecakes 1', ['Invented basque cheesecake']],
-      ['Layer cakes 2', ['Invented mocha sponge', 'Invented sponge']],
+      ['Layer cakes 2', ['Invented sponge', 'Invented mocha sponge']],
     ]);
     expect(screen.getByRole('link', { name: 'Layer cakes' })).toHaveAttribute(
       'href',

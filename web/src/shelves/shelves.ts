@@ -9,7 +9,8 @@ import { filterByTags, type TagParents, tagParents, withAncestors } from '../mat
 import { nameKey } from '../recipe-form/names';
 
 // The Recipes page's shelves (#285): one shelf per top type tag, each a row of the recipes and
-// variants under it through the type tag hierarchy, newest first. Pure, so the shelving, ordering,
+// variants under it through the type tag hierarchy, newest first, each variant after its original
+// (#385). Pure, so the shelving, ordering,
 // hiding and lucky draw are tested without rendering.
 
 /** The shelf of recipes with no type tag; the layout names it by this id. */
@@ -39,6 +40,8 @@ export interface ShelfEntry {
   key: string;
   href: string;
   name: string;
+  /** The recipe it is, or the base a variant varies. */
+  recipeId: string;
   /** A variant's 'Variant of …' line. */
   variantOf: string | null;
   photoUrl: string | null;
@@ -73,6 +76,7 @@ export function shelfEntries(
       key: `/recipes/${recipe.id}`,
       href: `/recipes/${recipe.id}`,
       name: recipe.title,
+      recipeId: recipe.id,
       variantOf: null,
       photoUrl: recipe.photo_url,
       tags: recipe.tags,
@@ -86,6 +90,7 @@ export function shelfEntries(
         key: href,
         href,
         name: variant.name,
+        recipeId: variant.recipe_id,
         variantOf: variant.base_title,
         photoUrl: variant.photo_url,
         tags: variant.tags,
@@ -106,7 +111,7 @@ export function filterEntries(
   return filterByTags(entries, tagIds, tagParents(tags));
 }
 
-/** A shelf: a tag (or Untagged) and its entries, newest first. */
+/** A shelf: a tag (or Untagged) and its entries, newest first, each variant after its original. */
 export interface Shelf {
   id: string;
   name: string;
@@ -160,12 +165,48 @@ function typeTagsUnder(entry: ShelfEntry, parents: TagParents, types: ReadonlySe
   );
 }
 
+/**
+ * `sorted` in its order, but each recipe's variants right after it, by name (#385): a recipe's cards
+ * sit together, the original first. A variant whose original is not among them stays where it is.
+ */
+export function baseFirst<T extends { key: string; name: string }>(
+  sorted: readonly T[],
+  recipeOf: (item: T) => string,
+  isVariant: (item: T) => boolean,
+): T[] {
+  const originals = new Set(sorted.filter((item) => !isVariant(item)).map(recipeOf));
+  const following = new Map<string, T[]>();
+  for (const item of sorted) {
+    if (isVariant(item) && originals.has(recipeOf(item))) {
+      following.set(recipeOf(item), [...(following.get(recipeOf(item)) ?? []), item]);
+    }
+  }
+  for (const variants of following.values()) {
+    variants.sort(
+      (a, b) => compareKeys(nameKey(a.name), nameKey(b.name)) || compareKeys(a.key, b.key),
+    );
+  }
+  return sorted.flatMap((item) =>
+    !isVariant(item)
+      ? [item, ...(following.get(recipeOf(item)) ?? [])]
+      : originals.has(recipeOf(item))
+        ? []
+        : [item],
+  );
+}
+
+/** Newest first by when each was last added or edited, then each variant after its original. */
 function newestFirst(entries: ShelfEntry[]): ShelfEntry[] {
-  return entries.sort(
+  entries.sort(
     (a, b) =>
       compareKeys(b.updatedAt, a.updatedAt) ||
       compareKeys(nameKey(a.name), nameKey(b.name)) ||
       compareKeys(a.key, b.key),
+  );
+  return baseFirst(
+    entries,
+    (entry) => entry.recipeId,
+    (entry) => entry.variantOf !== null,
   );
 }
 
@@ -206,7 +247,8 @@ export function moveShelf(
 }
 
 /**
- * The front page's shelves, in order, each with its entries newest first. An entry sits on every
+ * The front page's shelves, in order, each with its entries newest first, a variant after its
+ * original when the original is on the shelf too. An entry sits on every
  * top shelf it reaches through the hierarchy (Ganache under Frostings and under Fillings); one with
  * no type tag sits on Untagged. Hidden shelves are left out unless `withHidden`; so is a shelf with
  * nothing on it.

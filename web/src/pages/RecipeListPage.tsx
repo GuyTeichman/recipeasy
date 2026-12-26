@@ -27,6 +27,7 @@ import {
 } from '../shelves/ShelfParts';
 import { useLuckyDraw, useTagFilter } from '../shelves/hooks';
 import {
+  baseFirst,
   buildShelves,
   filterEntries,
   luckyPool,
@@ -45,7 +46,8 @@ type Entry =
 
 /**
  * Recipes and variants in one list, by name as the server orders each (the name key, then the id),
- * so a variant sits where its own name falls, not under its base.
+ * each variant right after its original, the variants by name (#385); one whose original the tag
+ * filter left out sits where its own name falls.
  */
 function listEntries(
   recipes: readonly RecipeSummaryOut[],
@@ -68,7 +70,12 @@ function listEntries(
   const sortKey = new Map(entries.map((entry) => [entry, nameKey(entry.name)]));
   // Code-point order, as the server's Python sort compares its keys.
   const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-  return entries.sort((a, b) => compare(sortKey.get(a)!, sortKey.get(b)!) || compare(a.key, b.key));
+  entries.sort((a, b) => compare(sortKey.get(a)!, sortKey.get(b)!) || compare(a.key, b.key));
+  return baseFirst(
+    entries,
+    (entry) => (entry.kind === 'recipe' ? entry.recipe.id : entry.variant.recipe_id),
+    (entry) => entry.kind === 'variant',
+  );
 }
 
 /** What the edit page hands this one after deleting a recipe. */
