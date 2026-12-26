@@ -244,9 +244,10 @@ that recipe's (or variant's) file; numbered steps, with their duration, temperat
 **The rule for migrations.** A migration that changes the meaning of stored data (as 0013's regions did) must come
 with an upgrade step in the same PR. A migration that seeds catalogue data or tags must add its seed to `SEED_CATCH_UP` in
 `services/library_import.py`, which re-applies it, by the migration's own rule, to an export from before it (the
-export's catalogue and tags replace the target's, which would otherwise lose the seed). 0029's starter tags are one:
+export's catalogue and tags replace the target's, which would otherwise lose the seed). The starter tags are two:
 an export from before schema 29 imports with its own tags as they were, plus every starter tag whose name it does
-not use, linked only to other starter tags. `backend/tests/fixtures/export/`
+not use, linked only to other starter tags; one from before schema 33 gets 0033's second batch the same way, its
+links to a first-batch tag made only while that tag is as seeded and the hierarchy's caps allow. `backend/tests/fixtures/export/`
 holds one frozen export per format version, made from invented recipes and never edited; every build imports each
 and checks explicit values, so forgetting fails CI. A new format version adds its own fixture.
 

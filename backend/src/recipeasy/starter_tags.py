@@ -1,23 +1,27 @@
-"""The starter taxonomy (#272): type tags for what a baker makes, already arranged in the type tag hierarchy.
+"""The starter taxonomy (#272, #497): type tags for what a cook makes, already arranged in the type tag hierarchy.
 
 Reviewed as data. Each entry is a type tag with a fixed id, so it is the same tag on every install, and the keys of
 the tags it sits under. A tag may sit under several (Ganache is a frosting, a filling and a glaze), within the
 hierarchy's caps (`domain.tag_hierarchy`: at most 3 parents, at most 4 levels along any path; a test checks).
 
-Migration 0029 seeded this list, and the import's seed catch-up re-applies it to an export from before it
-(`repositories.tags.seed_starter_tags`), by one rule: the cook's tags come first. A starter tag whose name the cook already
-uses (compared by name key, as tag names are) is skipped, never merged, renamed or retyped, and no link is made to or
-from a tag of the cook's; a starter tag under a skipped one is simply left without that parent. Changing this list
-needs a new migration, never an edit of 0029.
+The tags come in batches, each seeded by a migration of its own: 0029 the first (#272), 0033 the second (#497, more
+desserts and the savory side). The import's seed catch-up re-applies each batch to an export from before its migration
+(`repositories.tags.seed_starter_tags`), by one rule: the cook's tags come first. A starter tag whose name the cook
+already uses (compared by name key, as tag names are) is skipped, never merged, renamed or retyped, and no link is made
+to or from a tag of the cook's. A link to a starter tag of an earlier batch is made only while that tag is still as
+seeded (its id, name and kind; the cook may have renamed, retyped or deleted it) and the link keeps the hierarchy's
+caps; a tag that cannot have a parent is simply left without it, at the top if it has no other. Changing a batch that
+has shipped needs a new migration, never an edit of the old one.
 
 The tree, top tags first (a tag under two parents is listed under each):
 
-    Cakes: Layer cakes, Sponge cakes, Butter cakes, Chiffon cakes, Cheesecakes, Cupcakes, Mousse cakes
+    Cakes: Layer cakes, Sponge cakes, Butter cakes, Chiffon cakes, Cheesecakes, Cupcakes, Mousse cakes,
+      Small cakes (canelés, madeleines, financiers)
     Frostings
       Buttercreams: American buttercream, French buttercream,
         Meringue buttercreams: Swiss meringue buttercream, Italian meringue buttercream
       Cream cheese frostings, Whipped creams, Ganache
-    Fillings: Curds, Custards & pastry creams, Mousses (Mousse cakes), Fruit fillings, Caramel, Ganache
+    Fillings: Curds, Custards & pastry creams, Mousses (Mousse cakes), Fruit fillings (Jams), Caramel, Ganache
     Glazes & syrups: Glazes, Simple syrups, Ganache
     Meringues: Pavlova, Macarons, Meringue cookies, Meringue buttercreams
     Pastries
@@ -25,23 +29,37 @@ The tree, top tags first (a tag under two parents is listed under each):
       Enriched doughs: Brioche, Babka
       Choux: Éclairs, Profiteroles, Cream puffs
       Shortcrust & sablé: Shortbread, Tart shells
+      Fried doughs (doughnuts, churros, beignets), Savory pastries
     Cookies: Macarons, Meringue cookies, Shortbread
     Brownies & bars
     Pies & tarts: Tart shells
     Breads
-      Yeast breads: Enriched doughs
-      Quick breads
+      Yeast breads: Enriched doughs, Pizza & flatbreads
+      Quick breads (muffins too)
     Sauces
+    Confections: Fudge & milk sweets (milk peda, burfi), Chocolates & truffles, Candies & brittles (toffee, nougat),
+      Marshmallows
+    Fruit desserts: Crumbles & cobblers (crisps too), Baked & poached fruit
+    Puddings & spoon desserts: Puddings (rice, bread, sticky toffee), Panna cotta & jellies, Soufflés,
+      Custards & pastry creams (crème brûlée, flan)
+    Frozen desserts: Ice cream, Sorbets, Semifreddo
+    Plated desserts (assembled to serve, such as crêpes Suzette)
+    Savory bakes: Savory pies & quiches (pot pies, galettes), Savory pastries (burekas, sausage rolls, empanadas,
+      samosas), Pizza & flatbreads (focaccia, pita, lahmacun), Crackers & savory biscuits
+    Mains: Pasta & noodles, Rice & grains, Stews & curries, Roasts
+    Soups
+    Salads
+    Starters & snacks (dips, spreads, fritters)
+    Sides (vegetables, potatoes)
+    Condiments & preserves (pickles, chutneys): Jams
+    Breakfast (eggs, granola, porridge): Crêpes & pancakes (waffles, blintzes)
 """
 
 # ruff: noqa: E501
 
 from dataclasses import dataclass
 
-__all__ = ['MIGRATION', 'STARTER_TAGS', 'StarterTag']
-
-MIGRATION = 29
-"""The migration that seeded the starter taxonomy: an export from before it gets the catch-up on import."""
+__all__ = ['BATCHES', 'STARTER_LINKS', 'STARTER_TAGS', 'StarterBatch', 'StarterTag']
 
 
 @dataclass(frozen=True)
@@ -54,12 +72,22 @@ class StarterTag:
     parents: tuple[str, ...] = ()
 
 
+@dataclass(frozen=True)
+class StarterBatch:
+    """The starter tags one migration seeded; `links` put a tag of an earlier batch under one of this batch's."""
+
+    migration: int
+    tags: tuple[StarterTag, ...]
+    links: tuple[tuple[str, str], ...] = ()
+    """(child key, parent key), beyond the parents the tags list themselves."""
+
+
 def _tag(key: str, id: str, name: str, *parents: str) -> StarterTag:
     return StarterTag(key, id, name, parents)
 
 
 # fmt: off
-STARTER_TAGS: tuple[StarterTag, ...] = (
+_FIRST: tuple[StarterTag, ...] = (
     # Cakes
     _tag('cakes', 'f13dce63-009e-44d5-a2bc-19d38d5bd0b1', 'Cakes'),
     _tag('layer_cakes', 'bf931166-4d60-417b-812a-3e4f3e55d684', 'Layer cakes', 'cakes'),
@@ -125,3 +153,69 @@ STARTER_TAGS: tuple[StarterTag, ...] = (
     _tag('sauces', 'e4a4a1d2-7b61-4c0e-9a51-6f1c2f5d8b37', 'Sauces'),
 )
 # fmt: on
+
+
+# fmt: off
+_SECOND: tuple[StarterTag, ...] = (
+    # Under the first batch's tags
+    _tag('small_cakes', '6859023c-b591-4579-a6ed-f10ba2d80827', 'Small cakes', 'cakes'),
+    _tag('fried_doughs', 'ff460205-98fc-4e13-84b2-e1de359b6e5f', 'Fried doughs', 'pastries'),
+    # Confections
+    _tag('confections', 'a241adae-6ad8-4d65-ada5-647fb8df29ab', 'Confections'),
+    _tag('fudge_milk_sweets', 'cf1faa1c-17c9-41e7-a4b2-74708bf18b81', 'Fudge & milk sweets', 'confections'),
+    _tag('chocolates_truffles', '9e62db2d-befc-4973-8c58-3fd21a26dd79', 'Chocolates & truffles', 'confections'),
+    _tag('candies_brittles', '7587131f-70f6-4374-b017-fca9f759836b', 'Candies & brittles', 'confections'),
+    _tag('marshmallows', 'ac64ef02-59da-4ecf-8af7-4f0198ddb7dd', 'Marshmallows', 'confections'),
+    # Fruit desserts
+    _tag('fruit_desserts', 'eeff699c-7ca1-486f-89ce-ddd2f905c3da', 'Fruit desserts'),
+    _tag('crumbles_cobblers', '6db0638a-72eb-489c-8789-591365a15312', 'Crumbles & cobblers', 'fruit_desserts'),
+    _tag('baked_poached_fruit', 'c2343cd2-9871-44db-9186-88d3cb75082c', 'Baked & poached fruit', 'fruit_desserts'),
+    # Puddings & spoon desserts (Custards & pastry creams joins it: `links`)
+    _tag('spoon_desserts', '50e85a93-d033-4908-b97d-30f5b79bfa8a', 'Puddings & spoon desserts'),
+    _tag('puddings', '2de22c87-a13c-4887-8a3b-df7aee8af39f', 'Puddings', 'spoon_desserts'),
+    _tag('panna_cotta_jellies', 'd36f96e1-8146-4786-8563-d1f5a3e549a0', 'Panna cotta & jellies', 'spoon_desserts'),
+    _tag('souffles', '666c7a6f-ffd3-4a24-81dc-87aae3c18296', 'Soufflés', 'spoon_desserts'),
+    # Frozen desserts
+    _tag('frozen_desserts', 'e444d93b-fb68-4e79-902a-606b2abc027b', 'Frozen desserts'),
+    _tag('ice_cream', '1084cf3d-ccf2-4593-9eec-4f4cda62096a', 'Ice cream', 'frozen_desserts'),
+    _tag('sorbets', 'a83f66cc-c62b-4b6b-a733-0f4dffacddbf', 'Sorbets', 'frozen_desserts'),
+    _tag('semifreddo', '6a165cbf-3172-479d-94ed-35083f08df6b', 'Semifreddo', 'frozen_desserts'),
+    _tag('plated_desserts', 'e4c1c8a1-ee8d-4334-b851-95392993c53e', 'Plated desserts'),
+    # Savory bakes
+    _tag('savory_bakes', '6827d2e9-89cd-436e-843c-1f1e625791e3', 'Savory bakes'),
+    _tag('savory_pies', '1483ac6a-8aed-4bd0-9d18-c9bdea7693a9', 'Savory pies & quiches', 'savory_bakes'),
+    _tag('savory_pastries', '8aa32ed9-630c-4247-8386-7bea32c12dfa', 'Savory pastries', 'savory_bakes', 'pastries'),
+    _tag('pizza_flatbreads', '3ab7c212-c1f6-4617-b4de-8e0c8fa28e78', 'Pizza & flatbreads', 'savory_bakes', 'yeast_breads'),
+    _tag('crackers', 'bdb68b5e-cd5c-4dc9-a9ae-3eade0925fd0', 'Crackers & savory biscuits', 'savory_bakes'),
+    # Mains
+    _tag('mains', '3e3e6ba7-4128-4957-8cd4-ee972dadf17e', 'Mains'),
+    _tag('pasta_noodles', '569f0f12-a149-464e-8d9c-580d66a0cc76', 'Pasta & noodles', 'mains'),
+    _tag('rice_grains', 'c309c252-46bb-4676-bc3c-0a22b11b4ef3', 'Rice & grains', 'mains'),
+    _tag('stews_curries', '1e2518d5-fe77-4df5-8f11-d5001a552cca', 'Stews & curries', 'mains'),
+    _tag('roasts', '37347d13-2386-45e7-af6e-12b0ed81659c', 'Roasts', 'mains'),
+    # The rest of the savory side, flat but for Jams
+    _tag('soups', '76212be8-5f8e-41a0-8418-90e092a4a933', 'Soups'),
+    _tag('salads', 'ec7637ad-b499-432f-9b72-e7ab1f7dc1c0', 'Salads'),
+    _tag('starters_snacks', '4bf34094-07c9-4ca0-9c09-242801998e0e', 'Starters & snacks'),
+    _tag('sides', 'ab0d4448-329c-4d9a-a53f-6a983e7ee814', 'Sides'),
+    _tag('condiments_preserves', 'fd07d9fa-404e-4d17-8237-579603b19281', 'Condiments & preserves'),
+    _tag('jams', '96d1a49e-cf98-42eb-b35a-b68e97a326bd', 'Jams', 'condiments_preserves', 'fruit_fillings'),
+    # Breakfast
+    _tag('breakfast', 'ef8af5e3-c6ae-4579-a398-0292c88ab1d9', 'Breakfast'),
+    _tag('crepes_pancakes', 'e2775783-7d5e-4d42-9009-1a1832ebb9e5', 'Crêpes & pancakes', 'breakfast'),
+)
+# fmt: on
+
+BATCHES: tuple[StarterBatch, ...] = (
+    StarterBatch(29, _FIRST),
+    StarterBatch(33, _SECOND, (('custards', 'spoon_desserts'),)),
+)
+"""Each batch with the migration that seeded it, in order: an export from before one gets its catch-up on import."""
+
+STARTER_TAGS: tuple[StarterTag, ...] = tuple(tag for batch in BATCHES for tag in batch.tags)
+"""Every starter tag, batch by batch."""
+
+STARTER_LINKS: tuple[tuple[str, str], ...] = tuple(
+    (tag.key, parent) for tag in STARTER_TAGS for parent in tag.parents
+) + tuple(link for batch in BATCHES for link in batch.links)
+"""Every link of the starter tree, as (child key, parent key)."""

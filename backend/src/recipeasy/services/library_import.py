@@ -27,6 +27,7 @@ import sqlite3
 import zipfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -181,7 +182,8 @@ SEED_CATCH_UP: Sequence[tuple[int, SeedCatchUp]] = (
     (17, _pour_seeded_liquids),
     (19, _seed_hebrew_names),
     (curated_seed.MIGRATION, curated_seed.seed_curated),  # the curated catalogue (#233)
-    (starter_tags.MIGRATION, tags_repo.seed_starter_tags),  # the starter taxonomy (#272)
+    # the starter taxonomy, batch by batch (#272, #497)
+    *((batch.migration, partial(tags_repo.seed_starter_tags, batch=batch)) for batch in starter_tags.BATCHES),
 )
 """Migrations after the export's schema that seeded catalogue data, as (migration number, its seed step).
 
@@ -275,7 +277,7 @@ def _own_tags(conn: sqlite3.Connection) -> int:
     """How many tags are not a starter tag exactly as seeded: the cook's own, or a starter tag they changed."""
     seeded = {entry.id: (entry.name, 'type') for entry in starter_tags.STARTER_TAGS}
     keys = {entry.key: entry.id for entry in starter_tags.STARTER_TAGS}
-    seeded_links = {(entry.id, keys[parent]) for entry in starter_tags.STARTER_TAGS for parent in entry.parents}
+    seeded_links = {(keys[child], keys[parent]) for child, parent in starter_tags.STARTER_LINKS}
     changed = {
         row['id']
         for row in conn.execute('SELECT id, name, kind FROM tag')

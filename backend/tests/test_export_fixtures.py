@@ -159,3 +159,26 @@ def test_a_fixture_from_before_shelves_imports_with_the_default_layout(imported)
     # v1 (schema 14) predates #285: `settings` has no `shelves`, so none is stored and the page shows its default.
     client, _, _ = imported
     assert get(client, '/api/settings/shelves') == {'order': [], 'hidden': []}
+
+
+def test_a_fixture_from_before_the_starter_taxonomy_gets_both_batches_beside_its_own_tags(imported):
+    # v1 (schema 14) predates #272 and #497: the seed catch-up adds both batches of starter tags, none named as its
+    # two tags (Picnic, an occasion, and Cake, a type: "cake" is not "cakes"), and links them as the tree lists.
+    client, _, _ = imported
+    tags = {tag['name']: tag for tag in get(client, '/api/tags')}
+    assert (tags['Picnic']['kind'], tags['Picnic']['parents']) == ('occasion', [])
+    assert (tags['Cake']['kind'], tags['Cake']['parents']) == ('type', [])
+    assert len(tags) == 2 + 53 + 37
+    name = {tag['id']: tag_name for tag_name, tag in tags.items()}
+
+    def parents(tag):
+        return [name[parent] for parent in tags[tag]['parents']]
+
+    # The second batch under the first's tags, and the first's Custards under the second's Puddings & spoon desserts.
+    assert parents('Small cakes') == ['Cakes']
+    assert parents('Savory pastries') == ['Pastries', 'Savory bakes']
+    assert parents('Pizza & flatbreads') == ['Savory bakes', 'Yeast breads']
+    assert parents('Jams') == ['Condiments & preserves', 'Fruit fillings']
+    assert parents('Custards & pastry creams') == ['Fillings', 'Puddings & spoon desserts']
+    assert parents('Crumbles & cobblers') == ['Fruit desserts']
+    assert parents('Soups') == parents('Breakfast') == []
