@@ -42,10 +42,11 @@ export function MenuButton({
   const menuId = useId();
   const shown = open && !disabled;
 
-  // Those shown: a line may be hidden at this width.
+  // Those shown: a line may be hidden at this width. Without checkVisibility (Safari before 17.4), at least
+  // a line its own styles hide.
   const entries = () =>
     [...(root.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])].filter(
-      (entry) => entry.checkVisibility?.() ?? true,
+      (entry) => entry.checkVisibility?.() ?? getComputedStyle(entry).display !== 'none',
     );
 
   useEffect(() => {
@@ -94,7 +95,9 @@ export function MenuButton({
     }
     const all = entries();
     const at = all.indexOf(document.activeElement as HTMLElement);
-    const go = (index: number) => all[(index + all.length) % all.length]?.focus();
+    // The menu is in sight already: a bar stuck to the screen's foot is not scrolled to.
+    const go = (index: number) =>
+      all[(index + all.length) % all.length]?.focus({ preventScroll: true });
     switch (event.key) {
       case 'ArrowDown':
         go(at + 1);

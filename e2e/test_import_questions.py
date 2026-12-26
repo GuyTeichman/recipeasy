@@ -118,14 +118,18 @@ def test_a_cook_answers_what_the_review_asks_and_saves_what_it_shows(page: Page,
 
     # The original over the page, at the line being worked on; nothing typed is lost by looking.
     place = page.evaluate('[scrollY, document.body.getBoundingClientRect().width]')
+
     # As a finger does: `click()` scrolls first, and the bar the button is in stays put however far that goes.
-    # "Show source" is in "More actions" (#485).
-    for target in (
-        page.get_by_role('button', name='More actions'),
-        page.get_by_role('menuitem', name='Show source'),
-    ):
+    # "Show source" is in "More actions" (#485); moving in it with the keys scrolls nothing either.
+    def tap(target):
         box = target.bounding_box()
         page.mouse.click(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
+
+    tap(page.get_by_role('button', name='More actions'))
+    for key in ('ArrowDown', 'End', 'Home', 'ArrowUp'):
+        page.keyboard.press(key)
+    assert page.evaluate('[scrollY, document.body.getBoundingClientRect().width]') == place
+    tap(page.get_by_role('menuitem', name='Show source'))
     sheet = page.get_by_role('dialog', name='Original')
     expect(sheet.get_by_role('button', name='Close')).to_be_focused()
     expect(sheet.locator('mark')).to_have_text('lemon juice, half a cup')

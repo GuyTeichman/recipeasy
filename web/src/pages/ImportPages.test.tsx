@@ -1520,6 +1520,10 @@ describe('saving progress on the import review (#220)', () => {
     waiting = true;
     discardChanges();
     const pressed = await screen.findByRole('button', { name: 'Discarding changes…' });
+    // Heard too, as the button is off.
+    expect(
+      screen.getByText('Discarding changes…', { selector: '[role="status"]' }),
+    ).toBeInTheDocument();
     expect(pressed).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Save draft' })).toBeDisabled();
     expect(screen.getByLabelText('Title').closest('[inert]')).not.toBeNull();

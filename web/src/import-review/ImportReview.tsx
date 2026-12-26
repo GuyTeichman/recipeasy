@@ -727,6 +727,10 @@ export function ImportReview({
                     >
                       <span aria-hidden="true">⋯</span>
                     </MenuButton>
+                    {/* Said, as the button is off meanwhile: there from the start, so that it is heard. */}
+                    <span role="status" className="sr-only">
+                      {restarting && 'Discarding changes…'}
+                    </span>
                   </>
                 )
               }
