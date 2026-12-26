@@ -950,14 +950,29 @@ def sponge_site(request: httpx.Request) -> httpx.Response:
 def test_a_pages_steps_get_suggested_inputs_for_the_cook_to_confirm(app, client):
     app.state.fetch_page = fake_fetch(handler=sponge_site)
     job = client.post('/api/imports/url', json={'url': 'https://example.com/sponge'}).json()
+
+    def follows(step: int) -> dict:
+        reason = f'follows on from step {step + 1}'
+        return {'lines': [], 'steps': [step], 'mention': '', 'portion': None, 'confidence': 'low', 'reason': reason}
+
     assert [step['suggested_inputs'] for step in job['draft']['steps']] == [
         [
-            {'lines': [0], 'steps': [], 'mention': 'butter', 'portion': None, 'confidence': 'high'},
-            {'lines': [1], 'steps': [], 'mention': 'eggs', 'portion': '½', 'confidence': 'high'},
+            {'lines': [0], 'steps': [], 'mention': 'butter', 'portion': None, 'confidence': 'high', 'reason': 'named'},
+            {'lines': [1], 'steps': [], 'mention': 'eggs', 'portion': '½', 'confidence': 'high', 'reason': 'named'},
         ],
-        # Two sugars: the cook picks one, or neither.
-        [{'lines': [2, 3], 'steps': [], 'mention': 'sugar', 'portion': None, 'confidence': 'low'}],
-        [],
+        # Two sugars, neither used yet: the first in the list (#484), offered at medium for the cook to confirm.
+        [
+            {
+                'lines': [2],
+                'steps': [],
+                'mention': 'sugar',
+                'portion': None,
+                'confidence': 'medium',
+                'reason': 'first unused sugar',
+            },
+            follows(0),
+        ],
+        [follows(1)],
     ]
     # Nothing is an input until the cook confirms it: saving the reviewed form takes the inputs it sends.
     body = {

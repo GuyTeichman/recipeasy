@@ -22,10 +22,12 @@ A suggestion is only ever offered, never saved on its own, and it claims no more
   "the other half of the butter", an amount ("2 tbsp of the butter") or a line named twice in the step ("half the
   butter … then the rest", also through a name it shares) suggest the line with no portion: the whole, or
   whatever is left.
+- **Hebrew prefixes** (#484). A word with "and", "the" and the like written onto it (והקקאו, "and the cocoa") is read
+  whole first, then without the prefix; a ה is its "the". A Hebrew name's noun is its first word (שמנת מתוקה, a
+  cream), so that is the word that names it less surely.
 
-**Not suggested:** an earlier step's output ("add to the egg mixture"). Which step made "the egg mixture" cannot be
-read reliably from the words, so that link is left to the cook, or to a model that read the whole recipe (#230):
-the steps it suggests are kept beside the lines found here.
+**Order.** Words alone cannot say which of two sugars a step takes, or which step made "the egg mixture": the
+order rules (`step_order`, #484) settle that afterwards, from the recipe's order, and say why of each suggestion.
 
 Pure and bounded: one pass over each step's words, looking up only names that start with the word at hand; a
 fraction is looked for in at most `_PORTION_WINDOW` characters before a name.
@@ -37,6 +39,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from recipeasy.domain import step_order
 from recipeasy.domain.draft import MAX_CHOICES, MAX_NAME, MAX_SUGGESTIONS
 from recipeasy.domain.ingredient_matching import (
     HARMLESS_MODIFIERS,
@@ -44,6 +47,7 @@ from recipeasy.domain.ingredient_matching import (
     CatalogueEntry,
     fold,
     hebrew_forms,
+    hebrew_unprefixed,
     name_forms,
 )
 
@@ -194,7 +198,9 @@ class StepInputSuggester:
         for shorter in (without_preparation, without_modifiers):
             if shorter and shorter != folded:
                 self._add(index, shorter, MEDIUM)
-        head = words[-1]
+        # The noun of a name, alone and less surely: its last word in English ("caster sugar" as "sugar"), its first
+        # in Hebrew, which puts the noun first (שמנת מתוקה, a cream, as שמנת; #484).
+        head = words[0] if _is_hebrew(words[0]) else words[-1]
         if len(words) > 1 and len(head) >= 3 and not head.isdigit() and head not in MADE_WORDS:
             self._add(index, head, MEDIUM)
 
@@ -211,9 +217,20 @@ class StepInputSuggester:
                 found[index] = confidence
             self._lengths.setdefault(key[0], set()).add(len(key))
 
-    def _lookup(self, tokens: list[_Token], at: int) -> tuple[int, dict[int, str]] | None:
-        """The longest name starting at word `at` (side by side words only), with the lines it names."""
-        first = tokens[at].word
+    def _lookup(self, tokens: list[_Token], at: int) -> tuple[int, dict[int, str], bool] | None:
+        """The longest name starting at word `at` (side by side words only), with the lines it names, and whether a
+        Hebrew "the" was written onto its first word (#484): a word is read whole first, then without its prefix."""
+        hit = self._lookup_as(tokens, at, tokens[at].word)
+        if hit is not None:
+            return (*hit, False)
+        for prefix, bare in hebrew_unprefixed(tokens[at].word):
+            hit = self._lookup_as(tokens, at, bare)
+            if hit is not None:
+                return (*hit, 'ה' in prefix)
+        return None
+
+    def _lookup_as(self, tokens: list[_Token], at: int, first: str) -> tuple[int, dict[int, str]] | None:
+        """As `_lookup`, the first word read as `first`."""
         lengths = set(self._lengths.get(first, ()))
         for form in (name_forms(first) | hebrew_forms(first)) - {first}:
             if 1 in self._lengths.get(form, ()):
@@ -222,7 +239,7 @@ class StepInputSuggester:
             end = at + length
             if end > len(tokens) or not all(_joined(tokens[k].gap_after) for k in range(at, end - 1)):
                 continue
-            words = tuple(token.word for token in tokens[at:end])
+            words = (first, *(token.word for token in tokens[at + 1 : end]))
             for last in name_forms(words[-1]):
                 found = self._names.get((*words[:-1], last))
                 if found:
@@ -246,18 +263,25 @@ class StepInputSuggester:
             if hit is None:
                 at += 1
                 continue
-            length, found = hit
+            length, found, the = hit
             first, last = tokens[at], tokens[at + length - 1]
             previous = tokens[at - 1] if at > 0 and _joined(tokens[at - 1].gap_after) else None
             at += length
             following = tokens[at].word if at < len(tokens) and _joined(last.gap_after) else None
-            led = previous is not None and previous.word in _DETERMINERS  # not "lightly flour a surface"
+            # Not "lightly flour a surface"; a Hebrew ה written onto the name is its "the" (החמאה, "the butter").
+            led = the or (previous is not None and previous.word in _DETERMINERS)
             if first.sentence_start or following in MADE_WORDS or (following in _OBJECT_WORDS and not led):
                 continue
             # A name taken less surely, right after a word that may make it something else: "lemon juice" is not
             # the orange juice, "cocoa powder" not the baking powder.
             unsure = any(level != HIGH for level in found.values())
-            if unsure and previous is not None and not previous.sentence_start and not _leads(previous.word):
+            if (
+                unsure
+                and not the
+                and previous is not None
+                and not previous.sentence_start
+                and not _leads(previous.word)
+            ):
                 continue
             if len(found) > MAX_CHOICES:
                 continue
@@ -278,6 +302,10 @@ class StepInputSuggester:
         ]
 
 
+def _is_hebrew(word: str) -> bool:
+    return '\u05d0' <= word[:1] <= '\u05ea'
+
+
 def _leads(word: str) -> bool:
     """Whether `word` may stand right before a name taken less surely (see `_LEAD_WORDS`)."""
     return word in _LEAD_WORDS or word in HARMLESS_MODIFIERS or word.isdigit()
@@ -296,14 +324,10 @@ def _portion(text: str, start: int) -> str | None:
 
 
 def suggest_step_inputs(draft: dict[str, Any], catalogue: Iterable[CatalogueEntry]) -> dict[str, Any]:
-    """Fill in every step's line suggestions from its text, against the draft's lines; return the draft.
-
-    Earlier steps a model suggested (#230) are kept, after the lines: words alone never suggest a step.
-    """
+    """Fill in every step's suggestions afresh: the lines its text names, settled by the recipe's order with the
+    earlier steps it seems to use (`step_order`, #484); return the draft."""
     suggester = StepInputSuggester(draft.get('lines', []), catalogue)
     for step in draft.get('steps', []):
-        kept = [suggestion for suggestion in step.get('suggested_inputs', []) if suggestion.get('steps')]
-        found = suggester.suggest(step.get('text') or '')[: max(0, MAX_SUGGESTIONS - len(kept))]
         step['suggested_inputs'] = [
             {
                 'lines': list(s.lines),
@@ -311,7 +335,8 @@ def suggest_step_inputs(draft: dict[str, Any], catalogue: Iterable[CatalogueEntr
                 'mention': s.mention,
                 'portion': s.portion,
                 'confidence': s.confidence,
+                'reason': None,
             }
-            for s in found
-        ] + kept
-    return draft
+            for s in suggester.suggest(step.get('text') or '')
+        ]
+    return step_order.order_suggestions(draft)

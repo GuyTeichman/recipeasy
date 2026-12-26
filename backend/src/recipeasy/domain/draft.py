@@ -296,6 +296,12 @@ class DraftSuggestedInput(_Part):
         default=None, description='A fraction of the input the text says it uses ("half the butter"); null: the whole'
     )
     confidence: Level = Field(default='high', description='`low` for a choice between lines')
+    # Optional (#484): a draft stored before it reads with none.
+    reason: _NameItem | None = Field(
+        default=None,
+        description='Why it was suggested, in the app\'s own words ("named", "follows on from step 3", "first unused '
+        'sugar"); null if it does not say',
+    )
 
 
 class DraftPortion(_Part):
