@@ -130,6 +130,21 @@ const changes = (calls: Call[]) =>
 
 const ingredient = (n: number) => screen.getByRole('listitem', { name: `Ingredient ${n}` });
 
+/** "Discard changes" in the review's "More actions" menu, opened for it (#485). */
+function discardItem() {
+  const more = screen.getByRole('button', { name: 'More actions' });
+  if (more.getAttribute('aria-expanded') !== 'true') fireEvent.click(more);
+  return screen.getByRole('menuitem', { name: /^Discard changes/ });
+}
+const discardChanges = () => fireEvent.click(discardItem());
+/** Whether there is something to discard; the menu is closed again. */
+function canDiscard() {
+  const item = discardItem();
+  const can = item.getAttribute('aria-disabled') !== 'true';
+  fireEvent.keyDown(item, { key: 'Escape' });
+  return can;
+}
+
 describe('a review whose lists or import fail to load again', () => {
   it('keeps what was typed when every background reload fails', async () => {
     fakeApi(reviewRoutes());
@@ -1408,29 +1423,29 @@ describe('saving progress on the import review (#220)', () => {
 
     // Nothing to discard on opening.
     const title = await screen.findByLabelText('Title');
-    expect(screen.queryByRole('button', { name: 'Discard changes' })).toBeNull();
+    expect(canDiscard()).toBe(false);
     fireEvent.change(title, { target: { value: 'Test oat bars, chewy' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
     expect(await screen.findByText('Draft saved. The import stays in review.')).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Discard changes' })).toBeNull();
+    expect(canDiscard()).toBe(false);
 
     // A mistake after the save: a new title and a pick for the tied line.
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Oops' } });
     fireEvent.click(within(ingredient(2)).getByRole('button', { name: 'Pâte' }));
     // Asked first: staying keeps the form as it is.
-    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
+    discardChanges();
     expect(confirm).toHaveBeenCalledWith(DISCARD_CHANGES_QUESTION);
     expect(screen.getByLabelText('Title')).toHaveValue('Oops');
 
     confirm.mockReturnValue(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
+    discardChanges();
     // Back to the draft as saved: its title, and the tied line still asked.
     await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue('Test oat bars, chewy'));
     expect(within(ingredient(2)).getByRole('button', { name: 'Pâte' })).toBeInTheDocument();
     expect(within(ingredient(2)).getByRole('button', { name: 'Pâté' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Discard changes' })).toBeNull();
-    // The button pressed is gone: focus starts at the top.
+    // The review started afresh: focus starts at the top.
     expect(screen.getByRole('heading', { name: 'Review the import' })).toHaveFocus();
+    expect(canDiscard()).toBe(false);
     // The import is still there, and nothing was deleted or saved as a recipe.
     expect(screen.getByRole('button', { name: 'Discard import' })).toBeInTheDocument();
     expect(calls.some((c) => c.method === 'DELETE' || c.path === '/api/imports/j1/save')).toBe(
@@ -1465,7 +1480,7 @@ describe('saving progress on the import review (#220)', () => {
     renderApp('/imports/j1');
     fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Oops' } });
     elsewhere = true;
-    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
+    discardChanges();
     await waitFor(() =>
       expect(screen.getByLabelText('Title')).toHaveValue('Test oat bars, from the other tab'),
     );
@@ -1496,17 +1511,15 @@ describe('saving progress on the import review (#220)', () => {
 
     // While the draft is being saved, it cannot be discarded.
     fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
-    expect(screen.getByRole('button', { name: 'Discard changes' })).toBeDisabled();
+    expect(canDiscard()).toBe(false);
     await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
     putGive([503, { detail: 'down' }]);
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Discard changes' })).toBeEnabled(),
-    );
+    await waitFor(() => expect(canDiscard()).toBe(true));
 
     // While the saved draft is fetched: said, and nothing can be typed, saved or discarded again.
     waiting = true;
-    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
-    const pressed = await screen.findByRole('button', { name: 'Discarding…' });
+    discardChanges();
+    const pressed = await screen.findByRole('button', { name: 'Discarding changes…' });
     expect(pressed).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Save draft' })).toBeDisabled();
     expect(screen.getByLabelText('Title').closest('[inert]')).not.toBeNull();
@@ -1515,7 +1528,8 @@ describe('saving progress on the import review (#220)', () => {
     give([200, job()]);
     await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue('Test oat bars'));
     expect(screen.getByLabelText('Title').closest('[inert]')).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Discard(ing…| changes)$/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'More actions' })).toBeEnabled();
+    expect(canDiscard()).toBe(false);
   });
 
   it('goes back to the draft last had here without asking the server while offline (#485)', async () => {
@@ -1533,7 +1547,7 @@ describe('saving progress on the import review (#220)', () => {
 
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     const before = calls.filter((c) => c.path === '/api/imports/j1').length;
-    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
+    discardChanges();
     await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue('Saved title'));
     expect(calls.filter((c) => c.path === '/api/imports/j1').length).toBe(before);
   });
@@ -1554,9 +1568,9 @@ describe('saving progress on the import review (#220)', () => {
 
     down = true;
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Oops' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
+    discardChanges();
     await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue('Saved title'));
-    expect(screen.queryByRole('button', { name: 'Discard changes' })).toBeNull();
+    expect(canDiscard()).toBe(false);
   });
 
   it('stops saying progress is saved once the form changes again', async () => {

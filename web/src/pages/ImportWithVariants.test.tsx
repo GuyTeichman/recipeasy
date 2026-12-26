@@ -421,7 +421,8 @@ describe('the recipe’s own review', () => {
     imports = IMPORTS;
     await queryClient.invalidateQueries({ queryKey: getListImportsQueryKey() });
     expect(await screen.findByText(/^Variants were found with this recipe/)).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Discard changes/ }));
     expect(
       await screen.findByRole('heading', { name: 'Variants found with it (2)' }),
     ).toBeVisible();

@@ -479,3 +479,32 @@
 .model-reading > :last-child {
   margin-bottom: 0;
 }
+
+/* The review's "More actions" (#485) opens above the bar it is in, which sits at the foot of the screen. */
+.form-actions .menu-list {
+  top: auto;
+  bottom: calc(100% + 0.25rem);
+}
+
+/* Its lines are a menu's, not the form's buttons. */
+.import-form .recipe-form .form-actions .menu-item {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding-inline: 1rem;
+  border: none;
+  border-radius: 0;
+  background: none;
+}
+
+.import-form .recipe-form .form-actions .menu-item:hover,
+.import-form .recipe-form .form-actions .menu-item:focus {
+  background: var(--paper);
+}
+
+/* Beside the form there, as the original is (above). */
+@media (min-width: 64rem) {
+  .import-form .recipe-form .form-actions .menu-item.show-original {
+    display: none;
+  }
+}

@@ -61,6 +61,7 @@ import { IMPORT_CHANGED, useSaveProgress } from './useSaveProgress';
 import { useStepPhotos } from './useStepPhotos';
 import { SaveAsVariant, VARIANT_SAVE_ID } from './VariantSave';
 import { isolated } from '../text';
+import { MenuButton } from '../recipe/Menu';
 import { SubRecipeVariantSelect } from '../variant/SubRecipeVariantSelect';
 import { useVariantNames } from '../variant/useVariantNames';
 
@@ -419,6 +420,12 @@ export function ImportReview({
     setRestarting(true);
     await onRestart();
   };
+  // Listed always, so that the bar does not change; usable only while something is unsaved.
+  const discardHint = !unsaved
+    ? 'Nothing changed since it was saved'
+    : photosHeld || discarding
+      ? 'Wait until this is done'
+      : undefined;
   const leave = async () => {
     if (back !== null) await navigate(back);
   };
@@ -680,9 +687,12 @@ export function ImportReview({
                 />
               )}
               beforeSubmit={
-                <button type="button" className="show-original" onClick={showOriginal}>
-                  Show source
-                </button>
+                // Where the bar is short (#485), it is in "More actions".
+                grouped && (
+                  <button type="button" className="show-original" onClick={showOriginal}>
+                    Show source
+                  </button>
+                )
               }
               cancel={
                 !grouped && (
@@ -694,17 +704,29 @@ export function ImportReview({
                     >
                       {progress.saving ? 'Saving…' : 'Save draft'}
                     </button>
-                    {/* Only while there is something to discard; a lesser button than saving it. */}
-                    {unsaved && (
-                      <button
-                        type="button"
-                        className="link-button"
-                        disabled={photosHeld || discarding || restarting}
-                        onClick={() => void discardChanges()}
-                      >
-                        {restarting ? 'Discarding…' : 'Discard changes'}
-                      </button>
-                    )}
+                    {/* What is used less, kept off the bar so that it keeps one row (#485). */}
+                    <MenuButton
+                      label={restarting ? 'Discarding changes…' : 'More actions'}
+                      disabled={restarting}
+                      items={[
+                        {
+                          key: 'source',
+                          label: 'Show source',
+                          // Beside the form where it is wide enough: there it is in sight already.
+                          className: 'show-original',
+                          onSelect: showOriginal,
+                        },
+                        {
+                          key: 'discard',
+                          label: 'Discard changes',
+                          disabled: discardHint !== undefined,
+                          hint: discardHint,
+                          onSelect: () => void discardChanges(),
+                        },
+                      ]}
+                    >
+                      <span aria-hidden="true">⋯</span>
+                    </MenuButton>
                   </>
                 )
               }

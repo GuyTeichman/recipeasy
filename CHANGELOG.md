@@ -9,7 +9,7 @@ All notable changes to this project are documented here. The format follows
 ### Added
 - An ingredient line's "⋯" has "Add a line above" and "Add a line below" (#483), in the recipe form, an import's review and the variant editor: the new line goes right there, in the same group, with the cursor in its amount, and each step keeps the lines it uses. In a variant it is saved in that place too.
 ### Changed
-- The import review's "Keep for later" is now "Save draft" (#485), and "Discard changes" beside it, shown while something is not saved, asks first and brings the review back to the draft as last saved. "Discard import" still deletes the whole import. On a phone, "Original", which opens what was imported, is now "Show source", so that beside "Discard changes" it does not read as going back to the original.
+- The import review's "Keep for later" is now "Save draft" (#485), and its bar keeps one row: "Save recipe", "Save draft" and "⋯" (More actions). In "⋯", "Discard changes", usable while something is not saved, asks first and brings the review back to the draft as last saved; "Discard import" still deletes the whole import. On a phone "⋯" also has "Show source", once the "Original" button, which opens what was imported.
 - Search grouped by recipe (#341) lists a recipe's variants that matched, then "2 more variants that don't match", which shows the others; the count is then of recipes.
 - On the Recipes page a recipe's cards sit together, the original first and then its variants by name (#385), on the shelves, a tag's page and the list. Each variant keeps its own card; the original stays where it sorts (newest first on the shelves, by name in the list), and a variant on a shelf without its original sorts by itself.
 

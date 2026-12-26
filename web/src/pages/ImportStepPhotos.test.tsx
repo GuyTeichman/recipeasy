@@ -294,12 +294,19 @@ describe('step photos an import suggests (#310)', () => {
     const accept = later();
     open({ 'POST /api/imports/j1/step-photos/p-whisk/accept': () => accept.answer });
     fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Typed' } });
-    const discard = screen.getByRole('button', { name: 'Discard changes' });
-    expect(discard).toBeEnabled();
     click('Use photo 1 of step 1');
-    await waitFor(() => expect(discard).toBeDisabled());
+    click('More actions');
+    const discard = screen.getByRole('menuitem', { name: /^Discard changes/ });
+    await waitFor(() => expect(discard).toHaveAttribute('aria-disabled', 'true'));
+    expect(discard).toHaveTextContent('Wait until this is done');
     accept.give([200, job([{ ...WHISK, accepted: true }, BAKE])]);
-    await waitFor(() => expect(discard).toBeEnabled());
+    // Focus goes to the photo's step once it is done, which closes the menu.
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    click('More actions');
+    expect(screen.getByRole('menuitem', { name: 'Discard changes' })).toHaveAttribute(
+      'aria-disabled',
+      'false',
+    );
   });
 
   it('holds the dish photo while a step photo is changed', async () => {

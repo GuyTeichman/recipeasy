@@ -12,6 +12,8 @@ export interface MenuItem {
   /** Shown greyed, reachable, doing nothing; `hint` says why. */
   disabled?: boolean;
   hint?: string;
+  /** For a line the page's own styles show only at some widths. */
+  className?: string;
 }
 
 /**
@@ -40,17 +42,23 @@ export function MenuButton({
   const menuId = useId();
   const shown = open && !disabled;
 
-  const entries = () => [
-    ...(root.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? []),
-  ];
+  // Those shown: a line may be hidden at this width.
+  const entries = () =>
+    [...(root.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])].filter(
+      (entry) => entry.checkVisibility?.() ?? true,
+    );
 
   useEffect(() => {
     if (!shown) return;
-    // All of it, not only the line focused; absent in jsdom.
-    root.current?.querySelector('[role="menu"]')?.scrollIntoView?.({ block: 'nearest' });
+    // All of it, not only the line focused; absent in jsdom. Only when some of it is out of sight: in a
+    // bar that sticks to the screen's foot the page would be scrolled to where the bar would be unstuck.
+    const menu = root.current?.querySelector('[role="menu"]');
+    const box = menu?.getBoundingClientRect();
+    if (box && (box.top < 0 || box.bottom > window.innerHeight))
+      menu?.scrollIntoView?.({ block: 'nearest' });
     const all = entries();
     const current = all.find((entry) => entry.getAttribute('aria-checked') === 'true');
-    (startAt === 'last' ? all.at(-1) : (current ?? all[0]))?.focus();
+    (startAt === 'last' ? all.at(-1) : (current ?? all[0]))?.focus({ preventScroll: true });
   }, [shown, startAt]);
 
   useEffect(() => {
@@ -72,7 +80,8 @@ export function MenuButton({
   };
   const close = () => {
     setOpen(false);
-    button.current?.focus();
+    // In sight when it was opened: a bar stuck to the screen's foot is not scrolled to.
+    button.current?.focus({ preventScroll: true });
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -155,7 +164,13 @@ function Entry({ item, onChosen }: { item: MenuItem; onChosen: () => void }) {
   );
   if (item.to !== undefined && !item.disabled) {
     return (
-      <Link role="menuitem" tabIndex={-1} className="menu-item" to={item.to} onClick={onChosen}>
+      <Link
+        role="menuitem"
+        tabIndex={-1}
+        className={['menu-item', item.className].filter(Boolean).join(' ')}
+        to={item.to}
+        onClick={onChosen}
+      >
         {text}
       </Link>
     );
@@ -167,7 +182,7 @@ function Entry({ item, onChosen }: { item: MenuItem; onChosen: () => void }) {
       aria-checked={radio ? item.checked : undefined}
       aria-disabled={item.disabled}
       tabIndex={-1}
-      className="menu-item"
+      className={['menu-item', item.className].filter(Boolean).join(' ')}
       onClick={() => {
         if (item.disabled) return;
         // Focus first goes back to the button; an action that opens something then takes it there.

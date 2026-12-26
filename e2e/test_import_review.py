@@ -32,10 +32,17 @@ def test_an_amount_edited_in_review_is_the_amount_the_recipe_page_shows(page: Pa
     butter.get_by_label('Amount').fill('240 g')
 
     # Saved as a draft (#485): nothing is left unsaved, and it is there after a reload.
-    expect(page.get_by_role('button', name='Discard changes')).to_be_visible()
+    more = page.get_by_role('button', name='More actions')
+    discard = page.get_by_role('menuitem', name=re.compile('^Discard changes'))
+    more.click()
+    expect(discard).to_have_attribute('aria-disabled', 'false')
+    page.keyboard.press('Escape')
+    expect(more).to_be_focused()
     page.get_by_role('button', name='Save draft').click()
     expect(page.get_by_text('Draft saved')).to_be_visible()
-    expect(page.get_by_role('button', name='Discard changes')).to_have_count(0)
+    more.click()
+    expect(discard).to_have_attribute('aria-disabled', 'true')
+    page.keyboard.press('Escape')
     page.reload()
     expect(edit_line(page, 1).get_by_label('Amount')).to_have_value('240 g')
 
@@ -44,10 +51,13 @@ def test_an_amount_edited_in_review_is_the_amount_the_recipe_page_shows(page: Pa
     page.get_by_label('Title').fill('Invented almond slip')
     questions = []
     page.on('dialog', lambda dialog: (questions.append(dialog.message), dialog.accept()))
-    page.get_by_role('button', name='Discard changes').click()
+    more.click()
+    discard.click()
     expect(page.get_by_label('Title')).to_have_value('Invented almond shortcake')
     expect(edit_line(page, 1).get_by_label('Amount')).to_have_value('240 g')
-    expect(page.get_by_role('button', name='Discard changes')).to_have_count(0)
+    more.click()
+    expect(discard).to_have_attribute('aria-disabled', 'true')
+    page.keyboard.press('Escape')
     assert questions == ['Discard your changes? The review goes back to the draft as last saved.']
     page.get_by_role('button', name='Save recipe').click()
 

@@ -378,9 +378,11 @@ describe('a review that asks only what it must (#376)', () => {
     open();
     await screen.findByLabelText('Title');
     fireEvent.focus(button(3, 'Use 2'));
-    const opener = screen.getByRole('button', { name: 'Show source' });
+    // In "More actions" (#485): focus is given back to that button.
+    const opener = screen.getByRole('button', { name: 'More actions' });
     opener.focus();
     fireEvent.click(opener);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Show source' }));
     const sheet = screen.getByRole('dialog', { name: 'Original' });
     expect(document.documentElement.style.overflow).toBe('hidden');
     expect(within(sheet).getByRole('button', { name: 'Close' })).toHaveFocus();
