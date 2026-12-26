@@ -9,6 +9,7 @@ is skipped unless restic is on PATH.
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 from datetime import UTC, datetime, timedelta
@@ -456,13 +457,24 @@ def test_a_real_restic_upload_restores_into_a_working_data_dir(data_dir, backup_
     assert backups.run() is True
     assert backups.status()['offsite']['state'] == 'ok', backups.status()['offsite']
 
+    # Only the snapshot's own folder, not the full path above it: restored on Windows, a folder of that path such as
+    # C:\Users comes back with its permissions, which forbid setting its timestamp, and restic then exits with an
+    # error. pytest's temp dir is under C:\Users unless TMP says otherwise, so the test failed run alone there (#490).
+    listed = subprocess.run(
+        [shutil.which('restic'), 'snapshots', 'latest', '--json'], env=env, check=True, capture_output=True, text=True
+    )
+    [snapshot] = json.loads(listed.stdout)
+    [uploaded] = snapshot['paths']
+    assert Path(uploaded).parent == backup_dir
+    # restic names a Windows path C:\a\b as /C/a/b.
+    folder = re.sub(r'^([A-Za-z]):', r'/\1', uploaded).replace('\\', '/')
     target = tmp_path / 'from-restic'
     subprocess.run(
-        [shutil.which('restic'), 'restore', 'latest', '--target', str(target)],
+        [shutil.which('restic'), 'restore', f'latest:{folder}', '--target', str(target)],
         env=env,
         check=True,
         capture_output=True,
     )
-    manifest = next(target.rglob('MANIFEST.json'))
-    result = backup.restore(manifest.parent, tmp_path / 'restored')
+    manifest = target / 'MANIFEST.json'
+    result = backup.restore(target, tmp_path / 'restored')
     assert result.counts == json.loads(manifest.read_text(encoding='utf-8'))['counts']
