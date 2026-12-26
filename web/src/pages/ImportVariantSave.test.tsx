@@ -379,7 +379,7 @@ it('changes nothing for an import without variants', async () => {
   await screen.findByRole('heading', { name: 'Review the import' });
   expect(section()).not.toHaveAttribute('open');
   const actions = screen.getByRole('button', { name: 'Save recipe' }).parentElement!;
-  expect(actions).toHaveTextContent(/^OriginalSave recipeSave draft$/);
+  expect(actions).toHaveTextContent(/^Show sourceSave recipeSave draft$/);
   expect(within(actions).queryByRole('button', { name: 'Discard import' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Discard import' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Save recipe' })).toHaveClass('primary');

@@ -378,7 +378,7 @@ describe('a review that asks only what it must (#376)', () => {
     open();
     await screen.findByLabelText('Title');
     fireEvent.focus(button(3, 'Use 2'));
-    const opener = screen.getByRole('button', { name: 'Original' });
+    const opener = screen.getByRole('button', { name: 'Show source' });
     opener.focus();
     fireEvent.click(opener);
     const sheet = screen.getByRole('dialog', { name: 'Original' });

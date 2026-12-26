@@ -117,7 +117,7 @@ def test_a_cook_answers_what_the_review_asks_and_saves_what_it_shows(page: Page,
     expect(lemon.get_by_label('Amount')).to_be_focused()
 
     # The original over the page, at the line being worked on; nothing typed is lost by looking.
-    original = page.get_by_role('button', name='Original')
+    original = page.get_by_role('button', name='Show source')
     place = page.evaluate('[scrollY, document.body.getBoundingClientRect().width]')
     # As a finger does: `click()` scrolls first, and the bar the button is in stays put however far that goes.
     box = original.bounding_box()

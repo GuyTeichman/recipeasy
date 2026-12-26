@@ -681,7 +681,7 @@ export function ImportReview({
               )}
               beforeSubmit={
                 <button type="button" className="show-original" onClick={showOriginal}>
-                  Original
+                  Show source
                 </button>
               }
               cancel={

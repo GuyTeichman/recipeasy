@@ -7,7 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
-- The import review's "Keep for later" is now "Save draft" (#485), and "Discard changes" beside it, shown while something is not saved, asks first and brings the review back to the draft as last saved. "Discard import" still deletes the whole import.
+- The import review's "Keep for later" is now "Save draft" (#485), and "Discard changes" beside it, shown while something is not saved, asks first and brings the review back to the draft as last saved. "Discard import" still deletes the whole import. On a phone, "Original", which opens what was imported, is now "Show source", so that beside "Discard changes" it does not read as going back to the original.
 
 ## [0.8.0] - 2026-12-25
 

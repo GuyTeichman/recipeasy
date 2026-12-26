@@ -26,7 +26,7 @@ def test_a_page_with_no_text_still_opens_its_review(page: Page, server):
     job_id = page.url.rsplit('/', 1)[-1]
     served = server.api.get(f'/api/imports/{job_id}/text')
     assert (served.status_code, served.text) == (200, '')
-    page.get_by_role('button', name='Original').click()
+    page.get_by_role('button', name='Show source').click()
     original = page.get_by_role('dialog', name='Original')
     expect(original.get_by_text('No readable text on this page.')).to_be_visible()
     expect(page.get_by_label('The original’s text')).to_have_count(0)
