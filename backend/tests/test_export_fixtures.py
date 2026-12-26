@@ -181,4 +181,4 @@ def test_a_fixture_from_before_the_starter_taxonomy_gets_both_batches_beside_its
     assert parents('Jams') == ['Condiments & preserves', 'Fruit fillings']
     assert parents('Custards & pastry creams') == ['Fillings', 'Puddings & spoon desserts']
     assert parents('Crumbles & cobblers') == ['Fruit desserts']
-    assert parents('Soups') == parents('Breakfast') == []
+    assert parents('Soups') == parents('Breakfast') == parents('Crêpes & pancakes') == []

@@ -7,7 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
-- 37 more built-in categories (#497), sweet and savory: Confections (fudge and milk sweets, chocolates, candies, marshmallows), Fruit desserts (crumbles and cobblers, baked and poached fruit), Puddings & spoon desserts, Frozen desserts, Plated desserts, Small cakes under Cakes, Fried doughs under Pastries, and Savory bakes, Mains, Soups, Salads, Starters & snacks, Sides, Condiments & preserves and Breakfast. Your own tags come first: a name you already use is skipped, nothing is linked to your tags or to a built-in one you renamed, and no recipe is retagged. They show in the tag picker and on Categories & tags, are offered by "Suggest tags", and come with a restored older export too.
+- 37 more built-in categories (#497), sweet and savory: Confections (fudge and milk sweets, chocolates, candies, marshmallows), Fruit desserts (crumbles and cobblers, baked and poached fruit), Puddings & spoon desserts, Frozen desserts, Plated desserts, Small cakes under Cakes, Fried doughs under Pastries, and Savory bakes, Mains, Soups, Salads, Starters & snacks, Sides, Condiments & preserves, Breakfast and Crêpes & pancakes. Your own tags come first: a name you already use is skipped, nothing is linked to your tags or to a built-in one you renamed, and no recipe is retagged. They show in the tag picker and on Categories & tags, are offered by "Suggest tags", and come with a restored older export too.
 
 ## [0.9.0] - 2026-12-26
 

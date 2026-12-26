@@ -52,7 +52,8 @@ The tree, top tags first (a tag under two parents is listed under each):
     Starters & snacks (dips, spreads, fritters)
     Sides (vegetables, potatoes)
     Condiments & preserves (pickles, chutneys): Jams
-    Breakfast (eggs, granola, porridge): Crêpes & pancakes (waffles, blintzes)
+    Crêpes & pancakes (waffles, blintzes)
+    Breakfast (eggs, granola, porridge)
 """
 
 # ruff: noqa: E501
@@ -200,9 +201,9 @@ _SECOND: tuple[StarterTag, ...] = (
     _tag('sides', 'ab0d4448-329c-4d9a-a53f-6a983e7ee814', 'Sides'),
     _tag('condiments_preserves', 'fd07d9fa-404e-4d17-8237-579603b19281', 'Condiments & preserves'),
     _tag('jams', '96d1a49e-cf98-42eb-b35a-b68e97a326bd', 'Jams', 'condiments_preserves', 'fruit_fillings'),
-    # Breakfast
+    # Breakfast, and Crêpes & pancakes as a shelf of its own (under Breakfast it would be only a part of that shelf)
     _tag('breakfast', 'ef8af5e3-c6ae-4579-a398-0292c88ab1d9', 'Breakfast'),
-    _tag('crepes_pancakes', 'e2775783-7d5e-4d42-9009-1a1832ebb9e5', 'Crêpes & pancakes', 'breakfast'),
+    _tag('crepes_pancakes', 'e2775783-7d5e-4d42-9009-1a1832ebb9e5', 'Crêpes & pancakes'),
 )
 # fmt: on
 

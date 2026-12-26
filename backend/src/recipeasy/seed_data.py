@@ -246,7 +246,7 @@ RECIPES: list[RecipeSpec] = [
             },
         ],
         'notes': 'Start with the smaller amount of milk; cocoa brands absorb differently.',
-        'tags': [{'name': 'Crêpes & pancakes', 'kind': 'type'}],  # a starter tag, under Breakfast (#497)
+        'tags': [{'name': 'Crêpes & pancakes', 'kind': 'type'}],  # a starter tag (#497)
     },
     {
         # No complexity and no times: the recipe matrix lists it apart rather than dropping it.

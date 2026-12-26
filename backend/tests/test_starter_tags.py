@@ -93,7 +93,7 @@ SECOND_TREE = {
     'Condiments & preserves': set(),
     'Jams': {'Condiments & preserves', 'Fruit fillings'},
     'Breakfast': set(),
-    'Crêpes & pancakes': {'Breakfast'},
+    'Crêpes & pancakes': set(),  # its own top shelf; not under Breakfast
 }
 
 

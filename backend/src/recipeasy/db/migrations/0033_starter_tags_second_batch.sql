@@ -97,8 +97,7 @@ INSERT INTO temp.seed_tag_parent (tag_id, parent_id) VALUES
   ('1e2518d5-fe77-4df5-8f11-d5001a552cca', '3e3e6ba7-4128-4957-8cd4-ee972dadf17e'),  -- Stews & curries under Mains
   ('37347d13-2386-45e7-af6e-12b0ed81659c', '3e3e6ba7-4128-4957-8cd4-ee972dadf17e'),  -- Roasts under Mains
   ('96d1a49e-cf98-42eb-b35a-b68e97a326bd', 'fd07d9fa-404e-4d17-8237-579603b19281'),  -- Jams under Condiments & preserves
-  ('96d1a49e-cf98-42eb-b35a-b68e97a326bd', '6f656c6a-e5bc-47e9-b784-5c1be963c244'),  -- Jams under Fruit fillings
-  ('e2775783-7d5e-4d42-9009-1a1832ebb9e5', 'ef8af5e3-c6ae-4579-a398-0292c88ab1d9');  -- Crêpes & pancakes under Breakfast
+  ('96d1a49e-cf98-42eb-b35a-b68e97a326bd', '6f656c6a-e5bc-47e9-b784-5c1be963c244');  -- Jams under Fruit fillings
 
 INSERT INTO temp.seed_earlier_parent (tag_id, parent_id) VALUES
   ('d5b34c13-50af-4b98-bcd5-a549f3e89a3c', '50e85a93-d033-4908-b97d-30f5b79bfa8a');  -- Custards & pastry creams under Puddings & spoon desserts
