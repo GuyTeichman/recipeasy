@@ -908,6 +908,39 @@ describe('import review page', () => {
     expect(within(editLine(1)).getByLabelText('Amount')).not.toHaveAccessibleDescription();
   });
 
+  it('adds a line above an imported one from its ⋯, with the cursor in it, saved in its place', async () => {
+    const confidence = { quantity: 'medium', unit: 'medium', name: 'medium', ingredient: 'medium' };
+    const calls = fakeApi(
+      reviewRoutes(
+        { 'POST /api/imports/j1/save': () => [201, savedRecipe()] },
+        typedFlour({ confidence } as object),
+      ),
+    );
+    renderApp('/imports/j1');
+
+    await screen.findByLabelText('Title');
+    editLine(1);
+    openMore(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Add a line above line 1' }));
+    const added = within(ingredient(1));
+    expect(added.getByLabelText('Amount')).toHaveFocus();
+    expect(within(ingredient(2)).getByLabelText('Amount')).toHaveDisplayValue('200 g');
+    fireEvent.change(added.getByLabelText('Amount'), { target: { value: '1 pinch' } });
+    fireEvent.change(added.getByRole('combobox', { name: 'Ingredient' }), {
+      target: { value: 'Pâte' },
+    });
+    fireEvent.click(await added.findByRole('option', { name: 'Pâte' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/imports/j1/save')).toBe(true));
+    const body = calls.find((c) => c.path === '/api/imports/j1/save')?.body as {
+      lines: { quantity_text: string | null; ingredient_id: string | null }[];
+    };
+    expect(body.lines.map((l) => [l.quantity_text, l.ingredient_id])).toEqual([
+      ['1 pinch', 'i-pate'],
+      ['200 g', 'i-flour'],
+    ]);
+  });
+
   it('asks once of a line read whole but not surely, showing what was read', async () => {
     const calls = fakeApi(
       reviewRoutes(

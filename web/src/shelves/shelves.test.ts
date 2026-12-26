@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TagNodeOut } from '../api/generated/recipeasy.schemas';
 import {
+  baseFirst,
   buildShelves,
   childShelves,
   drawLucky,
@@ -43,6 +44,7 @@ function entry(key: string, tags: TagNodeOut[], updatedAt = '2026-01-01T00:00:00
     key,
     href: key,
     name: key,
+    recipeId: key,
     variantOf: null,
     photoUrl: null,
     tags: tags.map(({ id, name, kind }) => tagOut({ id, name, kind })),
@@ -50,6 +52,17 @@ function entry(key: string, tags: TagNodeOut[], updatedAt = '2026-01-01T00:00:00
     work_time_s: null,
     total_time_s: null,
   };
+}
+
+/** A variant of the recipe `base` (an entry's key), named `name`, as its own card. */
+function variant(
+  base: string,
+  name: string,
+  tags: TagNodeOut[],
+  updatedAt = '2026-01-01T00:00:00Z',
+): ShelfEntry {
+  const key = `${base}/variants/${name}`;
+  return { ...entry(key, tags, updatedAt), name, recipeId: base, variantOf: base };
 }
 
 const keys = (entries: readonly ShelfEntry[]) => entries.map((e) => e.key);
@@ -180,6 +193,63 @@ describe('buildShelves', () => {
       ['cakes', ['/basque']],
       [UNTAGGED, ['/toast']],
     ]);
+  });
+});
+
+describe('a recipe and its variants on a shelf (#385)', () => {
+  // An old loaf cake with three variants made since, between a newer and an older recipe.
+  const plum = entry('/plum', [CAKES], '2026-01-01T00:00:00Z');
+  const loaf = entry('/loaf', [CAKES], '2026-02-01T00:00:00Z');
+  const almond = entry('/almond', [CAKES], '2026-03-01T00:00:00Z');
+  const lemon = variant('/loaf', 'Lemon poppy seed', [CAKES], '2026-06-01T00:00:00Z');
+  const oil = variant('/loaf', 'Dairy-free with oil', [CAKES], '2026-05-01T00:00:00Z');
+  const small = variant('/loaf', 'Two small loaves', [CAKES], '2026-07-01T00:00:00Z');
+
+  it('puts the original where it sorts, then its variants by name', () => {
+    // Newest first alone would give small, lemon, oil, almond, loaf, plum.
+    const shelves = buildShelves([plum, small, loaf, lemon, almond, oil], TAGS, NO_LAYOUT);
+    expect(shelves.map((s) => [s.id, keys(s.entries)])).toEqual([
+      ['cakes', ['/almond', '/loaf', oil.key, lemon.key, small.key, '/plum']],
+    ]);
+  });
+
+  it('leaves a variant whose original is not on the shelf where it sorts itself', () => {
+    // The lemon variant is a filling too; the loaf cake is not.
+    const lemonFilling = variant('/loaf', lemon.name, [CAKES, FILLINGS], lemon.updatedAt);
+    const curd = entry('/curd', [FILLINGS], '2026-04-01T00:00:00Z');
+    const later = entry('/later', [FILLINGS], '2026-08-01T00:00:00Z');
+    const shelves = buildShelves([loaf, lemonFilling, curd, later, oil], TAGS, NO_LAYOUT);
+    expect(shelves.map((s) => [s.id, keys(s.entries)])).toEqual([
+      ['cakes', ['/loaf', oil.key, lemon.key]],
+      ['fillings', ['/later', lemon.key, '/curd']],
+    ]);
+  });
+
+  it('groups them the same way on a tag page', () => {
+    const shelves = childShelves('cakes', [small, almond, loaf, lemon], TAGS);
+    expect(shelves.map((s) => [s.name, keys(s.entries)])).toEqual([
+      ['Other', ['/almond', '/loaf', lemon.key, small.key]],
+    ]);
+  });
+});
+
+describe('baseFirst', () => {
+  it('keeps the order given, each original followed by its variants by name', () => {
+    // As the List view sorts, by name: an original and an orphan variant keep their places.
+    const items = [
+      { key: 'b', name: 'Banana bread', recipeId: 'b', variant: false },
+      { key: 'v2', name: 'Chocolate chip', recipeId: 'b', variant: true },
+      { key: 'v3', name: 'Lime curd', recipeId: 'gone', variant: true },
+      { key: 'v1', name: 'Apple walnut', recipeId: 'b', variant: true },
+      { key: 'p', name: 'Plum jam', recipeId: 'p', variant: false },
+    ];
+    expect(
+      baseFirst(
+        items,
+        (item) => item.recipeId,
+        (item) => item.variant,
+      ).map((item) => item.key),
+    ).toEqual(['b', 'v1', 'v2', 'v3', 'p']);
   });
 });
 
