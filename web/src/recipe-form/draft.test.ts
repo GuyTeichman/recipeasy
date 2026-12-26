@@ -7,6 +7,7 @@ import {
   emptyLine,
   emptyStep,
   FORM_ERROR,
+  insertLine,
   insertStep,
   maybeTwoAmounts,
   mapServerErrors,
@@ -233,6 +234,52 @@ describe('step inputs as request indexes', () => {
     // Baking uses the flour (line 0) and creaming: step 0, then step 1 once a step goes before it.
     expect(toRequest(between).steps[2]).toMatchObject({ input_lines: [0], input_steps: [0] });
     expect(toRequest(first).steps[2]).toMatchObject({ input_lines: [0], input_steps: [1] });
+  });
+
+  it('inserts an empty line above or below another, in its group, every step keeping its inputs', () => {
+    const recipe = shortbread();
+    const draft = draftFromRecipe({
+      ...recipe,
+      lines: recipe.lines.map((l, i) => ({ ...l, group_label: i === 0 ? null : 'Topping' })),
+    });
+
+    const below = insertLine(draft, 'l-flour', 'below');
+    const above = insertLine(draft, 'l-butter', 'above');
+    const last = insertLine(draft, 'l-sugar', 'below');
+
+    expect(below.draft.lines.map((l) => l.key)).toEqual([
+      'l-flour',
+      below.key,
+      'l-butter',
+      'l-sugar',
+    ]);
+    expect(above.draft.lines.map((l) => l.key)).toEqual([
+      'l-flour',
+      above.key,
+      'l-butter',
+      'l-sugar',
+    ]);
+    expect(last.draft.lines.map((l) => l.key)).toEqual([
+      'l-flour',
+      'l-butter',
+      'l-sugar',
+      last.key,
+    ]);
+    // Below the flour it is in no group, as the flour; above the butter, in the butter's group.
+    expect(below.draft.lines[1]).toMatchObject({ groupLabel: '', quantityText: '', item: null });
+    expect(above.draft.lines[1]).toMatchObject({
+      groupLabel: 'Topping',
+      quantityText: '',
+      item: null,
+    });
+    expect(last.draft.lines[3]).toMatchObject({ groupLabel: 'Topping' });
+    expect(above.draft.lines[1]!.id).toBeUndefined();
+    // Nothing else changes: the steps are the same objects, naming the same lines by key.
+    expect(above.draft.steps).toBe(draft.steps);
+    // Baking uses the flour, line 0 still; creaming the butter and sugar, now lines 2 and 3.
+    expect(toRequest(above.draft).steps.map((s) => s.input_lines)).toEqual([[2, 3], [0]]);
+    // An unknown key leaves the draft as it was.
+    expect(insertLine(draft, 'nope', 'above').draft).toBe(draft);
   });
 
   it('drops a removed line and a removed step from every step that used them', () => {
