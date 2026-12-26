@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- An ingredient line's "⋯" has "Add a line above" and "Add a line below" (#483), in the recipe form, an import's review and the variant editor: the new line goes right there, in the same group, with the cursor in its amount, and each step keeps the lines it uses. In a variant it is saved in that place too.
+
 ## [0.8.0] - 2026-12-25
 
 ### Added

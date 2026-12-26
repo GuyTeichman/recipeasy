@@ -1235,6 +1235,8 @@ describe('RecipeForm: the ingredient line card', () => {
     expect(panel.getByLabelText('Size')).toBeVisible();
     expect(panel.queryByLabelText('Group')).toBeNull(); // its heading names it
     expect(panel.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Add a line above line 1',
+      'Add a line below line 1',
       'Move line 1 up',
       'Move line 1 down',
       'Remove line 1',
@@ -1449,6 +1451,53 @@ describe('RecipeForm: the ingredient line card', () => {
       'Biscuit',
       'Biscuit',
       'Biscuit',
+    ]);
+  });
+
+  it('adds a line below another, there, with the cursor in it; each step keeps its lines', async () => {
+    const onSubmit = renderForm(flapjack());
+    openMore(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Add a line below line 1' }));
+    // The new line is line 2, empty, and its amount has the cursor; the syrup is line 3.
+    expect(amount(2)).toHaveFocus();
+    expect(amount(2)).toHaveDisplayValue('');
+    expect(amount(3)).toHaveDisplayValue('3');
+    type(amount(2), '1 tsp');
+    type(lineOf(2).getByRole('combobox', { name: 'Ingredient' }), 'oat');
+    fireEvent.click(await lineOf(2).findByRole('option', { name: 'oats' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    const body = saved(onSubmit);
+    expect(body.lines.map((l) => [l.id ?? null, l.quantity_text])).toEqual([
+      ['l-oats', '200'],
+      [null, '1 tsp'],
+      ['l-syrup', '3'],
+    ]);
+    // Melting still uses the syrup, now line 3 (index 2); mixing the oats, line 1.
+    expect(body.steps.map((s) => [s.id, s.input_lines, s.input_steps])).toEqual([
+      ['s-melt', [2], []],
+      ['s-mix', [0], [0]],
+    ]);
+  });
+
+  it('adds a line above the first of a group, in that group under its heading', async () => {
+    const onSubmit = renderForm(grouped());
+    openMore(3);
+    fireEvent.click(screen.getByRole('button', { name: 'Add a line above line 3' }));
+    expect(amount(3)).toHaveFocus();
+    expect(headings()).toEqual(['Base', 'Topping']);
+    expect(
+      within(screen.getByRole('list', { name: 'Topping' }))
+        .getAllByRole('listitem')
+        .map((item) => item.getAttribute('aria-label')),
+    ).toEqual(['Ingredient 3', 'Ingredient 4']);
+    type(lineOf(3).getByRole('combobox', { name: 'Ingredient' }), 'oat');
+    fireEvent.click(await lineOf(3).findByRole('option', { name: 'oats' }));
+    expect((await save(onSubmit)).map((l) => [l.id ?? null, l.group_label])).toEqual([
+      ['a', 'Base'],
+      ['b', 'Base'],
+      [null, 'Topping'],
+      ['c', 'Topping'],
     ]);
   });
 

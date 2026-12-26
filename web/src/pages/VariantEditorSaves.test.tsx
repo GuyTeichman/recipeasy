@@ -270,6 +270,39 @@ describe('what a new variant sends', () => {
     ]);
   });
 
+  it('for lines added above the base’s first and below another of its lines, from their ⋯', async () => {
+    const save = await open();
+    row('Ingredient', 1);
+    openMore(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Add a line above line 1' }));
+    // The new line is first, open, with the cursor in its amount; the oats are line 2.
+    const first = row('Ingredient', 1);
+    expect(first.getByLabelText('Amount')).toHaveFocus();
+    type(first.getByLabelText('Amount'), '20');
+    type(first.getByLabelText('Unit'), 'g');
+    await pick(first, 'Cocoa powder');
+    row('Ingredient', 3); // the butter
+    openMore(3);
+    fireEvent.click(screen.getByRole('button', { name: 'Add a line below line 3' }));
+    const fourth = row('Ingredient', 4);
+    expect(fourth.getByLabelText('Amount')).toHaveFocus();
+    type(fourth.getByLabelText('Amount'), '30');
+    type(fourth.getByLabelText('Unit'), 'g');
+    await pick(fourth, 'Sunflower oil');
+    expect(await save()).toEqual([
+      {
+        op: 'add_line',
+        after_line_id: null,
+        line: { id: expect.any(String), quantity_text: '20', unit: 'g', ingredient_id: 'i-cocoa' },
+      },
+      {
+        op: 'add_line',
+        after_line_id: 'butter',
+        line: { id: expect.any(String), quantity_text: '30', unit: 'g', ingredient_id: 'i-oil' },
+      },
+    ]);
+  });
+
   it('for an added line put in a group, which this page has no heading to name', async () => {
     await open();
     add('ingredient');

@@ -5,6 +5,7 @@ import { AmountNote, type ReadQuantity } from './AmountNote';
 import { amountAsTyped, tidyAmount, unitAfterTyping } from './amountText';
 import {
   emptyLine,
+  insertLine,
   type LineDraft,
   type LineItem,
   pickedItem,
@@ -90,6 +91,12 @@ export function LinesSection({
       setNaming({ key: line.key, from: null, headed: new Set([...headed, line.key]) });
     focusNext(withHeading ? headingId(line.key) : amountId(line));
     update({ ...draft, lines: [...lines, line] });
+  };
+  const insert = (key: string, where: 'above' | 'below') => {
+    const next = insertLine(draft, key, where);
+    setGone(null);
+    focusNext(inputId(`lines.${next.key}.quantity_text`));
+    update(next.draft);
   };
   const moveBy = (index: number, delta: -1 | 1) => {
     const { key } = lines[index]!;
@@ -183,17 +190,23 @@ export function LinesSection({
                         })
                       }
                       actions={
-                        <ItemActions
-                          idBase={inputId(`lines.${line.key}`)}
-                          label={`line ${index + 1}`}
-                          index={index}
-                          count={lines.length}
-                          onMove={(delta) => moveBy(index, delta < 0 ? -1 : 1)}
-                          onRemove={() => {
-                            setGone(null);
-                            removeItem('lines', index, removeLine(draft, line.key));
-                          }}
-                        />
+                        <>
+                          <AddLineNear
+                            label={`line ${index + 1}`}
+                            onAdd={(where) => insert(line.key, where)}
+                          />
+                          <ItemActions
+                            idBase={inputId(`lines.${line.key}`)}
+                            label={`line ${index + 1}`}
+                            index={index}
+                            count={lines.length}
+                            onMove={(delta) => moveBy(index, delta < 0 ? -1 : 1)}
+                            onRemove={() => {
+                              setGone(null);
+                              removeItem('lines', index, removeLine(draft, line.key));
+                            }}
+                          />
+                        </>
                       }
                     />
                   );
@@ -251,6 +264,31 @@ export function LinesSection({
         </button>
       </div>
     </section>
+  );
+}
+
+/** Adding an empty line just above or below a line, behind its "⋯": seldom wanted, so out of the way. */
+export function AddLineNear({
+  label,
+  onAdd,
+}: {
+  /** The line's name in the buttons' labels, "line 3". */
+  label: string;
+  onAdd: (where: 'above' | 'below') => void;
+}) {
+  return (
+    <div className="add-line-near">
+      {(['above', 'below'] as const).map((where) => (
+        <button
+          key={where}
+          type="button"
+          aria-label={`Add a line ${where} ${label}`}
+          onClick={() => onAdd(where)}
+        >
+          <span aria-hidden="true">+</span> Add a line {where}
+        </button>
+      ))}
+    </div>
   );
 }
 
