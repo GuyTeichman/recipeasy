@@ -47,8 +47,7 @@ def end_on_windows(pid: str, start: str) -> None:
     """End the server and its children, if it still runs: one that failed is gone, and its number soon another's."""
     kernel = ctypes.WinDLL('kernel32')
     kernel.OpenProcess.restype = ctypes.c_void_p
-    # PROCESS_QUERY_LIMITED_INFORMATION, and SYNCHRONIZE to wait for it to end.
-    process = kernel.OpenProcess(0x1000 | 0x100000, False, int(pid))
+    process = kernel.OpenProcess(0x1000, False, int(pid))  # PROCESS_QUERY_LIMITED_INFORMATION
     if not process:
         return
     try:  # while it is open, its number is not given away
@@ -56,10 +55,11 @@ def end_on_windows(pid: str, start: str) -> None:
             done = subprocess.run(
                 ['taskkill', '/F', '/T', '/PID', pid], capture_output=True, text=True, errors='replace'
             )
-            # taskkill also fails on a child that ended as the tree was walked ("There is no running instance of
-            # the task", #490): what counts is whether the server itself ended.
-            if kernel.WaitForSingleObject(ctypes.c_void_p(process), 10_000) != 0:  # WAIT_OBJECT_0
-                note(f'the server {pid} still runs; taskkill says {done.stdout}{done.stderr}')
+            # Any failure is noted, never printed: taskkill also fails on a child that ended as the tree was walked
+            # ("There is no running instance of the task", #490), and what it says must not land in the script's
+            # output, which the tests read. A server left running shows in the test itself (its port still answers).
+            if done.returncode:
+                note(f'taskkill says {done.stdout}{done.stderr}')
         else:
             note(f'{pid} is another program now')
     finally:

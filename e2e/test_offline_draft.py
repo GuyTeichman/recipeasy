@@ -23,6 +23,7 @@ def wait_until_answered_offline(page: Page, path: str, seconds: float = 15) -> N
     took over asks to be claimed (web/src/offline/claim.ts), so this needs no second load.
     Looked for in the page every 20 ms (a saved response says nothing when it is written), in one call rather than one
     round trip a look. If it never comes, the failure says which part is missing and what the copy held then (#490).
+    A load of the page while it waits ends the call with an error: the app reloading by itself would be a bug.
     """
     missing = page.evaluate(
         """async ([path, ms]) => {
