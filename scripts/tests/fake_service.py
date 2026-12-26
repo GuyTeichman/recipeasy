@@ -73,9 +73,9 @@ def start() -> None:
     if (STATE / 'pid').exists():
         return
     python = REPO / 'backend' / '.venv' / ('Scripts/python.exe' if WINDOWS else 'bin/python')
-    # On Windows a console of its own that has no window, as the task's is out of sight: not DETACHED_PROCESS, under
-    # which the venv's python.exe, a launcher, starts the real one with no console to share, so Windows makes it one,
-    # and where Windows Terminal is the default terminal that is a window that stays open after a killed server (#490).
+    # On Windows: a console of its own with no window, as the real task has none on screen. Not DETACHED_PROCESS:
+    # the venv's python.exe is a launcher, and the real python it starts would have no console to share, so Windows
+    # would make one, which with Windows Terminal as the default terminal is a window left open (#490).
     detached = (
         {'creationflags': subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP}
         if WINDOWS
