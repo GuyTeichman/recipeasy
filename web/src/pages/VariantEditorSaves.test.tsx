@@ -1072,5 +1072,8 @@ describe('any run of edits, undone', () => {
       expect(leaving.defaultPrevented).toBe(!asStored);
       expect(await save()).toEqual(left);
     },
+    // 80 edits and their undoing, each reading every button on the page: up to 2 s alone, and
+    // several times that on a busy machine, so the 5 s default timed out under load (#490).
+    30_000,
   );
 });

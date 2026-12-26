@@ -6,10 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-### Added
-- An ingredient line's "⋯" has "Add a line above" and "Add a line below" (#483), in the recipe form, an import's review and the variant editor: the new line goes right there, in the same group, with the cursor in its amount, and each step keeps the lines it uses. In a variant it is saved in that place too.
 ### Changed
 - The import review's "Keep for later" is now "Save draft" (#485), and its bar keeps one row: "Save recipe", "Save draft" and "⋯" (More actions). In "⋯", "Discard changes", usable while something is not saved, asks first and brings the review back to the draft as last saved; "Discard import" still deletes the whole import. On a phone "⋯" also has "Show source", once the "Original" button, which opens what was imported.
+
+## [0.9.0] - 2026-12-26
+
+### Added
+- The review suggests which earlier steps each step uses, from the recipe's order (#484): a step that carries on uses the one before it, the step that bakes uses the one that heated the oven and lined the tin, "Meanwhile" starts a new part, "the filling" is the latest step of the filling, and the last step takes what is left. Where a step says "sugar" beside two sugars, the first one not used yet is offered instead of a choice. Hebrew steps find "והסוכר" as the sugar. Each suggestion says why on hover; none is used until you tap it.
+- When a model reads an import, it is also asked which ingredients and earlier steps each step uses, and its answer is merged with the app's own suggestions: where both agree it is offered more surely, where they differ you choose (#484). It costs about a cent more on Claude, and if it fails the reading keeps the app's suggestions.
+- An ingredient line's "⋯" has "Add a line above" and "Add a line below" (#483), in the recipe form, an import's review and the variant editor: the new line goes right there, in the same group, with the cursor in its amount, and each step keeps the lines it uses. In a variant it is saved in that place too.
+
+### Changed
+- Settings says plainly that imports are read by rules, with no model, until you ask for one; the reader choice is now "When you ask for a model, use" (#484).
 - Search grouped by recipe (#341) lists a recipe's variants that matched, then "2 more variants that don't match", which shows the others; the count is then of recipes.
 - On the Recipes page a recipe's cards sit together, the original first and then its variants by name (#385), on the shelves, a tag's page and the list. Each variant keeps its own card; the original stays where it sorts (newest first on the shelves, by name in the list), and a variant on a shelf without its original sorts by itself.
 

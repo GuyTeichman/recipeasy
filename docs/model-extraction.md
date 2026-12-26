@@ -22,12 +22,13 @@ names fold; at most ten are kept, and a variant gets none (it shares its base's 
 name says so and cannot be added. A page's schema.org `alternateName` is read the same way. Free text that says "also
 known as" on a page without recipe data is not searched for names: a phrase match in running text is a guess.
 
-The model also says which earlier steps a step uses: "fold in the egg mixture" names step 1, "spread with half the
-whipped cream" half of step 2. Rules can't tell which step made "the egg mixture"; a model reading the whole recipe
-can. Each link is checked before it reaches the draft, and one that breaks a rule is dropped, never the draft: it must
-name an earlier step of the same recipe, by words the step says, with no fraction or one of ½, ⅓, ⅔, ¼ or ¾ (1 is the
-whole), and at most five a step. The review offers each under its step, beside the ingredient suggestions, and none
-is used until you tap it.
+After a reading, the model is asked one more, smaller question (#484): over the draft it read, its lines and steps by
+number, which lines and earlier steps each step uses ("fold in the egg mixture" uses step 1). Each answer is checked
+(a line or an earlier step the draft has, a kitchen fraction, words the step says) and merged with what the app's own
+rules suggest: both agree, it is offered more surely; they differ, you choose. Each suggestion says why. It is counted
+and capped like any call, and if it fails the reading keeps the rules' suggestions. None is used until you tap it.
+A reading on this PC makes this second request too, to the text model, with a time limit of its own: 5 minutes at
+most (or `RECIPEASY_OLLAMA_TIMEOUT_S`, if that is shorter), after the reading's.
 
 Extraction is **off** by default (`RECIPEASY_EXTRACT_PROVIDER=none`), and imports work as before. Once it's on,
 it runs only when you ask: the **Read with …** button on an import, or `recipeasy-batch-import --extract`
@@ -391,9 +392,10 @@ How the caps are kept:
   again; each new call is reserved anew. Only the free token count is retried.
 
 A typical recipe card or a few-page PDF costs a few cents on `claude-opus-5-5` ($4 in / $20 out per million
-tokens). Asking for the earlier steps each step uses adds about 150 input tokens (the instruction and
-schema) and, in the reply, about 25 output tokens a link plus a few for an empty list: a recipe with three links is
-about 80 more output tokens: under a fifth of a cent on `claude-opus-5-5`, input and output together. A 4-page scanned PDF was about $0.04. `recipeasy-batch-import --extract --dry-run` estimates a folder
+tokens). Asking afterwards what each step uses is a second request of about 600 input tokens of instruction and
+schema plus the draft's text, and a few hundred output tokens: about a cent for a typical recipe on `claude-opus-5-5`.
+Its reply may take 4 000 tokens and 400 a step (thinking included), at most 16 000, which is what the caps reserve.
+The likely cost on the button, and the batch dry run, count it once (1 500 tokens in, 1 500 out). A 4-page scanned PDF was about $0.04. `recipeasy-batch-import --extract --dry-run` estimates a folder
 without sending anything.
 
 **Long PDFs.** A PDF over 100 pages (the API's limit), over `RECIPEASY_MODEL_MAX_INPUT_TOKENS`, or over the

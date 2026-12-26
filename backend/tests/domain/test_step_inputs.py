@@ -207,40 +207,85 @@ def test_suggest_step_inputs_fills_every_step_of_a_draft_and_keeps_it_valid():
         }
     )
     suggested = suggest_step_inputs(draft, CATALOGUE)
+    # Each with why (#484); step 2 takes no earlier step (step 1 only heats the oven), step 3 follows on from it, and
+    # as the last step takes the oven step 1 heated, which no step used.
     assert [step['suggested_inputs'] for step in suggested['steps']] == [
         [],
         [
-            {'lines': [0], 'steps': [], 'mention': 'butter', 'portion': None, 'confidence': 'high'},
-            {'lines': [1], 'steps': [], 'mention': 'sugar', 'portion': None, 'confidence': 'medium'},
-            {'lines': [2], 'steps': [], 'mention': 'eggs', 'portion': None, 'confidence': 'high'},
+            {'lines': [0], 'steps': [], 'mention': 'butter', 'portion': None, 'confidence': 'high', 'reason': 'named'},
+            {
+                'lines': [1],
+                'steps': [],
+                'mention': 'sugar',
+                'portion': None,
+                'confidence': 'medium',
+                'reason': 'named loosely',
+            },
+            {'lines': [2], 'steps': [], 'mention': 'eggs', 'portion': None, 'confidence': 'high', 'reason': 'named'},
         ],
         [
             # Named twice (half, then the rest): no portion.
-            {'lines': [3], 'steps': [], 'mention': 'flour', 'portion': None, 'confidence': 'medium'},
-            {'lines': [4], 'steps': [], 'mention': 'lemons', 'portion': None, 'confidence': 'high'},
+            {
+                'lines': [3],
+                'steps': [],
+                'mention': 'flour',
+                'portion': None,
+                'confidence': 'medium',
+                'reason': 'named loosely',
+            },
+            {'lines': [4], 'steps': [], 'mention': 'lemons', 'portion': None, 'confidence': 'high', 'reason': 'named'},
+            {
+                'lines': [],
+                'steps': [1],
+                'mention': '',
+                'portion': None,
+                'confidence': 'low',
+                'reason': 'follows on from step 2',
+            },
+            {
+                'lines': [],
+                'steps': [0],
+                'mention': '',
+                'portion': None,
+                'confidence': 'low',
+                'reason': 'the last step takes what is left',
+            },
         ],
     ]
     assert validate_draft(suggested) == suggested
 
 
-def test_suggesting_keeps_the_earlier_steps_a_model_suggested_after_the_lines_it_finds():
-    # A model's reading (#230) suggests step 1 for "the egg mixture"; the rules add the lines, which come first.
-    from_model = {'lines': [], 'steps': [0], 'mention': 'the egg mixture', 'portion': None, 'confidence': 'medium'}
+def test_suggesting_again_works_every_suggestion_out_afresh():
+    # A draft suggested before (or by a model's reading, before #484): what it held is replaced, not added to.
     stale = {'lines': [0], 'steps': [], 'mention': 'butter', 'portion': None, 'confidence': 'high'}
     draft = validate_draft(
         {
             'lines': SPONGE,
             'steps': [
                 {'text': 'Whisk the eggs.'},
-                {'text': 'Fold the egg mixture into the flour.', 'suggested_inputs': [stale, from_model]},
+                {'text': 'Fold the egg mixture into the flour.', 'suggested_inputs': [stale]},
             ],
         }
     )
     suggested = suggest_step_inputs(draft, CATALOGUE)
-    # The line suggestions are worked out afresh (the stale butter one goes); the model's step suggestion stays.
+    # "The egg mixture" is what step 1 made of the eggs (#484): named, so medium.
     assert suggested['steps'][1]['suggested_inputs'] == [
-        {'lines': [3], 'steps': [], 'mention': 'flour', 'portion': None, 'confidence': 'medium'},
-        from_model,
+        {
+            'lines': [3],
+            'steps': [],
+            'mention': 'flour',
+            'portion': None,
+            'confidence': 'medium',
+            'reason': 'named loosely',
+        },
+        {
+            'lines': [],
+            'steps': [0],
+            'mention': 'egg mixture',
+            'portion': None,
+            'confidence': 'medium',
+            'reason': 'named',
+        },
     ]
     assert validate_draft(suggested) == suggested
 
@@ -341,3 +386,31 @@ def test_a_hebrew_plural_or_singular_names_the_same_line():
     assert suggest([line('לימונים')], 'סוחטים לימון.') == [s([0], 'לימון', confidence='medium')]
     assert suggest([line('לימון')], 'מגרדים לימונים.') == [s([0], 'לימונים', confidence='medium')]
     assert suggest([line('לימון')], 'סוחטים לימון.') == [s([0], 'לימון')]  # its own name: high
+
+
+# ---- Hebrew one-letter prefixes (#484): "the", "and", "and the" are written onto the word ----
+
+CAKE_HE = [line('חמאה'), line('סוכר'), line('קמח'), line('קקאו'), line('שמנת מתוקה'), line('שוקולד מריר')]
+
+
+def test_a_hebrew_word_with_the_or_and_written_onto_it_names_the_line():
+    # החמאה is ה + חמאה ("the butter"); והקקאו is וה + קקאו ("and the cocoa").
+    assert suggest(CAKE_HE, 'מערבבים את החמאה עם הסוכר.') == [s([0], 'החמאה'), s([1], 'הסוכר')]
+    assert suggest(CAKE_HE, 'מוסיפים את הקמח והקקאו.') == [s([2], 'הקמח'), s([3], 'והקקאו')]
+
+
+def test_a_hebrew_name_is_named_less_surely_by_its_first_word():
+    # Hebrew puts the noun first: שמנת מתוקה is a cream, שוקולד מריר a chocolate. "The cream" is that line, medium,
+    # as "sugar" is the caster sugar.
+    assert suggest(CAKE_HE, 'ממיסים את השוקולד עם השמנת.') == [
+        s([5], 'השוקולד', confidence='medium'),
+        s([4], 'השמנת', confidence='medium'),
+    ]
+
+
+def test_a_prefix_is_cut_only_when_two_letters_or_more_are_left():
+    # ההל is ה + הל ("the cardamom"): a name of two letters is still a name.
+    lines = [line('הל')]
+    assert suggest(lines, 'מוסיפים את ההל.') == [s([0], 'ההל')]
+    # Too short a word after the cut is no name: "הם" ("they") is not ה + ם.
+    assert suggest([line('ם')], 'הם מוסיפים.') == []

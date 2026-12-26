@@ -101,6 +101,8 @@ export interface StepSuggestion {
   portion: string | null;
   /** How sure the import is; low is a choice between lines. */
   confidence: 'high' | 'medium' | 'low';
+  /** Why it was suggested, in the app's words ("first unused sugar", #484); null if it does not say. */
+  reason: string | null;
 }
 
 export interface Review {
@@ -306,6 +308,7 @@ export function reviewFromImport(
               mention: suggested.mention,
               portion: suggested.portion ?? null,
               confidence: suggested.confidence ?? 'high',
+              reason: suggested.reason ?? null,
             },
           ]
         : [];
@@ -784,6 +787,7 @@ export function progressDraft(
           mention: suggestion.mention,
           portion: suggestion.portion as DraftSuggestedInputPortion,
           confidence: suggestion.confidence,
+          reason: suggestion.reason,
         })),
         checked:
           source === undefined

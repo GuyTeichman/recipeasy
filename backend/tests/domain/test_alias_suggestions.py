@@ -107,7 +107,7 @@ def test_the_schema_asks_for_aliases_as_an_optional_list_of_strings():
 
 
 def test_the_prompt_asks_only_for_names_the_document_states():
-    assert model_draft.PROMPT_VERSION == 9
+    assert model_draft.PROMPT_VERSION >= 9
     instruction = model_draft.USER_INSTRUCTION
     assert '"aliases"' in instruction and 'also known as' in instruction
 

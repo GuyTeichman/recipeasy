@@ -7,6 +7,7 @@ import httpx2
 from model_fakes import card
 
 from recipeasy.config import Settings
+from recipeasy.domain import step_input_reading
 from recipeasy.domain.extractor import Extractor
 from recipeasy.providers.ollama import OllamaExtractor
 from recipeasy.services import model_extraction, readers
@@ -50,7 +51,9 @@ class Pc:
             return httpx.Response(200, json={'models': [{'name': name} | SIZES.get(name, {}) for name in self.models]})
         if (asked := json.loads(request.content)['model']) not in self.models:
             return httpx.Response(404, json={'error': f"model '{asked}' not found"})
-        chunk = {'message': {'content': self.reply}, 'done': True, 'done_reason': 'stop'}
+        # Asked what each step uses (#484): no step uses anything, so the rules' suggestions stand.
+        reply = json.dumps({'steps': [], 'unused': []}) if _steps_asked(request) else self.reply
+        chunk = {'message': {'content': reply}, 'done': True, 'done_reason': 'stop'}
         return httpx.Response(200, content=json.dumps(chunk).encode())
 
     def _claude(self, request: httpx2.Request) -> httpx2.Response:
@@ -67,5 +70,15 @@ class Pc:
     @property
     def read_by(self) -> list[str]:
         """The model of each reading Ollama was asked for."""
-        chats = [request for request in self.ollama_asked if request.url.path == '/api/chat']
+        chats = [r for r in self.ollama_asked if r.url.path == '/api/chat' and not _steps_asked(r)]
         return [json.loads(request.content)['model'] for request in chats]
+
+    @property
+    def steps_asked_of(self) -> list[str]:
+        """The model Ollama was asked of what each step uses, after each reading (#484)."""
+        chats = [r for r in self.ollama_asked if r.url.path == '/api/chat' and _steps_asked(r)]
+        return [json.loads(request.content)['model'] for request in chats]
+
+
+def _steps_asked(request: httpx.Request) -> bool:
+    return json.loads(request.content)['messages'][0]['content'] == step_input_reading.SYSTEM_PROMPT

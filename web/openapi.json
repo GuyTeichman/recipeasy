@@ -9118,6 +9118,19 @@
             "title": "Confidence",
             "description": "`low` for a choice between lines",
             "default": "high"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason",
+            "description": "Why it was suggested, in the app's own words (\"named\", \"follows on from step 3\", \"first unused sugar\"); null if it does not say"
           }
         },
         "additionalProperties": false,

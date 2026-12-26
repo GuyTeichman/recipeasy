@@ -133,7 +133,9 @@ def test_a_cook_answers_what_the_review_asks_and_saves_what_it_shows(page: Page,
     # The page behind stays where it is, however the sheet's own end is scrolled past.
     page.mouse.move(195, 40)
     page.mouse.wheel(0, 600)
-    page.wait_for_timeout(300)  # what did not scroll gives nothing to wait for
+    # On purpose a fixed wait: what is checked is that the page does not scroll, and what did not scroll gives no sign
+    # to wait for (`mouse.wheel` does not wait for the scroll it causes, which follows within a few frames).
+    page.wait_for_timeout(300)
     assert page.evaluate('[scrollY, document.body.getBoundingClientRect().width]') == place
     page.keyboard.press('Escape')
     expect(sheet).to_have_count(0)

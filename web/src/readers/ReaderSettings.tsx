@@ -124,11 +124,12 @@ function Choices({ found }: { found: ReadersOut }) {
   return (
     <>
       <p className="muted">
-        The default for imports and suggesting tags. Claude: sent to Anthropic, costs money. This
-        PC: free and private, slower, misreads more; check amounts.
+        Imports are read by rules, with no model, until you ask for one on the import. The model
+        chosen here is offered first then, and suggests tags. Claude: sent to Anthropic, costs
+        money. This PC: free and private, slower, misreads more; check amounts.
       </p>
       <ReaderChoice
-        legend="Read with"
+        legend="When you ask for a model, use"
         readers={ordered}
         chosen={wanted.reader ?? first.provider}
         onChoose={(reader) => put({ reader })}

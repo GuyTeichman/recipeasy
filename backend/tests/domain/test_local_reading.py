@@ -11,7 +11,7 @@ from model_fakes import CARD, card, recipes
 from recipeasy.domain import local_reading, model_draft
 from recipeasy.domain.local_reading import Item
 
-ASKED_OF_CLAUDE_ONLY = ('starts_before_document', 'continues_after_document', 'unsure', 'step_uses')
+ASKED_OF_CLAUDE_ONLY = ('starts_before_document', 'continues_after_document', 'unsure')
 
 
 def as_asked(**changes) -> str:

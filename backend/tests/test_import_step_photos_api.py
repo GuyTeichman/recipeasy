@@ -65,6 +65,12 @@ def conn(client, data_dir):
     connection.close()
 
 
+def moved(steps: list[dict]) -> list[dict]:
+    """Steps moved or removed as the review page sends them: an earlier step suggested (#484) goes with its place, as
+    `openSuggestions` drops one no longer before the step."""
+    return [step | {'suggested_inputs': [s for s in step['suggested_inputs'] if not s['steps']]} for step in steps]
+
+
 def answer(response, status=200):
     assert response.status_code == status, response.text
     return response.json() if response.content else None
@@ -232,7 +238,7 @@ def test_a_photo_on_no_step_can_become_the_imports_photo_and_no_longer_stops_a_s
     job = read(client, upload(client))
     first, second = job['step_photos']
     accept_all(client, job, first['id'])
-    draft = job['draft'] | {'steps': job['draft']['steps'][1:]}
+    draft = job['draft'] | {'steps': moved(job['draft']['steps'][1:])}
     answer(client.put(f'/api/imports/{job["id"]}/draft', json=draft))
     make_main(client, job, first)
     recipe = answer(client.post(f'/api/imports/{job["id"]}/save', json=save_body([second['id']])), 201)
@@ -493,9 +499,9 @@ def test_photos_of_steps_changed_since_the_capture_are_on_no_step_when_read_agai
     draft = job['draft']
     whisk, bake = draft['steps']
     draft['steps'] = {
-        'reordered': [bake, whisk],
+        'reordered': moved([bake, whisk]),
         'reworded': [whisk | {'text': 'Whisk the eggs well.'}, bake],
-        'one gone, one new': [bake, whisk | {'text': 'Dust with sugar.', 'photos': []}],
+        'one gone, one new': moved([bake, whisk | {'text': 'Dust with sugar.', 'photos': []}]),
     }[change]
     answer(client.put(f'/api/imports/{job_id}/draft', json=draft))
     extractor.replies = [ok(recipes(CARD))]
@@ -832,7 +838,7 @@ def test_photos_are_not_put_on_a_draft_changed_while_they_were_fetched(client, c
         if url.endswith('/one.png'):  # one edit: the two photos are fetched at the same time
             [job] = answer(client.get('/api/imports'))
             draft = answer(client.get(f'/api/imports/{job["id"]}'))['draft']
-            answer(client.put(f'/api/imports/{job["id"]}/draft', json=draft | {'steps': draft['steps'][1:]}))
+            answer(client.put(f'/api/imports/{job["id"]}/draft', json=draft | {'steps': moved(draft['steps'][1:])}))
         return picture(url)
 
     job = captured(conn, data_dir, web_page(told('one', 'two')), fetch)

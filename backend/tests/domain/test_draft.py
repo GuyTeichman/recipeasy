@@ -284,8 +284,8 @@ def test_a_step_keeps_its_suggested_inputs_with_their_defaults():
         }
     )
     assert draft['steps'][0]['suggested_inputs'] == [
-        {'lines': [2], 'steps': [], 'mention': 'eggs', 'portion': None, 'confidence': 'high'},
-        {'lines': [0, 1], 'steps': [], 'mention': 'sugar', 'portion': '½', 'confidence': 'low'},
+        {'lines': [2], 'steps': [], 'mention': 'eggs', 'portion': None, 'confidence': 'high', 'reason': None},
+        {'lines': [0, 1], 'steps': [], 'mention': 'sugar', 'portion': '½', 'confidence': 'low', 'reason': None},
     ]
 
 
@@ -307,8 +307,15 @@ def test_a_step_may_be_suggested_an_earlier_step_it_uses():
         }
     )
     assert draft['steps'][2]['suggested_inputs'] == [
-        {'lines': [], 'steps': [0], 'mention': 'the egg mixture', 'portion': None, 'confidence': 'medium'},
-        {'lines': [], 'steps': [1], 'mention': 'the batter', 'portion': '½', 'confidence': 'medium'},
+        {
+            'lines': [],
+            'steps': [0],
+            'mention': 'the egg mixture',
+            'portion': None,
+            'confidence': 'medium',
+            'reason': None,
+        },
+        {'lines': [], 'steps': [1], 'mention': 'the batter', 'portion': '½', 'confidence': 'medium', 'reason': None},
     ]
 
 
@@ -320,7 +327,7 @@ def test_a_draft_stored_before_step_suggestions_reads_its_line_suggestions_uncha
     )
     draft = parse_draft_text(stored)
     assert draft['steps'][0]['suggested_inputs'] == [
-        {'lines': [0], 'steps': [], 'mention': 'eggs', 'portion': None, 'confidence': 'high'}
+        {'lines': [0], 'steps': [], 'mention': 'eggs', 'portion': None, 'confidence': 'high', 'reason': None}
     ]
 
 
@@ -706,7 +713,8 @@ def test_a_draft_is_stored_as_exactly_this_text():
         '"prep_note": null, "confidence": {}, "checked": []}], '
         '"steps": [{"text": "Mix.", "duration_s": null, "temperature": null, "temperature_unit": null, '
         '"confidence": {}, "checked": [], '
-        '"suggested_inputs": [{"lines": [0], "steps": [], "mention": "cup", "portion": null, "confidence": "high"}], '
+        '"suggested_inputs": [{"lines": [0], "steps": [], "mention": "cup", "portion": null, "confidence": "high", '
+        '"reason": null}], '
         '"input_lines": [0], "input_steps": [], "portions": [], "photos": []}], '
         '"confidence": {}, "checked": [], "measured_weight_g": null, "source_language": null, '
         '"variant_complete": false, "variant_cut_off": false}'
@@ -720,3 +728,31 @@ def test_no_two_drafts_share_a_default():
     second = validate_draft({'lines': [{'text': 'x'}]})
     assert second['tags'] == []
     assert second['lines'][0]['confidence'] == {}
+
+
+def test_a_suggested_input_keeps_why_it_was_suggested_and_one_from_before_the_field_reads_with_none():
+    # #484: a short reason beside each suggestion ("named", "follows on from step 1"), cleaned as any text.
+    lines = [{'text': '1 egg'}]
+    told = {'lines': [0], 'mention': 'egg', 'reason': 'first unused\u202e egg'}
+    draft = validate_draft({'lines': lines, 'steps': [{'text': 'Beat the egg.', 'suggested_inputs': [told]}]})
+    [suggestion] = draft['steps'][0]['suggested_inputs']
+    assert suggestion == {
+        'lines': [0],
+        'steps': [],
+        'mention': 'egg',
+        'portion': None,
+        'confidence': 'high',
+        'reason': 'first unused egg',  # the bidi override is cleaned out
+    }
+    # A draft stored before #484 has no reason: it loads, reading it as none.
+    older = validate_draft(
+        {'lines': lines, 'steps': [{'text': 'Beat the egg.', 'suggested_inputs': [{'lines': [0], 'mention': 'egg'}]}]}
+    )
+    assert older['steps'][0]['suggested_inputs'][0]['reason'] is None
+
+
+def test_a_reason_longer_than_a_name_is_refused():
+    lines = [{'text': '1 egg'}]
+    long = {'lines': [0], 'mention': 'egg', 'reason': 'x' * 201}
+    with pytest.raises(DraftError, match='reason'):
+        validate_draft({'lines': lines, 'steps': [{'text': 'x', 'suggested_inputs': [long]}]})
