@@ -3,6 +3,7 @@ import type { RecipeOut, UnitOut } from '../api/generated/recipeasy.schemas';
 import {
   emptyLine,
   emptyTag,
+  insertLine,
   type LineDraft,
   type RecipeDraft,
   removeLine,
@@ -13,7 +14,7 @@ import {
 import { RECIPE_FIELDS, type RecipePath } from '../recipe-form/fields';
 import { type FormTools, inputId } from '../recipe-form/formTools';
 import { ItemActions } from '../recipe-form/ItemActions';
-import { type LineParts, LineFields } from '../recipe-form/LinesSection';
+import { AddLineNear, type LineParts, LineFields } from '../recipe-form/LinesSection';
 import { lineLabel } from '../recipe-form/lineLabel';
 import { InsertStep, StepFields } from '../recipe-form/StepsSection';
 import { TagRow } from '../recipe-form/TagsSection';
@@ -212,6 +213,13 @@ export function VariantLines({
   const baseLines = new Map(baseDraft.lines.map((line) => [line.key, line]));
   const draftLines = new Map(draft.lines.map((line, index) => [line.key, { line, index }]));
 
+  /** An empty line just above or below another, in its group: the patch's `after_line_id` places it. */
+  const insert = (key: string, where: 'above' | 'below') => {
+    const next = insertLine(draft, key, where);
+    rows.opened(next.key);
+    focusNext(inputId(`lines.${next.key}.quantity_text`));
+    update(next.draft);
+  };
   const groups = rows.order.map((key) =>
     (draftLines.get(key)?.line ?? baseLines.get(key)!).groupLabel.trim(),
   );
@@ -285,16 +293,23 @@ export function VariantLines({
                   group="shown"
                   baseAmount={baseLine?.quantityText}
                   actions={
-                    added && (
-                      <ItemActions
-                        idBase={inputId(`lines.${key}`)}
+                    <>
+                      <AddLineNear
                         label={`line ${at.index + 1}`}
-                        index={at.index}
-                        count={draft.lines.length}
-                        onMove={(delta) => move('lines', at.index, delta, key)}
-                        onRemove={() => rows.removeAdded(key)}
+                        onAdd={(where) => insert(key, where)}
                       />
-                    )
+                      {/* Only an added line moves: the patch keeps the base's own lines in its order. */}
+                      {added && (
+                        <ItemActions
+                          idBase={inputId(`lines.${key}`)}
+                          label={`line ${at.index + 1}`}
+                          index={at.index}
+                          count={draft.lines.length}
+                          onMove={(delta) => move('lines', at.index, delta, key)}
+                          onRemove={() => rows.removeAdded(key)}
+                        />
+                      )}
+                    </>
                   }
                 />
               </ChangeCard>
