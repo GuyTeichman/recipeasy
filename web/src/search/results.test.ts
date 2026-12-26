@@ -4,7 +4,17 @@ import type {
   DerivedTagsOut,
   SearchHitOut,
 } from '../api/generated/recipeasy.schemas';
-import { categoryPaths, derivedBadges, groupHits, KOSHER_LABELS, valueWords } from './results';
+import { variantListEntry } from '../test/builders';
+import {
+  categoryPaths,
+  derivedBadges,
+  groupHits,
+  type HitGroup,
+  KOSHER_LABELS,
+  moreVariantsLabel,
+  otherVariants,
+  valueWords,
+} from './results';
 
 const GUIDE: DerivedTagGuideOut = {
   tags: [
@@ -199,6 +209,61 @@ describe('groupHits', () => {
     expect(groupHits([lemon])).toEqual([
       { recipeId: 'cake', title: 'Pound cake', base: null, variants: [lemon] },
     ]);
+  });
+});
+
+/** The one group the hits make. */
+function onlyGroup(hits: SearchHitOut[]): HitGroup {
+  const groups = groupHits(hits);
+  if (groups.length !== 1) throw new Error(`expected one group, got ${groups.length}`);
+  return groups[0] as HitGroup;
+}
+
+describe('otherVariants', () => {
+  const lemon = hit({ recipe_id: 'cake', variant_id: 'v-lemon', variant_name: 'Lemon' });
+  const all = [
+    variantListEntry({ id: 'v-dairy-free', recipe_id: 'cake', name: 'Dairy free' }),
+    variantListEntry({ id: 'v-leek', recipe_id: 'soup', name: 'Chunky' }),
+    variantListEntry({ id: 'v-lemon', recipe_id: 'cake', name: 'Lemon' }),
+    variantListEntry({ id: 'v-small', recipe_id: 'cake', name: 'Two small loaves' }),
+  ];
+
+  it("lists the base's variants the search did not find, in the order given", () => {
+    const group = onlyGroup([lemon]);
+    expect(otherVariants(group, all).map((variant) => variant.id)).toEqual([
+      'v-dairy-free',
+      'v-small',
+    ]);
+  });
+
+  it('lists every variant when only the base matched', () => {
+    const group = onlyGroup([hit({ recipe_id: 'cake' })]);
+    expect(otherVariants(group, all).map((variant) => variant.id)).toEqual([
+      'v-dairy-free',
+      'v-lemon',
+      'v-small',
+    ]);
+  });
+
+  it('is empty when every variant matched, or the recipe has none', () => {
+    const cake = onlyGroup([lemon]);
+    expect(otherVariants(cake, all.slice(2, 3))).toEqual([]);
+    const plain = onlyGroup([hit({ recipe_id: 'bread', title: 'Soda bread' })]);
+    expect(otherVariants(plain, all)).toEqual([]);
+  });
+});
+
+describe('moreVariantsLabel', () => {
+  it('counts the others, one in the singular', () => {
+    expect(moreVariantsLabel(1, 0)).toBe('1 more variant that doesn’t match');
+    expect(moreVariantsLabel(2, 0)).toBe('2 more variants that don’t match');
+  });
+
+  it('counts apart those it could not read, which it never says do not match', () => {
+    expect(moreVariantsLabel(0, 1)).toBe('1 more variant that couldn’t be read');
+    expect(moreVariantsLabel(0, 2)).toBe('2 more variants that couldn’t be read');
+    expect(moreVariantsLabel(2, 1)).toBe('3 more variants: 2 don’t match, 1 couldn’t be read');
+    expect(moreVariantsLabel(1, 1)).toBe('2 more variants: 1 doesn’t match, 1 couldn’t be read');
   });
 });
 
