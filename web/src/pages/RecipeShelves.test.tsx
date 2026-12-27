@@ -105,11 +105,11 @@ describe('recipe shelves', () => {
       ['Frostings 2', ['Invented mocha sponge', 'Invented ganache']],
       ['Fillings 2', ['Invented mocha sponge', 'Invented ganache']],
       ['Sauces 1', ['Invented caramel sauce']],
-      ['No tags yet 1', ['Invented toast']],
+      ['Not sorted yet 1', ['Invented toast']],
     ]);
     // A shelf's title opens its tag's page; Untagged has none.
     expect(screen.getByRole('link', { name: 'Cakes' })).toHaveAttribute('href', '/shelves/cakes');
-    expect(screen.queryByRole('link', { name: 'No tags yet' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Not sorted yet' })).toBeNull();
     // A variant's card opens its page and names its base.
     const mocha = screen.getAllByRole('link', { name: /Invented mocha sponge/ })[0]!;
     expect(mocha).toHaveAttribute('href', '/recipes/sponge/variants/mocha');
@@ -176,9 +176,9 @@ describe('recipe shelves', () => {
     // Two more taps while that save is on its way: each shows at once, nothing more is sent yet.
     fireEvent.click(screen.getByRole('checkbox', { name: 'Show Cakes' }));
     // That one shelf's name is quoted, so the label reads as a name (#388).
-    expect(screen.getByRole('button', { name: 'Move “No tags yet” up' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Move “No tags yet” down' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Show “No tags yet”' }));
+    expect(screen.getByRole('button', { name: 'Move “Not sorted yet” up' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Move “Not sorted yet” down' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show “Not sorted yet”' }));
     await waitFor(() =>
       expect(shelvesShown().map(([name]) => name)).toEqual(['Frostings 2', 'Fillings 2']),
     );
@@ -231,9 +231,9 @@ describe('recipe shelves', () => {
       'GET /api/settings/shelves': () => [200, { order: [], hidden: [] }],
     });
     renderApp('/');
-    await screen.findByRole('heading', { name: /No tags yet/ });
+    await screen.findByRole('heading', { name: /Not sorted yet/ });
     expect(shelvesShown().at(-1)).toEqual([
-      'No tags yet 2',
+      'Not sorted yet 2',
       // As old as it was made (June), so before the toast.
       ['Invented mocha sponge', 'Invented toast'],
     ]);

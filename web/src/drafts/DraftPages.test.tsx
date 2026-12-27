@@ -489,12 +489,12 @@ describe('a draft that meets a newer version', () => {
       },
     });
 
-  it('edits on top of the newer version, listing the draft’s change to copy in', async () => {
+  it('edits on top of the other version, listing the draft’s change to copy in', async () => {
     api();
     await conflicted();
     renderApp(`/drafts/${ID}/conflict`);
     expect(await screen.findByRole('heading', { name: 'Notes' })).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Edit on top of the newer version' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit on top of the other version' }));
 
     expect(await screen.findByLabelText('Title')).toHaveValue('Brown soda bread');
     expect(
@@ -526,12 +526,12 @@ describe('a draft that meets a newer version', () => {
     expect(screen.getAllByText('Test sponge')).toHaveLength(2);
   });
 
-  it('keeping the newer version forgets the draft', async () => {
+  it('keeping the other version forgets the draft', async () => {
     const calls = api();
     await conflicted();
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     renderApp(`/drafts/${ID}/conflict`);
-    fireEvent.click(await screen.findByRole('button', { name: 'Keep the newer version' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep the other version' }));
     await waitFor(async () => expect(await getDraft(ID)).toBeUndefined());
     expect(writes(calls)).toEqual([]);
   });

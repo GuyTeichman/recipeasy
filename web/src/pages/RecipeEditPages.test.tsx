@@ -1199,17 +1199,17 @@ describe('a save that meets a newer version (#106)', () => {
     expect(screen.getByText(/names of your recipes and variants could not be/)).toBeInTheDocument();
   });
 
-  it('keeps the newer version: no second save, and the recipe opens', async () => {
+  it('keeps the other version: no second save, and the recipe opens', async () => {
     const calls = editPage(conflict);
     renderApp('/recipes/r-soda/edit');
     await saveTitle('Brown soda bread');
-    const keep = await screen.findByRole('button', { name: 'Keep the newer version' });
+    const keep = await screen.findByRole('button', { name: 'Keep the other version' });
     // The versions compared, in plain words (#388).
     const title = within(screen.getByRole('heading', { name: 'Title' }).parentElement!);
     expect(title.getAllByRole('term').map((term) => term.textContent)).toEqual([
       'When you started',
       'Your edit',
-      'The newer version',
+      'Saved meanwhile',
     ]);
     fireEvent.click(keep);
     await screen.findByRole('heading', { name: 'Recipe not found' });
@@ -1250,18 +1250,18 @@ describe('a save that meets a newer version (#106)', () => {
     await saveTitle('Brown soda bread');
     fireEvent.click(await screen.findByRole('button', { name: 'Save mine over it' }));
     expect(confirm).toHaveBeenCalledWith(
-      'Your version leaves out steps the newer version has, with a photo. Saving yours deletes it. Save anyway?',
+      'Your version leaves out steps the other version has, with a photo. Saving yours deletes it. Save anyway?',
     );
     expect(puts(calls)).toHaveLength(1);
   });
 
-  it('edits on top of the newer version, listing my change to copy in', async () => {
+  it('edits on top of the other version, listing my change to copy in', async () => {
     let answered = 0;
     const calls = editPage(() => (answered++ === 0 ? conflict() : [200, onThePc()]));
     renderApp('/recipes/r-soda/edit');
     await saveTitle('Brown soda bread');
     fireEvent.click(
-      await screen.findByRole('button', { name: 'Edit on top of the newer version' }),
+      await screen.findByRole('button', { name: 'Edit on top of the other version' }),
     );
 
     // The form holds the server's version now; my title is listed beside it.

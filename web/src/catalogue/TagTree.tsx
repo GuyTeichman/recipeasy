@@ -164,7 +164,7 @@ export function TagTree({ current }: { current: string | null }) {
             ingredients, so they are not listed.
           </p>
           <p className="small">
-            Recipes with no type tag are on the “No tags yet” shelf.{' '}
+            Recipes with no type tag are on the “Not sorted yet” shelf.{' '}
             <EditLink to="/suggest-tags">Suggest type tags for them</EditLink>
           </p>
         </>

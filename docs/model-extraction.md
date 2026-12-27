@@ -91,7 +91,7 @@ content.
 
 ## Suggesting type tags
 
-**Suggest tags**, on the "No tags yet" shelf and on Categories and tags, asks the model you pick which of your type tags fit
+**Suggest tags**, on the "Not sorted yet" shelf and on Categories and tags, asks the model you pick which of your type tags fit
 the recipes that have none (#288). Opening the page sends nothing: it says how many recipes there are and the likely
 cost, worked out here. Pressing its button sends, in calls of at most 30 recipes each:
 

@@ -295,7 +295,7 @@ export function ArrangeShelves({
           <ol className="arrange-list">
             {order.map((id, index) => {
               const name = id === UNTAGGED ? UNTAGGED_NAME : (names.get(id) ?? '');
-              // Quoted in labels, where "Show No tags yet" would not read as a name.
+              // Quoted in labels, where "Show Not sorted yet" would not read as a name.
               const labelName = id === UNTAGGED ? `“${UNTAGGED_NAME}”` : name;
               return (
                 <li key={id}>
