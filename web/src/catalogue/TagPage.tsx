@@ -308,6 +308,7 @@ function ActionForm({
   label,
   submit,
   busy,
+  disabled = false,
   onSubmit,
   onCancel,
   children,
@@ -315,6 +316,8 @@ function ActionForm({
   label: string;
   submit: string;
   busy: boolean;
+  /** The submit button is off: nothing to send yet. */
+  disabled?: boolean;
   onSubmit: () => void;
   onCancel: () => void;
   children: ReactNode;
@@ -330,7 +333,7 @@ function ActionForm({
     >
       {children}
       <div className="manage-actions">
-        <button type="submit" className="button-link small primary" disabled={busy}>
+        <button type="submit" className="button-link small primary" disabled={busy || disabled}>
           {submit}
         </button>
         <button type="button" className="button-link small" onClick={onCancel}>
@@ -512,8 +515,9 @@ function MergeForm({
   const id = useId();
   const write = useWrite();
   const others = all.filter((other) => other.id !== tag.id);
+  // Nothing chosen to begin with: a stray press must not merge two tags (#388).
   const [into, setInto] = useState('');
-  const kept = others.find((other) => other.id === into) ?? others[0];
+  const kept = others.find((other) => other.id === into);
   const [busy, setBusy] = useState(false);
 
   const merge = async () => {
@@ -535,6 +539,7 @@ function MergeForm({
       label={`Merge ${tag.name}`}
       submit="Merge"
       busy={busy}
+      disabled={kept === undefined}
       onCancel={onDone}
       onSubmit={() => void merge()}
     >
@@ -542,9 +547,12 @@ function MergeForm({
         <label htmlFor={`${id}-into`}>Merge into</label>
         <select
           id={`${id}-into`}
-          value={kept?.id}
+          value={kept?.id ?? ''}
           onChange={(event) => setInto(event.target.value)}
         >
+          <option value="" disabled>
+            Choose a tag…
+          </option>
           {others.map((other) => (
             <option key={other.id} value={other.id}>
               {other.name}

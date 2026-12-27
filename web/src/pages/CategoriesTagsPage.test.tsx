@@ -500,8 +500,19 @@ describe('the flat recipe tags', () => {
     const { router } = renderApp(TAG('t-pinic'));
     fireEvent.click(within(await findPage('Pinic')).getByRole('button', { name: 'Merge…' }));
     const into = within(page('Pinic')).getByLabelText('Merge into') as HTMLSelectElement;
-    expect([...into.options].map((o) => o.textContent)).toEqual(['Loaf', 'Picnic']);
+    // Nothing chosen to begin with, so one stray press merges nothing (#388).
+    expect([...into.options].map((o) => o.textContent)).toEqual([
+      'Choose a tag…',
+      'Loaf',
+      'Picnic',
+    ]);
+    expect(into.value).toBe('');
+    const mergeButton = within(page('Pinic')).getByRole('button', { name: 'Merge' });
+    expect(mergeButton).toBeDisabled();
+    fireEvent.click(mergeButton);
+    expect(confirm).not.toHaveBeenCalled();
     fireEvent.change(into, { target: { value: 't-picnic' } });
+    expect(mergeButton).toBeEnabled();
     fireEvent.click(within(page('Pinic')).getByRole('button', { name: 'Merge' }));
     expect(confirm).toHaveBeenCalledWith(
       'Merge Pinic into Picnic? Every recipe and variant tagged Pinic is tagged Picnic instead, ' +
