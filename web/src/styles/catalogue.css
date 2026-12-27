@@ -141,54 +141,17 @@
   gap: 0.5rem;
 }
 
-.manage-list {
-  max-width: 48rem;
-  margin: 0 0 1rem;
-  padding: 0;
-  list-style: none;
-}
-
-.manage-list > li {
-  padding: 0.5rem 0;
-  border-bottom: 1px solid var(--line);
-}
-
-/* A type tag's tags under it (#317): a small step in per level, so four fit on a phone. */
-.manage-list .manage-list {
-  margin: 0.5rem 0 0 0.25rem;
-  padding-left: 0.75rem;
-  border-left: 2px solid var(--line);
-}
-
-.manage-list .manage-list > li:last-child {
-  padding-bottom: 0;
-  border-bottom: none;
-}
-
-.tag-find {
-  max-width: 24rem;
-}
-
-.settings-section .tag-parents {
+.tag-parents {
   display: grid;
   gap: 0.5rem;
-  margin-bottom: 0.75rem;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  border: none;
 }
 
 .tag-parents legend {
   padding: 0;
   font-size: 0.875rem;
-  font-weight: 600;
-}
-
-.manage-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 0.75rem;
-  align-items: center;
-}
-
-.manage-name {
   font-weight: 600;
 }
 
@@ -199,8 +162,9 @@
   margin-left: auto;
 }
 
-.manage-actions .button-link.small {
-  min-height: 2.25rem;
+.manage-actions .button-link.small,
+.detail-actions .button-link.small {
+  min-height: 2.75rem;
   padding: 0.125rem 0.75rem;
 }
 
@@ -245,4 +209,249 @@
 .manage-edit .field,
 .manage-new .field {
   flex: 1 1 12rem;
+}
+
+/* ---- the Categories and tags page's tabs, outline and tag pages (#499) ---- */
+
+.catalogue-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.25rem;
+  margin: 0.5rem 0 1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.catalogue-tabs a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0.25rem 0.75rem;
+  border-bottom: 3px solid transparent;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.catalogue-tabs a[aria-current] {
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.outline-find {
+  max-width: 24rem;
+  margin-top: 0;
+}
+
+.outline-filters,
+.outline-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.outline-filters {
+  margin-bottom: 0.75rem;
+}
+
+.outline-chip {
+  min-height: 2.75rem;
+  padding: 0.25rem 0.875rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font: inherit;
+  font-size: 0.875rem;
+  color: var(--ink);
+  background: #f3e3d1;
+  cursor: pointer;
+}
+
+.outline-chip[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: #fff;
+  background: var(--accent);
+}
+
+.outline-list {
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--card);
+}
+
+.outline-list > li + li {
+  border-top: 1px solid var(--line);
+}
+
+/* A level down: a small step in, so four levels still fit at 320 px. */
+.outline-list .outline-list {
+  margin: 0 0 0 1rem;
+  border: none;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+
+.outline-row {
+  display: flex;
+  gap: 0 0.25rem;
+  align-items: center;
+  padding-right: 0.75rem;
+}
+
+/* The name and its counts: the counts go to a line of their own when there is no room. */
+.outline-main {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  gap: 0 0.5rem;
+  align-items: center;
+  min-width: 0;
+}
+
+.outline-toggle {
+  flex: none;
+  width: 2.75rem;
+  min-height: 2.75rem;
+  border: none;
+  font: inherit;
+  font-size: 1.125rem;
+  color: var(--muted);
+  background: none;
+}
+
+button.outline-toggle {
+  cursor: pointer;
+}
+
+.outline-text {
+  display: flex;
+  flex: 1 1 8rem;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+}
+
+/* The whole name cell is the link's target, at least 44 px tall. */
+.outline-link {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+  color: var(--ink);
+}
+
+.outline-note {
+  margin-top: -0.5rem;
+  padding-bottom: 0.375rem;
+}
+
+.outline-link:hover {
+  text-decoration: underline;
+}
+
+.outline-link[aria-current='page'] {
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.outline-note {
+  font-size: 0.8125rem;
+}
+
+.outline-counts {
+  margin-inline-start: auto;
+  font-size: 0.8125rem;
+  text-align: end;
+}
+
+.catalogue-detail-page h2 {
+  margin-top: 0;
+}
+
+.catalogue-detail-page h3 {
+  margin-top: 1.25rem;
+}
+
+.crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0 0 0.25rem;
+  padding: 0;
+  list-style: none;
+  font-size: 0.875rem;
+}
+
+.crumbs li + li::before {
+  content: '›';
+  padding: 0 0.375rem;
+  color: var(--muted);
+}
+
+.crumbs a {
+  display: inline-block;
+  padding: 0.625rem 0;
+}
+
+/* On a phone the first crumb is the way back to the outline the page stands in for. */
+.crumbs li:first-child a::before {
+  content: '← ' / '';
+}
+
+.detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.5rem 0;
+}
+
+.detail-list {
+  max-width: 40rem;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.detail-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+  align-items: center;
+  min-height: 2.75rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.detail-list li > a,
+.detail-list .outline-text a {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  min-height: 2.75rem;
+  overflow-wrap: anywhere;
+}
+
+/* A phone: the page stands in for the outline, with a link back; before one is chosen, the outline. */
+.catalogue-panes.has-detail > .catalogue-outline,
+.catalogue-panes:not(.has-detail) > .catalogue-detail {
+  display: none;
+}
+
+/* A wide screen: the outline on the left, the chosen page beside it. */
+@media (min-width: 64rem) {
+  .catalogue-panes {
+    display: grid;
+    grid-template-columns: minmax(0, 24rem) minmax(0, 1fr);
+    gap: 2rem;
+    align-items: start;
+  }
+
+  .catalogue-panes.has-detail > .catalogue-outline,
+  .catalogue-panes:not(.has-detail) > .catalogue-detail {
+    display: block;
+  }
+
+  .crumbs li:first-child a::before {
+    content: none;
+  }
 }

@@ -55,6 +55,60 @@ export function tagOutline(tags: readonly TagNodeOut[]): TagPlace[] {
   });
 }
 
+/** The ids of every tag inside `id`, however far down, each once; not `id` itself. */
+export function tagsInside(id: string, tags: readonly TagNodeOut[]): Set<string> {
+  const parents = tagParents(tags);
+  const inside = new Set<string>();
+  for (const tag of tags) {
+    if (tag.id !== id && withAncestors(tag.id, parents).has(id)) inside.add(tag.id);
+  }
+  return inside;
+}
+
+/** How many recipes are under each tag: carrying it, or a tag inside it. A tag none is under is left out. */
+export function recipesUnder(
+  recipes: readonly { tags: readonly { id: string }[] }[],
+  tags: readonly TagNodeOut[],
+): Map<string, number> {
+  const parents = tagParents(tags);
+  const counts = new Map<string, number>();
+  for (const recipe of recipes) {
+    const under = new Set(recipe.tags.flatMap((tag) => [...withAncestors(tag.id, parents)]));
+    for (const id of under) counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/** Only the places of the tags in `keep`, nested as before: a place under a dropped one goes with it. */
+export function keepPlaces(places: readonly TagPlace[], keep: ReadonlySet<string>): TagPlace[] {
+  return places
+    .filter((place) => keep.has(place.tag.id))
+    .map((place) => ({ ...place, children: keepPlaces(place.children, keep) }));
+}
+
+/** How many tags long the longest path from a top tag down to this one is: 1 for a top tag. */
+export function tagLevel(id: string, tags: readonly TagNodeOut[]): number {
+  const parents = tagParents(tags);
+  const level = (at: string, seen: ReadonlySet<string>): number => {
+    const above = (parents.get(at) ?? []).filter((parent) => !seen.has(parent)); // a cycle is cut
+    return 1 + Math.max(0, ...above.map((parent) => level(parent, new Set([...seen, parent]))));
+  };
+  return level(id, new Set([id]));
+}
+
+/** The ids of the tags above a tag where the outline first lists it, top first; none for a flat tag. */
+export function firstPath(id: string, tags: readonly TagNodeOut[]): string[] {
+  const find = (places: readonly TagPlace[]): TagPlace | undefined => {
+    for (const place of places) {
+      if (place.tag.id === id) return place;
+      const found = find(place.children);
+      if (found) return found;
+    }
+    return undefined;
+  };
+  return find(tagOutline(tags))?.path.split('/').slice(0, -1) ?? [];
+}
+
 const verb = (tags: readonly TagNodeOut[], one: string, many: string) =>
   tags.length === 1 ? one : many;
 
