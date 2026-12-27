@@ -22,7 +22,7 @@ Its own source (#286) is a column too: who or where the variant comes from, besi
 
 import uuid
 from collections.abc import Sequence
-from typing import Annotated, Literal
+from typing import Annotated, Literal, TypedDict
 
 from fastapi import APIRouter, Query, Response
 from fastapi.responses import FileResponse
@@ -205,7 +205,7 @@ def list_all_variants(conn: Connection) -> list[VariantListEntryOut]:
             problem=entry.problem,
             photo_url=variant_photo_url(entry.recipe_id, entry.variant_id, entry.photo)
             or recipe_photo_url(entry.recipe_id, entry.base_photo),
-            tags=[TagOut(id=tag.id, name=tag.name, kind=tag.kind) for tag in entry.tags],
+            tags=[TagOut.from_domain(tag) for tag in entry.tags],
             created_at=entry.created_at,
             updated_at=entry.updated_at,
         )
@@ -248,8 +248,14 @@ class VariantView(RecipeView):
     )
 
 
+class _AsStored(TypedDict):
+    """The route options spread into each variant route (typed, so each one is checked against FastAPI's)."""
+
+    response_model_exclude_unset: bool
+
+
 # Each response holds only the fields an operation was given, so an explicit null stays distinct from "not given".
-_AS_STORED = {'response_model_exclude_unset': True}
+_AS_STORED: _AsStored = {'response_model_exclude_unset': True}
 
 
 @router.get('', dependencies=[Reader], responses=NOT_FOUND)

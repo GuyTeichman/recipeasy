@@ -20,7 +20,7 @@ from recipeasy.api.auth import Reader
 from recipeasy.api.deps import Connection
 from recipeasy.api.derived_tags import DerivedTagsOut
 from recipeasy.api.errors import CONFLICT, NOT_FOUND
-from recipeasy.api.recipe_fields import REGION, Id
+from recipeasy.api.recipe_fields import REGION, Id, region_key
 from recipeasy.api.recipe_responses import PortionKind, StepPhotoOut, photo_url_of, step_photos_out
 from recipeasy.api.tags import TagOut
 from recipeasy.domain.catalogue import RegionKey
@@ -130,7 +130,7 @@ class LineView(BaseModel):
             optional=line.optional,
             prep_note=line.prep_note,
             note=shown.note,
-            region_tag=shown.region_tag,
+            region_tag=region_key(shown.region_tag),
             translation=TranslationView.from_domain(shown.translation),
             flags=list(shown.flags),
             sub_recipe=None if shown.sub_recipe is None else SubRecipeView.from_domain(shown.sub_recipe),
@@ -309,8 +309,10 @@ class RegionSuggestionOut(BaseModel):
     def from_domain(cls, found: RegionInference) -> 'RegionSuggestionOut':
         """Describe what a recipe's text says of its region."""
         return cls(
-            region=found.region,
-            clues=[RegionClueOut(region=clue.region, text=clue.text, weak=clue.weak) for clue in found.clues],
+            region=region_key(found.region),
+            clues=[
+                RegionClueOut(region=region_key(clue.region), text=clue.text, weak=clue.weak) for clue in found.clues
+            ],
         )
 
 
@@ -412,10 +414,10 @@ class RecipeView(BaseModel):
             photo_url=photo_url_of(scaled),
             source=scaled.source,
             notes=scaled.notes,
-            region=page.base.region,
+            region=region_key(page.base.region),
             region_inferred=page.base.region_inferred,
             region_suggestion=RegionSuggestionOut.from_domain(page.region_suggestion),
-            tags=[TagOut(id=t.id, name=t.name, kind=t.kind) for t in scaled.tags],
+            tags=[TagOut.from_domain(t) for t in scaled.tags],
             derived_tags=DerivedTagsOut.from_domain(page.derived_tags),
             unrecorded_flags=[
                 UnrecordedFlagsOut(ingredient_id=found.ingredient_id, name=found.name, flags=list(found.flags))

@@ -1,6 +1,6 @@
 """Search (#36, #37): `GET /api/search`, ranked hits over every resolved base recipe and variant, filtered."""
 
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
 from fastapi import APIRouter, Query
 from fastapi.exceptions import RequestValidationError
@@ -24,7 +24,12 @@ MAX_QUERY = 200
 MAX_VALUES = 50
 """Most values one filter takes; more than anyone picks, and it bounds the work."""
 
-DerivedTagKey = Literal[TAG_KEYS]  # type: ignore[valid-type]  # the keys are fixed at import
+# The keys are fixed at import, so FastAPI validates against them; a type checker cannot read a Literal built at run
+# time, and sees the text they are.
+if TYPE_CHECKING:
+    DerivedTagKey = str
+else:
+    DerivedTagKey = Literal[TAG_KEYS]
 
 # Ids are lowercase uuids, as the app mints them; anything else names nothing.
 _UUID = r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
@@ -70,7 +75,7 @@ class SearchHitOut(BaseModel):
             total_time_s=hit.total_time_s,
             complexity=hit.complexity,
             problem=hit.problem,
-            tags=[TagOut(id=tag.id, name=tag.name, kind=tag.kind) for tag in hit.tags],
+            tags=[TagOut.from_domain(tag) for tag in hit.tags],
             derived_tags=DerivedTagsOut.from_domain(hit.derived),
             matched_alias=hit.matched_alias,
         )
@@ -113,17 +118,18 @@ def search_recipes(
     exclude_category: Annotated[
         Ids, _ids('Ingredient category ids: it uses no ingredient in any of them or under them, as for exclusions')
     ] = [],  # noqa: B006
-    # The limits are typed int, not int | None, so the schema offers no null: a client omits one for no limit.
+    # The limits are typed int, not int | None, so the schema offers no null: a client omits one for no limit. Their
+    # None default is that omission, which the type leaves out on purpose: hence the ignores.
     max_work_time_s: Annotated[
         int, Query(ge=0, le=MAX_DURATION_S, description='Work time at most this; none recorded never passes')
-    ] = None,
+    ] = None,  # pyright: ignore[reportArgumentType]
     max_total_time_s: Annotated[
         int, Query(ge=0, le=MAX_DURATION_S, description='Total time at most this; none recorded never passes')
-    ] = None,
+    ] = None,  # pyright: ignore[reportArgumentType]
     max_complexity: Annotated[
         int,
         Query(ge=MIN_COMPLEXITY, le=MAX_COMPLEXITY, description='Complexity at most this; none recorded never passes'),
-    ] = None,  # type: ignore[assignment]
+    ] = None,  # pyright: ignore[reportArgumentType]
 ) -> list[SearchHitOut]:
     """Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.
 
@@ -149,7 +155,14 @@ def search_recipes(
         # A query parameter, not a body field: the same shape as FastAPI's own errors, located in the query.
         name, *rest = exc.loc
         raise RequestValidationError(
-            [{'type': 'value_error', 'loc': ('query', _PARAMETERS[name], *rest), 'msg': exc.message, 'input': None}]
+            [
+                {
+                    'type': 'value_error',
+                    'loc': ('query', _PARAMETERS[str(name)], *rest),
+                    'msg': exc.message,
+                    'input': None,
+                }
+            ]
         ) from exc
     return [SearchHitOut.from_domain(hit) for hit in hits]
 

@@ -59,8 +59,12 @@ class UserChange(BaseModel):
         return self
 
 
+def _parse_time(text: str) -> datetime:
+    return datetime.strptime(text, '%Y-%m-%dT%H:%M:%S.%fZ').replace(tzinfo=UTC)
+
+
 def _parse(text: str | None) -> datetime | None:
-    return datetime.strptime(text, '%Y-%m-%dT%H:%M:%S.%fZ').replace(tzinfo=UTC) if text else None
+    return _parse_time(text) if text else None
 
 
 def _out(activity: users.Activity, principal: Principal) -> UserAccountOut:
@@ -70,7 +74,7 @@ def _out(activity: users.Activity, principal: Principal) -> UserAccountOut:
         username=user.username,
         role=user.role,
         disabled=user.disabled,
-        created_at=_parse(user.created_at),
+        created_at=_parse_time(user.created_at),  # set by the database, never empty
         sessions=activity.sessions,
         last_seen_at=_parse(activity.last_seen_at),
         is_you=principal.user is not None and principal.user.id == user.id,
