@@ -135,6 +135,9 @@ def restore():
     staging = Path(tempfile.mkdtemp(dir=args.data_dir.parent, prefix='.restoring-'))
     shutil.copytree(args.snapshot, staging, dirs_exist_ok=True, copy_function=shutil.copyfile)
     (staging / 'MANIFEST.json').unlink()
+    if os.environ.get('FAKE_RESTORE_CUT_SHORT'):  # as one that dies between its two renames
+        args.data_dir.rename(f'{args.data_dir}.before-restore-1')
+        sys.exit('cut short')
     if args.data_dir.exists():
         if not args.replace:
             sys.exit('not empty')
@@ -763,20 +766,89 @@ def test_a_new_version_that_does_not_answer_is_left_on_and_one_command_goes_back
         me = f'{os.environ["USERDOMAIN"]}\\{os.environ["USERNAME"]}'
         assert [owner(host.data).lower(), owner(host.data / 'recipeasy.db').lower()] == [me.lower()] * 2
 
-    # Once more, by mistake, with a day's work since.
+    # Once more, by mistake, with a day's work since: the file has done its work, and says so.
+    assert not host.go_back_file.exists()
+    (used,) = used_go_back_files(host)
     (host.data / 'saved since').write_text('a recipe')
-    code, said = host.go_back(command, typed='\n')
+    code, said = host.go_back(go_back_command(host, used))
     assert code == 1
-    assert 'so this was done before' in said
+    assert 'this file has gone back once already' in said
     assert 'Nothing was changed.' in said
     assert (host.data / 'saved since').read_text() == 'a recipe'
     assert host.answering() == OLD
 
 
-def go_back_command(host: Host) -> str:
+def go_back_command(host: Host, file: Path | None = None) -> str:
+    file = file or host.go_back_file
     if not WINDOWS:
-        return f'bash {shlex.quote(str(host.go_back_file))}'
-    return f'powershell -ExecutionPolicy Bypass -File {literal(host.go_back_file)}'
+        return f'bash {shlex.quote(str(file))}'
+    return f'powershell -ExecutionPolicy Bypass -File {literal(file)}'
+
+
+def used_go_back_files(host: Host) -> list[Path]:
+    """The files to go back with that have done their work, which a successful return renames."""
+    return sorted(host.repo.glob('go-back.used-*' + ('.ps1' if WINDOWS else '.sh')))
+
+
+def test_a_return_that_went_well_retires_its_file(host: Host) -> None:
+    host.update(BROKEN)
+    assert_gone_back(host, *host.go_back(go_back_command(host)))
+    assert not host.go_back_file.exists()
+    (used,) = used_go_back_files(host)
+    assert f'Goes back from Recipeasy {BROKEN} to {OLD}' in used.read_text(encoding='utf-8-sig')
+
+
+def test_going_back_again_after_the_restore_does_not_restore_again(host: Host) -> None:
+    host.update(BROKEN)
+    host.extra = {'FAKE_SERVICE_FAIL': 'start'}
+    code, said = host.go_back(go_back_command(host))
+    assert code == 1
+    assert 'Restored a backup of 0.1.0 with 0.1.0' in said
+    assert f'Recipeasy {OLD} is installed with its data, but its ' in said
+    assert host.schema == 1
+    # Meanwhile the old version cleaned the backup up, and a recipe was saved.
+    shutil.rmtree(host.backups / SNAPSHOT)
+    (host.data / 'saved since').write_text('a recipe')
+    host.extra = {}
+    code, said = host.go_back(go_back_command(host))
+    assert code == 0
+    assert 'Restored' not in said
+    assert 'the backup is not at' not in said
+    assert 'was restored by a run before' in said
+    assert f'Recipeasy {OLD} is running again on port {host.port}.' in said
+    assert host.answering() == OLD
+    assert host.installed() == (OLD, OLD)
+    assert host.schema == 1
+    assert (host.data / 'saved since').read_text() == 'a recipe'
+    assert '0.1.0 on 2' not in host.starts
+
+
+def test_going_back_again_after_a_restore_cut_short_between_its_renames(host: Host) -> None:
+    host.update(BROKEN)
+    host.extra = {'FAKE_RESTORE_CUT_SHORT': '1'}
+    code, said = host.go_back(go_back_command(host))
+    aside = host.root / f'{host.data.name}.before-restore-1'
+    assert code == 1
+    assert 'go-back: STOPPED: the restore' in said
+    assert 'The data folder is as it was.' not in said
+    assert f'{host.data.name}.before-restore-1' in said
+    assert not host.data.exists()
+    host.extra = {}
+    code, said = host.go_back(go_back_command(host))
+    assert f'{host.data.name}.before-restore-1' in said
+    assert_gone_back(host, code, said)
+    assert (aside / 'recipeasy.db').read_text() == '2'  # what the newer version left, kept beside it
+
+
+@pytest.mark.skipif(not WINDOWS, reason='Task Scheduler alone may name its user by number')
+def test_a_task_that_names_its_user_by_number_can_go_back(host: Host) -> None:
+    host.extra = {'FAKE_TASK_USER_SID': '1'}
+    host.update(BROKEN)
+    written = host.go_back_file.read_text(encoding='utf-8-sig')
+    me = f'{os.environ["USERDOMAIN"]}\\{os.environ["USERNAME"]}'
+    assert f"$user = '{me}'".lower() in written.lower()
+    assert_gone_back(host, *host.go_back(go_back_command(host)))
+    assert owner(host.data).lower() == me.lower()
 
 
 def test_going_back_restores_nothing_while_the_old_version_cannot_be_installed(host: Host) -> None:

@@ -152,13 +152,19 @@ function Format-Literal { param([string]$Value) "'" + [Management.Automation.Lan
 # next would run when one fails. It lies in the checkout, but git does not track it, so no checkout replaces it.
 function Write-GoBack {
     $folder = Get-Item -LiteralPath $settings.data_dir
+    $user = if ($task.Principal.UserId) { $task.Principal.UserId } else { "$env:USERDOMAIN\$env:USERNAME" }
+    if ($user -match '^S-1-[\d-]+$') {
+        # Task Scheduler may give the user by number, which icacls /setowner takes only with a star in front.
+        try { $user = (New-Object Security.Principal.SecurityIdentifier $user).Translate([Security.Principal.NTAccount]).Value }
+        catch { $user = "*$user" }
+    }
     $values = [ordered]@{
         old = $from; oldCommit = $previous; new = $Tag; newCommit = [string](git rev-parse HEAD)
         repo = $repo; snapshot = $snapshot; data = $settings.data_dir; port = $settings.port
         # The restore of 0.7.1 and older leaves a folder only administrators can open, and the task runs without those
         # rights. So the folder gets back the access list it has now, and the user the task runs as.
         access = $folder.GetAccessControl('Access').GetSecurityDescriptorSddlForm('Access')
-        user = if ($task.Principal.UserId) { $task.Principal.UserId } else { "$env:USERDOMAIN\$env:USERNAME" }
+        user = $user
         taskName = $TaskName; releases = $Releases; waitSeconds = $WaitSeconds
         restores = if ($arriving -like "$migrations*") { 'yes' } else { '' }
     }
@@ -180,6 +186,20 @@ $env:GIT_ASK_YESNO = 'false'
 $state = 'Nothing was changed.'
 $done = $false
 $why = 'it was interrupted'
+$restoring = $false
+# What a run of this file got done, kept beside it by the backup's name, so that a run again goes on exactly from there.
+$ledger = Join-Path $repo 'go-back.state'
+function Test-Ledger {
+    param([string]$Line)
+    (Test-Path -LiteralPath $ledger) -and ([IO.File]::ReadAllLines($ledger, [Text.Encoding]::UTF8) -contains $Line)
+}
+function Add-Ledger { param([string]$Line) [IO.File]::AppendAllText($ledger, "$Line`r`n", (New-Object Text.UTF8Encoding $false)) }
+# A restore cut short between its two renames leaves no data folder, and the one it replaced beside it.
+function Get-Aside {
+    $leaf = Split-Path -Leaf $data
+    Get-ChildItem -LiteralPath (Split-Path -Parent $data) -Directory -Filter "$leaf.before-restore-*" -ErrorAction SilentlyContinue |
+        Sort-Object Name | Select-Object -Last 1 -ExpandProperty FullName
+}
 function Assert-Done { param([string]$What) if ($LASTEXITCODE -ne 0) { throw "$What failed (exit code $LASTEXITCODE)" } }
 function Test-Answering {
     foreach ($address in "http://127.0.0.1:$port", "https://localhost:$port") {
@@ -189,23 +209,32 @@ function Test-Answering {
 }
 try {
     Set-Location -LiteralPath $repo
+    # A later update of the old version's may leave this file be: it names a backup that is no longer the one to use.
+    if (Test-Ledger "used=$snapshot") { throw "this file has gone back once already. It is used up" }
     $head = git rev-parse HEAD
     Assert-Done 'git'
     if ($head -ne $newCommit -and $head -ne $oldCommit) {
         throw "this file goes back from $new to $old, and neither is installed. It is out of date"
     }
-    if ($restores -and -not (Test-Path -LiteralPath (Join-Path $snapshot 'MANIFEST.json'))) {
+    # Once restored, the backup is no longer needed, and the old version's own backups may have cleaned it up.
+    $restored = $restores -and (Test-Ledger "restored=$snapshot")
+    if ($restores -and -not $restored -and -not (Test-Path -LiteralPath (Join-Path $snapshot 'MANIFEST.json'))) {
         throw "the backup is not at $snapshot. Its drive may not be connected; or $old has run again since, and then cleaned it up"
     }
     # The update moves dist.new into place last.
     $installed = $head -eq $oldCommit -and -not (git status --porcelain --untracked-files=no) -and
         (Test-Path web\dist\index.html) -and -not (Test-Path web\dist.new)
     Write-Host "This goes back from Recipeasy $new to $old."
-    if ($restores) {
+    if ($restored) {
+        Write-Host "The backup $(Split-Path -Leaf $snapshot) was restored by a run before, so it is not restored again."
+    } elseif ($restores) {
         Write-Host "The data in $data is replaced by the backup $(Split-Path -Leaf $snapshot) (the time is UTC)."
         Write-Host 'What was saved after it is not in it. The folder it replaces is kept beside it.'
+        if (-not (Test-Path -LiteralPath $data) -and ($aside = Get-Aside)) {
+            Write-Host "$data is not there: a restore before was cut short, and the folder it replaced is $aside."
+        }
     }
-    if ($restores -and $installed -and (Get-ScheduledTask -TaskName $taskName).Settings.Enabled) {
+    if ($restores -and -not $restored -and $installed -and (Get-ScheduledTask -TaskName $taskName).Settings.Enabled) {
         Write-Host "NOTE: $old is installed and its task is on, so this was done before. Going on would undo what was saved since."
     }
     if (-not $Yes -and (Read-Host 'Type yes to go on') -ne 'yes') { throw 'you did not type yes' }
@@ -226,8 +255,13 @@ try {
         Stop-ScheduledTask -TaskName $taskName -ErrorAction Stop
         $state = "Recipeasy $old is installed but STOPPED, and its task is off. The data folder is as it was."
         foreach ($i in 1..15) { if (Test-Answering) { Start-Sleep -Seconds 1 } else { break } }
-        & backend\.venv\Scripts\recipeasy-restore.exe $snapshot --data-dir $data --replace
-        Assert-Done 'the restore'
+        if (-not $restored) {
+            $restoring = $true
+            & backend\.venv\Scripts\recipeasy-restore.exe $snapshot --data-dir $data --replace
+            Assert-Done 'the restore'
+            $restoring = $false
+            Add-Ledger "restored=$snapshot"
+        }
         $state = "Recipeasy $old is installed but STOPPED, and its task is off. The backup is restored, but the server may not be able to open it."
         icacls $data /setowner $user /T /C /Q | Out-Null
         Assert-Done "giving $data to $user"
@@ -247,12 +281,25 @@ try {
     }
     $done = $true
     Write-Host "Recipeasy $old is running again on port $port."
+    # Retired: a later update by the old version's script, which may not replace it, must not leave it to be run again.
+    Add-Ledger "used=$snapshot"
+    $used = Join-Path $repo "go-back.used-$((Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ')).ps1"
+    try {
+        Move-Item -LiteralPath $PSCommandPath -Destination $used
+        Write-Host "This file has done its work: it is now $(Split-Path -Leaf $used)."
+    } catch {
+        Write-Host "WARNING: $PSCommandPath could not be renamed ($_); it will not run again."
+    }
 } catch {
     $why = "$_"
 } finally {
     if (-not $done) {
         Write-Host ''
         Write-Host "go-back: STOPPED: $why."
+        if ($restoring -and -not (Test-Path -LiteralPath $data)) {
+            $aside = Get-Aside
+            $state = "Recipeasy $old is installed but STOPPED, and its task is off. The restore was cut short: $data is not there, and the folder it replaced is $aside."
+        }
         Write-Host $state
         Write-Host 'Once the cause is put right, run the same command again: it goes on from where this is.'
     }

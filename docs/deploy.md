@@ -427,8 +427,14 @@ bash ~/recipeasy/go-back.sh
 It says what it will do and asks first. It installs the previous version, restores the backup if the new version changed
 the database (else your data stays as it is), and starts the server. What was saved after the backup isn't in it; the
 replaced data folder is kept beside the restored one, as `<folder>.before-restore-<time>`. It stops at the first failure
-and says what state the server is in; put the cause right and run it again. It needs the internet for the previous
-version's web app: while it can't reach GitHub, it changes nothing.
+and says what state the server is in; put the cause right and run it again. A run again goes on from where the last one
+stopped: once the backup is restored it is not restored a second time (it notes that in `go-back.state` beside it), so
+it no longer needs the backup, which the previous version may have cleaned up since; and if a restore was cut short
+after moving the data folder aside, it says where that folder went and restores into its place. It needs the internet
+for the previous version's web app: while it can't reach GitHub, it changes nothing.
+
+Once the previous version is running again, the file has done its work: it is renamed `go-back.used-<time>.ps1` (`.sh`)
+and refuses to run again, since what it would restore is no longer the backup to go back to. Delete it when you like.
 
 There is no such file without a backup, or if the version before was not a release. Then, or for another backup, do it
 by hand, **one line at a time**, going on only if the one before worked:

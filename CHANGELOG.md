@@ -16,6 +16,9 @@ All notable changes to this project are documented here. The format follows
 - Reviewing what each step uses is faster (#484): a step's suggestions come first in its "Uses", ticked but marked as not yet used, each with why it was suggested, and one press of "Accept these N" takes them; untick one to drop it, or "Clear" them all. Nothing suggested is saved unless you accept it.
 - A step's "Uses" list shows what the step uses, then the ingredients no step uses yet, with the rest under "Show the other N ingredients and M steps", each marked with the other steps it is used in (#484), in the recipe form too. A tick never moves a box, and a line with no ingredient picked is named by its own words, not "Line 6".
 
+### Fixed
+- Going back after a failed update is exact when run again (#473): once `go-back.ps1` (`go-back.sh`) has restored the backup it does not restore it again, nor refuse because the previous version has cleaned that backup up since; a restore cut short between moving the data folder aside and putting the backup in place is said as such, with where the folder went, and a run again restores into its place. After a successful return the file is renamed `go-back.used-<time>` and refuses to run again, so a later update can't leave it to restore an out-of-date backup. On Windows, a task whose user Task Scheduler gives only by number (SID) no longer stops the return when the restored folder is given back to that user.
+
 ## [0.9.0] - 2026-12-26
 
 ### Added
