@@ -180,6 +180,20 @@ describe('recipe view', () => {
       );
     });
 
+    it('links each tag to its shelf, the recipes with that tag (#388)', async () => {
+      await tagsShown([200, TAG_LIST]);
+      const list = screen.getByRole('list', { name: 'Tags' });
+      expect(
+        within(list)
+          .getAllByRole('link')
+          .map((link) => [link.textContent, link.getAttribute('href')]),
+      ).toEqual([
+        ['Swiss meringue', '/shelves/smbc'],
+        ['Frostings', '/shelves/frost'],
+        ['French', '/shelves/french'],
+      ]);
+    });
+
     it('shows the names alone while the list loads, or from an old copy without parents', async () => {
       let send: (answer: [number, unknown]) => void = () => {};
       const shown = await tagsShown(new Promise((resolve) => (send = resolve)));

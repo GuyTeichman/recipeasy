@@ -105,11 +105,11 @@ describe('recipe shelves', () => {
       ['Frostings 2', ['Invented mocha sponge', 'Invented ganache']],
       ['Fillings 2', ['Invented mocha sponge', 'Invented ganache']],
       ['Sauces 1', ['Invented caramel sauce']],
-      ['Untagged 1', ['Invented toast']],
+      ['Not sorted yet 1', ['Invented toast']],
     ]);
     // A shelf's title opens its tag's page; Untagged has none.
     expect(screen.getByRole('link', { name: 'Cakes' })).toHaveAttribute('href', '/shelves/cakes');
-    expect(screen.queryByRole('link', { name: 'Untagged' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Not sorted yet' })).toBeNull();
     // A variant's card opens its page and names its base.
     const mocha = screen.getAllByRole('link', { name: /Invented mocha sponge/ })[0]!;
     expect(mocha).toHaveAttribute('href', '/recipes/sponge/variants/mocha');
@@ -175,7 +175,10 @@ describe('recipe shelves', () => {
     await waitFor(() => expect(puts()).toEqual([{ order: [], hidden: ['sauces'] }]));
     // Two more taps while that save is on its way: each shows at once, nothing more is sent yet.
     fireEvent.click(screen.getByRole('checkbox', { name: 'Show Cakes' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Show Untagged' }));
+    // That one shelf's name is quoted, so the label reads as a name (#388).
+    expect(screen.getByRole('button', { name: 'Move “Not sorted yet” up' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Move “Not sorted yet” down' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show “Not sorted yet”' }));
     await waitFor(() =>
       expect(shelvesShown().map(([name]) => name)).toEqual(['Frostings 2', 'Fillings 2']),
     );
@@ -228,9 +231,9 @@ describe('recipe shelves', () => {
       'GET /api/settings/shelves': () => [200, { order: [], hidden: [] }],
     });
     renderApp('/');
-    await screen.findByRole('heading', { name: /Untagged/ });
+    await screen.findByRole('heading', { name: /Not sorted yet/ });
     expect(shelvesShown().at(-1)).toEqual([
-      'Untagged 2',
+      'Not sorted yet 2',
       // As old as it was made (June), so before the toast.
       ['Invented mocha sponge', 'Invented toast'],
     ]);
@@ -315,17 +318,53 @@ describe("I'm feeling lucky", () => {
 
   it("draws from one shelf with that shelf's 🎲, within the chosen tags", async () => {
     serve();
-    renderApp('/?tag=french');
+    localStorage.removeItem(RECENT_PICKS_KEY);
+    renderApp('/?tag=layer');
     await screen.findByRole('heading', { name: /Cakes/ });
-    for (const r of [0, 0.99]) {
+    // Only the sponge and its mocha variant are layer cakes, the Basque cheesecake not: the first
+    // draw takes the first of the two, the second the other, as it avoids the last pick.
+    const picks = [0, 0].map((r) => {
       vi.spyOn(Math, 'random').mockReturnValue(r);
       fireEvent.click(screen.getByRole('button', { name: 'Lucky pick from Cakes' }));
-      // Only the Basque cheesecake is French.
-      expect(pick()).toBe('Invented basque cheesecake');
-    }
+      return pick();
+    });
+    expect(picks).toEqual(['Invented sponge', 'Invented mocha sponge']);
     expect(screen.getByRole('region', { name: 'Lucky pick' })).toHaveTextContent('From Cakes');
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('region', { name: 'Lucky pick' })).toBeNull();
+  });
+});
+
+describe('a shelf of one recipe', () => {
+  it('has no 🎲: there is nothing to pick between (#388)', async () => {
+    serve();
+    renderApp('/');
+    await screen.findByRole('heading', { name: /Cakes/ });
+    const dice = screen.getAllByRole('button', { name: /^Lucky pick from / });
+    expect(dice.map((button) => button.getAttribute('aria-label'))).toEqual([
+      'Lucky pick from Cakes',
+      'Lucky pick from Frostings',
+      'Lucky pick from Fillings',
+    ]);
+  });
+
+  it('has none either once the chosen tags leave it one', async () => {
+    serve();
+    renderApp('/?tag=french');
+    await screen.findByRole('heading', { name: /Cakes/ });
+    // Only the Basque cheesecake is French.
+    expect(shelvesShown()).toEqual([['Cakes 1', ['Invented basque cheesecake']]]);
+    expect(screen.queryByRole('button', { name: /^Lucky pick from / })).toBeNull();
+    // Nor is the page's own 🎲 offered for one recipe in all.
+    expect(screen.queryByRole('button', { name: "I'm feeling lucky" })).toBeNull();
+  });
+
+  it("has no I'm feeling lucky on a tag's page with one recipe, as on one with more", async () => {
+    serve();
+    renderApp('/shelves/cheese');
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Cheesecakes');
+    expect(shelvesShown()).toEqual([['All 1', ['Invented basque cheesecake']]]);
+    expect(screen.queryByRole('button', { name: "I'm feeling lucky" })).toBeNull();
   });
 });
 

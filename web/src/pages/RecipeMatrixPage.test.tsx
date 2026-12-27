@@ -189,6 +189,20 @@ describe('recipe matrix', () => {
     expect(screen.getByRole('status')).toHaveTextContent('4 recipes');
   });
 
+  it('counts one recipe as one recipe (#388)', async () => {
+    stubFetch(200, [RECIPES[0]]);
+    renderApp('/matrix');
+    await screen.findByRole('group', { name: /scatter plot/i });
+    expect(screen.getByRole('status')).toHaveTextContent(/^1 recipe$/);
+  });
+
+  it('counts one of one recipe without a plural slip, with a tag chosen (#388)', async () => {
+    stubFetch(200, [RECIPES[2]]);
+    renderApp('/matrix?tag=t-layer');
+    await screen.findByRole('group', { name: /scatter plot/i });
+    expect(screen.getByRole('status')).toHaveTextContent(/^1 of 1 recipe$/);
+  });
+
   it('reads chosen tags and the time axis from the address', async () => {
     stubFetch(200, RECIPES);
     renderApp('/matrix?time=work&tag=t-french');
