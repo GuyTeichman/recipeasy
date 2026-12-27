@@ -6,18 +6,20 @@ const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), [tabind
 
 /**
  * A sheet over the page, from the bottom of a phone's screen: the import's original (#376), the tag
- * filter (#388). A modal dialog named `label`: Escape, its close button (`closeLabel`) or a tap
+ * filter (#388). A modal dialog named `label`, or by its heading (`labelledBy`, the heading's id): Escape, its close button (`closeLabel`) or a tap
  * outside closes it, focus stays in it, the page behind is inert and does not
  * scroll, and focus goes back to what opened it.
  */
 export function Sheet({
   label,
+  labelledBy,
   closeLabel = 'Close',
   className,
   onClose,
   children,
 }: {
-  label: string;
+  label?: string;
+  labelledBy?: string;
   closeLabel?: string;
   className?: string;
   onClose: () => void;
@@ -78,7 +80,8 @@ export function Sheet({
         ref={sheet}
         role="dialog"
         aria-modal="true"
-        aria-label={label}
+        aria-label={labelledBy === undefined ? label : undefined}
+        aria-labelledby={labelledBy}
         className={['sheet', className].filter(Boolean).join(' ')}
         onClick={(event) => event.stopPropagation()}
       >

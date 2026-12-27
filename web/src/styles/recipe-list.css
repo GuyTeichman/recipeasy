@@ -144,7 +144,8 @@
 }
 
 .filter-sheet h2 {
-  margin: 0.25rem 6rem 0.75rem 0; /* clear of Done */
+  margin-block: 0.25rem 0.75rem;
+  margin-inline: 0 6rem; /* clear of Done */
 }
 
 .arrange-notes {
@@ -311,17 +312,24 @@
   margin-bottom: 0.75rem;
 }
 
+/* The box beside the name's first line, should a long name wrap. */
 .arrange-show {
   display: inline-flex;
   gap: 0.5rem;
-  align-items: center;
-  min-height: 2.75rem;
+  align-items: flex-start;
+  padding-block: 0.55rem;
 }
 
 .arrange-show input {
+  flex: none;
   width: 1.25rem;
   height: 1.25rem;
-  margin: 0;
+  margin: 0.2rem 0 0; /* centred on a 1.65rem line (h2: 1.375rem × 1.2) */
+}
+
+/* The folded group of shelves with nothing on them. */
+.empty-shelves > .button-link {
+  min-height: 2.75rem;
 }
 
 .arrange-show h2 {

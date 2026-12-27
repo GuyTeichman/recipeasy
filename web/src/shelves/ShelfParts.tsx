@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { checkServer } from '../api/errors';
 import type { TagNodeOut } from '../api/generated/recipeasy.schemas';
@@ -29,6 +29,7 @@ export function TagFilterBar({
   children?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const headingId = useId();
   const button = useRef<HTMLButtonElement>(null);
   const chips = useRef<HTMLUListElement>(null);
   const count = filter.chosen.length;
@@ -77,12 +78,12 @@ export function TagFilterBar({
       )}
       {open && (
         <Sheet
-          label="Filter by tag"
+          labelledBy={headingId}
           closeLabel="Done"
           className="filter-sheet"
           onClose={() => setOpen(false)}
         >
-          <h2>Filter by tag</h2>
+          <h2 id={headingId}>Filter by tag</h2>
           <TagFilter
             items={items}
             allTags={allTags}

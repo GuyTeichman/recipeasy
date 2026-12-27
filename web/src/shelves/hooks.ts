@@ -131,10 +131,13 @@ export function useShelfArranging(tags: readonly TagNodeOut[], layout: ShelfLayo
     names: new Map(topTags(tags).map((tag) => [tag.id, tag.name])),
     /** Whether the cook has changed anything from the default. */
     changed: layout.order.length > 0 || layout.hidden.length > 0,
-    move(id: string, by: -1 | 1) {
+    /** Move a shelf one place; false when it is at that end already. */
+    move(id: string, by: -1 | 1): boolean {
       const before = current();
       const next = moveShelf(tags, before, id, by);
-      if (next !== null) save({ order: next, hidden: before.hidden });
+      if (next === null) return false;
+      save({ order: next, hidden: before.hidden });
+      return true;
     },
     show(id: string, on: boolean) {
       const { order: kept, hidden: before } = current();

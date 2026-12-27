@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { LoadError } from '../api/LoadError';
 import { EditLink } from '../offline/OfflineParts';
@@ -43,7 +43,7 @@ import {
   UNTAGGED,
 } from '../shelves/shelves';
 import { readView, type RecipesView, saveView } from '../shelves/storage';
-import { isolated } from '../text';
+import { isolated, plural } from '../text';
 
 /** One entry of the list: a recipe, or a variant shown as the resolved recipe it is (#283). */
 type Entry =
@@ -145,6 +145,12 @@ export function RecipeListPage() {
   const loading = recipes.isPending || tagList.isPending || layoutQuery.isPending;
   const arranging = useShelfArranging(allTags, layout);
   const [arrangeOn, setArrangeOn] = useState(false);
+  // Another view, then back, is not arranging any more.
+  const [arrangedView, setArrangedView] = useState(view);
+  if (arrangedView !== view) {
+    setArrangedView(view);
+    setArrangeOn(false);
+  }
   // Arranged from a layout or a tag list that failed to load, a tap would save over the cook's own
   // layout; and there is nothing to arrange in the list, or for a reader.
   const canArrange =
@@ -216,8 +222,9 @@ export function RecipeListPage() {
             />
           )}
           {arrangingNow && !arranging.offline ? (
+            // The shelves themselves are placed, so what is on each counts whatever the filter.
             <ArrangingView
-              shelves={buildShelves(shown, allTags, layout, { withHidden: true })}
+              shelves={buildShelves(entries, allTags, layout, { withHidden: true })}
               arranging={arranging}
             />
           ) : shown.length === 0 ? (
@@ -237,12 +244,19 @@ export function RecipeListPage() {
 }
 
 /**
- * The shelves being arranged (#388): every shelf there can be, in order, hidden and empty ones too,
- * each with its controls. A shelf moved keeps the focus on the button that moved it (or, at an end,
- * the other one), brought into view, so the keyboard can carry on.
+ * The shelves being arranged (#388): every shelf there can be, each with its controls, hidden ones
+ * too. Those with recipes on them in order, then those with none folded into one group (a new
+ * install has dozens of top tags), each still moving one place in the whole order. A shelf moved
+ * keeps the focus on the button that moved it (or, at an end, the other one), brought into view, so
+ * the keyboard can carry on.
  */
 function ArrangingView({ shelves, arranging }: { shelves: Shelf[]; arranging: ShelfArranging }) {
   const byId = new Map(shelves.map((shelf) => [shelf.id, shelf]));
+  const placed = arranging.order.map((id, index) => ({ id, index, shelf: byId.get(id) ?? null }));
+  const full = placed.filter(({ shelf }) => shelf !== null);
+  const empty = placed.filter(({ shelf }) => shelf === null);
+  const [emptyOpen, setEmptyOpen] = useState(false);
+  const emptyId = useId();
   const root = useRef<HTMLDivElement>(null);
   const moved = useRef<{ id: string; by: -1 | 1 } | null>(null);
   useLayoutEffect(() => {
@@ -259,21 +273,33 @@ function ArrangingView({ shelves, arranging }: { shelves: Shelf[]; arranging: Sh
   const tracked: ShelfArranging = {
     ...arranging,
     move: (id, by) => {
-      moved.current = { id, by };
-      arranging.move(id, by);
+      // Only a shelf that moved: one at an end already would take the focus on a later render.
+      const done = arranging.move(id, by);
+      if (done) moved.current = { id, by };
+      return done;
     },
   };
+  const shelf = ({ id, index, shelf: on }: (typeof placed)[number]) => (
+    <ArrangedShelf key={id} id={id} shelf={on} index={index} arranging={tracked} />
+  );
   return (
     <div ref={root}>
-      {arranging.order.map((id, index) => (
-        <ArrangedShelf
-          key={id}
-          id={id}
-          shelf={byId.get(id) ?? null}
-          index={index}
-          arranging={tracked}
-        />
-      ))}
+      {full.map(shelf)}
+      {empty.length > 0 && (
+        <div className="empty-shelves">
+          <button
+            type="button"
+            className="button-link"
+            aria-expanded={emptyOpen}
+            aria-controls={emptyOpen ? emptyId : undefined}
+            onClick={() => setEmptyOpen(!emptyOpen)}
+          >
+            <span aria-hidden="true">{emptyOpen ? '▾' : '▸'}</span>{' '}
+            {plural(empty.length, 'empty shelf', 'empty shelves')}
+          </button>
+          {emptyOpen && <div id={emptyId}>{empty.map(shelf)}</div>}
+        </div>
+      )}
     </div>
   );
 }

@@ -65,12 +65,12 @@ const VARIANTS: VariantListEntryOut[] = [
   }),
 ];
 
-function serve(layout: ShelfLayoutSetting = { order: [], hidden: [] }) {
+function serve(layout: ShelfLayoutSetting = { order: [], hidden: [] }, tags = TAGS) {
   let stored = layout;
   return fakeApi({
     'GET /api/recipes': () => [200, RECIPES],
     'GET /api/variants': () => [200, VARIANTS],
-    'GET /api/tags': () => [200, TAGS],
+    'GET /api/tags': () => [200, tags],
     'GET /api/settings/shelves': () => [200, stored],
     'PUT /api/settings/shelves': (body) => {
       stored = body as ShelfLayoutSetting;
@@ -189,19 +189,54 @@ describe('recipe shelves', () => {
     expect(calls.filter((c) => c.method === 'PUT').at(-1)?.body).toEqual({ order: [], hidden: [] });
   });
 
-  it('lists a shelf with nothing on it while arranging, to place it before it fills', async () => {
-    serve({ order: [], hidden: [] });
+  it('folds the shelves with nothing on them into one group while arranging, counting every recipe', async () => {
+    // Two top tags no recipe is under yet: Breads (in the default order, after Cakes) and Soups.
+    const calls = serve({ order: [], hidden: [] }, [
+      ...TAGS,
+      tag('breads', 'Breads'),
+      tag('soups', 'Soups'),
+    ]);
     renderApp('/?tag=french');
     fireEvent.click(await screen.findByRole('button', { name: 'Arrange' }));
-    // Only the basque cheesecake is French: the other shelves are empty within the filter.
+    // Arranging places the shelves themselves, so the counts are every recipe's, whatever the filter.
     expect(shelvesShown().map(([name]) => name)).toEqual([
-      'Cakes 1',
-      'Frostings 0 empty',
-      'Fillings 0 empty',
-      'Sauces 0 empty',
-      'Not sorted yet 0 empty',
+      'Cakes 3',
+      'Frostings 2',
+      'Fillings 2',
+      'Sauces 1',
+      'Not sorted yet 1',
     ]);
-    expect(screen.getByRole('button', { name: 'Move Sauces up' })).toBeEnabled();
+    const group = screen.getByRole('button', { name: '2 empty shelves' });
+    expect(group).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(group);
+    expect(group).toHaveAttribute('aria-expanded', 'true');
+    expect(shelvesShown().slice(-2)).toEqual([
+      ['Breads 0 empty', []],
+      ['Soups 0 empty', []],
+    ]);
+    // Still one place in the whole order: Breads goes above Cakes, the top, and the focus to its down.
+    const up = screen.getByRole('button', { name: 'Move Breads up' });
+    up.focus();
+    fireEvent.click(up);
+    await waitFor(() =>
+      expect(calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([
+        { order: ['breads', 'cakes', 'frostings', 'fillings', 'sauces', 'soups'], hidden: [] },
+      ]),
+    );
+    expect(screen.getByRole('button', { name: 'Move Breads up' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Move Breads down' })).toHaveFocus();
+  });
+
+  it('leaves arranging when the view changes', async () => {
+    serve();
+    renderApp('/');
+    fireEvent.click(await screen.findByRole('button', { name: 'Arrange' }));
+    expect(screen.getByRole('button', { name: 'Done arranging' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: 'List' }));
+    await waitFor(() => expect(document.querySelector('.recipe-list')).not.toBeNull());
+    fireEvent.click(screen.getByRole('link', { name: 'Shelves' }));
+    expect(await screen.findByRole('button', { name: 'Arrange' })).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'Show Cakes' })).toBeNull();
   });
 
   it('needs a connection to arrange, as before', async () => {

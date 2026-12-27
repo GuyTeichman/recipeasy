@@ -119,8 +119,8 @@
 
 .sheet-close {
   position: absolute;
-  top: 0.5rem;
-  right: 0.75rem;
+  inset-block-start: 0.5rem;
+  inset-inline-end: 0.75rem;
   min-height: 2.75rem;
   padding: 0.25rem 1rem;
   border: 1px solid var(--muted);
