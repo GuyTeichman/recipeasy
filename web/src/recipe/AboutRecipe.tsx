@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useId, useState } from 'react';
+import { Link } from 'react-router';
 import { checkServer } from '../api/errors';
 import { useListIngredients, useListTags, useSetRecipeRegion } from '../api/generated/recipeasy';
 import type {
@@ -183,7 +184,10 @@ function Metadata({
         <ul className="tags" aria-label="Tags">
           {recipe.tags.map((tag) => (
             <li key={tag.id} className={addedTags.has(tag.id) ? 'mark-added' : undefined}>
-              <bdi>{tag.name}</bdi>
+              {/* Its shelf: every recipe with the tag, the tags under it included (#388). */}
+              <Link to={`/shelves/${tag.id}`}>
+                <bdi>{tag.name}</bdi>
+              </Link>
               <TagPlace id={tag.id} />
               {addedTags.has(tag.id) && <MarkBadge mark="added" />}
             </li>

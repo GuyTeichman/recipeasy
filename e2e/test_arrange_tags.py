@@ -2,9 +2,10 @@
 
 A fresh install has the starter taxonomy, where Curds sits under Fillings. A recipe's new type tag, Possets, starts as
 a shelf of its own. On a phone the cook finds it in the folded outline, opens its page, renames it, and moves it under
-Curds and Sauces: the recipe moves to the Fillings and Sauces shelves without a reload, and its page says so. The
-rules the server keeps are shown on the tag's page. Then the tag is merged into another, Syllabubs, which takes its
-recipe and its place, and Syllabubs is deleted: its recipes lose it, and the page goes to the tag it sat under.
+Curds and Sauces: the recipe moves to the Fillings and Sauces shelves without a reload, its page says so, and the
+tag there opens its shelf. The rules the server keeps are shown on the tag's page. Then the tag is merged into
+another, Syllabubs, which takes its recipe and its place, and Syllabubs is deleted: its recipes lose it, and the page
+goes to the tag it sat under.
 """
 
 from playwright.sync_api import Page, expect
@@ -92,6 +93,10 @@ def test_a_tag_renamed_moved_merged_and_deleted_from_its_page(page: Page, server
     expect(page.get_by_role('list', name='Tags').get_by_role('listitem')).to_have_text(
         ['Lemon possets under Fillings, Sauces']
     )
+    # The tag on the recipe page opens its shelf: the recipes with that tag (#388).
+    page.get_by_role('list', name='Tags').get_by_role('link', name='Lemon possets', exact=True).click()
+    expect(page.get_by_role('heading', level=1)).to_have_text('Lemon possets')
+    expect(page.locator('section.shelf .shelf-card-title')).to_have_text([POSSET])
 
     # Merged into Syllabubs, which takes its recipe and its place under Curds and Sauces.
     open_categories_and_tags(page)
