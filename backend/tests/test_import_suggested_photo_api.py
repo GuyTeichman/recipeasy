@@ -11,6 +11,7 @@ from functools import partial
 
 import httpx
 import pytest
+import reading
 from fastapi.testclient import TestClient
 from images import encode
 from model_fakes import CARD, FakeExtractor, OnlyReader, ok, recipes
@@ -75,7 +76,8 @@ def upload(client, data, filename, content_type):
 
 
 def read(client, job_id, **params):
-    return answer(client.post(f'/api/imports/{job_id}/extract', params={'reader': 'anthropic'} | params))
+    """Read the import with the model and wait for it (#360): the import as the reading left it."""
+    return reading.read(client, f'/api/imports/{job_id}/extract', {'reader': 'anthropic'} | params)
 
 
 def stored_photos(data_dir) -> list[str]:

@@ -80,7 +80,7 @@ def recheck_ingredient_users(conn: sqlite3.Connection, ingredient_id: str) -> No
     Those of a base with a line of it, and those whose own patch adds or puts in a line of it. Call it
     in the transaction that changes the ingredient.
     """
-    in_patches = patch_uses.variant_ids_using(conn, 'ingredient_id', ingredient_id)
+    in_patches = patch_uses.variant_ids_using(conn, 'ingredient', ingredient_id)
     rows = conn.execute(
         'SELECT * FROM variant WHERE base_recipe_id IN (SELECT recipe_id FROM ingredient_line WHERE ingredient_id = ?) '
         'OR id IN (SELECT value FROM json_each(?))',

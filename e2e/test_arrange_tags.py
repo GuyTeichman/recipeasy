@@ -23,7 +23,9 @@ def make(server, title, tag):
 
 def open_categories_and_tags(page: Page):
     """Through the app's own links, so what it read before is still cached."""
-    page.get_by_role('link', name='Settings', exact=True).click()
+    # Settings, from the header's gear (#388).
+    page.get_by_role('button', name='Settings', exact=True).click()
+    page.get_by_role('menuitem', name='Settings').click()
     page.get_by_role('link', name='Open the ingredients').click()
     page.get_by_role('link', name='Categories and tags').click()
     # The ingredients page opens its Ingredient categories tab.
@@ -67,8 +69,16 @@ def test_a_tag_renamed_moved_merged_and_deleted_from_its_page(page: Page, server
 
     tag_page.get_by_role('button', name='Move…').click()
     expect(tag_page.get_by_text('it is a shelf of its own')).to_be_visible()
-    tag_page.get_by_label('Belongs to, tag 1').select_option('Curds (under Fillings)')
-    tag_page.get_by_label('Belongs to, tag 2').select_option('Sauces')
+    # Belongs to (#388): typed to find, each match saying where it sits, the chosen ones chips.
+    find = tag_page.get_by_role('combobox', name='Add a tag it belongs to')
+    expect(find).to_be_focused()
+    find.press_sequentially('curd')
+    tag_page.get_by_role('option', name='Curds · in Fillings').click()
+    expect(find).to_be_focused()
+    find.press_sequentially('sauc')
+    find.press('Enter')
+    belongs = tag_page.get_by_role('group', name='Belongs to').get_by_role('listitem')
+    expect(belongs).to_have_text(['Curds×', 'Sauces×'])
     tag_page.get_by_role('button', name='Save').click()
     crumbs = tag_page.get_by_role('navigation', name='Breadcrumb').get_by_role('link')
     expect(crumbs).to_have_text(['Recipe tags', 'Fillings', 'Curds'])
@@ -79,7 +89,9 @@ def test_a_tag_renamed_moved_merged_and_deleted_from_its_page(page: Page, server
     crumbs.filter(has_text='Fillings').click()
     fillings = page.get_by_role('region', name='Fillings', exact=True)
     fillings.get_by_role('button', name='Move…').click()
-    assert 'Lemon possets' not in fillings.get_by_label('Belongs to, tag 1').inner_text()
+    fillings.get_by_role('combobox', name='Add a tag it belongs to').fill('possets')
+    expect(fillings.get_by_text('Nothing matches.')).to_be_visible()
+    expect(fillings.get_by_role('option')).to_have_count(0)
     fillings.get_by_role('button', name='Cancel').click()
     fillings.get_by_role('button', name='Change kind').click()
     fillings.get_by_label('Kind', exact=True).select_option('Other')

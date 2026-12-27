@@ -12,6 +12,7 @@ import io
 import zlib
 
 import pytest
+import reading
 from flows import get, post
 from model_fakes import CARD, FakeExtractor, OnlyReader, ok, recipes
 from PIL import Image
@@ -88,7 +89,7 @@ def test_the_dish_photo_on_a_printed_page_is_offered_accepted_and_saved_with_the
     job = response.json()
     extractor.replies = [ok(recipes(CARD | {'photo': BOX}))]
 
-    read = post(client, f'/api/imports/{job["id"]}/extract?reader=anthropic', None, status=200)
+    read = reading.read(client, f'/api/imports/{job["id"]}/extract?reader=anthropic')
 
     assert read['draft']['title'] == 'Invented honey cake'
     assert read['photo_url'] is None  # offered, never applied

@@ -66,6 +66,7 @@ import { SaveAsVariant, VARIANT_SAVE_ID } from './VariantSave';
 import { isolated } from '../text';
 import { MenuButton } from '../recipe/Menu';
 import { SubRecipeVariantSelect } from '../variant/SubRecipeVariantSelect';
+import { showSubRecipeSize } from '../recipe-form/showSubRecipeSize';
 import { useVariantNames } from '../variant/useVariantNames';
 
 /** Where a variant's base is now: the page it is saved with its variants on, or the recipe it was saved as; null if that is gone. */
@@ -625,6 +626,7 @@ export function ImportReview({
               subRecipeVariant={(line, label, onChange) => (
                 <SubRecipeVariantSelect line={line} label={label} onChange={onChange} />
               )}
+              subRecipeSize={showSubRecipeSize}
               lineRow={(row) => (
                 <div
                   onFocus={() => {

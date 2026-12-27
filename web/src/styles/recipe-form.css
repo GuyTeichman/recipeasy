@@ -887,3 +887,73 @@ html:has(.recipe-form > .form-actions) {
   margin: 0.25rem 0 0;
   font-size: 0.875rem;
 }
+
+/* The Details section's rarely used fields (#388), folded away until a recipe has one. */
+.more-details {
+  margin: 0.25rem 0 0.5rem;
+}
+
+.more-details summary {
+  min-height: 2.75rem;
+  padding: 0.5rem 0;
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.more-details .summary-hint {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+/* A sub-recipe line's "Batches | Weight" switch (#388), with the amount the other way beside it. */
+.sub-amount-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  align-items: center;
+  margin: 0.25rem 0;
+}
+
+.amount-switch {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+.amount-switch button {
+  min-height: 2.75rem; /* a comfortable touch target */
+  padding: 0.25rem 0.875rem;
+  border: none;
+  border-radius: 0;
+  color: var(--ink);
+  background: var(--card);
+}
+
+.amount-switch button + button {
+  border-left: 1px solid var(--line);
+}
+
+.amount-switch button[aria-pressed='true'] {
+  font-weight: 600;
+  color: #fff;
+  background: var(--accent);
+}
+
+.sub-amount-other {
+  color: var(--muted);
+}
+
+.sub-amount .field-hint {
+  margin-bottom: 0.25rem;
+}
+
+.unit-fixed {
+  align-self: center;
+  color: var(--muted);
+}
+
+.sub-amount-live {
+  margin: 0;
+}

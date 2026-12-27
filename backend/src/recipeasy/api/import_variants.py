@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from recipeasy import photos
 from recipeasy.api.auth import Owner
 from recipeasy.api.deps import Connection, DataDir
-from recipeasy.api.errors import CONFLICT, NOT_FOUND
+from recipeasy.api.errors import CONFLICT, IMPORT_READING, NOT_FOUND
 from recipeasy.api.recipe_fields import Id, Name, VariantName
 from recipeasy.api.recipe_responses import RecipeOut
 from recipeasy.api.variant_portions import OperationIn, stored_operations
@@ -369,7 +369,11 @@ def propose_import_variant(conn: Connection, job_id: str, body: VariantProposalI
 
 
 @router.post(
-    '/{job_id}/save-as-variant', dependencies=[Owner], status_code=201, responses=NOT_FOUND | CONFLICT, **_AS_STORED
+    '/{job_id}/save-as-variant',
+    dependencies=[Owner],
+    status_code=201,
+    responses=NOT_FOUND | IMPORT_READING,
+    **_AS_STORED,
 )
 def save_import_as_variant(conn: Connection, data_dir: DataDir, job_id: str, body: SaveAsVariantIn) -> VariantOut:
     """Save the import as a variant of a saved recipe, and mark it saved; its photo and source become the variant's.
@@ -400,7 +404,11 @@ def save_import_as_variant(conn: Connection, data_dir: DataDir, job_id: str, bod
 
 
 @router.post(
-    '/{job_id}/save-with-base', dependencies=[Owner], status_code=201, responses=NOT_FOUND | CONFLICT, **_AS_STORED
+    '/{job_id}/save-with-base',
+    dependencies=[Owner],
+    status_code=201,
+    responses=NOT_FOUND | IMPORT_READING,
+    **_AS_STORED,
 )
 def save_import_with_base(conn: Connection, data_dir: DataDir, job_id: str, body: SaveWithBaseIn) -> SavedWithBaseOut:
     """Save a base import as a recipe and this import as its variant, in one transaction: if either fails, neither is.
@@ -435,7 +443,7 @@ def save_import_with_base(conn: Connection, data_dir: DataDir, job_id: str, body
     '/{job_id}/save-with-variations',
     dependencies=[Owner],
     status_code=201,
-    responses=NOT_FOUND | CONFLICT,
+    responses=NOT_FOUND | IMPORT_READING,
     **_AS_STORED,
 )
 def save_import_with_variations(

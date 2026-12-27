@@ -103,7 +103,9 @@ describe('navigation', () => {
         .getAllByRole('link')
         .map((link) => link.textContent),
     ).toEqual(['Recipes', 'Search', 'Import', 'Shopping']);
-    fireEvent.click(screen.getByRole('link', { name: 'Settings' }));
+    // Settings, from the header's gear (#388).
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Settings' }));
     fireEvent.click(await screen.findByRole('link', { name: 'Open the ingredients' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Ingredients' })).toBeVisible();
     expect(router.state.location.pathname).toBe('/ingredients');

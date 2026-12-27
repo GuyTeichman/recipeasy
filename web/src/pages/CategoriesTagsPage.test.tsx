@@ -606,8 +606,14 @@ describe('the type tag outline and pages (#317, #499)', () => {
     within(list).getByRole('list', { name: `Inside ${name}` });
   const openRow = (name: string) =>
     fireEvent.click(within(outline()).getAllByRole('button', { name: `Tags inside ${name}` })[0]!);
-  const parentBoxes = () => screen.queryAllByLabelText(/^Belongs to, tag/) as HTMLSelectElement[];
-  const optionsOf = (select: HTMLSelectElement) => [...select.options].map((o) => o.textContent);
+  // The Move form's "Belongs to" (#388): the parents chosen, as chips, and a box to find another.
+  const chips = (name: string) =>
+    within(within(page(name)).getByRole('group', { name: 'Belongs to' }))
+      .queryAllByRole('listitem')
+      .map((chip) => chip.textContent?.replace('×', '').trim());
+  const findBox = () => screen.queryByRole('combobox', { name: 'Add a tag it belongs to' });
+  const matches = () => screen.queryAllByRole('option').map((option) => option.textContent);
+  const find = (text: string) => fireEvent.change(findBox()!, { target: { value: text } });
   const action = async (name: string, button: string) =>
     fireEvent.click(within(await findPage(name)).getByRole('button', { name: button }));
 
@@ -830,11 +836,21 @@ describe('the type tag outline and pages (#317, #499)', () => {
       }));
       renderApp(TAG('butter'));
       await action('Buttercreams', 'Move…');
-      expect(parentBoxes().map((box) => box.value)).toEqual(['frost', '']);
+      expect(chips('Buttercreams')).toEqual(['Frostings']);
+      expect(findBox()).toHaveFocus();
       // Not itself, nor the two inside it, nor a cuisine, nor the one chosen already.
-      expect(optionsOf(parentBoxes()[1]!)).toEqual(['Add another…', 'Cookies', 'Meringues']);
-      fireEvent.change(parentBoxes()[1]!, { target: { value: 'mer' } });
-      fireEvent.change(parentBoxes()[0]!, { target: { value: '' } });
+      expect(matches()).toEqual(['Cookies', 'Meringues']);
+      find('mer');
+      expect(matches()).toEqual(['Meringues']);
+      fireEvent.click(screen.getByRole('option', { name: 'Meringues' }));
+      // Chosen, it is a chip, and the box is empty again, ready for the next.
+      expect(chips('Buttercreams')).toEqual(['Frostings', 'Meringues']);
+      expect(findBox()).toHaveValue('');
+      expect(findBox()).toHaveFocus();
+      fireEvent.click(
+        within(page('Buttercreams')).getByRole('button', { name: 'Remove Frostings' }),
+      );
+      expect(chips('Buttercreams')).toEqual(['Meringues']);
       fireEvent.click(within(page('Buttercreams')).getByRole('button', { name: 'Save' }));
       await waitFor(() =>
         expect(
@@ -850,7 +866,7 @@ describe('the type tag outline and pages (#317, #499)', () => {
           body: { name: 'Buttercreams', kind: 'type', parents: ['mer'] },
         },
       ]);
-      expect(parentBoxes()).toEqual([]);
+      expect(findBox()).toBeNull();
       expect(within(page('Buttercreams')).getByRole('button', { name: 'Move…' })).toHaveFocus();
     });
 
@@ -866,20 +882,41 @@ describe('the type tag outline and pages (#317, #499)', () => {
       expect(writes(calls)[0]!.body).toEqual({ name: 'Butter creams', kind: 'type' });
     });
 
-    it('offers Remove, not None, while the tag is under several', async () => {
+    it('says where each match sits, picks one with the keyboard, and stops at 3', async () => {
       tree();
-      renderApp(TAG('mbc'));
-      await action('Meringue buttercreams', 'Move…');
-      expect(parentBoxes().map((box) => box.options[0]!.textContent)).toEqual([
-        'Remove',
-        'Remove',
-        'Add another…',
-      ]);
-      fireEvent.change(parentBoxes()[0]!, { target: { value: '' } });
-      expect(parentBoxes().map((box) => box.options[0]!.textContent)).toEqual([
-        'None',
-        'Add another…',
-      ]);
+      renderApp(TAG('smbc'));
+      await action('Swiss meringue', 'Move…');
+      expect(chips('Swiss meringue')).toEqual(['Meringue buttercreams']);
+      find('butt');
+      expect(matches()).toEqual(['Buttercreams · in Frostings']);
+      fireEvent.keyDown(findBox()!, { key: 'Enter' });
+      expect(chips('Swiss meringue')).toEqual(['Meringue buttercreams', 'Buttercreams']);
+      expect(screen.getByText(/^Up to 3/)).toHaveTextContent(
+        'Up to 3 · a tag can’t go under itself or under anything inside it.',
+      );
+      find('cook');
+      fireEvent.keyDown(findBox()!, { key: 'Enter' });
+
+      expect(chips('Swiss meringue')).toEqual(['Meringue buttercreams', 'Buttercreams', 'Cookies']);
+      expect(findBox()).toBeNull();
+      expect(screen.getByText('Up to 3: remove one to choose another.')).toBeInTheDocument();
+      fireEvent.click(
+        within(page('Swiss meringue')).getByRole('button', { name: 'Remove Cookies' }),
+      );
+      expect(findBox()).toHaveFocus();
+    });
+
+    it('never saves on an Enter in the box that picks nothing', async () => {
+      const calls = tree();
+      renderApp(TAG('butter'));
+      await action('Buttercreams', 'Move…');
+      find('zzz');
+      expect(matches()).toEqual([]);
+      const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+      findBox()!.dispatchEvent(enter);
+      expect(enter.defaultPrevented).toBe(true);
+      expect(chips('Buttercreams')).toEqual(['Frostings']);
+      expect(writes(calls)).toEqual([]);
     });
 
     it('says a type tag under nothing is a shelf of its own', async () => {
@@ -887,7 +924,16 @@ describe('the type tag outline and pages (#317, #499)', () => {
       renderApp(TAG('butter'));
       await action('Buttercreams', 'Move…');
       expect(screen.queryByText(/shelf of its own/)).toBeNull();
-      fireEvent.change(parentBoxes()[0]!, { target: { value: '' } });
+      fireEvent.click(
+        within(page('Buttercreams')).getByRole('button', { name: 'Remove Frostings' }),
+      );
+      expect(chips('Buttercreams')).toEqual([]);
+      // No empty list for a screen reader to land on.
+      expect(
+        within(within(page('Buttercreams')).getByRole('group', { name: 'Belongs to' })).queryByRole(
+          'list',
+        ),
+      ).toBeNull();
       expect(screen.getByText('Under no other tag, it is a shelf of its own.')).toBeInTheDocument();
     });
 
@@ -902,12 +948,13 @@ describe('the type tag outline and pages (#317, #499)', () => {
       });
       renderApp(TAG('mer'));
       await action('Meringues', 'Move…');
-      fireEvent.change(parentBoxes()[0]!, { target: { value: 'butter' } });
+      find('butter');
+      fireEvent.click(screen.getByRole('option', { name: 'Buttercreams · in Frostings' }));
       fireEvent.click(within(page('Meringues')).getByRole('button', { name: 'Save' }));
       expect(await within(page('Meringues')).findByRole('alert')).toHaveTextContent(
         `Could not save: ${detail}.`,
       );
-      expect(parentBoxes()[0]).toHaveValue('butter');
+      expect(chips('Meringues')).toEqual(['Buttercreams']);
     });
 
     it('explains why a linked tag cannot change kind', async () => {

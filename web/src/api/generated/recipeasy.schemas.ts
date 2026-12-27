@@ -1552,6 +1552,60 @@ export interface ReadByOut {
 }
 
 /**
+ * `queued` and `running`: it goes on, and the import cannot be changed meanwhile (409 `import_reading`); `done`: what it read is stored (`model_outcome` says what that was); `failed`: see `error`. Null if no reading was run this way
+ */
+export type ReadingOutState = (typeof ReadingOutState)[keyof typeof ReadingOutState] | null;
+
+export const ReadingOutState = {
+  queued: 'queued',
+  running: 'running',
+  done: 'done',
+  failed: 'failed',
+} as const;
+
+/**
+ * The reader it was asked of
+ */
+export type ReadingOutProvider =
+  (typeof ReadingOutProvider)[keyof typeof ReadingOutProvider] | null;
+
+export const ReadingOutProvider = {
+  anthropic: 'anthropic',
+  ollama: 'ollama',
+} as const;
+
+/**
+ * What trying a failed reading again sends now; null unless failed. `nothing`: every reply it needs had arrived, for the same reader, models and translating setting, and is read again at no cost; `steps`: the reading's reply is read again, and the step-inputs question (#484) may be asked, at its own (small) cost; `original`: the original is sent again, at its likely cost
+ */
+export type ReadingOutRetrySends =
+  (typeof ReadingOutRetrySends)[keyof typeof ReadingOutRetrySends] | null;
+
+export const ReadingOutRetrySends = {
+  nothing: 'nothing',
+  steps: 'steps',
+  original: 'original',
+} as const;
+
+/**
+ * A model's reading of the import, run as a background job (#360): poll `GET .../reading` while it goes on.
+ */
+export interface ReadingOut {
+  /** `queued` and `running`: it goes on, and the import cannot be changed meanwhile (409 `import_reading`); `done`: what it read is stored (`model_outcome` says what that was); `failed`: see `error`. Null if no reading was run this way */
+  state: ReadingOutState;
+  /** The reader it was asked of */
+  provider: ReadingOutProvider;
+  /** Why it failed, in plain words; null unless failed */
+  error: string | null;
+  /** What failed, as the read request would have answered: `over_budget`, `over_import_cap`, `document_refused`, `model_unreachable`, `model_auth`, `model_failed`, `model_busy`, `extraction_running`, `interrupted` (the server stopped), `changed`, `has_draft`, `failed` (a fault on the server), ... */
+  error_code: string | null;
+  started_at: string | null;
+  /** Null while it goes on */
+  finished_at: string | null;
+  /** What trying a failed reading again sends now; null unless failed. `nothing`: every reply it needs had arrived, for the same reader, models and translating setting, and is read again at no cost; `steps`: the reading's reply is read again, and the step-inputs question (#484) may be asked, at its own (small) cost; `original`: the original is sent again, at its likely cost */
+  retry_sends: ReadingOutRetrySends;
+}
+
+/**
  * The title of a recipe, or of an import in review, that a draft's line is offered.
  */
 export interface OfferedRecipeOut {
@@ -1620,6 +1674,8 @@ export interface ImportJobOut {
   /** Who read the draft (#462); a later reading that left none does not change it. Null if no model read it, or it is not known which: it was read before this was recorded, or kept over a newer reading (`model_outcome` is then `ok`) */
   read_by: ReadByOut | null;
   extraction: ExtractionOut;
+  /** The last reading run as a background job (#360) */
+  reading: ReadingOut;
   /** The title of each recipe or import the draft's lines are offered */
   offered_recipes?: OfferedRecipeOut[];
   /** Where to GET the photo the cook added in the review, versioned like a recipe photo; saved with the recipe. Null if none */

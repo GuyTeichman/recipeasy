@@ -62,6 +62,7 @@ import {
 } from '../variant/patch';
 import { countChanges, metaChanges, refollow } from '../variant/rows';
 import { SubRecipeVariantSelect } from '../variant/SubRecipeVariantSelect';
+import { showSubRecipeSize } from '../recipe-form/showSubRecipeSize';
 import { recipeWithVariant } from '../recipe-form/lineLabel';
 import { useVariantNames } from '../variant/useVariantNames';
 import { useNames } from '../variant/useNames';
@@ -569,6 +570,7 @@ function VariantEditor({
           subRecipeVariant={(line, label, onChange) => (
             <SubRecipeVariantSelect line={line} label={label} onChange={onChange} />
           )}
+          subRecipeSize={showSubRecipeSize}
           lineHint={(line) => {
             const factor = undone.has(line.key) ? undefined : rescaled.get(line.key);
             return factor === undefined ? null : (
