@@ -608,7 +608,7 @@ describe('the type tag outline and pages (#317, #499)', () => {
     fireEvent.click(within(outline()).getAllByRole('button', { name: `Tags inside ${name}` })[0]!);
   // The Move form's "Belongs to" (#388): the parents chosen, as chips, and a box to find another.
   const chips = (name: string) =>
-    within(within(page(name)).getByRole('list', { name: 'Belongs to' }))
+    within(within(page(name)).getByRole('group', { name: 'Belongs to' }))
       .queryAllByRole('listitem')
       .map((chip) => chip.textContent?.replace('×', '').trim());
   const findBox = () => screen.queryByRole('combobox', { name: 'Add a tag it belongs to' });
@@ -906,6 +906,19 @@ describe('the type tag outline and pages (#317, #499)', () => {
       expect(findBox()).toHaveFocus();
     });
 
+    it('never saves on an Enter in the box that picks nothing', async () => {
+      const calls = tree();
+      renderApp(TAG('butter'));
+      await action('Buttercreams', 'Move…');
+      find('zzz');
+      expect(matches()).toEqual([]);
+      const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+      findBox()!.dispatchEvent(enter);
+      expect(enter.defaultPrevented).toBe(true);
+      expect(chips('Buttercreams')).toEqual(['Frostings']);
+      expect(writes(calls)).toEqual([]);
+    });
+
     it('says a type tag under nothing is a shelf of its own', async () => {
       tree();
       renderApp(TAG('butter'));
@@ -915,6 +928,12 @@ describe('the type tag outline and pages (#317, #499)', () => {
         within(page('Buttercreams')).getByRole('button', { name: 'Remove Frostings' }),
       );
       expect(chips('Buttercreams')).toEqual([]);
+      // No empty list for a screen reader to land on.
+      expect(
+        within(within(page('Buttercreams')).getByRole('group', { name: 'Belongs to' })).queryByRole(
+          'list',
+        ),
+      ).toBeNull();
       expect(screen.getByText('Under no other tag, it is a shelf of its own.')).toBeInTheDocument();
     });
 

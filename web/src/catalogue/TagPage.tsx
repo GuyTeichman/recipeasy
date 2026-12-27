@@ -486,24 +486,26 @@ function MoveForm({ tag, all, onDone, onError }: FormProps & { all: TagNodeOut[]
     >
       <fieldset className="tag-parents">
         <legend>Belongs to</legend>
-        <ul className="chips" aria-label="Belongs to">
-          {parents.map((id) => {
-            const name = tagNames([id], all)[0] ?? id;
-            return (
-              <li key={id}>
-                <bdi>{name}</bdi>
-                <button
-                  type="button"
-                  className="chip-remove"
-                  aria-label={`Remove ${name}`}
-                  onClick={() => choose(parents.filter((parent) => parent !== id))}
-                >
-                  <span aria-hidden="true">×</span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+        {parents.length > 0 && (
+          <ul className="chips">
+            {parents.map((id) => {
+              const name = tagNames([id], all)[0] ?? id;
+              return (
+                <li key={id}>
+                  <bdi>{name}</bdi>
+                  <button
+                    type="button"
+                    className="chip-remove"
+                    aria-label={`Remove ${name}`}
+                    onClick={() => choose(parents.filter((parent) => parent !== id))}
+                  >
+                    <span aria-hidden="true">×</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
         {parents.length === 0 && (
           <p className="field-hint">Under no other tag, it is a shelf of its own.</p>
         )}

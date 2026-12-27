@@ -75,7 +75,7 @@ def test_a_tag_renamed_moved_merged_and_deleted_from_its_page(page: Page, server
     expect(find).to_be_focused()
     find.press_sequentially('sauc')
     find.press('Enter')
-    belongs = tag_page.get_by_role('list', name='Belongs to').get_by_role('listitem')
+    belongs = tag_page.get_by_role('group', name='Belongs to').get_by_role('listitem')
     expect(belongs).to_have_text(['Curds×', 'Sauces×'])
     tag_page.get_by_role('button', name='Save').click()
     crumbs = tag_page.get_by_role('navigation', name='Breadcrumb').get_by_role('link')

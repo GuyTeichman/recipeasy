@@ -84,11 +84,10 @@ export function Combobox({
         }
         break;
       case 'Enter': {
+        // Never on to a form around it: Enter picks, or does nothing (#388).
+        event.preventDefault();
         const option = shown ? matches[activeIndex] : undefined;
-        if (option !== undefined) {
-          event.preventDefault();
-          onPick(option);
-        }
+        if (option !== undefined) onPick(option);
         break;
       }
       case 'Escape':
