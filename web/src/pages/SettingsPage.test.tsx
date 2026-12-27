@@ -373,10 +373,11 @@ describe('a choice while it saves (#477)', () => {
 });
 
 describe('settings', () => {
-  it('is linked from the header', async () => {
+  it("is in the header's gear menu", async () => {
     fakeApi({ 'GET /api/recipes': () => [200, []] });
     renderApp('/');
-    fireEvent.click(screen.getByRole('link', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Settings' }));
     expect(await screen.findByRole('heading', { name: 'Settings', level: 1 })).toBeInTheDocument();
   });
 

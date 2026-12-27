@@ -32,8 +32,8 @@ export interface OfflineController {
   viewed: (key: PageKey, scale: Scale | null) => void;
   /** Delete the whole copy, after any job under way: signing out (#47). */
   clear: () => Promise<void>;
-  /** Refill the copy now: someone just signed in. */
-  refreshNow: () => void;
+  /** Refill the copy now: someone just signed in, or the cook asked (#388). Settles once done. */
+  refreshNow: () => Promise<void>;
   changed: () => void;
   /** Wait for the queued jobs, for tests. */
   idle: () => Promise<void>;
@@ -60,6 +60,7 @@ export function createOfflineController(env: OfflineEnv): OfflineController {
       // The server going away mid-job is expected; anything else is a bug worth seeing.
       if (!(error instanceof Unreachable)) console.error('Offline copy:', error);
     });
+    return queue;
   };
   const deps = async () => ({
     fetch: env.fetch,
@@ -134,7 +135,7 @@ export function createOfflineController(env: OfflineEnv): OfflineController {
       return queue;
     },
     refreshNow() {
-      refresh(true);
+      return refresh(true);
     },
     changed() {
       clearTimeout(changeTimer);
@@ -186,7 +187,24 @@ export async function clearOfflineCopy(): Promise<void> {
 
 /** Refill the offline copy now, for whoever just signed in. */
 export function refreshOfflineNow() {
-  active?.refreshNow();
+  void active?.refreshNow();
+}
+
+/** Whether this device keeps an offline copy: not without service workers (plain http), nor in tests. */
+export function offlineCopyKept(): boolean {
+  return active !== null;
+}
+
+/**
+ * The header menu's Save for offline (#388): refresh the copy now, whatever its age. True once it is
+ * refreshed; false when it could not be (offline, the server gone mid-way, or no copy kept here).
+ */
+export async function saveForOfflineNow(): Promise<boolean> {
+  if (active === null) return false;
+  const before = getOfflineState().syncedAt;
+  await active.refreshNow();
+  const after = getOfflineState().syncedAt;
+  return after !== null && after !== before;
 }
 
 /** A change was saved to the server. */

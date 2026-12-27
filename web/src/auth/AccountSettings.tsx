@@ -1,12 +1,10 @@
-import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, type ReactNode, useId, useState } from 'react';
+import { useLocation } from 'react-router';
 import { apiError } from '../api/errors';
 import { useChangePassword } from '../api/generated/recipeasy';
-import { useDrafts } from '../drafts/start';
 import { SettingsRow } from '../pages/SettingsParts';
-import { deleteVisibleDrafts } from '../drafts/store';
-import { signOutHere } from './device';
 import { useSession } from './session';
+import { useSignOutHere } from './useSignOutHere';
 
 /**
  * Settings' rows for the account once accounts exist (#47): who is signed in with the Sign out button
@@ -39,31 +37,22 @@ export function AccountSettings() {
   );
 }
 
+/** What a page passes on to Settings to have the Account row ask about unsent drafts at once. */
+export type ConfirmSignOut = { confirmSignOut: true };
+
 /** Who is signed in, and signing out, which first asks while this device holds unsent drafts. */
 function Account({ who }: { who: ReactNode }) {
-  const queryClient = useQueryClient();
-  const drafts = useDrafts();
-  const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const unsent = drafts?.length ?? 0;
+  const { signOut, busy, error, unsent } = useSignOutHere();
+  // Sent here by the header's Sign out while drafts wait to be uploaded: the question is asked at once.
+  const { state } = useLocation();
+  const [confirming, setConfirming] = useState(
+    () => (state as ConfirmSignOut | null)?.confirmSignOut === true,
+  );
 
-  const signOut = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      await signOutHere({
-        clearQueries: () => queryClient.clear(),
-        deleteDrafts: deleteVisibleDrafts,
-      });
-    } catch {
-      setError('Signing out needs the server: check the connection, then try again.');
-      setBusy(false);
-    }
-  };
-
+  // Only while there are drafts to warn about: they are read after the first render.
+  const asking = confirming && unsent > 0;
   // Under the row, full width: the warning about unsent drafts, or why signing out failed.
-  const more = confirming ? (
+  const more = asking ? (
     <div role="alert" className="inline-error sign-out-warning">
       <p>
         {unsent === 1 ? '1 draft on this device is' : `${unsent} drafts on this device are`} not
@@ -98,7 +87,7 @@ function Account({ who }: { who: ReactNode }) {
         </>
       }
       control={
-        confirming ? undefined : (
+        asking ? undefined : (
           <button
             type="button"
             disabled={busy}
