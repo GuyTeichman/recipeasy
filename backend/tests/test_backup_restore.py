@@ -22,6 +22,7 @@ from PIL import Image
 
 from recipeasy import backup, db
 from recipeasy.backup import BackupError, BackupService
+from recipeasy.config import Settings
 from recipeasy.main import create_app
 from recipeasy.missing_files import MissingFile
 
@@ -114,10 +115,8 @@ def photo_files(data_dir: Path) -> list[Path]:
 # ---- backing up ----
 
 
-def test_a_backup_over_the_api_reads_ok_with_three_files(library, data_dir, backup_dir, monkeypatch):
-    monkeypatch.setenv('RECIPEASY_BACKUP_DIR', str(backup_dir))
-    monkeypatch.setenv('RECIPEASY_BACKUP_ALLOW_SAME_DEVICE', '1')
-    app = create_app(data_dir=data_dir)
+def test_a_backup_over_the_api_reads_ok_with_three_files(library, data_dir, backup_dir):
+    app = create_app(data_dir=data_dir, settings=Settings(backup_dir=backup_dir, backup_allow_same_device=True))
     client = TestClient(app)
 
     response = client.post('/api/backup')
