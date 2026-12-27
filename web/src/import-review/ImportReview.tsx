@@ -198,11 +198,12 @@ export function ImportReview({
   const baseInReview = isVariant && !baseGone && baseJob.data?.status !== 'saved';
   // Saved on the page of a base with its variants, not here.
   const grouped = isBase || baseInReview;
-  const aliases = useAliasOffers(review, known, {
-    importId: job.id,
-    draft: current,
-    kept: grouped,
-  });
+  const aliases = useAliasOffers(
+    review,
+    known,
+    { importId: job.id, draft: current, kept: grouped },
+    units,
+  );
   // A variant's save creates only the new tags asked for (#448), kept as its other choices are.
   const choices = useChoices()[job.id] ?? FRESH;
   const setTags = (change: (was: readonly string[]) => string[]) =>

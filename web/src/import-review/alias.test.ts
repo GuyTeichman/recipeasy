@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { IngredientOut } from '../api/generated/recipeasy.schemas';
-import { aliasOffer, aliasRefusal, withAlias } from './alias';
+import { UNITS } from '../test/units';
+import { aliasOffer, aliasRefusal, unitWords, withAlias } from './alias';
 import type { ImportedLine } from './review';
 
 // Invented: an imported "unsalted butter" line the import matched to nothing, or to Margarine.
@@ -58,6 +59,31 @@ describe('aliasOffer', () => {
     expect(aliasOffer(line({ name: '  unsalted  butter ' }), butter, BUTTER)).toBe(
       'unsalted butter',
     );
+  });
+});
+
+describe('aliasOffer and how much a name says (#384)', () => {
+  const words = unitWords(UNITS);
+  const offer = (name: string) => aliasOffer(line({ name }), butter, BUTTER, words);
+
+  it('offers no name with a number in it', () => {
+    expect(offer('(400 g) unsalted butter')).toBeNull();
+    expect(offer('2 x 250 unsalted butter')).toBeNull();
+    expect(offer('unsalted butter ½')).toBeNull();
+  });
+
+  it('offers no name with a weight or volume’s word in it, in any case or spelling', () => {
+    expect(offer('Cups unsalted butter')).toBeNull();
+    expect(offer('unsalted butter, grams')).toBeNull();
+    expect(offer('pound of unsalted butter')).toBeNull();
+    expect(offer('US cup butter')).toBeNull();
+  });
+
+  it('still offers a name whose only unit word is a count, or one letter', () => {
+    // "egg" is a counted unit, as it is the food; a lone "c" is no word to judge by.
+    expect(offer('egg butter')).toBe('egg butter');
+    expect(offer('c butter')).toBe('c butter');
+    expect(offer('unsalted butter')).toBe('unsalted butter');
   });
 });
 
