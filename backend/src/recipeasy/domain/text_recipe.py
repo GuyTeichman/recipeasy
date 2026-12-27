@@ -53,6 +53,11 @@ __all__ = [
     'MIN_UNHEADED_RUN',
     'NO_INGREDIENTS',
     'TextDraft',
+    'group_label_of',
+    'is_colon_heading',
+    'is_ingredient_heading',
+    'is_method_heading',
+    'is_notes_line',
     'text_draft',
 ]
 
@@ -274,7 +279,7 @@ def text_draft(text: str, *, title: str | None = None, source: str | None = None
 def _before_the_method(lines: list[_Line], blocks: list[tuple[str | None, list[int]]]) -> list[_Line]:
     """A page's lines from its first ingredient to the method heading after its last; none without such a heading."""
     last = blocks[-1][1][-1]
-    method = next((at for at in range(last + 1, len(lines)) if _is_method_heading(lines[at].text)), None)
+    method = next((at for at in range(last + 1, len(lines)) if is_method_heading(lines[at].text)), None)
     return [] if method is None else lines[blocks[0][1][0] : method]
 
 
@@ -306,9 +311,9 @@ def _read_lines(text: str) -> list[_Line]:
     ahead = False
     for read in reversed(lines):
         read.method_ahead = ahead
-        if _is_method_heading(read.text):
+        if is_method_heading(read.text):
             ahead = True
-        elif _is_ingredient_heading(read.text) or _is_nutrition(read.text) or _is_notes_line(read.text):
+        elif is_ingredient_heading(read.text) or _is_nutrition(read.text) or is_notes_line(read.text):
             ahead = False
     return lines
 
@@ -325,15 +330,17 @@ def _heading_words(line: str) -> str:
     return ' '.join(line.removesuffix(':').split()).casefold()
 
 
-def _is_ingredient_heading(line: str) -> bool:
+def is_ingredient_heading(line: str) -> bool:
+    """Whether a line is a heading naming the ingredient list ("Ingredients", "מצרכים"), with or without a colon."""
     return _heading_words(line) in _INGREDIENT_HEADINGS
 
 
-def _is_method_heading(line: str) -> bool:
+def is_method_heading(line: str) -> bool:
+    """Whether a line is a heading naming the method ("Method", "אופן ההכנה"), with or without a colon."""
     return _heading_words(line) in _METHOD_HEADINGS
 
 
-def _is_colon_heading(line: str) -> bool:
+def is_colon_heading(line: str) -> bool:
     """A line ending in a colon that could label a group: short, with no digit ("For the icing:")."""
     return (
         line.endswith(':')
@@ -348,9 +355,9 @@ def _is_notes_heading(line: str) -> bool:
     return any(word in _NOTES_WORDS for word in words)
 
 
-def _is_notes_line(line: str) -> bool:
+def is_notes_line(line: str) -> bool:
     """A notes heading, with a colon or alone on its line ("Notes", "Recipe notes"); not "asparagus tips"."""
-    if _is_colon_heading(line):
+    if is_colon_heading(line):
         return _is_notes_heading(line)
     words = re.findall(r'[^\W_]+', line.casefold())
     return any(word in _NOTES_WORDS for word in words) and all(word in _NOTES_WORDS | _BESIDE_NOTES for word in words)
@@ -358,7 +365,7 @@ def _is_notes_line(line: str) -> bool:
 
 def _ends_list(line: str) -> bool:
     """Whether a line that is no heading of the list's own ends it: notes, or a step's label ("Step 1")."""
-    return _is_notes_line(line) or _STEP_LABEL.fullmatch(line) is not None
+    return is_notes_line(line) or _STEP_LABEL.fullmatch(line) is not None
 
 
 def _is_instruction(line: str) -> bool:
@@ -386,10 +393,10 @@ def _starts_with_verb(line: str) -> bool:
 
 
 def _is_heading(line: str) -> bool:
-    return _is_ingredient_heading(line) or _is_method_heading(line) or _is_colon_heading(line)
+    return is_ingredient_heading(line) or is_method_heading(line) or is_colon_heading(line)
 
 
-def _group_label(line: str) -> str | None:
+def group_label_of(line: str) -> str | None:
     """A colon heading as a group label: "For the icing:" is "For the icing", "לקרם:" is "קרם"."""
     label = line.removesuffix(':').strip()
     if label.startswith('ל') and (label[1:].split() or [''])[0] in _HEBREW_PARTS:
@@ -406,13 +413,13 @@ def _ingredient_blocks(lines: list[_Line], *, typed: bool) -> list[tuple[str | N
     index = 0
     while index < len(lines):
         line = lines[index].text
-        if _is_ingredient_heading(line):
+        if is_ingredient_heading(line):
             found: list[tuple[str | None, list[int]]] = []
             index = _read_block(lines, index + 1, None, found, typed)
             if typed or any(_has_amount(lines[at]) for _, indexes in found for at in indexes):
                 blocks += found  # else a page's menu: "Ingredients", "Equipment", "Method"
-        elif _is_colon_heading(line) and _opens_block(lines, index + 1, typed):
-            index = _read_block(lines, index + 1, _group_label(line), blocks, typed)
+        elif is_colon_heading(line) and _opens_block(lines, index + 1, typed):
+            index = _read_block(lines, index + 1, group_label_of(line), blocks, typed)
         else:
             index += 1
     if not any(_has_amount(lines[index]) for _, indexes in blocks for index in indexes):
@@ -605,9 +612,9 @@ def _list_goes_on(lines: list[_Line], index: int) -> bool:
     line = lines[index]
     return (
         line.amount
-        or _is_method_heading(line.text)
+        or is_method_heading(line.text)
         or _is_nutrition(line.text)
-        or (_is_colon_heading(line.text) and _amount_at(lines, index + 1))
+        or (is_colon_heading(line.text) and _amount_at(lines, index + 1))
     )
 
 
@@ -622,25 +629,25 @@ def _read_block(lines: list[_Line], index: int, group: str | None, blocks: list,
     blocks.append((group, current))
     while index < len(lines):
         line = lines[index]
-        if _is_method_heading(line.text) or _is_ingredient_heading(line.text) or _is_nutrition(line.text):
+        if is_method_heading(line.text) or is_ingredient_heading(line.text) or _is_nutrition(line.text):
             break
         if not typed and line.method_ahead:
             # Up to its method heading the lines are the list; what is plainly not of it is passed over, and named.
-            if _is_colon_heading(line.text):
+            if is_colon_heading(line.text):
                 if _amount_at(lines, index + 1) or _names_follow(lines, index, typed):
                     current = []
-                    blocks.append((_group_label(line.text), current))
+                    blocks.append((group_label_of(line.text), current))
             elif _is_page_ingredient(lines, index):
                 current.append(index)
             index += 1
             continue
         if not typed and _is_nutrition_fact(line.text):
             break
-        if _is_colon_heading(line.text):
+        if is_colon_heading(line.text):
             if not _amount_at(lines, index + 1) and not _names_follow(lines, index, typed):
                 break
             current = []
-            blocks.append((_group_label(line.text), current))
+            blocks.append((group_label_of(line.text), current))
         elif line.amount or line.bracketed and (not current or not line.after_blank):
             # "cream (200 ml)" is in the list right under its heading or another line; after a blank it may be a step.
             current.append(index)
@@ -699,7 +706,7 @@ def _steps(lines: list[_Line], blocks: list[tuple[str | None, list[int]]], *, ty
     for number, (_, indexes) in enumerate(blocks):
         end = blocks[number + 1][1][0] if number + 1 < len(blocks) else len(lines)
         for index in range(indexes[-1] + 1, end):
-            if _is_method_heading(lines[index].text):
+            if is_method_heading(lines[index].text):
                 found += _method(lines[index + 1 : end], headed=True, typed=typed)
                 break
     if not found:
@@ -717,7 +724,7 @@ def _method(lines: list[_Line], *, headed: bool, typed: bool) -> list[str]:
 
 def _is_part_heading(text: str) -> bool:
     """A part's sub-heading inside a method ("For the cream:"): passed over, unlike a notes heading."""
-    return _is_colon_heading(text) and not _is_notes_heading(text)
+    return is_colon_heading(text) and not _is_notes_heading(text)
 
 
 def _numbered(lines: list[_Line]) -> list[str]:
@@ -776,7 +783,7 @@ def _paragraphs(lines: list[_Line], *, headed: bool, typed: bool) -> list[str]:
                 continue
             break
         if typed and headed:
-            if _is_notes_line(text) or _is_nutrition(text):
+            if is_notes_line(text) or _is_nutrition(text):
                 break
             labelled = True
         if not (labelled or _is_sentence(text, strict=not headed) or typed and _is_instruction(text)):
