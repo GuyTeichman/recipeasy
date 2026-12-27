@@ -311,7 +311,7 @@ def _total_line(total: Total, ingredient_id: str | None) -> IngredientLine:
         quantity_text=None if entered.typed is None else entered.typed[0],
         scaled_by=1.0 if entered.typed is None else entered.typed[1],
         unit=entered.unit,
-        item_size=None if entered.item_size is None else entered.item_size.value,
+        item_size=entered.item_size,
         ingredient_id=ingredient_id,
     )
 
@@ -398,7 +398,7 @@ def _count_line(total: CountTotal, ingredient: Ingredient | None) -> IngredientL
         position=0,
         quantity=total.amount,
         unit=total.unit,
-        item_size=total.item_size.value,
+        item_size=total.item_size,
         ingredient_id=None if ingredient is None else ingredient.id,
     )
 

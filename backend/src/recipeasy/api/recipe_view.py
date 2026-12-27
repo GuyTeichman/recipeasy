@@ -126,7 +126,7 @@ class LineView(BaseModel):
             display_name=shown.display_name,
             ingredient_id=line.ingredient_id,
             sub_recipe_id=line.sub_recipe_id,
-            item_size=line.item_size,
+            item_size=None if line.item_size is None else line.item_size.value,
             optional=line.optional,
             prep_note=line.prep_note,
             note=shown.note,

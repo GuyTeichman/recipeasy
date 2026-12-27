@@ -583,7 +583,7 @@ def _part_fields(shown: ShownPart) -> _PartFields:
         'text': shown.text,
         'weight_text': shown.weight_text,
         'quantity_text': line.quantity_text,
-        'item_size': line.item_size,
+        'item_size': None if line.item_size is None else line.item_size.value,
         'note': shown.note,
         'excluded': shown.excluded,
         'recipe_title': shown.part.place,

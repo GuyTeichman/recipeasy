@@ -169,8 +169,7 @@ def _grams(quantity: float, line: QuantityCheckLine, ingredient: Ingredient, reg
             position=0,
             quantity=quantity,
             unit=line.unit,
-            # The domain line holds the size's text; the request's StrEnum member is equal to it.
-            item_size=None if line.item_size is None else line.item_size.value,
+            item_size=line.item_size,
             ingredient_id=ingredient.id,
         ),
         ingredient,

@@ -223,7 +223,7 @@ class RecipeIn(BaseModel):
                 quantity_text=line.quantity_text,
                 quantity=_line_quantity(position, line),
                 unit=line.unit,
-                item_size=line.item_size.value if line.item_size is not None else None,
+                item_size=line.item_size,
                 ingredient_id=line.ingredient_id,
                 sub_recipe_id=line.sub_recipe_id,
                 sub_recipe_variant_id=line.sub_recipe_variant_id,

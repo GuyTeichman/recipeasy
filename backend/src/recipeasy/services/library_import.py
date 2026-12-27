@@ -509,7 +509,7 @@ def _line(doc: LineDoc, yield_units: dict[str, str | None]) -> IngredientLine:
         quantity_text=doc.quantity_text,
         quantity=doc.quantity,
         unit=doc.unit,
-        item_size=doc.item_size,
+        item_size=None if doc.item_size is None else ItemSize(doc.item_size),
         ingredient_id=doc.ingredient_id,
         sub_recipe_id=doc.sub_recipe_id,
         sub_recipe_variant_id=doc.sub_recipe_variant_id,

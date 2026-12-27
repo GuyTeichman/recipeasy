@@ -269,8 +269,7 @@ class RecipeOut(RecipeSummaryOut):
                     quantity_text=line.quantity_text,
                     quantity=line.quantity if line.scaled_by == 1 else _significant(line.quantity),
                     unit=line.unit,
-                    # The domain line holds its size as text; the response, as the ItemSize it names.
-                    item_size=None if line.item_size is None else ItemSize(line.item_size),
+                    item_size=line.item_size,
                     ingredient_id=line.ingredient_id,
                     ingredient_name=line.ingredient_name,
                     sub_recipe_id=line.sub_recipe_id,

@@ -9,7 +9,7 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Literal, cast
 
-from recipeasy.domain.catalogue import REGIONS, Ingredient, Region, Tag
+from recipeasy.domain.catalogue import REGIONS, Ingredient, ItemSize, Region, Tag
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.inflection import fold_unit
 from recipeasy.domain.limits import (
@@ -103,10 +103,6 @@ def recipe_name_key(name: str) -> str:
     return fold(name)
 
 
-ItemSize = Literal['each', 's', 'm', 'l', 'xl']
-"""Size of a counted item; the ingredient has a weight per size, and a missing one is unknown."""
-
-
 @dataclass(frozen=True, kw_only=True)
 class IngredientLine:
     """One line of a recipe: the quantity as entered, and the ingredient it measures."""
@@ -148,6 +144,12 @@ class IngredientLine:
     optional: bool = False
     prep_note: str | None = None
     group_label: str | None = None
+
+    def __post_init__(self) -> None:
+        # A stored or sent size is its text ('m'); the line holds the member, as the ingredient's sizes do (#372).
+        # ItemSize(...) raises ValueError on an unknown size.
+        if self.item_size is not None:
+            object.__setattr__(self, 'item_size', ItemSize(self.item_size))
 
 
 @dataclass(frozen=True, kw_only=True)

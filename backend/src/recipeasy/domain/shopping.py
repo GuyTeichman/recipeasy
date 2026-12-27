@@ -488,9 +488,7 @@ def _amounts(
     free_text: dict[tuple[str, ItemSize | None], list[ShoppingPart]] = {}
     for part in summed:
         if (unit := _free_text_unit(part.line)) is not None:
-            # The line holds its size as text; the total holds an ItemSize, as a count does (#372).
-            size = None if part.line.item_size is None else ItemSize(part.line.item_size)
-            free_text.setdefault((fold_unit(unit), size), []).append(part)
+            free_text.setdefault((fold_unit(unit), part.line.item_size), []).append(part)
     regional = weighed_by_region(ingredient)
     # Counts by unit, size (and region, if regional), in the order first met. A part of a regional ingredient with
     # grams is summed in grams; one of no region is weighed as the kitchen's, where the kitchen has its size.
