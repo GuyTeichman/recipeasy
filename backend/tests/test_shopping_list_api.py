@@ -721,6 +721,26 @@ def test_free_text_units_are_summed_by_unit(client):
     assert others(body, 'Sample beans') == []
 
 
+def test_free_text_units_of_one_size_are_summed_and_name_the_size(client):
+    # "2 small cans" + "1 small can" are one count, 3 cans, of small ones: the size comes back as the API's key, 's'.
+    # A free-text total's size was the line's text, not an ItemSize, and reading `.value` of it failed (#372).
+    tomatoes = ingredient(client, 'Sample tomatoes')
+    stew = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Sample stew',
+            'lines': [
+                {'ingredient_id': tomatoes, 'quantity_text': '2', 'quantity': 2, 'unit': 'cans', 'item_size': 's'},
+                {'ingredient_id': tomatoes, 'quantity_text': '1', 'quantity': 1, 'unit': 'can', 'item_size': 's'},
+            ],
+        },
+    )
+    body = shopping(client, f'/api/recipes/{stew["id"]}')
+    (total,) = item(body, 'Sample tomatoes')['required']['totals']
+    assert (total['text'], total['item_size']) == ('3 cans', 's')
+
+
 def test_amount_words_are_summed_by_word_and_never_scaled(client):
     salt = ingredient(client, 'Sample salt')
     stock = post(
