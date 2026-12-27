@@ -445,32 +445,55 @@ class LenientPatch:
 _AN_ID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
 
 
-def parse_leniently(operations: Any, format_version: int) -> LenientPatch:
+def parse_leniently(
+    operations: Any,
+    format_version: int,
+    *,
+    steps: Mapping[int, Callable[[list[Any]], list[Any]]] = UPGRADES,
+    to_version: int = FORMAT_VERSION,
+) -> LenientPatch:
     """Stored operations (decoded JSON) of `format_version`, each read on its own; never raises.
 
     For a question that must not be blocked, or misled, by one bad element: which variants refer to something. An
     operation this version cannot read (corrupt, or of a newer format version, whose layout is unknown) hides nothing
     of the others. What it refers to cannot be known, so every id in it is kept in `unread_ids`: a caller refusing a
     delete counts it as a use, one walking what a variant contains as an edge. Use `parse_operations` to read a patch
-    to apply or store it.
+    to apply or store it. `steps` and `to_version` are `upgrade`'s, for tests.
     """
     if not isinstance(operations, list):  # no patch at all (the schema stores an array): nothing to read
         return LenientPatch((), _ids_in([operations]))
     try:
-        upgraded = upgrade(operations, format_version)
-    except InvalidFieldError:
+        upgraded = upgrade(operations, format_version, to_version=to_version, steps=steps)
+    except InvalidFieldError:  # a version this one does not know: no element can be read
         return LenientPatch((), _ids_in(operations))
-    try:
-        return LenientPatch(tuple(_OPERATIONS.validate_python(upgraded)), frozenset())
-    except ValidationError:
-        pass  # one bad element: read the others one at a time
+    except Exception:  # noqa: BLE001 - a step choking on a junk element: upgrade the elements one at a time
+        upgraded = None
+    if upgraded is not None:
+        try:
+            return LenientPatch(tuple(_OPERATIONS.validate_python(upgraded)), frozenset())
+        except ValidationError:
+            pass  # one bad element: read the others one at a time
+        pairs = [(element, element) for element in upgraded]
+    else:
+        pairs = [(element, _upgrade_one(element, format_version, to_version, steps)) for element in operations]
     readable, unread = [], []
-    for element in upgraded:
+    for stored, element in pairs:
         try:
             readable.append(_OPERATION.validate_python(element))
         except ValidationError:
-            unread.append(element)
+            unread.append(stored)
     return LenientPatch(tuple(readable), _ids_in(unread))
+
+
+_UNREADABLE = object()  # what an element an upgrade step cannot take becomes: no operation validates it
+
+
+def _upgrade_one(element: Any, format_version: int, to_version: int, steps: Mapping[int, Callable]) -> Any:
+    try:
+        (upgraded,) = upgrade([element], format_version, to_version=to_version, steps=steps)
+    except Exception:  # noqa: BLE001 - whatever a step raises on it, this element is unread
+        return _UNREADABLE
+    return upgraded
 
 
 def _ids_in(elements: Sequence[Any]) -> frozenset[str]:

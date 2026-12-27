@@ -215,3 +215,15 @@ def test_a_patch_of_a_newer_format_is_read_as_unread_ids_only():
 
 def test_a_stored_value_that_is_no_array_is_unread():
     assert parse_leniently({'op': 'add_tag', 'tag_id': TAG}, 1) == LenientPatch((), frozenset({TAG}))
+
+
+def test_an_element_an_upgrade_step_cannot_take_is_unread_and_the_others_are_upgraded():
+    # A made-up v1 -> v2 step renaming add_tag's `tag` to `tag_id`: on an element with no `tag` it raises KeyError.
+    # That element is unread (its ids kept), never an error: a delete refusal must not become a 500 (#287).
+    def rename_tag(operations):
+        return [{'op': op['op'], 'tag_id': op['tag']} for op in operations]
+
+    stored = [{'op': 'add_tag', 'tag': TAG}, {'op': 'mystery', 'id': VARIANT}]
+    assert parse_leniently(stored, 1, steps={1: rename_tag}, to_version=2) == LenientPatch(
+        operations=(AddTag(op='add_tag', tag_id=TAG),), unread_ids=frozenset({VARIANT})
+    )
