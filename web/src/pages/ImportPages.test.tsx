@@ -1,7 +1,13 @@
 import { QueryClient } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Draft, DraftLine, ImportJobOut, RecipeOut } from '../api/generated/recipeasy.schemas';
+import type {
+  Draft,
+  DraftLine,
+  ImportJobOut,
+  ReadingOut,
+  RecipeOut,
+} from '../api/generated/recipeasy.schemas';
 import { NOT_READ_ERROR } from '../import-review/review';
 import { type Call, fakeApi, type Routes } from '../test/fakeApi';
 import { editLine, openMore } from '../test/lines';
@@ -13,7 +19,7 @@ import { REMOVE_IMPORT_PHOTO_QUESTION } from '../import-review/ImportPhoto';
 import { DISCARD_IMPORT_QUESTION } from './ImportReviewPage';
 import { DISCARD_CHANGES_QUESTION } from '../import-review/ImportReview';
 import { DISCARD_QUESTION } from '../recipe-form/useUnsavedChangesWarning';
-import { importJob, variantListEntry, variantSummary } from '../test/builders';
+import { importJob, NO_READING, variantListEntry, variantSummary } from '../test/builders';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -2240,6 +2246,49 @@ function honeyCake(): Draft {
   } as unknown as Draft;
 }
 
+const STARTED = '2026-12-27T18:00:00.000Z';
+const AT_READ = '2026-12-27T18:01:00.000Z';
+const RUNNING: ReadingOut = {
+  ...NO_READING,
+  state: 'running',
+  provider: 'anthropic',
+  started_at: STARTED,
+};
+const DONE: ReadingOut = { ...RUNNING, state: 'done', finished_at: '2026-12-27T18:01:00.000Z' };
+
+/** The import as it is while the model reads it (#360): held, and said to be read. */
+function whileRead(before: ImportJobOut, reading: ReadingOut = RUNNING): ImportJobOut {
+  return { ...before, reading, extraction: { ...before.extraction, state: 'running' } };
+}
+
+/**
+ * A model's reading on the fake server (#360): `POST .../extract` answers 202, `GET .../reading`
+ * follows it, and the import is `before` until it ends, `after` then (its reading done, unless it
+ * says another). `held`: it goes on until `end()`; else it ends at once.
+ */
+function reads(before: ImportJobOut, after: ImportJobOut, { held = false } = {}) {
+  let state: 'idle' | 'running' | 'ended' = 'idle';
+  const asked: [string | null, string | null][] = [];
+  const ended = after.reading.state === null ? { ...after, reading: DONE } : after;
+  const now = () => (state === 'ended' ? ended : state === 'running' ? whileRead(before) : before);
+  const routes: Routes = {
+    'POST /api/imports/j1/extract': (_body, query) => {
+      asked.push([query.get('reader'), query.get('replace')]);
+      state = held ? 'running' : 'ended';
+      return [202, { ...RUNNING, state: 'queued' }];
+    },
+    'GET /api/imports/j1/reading': () => [200, now().reading],
+    'GET /api/imports/j1': () => [200, now()],
+  };
+  return {
+    asked,
+    routes,
+    end: () => {
+      state = 'ended';
+    },
+  };
+}
+
 describe('reading the original with a model (#45)', () => {
   it('shows no button when no model is set up, or for a recipe found in another import', async () => {
     fakeApi(reviewRoutes());
@@ -2253,7 +2302,7 @@ describe('reading the original with a model (#45)', () => {
       reviewRoutes(
         {
           'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE],
-          'POST /api/imports/j1/extract': () => [200, photoJob({ draft: honeyCake() })],
+          ...reads(photoJob(), photoJob({ draft: honeyCake() })).routes,
         },
         photoJob(),
       ),
@@ -2277,16 +2326,11 @@ describe('reading the original with a model (#45)', () => {
   });
 
   it('replaces a draft only once the cook confirms', async () => {
-    const replaces: (string | null)[] = [];
+    const reading = reads(photoJob({ draft: draft() }), photoJob({ draft: honeyCake() }));
+    const replaces = reading.asked;
     fakeApi(
       reviewRoutes(
-        {
-          'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE],
-          'POST /api/imports/j1/extract': (_body, query) => {
-            replaces.push(query.get('replace'));
-            return [200, photoJob({ draft: honeyCake() })];
-          },
-        },
+        { 'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE], ...reading.routes },
         photoJob({ draft: draft() }),
       ),
     );
@@ -2303,32 +2347,36 @@ describe('reading the original with a model (#45)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Read again with Claude' }));
     await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue('Invented honey cake'));
-    expect(replaces).toEqual(['true']);
+    expect(replaces).toEqual([['anthropic', 'true']]);
   });
 
-  it('says it is reading, and stops a second press', async () => {
-    let answer: (value: [number, unknown]) => void = () => undefined;
+  it('says it is reading, stops a second press, and follows the reading until it ends', async () => {
+    const reading = reads(photoJob(), photoJob({ draft: honeyCake() }), { held: true });
     const calls = fakeApi(
       reviewRoutes(
-        {
-          'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE],
-          'POST /api/imports/j1/extract': () =>
-            new Promise((resolve) => {
-              answer = resolve;
-            }),
-        },
+        { 'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE], ...reading.routes },
         photoJob(),
       ),
     );
     renderApp('/imports/j1');
 
     fireEvent.click(await screen.findByRole('button', { name: 'Read with Claude' }));
-    expect(await screen.findByText('Reading… this can take a minute or two.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Reading with the model… this can take a minute or two.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/You can leave this page meanwhile/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Read with Claude' })).toBeDisabled();
     expect(changes(calls)).toHaveLength(1);
-    answer([200, photoJob({ draft: honeyCake() })]);
-    await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue('Invented honey cake'));
-  });
+    // Polled for, a few columns at a time, while it goes on.
+    await waitFor(() =>
+      expect(calls.filter((c) => c.path === '/api/imports/j1/reading').length).toBeGreaterThan(0),
+    );
+    reading.end();
+    await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue('Invented honey cake'), {
+      timeout: 5000,
+    });
+    expect(changes(calls)).toHaveLength(1);
+  }, 10_000);
 
   it("says why a reading failed, in the server's words, and keeps the form", async () => {
     fakeApi(
@@ -2401,15 +2449,12 @@ describe('reading the original with a model (#45)', () => {
 
 describe('reading the original with a model: review of #215', () => {
   it("never resets another import's form when a reading started elsewhere ends", async () => {
-    let answer: (value: [number, unknown]) => void = () => undefined;
+    const reading = reads(photoJob(), photoJob({ draft: honeyCake() }), { held: true });
     fakeApi(
       reviewRoutes(
         {
           'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE],
-          'POST /api/imports/j1/extract': () =>
-            new Promise((resolve) => {
-              answer = resolve;
-            }),
+          ...reading.routes,
           'GET /api/imports/j2': () => [
             200,
             job({ id: 'j2', original_url: '/api/imports/j2/original' }),
@@ -2421,12 +2466,13 @@ describe('reading the original with a model: review of #215', () => {
     );
     const { router } = renderApp('/imports/j1');
     fireEvent.click(await screen.findByRole('button', { name: 'Read with Claude' }));
-    await screen.findByText('Reading… this can take a minute or two.');
+    await screen.findByText('Reading with the model… this can take a minute or two.');
 
     await router.navigate('/imports/j2');
     await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue('Test oat bars'));
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'My j2 edit' } });
-    answer([200, photoJob({ draft: honeyCake() })]);
+    reading.end();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 2500))); // a poll's time
     await settled();
     expect(screen.getByLabelText('Title')).toHaveValue('My j2 edit');
   });
@@ -2456,7 +2502,7 @@ describe('reading the original with a model: review of #215', () => {
       reviewRoutes(
         {
           'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE],
-          'POST /api/imports/j1/extract': () => new Promise(() => undefined),
+          ...reads(photoJob(), photoJob({ draft: honeyCake() }), { held: true }).routes,
         },
         photoJob(),
       ),
@@ -2465,7 +2511,7 @@ describe('reading the original with a model: review of #215', () => {
     const title = await screen.findByLabelText('Title');
     expect(title.closest('[inert]')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Read with Claude' }));
-    await screen.findByText('Reading… this can take a minute or two.');
+    await screen.findByText('Reading with the model… this can take a minute or two.');
     expect(screen.getByLabelText('Title').closest('[inert]')).not.toBeNull();
   });
 
@@ -2497,7 +2543,7 @@ describe('reading the original with a model: review of #215', () => {
     );
   });
 
-  it('says when the import is being read elsewhere, and waits for it', async () => {
+  it('says when the import is being read by a batch run, and waits for it', async () => {
     fakeApi(
       reviewRoutes(
         { 'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE] },
@@ -2505,10 +2551,107 @@ describe('reading the original with a model: review of #215', () => {
       ),
     );
     renderApp('/imports/j1');
+    expect(await screen.findByText('Being read by a batch run…')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Read with Claude' })).toBeDisabled();
+  });
+
+  it('picks a reading up again after a reload, and shows its draft once it ends (#360)', async () => {
+    let ended = false;
+    const calls = fakeApi(
+      reviewRoutes(
+        {
+          'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE],
+          'GET /api/imports/j1/reading': () => [200, ended ? DONE : RUNNING],
+          'GET /api/imports/j1': () => [
+            200,
+            ended
+              ? photoJob({ draft: honeyCake(), model_read_at: AT_READ, reading: DONE })
+              : whileRead(photoJob()),
+          ],
+        },
+        photoJob(),
+      ),
+    );
+    renderApp('/imports/j1');
     expect(
-      await screen.findByText('Being read in another window or a batch run…'),
+      await screen.findByText('Reading with the model… this can take a minute or two.'),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Read with Claude' })).toBeDisabled();
+    expect(screen.getByLabelText('Title').closest('[inert]')).not.toBeNull();
+    ended = true;
+    await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue('Invented honey cake'), {
+      timeout: 5000,
+    });
+    expect(screen.getByLabelText('Title').closest('[inert]')).toBeNull();
+    expect(changes(calls)).toEqual([]); // followed, never asked for again
+  }, 10_000);
+
+  it('says why a reading failed, and tries it again from the reply kept, at no cost (#360)', async () => {
+    const failed: ReadingOut = {
+      ...RUNNING,
+      state: 'failed',
+      finished_at: '2026-12-27T18:01:00.000Z',
+      error: 'The reading failed on the server; its log has the details. Try again.',
+      error_code: 'failed',
+      reply_kept: true,
+    };
+    let retried = false;
+    const calls = fakeApi(
+      reviewRoutes(
+        {
+          'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE],
+          'POST /api/imports/j1/extract/retry': () => {
+            retried = true;
+            return [202, { ...RUNNING, state: 'queued' }];
+          },
+          'GET /api/imports/j1/reading': () => [200, retried ? DONE : failed],
+          'GET /api/imports/j1': () => [
+            200,
+            retried
+              ? photoJob({ draft: honeyCake(), model_read_at: AT_READ, reading: DONE })
+              : photoJob({ reading: failed }),
+          ],
+        },
+        photoJob(),
+      ),
+    );
+    renderApp('/imports/j1');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(
+      'The reading failed on the server; its log has the details. Try again.',
+    );
+    expect(alert).toHaveTextContent(
+      "Reads the model's reply again, which had arrived: nothing is sent, and it costs nothing more.",
+    );
+    fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue('Invented honey cake'));
+    expect(changes(calls).map((c) => c.path)).toEqual(['/api/imports/j1/extract/retry']);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says a failed reading with no reply is sent again, at its likely cost (#360)', async () => {
+    const failed: ReadingOut = {
+      ...RUNNING,
+      state: 'failed',
+      finished_at: '2026-12-27T18:01:00.000Z',
+      error: 'The model could not be reached; try again',
+      error_code: 'model_unreachable',
+    };
+    fakeApi(
+      reviewRoutes(
+        { 'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE] },
+        photoJob({ reading: failed }),
+      ),
+    );
+    renderApp('/imports/j1');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('The model could not be reached; try again.');
+    expect(
+      await within(alert).findByText(
+        'Sends the original to Anthropic again. About $0.02. This month: $0.09 of $20.00.',
+      ),
+    ).toBeInTheDocument();
+    expect(within(alert).getByRole('button', { name: 'Try again' })).toBeEnabled();
   });
 });
 
@@ -2582,7 +2725,8 @@ describe('choosing the reader (#442)', () => {
   const INSTEAD = /The model on this PC can do it instead, for free/;
 
   it('offers both, each with where the original goes, and reads with the one pressed', async () => {
-    const asked: [string | null, string | null][] = [];
+    const reading = reads(photoJob(), photoJob({ draft: honeyCake() }));
+    const { asked } = reading;
     fakeApi(
       reviewRoutes(
         {
@@ -2591,10 +2735,7 @@ describe('choosing the reader (#442)', () => {
             expect(query.get('reader')).toBe('anthropic');
             return [200, ESTIMATE];
           },
-          'POST /api/imports/j1/extract': (_body, query) => {
-            asked.push([query.get('reader'), query.get('replace')]);
-            return [200, photoJob({ draft: honeyCake() })];
-          },
+          ...reading.routes,
         },
         photoJob(),
       ),
@@ -2658,23 +2799,28 @@ describe('choosing the reader (#442)', () => {
     },
   );
 
-  it('keeps waiting when the connection drops while the server reads on, and never calls it a failure', async () => {
-    let reading = false;
-    let read = false;
+  it('follows a reading whose answer was lost on the way, and never calls it a failure', async () => {
+    let state: 'idle' | 'running' | 'read' = 'idle';
     fakeApi(
       reviewRoutes(
         {
           'GET /api/readers': () => [200, READERS],
           'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE],
           'POST /api/imports/j1/extract': () => {
-            reading = true;
+            state = 'running';
             throw new TypeError('connection lost');
           },
+          'GET /api/imports/j1/reading': () => [
+            200,
+            state === 'read' ? DONE : state === 'running' ? RUNNING : NO_READING,
+          ],
           'GET /api/imports/j1': () => [
             200,
-            read
-              ? photoJob({ draft: honeyCake(), model_read_at: AT })
-              : photoJob({ extraction: { ...CLAUDE, state: reading ? 'running' : 'available' } }),
+            state === 'read'
+              ? photoJob({ draft: honeyCake(), model_read_at: AT, reading: DONE })
+              : state === 'running'
+                ? whileRead(photoJob())
+                : photoJob(),
           ],
         },
         photoJob(),
@@ -2682,14 +2828,14 @@ describe('choosing the reader (#442)', () => {
     );
     renderApp('/imports/j1');
     fireEvent.click(await screen.findByRole('button', { name: 'Read with the local model' }));
-    expect(await screen.findByText(/^Being read in another window/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Reading/)).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
-    read = true; // found by the next look, some seconds later
-    await waitFor(() => expect(screen.queryByText(/^Being read in another window/)).toBeNull(), {
+    state = 'read'; // found by the next look, some seconds later
+    await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue('Invented honey cake'), {
       timeout: 7000,
     });
     expect(screen.queryByText(/^Could not read it/)).toBeNull();
-    expect(screen.getByLabelText('Title')).toHaveValue('Invented honey cake');
+    expect(screen.queryByRole('alert')).toBeNull();
   }, 12_000);
 
   /** The connection drops in a reading; the import is then as `after` says, once the server answers. */
@@ -2709,6 +2855,11 @@ describe('choosing the reader (#442)', () => {
             if (job === null) throw new TypeError('no answer');
             return [200, job];
           },
+          'GET /api/imports/j1/reading': () => {
+            const job = sent ? after() : photoJob();
+            if (job === null) throw new TypeError('no answer');
+            return [200, job.reading];
+          },
         },
         photoJob(),
       ),
@@ -2721,6 +2872,7 @@ describe('choosing the reader (#442)', () => {
       model_read_at: AT,
       read_by: { provider: 'ollama', model: 'llava', translated_by: ['gemma'] },
       updated_at: AT,
+      reading: DONE,
     });
   const needs = () => screen.getByRole('region', { name: 'What needs you' });
   const title = () => screen.getByLabelText('Title');
@@ -2747,114 +2899,6 @@ describe('choosing the reader (#442)', () => {
     await pressRead();
     await waitFor(() => expect(title()).toHaveValue('Invented honey cake'));
   });
-
-  it('keeps what was typed after the connection dropped, and offers the new draft', async () => {
-    let up = false;
-    dropped(() => (up ? readIt() : null));
-    renderApp('/imports/j1');
-    await pressRead();
-    await screen.findByText(/^The connection was lost, but the reading may be going on/);
-    expect(screen.queryByText(/^Could not read it/)).toBeNull();
-    fireEvent.change(title(), { target: { value: 'Typed meanwhile' } });
-    up = true;
-    const alert = await screen.findByRole('alert', undefined, { timeout: 7000 });
-    expect(alert).toHaveTextContent('A model has read this import since you opened it');
-    expect(title()).toHaveValue('Typed meanwhile');
-    expect(screen.queryByText(/^The connection was lost/)).toBeNull();
-    fireEvent.click(within(alert).getByRole('button', { name: 'Reload' }));
-    await waitFor(() => expect(title()).toHaveValue('Invented honey cake'));
-  }, 12_000);
-
-  it('names who read the draft shown, not the one that waits, until the cook takes that one', async () => {
-    let sent = false;
-    const claudes = photoJob({
-      draft: { ...honeyCake(), title: 'Invented by Claude' } as Draft,
-      model_outcome: 'ok',
-      model_read_at: '2026-12-24T17:00:00.000Z',
-      read_by: { provider: 'anthropic', model: 'claude-opus-5-5', translated_by: [] },
-    });
-    fakeApi(
-      reviewRoutes(
-        {
-          'GET /api/readers': () => [200, READERS],
-          'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE],
-          'POST /api/imports/j1/extract': () => {
-            sent = true;
-            throw new TypeError('connection lost');
-          },
-          'GET /api/imports/j1': () => {
-            if (sent && title().getAttribute('value') !== 'Typed meanwhile')
-              throw new TypeError('no answer');
-            return [200, sent ? readIt() : claudes];
-          },
-        },
-        claudes,
-      ),
-    );
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
-    renderApp('/imports/j1');
-    fireEvent.click(await screen.findByRole('button', { name: 'Read again with the local model' }));
-    await screen.findByText(/^The connection was lost/);
-    fireEvent.change(title(), { target: { value: 'Typed meanwhile' } });
-    const alert = await screen.findByRole('alert', undefined, { timeout: 7000 });
-    expect(needs()).toHaveTextContent('Read by Claude (claude-opus-5-5):');
-    fireEvent.click(within(alert).getByRole('button', { name: 'Reload' }));
-    await waitFor(() => expect(needs()).toHaveTextContent('Read by llava and translated by gemma'));
-    expect(title()).toHaveValue('Invented honey cake');
-  }, 12_000);
-
-  it('keeps what was typed after the drop when the reading ends only later', async () => {
-    let state: 'down' | 'running' | 'read' = 'down';
-    dropped(() =>
-      state === 'down'
-        ? null
-        : state === 'read'
-          ? readIt()
-          : photoJob({ extraction: { ...CLAUDE, state: 'running' } }),
-    );
-    renderApp('/imports/j1');
-    await pressRead();
-    await screen.findByText(/^The connection was lost/);
-    fireEvent.change(title(), { target: { value: 'Typed meanwhile' } });
-    state = 'running';
-    await screen.findByText(/^Being read in another window/, undefined, { timeout: 7000 });
-    state = 'read';
-    await screen.findByText(/^A model has read this import since/, undefined, { timeout: 7000 });
-    expect(title()).toHaveValue('Typed meanwhile');
-    // What is on screen the cook typed: nothing read it, by rules or by the model that has since.
-    expect(needs()).not.toHaveTextContent(/read (from|by|this)|compare/i);
-  }, 20_000);
-
-  it('says a reading failed that went on after the drop, and asks again before typed text is replaced', async () => {
-    let state: 'running' | 'failed' | 'read' = 'running';
-    dropped(() =>
-      state === 'read'
-        ? readIt()
-        : photoJob({
-            extraction: { ...CLAUDE, state: state === 'running' ? 'running' : 'available' },
-          }),
-    );
-    const asked = vi.spyOn(window, 'confirm').mockReturnValue(true);
-    renderApp('/imports/j1');
-    await screen.findByRole('button', { name: 'Read with the local model' });
-    fireEvent.change(title(), { target: { value: 'Typed before' } });
-    await pressRead();
-    expect(asked).toHaveBeenCalledTimes(1);
-    await screen.findByText(/^Being read in another window/);
-    await settled();
-    expect(screen.queryByRole('alert')).toBeNull();
-    state = 'failed';
-    const alert = await screen.findByRole('alert', undefined, { timeout: 12_000 });
-    expect(alert).toHaveTextContent(/^The reading failed/);
-    expect(screen.getByRole('button', { name: 'Read with the local model' })).toBeEnabled();
-    expect(title()).toHaveValue('Typed before');
-
-    // Read later from another device: what the cook agreed to was the reading that failed.
-    state = 'read';
-    window.dispatchEvent(new Event('visibilitychange'));
-    await screen.findByText(/^A model has read this import since/);
-    expect(title()).toHaveValue('Typed before');
-  }, 20_000);
 
   it('says it could not be read once the server shows that no reading went on', async () => {
     dropped(() => photoJob());
@@ -3198,10 +3242,7 @@ describe('a recipe translated into English (#294)', () => {
       reviewRoutes(
         {
           'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE],
-          'POST /api/imports/j1/extract': () => [
-            200,
-            photoJob({ draft: translated, model_outcome: 'ok' }),
-          ],
+          ...reads(photoJob(), photoJob({ draft: translated, model_outcome: 'ok' })).routes,
         },
         photoJob(),
       ),

@@ -82,6 +82,7 @@ import type {
   ReadQuantityTextParams,
   ReadersIn,
   ReadersOut,
+  ReadingOut,
   RecipeCreate,
   RecipeDeletionOut,
   RecipeOut,
@@ -9495,26 +9496,29 @@ export const getExtractImportUrl = (jobId: string, params: ExtractImportParams) 
 };
 
 /**
- * Have a model read the import's original, and store what it read as the draft (#45).
+ * Start a model reading the import's original, to store what it read as the draft (#45); 202 at once (#360).
  *
- * The model is `reader`; if it fails, no other is tried.
+ * The model is `reader`; if it fails, no other is tried. The reading runs in the background, one at a time on this
+ * server: poll `GET .../reading` until it is `done` or `failed`, then read the import. Meanwhile the import cannot be
+ * edited, saved or discarded (409 `import_reading`). What it may not start for is answered at once, with nothing
+ * sent; what fails once it runs (the cost caps, the provider) is the reading's `error`, with its `error_code`.
  *
- * Runs only when asked, one at a time on this server, inside the request. What is sent is the original exactly: a
- * photo as stored (metadata already stripped), a PDF as uploaded (its own metadata included), a page's readable text
- * (never its markup), or the typed text; nothing else. The model only transcribes; the draft is read from its reply by
- * our own parser, matcher and rules, every field at most medium. Several recipes in one original give one import each,
- * sharing it (`extracted_from`). Model output that fails validation is kept as `draft_raw`. A failed call leaves the
- * import as it was. `replace` must be set to overwrite a draft; a reading that finds recipes then also discards the
- * other imports an earlier extraction made from it that are still in review, and skips recipes already saved from
- * them. A reading that finds none keeps the draft, and says why in `draft_problem`.
+ * What is sent is the original exactly: a photo as stored (metadata already stripped), a PDF as uploaded (its own
+ * metadata included), a page's readable text (never its markup), or the typed text; nothing else. The model only
+ * transcribes; the draft is read from its reply by our own parser, matcher and rules, every field at most medium.
+ * Several recipes in one original give one import each, sharing it (`extracted_from`). Model output that fails
+ * validation is kept as `draft_raw`. A failed reading leaves the import as it was. `replace` must be set to overwrite
+ * a draft; a reading that finds recipes then also discards the other imports an earlier extraction made from it that
+ * are still in review, and skips recipes already saved from them. A reading that finds none keeps the draft, and says
+ * why in `draft_problem`.
  * @summary Extract Import
  */
 export const extractImport = async (
   jobId: string,
   params: ExtractImportParams,
   options?: Parameters<typeof apiFetch>[1],
-): Promise<ImportJobOut> => {
-  return apiFetch<ImportJobOut>(getExtractImportUrl(jobId, params), {
+): Promise<ReadingOut> => {
+  return apiFetch<ReadingOut>(getExtractImportUrl(jobId, params), {
     ...options,
     method: 'POST',
   });
@@ -9523,7 +9527,7 @@ export const extractImport = async (
 export const getExtractImportMutationKey = () => ['extractImport'] as const;
 
 export const getExtractImportMutationOptions = <
-  TError = ErrorType<CodedMessage | ErrorMessage>,
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -9560,26 +9564,31 @@ export const getExtractImportMutationOptions = <
 
 export type ExtractImportMutationResult = NonNullable<Awaited<ReturnType<typeof extractImport>>>;
 
-export type ExtractImportMutationError = ErrorType<CodedMessage | ErrorMessage>;
+export type ExtractImportMutationError = ErrorType<
+  ErrorMessage | CodedMessage | HTTPValidationError
+>;
 export type ExtractImportMutationVariables = { jobId: string; params: ExtractImportParams };
 
 /**
- * Have a model read the import's original, and store what it read as the draft (#45).
+ * Start a model reading the import's original, to store what it read as the draft (#45); 202 at once (#360).
  *
- * The model is `reader`; if it fails, no other is tried.
+ * The model is `reader`; if it fails, no other is tried. The reading runs in the background, one at a time on this
+ * server: poll `GET .../reading` until it is `done` or `failed`, then read the import. Meanwhile the import cannot be
+ * edited, saved or discarded (409 `import_reading`). What it may not start for is answered at once, with nothing
+ * sent; what fails once it runs (the cost caps, the provider) is the reading's `error`, with its `error_code`.
  *
- * Runs only when asked, one at a time on this server, inside the request. What is sent is the original exactly: a
- * photo as stored (metadata already stripped), a PDF as uploaded (its own metadata included), a page's readable text
- * (never its markup), or the typed text; nothing else. The model only transcribes; the draft is read from its reply by
- * our own parser, matcher and rules, every field at most medium. Several recipes in one original give one import each,
- * sharing it (`extracted_from`). Model output that fails validation is kept as `draft_raw`. A failed call leaves the
- * import as it was. `replace` must be set to overwrite a draft; a reading that finds recipes then also discards the
- * other imports an earlier extraction made from it that are still in review, and skips recipes already saved from
- * them. A reading that finds none keeps the draft, and says why in `draft_problem`.
+ * What is sent is the original exactly: a photo as stored (metadata already stripped), a PDF as uploaded (its own
+ * metadata included), a page's readable text (never its markup), or the typed text; nothing else. The model only
+ * transcribes; the draft is read from its reply by our own parser, matcher and rules, every field at most medium.
+ * Several recipes in one original give one import each, sharing it (`extracted_from`). Model output that fails
+ * validation is kept as `draft_raw`. A failed reading leaves the import as it was. `replace` must be set to overwrite
+ * a draft; a reading that finds recipes then also discards the other imports an earlier extraction made from it that
+ * are still in review, and skips recipes already saved from them. A reading that finds none keeps the draft, and says
+ * why in `draft_problem`.
  * @summary Extract Import
  */
 export const useExtractImport = <
-  TError = ErrorType<CodedMessage | ErrorMessage>,
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -9600,6 +9609,256 @@ export const useExtractImport = <
 > => {
   return useMutation(getExtractImportMutationOptions(options), queryClient);
 };
+
+export const getRetryExtractionUrl = (jobId: string) => {
+  return `/api/imports/${jobId}/extract/retry`;
+};
+
+/**
+ * Try a failed reading again (#360): with the same reader and `replace` as it was asked; 202 at once.
+ *
+ * A reply that had arrived before it failed (`reply_kept`) is read again, and nothing is sent or charged for it;
+ * else the original is sent again, at its likely cost (`GET .../extract/estimate`). 409 `not_failed` if the last
+ * reading did not fail.
+ * @summary Retry Extraction
+ */
+export const retryExtraction = async (
+  jobId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ReadingOut> => {
+  return apiFetch<ReadingOut>(getRetryExtractionUrl(jobId), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getRetryExtractionMutationKey = () => ['retryExtraction'] as const;
+
+export const getRetryExtractionMutationOptions = <
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof retryExtraction>>,
+    TError,
+    RetryExtractionMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof retryExtraction>>,
+  TError,
+  RetryExtractionMutationVariables,
+  TContext
+> => {
+  const mutationKey = getRetryExtractionMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof retryExtraction>>,
+    RetryExtractionMutationVariables
+  > = (props) => {
+    const { jobId } = props ?? {};
+
+    return retryExtraction(jobId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RetryExtractionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof retryExtraction>>
+>;
+
+export type RetryExtractionMutationError = ErrorType<
+  ErrorMessage | CodedMessage | HTTPValidationError
+>;
+export type RetryExtractionMutationVariables = { jobId: string };
+
+/**
+ * Try a failed reading again (#360): with the same reader and `replace` as it was asked; 202 at once.
+ *
+ * A reply that had arrived before it failed (`reply_kept`) is read again, and nothing is sent or charged for it;
+ * else the original is sent again, at its likely cost (`GET .../extract/estimate`). 409 `not_failed` if the last
+ * reading did not fail.
+ * @summary Retry Extraction
+ */
+export const useRetryExtraction = <
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof retryExtraction>>,
+      TError,
+      RetryExtractionMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof retryExtraction>>,
+  TError,
+  RetryExtractionMutationVariables,
+  TContext
+> => {
+  return useMutation(getRetryExtractionMutationOptions(options), queryClient);
+};
+
+export const getGetImportReadingUrl = (jobId: string) => {
+  return `/api/imports/${jobId}/reading`;
+};
+
+/**
+ * The state of the import's reading (#360), to poll while it goes on: a few columns, nothing worked out.
+ * @summary Get Import Reading
+ */
+export const getImportReading = async (
+  jobId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ReadingOut> => {
+  return apiFetch<ReadingOut>(getGetImportReadingUrl(jobId), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getGetImportReadingQueryKey = (jobId: string) => {
+  const queryKey = [`/api/imports/${jobId}/reading`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getImportReading>>,
+    ErrorType<ErrorMessage | HTTPValidationError>
+  >;
+};
+
+export const getGetImportReadingQueryOptions = <
+  TData = Awaited<ReturnType<typeof getImportReading>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  jobId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImportReading>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetImportReadingQueryKey(jobId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getImportReading>>> = ({ signal }) =>
+    getImportReading(jobId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: jobId !== null && jobId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof getImportReading>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportReading>>, TError>;
+  };
+};
+
+export type GetImportReadingQueryResult = NonNullable<Awaited<ReturnType<typeof getImportReading>>>;
+export type GetImportReadingQueryError = ErrorType<ErrorMessage | HTTPValidationError>;
+
+/**
+ * The state of the import's reading (#360), to poll while it goes on: a few columns, nothing worked out.
+ * @summary Get Import Reading
+ */
+export function useGetImportReading<
+  TData = Awaited<ReturnType<typeof getImportReading>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  jobId: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImportReading>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getImportReading>>,
+          TError,
+          Awaited<ReturnType<typeof getImportReading>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportReading>>, TError>;
+};
+/**
+ * The state of the import's reading (#360), to poll while it goes on: a few columns, nothing worked out.
+ * @summary Get Import Reading
+ */
+export function useGetImportReading<
+  TData = Awaited<ReturnType<typeof getImportReading>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  jobId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImportReading>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getImportReading>>,
+          TError,
+          Awaited<ReturnType<typeof getImportReading>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportReading>>, TError>;
+};
+/**
+ * The state of the import's reading (#360), to poll while it goes on: a few columns, nothing worked out.
+ * @summary Get Import Reading
+ */
+export function useGetImportReading<
+  TData = Awaited<ReturnType<typeof getImportReading>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  jobId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImportReading>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportReading>>, TError>;
+};
+/**
+ * The state of the import's reading (#360), to poll while it goes on: a few columns, nothing worked out.
+ * @summary Get Import Reading
+ */
+export function useGetImportReading<
+  TData = Awaited<ReturnType<typeof getImportReading>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  jobId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImportReading>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportReading>>, TError>;
+} {
+  const queryOptions = getGetImportReadingQueryOptions(jobId, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportReading>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
 
 export const getListImportsUrl = () => {
   return `/api/imports`;

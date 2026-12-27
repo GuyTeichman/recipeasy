@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { Reader } from '../readers/readers';
-import { costText, extractFailure, extractLabel, monthText, whereText } from './extract';
+import {
+  costText,
+  extractFailure,
+  extractLabel,
+  goingOn,
+  monthText,
+  readingText,
+  retryText,
+  whereText,
+} from './extract';
 
 const CLAUDE: Reader = {
   provider: 'anthropic',
@@ -99,6 +108,40 @@ describe('extractFailure, by code', () => {
     );
     expect(extractFailure(answer('is_sibling'))).toBe(
       'This recipe was found in another import: read that one again.',
+    );
+  });
+});
+
+describe('a reading run on the server (#360)', () => {
+  it('goes on while queued or running, and not once it ended or never ran', () => {
+    expect(
+      ([null, 'queued', 'running', 'done', 'failed'] as const).map((state) => goingOn({ state })),
+    ).toEqual([false, true, true, false, false]);
+    expect(goingOn(undefined)).toBe(false);
+  });
+
+  it('says how long it may take, on this PC or not', () => {
+    expect(readingText(false)).toBe('Reading with the model… this can take a minute or two.');
+    expect(readingText(true)).toBe('Reading on this PC… this can take several minutes.');
+  });
+
+  it('says what trying again sends, and what it may cost', () => {
+    const kept = { reply_kept: true };
+    expect(retryText(kept, CLAUDE, 'About $0.02.')).toBe(
+      "Reads the model's reply again, which had arrived: nothing is sent, and it costs nothing more.",
+    );
+    const none = { reply_kept: false };
+    expect(retryText(none, CLAUDE, 'About $0.02.')).toBe(
+      'Sends the original to Anthropic again. About $0.02.',
+    );
+    expect(retryText(none, CLAUDE, '')).toBe('Sends the original to Anthropic again.');
+    expect(retryText(none, LOCAL, '')).toBe('Reads it again on this PC.');
+  });
+
+  it("says in the cook's words that an import being read can't be changed", () => {
+    const answer = failure(409, { code: 'import_reading', detail: 'import 3f2a is being read' });
+    expect(extractFailure(answer)).toBe(
+      'The model is reading this import. It can be changed once the reading ends.',
     );
   });
 });

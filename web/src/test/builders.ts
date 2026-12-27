@@ -1,5 +1,6 @@
 import type {
   ImportJobOut,
+  ReadingOut,
   LineOut,
   LineView,
   RecipeOut,
@@ -258,6 +259,18 @@ export function importJob(fields: Partial<ImportJobOut> = {}): ImportJobOut {
     model_read_at: null,
     read_by: null,
     extraction: { state: 'off', provider: null, model: null, local: null, translate: null },
+    reading: NO_READING,
     ...fields,
   };
 }
+
+/** No reading run as a background job (#360), as an import that was never read by a model has. */
+export const NO_READING: ReadingOut = {
+  state: null,
+  provider: null,
+  error: null,
+  error_code: null,
+  started_at: null,
+  finished_at: null,
+  reply_kept: false,
+};

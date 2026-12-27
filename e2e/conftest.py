@@ -42,7 +42,7 @@ def free_port() -> int:
 
 
 def start_server(
-    data_dir: Path, model_reply: Path | None = None, *, claude_default: bool = False
+    data_dir: Path, model_reply: Path | None = None, *, claude_default: bool = False, model_hold: Path | None = None
 ) -> tuple[subprocess.Popen, Server]:
     port = free_port()
     # Only what the tests decide: no setting of the developer's (backups, a model, TLS, sign-in) reaches the server,
@@ -52,6 +52,8 @@ def start_server(
     model = [] if model_reply is None else ['--model-reply', str(model_reply)]
     if claude_default:
         model.append('--claude-default')
+    if model_hold is not None:
+        model += ['--model-hold', str(model_hold)]
     process = subprocess.Popen(
         [sys.executable, str(SERVE), '--data-dir', str(data_dir), '--port', str(port), *model], env=env, cwd=ROOT
     )
@@ -100,11 +102,20 @@ def built_web_app() -> None:
 def start(tmp_path) -> Iterator:
     """Start a server on a fresh data dir; any number per test, each stopped when the test ends. `model_reply`: a
     file the mocked models on this PC answer every reading with (`serve_app.InventedModel`); with `claude_default`,
-    Claude, out of credits, is the default beside them."""
+    Claude, out of credits, is the default beside them; with `model_hold`, a reading on this PC waits while that file
+    is there (#360)."""
     running: list[tuple[subprocess.Popen, Server]] = []
 
-    def starter(name: str = 'data', model_reply: Path | None = None, *, claude_default: bool = False) -> Server:
-        process, server = start_server(tmp_path / name, model_reply, claude_default=claude_default)
+    def starter(
+        name: str = 'data',
+        model_reply: Path | None = None,
+        *,
+        claude_default: bool = False,
+        model_hold: Path | None = None,
+    ) -> Server:
+        process, server = start_server(
+            tmp_path / name, model_reply, claude_default=claude_default, model_hold=model_hold
+        )
         running.append((process, server))
         return server
 

@@ -6,13 +6,17 @@ import {
   getEstimateExtractionQueryKey,
   getGetImportQueryKey,
   getGetImportQueryOptions,
+  getGetImportReadingQueryKey,
   getGetModelUsageQueryKey,
   getListImportsQueryKey,
+  retryExtraction,
   useEstimateExtraction,
+  useGetImportReading,
 } from '../api/generated/recipeasy';
 import { apiError } from '../api/errors';
-import type { ImportJobOut } from '../api/generated/recipeasy.schemas';
+import type { ImportJobOut, ReadingOut } from '../api/generated/recipeasy.schemas';
 import { Elapsed } from '../readers/Elapsed';
+import { sentence } from '../recipe-form/draft';
 import {
   ANOTHER_MAY_DO,
   forWork,
@@ -22,20 +26,26 @@ import {
   workOf,
 } from '../readers/readers';
 import {
-  CONNECTION_LOST,
   costText,
   extractFailure,
   extractLabel,
-  FAILED_UNSEEN,
+  goingOn,
+  READ_ELSEWHERE,
+  readingText,
   replaceQuestion,
   REPLACE_TYPED_QUESTION,
+  retryText,
   whereText,
 } from './extract';
 
-/** How long to wait before looking again for a reading whose connection was lost. */
-const LOOK_AGAIN_MS = 5000;
+/** How often to look at a reading that goes on (#360): it runs on the server, the page only follows it. */
+export const POLL_MS = 2000;
 
-/** Have a model read the original (#45, #442): each there is, where it goes, what it may cost. */
+/**
+ * Have a model read the original (#45, #442): each there is, where it goes, what it may cost. The
+ * reading runs on the server (#360): asked for, it is followed until it ends, here or after a reload,
+ * and a failed one says why and can be tried again.
+ */
 export function ModelReading({
   job,
   dirty,
@@ -46,6 +56,7 @@ export function ModelReading({
 }: {
   job: ImportJobOut;
   dirty: boolean;
+  /** Asked for on this page and not seen to end yet. */
   reading: boolean;
   setReading: (reading: boolean) => void;
   /** Whether a reading may replace what is typed now: the cook agreed to it, until it fails. */
@@ -56,59 +67,55 @@ export function ModelReading({
   const { extraction } = job;
   const sibling = job.extracted_from !== null;
   const found = useReaders(extraction.state !== 'off' && !sibling);
-  // The one reading now, on this page.
-  const [readingWith, setReadingWith] = useState<Reader | null>(null);
-  const [failure, setFailure] = useState<{
+  // Refused before it started (a draft, another reading), in the server's words.
+  const [refusal, setRefusal] = useState<{
     message: string;
     reader: Reader;
     code: string | null;
   } | null>(null);
-  /** The connection dropped in this reading, and what became of it is not known yet. */
-  const [lost, setLost] = useState<{ reader: Reader; readAt: string | null } | null>(null);
-  // Looked for until it is seen to have ended: the server goes on with a reading of many minutes.
-  const look = useEffectEvent(async (sent: { reader: Reader; readAt: string | null }) => {
-    const found = await queryClient.fetchQuery({
-      ...getGetImportQueryOptions(job.id),
-      staleTime: 0,
-      retry: false,
-    });
-    if (found.model_read_at !== sent.readAt) return 'read';
-    return found.extraction.state === 'running' ? 'running' : 'nothing';
+  // A request on its way, before the server has said it started.
+  const [asking, setAsking] = useState(false);
+  // Its answer lost on the way: said only if the server shows no reading started all the same.
+  const [lost, setLost] = useState<{ message: string; reader: Reader } | null>(null);
+  const going = goingOn(job.reading);
+  // Followed while it goes on, here or in another window, a few columns at a time.
+  const following = going || (reading && !asking);
+  const polled = useGetImportReading(job.id, {
+    query: { enabled: following, refetchInterval: POLL_MS, staleTime: 0 },
   });
-  const settle = useEffectEvent((sent: { reader: Reader }, message: string | null) => {
-    setLost(null);
-    if (message === null) return; // read: the page starts afresh from its draft
-    setReplaceable(false);
-    setFailure({ message, reader: sent.reader, code: null });
+  /** The import as the reading left it, read again from the server. */
+  const reread = useEffectEvent(() =>
+    queryClient.fetchQuery({ ...getGetImportQueryOptions(job.id), staleTime: 0 }),
+  );
+  const settle = useEffectEvent((now: ReadingOut, out: ImportJobOut) => {
+    queryClient.setQueryData(getGetImportQueryKey(job.id), out);
+    if (reading) {
+      setReading(false);
+      if (now.state === 'done') onRead(job.id, out.model_read_at);
+      else setReplaceable(false);
+      if (lost !== null && now.state === null) setRefusal({ ...lost, code: null });
+      setLost(null);
+    }
+    void Promise.all([
+      queryClient.invalidateQueries({ queryKey: getListImportsQueryKey() }),
+      queryClient.invalidateQueries({ queryKey: getEstimateExtractionQueryKey(job.id) }),
+      queryClient.invalidateQueries({ queryKey: getGetModelUsageQueryKey() }),
+    ]);
   });
+  const now = polled.data;
   useEffect(() => {
-    if (lost === null) return;
+    // Seen to end: the import is read again, its draft (or why it failed) with it.
+    if (now === undefined || goingOn(now) || !following) return;
     let here = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let seen = false; // reading, after the connection was lost
-    const later = () => {
-      timer = setTimeout(() => void again(), LOOK_AGAIN_MS);
+    const end = async () => {
+      const out = await reread();
+      if (here) settle(now, out);
     };
-    const again = async () => {
-      try {
-        const now = await look(lost);
-        if (!here) return;
-        if (now === 'running') {
-          seen = true;
-          later();
-        } else settle(lost, now === 'read' ? null : seen ? FAILED_UNSEEN : extractFailure(null));
-      } catch (error) {
-        const { status } = apiError(error);
-        if (here && status !== undefined && status < 500) settle(lost, extractFailure(null));
-        else if (here) later();
-      }
-    };
-    void again();
+    end().catch(() => undefined); // the next poll, or the page's own reload, looks again
     return () => {
       here = false;
-      clearTimeout(timer);
     };
-  }, [lost]);
+  }, [now, following]);
   if (extraction.state === 'off') return null;
   if (sibling) {
     return (
@@ -123,47 +130,71 @@ export function ModelReading({
     ? found.data.readers.map((reader) => forWork(reader, work))
     : defaultOnly(job);
   const again = job.draft !== null || job.draft_raw !== null;
-  const elsewhere = extraction.state === 'running' && !reading;
-  const read = async (reader: Reader) => {
-    const question = again ? replaceQuestion(job) : dirty ? REPLACE_TYPED_QUESTION : null;
-    if (question !== null && !window.confirm(question)) return;
+  // A batch run on this data dir: not a reading this server follows.
+  const elsewhere = extraction.state === 'running' && !going && !reading;
+  const busy = asking || reading || going || elsewhere;
+  const readWith = readers.find((reader) => reader.provider === job.reading.provider) ?? null;
+  const start = async (reader: Reader | null, ask: () => Promise<ReadingOut>) => {
+    setAsking(true);
     setReading(true);
     setReplaceable(true);
-    setReadingWith(reader);
-    setFailure(null);
+    setRefusal(null);
     setLost(null);
     const importKey = getGetImportQueryKey(job.id);
+    const readingKey = getGetImportReadingQueryKey(job.id);
     try {
-      const out = await extractImport(job.id, {
-        reader: reader.provider,
-        ...(again ? { replace: true } : {}),
-      });
-      // A reload of the import already on its way must not put the old draft back.
+      const started = await ask();
+      // The page follows it now, from this: a reading seen before is not taken for its end.
       await queryClient.cancelQueries({ queryKey: importKey });
-      queryClient.setQueryData(importKey, out);
-      onRead(job.id, out.model_read_at);
-      void Promise.all([
-        queryClient.invalidateQueries({ queryKey: getListImportsQueryKey() }),
-        queryClient.invalidateQueries({ queryKey: getEstimateExtractionQueryKey(job.id) }),
-        queryClient.invalidateQueries({ queryKey: getGetModelUsageQueryKey() }),
-      ]);
+      queryClient.setQueryData(readingKey, started);
+      queryClient.setQueryData<ImportJobOut>(importKey, (was) =>
+        was === undefined ? was : { ...was, reading: started },
+      );
+      void queryClient.invalidateQueries({ queryKey: importKey });
     } catch (error) {
       const { code, status } = apiError(error);
-      setReading(false);
       if (status === undefined) {
-        setLost({ reader, readAt: job.model_read_at });
+        // No answer: it may have started all the same. Whether it did, the server says next.
+        queryClient.removeQueries({ queryKey: readingKey });
+        if (reader !== null) setLost({ message: extractFailure(error), reader });
         return;
       }
+      setReading(false);
       setReplaceable(false);
-      setFailure({ message: extractFailure(error), reader, code });
-      // The server may know better than this page (a draft, a reading elsewhere): look again.
+      if (reader !== null) setRefusal({ message: extractFailure(error), reader, code });
+      // The server may know better than this page (a draft, another reading): look again.
       void queryClient.invalidateQueries({ queryKey: importKey });
+    } finally {
+      setAsking(false);
     }
   };
+  const read = (reader: Reader) => {
+    const question = again ? replaceQuestion(job) : dirty ? REPLACE_TYPED_QUESTION : null;
+    if (question !== null && !window.confirm(question)) return;
+    void start(reader, () =>
+      extractImport(job.id, { reader: reader.provider, ...(again ? { replace: true } : {}) }),
+    );
+  };
+  const tryAgain = () => {
+    if (!job.reading.reply_kept && dirty && !window.confirm(REPLACE_TYPED_QUESTION)) return;
+    void start(readWith, () => retryExtraction(job.id));
+  };
+  const failed = !busy && job.reading.state === 'failed' ? job.reading : null;
+  const shownFailure =
+    refusal ??
+    (failed !== null && readWith !== null
+      ? { message: failedText(failed), reader: readWith, code: failed.error_code }
+      : failed !== null
+        ? { message: failedText(failed), reader: null, code: failed.error_code }
+        : null);
   const instead =
-    failure !== null && failure.code !== null && ANOTHER_MAY_DO.has(failure.code)
-      ? insteadText(failure.reader, readers)
+    shownFailure !== null &&
+    shownFailure.reader !== null &&
+    shownFailure.code !== null &&
+    ANOTHER_MAY_DO.has(shownFailure.code)
+      ? insteadText(shownFailure.reader, readers)
       : null;
+  const local = (readWith ?? readers[0])?.local ?? false;
   return (
     <div className="model-reading">
       {extraction.translate && job.draft !== null && job.model_outcome === null && (
@@ -179,38 +210,65 @@ export function ModelReading({
           jobId={job.id}
           reader={reader}
           again={again}
-          disabled={reading || elsewhere || lost !== null}
-          onRead={() => void read(reader)}
+          disabled={busy}
+          onRead={() => read(reader)}
         />
       ))}
-      <p role="status">
-        {reading
-          ? readingWith?.local
-            ? 'Reading on this PC… this can take several minutes.'
-            : 'Reading… this can take a minute or two.'
-          : elsewhere
-            ? 'Being read in another window or a batch run…'
-            : lost !== null
-              ? CONNECTION_LOST
-              : ''}
-      </p>
-      {reading && (
+      <p role="status">{reading || going ? readingText(local) : elsewhere ? READ_ELSEWHERE : ''}</p>
+      {(reading || going) && (
         <p>
-          <Elapsed />{' '}
-          {readingWith?.local && (
-            <span className="muted">
-              You can leave this page meanwhile: the draft will be here when it is done.
-            </span>
-          )}
+          <Elapsed since={job.reading.started_at} />{' '}
+          <span className="muted">
+            You can leave this page meanwhile: the draft will be here when it is done. Until then
+            this import can&rsquo;t be changed.
+          </span>
         </p>
       )}
-      {failure && (
+      {shownFailure && (
         <div role="alert" className="inline-error">
-          <p>{failure.message}</p>
+          <p>{shownFailure.message}</p>
           {instead !== null && <p>{instead}</p>}
+          {failed !== null && refusal === null && (
+            <RetryRow jobId={job.id} reading={failed} reader={readWith} onRetry={tryAgain} />
+          )}
         </div>
       )}
     </div>
+  );
+}
+
+/** Why a reading failed, in the server's words as a sentence (#360). */
+function failedText(reading: ReadingOut): string {
+  return reading.error !== null ? sentence(reading.error) : extractFailure(null);
+}
+
+/** "Try again" for a failed reading (#360): what it sends, and what that may cost. */
+function RetryRow({
+  jobId,
+  reading,
+  reader,
+  onRetry,
+}: {
+  jobId: string;
+  reading: ReadingOut;
+  reader: Reader | null;
+  onRetry: () => void;
+}) {
+  const sends = !reading.reply_kept && reader !== null && reader.problem === null && !reader.local;
+  const estimate = useEstimateExtraction(
+    jobId,
+    { reader: reader?.provider ?? 'anthropic' },
+    { query: { enabled: sends } },
+  );
+  return (
+    <p>
+      <button type="button" disabled={reader === null || reader.problem !== null} onClick={onRetry}>
+        Try again
+      </button>{' '}
+      <span className="muted">
+        {retryText(reading, reader, sends ? costText(estimate.data) : '')}
+      </span>
+    </p>
   );
 }
 
