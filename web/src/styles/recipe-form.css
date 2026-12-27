@@ -949,7 +949,11 @@ html:has(.recipe-form > .form-actions) {
   margin-bottom: 0.25rem;
 }
 
-.unit-batches {
+.unit-fixed {
   align-self: center;
   color: var(--muted);
+}
+
+.sub-amount-live {
+  margin: 0;
 }

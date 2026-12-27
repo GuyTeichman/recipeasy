@@ -452,7 +452,7 @@ describe('RecipeForm', () => {
       item: { kind: 'recipe', id: 'r-curd', name: 'Lemon curd' },
     };
     const onSubmit = renderForm({ ...draft, lines: [curd], steps: [] });
-    expect(screen.getByRole('button', { name: 'Batches' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('batch')).toHaveClass('unit-fixed'); // ½: one batch's word
 
     fireEvent.click(screen.getByRole('button', { name: /^Change the ingredient of line 1: / }));
     fireEvent.change(screen.getByLabelText('Ingredient'), { target: { value: 'oat' } });
@@ -929,7 +929,7 @@ describe('RecipeForm: sub-recipe lines', () => {
       throw Object.assign(new Error(), { status, info });
     });
 
-  const switchButton = (name: 'Batches' | 'Weight') =>
+  const switchButton = (name: 'Batches' | 'Layers' | 'Weight') =>
     within(screen.getByRole('group', { name: 'Count Hazelnut sponge on line 1 in' })).getByRole(
       'button',
       { name },
@@ -957,7 +957,9 @@ describe('RecipeForm: sub-recipe lines', () => {
     });
     // ½ of a 900 g sponge is 450 g, said beside the switch, with what the sponge makes.
     expect(switchButton('Batches')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByText('= 450 g')).toBeInTheDocument();
+    // ½ of 2 layers is 1 of them.
+    expect(screen.getByText('= 1 layers · 450 g')).toBeInTheDocument();
+    expect(screen.getByText('batch')).toHaveClass('unit-fixed');
     expect(screen.getByText(/makes 2 layers · weighs 900 g/)).toHaveTextContent(
       'Hazelnut sponge makes 2 layers · weighs 900 g',
     );
@@ -967,7 +969,7 @@ describe('RecipeForm: sub-recipe lines', () => {
     expect(switchButton('Weight')).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByLabelText('Amount')).toHaveValue('450');
     expect(screen.getByLabelText('Unit')).toHaveValue('g');
-    expect(screen.getByText('= ½ batch')).toBeInTheDocument();
+    expect(screen.getByText('= ½ batch · 1 layers')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
     expect(saved(onSubmit).lines[0]).toMatchObject({
@@ -983,40 +985,78 @@ describe('RecipeForm: sub-recipe lines', () => {
     const onSubmit = renderForm(layerCake('g', '300', 300), undefined, {
       subRecipeSize: sized(WEIGHED),
     });
-    // 300 g of a 900 g sponge is ⅓ of it.
-    expect(screen.getByText('= ⅓ batch')).toBeInTheDocument();
+    // 300 g of a 900 g sponge is ⅓ of it, ⅔ of its 2 layers.
+    expect(screen.getByText('= ⅓ batch · ⅔ layers')).toBeInTheDocument();
 
     fireEvent.click(switchButton('Batches'));
 
     expect(screen.getByLabelText('Amount')).toHaveValue('1/3');
     expect(screen.queryByLabelText('Unit')).not.toBeInTheDocument();
-    expect(screen.getByText('= 300 g')).toBeInTheDocument();
+    expect(screen.getByText('= ⅔ layers · 300 g')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
     expect(saved(onSubmit).lines[0]).toMatchObject({ quantity_text: '1/3', unit: 'x' });
   });
 
-  it('says what is missing to count an unweighed sub-recipe by weight, and changes nothing', async () => {
-    const onSubmit = renderForm(layerCake('x', '2', 2), undefined, {
+  it('counts an unweighed sub-recipe in its own yield, and offers Weight only to say what is missing', async () => {
+    const onSubmit = renderForm(layerCake('x', '1/2', 0.5), undefined, {
       subRecipeSize: sized(UNWEIGHED),
     });
-    expect(screen.queryByText(/^= /)).not.toBeInTheDocument();
+    // ½ of 2 layers is 1; with no weight there is no Weight to switch to while an amount is typed.
+    expect(screen.getByText('= 1 layers')).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('group', { name: 'Count Hazelnut sponge on line 1 in' }))
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Batches', 'Layers']);
+
+    fireEvent.click(switchButton('Layers'));
+
+    expect(switchButton('Layers')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByLabelText('Amount')).toHaveValue('1');
+    expect(screen.getByText('layers')).toHaveClass('unit-fixed');
+    expect(screen.queryByLabelText('Unit')).not.toBeInTheDocument();
+    expect(screen.getByText('= ½ batch')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    expect(saved(onSubmit).lines[0]).toMatchObject({ quantity_text: '1', unit: 'layers' });
+  });
+
+  it('says what is missing to count an unweighed sub-recipe by weight, and changes nothing', () => {
+    renderForm(layerCake('x', '', null as unknown as number), undefined, {
+      subRecipeSize: sized(UNWEIGHED),
+    });
 
     fireEvent.click(switchButton('Weight'));
 
-    expect(
-      screen.getByText(
-        'Hazelnut sponge has no weight yet: give it one in its own recipe (More details, Weighs) to count it by weight.',
-      ),
-    ).toHaveAttribute('role', 'status');
+    const said = screen.getByText(
+      'Hazelnut sponge has no weight yet: give it one in its own recipe (More details, Weighs) to count it by weight.',
+    );
+    expect(said.closest('[aria-live="polite"]')).not.toBeNull();
     expect(switchButton('Batches')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByLabelText('Amount')).toHaveValue('2');
     // A new amount is a new start: the refusal goes with the one it was about.
     fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '3' } });
     expect(screen.queryByText(/has no weight yet/)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
-    expect(saved(onSubmit).lines[0]).toMatchObject({ quantity_text: '3', unit: 'x' });
+    expect(screen.getByText('batches')).toHaveClass('unit-fixed');
+  });
+
+  it('says the read-back once typing settles, in the line’s one live region', () => {
+    vi.useFakeTimers();
+    try {
+      renderForm(layerCake('x', '1', 1), undefined, { subRecipeSize: sized(WEIGHED) });
+      const live = document.querySelectorAll('.sub-amount [aria-live]');
+      expect(live).toHaveLength(1);
+      expect(live[0]).toHaveTextContent('Hazelnut sponge, line 1: 2 layers · 900 g');
+
+      fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '2' } });
+      // Shown at once, said only once it settles.
+      expect(screen.getByText('= 4 layers · 1800 g')).toBeInTheDocument();
+      expect(live[0]).toHaveTextContent('Hazelnut sponge, line 1: 2 layers · 900 g');
+      act(() => vi.advanceTimersByTime(400));
+      expect(live[0]).toHaveTextContent('Hazelnut sponge, line 1: 4 layers · 1800 g');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('shows the unit of a line in batches when the unit has an error', async () => {
@@ -1062,7 +1102,8 @@ describe('RecipeForm: sub-recipe lines', () => {
     await addSpongeLine('2');
 
     // The unit is left alone: the server stores a bare number as a multiple ("x") itself.
-    expect(switchButton('Batches')).toHaveAttribute('aria-pressed', 'true');
+    // Nothing known of the sponge here: only batches, said by the word after the amount.
+    expect(screen.getByText('batches')).toHaveClass('unit-fixed');
     expect(screen.queryByLabelText('Unit')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Size')).not.toBeInTheDocument(); // only an ingredient has one
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -1890,6 +1931,65 @@ describe('RecipeForm: the "More details" fold (#388)', () => {
       expect(screen.getByLabelText('Tin size')).toHaveAttribute('aria-invalid', 'true'),
     );
     expect(fold()).toHaveAttribute('open');
+  });
+
+  it('keeps the weigh nudge in sight while the fold is shut', () => {
+    renderForm({ ...flapjack(), yieldQuantity: '12', yieldUnit: 'bars' });
+    const nudge = screen.getByText(
+      'Weigh what it makes, so it can be used by amount in other recipes.',
+    );
+    expect(fold()).not.toHaveAttribute('open');
+    expect(fold()).not.toContainElement(nudge);
+    expect(screen.getByLabelText('Weighs (g)')).toHaveAccessibleDescription(nudge.textContent!);
+  });
+
+  it('opens again, with the field focused, on an error after the cook shut it', async () => {
+    const refuse = vi.fn<Submit>(async () => {
+      throw Object.assign(new Error(), {
+        status: 422,
+        info: {
+          detail: [{ type: 'value_error', loc: ['body', 'tin_size'], msg: 'Tin size is too long' }],
+        },
+      });
+    });
+    renderForm({ ...flapjack(), tinSize: 'a very long tin' }, refuse);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.getByLabelText('Tin size')).toHaveFocus());
+
+    // Shut by the cook, with the error still there; the same refusal again opens it.
+    fireEvent.click(screen.getByText(/^More details/, { selector: 'summary' }));
+    act(() => {
+      fold().open = false;
+      fold().dispatchEvent(new Event('toggle'));
+    });
+    expect(fold()).not.toHaveAttribute('open');
+    const save = screen.getByRole('button', { name: 'Save' });
+    save.focus();
+    fireEvent.click(save);
+
+    await waitFor(() => expect(screen.getByLabelText('Tin size')).toHaveFocus());
+    expect(refuse).toHaveBeenCalledTimes(2);
+    expect(fold()).toHaveAttribute('open');
+  });
+
+  it('opens on a new error the form finds in it, even after the cook shut it', async () => {
+    const onSubmit = renderForm(flapjack());
+    fireEvent.click(screen.getByText(/^More details/, { selector: 'summary' }));
+    fireEvent.change(screen.getByLabelText('Weighs (g)'), { target: { value: '-5' } });
+    act(() => {
+      fold().open = false;
+      fold().dispatchEvent(new Event('toggle'));
+    });
+    expect(fold()).not.toHaveAttribute('open');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(screen.getByLabelText('Weighs (g)')).toHaveAttribute('aria-invalid', 'true'),
+    );
+    expect(fold()).toHaveAttribute('open');
+    expect(screen.getByLabelText('Weighs (g)')).toHaveFocus();
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 
   it('saves what is typed in the fold once it is opened', async () => {

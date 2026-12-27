@@ -28,7 +28,7 @@ import { type Catalogue, IngredientPicker } from './IngredientPicker';
 import { ItemActions } from './ItemActions';
 import type { RecipeFormProps } from './RecipeForm';
 import { SubRecipeAmount } from './SubRecipeAmount';
-import { amountMode, type SizeSource, sizeState } from './amountSwitch';
+import { amountMode, batchesOf, batchWord, type SizeSource, sizeState } from './amountSwitch';
 import { UnitPicker } from './UnitPicker';
 import { findUnit, isMultiple } from './units';
 import { isolated } from '../text';
@@ -549,8 +549,7 @@ export function LineFields({
   }, [held, open, setOpen]);
   const more = open || held;
   const subRecipe = line.item?.kind === 'recipe' ? line.item : null;
-  const inBatches =
-    subRecipe !== null && amountMode(line.unit) === 'batches' && !(`${path}.unit` in errors);
+  const sizeSource = subRecipeSize ?? unsized;
   // What is set behind "⋯", in words while it is closed.
   const set = [
     line.itemSize !== null && line.item?.kind !== 'recipe' && `Size: ${SIZE_LABELS[line.itemSize]}`,
@@ -585,6 +584,24 @@ export function LineFields({
     change({ unit }, 'unit', ...fields);
   };
 
+  const unitPicker = (
+    <div className="field unit">
+      <label htmlFor={inputId(`${path}.unit`)} className="sr-only">
+        Unit
+      </label>
+      <UnitPicker
+        id={inputId(`${path}.unit`)}
+        lineLabel={label}
+        units={units}
+        value={line.unit}
+        allowMultiple={subRecipe !== null}
+        invalid={`${path}.unit` in errors}
+        describedBy={describedBy(`${path}.unit`)}
+        onChange={(unit) => chooseUnit(unit)}
+      />
+    </div>
+  );
+
   return (
     <div className="line-fields">
       <div className="line-main">
@@ -601,26 +618,22 @@ export function LineFields({
             onBlur={leaveAmount}
           />
         </div>
-        {inBatches ? (
-          // Counted in batches, the unit is the switch's to set (#388); an error on it brings it back.
-          <span className="field unit unit-batches">batches</span>
-        ) : (
-          <div className="field unit">
-            <label htmlFor={inputId(`${path}.unit`)} className="sr-only">
-              Unit
-            </label>
-            <UnitPicker
-              id={inputId(`${path}.unit`)}
-              lineLabel={label}
-              units={units}
-              value={line.unit}
-              allowMultiple={subRecipe !== null}
-              invalid={`${path}.unit` in errors}
-              describedBy={describedBy(`${path}.unit`)}
-              onChange={(unit) => chooseUnit(unit)}
-            />
-          </div>
-        )}
+        {subRecipe === null || `${path}.unit` in errors
+          ? unitPicker
+          : // Counted in batches or in the yield's word, the unit is the switch's to set (#388); any
+            // other unit, or an error on it, has the picker.
+            sizeSource(line, (source) => {
+              const size = sizeState(source, units);
+              const mode = amountMode(line.unit, size, units);
+              if (mode === 'other' || mode === 'weight') return unitPicker;
+              return (
+                <span className="field unit unit-fixed">
+                  {mode === 'counted'
+                    ? line.unit
+                    : batchWord(batchesOf(line.quantityText, line.unit, size, units))}
+                </span>
+              );
+            })}
         <div className="field item">
           <span className="sr-only" id={`${inputId(`${path}.item`)}-label`}>
             Ingredient
@@ -652,7 +665,7 @@ export function LineFields({
       {errorFor(`${path}.unit`)}
       {errorFor(`${path}.item`)}
       {subRecipe !== null &&
-        (subRecipeSize ?? unsized)(line, (size) => (
+        sizeSource(line, (size) => (
           <SubRecipeAmount
             quantityText={line.quantityText}
             unit={line.unit}

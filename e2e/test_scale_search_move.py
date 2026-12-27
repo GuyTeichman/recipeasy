@@ -200,13 +200,18 @@ def test_a_sub_recipe_line_is_counted_in_batches_or_by_weight(page: Page, server
     expect(cream_line.get_by_label('Amount')).to_have_value('1/2')
     expect(cream_line).to_contain_text('= 300 g')
 
+    # Never weighed, the genoise counts in batches or in its own yield, sponges; Weight is offered only to say what
+    # is missing, with the amount cleared.
+    expect(sponge_switch.get_by_role('button')).to_have_text(['Batches', 'Sponge'])
+    expect(sponge_line).to_contain_text('= 2 sponge')
+    sponge_line.get_by_label('Amount').fill('')
     sponge_switch.get_by_role('button', name='Weight').click()
     expect(sponge_line.get_by_text('Invented genoise has no weight yet')).to_have_text(
         'Invented genoise has no weight yet: give it one in its own recipe (More details, Weighs) '
         'to count it by weight.'
     )
     expect(sponge_switch.get_by_role('button', name='Batches')).to_have_attribute('aria-pressed', 'true')
-    expect(sponge_line.get_by_label('Amount')).to_have_value('2')
+    sponge_line.get_by_label('Amount').fill('2')
 
     page.get_by_role('button', name='Save changes').click()
     expect(page.get_by_role('heading', level=1)).to_have_text('Invented layer cake')
@@ -223,13 +228,59 @@ def test_a_sub_recipe_line_is_counted_in_batches_or_by_weight(page: Page, server
     expect(page.get_by_role('heading', level=1)).to_have_text('Invented genoise')
 
     page.goto(f'{server.url}/recipes/{layer}/edit')
-    expect(sponge_line).to_contain_text('= 900 g')
+    expect(sponge_line).to_contain_text('= 2 sponge · 900 g')
     expect(sponge_line).to_contain_text('Invented genoise makes 1 sponge · weighs 450 g')
     sponge_switch.get_by_role('button', name='Weight').click()
     expect(sponge_line.get_by_label('Amount')).to_have_value('900')
     expect(sponge_line.get_by_label('Unit')).to_have_value('g')
-    expect(sponge_line).to_contain_text('= 2 batches')
+    expect(sponge_line).to_contain_text('= 2 batches · 2 sponge')
     page.get_by_role('button', name='Save changes').click()
     expect(page.get_by_role('heading', level=1)).to_have_text('Invented layer cake')
     stored = server.api.get(f'/api/recipes/{layer}').json()['lines']
     assert [(line['quantity_text'], line['unit']) for line in stored] == [('900', 'g'), ('1/2', 'x')]
+
+
+def test_a_line_takes_a_count_of_an_unweighed_sub_recipe_s_own_yield(page: Page, server):
+    """A tin of 4 biscuits from a 16-biscuit shortbread never weighed: counted in Biscuits, saved and read back (#388).
+
+    4 of 16 biscuits is a quarter of the shortbread, so the page makes 4 biscuits of it: 200 g of flour x 1/4 = 50 g.
+    """
+    flour = server.api.post('/api/ingredients', json={'name': 'Test shortbread flour'}).json()['id']
+
+    def recipe(body):
+        response = server.api.post('/api/recipes', json=body)
+        assert response.status_code == 201, response.text
+        return response.json()['id']
+
+    shortbread = recipe(
+        {
+            'title': 'Invented shortbread',
+            'yield_quantity': 16,
+            'yield_unit': 'biscuits',
+            'lines': [{'ingredient_id': flour, 'quantity_text': '200 g', 'unit': 'g'}],
+        }
+    )
+    tin = recipe(
+        {'title': 'Invented biscuit tin', 'lines': [{'sub_recipe_id': shortbread, 'quantity_text': '1', 'unit': 'x'}]}
+    )
+    page.goto(f'{server.url}/recipes/{tin}/edit')
+    line = page.get_by_role('listitem', name='Ingredient 1')
+    switch = line.get_by_role('group', name='Count Invented shortbread on line 1 in')
+    expect(switch.get_by_role('button')).to_have_text(['Batches', 'Biscuits'])
+    expect(line).to_contain_text('= 16 biscuits')
+    expect(line.locator('.unit-fixed')).to_have_text('batch')
+
+    switch.get_by_role('button', name='Biscuits').click()
+    expect(line.get_by_label('Amount')).to_have_value('16')
+    expect(line.locator('.unit-fixed')).to_have_text('biscuits')
+    line.get_by_label('Amount').fill('4')
+    expect(line).to_contain_text('= ¼ batch')
+    page.get_by_role('button', name='Save changes').click()
+
+    expect(page.get_by_role('heading', level=1)).to_have_text('Invented biscuit tin')
+    stored = server.api.get(f'/api/recipes/{tin}').json()['lines']
+    assert [(line['quantity_text'], line['unit']) for line in stored] == [('4', 'biscuits')]
+    page.get_by_role('button', name='Show Invented shortbread').click()
+    ingredients = page.locator('section.ingredients')
+    expect(ingredients).to_contain_text('Makes 4 biscuits')
+    expect(ingredients.locator('li.line li.line')).to_have_text(['50 g test shortbread flour'])

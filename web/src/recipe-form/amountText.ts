@@ -77,7 +77,7 @@ export function unitAfterTyping(
 }
 
 /** "250", "1.5", "2/3", "1 1/2" or "1½" as a number; null for anything else, a comma included. */
-function plainNumber(text: string): number | null {
+export function plainNumber(text: string): number | null {
   const spaced = text.replace(/(\d)([¼-¾⅐-⅞])/u, '$1 $2').normalize('NFKC');
   const [, whole, top, bottom] =
     /^(\d+(?:\.\d+)?)?\s*(?:(?<=^|\s)(\d+)\s*[/⁄]\s*(\d+))?$/u.exec(spaced.trim()) ?? [];

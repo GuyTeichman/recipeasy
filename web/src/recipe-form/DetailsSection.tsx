@@ -20,31 +20,36 @@ const FOLDED: readonly RecipePath[] = ['yield_label', 'tin_size', 'measured_weig
 
 /**
  * The "More details" fold. It opens by itself when a recipe has one of its fields filled, on the
- * first render or when a draft arrives with one (a conflict's other version), and stays open while
- * one of them has an error or a note, so no filled or flagged field is ever out of sight. Otherwise
- * it stays as the cook left it: clearing a field does not snap it shut.
+ * first render or when a draft arrives with one (a conflict's other version); when a new error or note
+ * lands on one of them, even if the cook had closed it; and when something in it takes focus.
+ * Otherwise it stays as the cook left it: clearing a field does not snap it shut.
  */
 function MoreDetails({
   filled,
-  hasMarks,
+  marks,
   children,
 }: {
   filled: boolean;
-  hasMarks: boolean;
+  /** The errors and notes on its fields, as one key: a new one opens it. Empty for none. */
+  marks: string;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(filled);
-  const [wasFilled, setWasFilled] = useState(filled);
+  const [open, setOpen] = useState(filled || marks !== '');
+  const [seen, setSeen] = useState({ filled, marks });
   // Set while rendering, as React allows for state derived from props: no frame shows it shut.
-  if (filled !== wasFilled) {
-    setWasFilled(filled);
-    if (filled) setOpen(true);
+  if (filled !== seen.filled || marks !== seen.marks) {
+    setSeen({ filled, marks });
+    if ((filled && !seen.filled) || (marks !== '' && marks !== seen.marks)) setOpen(true);
   }
   return (
     <details
       className="more-details"
-      open={open || hasMarks}
+      open={open}
       onToggle={(event) => setOpen(event.currentTarget.open)}
+      onFocus={(event) => {
+        if (!(event.target instanceof HTMLElement && event.target.tagName === 'SUMMARY'))
+          setOpen(true);
+      }}
     >
       <summary>
         More details <span className="summary-hint">· yield label, tin size, weight</span>
@@ -213,7 +218,13 @@ export function DetailsSection({
         note={noteFor('region')}
         describedBy={describedBy('region')}
       />
-      <MoreDetails hasMarks={FOLDED.some((path) => path in errors || noted(path))} filled={filled}>
+      <MoreDetails
+        marks={FOLDED.flatMap((path) => [
+          ...(path in errors ? [`${path}: ${errors[path]}`] : []),
+          ...(noted(path) ? [`${path}: noted`] : []),
+        ]).join('\n')}
+        filled={filled}
+      >
         <div className="field-row">
           <TextField
             form={form}
@@ -242,13 +253,14 @@ export function DetailsSection({
             {errorFor('measured_weight_g')}
           </div>
         </div>
-        {weighNudge && (
-          // A weight lets other recipes take this one by amount ("400 g"), which a counted yield cannot give.
-          <p id="weigh-nudge" className="field-hint">
-            Weigh what it makes, so it can be used by amount in other recipes.
-          </p>
-        )}
       </MoreDetails>
+      {weighNudge && (
+        // Outside the fold, seen whenever it applies (#388). A weight lets other recipes take this
+        // one by amount ("400 g"), which a counted yield cannot give.
+        <p id="weigh-nudge" className="field-hint">
+          Weigh what it makes, so it can be used by amount in other recipes.
+        </p>
+      )}
     </section>
   );
 }
