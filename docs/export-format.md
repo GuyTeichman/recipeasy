@@ -133,7 +133,7 @@ no type tag), none listed twice in a list:
 |---|---|---|
 | `id` | uuid | |
 | `title` | string | At most 50 characters when typed today; a longer one from before is exported and imported whole |
-| `description` | string \| null | |
+| `description` | string \| null | At most 5,000 characters when typed today; a longer one from before is kept whole (*Versions*) |
 | `yield_quantity`, `yield_unit` | number > 0, string \| both null | What it makes ("1" "kg"). |
 | `yield_label` | string \| null | A yield in words, instead of a quantity. |
 | `aliases` | list of strings | Other names it is known by (#268), in order: at most 10, each at most 200 characters with a letter or digit, none its own title or listed twice. Across the export no two recipes share one, and none is another recipe's title, compared with case, spacing, punctuation and accents folded (titles alone may repeat). Left out when a recipe has none, so such an export still imports into a Recipeasy from before them; left out by every export from before them: none. An import refuses an export breaking these rules, naming the alias, rather than dropping it: one with aliases was made under them, so only a hand-edited file breaks them. |
@@ -262,10 +262,13 @@ A name the unit table learns is such a tightening: "pièces" was free text, a me
 measures, and that a bracketed amount agrees with its line's. Such a recipe imports as it was, and the rule is applied
 when it is next edited (`validate_recipe`, `stored`); for the yields, only when the edit changes them (`before`).
 
-Two later tightenings are treated the same way. A title or a variant's name is at most 50 characters, and a line with
-the text "1 lb 2 oz" holds their sum, 1.125, where it once held 1. An import keeps a longer name and the number as
-exported (a line body with no `quantity` is read as it was then, as 1), and an edit is checked only where it changes
-the name, or the line's amount or unit; a variant's line may have the amount its base's line or its stored version has.
+Later tightenings are treated the same way. A title or a variant's name is at most 50 characters; the other free text
+has caps of its own (#365: a step and the description 5,000 characters, the notes 10,000, a prep note 500, a source
+2,048, and the yield unit, yield label, tin size, a line's unit and a group's name 200); and a line with the text "1 lb
+2 oz" holds their sum, 1.125, where it once held 1. An import keeps a longer name or text and the number as exported (a
+line body with no `quantity` is read as it was then, as 1), and an edit is checked only where it changes the name, the
+text, or the line's amount or unit; a variant's line or step may have the text or amount its base's or its stored
+version has. A longer text is never cut: once changed, the cook shortens it to save.
 
 ## What an import checks
 

@@ -132,9 +132,32 @@ def test_an_upload_route_keeps_its_own_larger_limit(small_limit):
 
 
 def test_the_limit_leaves_room_for_the_largest_recipe(client):
-    # 200 steps of 10,000 Hebrew letters, the most a draft may hold: 4 MB as UTF-8.
-    body = {'title': 'Invented epic', 'steps': [{'text': 'א' * 10_000} for _ in range(200)]}
+    # 200 steps of 5,000 Hebrew letters, the most a recipe may hold (#365): 2 MB as UTF-8.
+    body = {'title': 'Invented epic', 'steps': [{'text': 'א' * 5_000} for _ in range(200)]}
     assert client.post('/api/recipes', json=body).status_code == 201
+
+
+def test_the_limit_leaves_room_for_the_largest_recipe_stored_before_the_caps(client, data_dir):
+    # An older export's recipe may hold 200 steps of 10,000 Hebrew letters, and the form sends them back unchanged
+    # with every edit: about 4 MB as UTF-8, the largest body this limit has to let through.
+    body = {'title': 'Invented epic', 'steps': [{'text': 'Stir.'} for _ in range(200)]}
+    recipe = client.post('/api/recipes', json=body).json()
+    with sqlite3.connect(data_dir / db.DATABASE_FILENAME, autocommit=True) as other:
+        other.execute('UPDATE step SET text = ? WHERE recipe_id = ?', ('א' * 10_000, recipe['id']))
+    stored = client.get(f'/api/recipes/{recipe["id"]}').json()
+    keys = ('description', 'yield_quantity', 'yield_unit', 'yield_label', 'work_time_s', 'total_time_s', 'complexity')
+    keys += ('tin_size', 'source', 'notes', 'region', 'region_inferred', 'servings_low', 'servings_high')
+    step_keys = ('id', 'text', 'duration_s', 'temperature', 'temperature_unit')
+    steps = [
+        {key: step[key] for key in step_keys} | {'input_lines': [], 'input_steps': [], 'portions': []}
+        for step in stored['steps']
+    ]
+    sent = {key: stored[key] for key in (*keys, 'measured_weight_g')}
+    sent |= {'title': 'Invented epic, renamed', 'lines': [], 'steps': steps, 'tags': []}
+    assert len(json.dumps(sent, ensure_ascii=False).encode()) > 4_000_000
+    response = client.put(f'/api/recipes/{recipe["id"]}', json=sent)
+    assert response.status_code == 200, response.text[:300]
+    assert response.json()['steps'][0]['text'] == 'א' * 10_000
 
 
 # ---- a write from another site, while no account exists ----

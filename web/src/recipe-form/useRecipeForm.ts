@@ -7,6 +7,7 @@ import {
   mapServerErrors,
   moveItem,
   type RecipeDraft,
+  textLengthProblems,
   titleProblem,
   toRequest,
   validateDraft,
@@ -216,7 +217,11 @@ export function useRecipeForm({
       ? tagErrors()
       : {
           ...validate?.(draft),
-          ...own({ ...(title !== null && { title }), ...validateDraft(draft, takenNames) }),
+          ...own({
+            ...(title !== null && { title }),
+            ...textLengthProblems(draft, initial),
+            ...validateDraft(draft, takenNames),
+          }),
         };
     setErrors(found);
     if (Object.keys(found).length > 0) {
