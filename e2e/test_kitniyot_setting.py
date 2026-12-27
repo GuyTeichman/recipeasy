@@ -1,20 +1,26 @@
-"""Change the kitniyot setting → recipe pages, search and its diet filter follow, without a reload (#339).
+"""Change the kitniyot setting → recipe pages, search and its diet filter follow, without a reload (#339, #477).
 
 The recipes are made through the API of ingredients from the seeded catalogue, whose recorded facts give, by hand:
 white rice is kitniyot and nothing else that matters at Passover; cake flour is wheat, so chametz; sugar and lemon
-juice are neither.
+juice are neither. An invented millet has every fact recorded as no but kitniyot, which is not recorded: with
+kitniyot excluded its porridge's Kosher for Passover is unknown, so the filter leaves it out; allowed, it is yes.
 """
 
 from playwright.sync_api import Page, expect
+from recipeasy.domain.derived_tags import FLAG_KEYS
 
 LIBRARY = {
     'Invented rice sweet': ['White rice', 'Granulated sugar'],
     'Invented plain biscuit': ['Cake flour', 'Granulated sugar'],
     'Invented lemon syrup': ['Lemon juice', 'Granulated sugar'],
+    'Invented millet porridge': ['Invented millet', 'Granulated sugar'],
 }
 
 
 def library(api) -> None:
+    millet = {'name': 'Invented millet', 'flags': {key: False for key in FLAG_KEYS if key != 'kitniyot'}}
+    response = api.post('/api/ingredients', json=millet)
+    assert response.status_code == 201, response.text
     ingredients = {item['name']: item['id'] for item in api.get('/api/ingredients').json()}
     for title, names in LIBRARY.items():
         lines = [{'ingredient_id': ingredients[name], 'quantity_text': '100 g', 'unit': 'g'} for name in names]
@@ -38,10 +44,10 @@ def test_changing_the_kitniyot_setting_reaches_recipe_pages_and_search(page: Pag
         expect(page.get_by_role('option', name='Kosher for Passover*', exact=True)).to_be_visible()
         page.keyboard.press('Enter')
 
-    def open_rice_sweet() -> None:
+    def open_recipe(title: str) -> None:
         page.get_by_role('link', name='Recipeasy', exact=True).click()
-        page.get_by_role('link', name='Invented rice sweet').click()
-        expect(page.get_by_role('heading', level=1)).to_have_text('Invented rice sweet')
+        page.get_by_role('link', name=title).click()
+        expect(page.get_by_role('heading', level=1)).to_have_text(title)
         page.get_by_role('button', name='Details of diet and allergens').click()
 
     def choose(name: str) -> None:
@@ -54,27 +60,41 @@ def test_changing_the_kitniyot_setting_reaches_recipe_pages_and_search(page: Pag
         expect(radio).to_be_checked()  # at once, while it saves (#477)
         expect(section.get_by_role('status')).to_be_empty()  # saved, every recipe's tags worked out again
         expect(radio).to_be_enabled()
+        expect(section.get_by_role('alert')).to_have_count(0)
 
     page.goto(server.url)
     page.evaluate('window.notReloaded = true')
 
-    # As installed, kitniyot are excluded: only the syrup can be Kosher for Passover.
+    # As installed, kitniyot are excluded: only the syrup can be Kosher for Passover; the porridge is unknown.
     open_passover_search()
     expect(results).to_have_text(['Invented lemon syrup'])
-    open_rice_sweet()
+    open_recipe('Invented rice sweet')
     expect(passover).to_contain_text('Kosher for Passover*: no')
 
     choose('Allow kitniyot')
-    open_rice_sweet()
+    open_recipe('Invented rice sweet')
+    expect(passover).to_contain_text('Kosher for Passover*: yes')
+    # Read now, with Passover reading no kitniyot: the page and its tag guide are held in memory from here.
+    open_recipe('Invented millet porridge')
     expect(passover).to_contain_text('Kosher for Passover*: yes')
     open_passover_search()
-    expect(page.locator('.search-count')).to_have_text('2 results')  # the wheat biscuit is chametz either way
-    assert sorted(results.all_inner_texts()) == ['Invented lemon syrup', 'Invented rice sweet']
+    expect(page.locator('.search-count')).to_have_text('3 results')  # the wheat biscuit is chametz either way
+    assert sorted(results.all_inner_texts()) == [
+        'Invented lemon syrup',
+        'Invented millet porridge',
+        'Invented rice sweet',
+    ]
 
     choose('Exclude kitniyot')
+    # The porridge read before the change, first (the search page reads the tag guide afresh): unknown now, and
+    # the details name the millet's missing fact, never "its ingredients are not all listed" as a tag guide kept
+    # from before the change would say (#477).
+    open_recipe('Invented millet porridge')
+    expect(passover).to_contain_text('Kosher for Passover*: unknown')
+    expect(page.locator('.diet-gaps')).to_have_text('Invented millet: kitniyot')
     open_passover_search()
     expect(results).to_have_text(['Invented lemon syrup'])
-    open_rice_sweet()
+    open_recipe('Invented rice sweet')
     expect(passover).to_contain_text('Kosher for Passover*: no')
 
     assert page.evaluate('window.notReloaded') is True
