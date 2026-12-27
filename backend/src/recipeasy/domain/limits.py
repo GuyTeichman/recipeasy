@@ -39,3 +39,24 @@ MAX_CAPTION = 300
 
 MAX_PLURAL = 200
 """The longest plural of an ingredient's name, as migration 0016's CHECK on `ingredient.plural_name`."""
+
+# The longest free text of a recipe, its lines and its steps (#365): far past any real recipe, so a cook never meets
+# one, but a bound on what a save stores. Checked on what is typed or changed, as the title is; a longer value saved
+# before still loads, exports, imports and restores (docs/export-format.md, *Versions*).
+MAX_DESCRIPTION = 5_000
+"""The longest description: a few paragraphs about the dish, as long as a long step."""
+
+MAX_STEP_TEXT = 5_000
+"""The longest step: a long step is a paragraph or two (300 to 1,500 characters); this is three or four of them."""
+
+MAX_NOTES = 10_000
+"""The longest notes: tips, storage and substitutions together, as long as the longest text an import reads."""
+
+MAX_PREP_NOTE = 500
+"""The longest prep note ("softened, cut into 1 cm cubes"): as long as a whole ingredient line an import reads."""
+
+MAX_SHORT_TEXT = 200
+"""The longest yield unit, yield label, tin size, line unit or group name: a few words, as an extra yield's."""
+
+MAX_SOURCE = MAX_URL
+"""The longest source: a web address, or a book and its page."""

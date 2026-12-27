@@ -297,6 +297,82 @@ def test_a_longer_title_is_refused_unless_it_was_stored_and_is_unchanged():
     validate_recipe(long, stored=True)
 
 
+# ---- the length of a recipe's other free text (#365) ----
+
+INGREDIENT_LINE = IngredientLine(id='l1', position=0, ingredient_id='i-egg', quantity_text='2', quantity=2.0)
+STEP = Step(id='s1', position=0, text='Whisk the eggs.')
+
+# Each free-text field, the recipe with it at `length` characters, where the error points, and its cap and name.
+TEXT_FIELDS = [
+    (lambda n: Recipe(id='r1', title='Fig loaf', description='d' * n), ('description',), 5000, 'the description'),
+    (
+        lambda n: Recipe(id='r1', title='Fig loaf', yield_quantity=1.0, yield_unit='u' * n),
+        ('yield_unit',),
+        200,
+        'the yield unit',
+    ),
+    (lambda n: Recipe(id='r1', title='Fig loaf', yield_label='y' * n), ('yield_label',), 200, 'the yield label'),
+    (lambda n: Recipe(id='r1', title='Fig loaf', tin_size='t' * n), ('tin_size',), 200, 'the tin size'),
+    (lambda n: Recipe(id='r1', title='Fig loaf', source='s' * n), ('source',), 2048, 'the source'),
+    (lambda n: Recipe(id='r1', title='Fig loaf', notes='n' * n), ('notes',), 10000, 'the notes'),
+    (
+        lambda n: Recipe(id='r1', title='Fig loaf', lines=(replace(INGREDIENT_LINE, group_label='g' * n),)),
+        ('lines', 0, 'group_label'),
+        200,
+        "a group's name",
+    ),
+    (
+        lambda n: Recipe(id='r1', title='Fig loaf', lines=(replace(INGREDIENT_LINE, prep_note='p' * n),)),
+        ('lines', 0, 'prep_note'),
+        500,
+        'a prep note',
+    ),
+    (
+        lambda n: Recipe(id='r1', title='Fig loaf', lines=(replace(INGREDIENT_LINE, unit='u' * n),)),
+        ('lines', 0, 'unit'),
+        200,
+        "a line's unit",
+    ),
+    (
+        lambda n: Recipe(id='r1', title='Fig loaf', steps=(replace(STEP, text='w' * n),)),
+        ('steps', 0, 'text'),
+        5000,
+        'a step',
+    ),
+]
+
+
+@pytest.mark.parametrize(('make', 'loc', 'cap', 'name'), TEXT_FIELDS, ids=[str(field[1]) for field in TEXT_FIELDS])
+def test_free_text_is_refused_past_its_cap_naming_the_field_and_the_cap(make, loc, cap, name):
+    validate_recipe(make(cap))  # at the cap: no error
+    with pytest.raises(InvalidFieldError) as error:
+        validate_recipe(make(cap + 1))
+    assert error.value.loc == loc
+    assert str(error.value) == f'at most {cap:,} characters for {name}, and this is {cap + 1:,}: shorten it'
+
+
+@pytest.mark.parametrize(('make', 'loc', 'cap', 'name'), TEXT_FIELDS, ids=[str(field[1]) for field in TEXT_FIELDS])
+def test_longer_free_text_stored_before_the_cap_is_kept_until_it_is_changed(make, loc, cap, name):
+    long = make(cap + 1)
+    validate_recipe(long, stored=True)  # an export's or a backup's
+    validate_recipe(long, before=long)  # an edit leaving it as it was
+    with pytest.raises(InvalidFieldError) as error:
+        validate_recipe(make(cap + 2), before=long)  # changed, and still too long: shorten it to save
+    assert error.value.loc == loc
+    validate_recipe(make(cap), before=long)  # shortened
+
+
+def test_the_spaces_around_a_step_do_not_count_and_letters_are_counted_one_each():
+    validate_recipe(Recipe(id='r1', title='Fig loaf', steps=(replace(STEP, text='\n ' + 'ע' * 5000 + ' \n'),)))
+
+
+def test_a_long_step_moved_to_another_place_is_still_as_stored():
+    long = replace(STEP, text='w' * 5001)
+    before = Recipe(id='r1', title='Fig loaf', steps=(long,))
+    first = replace(STEP, id='s0', text='Grease the tin.')
+    validate_recipe(replace(before, steps=(first, replace(long, position=1))), before=before)
+
+
 # ---- the quantity a line saved with text alone stores (#17), unit-aware ----
 
 

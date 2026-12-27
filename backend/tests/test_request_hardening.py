@@ -132,8 +132,8 @@ def test_an_upload_route_keeps_its_own_larger_limit(small_limit):
 
 
 def test_the_limit_leaves_room_for_the_largest_recipe(client):
-    # 200 steps of 10,000 Hebrew letters, the most a draft may hold: 4 MB as UTF-8.
-    body = {'title': 'Invented epic', 'steps': [{'text': 'א' * 10_000} for _ in range(200)]}
+    # 200 steps of 5,000 Hebrew letters, the most a recipe may hold (#365): 2 MB as UTF-8.
+    body = {'title': 'Invented epic', 'steps': [{'text': 'א' * 5_000} for _ in range(200)]}
     assert client.post('/api/recipes', json=body).status_code == 201
 
 

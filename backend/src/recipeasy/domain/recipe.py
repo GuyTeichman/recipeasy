@@ -5,6 +5,7 @@ so patches and step inputs survive reordering.
 """
 
 import math
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Literal
 
@@ -13,8 +14,14 @@ from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.inflection import fold_unit
 from recipeasy.domain.limits import (
     MAX_COMPLEXITY,
+    MAX_DESCRIPTION,
     MAX_DURATION_S,
+    MAX_NOTES,
+    MAX_PREP_NOTE,
     MAX_SERVINGS,
+    MAX_SHORT_TEXT,
+    MAX_SOURCE,
+    MAX_STEP_TEXT,
     MAX_TITLE,
     MIN_COMPLEXITY,
 )
@@ -45,7 +52,11 @@ __all__ = [
     'Step',
     'StepPhoto',
     'asks_for_multiple',
+    'LINE_TEXT_CAPS',
+    'check_line_text_lengths',
     'check_name_length',
+    'check_step_text_length',
+    'check_text_length',
     'derive_line',
     'is_multiple_unit',
     'names_yield_unit',
@@ -421,7 +432,8 @@ def validate_recipe(recipe: Recipe, *, stored: bool = False, before: Recipe | No
 
     `before`: the recipe as it is stored, when this is an edit of it. Two of its yields in one measure stay valid while
     the edit leaves both as they were, so a new title can be saved; a new or changed one is checked. Likewise a title
-    longer than `MAX_TITLE`, and a line's amount, are left alone while they are as stored.
+    longer than `MAX_TITLE`, free text longer than its cap (`check_text_length`), and a line's amount, are left alone
+    while they are as stored.
 
     Numbers are bounded here as the API's bodies bound them (`domain.limits`), so a caller that is not the API gets
     this error too, never the database's.
@@ -433,6 +445,8 @@ def validate_recipe(recipe: Recipe, *, stored: bool = False, before: Recipe | No
         raise InvalidFieldError(('title',), 'title must not be blank')
     if not stored and (before is None or recipe.title.strip() != before.title.strip()):
         check_name_length(recipe.title, ('title',))
+    if not stored:
+        _check_text_lengths(recipe, before)
     for name in ('yield_unit', 'yield_label', 'tin_size'):
         if _blank(getattr(recipe, name)):
             raise InvalidFieldError((name,), f'{name} must not be blank; leave it out instead')
@@ -466,6 +480,65 @@ def check_name_length(name: str, loc: tuple[str | int, ...]) -> None:
     """Refuse a recipe's title or a variant's name of more than `MAX_TITLE` characters, the spaces around it aside."""
     if (length := len(name.strip())) > MAX_TITLE:
         raise InvalidFieldError(loc, f'at most {MAX_TITLE} characters, and this is {length}: shorten it')
+
+
+# Each free-text field of a recipe, a line and a step: its cap, and what an error calls it (#365).
+_RECIPE_TEXT_CAPS = (
+    ('description', MAX_DESCRIPTION, 'the description'),
+    ('yield_unit', MAX_SHORT_TEXT, 'the yield unit'),
+    ('yield_label', MAX_SHORT_TEXT, 'the yield label'),
+    ('tin_size', MAX_SHORT_TEXT, 'the tin size'),
+    ('source', MAX_SOURCE, 'the source'),
+    ('notes', MAX_NOTES, 'the notes'),
+)
+LINE_TEXT_CAPS = (
+    ('group_label', MAX_SHORT_TEXT, "a group's name"),
+    ('unit', MAX_SHORT_TEXT, "a line's unit"),
+    ('prep_note', MAX_PREP_NOTE, 'a prep note'),
+)
+"""A line's free-text fields, each with its cap and its name in an error; a variant's patch lines obey them too."""
+
+
+def check_text_length(
+    text: str | None, cap: int, loc: tuple[str | int, ...], name: str, *, kept: Collection[str | None] = ()
+) -> None:
+    """Refuse `text` of more than `cap` characters, the spaces around it aside, unless it is one of `kept`: as stored.
+
+    Nothing is cut to fit: the error names the field and the cap, for the cook to shorten it.
+    """
+    if text is None or text in kept:
+        return
+    if (length := len(text.strip())) > cap:
+        raise InvalidFieldError(loc, f'at most {cap:,} characters for {name}, and this is {length:,}: shorten it')
+
+
+def check_line_text_lengths(
+    line: IngredientLine, loc: tuple[str | int, ...], *, kept: Mapping[str, Collection[str | None]]
+) -> None:
+    """Refuse a line's free text past its cap (`LINE_TEXT_CAPS`); `kept` holds each field's stored values."""
+    for name, cap, called in LINE_TEXT_CAPS:
+        check_text_length(getattr(line, name), cap, (*loc, name), called, kept=kept.get(name, ()))
+
+
+def _check_text_lengths(recipe: Recipe, before: Recipe | None) -> None:
+    """The recipe's free text within its caps, but for a value as `before` has it: a recipe's field as it was, or any
+    of its lines' or steps' (so a line or step moved, or given a new id, keeps its text)."""
+    for name, cap, called in _RECIPE_TEXT_CAPS:
+        check_text_length(
+            getattr(recipe, name), cap, (name,), called, kept=() if before is None else (getattr(before, name),)
+        )
+    stored_lines = before.lines if before is not None else ()
+    kept = {name: {getattr(line, name) for line in stored_lines} for name, _, _ in LINE_TEXT_CAPS}
+    for index, line in enumerate(recipe.lines):
+        check_line_text_lengths(line, ('lines', index), kept=kept)
+    texts = {step.text for step in before.steps} if before is not None else set()
+    for index, step in enumerate(recipe.steps):
+        check_step_text_length(step.text, ('steps', index, 'text'), kept=texts)
+
+
+def check_step_text_length(text: str, loc: tuple[str | int, ...], *, kept: Collection[str]) -> None:
+    """Refuse a step's text past `MAX_STEP_TEXT`, unless it is one of `kept`, the stored steps' texts."""
+    check_text_length(text, MAX_STEP_TEXT, loc, 'a step', kept=kept)
 
 
 def _check_positive(value: float | None, loc: tuple[str | int, ...]) -> None:
