@@ -16,6 +16,9 @@ All notable changes to this project are documented here. The format follows
 - Reviewing what each step uses is faster (#484): a step's suggestions come first in its "Uses", ticked but marked as not yet used, each with why it was suggested, and one press of "Accept these N" takes them; untick one to drop it, or "Clear" them all. Nothing suggested is saved unless you accept it.
 - A step's "Uses" list shows what the step uses, then the ingredients no step uses yet, with the rest under "Show the other N ingredients and M steps", each marked with the other steps it is used in (#484), in the recipe form too. A tick never moves a box, and a line with no ingredient picked is named by its own words, not "Line 6".
 
+### Fixed
+- An imported variant's question about a guess says which group the recipe's line is in, when the recipe has more than one, and so does the list for pairing a line by hand, so two lines alike in different groups can be told apart (#471). A variant's line that names a sub-recipe's variant but no group is first guessed to be that variant's line in another group, rather than another variant's line switched to it.
+
 ## [0.9.0] - 2026-12-26
 
 ### Added

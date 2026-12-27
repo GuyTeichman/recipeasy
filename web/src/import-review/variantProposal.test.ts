@@ -376,6 +376,23 @@ describe('fixing a pairing', () => {
     ]);
   });
 
+  it('names the group of each base line, when the base has more than one, so that two alike differ (#471)', () => {
+    const proposal = cocoaProposal();
+    const grouped = {
+      ...proposal,
+      base_lines: [
+        proposal.base_lines[0]!,
+        { ...proposal.base_lines[1]!, group_label: 'Icing' },
+        { ...proposal.base_lines[1]!, id: 'b-butter-2', group_label: 'Filling' },
+      ],
+    };
+    expect(pairChoices(grouped, 'line').slice(2)).toEqual([
+      { value: 'b-flour', label: '200 g Plain flour (in no group)' },
+      { value: 'b-butter', label: '100 g Butter (in Icing)' },
+      { value: 'b-butter-2', label: '100 g Butter (in Filling)' },
+    ]);
+  });
+
   it('sends what the cook chose, and takes a base line from the draft line that had it', () => {
     let stored: StoredPair[] = [];
     const pair = (kind: 'line' | 'step', index: number, choice: string) => {
@@ -670,10 +687,32 @@ describe('the questions a proposal leaves open (#378)', () => {
         baseId: 'b-butter',
         before: '100 g Butter',
         after: expect.stringContaining('30 g Cocoa powder'),
+        where: null,
         stepNumber: null,
         answer: null,
       },
     ]);
+  });
+
+  it('says which group the base line is in, when the base has more than one (#471)', () => {
+    const inGroups = (proposal: VariantProposalOut, groups: (string | null)[]) => ({
+      ...proposal,
+      base_lines: proposal.base_lines.map((line, i) => ({ ...line, group_label: groups[i]! })),
+    });
+    const icing = (groups: (string | null)[]) =>
+      pairQuestions(
+        inGroups(plain, groups),
+        inGroups(plain, groups),
+        NO_PAIRS,
+        cocoaDraft(),
+        NAMES,
+        TITLES,
+        VARIANTS,
+      ).map((question) => question.where);
+    expect(icing([null, 'Icing', 'Icing'])).toEqual(['in Icing']);
+    expect(icing(['Icing', null, 'Icing'])).toEqual(['in no group']);
+    // One group for all, named or not, tells no line apart.
+    expect(icing(['Icing', ' icing', 'Icing'])).toEqual([null]);
   });
 
   it('keeps the question once answered, so that the answer can be changed', () => {

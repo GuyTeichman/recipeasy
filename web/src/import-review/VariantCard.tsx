@@ -308,7 +308,7 @@ export function VariantCard({
 
 /** A pairing the server guessed, in its two readings; the answer stays, to be changed. */
 function Question({
-  question: { kind, before, after, stepNumber, answer },
+  question: { kind, before, after, where, stepNumber, answer },
   onAnswer,
 }: {
   question: PairQuestion;
@@ -329,7 +329,8 @@ function Question({
         )}
         {kind === 'line' ? (
           <>
-            is the {isolated(after)} <strong>instead of</strong> the {isolated(before)}, or as well?
+            is the {isolated(after)} <strong>instead of</strong> the {isolated(before)}
+            {where !== null && <> {isolated(where)}</>}, or as well?
           </>
         ) : (
           <>

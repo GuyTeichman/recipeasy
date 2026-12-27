@@ -193,10 +193,26 @@ export interface PairChoice {
 }
 
 /**
+ * Where each base line is, by its id ("in Icing", "in no group"), when the base has lines in more than
+ * one group: a recipe used in two of them is otherwise two lines alike (#471). Empty with one group.
+ */
+function baseGroups(proposal: VariantProposalOut): Map<string, string> {
+  const key = (label: string | null) => (label ?? '').trim().toLowerCase();
+  if (new Set(proposal.base_lines.map((line) => key(line.group_label))).size < 2) return new Map();
+  return new Map(
+    proposal.base_lines.map((line) => {
+      const label = line.group_label?.trim();
+      return [line.id, label ? `in ${label}` : 'in no group'];
+    }),
+  );
+}
+
+/**
  * What a draft line or step may be paired with: as proposed, nothing, or any base line or step. A
  * base line that could not be compared yet is listed in its place, but cannot be picked.
  */
 export function pairChoices(proposal: VariantProposalOut, kind: 'line' | 'step'): PairChoice[] {
+  const groups = baseGroups(proposal);
   const unreadAfter = (baseId: string | null): PairChoice[] =>
     proposal.base.unread_lines
       .filter((line) => line.after_line_id === baseId)
@@ -210,7 +226,10 @@ export function pairChoices(proposal: VariantProposalOut, kind: 'line' | 'step')
       ? [
           ...unreadAfter(null),
           ...proposal.base_lines.flatMap((line) => [
-            { value: line.id, label: line.text },
+            {
+              value: line.id,
+              label: groups.has(line.id) ? `${line.text} (${groups.get(line.id)})` : line.text,
+            },
             ...unreadAfter(line.id),
           ]),
         ]
@@ -613,6 +632,8 @@ export interface PairQuestion {
   /** What the base has, and what the variant lists, in words. */
   before: string;
   after: string;
+  /** The base line's group ("in Icing"), when the base has more than one (#471). */
+  where: string | null;
   /** The base step's number. */
   stepNumber: number | null;
   answer: 'instead' | 'as-well' | null;
@@ -633,6 +654,7 @@ export function pairQuestions(
   variantNames: ReadonlyMap<string, string>,
 ): PairQuestion[] {
   if (proposal.draft_holds !== 'changes_only') return [];
+  const groups = baseGroups(proposal);
   const guessed = new Map<string, { kind: 'line' | 'step'; row: ProposalRow }>();
   for (const from of [plain, proposal]) {
     const rows = proposalRows(from, draft, names, recipeTitles, variantNames);
@@ -657,6 +679,7 @@ export function pairQuestions(
         baseId: row.baseId!,
         before: row.before ?? '',
         after: row.after ?? '',
+        where: kind === 'line' ? (groups.get(row.baseId!) ?? null) : null,
         stepNumber: kind === 'step' ? at + 1 : null,
         answer: answer === undefined ? null : answer === null ? 'as-well' : 'instead',
       },
