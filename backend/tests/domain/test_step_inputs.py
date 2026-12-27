@@ -303,7 +303,9 @@ def test_hostile_long_steps_are_suggested_in_bounded_time():
     lines = [line(' '.join(words[n % 23 : n % 23 + 7]) + ' sugar') for n in range(500)]
     text = (' half of the ' + ' '.join(words) + ' sugar,') * 200
     draft = validate_draft({'lines': lines, 'steps': [{'text': text[:10_000]}] * 80})
-    with cpu_time_under(5):
+    # The linear work alone takes about 2 s on a fast PC and 5.6 s on GitHub's Windows runner (#372), so the limit sits
+    # well above both; work that grew with the square of a 10 000-character step would still take far longer.
+    with cpu_time_under(15):
         suggest_step_inputs(draft, CATALOGUE)
 
 
