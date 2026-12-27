@@ -128,6 +128,40 @@ describe('offline, the recipe editors keep a draft on the device', () => {
     expect(await listDrafts()).toEqual([]);
   });
 
+  it('a new draft first kept after its page was left does not take over the next page’s address', async () => {
+    api();
+    reportReachable(false);
+    window.history.replaceState(null, '', '/');
+    const { router } = renderApp('/recipes/new');
+    fireEvent.change(await screen.findByLabelText('Title'), {
+      target: { value: 'Oat biscuits' },
+    });
+    // Left before the pause is over: the draft is kept as the page closes, after the next one opened.
+    await act(() => router.navigate('/'));
+    await waitFor(async () => expect(await listDrafts()).toHaveLength(1));
+    expect(window.location.pathname).toBe('/');
+  });
+
+  it('"Done" stays on a new draft the device would not keep, saying so (#392)', async () => {
+    api();
+    reportReachable(false);
+    const { router } = renderApp('/recipes/new');
+    fireEvent.change(await screen.findByLabelText('Title'), {
+      target: { value: 'Oat biscuits' },
+    });
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(
+      await screen.findByText(
+        'Could not keep the latest changes on this device: storage may be full.',
+      ),
+    ).toBeVisible();
+    expect(router.state.location.pathname).toBe('/recipes/new');
+    expect(screen.getByLabelText('Title')).toHaveValue('Oat biscuits');
+  });
+
   it('a draft opened again after a reload has what was typed', async () => {
     api();
     reportReachable(false);

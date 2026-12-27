@@ -137,6 +137,8 @@ export function DraftEditor({ draft, kept = true }: { draft: LocalDraft; kept?: 
   // photo waits for until then.
   const onDevice = useRef(kept);
   const created = useRef<Promise<boolean> | null>(null);
+  // False once the editor is closing: its last write may land after the next page is open.
+  const mounted = useRef(true);
 
   /** Write the draft to the device if it is not there yet; false if storage refused it. */
   const keep = async () => {
@@ -148,8 +150,9 @@ export function DraftEditor({ draft, kept = true }: { draft: LocalDraft; kept?: 
         setSavedAt(now);
         setWriteFailed(false);
         // The address of the draft from now on, so a reload or Back reopens it; not a navigation,
-        // which would open the form anew under the cook's typing.
-        if (location.pathname !== `/drafts/${draft.id}`) {
+        // which would open the form anew under the cook's typing. Only while this page is still the
+        // one shown: never over the address of the page that followed it.
+        if (mounted.current && window.location.pathname === '/recipes/new') {
           window.history.replaceState(window.history.state, '', `/drafts/${draft.id}`);
         }
         return true;
@@ -208,9 +211,12 @@ export function DraftEditor({ draft, kept = true }: { draft: LocalDraft; kept?: 
       const hidden = () => {
         if (document.visibilityState === 'hidden') flush();
       };
+      // Again on a remount (Strict Mode runs the effect twice).
+      mounted.current = true;
       window.addEventListener('pagehide', flush);
       document.addEventListener('visibilitychange', hidden);
       return () => {
+        mounted.current = false;
         window.removeEventListener('pagehide', flush);
         document.removeEventListener('visibilitychange', hidden);
         flush();
@@ -230,7 +236,9 @@ export function DraftEditor({ draft, kept = true }: { draft: LocalDraft; kept?: 
     latest.current = form;
     await write();
     if (!onDevice.current) {
-      navigate('/drafts');
+      // Nothing typed: nothing to keep. Typed but not kept (storage full): stay, so the form and
+      // the message saying so are not lost.
+      if (isBlank(latest.current)) navigate('/drafts');
       return;
     }
     // A new recipe left blank, with no photo either, is not kept: there is nothing to upload.
