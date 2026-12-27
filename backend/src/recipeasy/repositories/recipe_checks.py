@@ -1,7 +1,7 @@
 """What a recipe must pass before it is written, against what is stored: ids, references, names and cycles.
 
-`check` is the whole of a recipe save's; a variant's patch lines pass `check_line_references`. Amounts of a
-sub-recipe are checked in `sub_recipe_amounts`.
+`check` is the whole of a recipe save's; a variant's patch lines pass `check_line_references`, and its free text
+`check_patch_texts`. Amounts of a sub-recipe are checked in `sub_recipe_amounts`.
 """
 
 import json
@@ -11,8 +11,22 @@ from collections.abc import Collection
 
 from recipeasy.domain.catalogue import Region
 from recipeasy.domain.errors import CycleError, InvalidFieldError
-from recipeasy.domain.recipe import IngredientLine, Recipe, Step, normalise_line, recipe_name_key, validate_recipe
-from recipeasy.repositories import catalogue, tags
+from recipeasy.domain.limits import MAX_SOURCE
+from recipeasy.domain.patch import AddLine, AddStep, Operation, ReplaceLine, ReplaceStep, line_from_body
+from recipeasy.domain.recipe import (
+    LINE_TEXT_CAPS,
+    IngredientLine,
+    Recipe,
+    Step,
+    check_line_text_lengths,
+    check_step_text_length,
+    check_text_length,
+    normalise_line,
+    recipe_name_key,
+    validate_recipe,
+)
+from recipeasy.domain.variant import Variant
+from recipeasy.repositories import catalogue, patch_uses, tags
 from recipeasy.repositories.sub_recipe_amounts import check_sub_recipe_amount, check_sub_recipe_amounts
 
 
@@ -35,6 +49,34 @@ def check(
     check_sub_recipe_amounts(conn, recipe)
     tags.check_tags(conn, recipe.tags)
     _check_names(conn, recipe)
+
+
+def check_patch_texts(
+    conn: sqlite3.Connection,
+    variant: Variant,
+    *,
+    kept: tuple[Operation, ...] = (),
+    kept_source: str | None = None,
+) -> None:
+    """Refuse free text a variant's patch puts in past its cap, as its base's own would be (#365), or a source past
+    `MAX_SOURCE`. Text the base has, or the stored version (`kept`, `kept_source`), is left alone, as a recipe's is."""
+    rows = conn.execute(
+        'SELECT group_label, unit, prep_note FROM ingredient_line WHERE recipe_id = ?', (variant.base_recipe_id,)
+    ).fetchall()
+    bodies = [op.line for op in kept if isinstance(op, AddLine | ReplaceLine)]
+    stored = {
+        name: {row[name] for row in rows} | {getattr(body, name) for body in bodies} for name, _, _ in LINE_TEXT_CAPS
+    }
+    texts = {
+        row['text'] for row in conn.execute('SELECT text FROM step WHERE recipe_id = ?', (variant.base_recipe_id,))
+    }
+    texts |= {op.step.text for op in kept if isinstance(op, AddStep | ReplaceStep)}
+    for index, op in enumerate(variant.operations):
+        if isinstance(op, AddLine | ReplaceLine):
+            check_line_text_lengths(line_from_body(op.line, ''), ('operations', index, 'line'), kept=stored)
+        elif isinstance(op, AddStep | ReplaceStep):
+            check_step_text_length(op.step.text, ('operations', index, 'step', 'text'), kept=texts)
+    check_text_length(variant.source, MAX_SOURCE, ('source',), 'the source', kept=(kept_source,))
 
 
 def _check_names(conn: sqlite3.Connection, recipe: Recipe) -> None:
@@ -141,6 +183,12 @@ def _check_line_normalised(
 
 
 def _check_cycles(conn: sqlite3.Connection, recipe: Recipe) -> None:
+    # One walk for all the lines first: it reads every variant's patch, so a cycle-free save (nearly all) pays once.
+    # Only when some line closes a loop is each walked alone, to name the first that does.
+    starts = [line.sub_recipe_id for line in recipe.lines if line.sub_recipe_id is not None]
+    starts += [line.sub_recipe_variant_id for line in recipe.lines if line.sub_recipe_variant_id is not None]
+    if not starts or (recipe.id not in starts and not reaches(conn, starts, [recipe.id])):
+        return
     for line in recipe.lines:
         _check_cycle(conn, line, recipe.id, recipe.title)
 
@@ -148,25 +196,15 @@ def _check_cycles(conn: sqlite3.Connection, recipe: Recipe) -> None:
 # What a recipe or variant contains, one step at a time, as resolution would follow it. Nodes are recipe
 # and variant ids (both uuids, so they never clash). A recipe contains each of its lines' sub-recipes and
 # the variants those lines choose. A variant contains what its base does (conservatively, even lines
-# its patch removes), the sub-recipes its patch's line bodies name, and the variants it switches to.
-# Patch elements are read through the parent array (`v.operations` at `o.fullkey`), so an element that
-# is no object gives NULLs instead of a "malformed JSON" error.
+# its patch removes), the sub-recipes its patch's line bodies name, and the variants it switches to: those
+# edges (`?` first) come from `patch_refs`, never read from the stored JSON here (#367).
 _CONTAINS = """
 WITH RECURSIVE
-  op(variant_id, kind, sub_recipe_id, switch_to) AS (
-    SELECT v.id,
-           json_extract(v.operations, o.fullkey || '.op'),
-           json_extract(v.operations, o.fullkey || '.line.sub_recipe_id'),
-           json_extract(v.operations, o.fullkey || '.variant_id')
-    FROM variant v, json_each(v.operations) AS o
-  ),
   edge(src, dst) AS (
-    SELECT recipe_id, sub_recipe_id FROM ingredient_line WHERE sub_recipe_id IS NOT NULL
+    SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)
+    UNION ALL SELECT recipe_id, sub_recipe_id FROM ingredient_line WHERE sub_recipe_id IS NOT NULL
     UNION ALL SELECT recipe_id, sub_recipe_variant_id FROM ingredient_line WHERE sub_recipe_variant_id IS NOT NULL
     UNION ALL SELECT id, base_recipe_id FROM variant
-    UNION ALL SELECT variant_id, sub_recipe_id FROM op
-      WHERE kind IN ('add_line', 'replace_line') AND sub_recipe_id IS NOT NULL
-    UNION ALL SELECT variant_id, switch_to FROM op WHERE kind = 'switch_sub_variant' AND switch_to IS NOT NULL
   ),
   down(id) AS (
     SELECT value FROM json_each(?)
@@ -179,7 +217,21 @@ SELECT 1 FROM down WHERE id IN (SELECT value FROM json_each(?)) LIMIT 1
 def reaches(conn: sqlite3.Connection, starts: Collection[str], targets: Collection[str]) -> bool:
     """Whether any recipe or variant in `starts` contains any in `targets` at some depth, as stored now."""
     # UNION (not UNION ALL) in the walk stops on repeats, so a loop already stored cannot hang it.
-    return conn.execute(_CONTAINS, (json.dumps(list(starts)), json.dumps(list(targets)))).fetchone() is not None
+    params = (json.dumps(_patch_edges(conn)), json.dumps(list(starts)), json.dumps(list(targets)))
+    return conn.execute(_CONTAINS, params).fetchone() is not None
+
+
+def _patch_edges(conn: sqlite3.Connection) -> list[tuple[str, str]]:
+    """Each variant -> each sub-recipe its patch's line bodies take and each variant it switches to.
+
+    An operation this version cannot read may take anything it names: an edge to each of its ids (one naming no
+    recipe or variant leads nowhere), so the walk errs on the side of finding a cycle.
+    """
+    edges = []
+    for patch in patch_uses.stored_patches(conn):
+        contained = {ref.target_id for ref in patch.refs if ref.kind in ('sub_recipe', 'variant')} | patch.unread_ids
+        edges += [(patch.variant_id, target) for target in sorted(contained)]
+    return edges
 
 
 def _check_cycle(

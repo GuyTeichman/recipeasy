@@ -15,9 +15,10 @@ import {
   removeLine,
   removeStep,
   type StepDraft,
+  textLengthProblems,
   titleProblem,
 } from '../recipe-form/draft';
-import { inputId } from '../recipe-form/formTools';
+import { fieldTools, type FormTools, inputId } from '../recipe-form/formTools';
 import { recipeWithVariant } from '../recipe-form/lineLabel';
 import { LineFields } from '../recipe-form/LinesSection';
 import { readQuantity } from '../recipe-form/readQuantity';
@@ -131,15 +132,22 @@ export function VariantDraftEditor({
     usesVariants(latest.draft) || current.lines.some((line) => line.item?.variantId !== undefined),
   );
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
-  const { form } = useRecipeForm({
+  const notes = reviewNotes(review, initial, current, checked, (paths) =>
+    setChecked((was) => new Set([...was, ...paths])),
+  );
+  const { form: tools } = useRecipeForm({
     initial,
     onSubmit: async () => undefined,
     onDraftChange: setCurrent,
-    fieldNotes: reviewNotes(review, initial, current, checked, (paths) =>
-      setChecked((was) => new Set([...was, ...paths])),
-    ),
+    fieldNotes: notes,
     knownTags,
   });
+  // An imported text over its cap is never cut (#365): it is shown beside its field, as the review shows
+  // it, not only once the variant's save is refused. Nothing here is stored yet, so nothing is kept.
+  const form: FormTools = {
+    ...tools,
+    ...fieldTools({ ...tools.errors, ...textLengthProblems(tools.draft) }, notes),
+  };
   const { draft, update, focusNext } = form;
   const tooLong = titleProblem(draft.title);
   const nameErrorId = `${inputId('title')}-error`;

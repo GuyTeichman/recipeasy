@@ -619,6 +619,24 @@ describe('RecipeForm', () => {
     await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
   });
 
+  it('refuses a changed step over 5,000 characters beside it, and lets a stored one be', async () => {
+    const stored = 'Fold the invented batter gently. '.repeat(160); // 5,280, its last space aside 5,279
+    const draft = flapjack();
+    const onSubmit = renderForm({ ...draft, steps: [{ ...draft.steps[0]!, text: stored }] });
+    const step = screen.getByRole('textbox', { name: 'Step 1' });
+    expect(step).not.toHaveAttribute('maxLength');
+    fireEvent.change(step, { target: { value: `${stored}Then rest it.` } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(step).toHaveAccessibleDescription(
+      'At most 5,000 characters for a step, and this is 5,293: shorten it.',
+    );
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.change(step, { target: { value: stored } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+  });
+
   it('says under each amount what the line will store, in its unit', async () => {
     // The server's readings, worked out by hand: the lone bracketed 120 g stands in on a line in g; in
     // cups the leading 1/2 is the amount; "1/2 cup" alone names another unit than g.
