@@ -9,7 +9,9 @@ import type {
 import { reportReachable } from '../offline/connection';
 import { justAfter } from '../test/justAfter';
 import { renderApp, requestedUrls, stubApi } from '../test/render';
-import { tagOut, variantListEntry } from '../test/builders';
+import { recipeSummary, tagOut, variantListEntry } from '../test/builders';
+import { OPENED_KEY } from '../search/recent';
+import { getListAllVariantsQueryKey, getListRecipesQueryKey } from '../api/generated/recipeasy';
 
 // Invented ids, in the lowercase uuid form the app mints.
 const CAKE_TAG = '0b6c1d2e-0000-4000-8000-0000000000a1';
@@ -93,8 +95,11 @@ function stubSearch(
   hits: SearchHitOut[] | [number, unknown],
   guide: [number, unknown] = [200, GUIDE],
   variants: [number, unknown] = [200, []],
+  more: Record<string, [number, unknown]> = {},
 ) {
   return stubApi((url) => {
+    const answer = more[url.pathname];
+    if (answer !== undefined) return answer;
     switch (url.pathname) {
       case '/api/search':
         return Array.isArray(hits) && typeof hits[0] === 'number'
@@ -104,6 +109,10 @@ function stubSearch(
         return guide;
       case '/api/variants':
         return variants;
+      case '/api/recipes':
+        return [200, []];
+      case '/api/search/suggestion':
+        return [200, { query: null }];
       case '/api/tags':
         return [200, [tagOut({ id: CAKE_TAG, name: 'Cake', kind: 'type' })]];
       case '/api/ingredient-categories':
@@ -141,7 +150,7 @@ describe('search page', () => {
 
   it('lists every recipe and variant with its names, times and tags', async () => {
     const fetchMock = stubSearch([POUND, LEMON]);
-    renderApp('/search');
+    renderApp('/search?q=cake');
 
     const pound = (await screen.findByRole('heading', { name: 'Pound cake' })).closest('article')!;
     expect(
@@ -164,8 +173,7 @@ describe('search page', () => {
       '/recipes/pound',
     );
     expect(screen.getByRole('heading', { level: 2, name: '2 results' })).toBeVisible();
-    // No words and no filters: the whole library.
-    expect(searches(fetchMock)[0]!.search).toBe('');
+    expect(searches(fetchMock)[0]!.search).toBe('?q=cake');
   });
 
   it('says which other name a recipe was found by (#268)', async () => {
@@ -208,8 +216,7 @@ describe('search page', () => {
   it('searches once typing pauses, not on every keystroke, and keeps the words in the address', async () => {
     const fetchMock = stubSearch([POUND]);
     const { router } = renderApp('/search');
-    await screen.findByRole('link', { name: 'Pound cake' });
-    const box = screen.getByRole('searchbox', { name: 'Search recipes' });
+    const box = await screen.findByRole('searchbox', { name: 'Search recipes' });
     fireEvent.change(box, { target: { value: 'p' } });
     fireEvent.change(box, { target: { value: 'po' } });
     fireEvent.change(box, { target: { value: 'pound' } });
@@ -217,7 +224,8 @@ describe('search page', () => {
 
     await waitFor(() => expect(router.state.location.search).toBe('?q=pound'));
     await waitFor(() =>
-      expect(searches(fetchMock).map((url) => url.searchParams.get('q'))).toEqual([null, 'pound']),
+      // Nothing is searched until there are words (#392): the empty page shows recent recipes instead.
+      expect(searches(fetchMock).map((url) => url.searchParams.get('q'))).toEqual(['pound']),
     );
   });
 
@@ -246,7 +254,7 @@ describe('search page', () => {
 
   it('adds every kind of filter one at a time, each a row, and offers nothing twice', async () => {
     stubSearch([POUND]);
-    const { router } = renderApp('/search');
+    const { router } = renderApp('/search?q=cake');
     await screen.findByRole('link', { name: 'Pound cake' });
     const param = (name: string) => new URLSearchParams(router.state.location.search).getAll(name);
 
@@ -392,7 +400,7 @@ describe('search page', () => {
           derived_tags: derived('yes', { vegan: 'no', gluten_free: 'no', egg_free: 'no' }),
         },
       ]);
-      renderApp('/search');
+      renderApp('/search?q=cake');
       const card = (await screen.findByRole('link', { name: 'Pound cake' })).closest('article')!;
       expect(await within(card).findByText('Contains: gluten, egg')).toBeVisible();
       expect(within(card).queryByText(/free|Vegan|Kosher/)).not.toBeInTheDocument();
@@ -404,7 +412,7 @@ describe('search page', () => {
         { ...POUND, derived_tags: derived('yes', { gluten_free: 'no', soy_free: 'unknown' }) },
         { ...SOUP, derived_tags: derived('unknown') },
       ]);
-      renderApp('/search');
+      renderApp('/search?q=cake');
       expect(await screen.findByText('Contains: gluten · Not known: soy')).toBeVisible();
       expect(screen.getByText('Contains: not known')).toBeVisible();
     });
@@ -415,7 +423,7 @@ describe('search page', () => {
         hit({ variant_id: 'v9', variant_name: 'Future', problem: 'unreadable' }),
         { ...SOUP, derived_tags: derived('yes') },
       ]);
-      renderApp('/search');
+      renderApp('/search?q=cake');
       await screen.findByText(BEST_CASE);
       const card = (name: string) => within(screen.getByRole('link', { name }).closest('article')!);
       expect(card('Lemon drizzle').getByText('Contains: not known')).toBeVisible();
@@ -425,7 +433,7 @@ describe('search page', () => {
 
     it('says hidden tags are not known even without the tag guide: it claims nothing', async () => {
       stubSearch([POUND], [500, { detail: 'boom' }]);
-      renderApp('/search');
+      renderApp('/search?q=cake');
       expect(await screen.findByText('Contains: not known')).toBeVisible();
       // Nothing on the page is a best case, so no caveat.
       expect(screen.queryByText(BEST_CASE)).not.toBeInTheDocument();
@@ -450,7 +458,7 @@ describe('search page', () => {
 
     it('hides every derived tag, and says so, when the tag guide cannot be loaded', async () => {
       stubSearch([{ ...POUND, derived_tags: derived('no') }], [500, { detail: 'boom' }]);
-      renderApp('/search');
+      renderApp('/search?q=cake');
       expect(
         await screen.findByText(
           'Diet and allergen tags could not be loaded, so they are not shown.',
@@ -467,7 +475,7 @@ describe('search page', () => {
           : [200, [{ ...POUND, derived_tags: derived('no') }]],
       );
       const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-      renderApp('/search', queryClient);
+      renderApp('/search?q=cake', queryClient);
       await screen.findByText(BEST_CASE);
       expect(screen.getByText(/^Contains: gluten/)).toBeInTheDocument();
 
@@ -484,7 +492,7 @@ describe('search page', () => {
 
     it('says what a diet filter leaves out, and the sourcing note beside one that needs it', async () => {
       stubSearch([POUND]);
-      renderApp('/search');
+      renderApp('/search?q=cake');
       await screen.findByRole('link', { name: 'Pound cake' });
       expect(screen.queryByText(/suitably sourced/)).not.toBeInTheDocument();
       openPicker('Diet: vegan, gluten free…');
@@ -508,7 +516,7 @@ describe('search page', () => {
 
   it('marks a result that could not be resolved', async () => {
     stubSearch([hit({ variant_id: 'v9', variant_name: 'Future', problem: 'unreadable' })]);
-    renderApp('/search');
+    renderApp('/search?q=cake');
     expect(
       await screen.findByText(
         'Saved by a newer version of Recipeasy, so only its name is searched.',
@@ -521,7 +529,7 @@ describe('search page', () => {
     stubSearch([
       hit({ title, tags: [tagOut({ id: CAKE_TAG, name: '<b>bold</b>', kind: 'type' })] }),
     ]);
-    const { container } = renderApp('/search');
+    const { container } = renderApp('/search?q=cake');
     expect(await screen.findByRole('link', { name: title })).toBeInTheDocument();
     expect(screen.getByText('<b>bold</b>')).toBeInTheDocument();
     expect(container.querySelector('img, b')).toBeNull();
@@ -530,7 +538,7 @@ describe('search page', () => {
   it('groups variants under their recipe, naming a recipe that did not match itself', async () => {
     const orange = hit({ variant_id: 'orange', variant_name: 'Orange' });
     stubSearch([LEMON, SOUP, orange]);
-    renderApp('/search?group=1');
+    renderApp('/search?q=cake&group=1');
     const variants = await screen.findByRole('list', { name: 'Matching variants of Pound cake' });
     expect(
       within(variants)
@@ -589,7 +597,7 @@ describe('search page', () => {
 
     it('offers every variant when only the recipe itself matched, one in the singular', async () => {
       stubSearch([POUND], [200, GUIDE], [200, VARIANTS.slice(0, 1)]);
-      renderApp('/search?group=1');
+      renderApp('/search?q=cake&group=1');
       expect(await screen.findByText('1 recipe')).toBeInTheDocument();
       fireEvent.click(
         await screen.findByRole('button', {
@@ -608,7 +616,7 @@ describe('search page', () => {
       const bread = hit({ recipe_id: 'bread', title: 'Soda bread' });
       const seeded = variantListEntry({ id: 'seeded', recipe_id: 'bread', name: 'Seeded' });
       stubSearch([LEMON, SOUP, bread], [200, GUIDE], [200, [VARIANTS[1], seeded]]);
-      renderApp('/search?group=1');
+      renderApp('/search?q=cake&group=1');
       const more = await screen.findByRole('button', {
         name: 'Soda bread: 1 more variant that doesn’t match',
       });
@@ -618,7 +626,7 @@ describe('search page', () => {
     it('counts a recipe once when it and its variant both matched', async () => {
       // Two hits, one recipe.
       stubSearch([POUND, LEMON], [200, GUIDE], [200, VARIANTS]);
-      renderApp('/search?group=1');
+      renderApp('/search?q=cake&group=1');
       expect(await screen.findByText('1 recipe')).toBeInTheDocument();
     });
 
@@ -626,7 +634,7 @@ describe('search page', () => {
       const bread = hit({ recipe_id: 'bread', title: 'Soda bread' });
       const seeded = variantListEntry({ id: 'seeded', recipe_id: 'bread', name: 'Seeded' });
       stubSearch([LEMON, bread], [200, GUIDE], [200, [...VARIANTS, seeded]]);
-      renderApp('/search?group=1');
+      renderApp('/search?q=cake&group=1');
       await screen.findByRole('button', { name: 'Soda bread: 1 more variant that doesn’t match' });
       expect(
         screen.getAllByRole('button', { name: /more variant/ }).map((b) => b.textContent),
@@ -645,7 +653,7 @@ describe('search page', () => {
         problem: 'unreadable',
       });
       stubSearch([LEMON], [200, GUIDE], [200, [...VARIANTS, future]]);
-      renderApp('/search?group=1');
+      renderApp('/search?q=cake&group=1');
       const more = await screen.findByRole('button', {
         name: 'Pound cake: 3 more variants: 2 don’t match, 1 couldn’t be read',
       });
@@ -667,7 +675,7 @@ describe('search page', () => {
         problem: 'unresolvable',
       });
       stubSearch([POUND], [200, GUIDE], [200, [future]]);
-      renderApp('/search?group=1');
+      renderApp('/search?q=cake&group=1');
       expect(
         await screen.findByRole('button', {
           name: 'Pound cake: 1 more variant that couldn’t be read',
@@ -677,7 +685,7 @@ describe('search page', () => {
 
     it('still shows the matches when the variants cannot be loaded', async () => {
       stubSearch([LEMON], [200, GUIDE], [500, { detail: 'boom' }]);
-      renderApp('/search?group=1');
+      renderApp('/search?q=cake&group=1');
       expect(
         await screen.findByRole('list', { name: 'Matching variants of Pound cake' }),
       ).toBeInTheDocument();
@@ -725,10 +733,169 @@ describe('search page', () => {
 
   it('offers to try again when the server cannot be reached', async () => {
     const fetchMock = stubSearch([500, { detail: 'boom' }]);
-    renderApp('/search');
+    renderApp('/search?q=cake');
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not search.');
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(searches(fetchMock)).toHaveLength(2));
+  });
+
+  describe('did you mean (#392)', () => {
+    it('offers the words put right when nothing matches, and searches them in one tap', async () => {
+      const fetchMock = stubSearch([], [200, GUIDE], [200, []], {
+        '/api/search/suggestion': [200, { query: 'chocolate cake' }],
+      });
+      const { router } = renderApp('/search?q=choclate+cake');
+      expect(
+        await screen.findByText('No recipe matches. Try fewer words or filters.'),
+      ).toBeInTheDocument();
+      const offer = await screen.findByRole('button', { name: 'chocolate cake' });
+      expect(offer.closest('p')).toHaveTextContent('Did you mean chocolate cake?');
+      // Asked with the same words and filters as the search.
+      const asked = requestedUrls(fetchMock).find(
+        (url) => url.pathname === '/api/search/suggestion',
+      )!;
+      expect(asked.searchParams.get('q')).toBe('choclate cake');
+
+      fireEvent.click(offer);
+      await waitFor(() => expect(router.state.location.search).toBe('?q=chocolate+cake'));
+      expect(screen.getByRole('searchbox', { name: 'Search recipes' })).toHaveValue(
+        'chocolate cake',
+      );
+      await waitFor(() =>
+        expect(searches(fetchMock).map((url) => url.searchParams.get('q'))).toContain(
+          'chocolate cake',
+        ),
+      );
+    });
+
+    it('offers nothing when no word is close, and asks only when nothing matches', async () => {
+      const fetchMock = stubSearch([]);
+      renderApp('/search?q=pineapple');
+      expect(
+        await screen.findByText('No recipe matches. Try fewer words or filters.'),
+      ).toBeInTheDocument();
+      await waitFor(() =>
+        expect(requestedUrls(fetchMock).map((url) => url.pathname)).toContain(
+          '/api/search/suggestion',
+        ),
+      );
+      expect(screen.queryByText(/Did you mean/)).toBeNull();
+    });
+
+    it('does not ask when the search found something', async () => {
+      const fetchMock = stubSearch([POUND]);
+      renderApp('/search?q=pound');
+      await screen.findByRole('link', { name: 'Pound cake' });
+      expect(requestedUrls(fetchMock).map((url) => url.pathname)).not.toContain(
+        '/api/search/suggestion',
+      );
+    });
+  });
+
+  describe('before anything is typed (#392)', () => {
+    const SOUP_ENTRY = recipeSummary({
+      id: 'soup',
+      title: 'Leek soup',
+      updated_at: '2026-12-20T10:00:00Z',
+    });
+    const POUND_ENTRY = recipeSummary({
+      id: 'pound',
+      title: 'Pound cake',
+      updated_at: '2026-12-01T10:00:00Z',
+    });
+    const LEMON_ENTRY = variantListEntry({
+      id: 'lemon',
+      recipe_id: 'pound',
+      name: 'Lemon drizzle',
+      base_title: 'Pound cake',
+      updated_at: '2026-12-24T09:00:00Z',
+    });
+    const library = () =>
+      stubSearch([POUND], [200, GUIDE], [200, [LEMON_ENTRY]], {
+        '/api/recipes': [200, [POUND_ENTRY, SOUP_ENTRY]],
+      });
+    const names = (section: string) =>
+      within(screen.getByRole('region', { name: section }))
+        .getAllByRole('link')
+        .map((link) => [link.textContent, link.getAttribute('href')]);
+
+    it('shows the recipes opened here and those changed last, and searches nothing', async () => {
+      localStorage.setItem(OPENED_KEY, JSON.stringify(['pound/lemon', 'gone', 'soup']));
+      const fetchMock = library();
+      renderApp('/search');
+      await screen.findByRole('region', { name: 'Recently opened' });
+      expect(names('Recently opened')).toEqual([
+        ['Lemon drizzle', '/recipes/pound/variants/lemon'],
+        ['Leek soup', '/recipes/soup'],
+      ]);
+      const opened = within(screen.getByRole('region', { name: 'Recently opened' }));
+      expect(opened.getByRole('link', { name: 'Lemon drizzle' }).closest('li')).toHaveTextContent(
+        'Lemon drizzle · Variant of Pound cake',
+      );
+      // Newest first by the server's dates, a variant by its own.
+      expect(names('Recently changed')).toEqual([
+        ['Lemon drizzle', '/recipes/pound/variants/lemon'],
+        ['Leek soup', '/recipes/soup'],
+        ['Pound cake', '/recipes/pound'],
+      ]);
+      expect(searches(fetchMock)).toEqual([]);
+      // A recipe that is gone is forgotten on the device too.
+      await waitFor(() =>
+        expect(JSON.parse(localStorage.getItem(OPENED_KEY)!)).toEqual(['pound/lemon', 'soup']),
+      );
+    });
+
+    it('leaves out what was opened when nothing was, and searches once words are typed', async () => {
+      const fetchMock = library();
+      renderApp('/search');
+      await screen.findByRole('region', { name: 'Recently changed' });
+      expect(screen.queryByRole('region', { name: 'Recently opened' })).toBeNull();
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Search recipes' }), {
+        target: { value: 'pound' },
+      });
+      expect(await screen.findByRole('heading', { level: 2, name: '1 result' })).toBeVisible();
+      expect(screen.queryByRole('region', { name: 'Recently changed' })).toBeNull();
+      expect(searches(fetchMock)).toHaveLength(1);
+    });
+
+    it('lists the filtered recipes as before once a filter is chosen, words or not', async () => {
+      const fetchMock = library();
+      renderApp(`/search?tag=${CAKE_TAG}`);
+      expect(await screen.findByRole('heading', { level: 2, name: '1 result' })).toBeVisible();
+      expect(screen.queryByRole('region', { name: 'Recently changed' })).toBeNull();
+      expect(searches(fetchMock)[0]!.searchParams.get('tag')).toBe(CAKE_TAG);
+    });
+
+    it('forgets nothing on lists cached before the page opened: a new variant stays', async () => {
+      // Lists cached a minute ago, from before the variant was made; the refetch on opening has it.
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const before = Date.now() - 60_000;
+      queryClient.setQueryData(getListRecipesQueryKey(), [POUND_ENTRY, SOUP_ENTRY], {
+        updatedAt: before,
+      });
+      queryClient.setQueryData(getListAllVariantsQueryKey(), [], { updatedAt: before });
+      localStorage.setItem(OPENED_KEY, JSON.stringify(['pound/lemon', 'soup']));
+      library();
+      renderApp('/search', queryClient);
+      const opened = await screen.findByRole('region', { name: 'Recently opened' });
+      await within(opened).findByRole('link', { name: 'Lemon drizzle' });
+      expect(JSON.parse(localStorage.getItem(OPENED_KEY)!)).toEqual(['pound/lemon', 'soup']);
+    });
+
+    it('shows the start, not the whole library, for a query with no word in it', async () => {
+      const fetchMock = library();
+      renderApp('/search?q=%22*%22');
+      await screen.findByRole('region', { name: 'Recently changed' });
+      expect(searches(fetchMock)).toEqual([]);
+    });
+
+    it('says when the recent recipes cannot be loaded', async () => {
+      stubSearch([POUND], [200, GUIDE], [200, []], { '/api/recipes': [500, { detail: 'boom' }] });
+      renderApp('/search');
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Could not load the recent recipes.',
+      );
+    });
   });
 
   it('says it needs a connection while the app is offline, not to check the server', async () => {
@@ -737,7 +904,7 @@ describe('search page', () => {
       vi.fn(async () => Promise.reject(new TypeError('Failed to fetch'))),
     );
     reportReachable(false);
-    renderApp('/search');
+    renderApp('/search?q=cake');
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Search needs a connection.');
     expect(alert).not.toHaveTextContent('server is running');
