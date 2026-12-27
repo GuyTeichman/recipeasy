@@ -34,6 +34,7 @@ import {
   text,
   textUnchanged,
   typedFields,
+  textLengthProblems,
   titleProblem,
   validateDraft,
 } from '../recipe-form/draft';
@@ -575,6 +576,7 @@ export function savingErrors(
   const unplaced = unplacedText(onNoStep(photos.placement, photos.suggested, draft.steps));
   return {
     ...titleErrors(draft.title),
+    ...textLengthProblems(draft),
     ...reviewErrors(activeMarks(marks, initial, draft, new Set())),
     ...(unplaced !== null && { step_photos: PLACE_BEFORE_SAVING }),
     ...validateDraft(draft, taken),

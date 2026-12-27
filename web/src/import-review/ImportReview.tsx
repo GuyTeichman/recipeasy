@@ -10,7 +10,7 @@ import type {
   UnitOut,
 } from '../api/generated/recipeasy.schemas';
 import type { SavedState } from '../pages/RecipeViewPage';
-import { type RecipeDraft, sentence } from '../recipe-form/draft';
+import { type RecipeDraft, sentence, textLengthProblems } from '../recipe-form/draft';
 import { nameKey, type TakenNames } from '../recipe-form/names';
 import { inputId } from '../recipe-form/formTools';
 import { blankLine, lineLabel } from '../recipe-form/lineLabel';
@@ -274,8 +274,8 @@ export function ImportReview({
               ),
           ),
         )
-      : // Said at once, not only on saving: an imported title is never cut to fit.
-        titleErrors(initial.title),
+      : // Said at once, not only on saving: an imported title or text is never cut to fit.
+        { ...titleErrors(initial.title), ...textLengthProblems(initial) },
   );
 
   const page = useRef<HTMLDivElement>(null);
@@ -617,6 +617,7 @@ export function ImportReview({
               aliasSuggestions={review.imported?.alias_suggestions}
               validate={(draft) => ({
                 ...titleErrors(draft.title),
+                ...textLengthProblems(draft),
                 ...reviewErrors(activeMarks(review.marks, initial, draft, checked)),
                 ...(unplaced !== null && { step_photos: PLACE_BEFORE_SAVING }),
               })}

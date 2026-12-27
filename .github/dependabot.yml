@@ -12,11 +12,12 @@ updates:
       python-minor-patch:
         patterns: ["*"]
         update-types: [minor, patch]
+  # Every `uses:` is pinned to a commit SHA with its version in a comment (#372); Dependabot moves both, once a
+  # month, in one grouped PR.
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
     labels: [dependencies]
     commit-message:
       prefix: ci

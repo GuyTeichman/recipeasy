@@ -409,7 +409,7 @@ function Start({
   onStart: (batches: readonly TagBatchOut[], who: Reader['provider']) => void;
 }) {
   if (failed) {
-    return <LoadError what="what is untagged" />;
+    return <LoadError what="the recipes with no type tag" />;
   }
   if (estimate === undefined || !ready) return <p role="status">Loading…</p>;
   const recipes = recipesIn(estimate.batches);

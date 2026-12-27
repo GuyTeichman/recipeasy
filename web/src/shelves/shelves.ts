@@ -15,6 +15,8 @@ import { nameKey } from '../recipe-form/names';
 
 /** The shelf of recipes with no type tag; the layout names it by this id. */
 export const UNTAGGED = 'untagged';
+/** The no-type-tag shelf's name on screen (#388): plain words, where the code says untagged. */
+export const UNTAGGED_NAME = 'Not sorted yet';
 
 /**
  * The front page's default order, by tag name: the things a baker makes, then the components that
@@ -276,7 +278,7 @@ export function buildShelves(
     .filter((id) => !hidden.has(id) && byShelf.has(id))
     .map((id) => ({
       id,
-      name: id === UNTAGGED ? 'Untagged' : (names.get(id) ?? ''),
+      name: id === UNTAGGED ? UNTAGGED_NAME : (names.get(id) ?? ''),
       tagId: id === UNTAGGED ? null : id,
       entries: newestFirst(byShelf.get(id)!),
     }));

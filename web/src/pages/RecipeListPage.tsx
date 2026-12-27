@@ -143,7 +143,8 @@ export function RecipeListPage() {
       <div className="page-heading">
         <h1>Recipes</h1>
         <div className="page-heading-actions">
-          {!loading && recipeList.length > 0 && (
+          {/* One recipe in all is nothing to pick between (#388). */}
+          {!loading && luckyPool(shelves).length > 1 && (
             <button type="button" className="lucky-button" onClick={() => lucky.draw('all')}>
               <span aria-hidden="true">🎲</span> I'm feeling lucky
             </button>

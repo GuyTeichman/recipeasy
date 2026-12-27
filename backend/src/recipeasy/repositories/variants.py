@@ -93,6 +93,7 @@ def create_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
     with db.transaction(conn):
         base_title = _base_title(conn, variant.base_recipe_id)
         key = _checked_name_key(conn, variant, base_title)
+        recipe_checks.check_patch_texts(conn, variant)
         operations = _prepared(conn, variant, base_title)
         status = _status(conn, variant, operations)
         conn.execute(
@@ -159,6 +160,7 @@ def update_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
             raise InvalidFieldError(('base_recipe_id',), "a variant's base recipe cannot be changed")
         base_title = _base_title(conn, variant.base_recipe_id)
         key = _checked_name_key(conn, variant, base_title, before=stored.name)
+        recipe_checks.check_patch_texts(conn, variant, kept=stored.operations, kept_source=stored.source)
         operations = _prepared(conn, variant, base_title, kept=stored.operations)
         sub_recipe_amounts.check_variant_weight_still_serves_users(
             conn, variant.id, variant.name, stored.operations, operations
