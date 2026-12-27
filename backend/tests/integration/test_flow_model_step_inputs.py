@@ -14,6 +14,7 @@ import json
 import sqlite3
 
 import pytest
+import reading
 from flows import form_line, get, post, put, review_body
 from images import encode
 from model_fakes import CARD, FakeExtractor, OnlyReader, ok, recipes, unreachable
@@ -129,7 +130,7 @@ def read_photo(client, extractor, reader: str = 'anthropic') -> str:
     assert response.status_code == 201, response.text
     job_id = response.json()['id']
     extractor.replies = [ok(recipes(ROLL))]
-    post(client, f'/api/imports/{job_id}/extract?reader={reader}', None, status=200)
+    reading.read(client, f'/api/imports/{job_id}/extract?reader={reader}')
     return job_id
 
 

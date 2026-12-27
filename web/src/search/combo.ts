@@ -6,6 +6,8 @@ export interface ComboOption {
   label: string;
   /** Other names that find it (an ingredient's aliases); not shown. */
   names?: string[];
+  /** Said after the name, and not searched: where a tag sits ("in Cakes"). */
+  detail?: string;
 }
 
 /**

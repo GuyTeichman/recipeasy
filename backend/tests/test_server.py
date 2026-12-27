@@ -4,11 +4,13 @@ These start a real uvicorn server on a free port, because TLS and the forwarded-
 not the app's: a TestClient would never exercise them.
 """
 
+import re
 import ssl
 import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -16,8 +18,10 @@ import pytest
 import trustme
 import uvicorn
 
+from recipeasy import backup
 from recipeasy.config import Settings
-from recipeasy.main import create_app, server_options
+from recipeasy.main import STOP_WAITS_S, create_app, server_options
+from recipeasy.services import reading_jobs
 
 
 @contextmanager
@@ -47,6 +51,16 @@ def test_by_default_only_this_machine_can_connect_over_plain_http(monkeypatch):
     assert options['port'] == 8000
     assert 'ssl_certfile' not in options
     assert 'ssl_keyfile' not in options
+
+
+def test_a_stop_waits_for_requests_a_reading_and_a_backup_within_what_the_service_allows(monkeypatch):
+    """Each wait in turn (#360): systemd kills the server only once all of them could have run out."""
+    monkeypatch.delenv('RECIPEASY_TLS_CERT', raising=False)
+    assert server_options(Settings(_env_file=None))['timeout_graceful_shutdown'] == 10
+    assert STOP_WAITS_S == (10, reading_jobs.STOP_WAIT_S, backup.STOP_TIMEOUT_S) == (10, 20, 60)
+    unit = (Path(__file__).parents[2] / 'scripts' / 'recipeasy.service').read_text(encoding='utf-8')
+    [limit] = re.findall(r'^TimeoutStopSec=(\d+)$', unit, re.MULTILINE)
+    assert sum(STOP_WAITS_S) < int(limit) == 120
 
 
 def test_host_and_port_come_from_the_environment(monkeypatch):

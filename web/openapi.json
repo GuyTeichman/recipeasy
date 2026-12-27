@@ -4791,7 +4791,7 @@
           "imports"
         ],
         "summary": "Extract Import",
-        "description": "Have a model read the import's original, and store what it read as the draft (#45).\n\nThe model is `reader`; if it fails, no other is tried.\n\nRuns only when asked, one at a time on this server, inside the request. What is sent is the original exactly: a\nphoto as stored (metadata already stripped), a PDF as uploaded (its own metadata included), a page's readable text\n(never its markup), or the typed text; nothing else. The model only transcribes; the draft is read from its reply by\nour own parser, matcher and rules, every field at most medium. Several recipes in one original give one import each,\nsharing it (`extracted_from`). Model output that fails validation is kept as `draft_raw`. A failed call leaves the\nimport as it was. `replace` must be set to overwrite a draft; a reading that finds recipes then also discards the\nother imports an earlier extraction made from it that are still in review, and skips recipes already saved from\nthem. A reading that finds none keeps the draft, and says why in `draft_problem`.",
+        "description": "Start a model reading the import's original, to store what it read as the draft (#45); 202 at once (#360).\n\nThe model is `reader`; if it fails, no other is tried. The reading runs in the background, one at a time on this\nserver: poll `GET .../reading` until it is `done` or `failed`, then read the import. Meanwhile the import cannot be\nedited, saved or discarded (409 `import_reading`). What it may not start for is answered at once, with nothing\nsent; what fails once it runs (the cost caps, the provider) is the reading's `error`, with its `error_code`.\n\nWhat is sent is the original exactly: a photo as stored (metadata already stripped), a PDF as uploaded (its own\nmetadata included), a page's readable text (never its markup), or the typed text; nothing else. The model only\ntranscribes; the draft is read from its reply by our own parser, matcher and rules, every field at most medium.\nSeveral recipes in one original give one import each, sharing it (`extracted_from`). Model output that fails\nvalidation is kept as `draft_raw`. A failed reading leaves the import as it was. `replace` must be set to overwrite\na draft; a reading that finds recipes then also discards the other imports an earlier extraction made from it that\nare still in review, and skips recipes already saved from them. A reading that finds none keeps the draft, and says\nwhy in `draft_problem`.",
         "operationId": "extract_import",
         "parameters": [
           {
@@ -4830,18 +4830,18 @@
           }
         ],
         "responses": {
-          "200": {
+          "202": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ImportJobOut"
+                  "$ref": "#/components/schemas/ReadingOut"
                 }
               }
             }
           },
           "404": {
-            "description": "No such import, or its original is gone",
+            "description": "No such import",
             "content": {
               "application/json": {
                 "schema": {
@@ -4851,37 +4851,25 @@
             }
           },
           "409": {
-            "description": "`extraction_running`: another extraction is running; `has_draft`: the import has a draft and `replace` was not set; `is_sibling`: it was found in another import, read that one again; `changed`: it was edited while the model read it, and the reading was not stored; no code: the import is saved, or holds a draft from a newer Recipeasy",
+            "description": "`extraction_running`: a reading is running, of this import or another; `has_draft`: the import has a draft and `replace` was not set; `is_sibling`: it was found in another import, read that one again; no code: the import is saved, or holds a draft from a newer Recipeasy",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CodedMessage"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`document_refused`: the provider will not take this original; `over_import_cap`: reading it could cost more, or send more tokens, than one import may",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CodedMessage"
-                }
-              }
-            }
-          },
-          "402": {
-            "description": "`over_budget`: it could pass this month's cap; nothing was sent",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CodedMessage"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedMessage"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorMessage"
+                    }
+                  ],
+                  "title": "Response 409 Extract Import"
                 }
               }
             }
           },
           "502": {
-            "description": "`model_unreachable`, `model_auth` or `model_failed`; nothing changed",
+            "description": "`model_failed`: the reader is not set up; nothing was sent",
             "content": {
               "application/json": {
                 "schema": {
@@ -4891,11 +4879,165 @@
             }
           },
           "503": {
-            "description": "`extraction_off`, or `model_busy` (with Retry-After)",
+            "description": "`extraction_off`",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CodedMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/imports/{job_id}/extract/retry": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Retry Extraction",
+        "description": "Try a failed reading again (#360): with the same reader and `replace` as it was asked; 202 at once.\n\nThe replies that had arrived before it failed are read again, and nothing is sent or charged for them; what is\nleft is sent, at its likely cost (`retry_sends` says which; `GET .../extract/estimate`). 409 `not_failed` if the\nlast reading did not fail.",
+        "operationId": "retry_extraction",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadingOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such import",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`not_failed`: the last reading did not fail; else as `POST .../extract`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedMessage"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorMessage"
+                    }
+                  ],
+                  "title": "Response 409 Retry Extraction"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`model_failed`: the reader is not set up; nothing was sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedMessage"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`extraction_off`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/imports/{job_id}/reading": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Get Import Reading",
+        "description": "The state of the import's reading (#360), to poll while it goes on: a few columns, nothing worked out.",
+        "operationId": "get_import_reading",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadingOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -5014,11 +5156,19 @@
             }
           },
           "409": {
-            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "description": "`import_reading`: a model is reading this import, or the one it was found in; it can be changed once the reading ends. No code: the import is saved, or another conflict",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorMessage"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedMessage"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorMessage"
+                    }
+                  ],
+                  "title": "Response 409 Discard Import"
                 }
               }
             }
@@ -5253,7 +5403,7 @@
             }
           },
           "409": {
-            "description": "`import_changed` (its draft was stored since `updated_at`), or another conflict",
+            "description": "`import_changed` (its draft was stored since `updated_at`); `import_reading`: a model is reading this import, or the one it was found in, and it can be changed once the reading ends; or another conflict",
             "content": {
               "application/json": {
                 "schema": {
@@ -5334,7 +5484,7 @@
             }
           },
           "409": {
-            "description": "`import_changed` (its draft was stored since `updated_at`), or another conflict",
+            "description": "`import_changed` (its draft was stored since `updated_at`); `import_reading`: a model is reading this import, or the one it was found in, and it can be changed once the reading ends; or another conflict",
             "content": {
               "application/json": {
                 "schema": {
@@ -5415,11 +5565,19 @@
             }
           },
           "409": {
-            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "description": "`import_reading`: a model is reading this import, or the one it was found in; it can be changed once the reading ends. No code: the import is saved, or another conflict",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorMessage"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedMessage"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorMessage"
+                    }
+                  ],
+                  "title": "Response 409 Put Import Photo"
                 }
               }
             }
@@ -5571,11 +5729,19 @@
             }
           },
           "409": {
-            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "description": "`import_reading`: a model is reading this import, or the one it was found in; it can be changed once the reading ends. No code: the import is saved, or another conflict",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorMessage"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedMessage"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorMessage"
+                    }
+                  ],
+                  "title": "Response 409 Delete Import Photo"
                 }
               }
             }
@@ -5709,11 +5875,19 @@
             }
           },
           "409": {
-            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "description": "`import_reading`: a model is reading this import, or the one it was found in; it can be changed once the reading ends. No code: the import is saved, or another conflict",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorMessage"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedMessage"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorMessage"
+                    }
+                  ],
+                  "title": "Response 409 Dismiss Import Suggested Photo"
                 }
               }
             }
@@ -5772,11 +5946,19 @@
             }
           },
           "409": {
-            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "description": "`import_reading`: a model is reading this import, or the one it was found in; it can be changed once the reading ends. No code: the import is saved, or another conflict",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorMessage"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedMessage"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorMessage"
+                    }
+                  ],
+                  "title": "Response 409 Accept Import Suggested Photo"
                 }
               }
             }
@@ -5928,11 +6110,19 @@
             }
           },
           "409": {
-            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "description": "`import_reading`: a model is reading this import, or the one it was found in; it can be changed once the reading ends. No code: the import is saved, or another conflict",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorMessage"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedMessage"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorMessage"
+                    }
+                  ],
+                  "title": "Response 409 Dismiss Import Step Photo"
                 }
               }
             }
@@ -6001,11 +6191,19 @@
             }
           },
           "409": {
-            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "description": "`import_reading`: a model is reading this import, or the one it was found in; it can be changed once the reading ends. No code: the import is saved, or another conflict",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorMessage"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedMessage"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorMessage"
+                    }
+                  ],
+                  "title": "Response 409 Accept Import Step Photos"
                 }
               }
             }
@@ -6073,11 +6271,19 @@
             }
           },
           "409": {
-            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "description": "`import_reading`: a model is reading this import, or the one it was found in; it can be changed once the reading ends. No code: the import is saved, or another conflict",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorMessage"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedMessage"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorMessage"
+                    }
+                  ],
+                  "title": "Response 409 Accept Import Step Photo"
                 }
               }
             }
@@ -6145,11 +6351,19 @@
             }
           },
           "409": {
-            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "description": "`import_reading`: a model is reading this import, or the one it was found in; it can be changed once the reading ends. No code: the import is saved, or another conflict",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorMessage"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedMessage"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorMessage"
+                    }
+                  ],
+                  "title": "Response 409 Make Step Photo Import Photo"
                 }
               }
             }
@@ -6291,11 +6505,19 @@
             }
           },
           "409": {
-            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "description": "`import_reading`: a model is reading this import, or the one it was found in; it can be changed once the reading ends. No code: the import is saved, or another conflict",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorMessage"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedMessage"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorMessage"
+                    }
+                  ],
+                  "title": "Response 409 Save Import As Variant"
                 }
               }
             }
@@ -6364,11 +6586,19 @@
             }
           },
           "409": {
-            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "description": "`import_reading`: a model is reading this import, or the one it was found in; it can be changed once the reading ends. No code: the import is saved, or another conflict",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorMessage"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedMessage"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorMessage"
+                    }
+                  ],
+                  "title": "Response 409 Save Import With Base"
                 }
               }
             }
@@ -6437,11 +6667,19 @@
             }
           },
           "409": {
-            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "description": "`import_reading`: a model is reading this import, or the one it was found in; it can be changed once the reading ends. No code: the import is saved, or another conflict",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorMessage"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedMessage"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorMessage"
+                    }
+                  ],
+                  "title": "Response 409 Save Import With Variations"
                 }
               }
             }
@@ -9893,6 +10131,10 @@
           "extraction": {
             "$ref": "#/components/schemas/ExtractionOut"
           },
+          "reading": {
+            "$ref": "#/components/schemas/ReadingOut",
+            "description": "The last reading run as a background job (#360)"
+          },
           "offered_recipes": {
             "items": {
               "$ref": "#/components/schemas/OfferedRecipeOut"
@@ -9971,7 +10213,8 @@
           "model_outcome",
           "model_read_at",
           "read_by",
-          "extraction"
+          "extraction",
+          "reading"
         ],
         "title": "ImportJobOut",
         "description": "An import job: where it came from, its original, and its draft (or the raw output that failed validation)."
@@ -13314,6 +13557,120 @@
         ],
         "title": "ReadersOut",
         "description": "The readers there are, the default first; none when model extraction is off."
+      },
+      "ReadingOut": {
+        "properties": {
+          "state": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "queued",
+                  "running",
+                  "done",
+                  "failed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State",
+            "description": "`queued` and `running`: it goes on, and the import cannot be changed meanwhile (409 `import_reading`); `done`: what it read is stored (`model_outcome` says what that was); `failed`: see `error`. Null if no reading was run this way"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "anthropic",
+                  "ollama"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider",
+            "description": "The reader it was asked of"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error",
+            "description": "Why it failed, in plain words; null unless failed"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code",
+            "description": "What failed, as the read request would have answered: `over_budget`, `over_import_cap`, `document_refused`, `model_unreachable`, `model_auth`, `model_failed`, `model_busy`, `extraction_running`, `interrupted` (the server stopped), `changed`, `has_draft`, `failed` (a fault on the server), ..."
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At",
+            "description": "Null while it goes on"
+          },
+          "retry_sends": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "nothing",
+                  "steps",
+                  "original"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry Sends",
+            "description": "What trying a failed reading again sends now; null unless failed. `nothing`: every reply it needs had arrived, for the same reader, models and translating setting, and is read again at no cost; `steps`: the reading's reply is read again, and the step-inputs question (#484) may be asked, at its own (small) cost; `original`: the original is sent again, at its likely cost"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "provider",
+          "error",
+          "error_code",
+          "started_at",
+          "finished_at",
+          "retry_sends"
+        ],
+        "title": "ReadingOut",
+        "description": "A model's reading of the import, run as a background job (#360): poll `GET .../reading` while it goes on."
       },
       "RecipeCreate": {
         "properties": {

@@ -11,6 +11,7 @@ import re
 from functools import partial
 
 import pytest
+import reading
 from flows import EGG, FLOUR, form_line, get, post, put, review_body, serve_image, serve_page, shown_amount, texts
 from images import encode
 from model_fakes import FakeExtractor, OnlyReader, card, ok
@@ -277,7 +278,7 @@ def test_a_page_without_recipe_data_offers_its_photo_and_a_model_reading_keeps_i
         assert shown.size == (90, 60)
 
     # Read with a model (which translates it): the draft is replaced, the photo is still offered, and saved once used.
-    read = post(client, f'/api/imports/{job["id"]}/extract?reader=anthropic&replace=true', None, status=200)
+    read = reading.read(client, f'/api/imports/{job["id"]}/extract?reader=anthropic&replace=true')
     assert read['draft']['title'] == 'Invented honey cake'
     assert (read['suggested_photo_url'], read['suggested_photo_note']) == (offered, None)
     assert asked == [photo]  # not fetched again

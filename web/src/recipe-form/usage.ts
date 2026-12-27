@@ -121,7 +121,7 @@ const SAME = 1e-6;
 const SYMBOLS = Object.entries(VULGAR);
 
 /** A fraction as a cook writes it: "½", "1 ¼", "5/12", else a decimal. */
-function fractionText(value: number): string {
+export function fractionText(value: number): string {
   const whole = Math.floor(value + SAME);
   const part = value - whole;
   if (part < SAME) return String(whole);

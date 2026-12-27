@@ -19,6 +19,7 @@ from recipeasy.domain.errors import (
     DeletionChangedError,
     IdTakenError,
     ImportChangedError,
+    ImportReadingError,
     InvalidFieldError,
     NotFoundError,
     RevisionChangedError,
@@ -56,6 +57,16 @@ class CodedMessage(BaseModel):
 
     detail: str
     code: str
+
+
+# What a write to an import answers while a model reads it (#360).
+IMPORT_READING: Responses = {
+    409: {
+        'model': CodedMessage | ErrorMessage,
+        'description': '`import_reading`: a model is reading this import, or the one it was found in; it can be '
+        'changed once the reading ends. No code: the import is saved, or another conflict',
+    }
+}
 
 
 class CodedError(Exception):
@@ -222,6 +233,10 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(ImportChangedError)
     async def _import_changed(request: Request, exc: ImportChangedError) -> JSONResponse:
         return JSONResponse(status_code=409, content={'detail': str(exc), 'code': 'import_changed'})
+
+    @app.exception_handler(ImportReadingError)
+    async def _import_reading(request: Request, exc: ImportReadingError) -> JSONResponse:
+        return JSONResponse(status_code=409, content={'detail': str(exc), 'code': 'import_reading'})
 
     @app.exception_handler(DeletionChangedError)
     async def _deletion_changed(request: Request, exc: DeletionChangedError) -> JSONResponse:
