@@ -2,8 +2,8 @@
 
 Kitchen: the eggs (by keyboard, which keeps its focus while each choice saves, and two quick arrows both count, #477)
 and the kitniyot custom. Imports and backups: translating imports. You: the password, which the next sign-in then
-takes, and Sign out in the Account row. The account is made the way the first owner always is, with `recipeasy-user`
-on the server's own data dir; its password is invented.
+takes, and Sign out in the Account row, then from the header's gear menu (#388). The account is made the way the first
+owner always is, with `recipeasy-user` on the server's own data dir; its password is invented.
 """
 
 import io
@@ -98,3 +98,22 @@ def test_a_setting_changed_in_each_group_is_kept_after_a_reload(page: Page, serv
     expect(page.get_by_role('heading', name='Sign in')).to_be_visible()
     sign_in(page, NEW_PASSWORD)
     expect(row(page, 'Account')).to_contain_text('Signed in as Dana (owner).')
+
+    # Sign out is in the header's gear menu too, on any page (#388).
+    page.get_by_role('link', name='Recipes', exact=True).click()
+    expect(page.get_by_role('heading', name='Recipes', level=1)).to_be_visible()
+    gear = page.get_by_role('button', name='Settings', exact=True)
+    gear.click()
+    menu = page.get_by_role('menu', name='Settings')
+    expect(menu.get_by_role('menuitem', name='Settings')).to_be_focused()
+    # Arrow keys move in it; Escape closes it, back on the gear.
+    page.keyboard.press('End')
+    expect(menu.get_by_role('menuitem', name='Sign out')).to_be_focused()
+    page.keyboard.press('Escape')
+    expect(menu).to_have_count(0)
+    expect(gear).to_be_focused()
+    page.keyboard.press('ArrowDown')
+    page.keyboard.press('End')
+    page.keyboard.press('Enter')
+    expect(page.get_by_role('heading', name='Sign in')).to_be_visible()
+    assert page.context.request.get(f'{server.url}/api/session').json()['user'] is None

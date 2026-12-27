@@ -1,42 +1,72 @@
-"""Which variants' patches use a recipe, ingredient or variant, so deleting it can be refused.
+"""Which variants' patches use a recipe, ingredient, variant or tag, so deleting it can be refused.
 
-A patch's ids live inside JSON and have no foreign keys, so what a patch uses is found by reading its
-operations with `json_each`. Its own module so the recipe, catalogue and variant repositories can all use it.
+A patch's ids live inside JSON and have no foreign keys. Where in a patch each kind of reference sits is known only
+to `domain.patch.patch_refs` (#367): this module loads the stored patches and asks it, never the JSON itself. Its own
+module so the recipe, catalogue, variant and check repositories can all use it.
 """
 
+import json
 import sqlite3
-from typing import Literal
+from collections.abc import Collection
+from dataclasses import dataclass
 
 from recipeasy.domain.names import name_key
-
-# The JSON path of each field in a stored add_line / replace_line body, below the element. Format v1 is the only
-# version; a later one that moves these fields must be matched here too.
-_PATHS = {'ingredient_id': '.line.ingredient_id', 'sub_recipe_id': '.line.sub_recipe_id'}
-_LINE_OPS = ('add_line', 'replace_line')
+from recipeasy.domain.patch import Operation, PatchRef, RefKind, parse_leniently, patch_refs
 
 
-def variants_using(
-    conn: sqlite3.Connection, field: Literal['ingredient_id', 'sub_recipe_id'], target_id: str
-) -> list[str]:
-    """The variants whose patch puts `target_id` in a line body's `field`, as "'name' of 'base title'", in order."""
-    return _names(_using(conn, _LINE_OPS, _PATHS[field], target_id))
+@dataclass(frozen=True)
+class StoredPatch:
+    """A variant's stored patch, read for what it refers to (`patch.parse_leniently`), with its name and base's."""
+
+    variant_id: str
+    name: str
+    base_title: str
+    operations: tuple[Operation, ...]
+    refs: tuple[PatchRef, ...]
+    unread_ids: frozenset[str]
+
+    def may_use(self, kind: RefKind, target_id: str) -> bool:
+        """Whether the patch refers to `target_id` as `kind`, or may: an operation this version cannot read names it."""
+        return target_id in self.unread_ids or any(ref.kind == kind and ref.target_id == target_id for ref in self.refs)
 
 
-def variant_ids_using(
-    conn: sqlite3.Connection, field: Literal['ingredient_id', 'sub_recipe_id'], target_id: str
-) -> list[str]:
-    """The ids of the variants whose patch puts `target_id` in a line body's `field`."""
-    return [row['id'] for row in _using(conn, _LINE_OPS, _PATHS[field], target_id)]
+def stored_patches(conn: sqlite3.Connection, mentioning: Collection[str] | None = None) -> list[StoredPatch]:
+    """Every variant's patch, in the order the variants were stored; with `mentioning`, only those whose stored text
+    holds one of these ids, a cheap superset of the patches referring to any of them."""
+    query = (
+        'SELECT v.id, v.name, v.format_version, v.operations, r.title FROM variant v '
+        'JOIN recipe r ON r.id = v.base_recipe_id'
+    )
+    params: tuple = ()
+    if mentioning is not None:
+        # An id is a uuid, which JSON writes as itself, so a patch naming it holds it as text.
+        query += ' WHERE EXISTS (SELECT 1 FROM json_each(?) m WHERE instr(v.operations, m.value) > 0)'
+        params = (json.dumps(list(mentioning)),)
+    patches = []
+    for row in conn.execute(f'{query} ORDER BY v.rowid', params):
+        read = parse_leniently(json.loads(row['operations']), row['format_version'])
+        patches.append(
+            StoredPatch(
+                row['id'], row['name'], row['title'], read.operations, patch_refs(read.operations), read.unread_ids
+            )
+        )
+    return patches
 
 
-def variants_switching_to(conn: sqlite3.Connection, variant_id: str) -> list[str]:
-    """The variants whose patch switches a sub-recipe line to `variant_id`, as "'name' of 'base title'", in order."""
-    return _names(_using(conn, ('switch_sub_variant',), '.variant_id', variant_id))
+def variants_using(conn: sqlite3.Connection, kind: RefKind, target_id: str) -> list[str]:
+    """The variants whose patch uses `target_id` as `kind`, as "'name' of 'base title'", in order.
+
+    An ingredient or sub-recipe is used by a line body, a variant by a switch to it, a tag by adding or removing it. A
+    patch this version cannot wholly read uses whatever its unreadable operations name.
+    """
+    users = [patch for patch in stored_patches(conn, [target_id]) if patch.may_use(kind, target_id)]
+    ordered = sorted(users, key=lambda patch: (name_key(patch.base_title), name_key(patch.name)))
+    return [f'{patch.name!r} of {patch.base_title!r}' for patch in ordered]
 
 
-def variant_ids_switching_to(conn: sqlite3.Connection, variant_id: str) -> list[str]:
-    """The ids of the variants whose patch switches a sub-recipe line to `variant_id`."""
-    return [row['id'] for row in _using(conn, ('switch_sub_variant',), '.variant_id', variant_id)]
+def variant_ids_using(conn: sqlite3.Connection, kind: RefKind, target_id: str) -> list[str]:
+    """The ids of the variants whose patch uses `target_id` as `kind`, as `variants_using` finds them."""
+    return [patch.variant_id for patch in stored_patches(conn, [target_id]) if patch.may_use(kind, target_id)]
 
 
 def in_use_message(what: str, users: list[str]) -> str:
@@ -44,20 +74,3 @@ def in_use_message(what: str, users: list[str]) -> str:
     if len(users) == 1:
         return f'{what} is used by variant {users[0]}; remove it from that variant first'
     return f'{what} is used by variants {", ".join(users)}; remove it from them first'
-
-
-def _using(conn: sqlite3.Connection, ops: tuple[str, ...], path: str, target_id: str) -> list[sqlite3.Row]:
-    return conn.execute(
-        'SELECT DISTINCT v.id, v.name, r.title FROM variant v JOIN recipe r ON r.id = v.base_recipe_id, '
-        'json_each(v.operations) AS op '
-        # Read through the parent array at the element's path: an element that is no object (corrupt
-        # data) then gives NULL, where json_extract(op.value, ...) would raise "malformed JSON".
-        f"WHERE json_extract(v.operations, op.fullkey || '.op') IN ({', '.join('?' * len(ops))}) "
-        'AND json_extract(v.operations, op.fullkey || ?) = ?',
-        (*ops, path, target_id),
-    ).fetchall()
-
-
-def _names(rows: list[sqlite3.Row]) -> list[str]:
-    ordered = sorted(rows, key=lambda row: (name_key(row['title']), name_key(row['name'])))
-    return [f'{row["name"]!r} of {row["title"]!r}' for row in ordered]

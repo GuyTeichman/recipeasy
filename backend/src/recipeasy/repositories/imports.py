@@ -20,7 +20,7 @@ import sqlite3
 import uuid
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
-from typing import Any, NamedTuple
+from typing import Any, Literal, NamedTuple
 from urllib.parse import urlsplit
 
 from recipeasy import db
@@ -34,8 +34,15 @@ from recipeasy.domain.draft import (
     parse_draft_text,
     validate_draft,
 )
-from recipeasy.domain.errors import ConflictError, ImportChangedError, InvalidFieldError, NotFoundError, UnreadableError
-from recipeasy.domain.extractor import ReadBy
+from recipeasy.domain.errors import (
+    ConflictError,
+    ImportChangedError,
+    ImportReadingError,
+    InvalidFieldError,
+    NotFoundError,
+    UnreadableError,
+)
+from recipeasy.domain.extractor import Provider, ReadBy
 from recipeasy.domain.model_draft import RecipeName
 from recipeasy.domain.recipe import MAX_STEP_PHOTOS, Recipe, StepPhoto
 from recipeasy.domain.variant import Variant
@@ -71,6 +78,29 @@ class StepPhotoOffer(NamedTuple):
     step: int
     path: str
     best_guess: bool
+
+
+ReadingState = Literal['queued', 'running', 'done', 'failed']
+# A reading in these states holds the import (#360): it may not be edited, saved or discarded meanwhile.
+READING = ('queued', 'running')
+
+
+@dataclass(frozen=True)
+class Reading:
+    """A model's reading of an import, run as a background job (#360); `state` None if none was ever run so."""
+
+    state: ReadingState | None = None
+    provider: Provider | None = None
+    replace: bool = False
+    started_at: str | None = None
+    finished_at: str | None = None
+    error: str | None = None
+    error_code: str | None = None
+
+    @property
+    def going_on(self) -> bool:
+        """Whether it is queued or running."""
+        return self.state in READING
 
 
 @dataclass(frozen=True)
@@ -109,6 +139,7 @@ class ImportJob:
     suggested_photo: str | None = None
     suggested_photo_note: str | None = None  # why a page's photo could not be offered
     step_photos: tuple[ImportStepPhoto, ...] = ()  # suggested for its steps (#310), in the order they were found
+    reading: Reading = Reading()  # the last model reading run as a background job (#360)
 
 
 @dataclass(frozen=True)
@@ -223,6 +254,7 @@ def get_job(conn: sqlite3.Connection, job_id: str) -> ImportJob:
         suggested_photo=row['suggested_photo'],
         suggested_photo_note=row['suggested_photo_note'],
         step_photos=step_photos,
+        reading=_reading(row),
     )
 
 
@@ -297,6 +329,7 @@ def update_draft(
     unsaid = [i for i, step in enumerate(document.get('steps') or ()) if 'photos' not in step]
     with db.transaction(conn):
         row = _writable(conn, job_id)
+        _not_reading(conn, row)
         if unsaid and row['draft'] is not None:
             _keep_stored_photos(parse_draft_text(row['draft']), draft, unsaid)
         _keep_own_photos(conn, job_id, draft)
@@ -445,8 +478,115 @@ def saved_sibling_titles(conn: sqlite3.Connection, job_id: str) -> list[str]:
 
 
 def check_in_review(conn: sqlite3.Connection, job_id: str) -> None:
-    """NotFoundError if there is no such job, ConflictError if it is already saved."""
-    _in_review(conn, job_id)
+    """NotFoundError if there is no such job, ConflictError if it is already saved, ImportReadingError while a model
+    reads it (#360)."""
+    _editable(conn, job_id)
+
+
+# ---- a model's reading, as a background job (#360) ----
+#
+# Each write is one short statement or transaction: the model call and the file work run outside them all.
+
+MAX_READING_ERROR = 1000
+MAX_READING_CODE = 40
+
+
+def claim_reading(conn: sqlite3.Connection, job_id: str, provider: Provider, *, replace: bool, retry: bool) -> bool:
+    """Claim the import's one reading, `queued`, in one statement; False if it is queued or running already (or, to
+    `retry`, if the last one did not fail). A retry keeps the replies a failed one received; else they are let go."""
+    going_on = ', '.join(f"'{state}'" for state in READING)
+    claimable = "reading_state = 'failed'" if retry else f'(reading_state IS NULL OR reading_state NOT IN ({going_on}))'
+    cursor = conn.execute(
+        f"UPDATE import_job SET reading_state = 'queued', reading_provider = ?, reading_replace = ?, "
+        f'reading_started_at = {db.NOW}, reading_finished_at = NULL, reading_error = NULL, reading_error_code = NULL, '
+        f'reading_replies = CASE WHEN ? THEN reading_replies END '
+        f"WHERE id = ? AND status = 'review' AND {claimable}",
+        (provider, int(replace), int(retry), job_id),
+    )
+    return cursor.rowcount == 1
+
+
+def start_reading(conn: sqlite3.Connection, job_id: str) -> bool:
+    """Mark a queued reading running; False if it is no longer queued (stopped meanwhile, or the import is gone)."""
+    cursor = conn.execute(
+        "UPDATE import_job SET reading_state = 'running' WHERE id = ? AND reading_state = 'queued'", (job_id,)
+    )
+    return cursor.rowcount == 1
+
+
+def finish_reading(conn: sqlite3.Connection, job_id: str) -> None:
+    """Mark a running reading done, its kept replies let go; inside the transaction that stores what it read.
+    ReadingStoppedError if it is no longer running (marked failed by a stop meanwhile): nothing may be stored."""
+    cursor = conn.execute(
+        f"UPDATE import_job SET reading_state = 'done', reading_finished_at = {db.NOW}, reading_replies = NULL "
+        "WHERE id = ? AND reading_state = 'running'",
+        (job_id,),
+    )
+    if cursor.rowcount != 1:
+        raise ReadingStoppedError(f'the reading of import {job_id} was stopped; what it read is not stored')
+
+
+class ReadingStoppedError(ConflictError):
+    """The reading was marked failed (the server stopping) or its import is gone: what it read is not stored."""
+
+
+def fail_reading(conn: sqlite3.Connection, job_id: str, code: str, error: str) -> bool:
+    """Mark a queued or running reading failed, with why; False if none was going on (it ended, or the import is gone).
+    Its kept replies stay, for a retry."""
+    going_on = ', '.join(f"'{state}'" for state in READING)
+    cursor = conn.execute(
+        f"UPDATE import_job SET reading_state = 'failed', reading_finished_at = {db.NOW}, reading_error = ?, "
+        f'reading_error_code = ? WHERE id = ? AND reading_state IN ({going_on})',
+        (clean_text(error)[:MAX_READING_ERROR], code[:MAX_READING_CODE], job_id),
+    )
+    return cursor.rowcount == 1
+
+
+def interrupt_readings(conn: sqlite3.Connection, code: str, error: str) -> int:
+    """Mark every reading still queued or running failed, with why (a stop or a crash ended it); how many."""
+    going_on = ', '.join(f"'{state}'" for state in READING)
+    cursor = conn.execute(
+        f"UPDATE import_job SET reading_state = 'failed', reading_finished_at = {db.NOW}, reading_error = ?, "
+        f'reading_error_code = ? WHERE reading_state IN ({going_on})',
+        (clean_text(error)[:MAX_READING_ERROR], code[:MAX_READING_CODE]),
+    )
+    return cursor.rowcount
+
+
+def keep_reply(conn: sqlite3.Connection, job_id: str, key: str, reply: dict[str, Any]) -> None:
+    """Keep a reply the moment it arrives, under `key` (a digest of what was sent), before it is parsed: one statement.
+    While the reading runs, or once it was marked failed under it (the server stopping): a retry reads it then."""
+    conn.execute(
+        "UPDATE import_job SET reading_replies = json_set(coalesce(reading_replies, '{}'), '$.\"' || ? || '\"', "
+        "json(?)) WHERE id = ? AND reading_state IN ('running', 'failed')",
+        (key, json.dumps(reply, ensure_ascii=False), job_id),
+    )
+
+
+def kept_replies(conn: sqlite3.Connection, job_id: str) -> dict[str, dict[str, Any]]:
+    """The replies kept for the import's reading, by key; empty if none."""
+    row = conn.execute('SELECT reading_replies FROM import_job WHERE id = ?', (job_id,)).fetchone()
+    if row is None or row[0] is None:
+        return {}
+    found = json.loads(row[0])
+    return found if isinstance(found, dict) else {}
+
+
+def get_reading(conn: sqlite3.Connection, job_id: str) -> Reading:
+    """The import's reading; NotFoundError if there is no such import."""
+    return _reading(_row(conn, job_id))
+
+
+def _reading(row: sqlite3.Row) -> Reading:
+    return Reading(
+        state=row['reading_state'],
+        provider=row['reading_provider'],
+        replace=bool(row['reading_replace']),
+        started_at=row['reading_started_at'],
+        finished_at=row['reading_finished_at'],
+        error=row['reading_error'],
+        error_code=row['reading_error_code'],
+    )
 
 
 class SavedJob(NamedTuple):
@@ -476,7 +616,7 @@ def save_job(
     not this import's, or while an accepted photo is on no step: it is never dropped without a word.
     """
     with db.transaction(conn):
-        row = _in_review(conn, job_id)
+        row = _editable(conn, job_id)
         if updated_at is not None and updated_at != row['updated_at']:
             raise _changed(job_id)
         photo, unused = row['photo'], row['suggested_photo']
@@ -538,7 +678,7 @@ def save_job_as_variant(conn: sqlite3.Connection, job_id: str, create: Callable[
     ConflictError if the job is saved already; then nothing is written.
     """
     with db.transaction(conn):
-        row = _in_review(conn, job_id)
+        row = _editable(conn, job_id)
         photo, suggested = row['photo'], row['suggested_photo']
         variant = create()
         unused = _drop_step_photos(conn, job_id) + ([suggested] if suggested is not None else [])
@@ -555,7 +695,7 @@ def _mark_saved(conn: sqlite3.Connection, job_id: str, recipe_id: str) -> None:
     cursor = conn.execute(
         f"UPDATE import_job SET status = 'saved', recipe_id = ?, draft = NULL, draft_version = NULL, "
         f'draft_raw = NULL, draft_problem = NULL, photo = NULL, suggested_photo = NULL, suggested_photo_note = NULL, '
-        f"updated_at = {db.NOW} WHERE id = ? AND status = 'review'",
+        f"reading_replies = NULL, updated_at = {db.NOW} WHERE id = ? AND status = 'review'",
         (recipe_id, job_id),
     )
     if cursor.rowcount != 1:
@@ -575,7 +715,7 @@ def discard_job(conn: sqlite3.Connection, job_id: str) -> Discarded:
     ConflictError for a saved job: its original goes with its recipe.
     """
     with db.transaction(conn):
-        row = _in_review(conn, job_id)
+        row = _editable(conn, job_id)
         steps = _drop_step_photos(conn, job_id)
         conn.execute("DELETE FROM import_job WHERE id = ? AND status = 'review'", (job_id,))
         shared = conn.execute('SELECT 1 FROM import_job WHERE original_path = ?', (row['original_path'],)).fetchone()
@@ -592,7 +732,7 @@ def set_photo(conn: sqlite3.Connection, job_id: str, photo: str | None) -> str |
     """Point a job in review at a stored photo path, or at none; return the path it had before, for the caller to
     delete once this has committed. NotFoundError, or ConflictError once saved (the photo is then the recipe's)."""
     with db.transaction(conn):
-        previous = _in_review(conn, job_id)['photo']
+        previous = _editable(conn, job_id)['photo']
         if previous != photo:
             # `updated_at` is left alone: it dates the draft, and `draft_state` compares it, so a photo changed while
             # a model reads the original must not make its reading look stale.
@@ -618,7 +758,7 @@ def accept_suggested_photo(conn: sqlite3.Connection, job_id: str) -> str | None:
     """Make the photo offered the job's own (#220), only when the cook says so; return the photo it replaces, for the
     caller to delete once this has committed. NotFoundError if none is offered; ConflictError once saved."""
     with db.transaction(conn):
-        row = _in_review(conn, job_id)
+        row = _editable(conn, job_id)
         if row['suggested_photo'] is None:
             raise NotFoundError(f'import {job_id} has no photo to suggest')
         conn.execute(
@@ -632,7 +772,7 @@ def accept_suggested_photo(conn: sqlite3.Connection, job_id: str) -> str | None:
 def dismiss_suggested_photo(conn: sqlite3.Connection, job_id: str) -> str | None:
     """Drop the photo offered (#220), and its note; return its path, to delete once this has committed."""
     with db.transaction(conn):
-        previous = _in_review(conn, job_id)['suggested_photo']
+        previous = _editable(conn, job_id)['suggested_photo']
         conn.execute(
             'UPDATE import_job SET suggested_photo = NULL, suggested_photo_note = NULL WHERE id = ?', (job_id,)
         )
@@ -692,7 +832,7 @@ def accept_step_photo(conn: sqlite3.Connection, job_id: str, photo_id: str) -> N
     """Mark one photo accepted: saved with its step. Like `set_photo`, it leaves the draft and `updated_at` alone.
     NotFoundError if the job has none of that id; ConflictError once saved."""
     with db.transaction(conn):
-        _in_review(conn, job_id)
+        _editable(conn, job_id)
         get_step_photo(conn, job_id, photo_id)
         conn.execute("UPDATE import_step_photo SET state = 'accepted' WHERE id = ?", (photo_id,))
 
@@ -700,7 +840,7 @@ def accept_step_photo(conn: sqlite3.Connection, job_id: str, photo_id: str) -> N
 def accept_step_photos(conn: sqlite3.Connection, job_id: str, photo_ids: Sequence[str]) -> None:
     """Mark these photos accepted, as `accept_step_photo` does one; an id the job has no photo of is passed over."""
     with db.transaction(conn):
-        _in_review(conn, job_id)
+        _editable(conn, job_id)
         conn.executemany(
             "UPDATE import_step_photo SET state = 'accepted' WHERE id = ? AND import_job_id = ?",
             [(photo_id, job_id) for photo_id in photo_ids],
@@ -711,7 +851,7 @@ def dismiss_step_photo(conn: sqlite3.Connection, job_id: str, photo_id: str) -> 
     """Drop one photo, accepted or not; return its path, to delete once this has committed, or None if it was gone.
     The draft may still name it: read, it no longer does."""
     with db.transaction(conn):
-        _in_review(conn, job_id)
+        _editable(conn, job_id)
         row = conn.execute(
             'DELETE FROM import_step_photo WHERE id = ? AND import_job_id = ? RETURNING path', (photo_id, job_id)
         ).fetchone()
@@ -724,7 +864,7 @@ def make_step_photo_main(conn: sqlite3.Connection, job_id: str, photo_id: str) -
     this has committed. Like `dismiss_step_photo`, it leaves the draft and `updated_at` alone. NotFoundError if the job
     has none of that id; ConflictError once saved."""
     with db.transaction(conn):
-        row = _in_review(conn, job_id)
+        row = _editable(conn, job_id)
         photo = get_step_photo(conn, job_id, photo_id)
         conn.execute('DELETE FROM import_step_photo WHERE id = ?', (photo_id,))
         conn.execute(
@@ -776,6 +916,29 @@ def _in_review(conn: sqlite3.Connection, job_id: str) -> sqlite3.Row:
     row = _row(conn, job_id)
     if row['status'] != 'review':
         raise ConflictError(f'import {job_id} has already been saved')
+    return row
+
+
+def _editable(conn: sqlite3.Connection, job_id: str) -> sqlite3.Row:
+    """The job's row if the cook may change it: in review, and no model reading it now (#360)."""
+    return _not_reading(conn, _in_review(conn, job_id))
+
+
+def _not_reading(conn: sqlite3.Connection, row: sqlite3.Row) -> sqlite3.Row:
+    """The row, unless a reading goes on of it or of the import it was found in: reading that one again with
+    `replace` discards or rewrites its siblings, so they are held as it is (#360)."""
+    if row['reading_state'] in READING:
+        raise ImportReadingError(
+            f'import {row["id"]} is being read by the model; it can be changed once the reading ends'
+        )
+    parent = row['extracted_from']
+    if parent is not None:
+        found = conn.execute('SELECT reading_state FROM import_job WHERE id = ?', (parent,)).fetchone()
+        if found is not None and found[0] in READING:
+            raise ImportReadingError(
+                f'import {parent}, where import {row["id"]} was found, is being read by the model; it can be changed '
+                'once the reading ends'
+            )
     return row
 
 

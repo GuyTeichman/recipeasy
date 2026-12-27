@@ -11,7 +11,7 @@ import re
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
-from import_review import edit_line
+from import_review import edit_line, read_with_model
 
 ID = '[0-9a-f-]{36}'
 
@@ -125,8 +125,7 @@ def import_and_read(page: Page, start, tmp_path, *recipes: dict):
     reply.write_text(json.dumps({'recipes': recipes}), encoding='utf-8')
     server = start(model_reply=reply)
     job = server.api.post('/api/imports/url', json={'url': 'https://recipes.example/sponge-card'}).json()
-    read = server.api.post(f'/api/imports/{job["id"]}/extract?reader=ollama&replace=true')
-    assert read.status_code == 200, read.text
+    read_with_model(server, job['id'], 'reader=ollama&replace=true')
     page.goto(f'{server.url}/imports/{job["id"]}')
     cook = Cook(page)
     expect(page.get_by_role('heading', name=f'Variants found with it ({len(recipes) - 1})')).to_be_visible()
