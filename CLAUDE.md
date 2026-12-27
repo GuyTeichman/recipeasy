@@ -28,13 +28,19 @@ public, the author's recipes are not.
   `tools/` — developer helpers (UI screenshots, preparing a release).
 - [`CONTEXT.md`](CONTEXT.md) — domain glossary (base recipe, variant, patch, resolved recipe, …).
   Use these terms in code, tests and issues; add or sharpen a term the moment it's settled.
-- [`docs/design/design-doc.md`](docs/design/design-doc.md) — **the full design**: data model, units/scaling, variants, search, import, security. Read the relevant section before implementing an issue. Its *Decided, not built yet* lists approved work.
+- [`docs/design/design-doc.md`](docs/design/design-doc.md) — **the full design**, one file per section in `docs/design/`
+  (`01-overview.md` … `12-decided-not-built-yet.md`; the index links them in order): data model,
+  units/scaling, variants, search, import, security. Read the relevant section before implementing an issue.
+  [*Decided, not built yet*](docs/design/12-decided-not-built-yet.md) lists approved work. A link to a heading
+  must resolve: `backend/tests/test_markdown_links.py` checks every relative link in the repo's Markdown.
 - [`docs/design/architecture.md`](docs/design/architecture.md) — data model summary, the backend's
   layers, **every place a new recipe field must go**, build phases, what's explicitly out of scope.
 - [`docs/design/workflow.md`](docs/design/workflow.md) — issue → branch → PR → CI → merge loop,
   standing authorization, screenshots, releases. **Read it before opening a PR.**
 - [`docs/adr/`](docs/adr/) — decisions that are hard to reverse and had a real trade-off.
-- `CHANGELOG.md` — every user-visible change gets a line under `## [Unreleased]`.
+- `CHANGELOG.md` — every user-visible change gets an entry, written as a fragment file in
+  [`changelog.d/`](changelog.d/README.md) (not in `CHANGELOG.md` itself); a release merges them into
+  `## [Unreleased]`.
 
 ## Hard rules (do not violate without the author's explicit sign-off)
 
@@ -108,6 +114,7 @@ cd backend
 uv sync                      # install (creates backend/.venv)
 uv run pytest                # tests (tests/integration/: golden-path flows through the real app, #222)
 uv run pytest -n 8           # the whole suite on 8 parallel workers (pytest-xdist; CI uses one per core)
+uv run pytest -n 8 --cov     # the same, with line coverage (no threshold; CI shows it per package in the job summary, #371)
 uv run pytest tests/integration   # just the golden paths (a few seconds)
 uv run ruff check . && uv run ruff format .
 uv run recipeasy             # serve on http://127.0.0.1:8000
@@ -119,6 +126,7 @@ cd web
 npm ci                       # install
 npm run dev                  # serve on http://127.0.0.1:5173, proxying /api to :8000
 npm test                     # Vitest
+npm run test:coverage        # Vitest with line coverage (the web job's summary shows it per folder)
 npm run lint && npm run typecheck && npm run format:check
 npm run build                # static build in web/dist/
 npm run api                  # regenerate openapi.json + the typed client from the backend

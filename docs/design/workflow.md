@@ -4,7 +4,9 @@ Work is tracked as GitHub issues and reaches `main` only through pull requests. 
 protected by a ruleset: no direct or force pushes, no deletion, and the `test`, `secrets`,
 `web` and `e2e` CI checks, which run on every PR, must all pass before it can merge, on a branch up to date with `main`. So what
 lands was already tested, and `main` runs CI itself only when dependencies change. A fifth job, `update-scripts`, lints
-`scripts/` and runs both update scripts for real, on Linux and on Windows; the ruleset does not require it. No approving
+`scripts/` and runs both update scripts for real, on Linux and on Windows; the ruleset does not require it. The `test` and
+`web` jobs also measure line coverage and show it per package in their job summary (#371): read it, it never fails a
+job. No approving
 review is required (solo maintainer); a clean-context agent review stands in for a second pair of eyes.
 Only the author merges.
 
@@ -13,11 +15,12 @@ paths), beside the Ubuntu `test` job; it is not required until it has run green 
 
 ## How the backlog is organised
 
-- **Umbrella issues**, one per build phase in [`design-doc.md`](design-doc.md) (label `umbrella` +
+- **Umbrella issues**, one per build phase in the [architecture](architecture.md#build-phases) doc (label `umbrella` +
   `phase-N`), plus one umbrella for open **decisions** (label `decision`). Each holds its tasks as
   GitHub **sub-issues**, so the umbrella shows progress.
 - **Sub-issues** are the unit of work: one branch, one PR. Each links the design-doc section it
-  implements, lists acceptance criteria, and names what it is blocked by. Read that section before
+  implements (one file per section in `docs/design/`, listed in [`design-doc.md`](design-doc.md)),
+  lists acceptance criteria, and names what it is blocked by. Read that section before
   starting; if the issue and the design doc disagree, ask, then fix whichever is wrong.
 - **Order:** finish a phase's sub-issues roughly in number order. A blocker that is still an
   *open issue* blocks; a blocker that is an *open PR* usually doesn't — stack on it, unless its
@@ -38,9 +41,11 @@ paths), beside the Ubuntu `test` job; it is not required until it has run green 
    typecheck`, `npm run format:check`, `npm run build`, `npm run api`), the browser tests if a flow through the
    screen may have changed (`e2e/`, see *Commands* in [`CLAUDE.md`](../../CLAUDE.md)), and
    `uvx pre-commit run --all-files` before pushing (CI fails on formatting diffs).
-4. **Changelog.** Add a line under `## [Unreleased]` in `CHANGELOG.md` for any user-visible change
-   (Added / Changed / Fixed / Removed). Internal-only changes may skip it — label the PR
-   `skip-changelog`.
+4. **Changelog.** For any user-visible change add a fragment, `changelog.d/<N>-<slug>.<section>.md`
+   (section `added` / `changed` / `fixed` / `removed` / …), holding the entry line as it will read in
+   `CHANGELOG.md`; format in [`changelog.d/README.md`](../../changelog.d/README.md). Don't edit
+   `CHANGELOG.md` itself: the release merges the fragments into `## [Unreleased]`, and PRs no longer
+   conflict there. Internal-only changes may skip it — label the PR `skip-changelog`.
 5. **Screenshots** if a screen changed (below).
 6. **PR.** Push and open a PR into `main` (or `--base <parent-branch>` when stacking) using the
    template; body includes `Closes #<N>`.
@@ -61,7 +66,7 @@ reviews it in one sitting, bottom to top.
 - **Branch off the parent's branch**, not `main`, and open the PR with `--base <parent-branch>`,
   so its diff shows only its own changes. CI runs on it as on any PR.
 - **First line of the body:** `Stacked on #<parent PR> — review and merge that first.` Each PR
-  still has its own issue, `Closes #<N>`, review, changelog line and screenshots.
+  still has its own issue, `Closes #<N>`, review, changelog fragment and screenshots.
 - **The long-running linear stack.** Open PRs form one linear stack, even across unrelated topics. New work
   branches off the top PR's branch and opens with it as base; its body says where it sits. A review
   fix in a lower branch is merged into the ones above it. The author merges the stack either
@@ -76,7 +81,7 @@ reviews it in one sitting, bottom to top.
 - **After the parent squash-merges**, GitHub deletes its branch and retargets the children to
   `main` automatically, but each child's diff then repeats the parent's changes (the squash
   commit is new). Fix it by merging `main` into the child — `git merge origin/main`, resolve,
-  re-run the tests, push. Expect conflicts: at least `CHANGELOG.md` (keep both lines), plus any
+  re-run the tests, push. Expect conflicts in any
   code the child built on (keep the child's version, which already contains the parent's). No
   force-push needed; this falls under the standing authorization below.
 - **Review feedback on the parent** that changes something a child relies on: fix it in the
@@ -125,7 +130,8 @@ Versions follow SemVer (pre-1.0: minor = features, patch = fixes). The single ve
 `backend/pyproject.toml`. Maintainer-only; use the `release` skill. In short:
 
 1. The author runs **Prepare release** (Actions tab) and picks `patch`, `minor` or `major`. It bumps the
-   version, moves `[Unreleased]` in `CHANGELOG.md` to a dated section, and opens the `release-vX.Y.Z` PR.
+   version, merges the fragments in `changelog.d/` into `[Unreleased]` in `CHANGELOG.md` (and deletes them), moves
+   `[Unreleased]` to a dated section, and opens the `release-vX.Y.Z` PR.
    It needs *Allow GitHub Actions to create and approve pull requests* (Settings → Actions → General);
    without it, the run pushes the branch and prints the link to open the PR from.
 2. On that PR the author presses *Approve workflows to run* (GitHub holds the checks of a PR its own token

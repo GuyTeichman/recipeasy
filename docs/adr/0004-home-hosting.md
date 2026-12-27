@@ -44,3 +44,15 @@ access control, backups and deployment.
 - The offline copy and local drafts carry more weight, because they are the only way to use the
   app away from home.
 - Opening access to others later means adding #47's login and revisiting the "no login" point.
+
+## The options as the design doc weighed them
+
+Moved here word for word from the design doc's *Stack options* section (#373), which weighed them before this decision; the section now states only what was chosen.
+
+**Hosting**
+
+| Option | For | Against |
+| --- | --- | --- |
+| Home machine (mini PC, NAS, Raspberry Pi) on a private network such as Tailscale (**chosen**: ADR-0004, ADR-0005) | Nothing exposed to the internet; no monthly fee | Needs an always-on device; the phone must be on the private network |
+| Small rented server with automatic HTTPS (e.g. Caddy) | Reachable from anywhere | You maintain and patch it; login must be solid |
+| Managed app platform | Least maintenance | Monthly cost; needs a persistent disk for SQLite |

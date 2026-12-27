@@ -73,5 +73,13 @@ export default defineConfig({
     include: ['src/**/*.test.{ts,tsx}'],
     // Styles are left out of tests, but for a sheet read as text (styles/contrast.test.ts).
     css: { include: [/\.css\?raw$/] },
+    // Off unless asked for (`npm run test:coverage`, as CI's `web` job does, #371): reported, never enforced. The
+    // generated API client is left out, so the numbers are about code written here.
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: ['src/api/generated/**', 'src/test/**', 'src/**/*.test.{ts,tsx}'],
+      reporter: ['text-summary', 'json-summary'],
+    },
   },
 });
