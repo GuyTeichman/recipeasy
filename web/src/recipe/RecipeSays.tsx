@@ -2,7 +2,7 @@ import { type ReactNode, useId, useState } from 'react';
 import type { LineView } from '../api/generated/recipeasy.schemas';
 import { itemSizeLabel, REGION_LABELS } from './format';
 
-/** "3 large (US) eggs", "300 g egg": a line as its recipe has it, before any translation. */
+/** "3 large (US) eggs", "300 g egg": a line before translation, at the scale and in the units shown. */
 export function asWritten(line: LineView): string {
   const amount = line.text ?? line.quantity_text;
   const tag = line.region_tag && `(${REGION_LABELS[line.region_tag]})`;
@@ -15,8 +15,9 @@ export function asWritten(line: LineView): string {
  * show it (#345): `amount` is a button for where the line's amount goes, and `note` what the recipe
  * says, for under the line once the button is pressed. Hover shows it too, and a screen reader
  * reads it as the button's description; a tap, Enter or Space shows it in the line, since a phone
- * has no hover. Exactly the recipe's own words, nothing worked out (CLAUDE.md rule 7). Null for a
- * line that is not translated.
+ * has no hover. It is the line before translation: the recipe's amount at the scale and in the units
+ * shown, in the recipe's own sizes and region, nothing estimated (CLAUDE.md rule 7). Null for a line
+ * that is not translated.
  */
 export function useRecipeSays(line: LineView): { amount: ReactNode; note: ReactNode } | null {
   const [shown, setShown] = useState(false);

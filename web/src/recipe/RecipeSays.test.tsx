@@ -41,6 +41,23 @@ describe('what the recipe says of a translated line (#345)', () => {
     );
   });
 
+  it("says the recipe's amount at the scale shown, in its own sizes and region", () => {
+    // The same three US large eggs at 2×: the backend sends 6 (300 g), given as five of the
+    // kitchen's large (5 x 60 g = 300 g); the recipe says six of its own large, not three.
+    const doubled = lineView({
+      ...usEggs,
+      text: '6',
+      weight_text: '300 g',
+      translation: { ...usEggs.translation!, count: 5, count_text: '5', item_size: 'l' },
+    });
+    expect(asWritten(doubled)).toBe('6 large (US) eggs');
+    render(<Harness line={doubled} />);
+    const amount = screen.getByRole('button', { name: '≈ 5 large' });
+    expect(amount).toHaveAccessibleDescription('Recipe says: 6 large (US) eggs');
+    fireEvent.click(amount);
+    expect(screen.getByTestId('line')).toHaveTextContent('Recipe says: 6 large (US) eggs');
+  });
+
   it('is a button that shows and hides it, named for the amount and described by it', () => {
     render(<Harness line={usEggs} />);
     const line = screen.getByTestId('line');
