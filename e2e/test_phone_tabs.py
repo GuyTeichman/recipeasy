@@ -4,9 +4,14 @@ The page fixture is a phone, 390 x 844. Backups are not set up on a test server,
 is made through the API (making it is not the flow under test); the rest is driven as a cook uses the app.
 """
 
+import json
+import re
 from datetime import UTC, datetime, timedelta
 
 from playwright.sync_api import Page, expect
+
+from import_review import edit_line
+from test_import_questions import SLUMP, TEXT
 
 PHONE_HEIGHT = 844
 START = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
@@ -172,3 +177,141 @@ def test_large_text_on_a_small_phone(page: Page, server):
     page.wait_for_function('window.scrollY + innerHeight >= document.documentElement.scrollHeight - 1')
     last = page.locator('main p').last
     assert box(last)['y'] + box(last)['height'] <= box(page.get_by_role('navigation', name='Main'))['y']
+
+
+# The element sticking out furthest past the right of the screen, for the message when a page is too wide.
+WIDEST = """() => {
+  let worst = null;
+  for (const el of document.querySelectorAll('main *')) {
+    const right = el.getBoundingClientRect().right;
+    if (right > innerWidth && (worst === null || right > worst.right)) {
+      worst = { right, tag: el.tagName, cls: el.className, name: el.getAttribute('name') || el.id };
+    }
+  }
+  return worst;
+}"""
+
+# Any two of an ingredient line's inputs that lie over each other, as squeezed into too narrow a row.
+OVERLAPPING = """() => {
+  const found = [];
+  for (const row of document.querySelectorAll('.line-main')) {
+    const boxes = [...row.querySelectorAll('input, select')].map(e => e.getBoundingClientRect()).filter(r => r.width);
+    boxes.forEach((a, i) => boxes.slice(i + 1).forEach(b => {
+      if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) {
+        found.push([Math.round(a.left), Math.round(a.right), Math.round(b.left), Math.round(b.right)]);
+      }
+    }));
+  }
+  return found;
+}"""
+
+
+def apart(a, b) -> bool:
+    """Whether two boxes do not intersect."""
+    return not (
+        a['x'] < b['x'] + b['width'] - 1
+        and b['x'] < a['x'] + a['width'] - 1
+        and a['y'] < b['y'] + b['height'] - 1
+        and b['y'] < a['y'] + a['height'] - 1
+    )
+
+
+def test_forms_do_not_scroll_sideways_with_large_text_on_a_small_phone(page: Page, server):
+    """At twice the text size, the pages with forms fit a 320 px and a 390 px phone (#496): the import review, the
+    recipe form, the variant editor, Settings and Categories and tags. A text input's built-in width of about 20
+    characters, doubled, used to set the narrowest the import review could be. Nor does an ingredient line's row
+    squeeze its inputs over each other to fit, nor the review's header put its two links on top of each other."""
+    ingredients = {item['name']: item['id'] for item in server.api.get('/api/ingredients').json()}
+    line = {'ingredient_id': ingredients['Granulated sugar'], 'quantity_text': '100 g', 'unit': 'g'}
+    tag = {'name': 'Invented bars', 'kind': 'type'}
+    response = server.api.post('/api/recipes', json={'title': 'Invented lemon squares', 'lines': [line], 'tags': [tag]})
+    assert response.status_code == 201, response.text
+    recipe = response.json()['id']
+    variant = server.api.post(f'/api/recipes/{recipe}/variants', json={'name': 'Less sugar'}).json()['id']
+    tag_id = next(t['id'] for t in server.api.get('/api/tags').json() if t['name'] == 'Invented bars')
+    category = server.api.get('/api/ingredient-categories').json()[0]['id']
+
+    large_text(page)
+    page.goto(f'{server.url}/imports')
+    page.get_by_label('Address of the page').fill('https://recipes.example/almond-shortcake')
+    page.get_by_role('button', name='Import', exact=True).click()
+    page.wait_for_url(re.compile(r'/imports/[0-9a-f-]{36}$'))
+    review = page.url
+
+    pages = {
+        review: 'Save recipe',
+        f'{server.url}/recipes/new': 'Title',
+        f'{server.url}/recipes/{recipe}/edit': 'Title',
+        f'{server.url}/recipes/{recipe}/variants/new': 'Variant name',
+        f'{server.url}/recipes/{recipe}/variants/{variant}/edit': 'Variant name',
+        f'{server.url}/settings': 'Settings',
+        f'{server.url}/categories-and-tags/tags/{tag_id}': 'Invented bars',
+        f'{server.url}/categories-and-tags/categories/{category}': None,
+    }
+    too_wide = []
+    for width in (320, 390):
+        page.set_viewport_size({'width': width, 'height': 640})
+        for url, shown in pages.items():
+            page.goto(url)
+            if shown is not None:
+                expect(page.get_by_text(shown, exact=True).first).to_be_attached()
+            page.wait_for_load_state('networkidle')
+            if url == review:
+                # The way back and Discard share a row only while they fit (#496).
+                back = box(page.get_by_role('link', name='All imports'))
+                discard = box(page.get_by_role('button', name='Discard import'))
+                if not apart(back, discard):
+                    too_wide.append((width, 'review header', 'All imports over Discard import', back, discard))
+                edit_line(page, 1)  # its inputs open, wider than its line read
+            if url.endswith(f'/variants/{variant}/edit'):
+                page.get_by_role('button', name='Change 100 g Granulated sugar').click()  # a line change open
+                expect(page.get_by_label('Amount')).to_be_visible()
+            too_wide += misfits(page, width, url.removeprefix(server.url))
+    assert not too_wide, '\n'.join(map(str, too_wide))
+
+
+def large_text(page: Page) -> None:
+    """The text at twice its size on every page loaded from now on."""
+    page.add_init_script(
+        "document.addEventListener('DOMContentLoaded', () => { document.documentElement.style.fontSize = '200%'; })"
+    )
+
+
+def misfits(page: Page, width: int, where: str) -> list:
+    """What does not fit the page as it stands: a sideways scroll, a line's inputs over each other."""
+    found = []
+    if not page.evaluate('document.documentElement.scrollWidth <= innerWidth'):
+        found.append((width, where, page.evaluate(WIDEST)))
+    if overlapping := page.evaluate(OVERLAPPING):
+        found.append((width, where, 'inputs over each other', overlapping))
+    return found
+
+
+def test_a_line_with_a_question_opened_to_edit_fits_with_large_text(page: Page, start, tmp_path):
+    """A line the review asks about, opened with its own inputs, fits a 320 px and a 390 px phone at twice the text
+    size (#496): it is not a line's card, and was not stacked like one. The model is mocked (`serve_app`)."""
+    reply = tmp_path / 'reply.json'
+    reply.write_text(json.dumps({'recipes': [SLUMP], 'source_language': None}), encoding='utf-8')
+    server = start(model_reply=reply)
+    page.goto(f'{server.url}/imports')
+    page.get_by_label('Typed text').check()
+    page.get_by_label('The recipe').fill(TEXT)
+    page.get_by_role('button', name='Import', exact=True).click()
+    page.wait_for_url(re.compile(r'/imports/[0-9a-f-]{36}$'))
+    page.once('dialog', lambda dialog: dialog.accept())
+    page.get_by_role('button', name='Read again with the local model').click()
+    expect(page.get_by_role('region', name='What needs you').get_by_role('status')).to_have_text(
+        '3 things need you', timeout=20_000
+    )
+    review = page.url
+
+    large_text(page)
+    too_wide = []
+    for width in (320, 390):
+        page.set_viewport_size({'width': width, 'height': 640})
+        page.goto(review)
+        berries = edit_line(page, 1)
+        expect(berries.get_by_role('group', name='The original')).to_contain_text('zorbleberries')
+        expect(berries.get_by_label('Amount')).to_be_visible()
+        too_wide += misfits(page, width, 'zorbleberries, asked and open')
+    assert not too_wide, '\n'.join(map(str, too_wide))
