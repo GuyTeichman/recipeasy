@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import type { RecipeReplace, UnitOut } from '../api/generated/recipeasy.schemas';
 import type { ReadQuantity } from './AmountNote';
 import { Link } from 'react-router';
@@ -180,6 +180,9 @@ export function RecipeForm({
     knownTags,
   });
 
+  // Names proposed for pasted lines matched to no ingredient, by line key (#426).
+  const [proposed, setProposed] = useState<ReadonlyMap<string, string>>(new Map());
+
   return (
     <form ref={formRef} className="recipe-form" noValidate onSubmit={submit}>
       <FormErrors unplaced={unplaced} />
@@ -202,8 +205,11 @@ export function RecipeForm({
         lineHint={lineHint}
         lineRow={lineRow}
         amountsAsTyped={amountsAsTyped}
+        proposedName={(key) => proposed.get(key)}
       />
-      {readLines && <PasteLines form={form} units={units} readLines={readLines} />}
+      {readLines && (
+        <PasteLines form={form} units={units} readLines={readLines} onProposed={setProposed} />
+      )}
       <StepsSection
         form={form}
         note={sectionNotes.steps}

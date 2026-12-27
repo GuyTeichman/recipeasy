@@ -23,10 +23,16 @@ export function PasteLines({
   form,
   units,
   readLines,
+  onProposed,
 }: {
   form: FormTools;
   units: readonly UnitOut[];
   readLines: ReadLines;
+  /**
+   * Told the name proposed for each added line matched to no ingredient, by line key, for its
+   * ingredient box to start with, as the import review offers it.
+   */
+  onProposed: (names: ReadonlyMap<string, string>) => void;
 }) {
   const [stage, setStage] = useState<Stage>('closed');
   const [text, setText] = useState('');
@@ -94,6 +100,14 @@ export function PasteLines({
       first === undefined
         ? inputId(`lines.${joined[0]?.key}.quantity_text`)
         : inputId(`lines.${first.key}.item`),
+    );
+    onProposed(
+      new Map(
+        joined.flatMap((line) => {
+          const proposed = items.find((item) => item.key === line.key)?.proposed;
+          return proposed ? [[line.key, proposed] as const] : [];
+        }),
+      ),
     );
     form.update(next);
     setAdded(

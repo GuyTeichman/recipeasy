@@ -63,10 +63,11 @@ const READ: PastedLineOut[] = [
     quantity: 5,
     unit: 'g',
     name: 'glimmer extract',
+    new_ingredient_name: 'Glimmer extract',
   }),
-  read({ text: 'For the icing:', status: 'unparsed' }),
+  read({ text: '1 cup plus 2 tbsp flour', status: 'unparsed' }),
 ];
-const PASTED = '3 eggs, beaten\n120 g caster sugar\n5 g glimmer extract\nFor the icing:';
+const PASTED = '3 eggs, beaten\n120 g caster sugar\n5 g glimmer extract\n1 cup plus 2 tbsp flour';
 
 function withFlour(): RecipeDraft {
   return {
@@ -134,7 +135,7 @@ describe('Paste lines', () => {
       preview.getByText('Not in the catalogue: you’ll choose or create it after adding'),
     ).toBeTruthy();
     // A line it could not read is shown, but cannot be added.
-    expect(preview.getByText('For the icing:')).toBeTruthy();
+    expect(preview.getByText('1 cup plus 2 tbsp flour')).toBeTruthy();
     expect(
       preview.getByText('Could not read this line: fix it in the text and read again.'),
     ).toBeTruthy();
@@ -154,6 +155,12 @@ describe('Paste lines', () => {
     expect(screen.getByText(/^Added 2 lines\./).textContent).toBe(
       'Added 2 lines. Line 3 is not in the catalogue yet: choose or create “glimmer extract”.',
     );
+    // Its ingredient box holds the name a new ingredient would get, as the import review offers it.
+    const box = within(cards()[2]!).getByLabelText('Ingredient', {
+      exact: true,
+    }) as HTMLInputElement;
+    expect(box.value).toBe('Glimmer extract');
+    expect(document.activeElement).toBe(box);
     // The unmatched line has no ingredient: saving stops there, nothing guessed.
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() =>

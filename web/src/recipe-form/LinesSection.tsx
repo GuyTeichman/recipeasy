@@ -59,8 +59,15 @@ export function LinesSection({
   form,
   note,
   lineRow,
+  proposedName,
   ...parts
-}: { form: FormTools; note: ReactNode } & Pick<RecipeFormProps, 'lineRow'> & LineParts) {
+}: {
+  form: FormTools;
+  note: ReactNode;
+  /** What a line's ingredient box starts with, by line key: a pasted line's proposed name (#426). */
+  proposedName?: (key: string) => string | undefined;
+} & Pick<RecipeFormProps, 'lineRow'> &
+  LineParts) {
   const { draft, errors, update, focusNext, removeItem, move } = form;
   const { lines } = draft;
   const [naming, setNaming] = useState<Naming | null>(null);
@@ -182,6 +189,7 @@ export function LinesSection({
                       line={line}
                       index={index}
                       {...parts}
+                      initialQuery={proposedName?.(line.key)}
                       group="heading"
                       open={open.has(line.key)}
                       onOpen={(now) =>
@@ -502,10 +510,13 @@ export function LineFields({
   onOpen,
   baseAmount,
   actions,
+  initialQuery,
 }: {
   form: FormTools;
   line: LineDraft;
   index: number;
+  /** What the ingredient box starts with, when the line has none. */
+  initialQuery?: string;
   /**
    * Where the line's group is: a field behind "⋯" ('field'); that, and shown by the page above the
    * line ('shown'); or only the page's heading, which names it ('heading').
@@ -610,6 +621,7 @@ export function LineFields({
             labelledBy={`${inputId(`${path}.item`)}-label`}
             lineLabel={label}
             value={line.item}
+            initialQuery={initialQuery}
             catalogue={catalogue}
             invalid={`${path}.item` in errors}
             describedBy={describedBy(`${path}.item`)}

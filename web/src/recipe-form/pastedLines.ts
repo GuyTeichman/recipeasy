@@ -15,6 +15,8 @@ export interface PastedLine {
   line: LineDraft | null;
   /** For a line read but matched to no ingredient, its name as written: to choose or create. */
   unmatched: string | null;
+  /** For such a line, the name the server proposes for a new ingredient, if any. */
+  proposed: string | null;
   /** For a heading: the group the lines after it go into. */
   heading: string | null;
 }
@@ -24,7 +26,7 @@ export function previewLines(read: readonly PastedLineOut[]): PastedLine[] {
   return read.map(({ line, ingredient_name, heading }) => {
     const key = newKey();
     if (heading !== null || line.status === 'unparsed')
-      return { key, text: line.text, line: null, unmatched: null, heading };
+      return { key, text: line.text, line: null, unmatched: null, proposed: null, heading };
     // A match is taken only with its name: an ingredient deleted since is no match.
     const item =
       line.ingredient_id && ingredient_name
@@ -35,6 +37,7 @@ export function previewLines(read: readonly PastedLineOut[]): PastedLine[] {
       text: line.text,
       line: { key, ...formLine(line, item) },
       unmatched: item === null ? (line.name ?? line.text) : null,
+      proposed: item === null ? (line.new_ingredient_name ?? null) : null,
       heading: null,
     };
   });

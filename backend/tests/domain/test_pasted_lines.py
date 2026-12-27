@@ -184,3 +184,70 @@ def test_a_short_line_that_cannot_be_read_and_has_no_digit_is_a_heading():
         (None, '(for the glaze)', 'parsed'),
         (None, '(for the glaze)', 'unparsed'),
     ]
+
+
+def groups(text: str) -> list[tuple]:
+    """Each entry read as (heading, text, group label, status)."""
+    return [
+        (entry.heading, entry.line['text'], entry.line['group_label'], entry.line['status'])
+        for entry in read_pasted_lines(text, CATALOGUE)
+    ]
+
+
+def test_a_line_with_a_vulgar_fraction_is_no_heading():
+    # Unread ("plus" joins two measures), but its ½ and ¼ are numbers: it stays a line in the group, not a new group.
+    assert groups('For the cake:\n½ cup plus ¼ cup sugar\n2 eggs') == [
+        ('For the cake', 'For the cake:', None, 'unparsed'),
+        (None, '½ cup plus ¼ cup sugar', 'For the cake', 'unparsed'),
+        (None, '2 eggs', 'For the cake', 'parsed'),
+    ]
+    assert groups('לעוגה:\n¾ כוס ועוד ¼ כוס קמח\n2 ביצים') == [
+        ('עוגה', 'לעוגה:', None, 'unparsed'),
+        (None, '¾ כוס ועוד ¼ כוס קמח', 'עוגה', 'unparsed'),
+        (None, '2 ביצים', 'עוגה', 'parsed'),
+    ]
+
+
+@pytest.mark.parametrize('marker', ['-', '•', '—', '*', '[ ]', '- [ ]', '☐'])
+def test_a_line_that_is_only_a_marker_is_passed_over(marker):
+    assert groups(f'2 eggs\n{marker}\n3 eggs') == [
+        (None, '2 eggs', None, 'parsed'),
+        (None, '3 eggs', None, 'parsed'),
+    ]
+
+
+def test_a_number_and_a_full_stop_before_a_name_with_no_amount_is_the_amount():
+    # "3. eggs": a numbered list with nothing measured after the number, or three eggs; the amount is kept.
+    (line,) = read('3. eggs')
+
+    assert parts(line) == ('3', 3, None, 'eggs', EGG, None)
+
+
+def test_a_number_and_a_full_stop_before_an_amount_is_a_marker():
+    (line,) = read('1. 5 g salt')
+
+    assert parts(line) == ('5 g', 5, 'g', 'salt', SALT, None)
+
+
+def test_a_heading_and_a_line_on_one_line_are_read_apart():
+    assert groups('For the icing: 120 g caster sugar\n2 eggs') == [
+        ('For the icing', 'For the icing:', None, 'unparsed'),
+        (None, '120 g caster sugar', 'For the icing', 'parsed'),
+        (None, '2 eggs', 'For the icing', 'parsed'),
+    ]
+    # A word that says how a line is used, not a part of the dish, stays on its line.
+    ((heading, text, group, _),) = groups('Optional: 2 eggs')
+    assert (heading, text, group) == (None, 'Optional: 2 eggs', None)
+
+
+def test_a_notes_or_method_heading_ends_the_groups():
+    # Passed over, and what follows is in no group: the list's parts end there.
+    assert groups('For the icing:\n120 g caster sugar\nNotes:\n2 eggs\nלקרם:\n3 eggs\nהערות:\n1 egg') == [
+        ('For the icing', 'For the icing:', None, 'unparsed'),
+        (None, '120 g caster sugar', 'For the icing', 'parsed'),
+        (None, '2 eggs', None, 'parsed'),
+        ('קרם', 'לקרם:', None, 'unparsed'),
+        (None, '3 eggs', 'קרם', 'parsed'),
+        (None, '1 egg', None, 'parsed'),
+    ]
+    assert [entry[1] for entry in groups('Method\n2 eggs')] == ['2 eggs']
