@@ -1,4 +1,4 @@
-"""Backups (#48): a nightly snapshot of the data dir on a second drive, proven by restoring it.
+"""Backups (#48): a nightly snapshot of the data dir on a second drive, proven by a test restore.
 
 A **snapshot** is a plain folder, `<backup dir>/<UTC time>/`, holding a consistent copy of the database
 (SQLite's online backup, safe under WAL), every file in `photos/` and `imports/`, and `MANIFEST.json` with the
@@ -14,9 +14,11 @@ One run:
    reported (`incomplete`), and does not stop the rest from being backed up. Steps 1-2
    hold `locks.files_lock`; a photo or original deleted meanwhile is deleted only once they are done, so no
    file the copy refers to can go before it is copied.
-3. Write the manifest, then **restore the snapshot into a temp folder** exactly as `recipeasy-restore` would,
-   and fail unless every file matches its hash, the database passes its integrity check, opens with the
-   migration runner, and holds the same counts.
+3. Write the manifest, then **test-restore the snapshot** with the checks `recipeasy-restore` makes, and fail
+   unless every file matches its hash, the database passes its integrity check, opens with the migration
+   runner, and holds the same counts. The files are hashed where they lie in the snapshot (#358): copying
+   every photo out again would double the time and disk a backup needs as the library grows. Only the
+   database is copied to a temp folder, since opening it may migrate it and the snapshot must stay as made.
 4. Rename `.tmp-<name>` to `<name>`, point `latest.txt` at it, apply retention.
 
 The whole run holds a lock file in the backup folder (`.recipeasy-backup.lock`, an OS lock released if the
@@ -364,9 +366,9 @@ def _make_snapshot(data_dir: Path, backup_dir: Path, database: Path, *, now: dat
         manifest = _manifest(work / db.DATABASE_FILENAME, entries, now)
         _write_json(work / MANIFEST, manifest)
         try:
-            restored = restore(work, verify / 'data', now=lambda: now)
+            absent = check_snapshot(work, verify)
             # Only what was gone before the copy began: a file lost on the way is a failed backup.
-            if lost := sorted(set(restored.missing) - set(missing)):
+            if lost := sorted(set(absent) - set(missing)):
                 raise BackupError(f'{lost[0]} is used by a recipe or import but is not in the backup.')
             gone = _name_missing(work / db.DATABASE_FILENAME, missing)
         except BackupError as exc:
@@ -695,40 +697,75 @@ def restore(snapshot_dir: Path, data_dir: Path, *, replace: bool = False, now: C
     try:
         for entry in manifest['files']:
             relative = entry['path']
-            source = snapshot_dir / relative
-            if not source.is_file():
-                raise BackupError(f'{relative} is missing from the backup.')
             target = staging / relative
             target.parent.mkdir(exist_ok=True)
-            if _copy(source, target) != (entry['size'], entry['sha256']):
-                raise BackupError(f'{relative} in the backup is damaged: it does not match the manifest.')
-        database = staging / db.DATABASE_FILENAME
-        check = sqlite3.connect(database, autocommit=True)
-        try:
-            _check_integrity(check, 'The database in the backup')
-        finally:
-            check.close()
-        try:
-            conn = db.open_database(staging)  # an older snapshot is migrated; one from a newer Recipeasy refused
-        except db.MigrationError as exc:  # SchemaTooNewError included: its message says to upgrade
-            raise BackupError(str(exc)) from exc
-        try:
-            listed = {entry['path'] for entry in manifest['files']}
-            # Gone before the backup was made (one the backup lost is caught when it is made): not a reason to refuse
-            # everything else.
-            absent = tuple(sorted(_referenced_paths(conn) - listed))
-            resolved.ensure_current(conn)
-            counts = _counts(conn)
-        finally:
-            conn.close()
-        if counts != manifest['counts']:
-            raise BackupError(f'The restored data holds {counts}, but the backup recorded {manifest["counts"]}.')
+            _check_entry(entry, _copy(_in_backup(snapshot_dir, relative), target))
+        counts, absent = _check_database(staging, manifest)
         _open_as_data_dir(staging, data_dir)
         moved_aside = _put_in_place(staging, data_dir, occupied=occupied, stamp=stamp)
     except BaseException:
         _remove_tree(staging)
         raise
     return RestoreResult(counts, moved_aside, absent)
+
+
+def check_snapshot(snapshot_dir: Path, scratch: Path) -> tuple[str, ...]:
+    """Make a restore's checks on a snapshot without restoring it; return the files in use it lacks, as restore would.
+
+    Each file is hashed where it lies, against the manifest. Only the database is copied, into `scratch` (a new
+    folder, which the caller removes), because opening it may migrate it.
+    """
+    snapshot_dir = Path(snapshot_dir)
+    manifest = read_manifest(snapshot_dir)
+    scratch.mkdir()
+    for entry in manifest['files']:
+        relative = entry['path']
+        source = _in_backup(snapshot_dir, relative)
+        if relative == db.DATABASE_FILENAME:
+            _check_entry(entry, _copy(source, scratch / relative))
+        else:
+            _check_entry(entry, _size_and_sha256(source))
+    return _check_database(scratch, manifest)[1]
+
+
+def _in_backup(snapshot_dir: Path, relative: str) -> Path:
+    source = snapshot_dir / relative
+    if not source.is_file():
+        raise BackupError(f'{relative} is missing from the backup.')
+    return source
+
+
+def _check_entry(entry: dict, found: tuple[int, str]) -> None:
+    if found != (entry['size'], entry['sha256']):
+        raise BackupError(f'{entry["path"]} in the backup is damaged: it does not match the manifest.')
+
+
+def _check_database(folder: Path, manifest: dict[str, Any]) -> tuple[dict[str, int], tuple[str, ...]]:
+    """Check the backup's database in `folder` as a data dir: integrity, migrations, resolved recipes and counts.
+
+    Return the counts and the files in use that the manifest does not list.
+    """
+    check = sqlite3.connect(folder / db.DATABASE_FILENAME, autocommit=True)
+    try:
+        _check_integrity(check, 'The database in the backup')
+    finally:
+        check.close()
+    try:
+        conn = db.open_database(folder)  # an older snapshot is migrated; one from a newer Recipeasy refused
+    except db.MigrationError as exc:  # SchemaTooNewError included: its message says to upgrade
+        raise BackupError(str(exc)) from exc
+    try:
+        listed = {entry['path'] for entry in manifest['files']}
+        # Gone before the backup was made (one the backup lost is caught when it is made): not a reason to refuse
+        # everything else.
+        absent = tuple(sorted(_referenced_paths(conn) - listed))
+        resolved.ensure_current(conn)
+        counts = _counts(conn)
+    finally:
+        conn.close()
+    if counts != manifest['counts']:
+        raise BackupError(f'The restored data holds {counts}, but the backup recorded {manifest["counts"]}.')
+    return counts, absent
 
 
 def _open_as_data_dir(staging: Path, data_dir: Path) -> None:
@@ -775,11 +812,17 @@ def _put_in_place(staging: Path, data_dir: Path, *, occupied: bool, stamp: str) 
 
 
 def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
+    return _size_and_sha256(path)[1]
+
+
+def _size_and_sha256(path: Path) -> tuple[int, str]:
+    """The size and sha256 of the bytes read from a file, as `_copy` counts them."""
+    digest, size = hashlib.sha256(), 0
     with open(path, 'rb') as file:
         while chunk := file.read(_CHUNK):
             digest.update(chunk)
-    return digest.hexdigest()
+            size += len(chunk)
+    return size, digest.hexdigest()
 
 
 def _copy(source: Path, target: Path) -> tuple[int, str]:

@@ -235,6 +235,51 @@ def test_a_corrupt_file_in_the_last_snapshot_is_copied_afresh_not_linked(library
     assert (backup_dir / second / 'photos' / photo.name).read_bytes() == photo.read_bytes()
 
 
+def test_the_test_restore_checks_the_files_in_place_copying_only_the_database(
+    library, data_dir, backup_dir, monkeypatch
+):
+    # #358: copying every photo out again to check it doubled the disk use and time of a backup as the library grew.
+    copied = []
+    real_copy = backup._copy
+    monkeypatch.setattr(
+        backup, '_copy', lambda source, target: copied.append(Path(target)) or real_copy(source, target)
+    )
+    assert service(data_dir, backup_dir).run() is True
+    verify = backup_dir / '.tmp-2026-12-18T030000Z.verify'
+    # The 3 files are copied once, into the snapshot; the check copies the database alone, to open it.
+    assert sorted(path.name for path in copied if verify in path.parents) == ['recipeasy.db']
+    assert len([path for path in copied if verify not in path.parents]) == 3
+
+
+@pytest.mark.parametrize(
+    ('harm', 'problem'),
+    [('damage', 'in the backup is damaged: it does not match the manifest'), ('delete', 'is missing from the backup')],
+)
+def test_a_photo_harmed_after_it_is_copied_fails_the_test_restore(
+    library, data_dir, backup_dir, monkeypatch, harm, problem
+):
+    # The check reads each file where it lies, against the hash the manifest recorded while copying it.
+    photo = photo_files(data_dir)[0]
+    real_write = backup._write_json
+
+    def write_then_harm(path, value):
+        real_write(path, value)
+        if path.name == 'MANIFEST.json':
+            copy = path.parent / 'photos' / photo.name
+            if harm == 'damage':
+                copy.write_bytes(b'X' + copy.read_bytes()[1:])
+            else:
+                copy.unlink()
+
+    monkeypatch.setattr(backup, '_write_json', write_then_harm)
+    backups = service(data_dir, backup_dir)
+    assert backups.run() is False
+    status = backups.status()
+    assert status['state'] == 'failing'
+    assert status['last_error'] == f'The test restore of the new backup failed: photos/{photo.name} {problem}.'
+    assert sorted(path.name for path in backup_dir.iterdir()) == ['.recipeasy-backup.lock']  # nothing kept
+
+
 # ---- restoring ----
 
 
