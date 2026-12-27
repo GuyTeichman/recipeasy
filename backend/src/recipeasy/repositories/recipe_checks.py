@@ -1,7 +1,7 @@
 """What a recipe must pass before it is written, against what is stored: ids, references, names and cycles.
 
-`check` is the whole of a recipe save's; a variant's patch lines pass `check_line_references`. Amounts of a
-sub-recipe are checked in `sub_recipe_amounts`.
+`check` is the whole of a recipe save's; a variant's patch lines pass `check_line_references`, and its free text
+`check_patch_texts`. Amounts of a sub-recipe are checked in `sub_recipe_amounts`.
 """
 
 import json
@@ -11,7 +11,21 @@ from collections.abc import Collection
 
 from recipeasy.domain.catalogue import Region
 from recipeasy.domain.errors import CycleError, InvalidFieldError
-from recipeasy.domain.recipe import IngredientLine, Recipe, Step, normalise_line, recipe_name_key, validate_recipe
+from recipeasy.domain.limits import MAX_SOURCE
+from recipeasy.domain.patch import AddLine, AddStep, Operation, ReplaceLine, ReplaceStep, line_from_body
+from recipeasy.domain.recipe import (
+    LINE_TEXT_CAPS,
+    IngredientLine,
+    Recipe,
+    Step,
+    check_line_text_lengths,
+    check_step_text_length,
+    check_text_length,
+    normalise_line,
+    recipe_name_key,
+    validate_recipe,
+)
+from recipeasy.domain.variant import Variant
 from recipeasy.repositories import catalogue, tags
 from recipeasy.repositories.sub_recipe_amounts import check_sub_recipe_amount, check_sub_recipe_amounts
 
@@ -35,6 +49,34 @@ def check(
     check_sub_recipe_amounts(conn, recipe)
     tags.check_tags(conn, recipe.tags)
     _check_names(conn, recipe)
+
+
+def check_patch_texts(
+    conn: sqlite3.Connection,
+    variant: Variant,
+    *,
+    kept: tuple[Operation, ...] = (),
+    kept_source: str | None = None,
+) -> None:
+    """Refuse free text a variant's patch puts in past its cap, as its base's own would be (#365), or a source past
+    `MAX_SOURCE`. Text the base has, or the stored version (`kept`, `kept_source`), is left alone, as a recipe's is."""
+    rows = conn.execute(
+        'SELECT group_label, unit, prep_note FROM ingredient_line WHERE recipe_id = ?', (variant.base_recipe_id,)
+    ).fetchall()
+    bodies = [op.line for op in kept if isinstance(op, AddLine | ReplaceLine)]
+    stored = {
+        name: {row[name] for row in rows} | {getattr(body, name) for body in bodies} for name, _, _ in LINE_TEXT_CAPS
+    }
+    texts = {
+        row['text'] for row in conn.execute('SELECT text FROM step WHERE recipe_id = ?', (variant.base_recipe_id,))
+    }
+    texts |= {op.step.text for op in kept if isinstance(op, AddStep | ReplaceStep)}
+    for index, op in enumerate(variant.operations):
+        if isinstance(op, AddLine | ReplaceLine):
+            check_line_text_lengths(line_from_body(op.line, ''), ('operations', index, 'line'), kept=stored)
+        elif isinstance(op, AddStep | ReplaceStep):
+            check_step_text_length(op.step.text, ('operations', index, 'step', 'text'), kept=texts)
+    check_text_length(variant.source, MAX_SOURCE, ('source',), 'the source', kept=(kept_source,))
 
 
 def _check_names(conn: sqlite3.Connection, recipe: Recipe) -> None:

@@ -68,7 +68,7 @@ def stored_source(client, base, variant):
         ('Dana Sample', 'Dana Sample'),
         ('  https://rye.example/a?b=1  ', 'https://rye.example/a?b=1'),
         ('javascript:alert(1)', 'javascript:alert(1)'),  # free text: only the page decides what is a link
-        ('x' * 12_000, 'x' * 12_000),  # no limit of its own, as a recipe's source has none
+        ('x' * 2048, 'x' * 2048),  # at most 2048 characters, as a recipe's source (#365)
         ('', None),
         (' \t\u200b ', None),
         (None, None),

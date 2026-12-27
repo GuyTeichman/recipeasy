@@ -321,6 +321,34 @@ describe('editing a variant in place', () => {
     expect(screen.getByRole('button', { name: 'Save recipe and 1 variant' })).toBeDisabled();
   });
 
+  it('shows a step over 5,000 characters beside it in a variant’s editor, never cut', async () => {
+    const long = 'Fold the invented cocoa in gently. '.repeat(145).trim(); // 5,074
+    const draft = { ...cocoaDraft(), steps: [{ text: long }] };
+    fakeApi(
+      keeping({
+        'GET /api/imports/j-cocoa': () => [200, job('j-cocoa', draft)],
+        'POST /api/imports/j-cocoa/variant-proposal': () => [
+          200,
+          {
+            ...cocoaProposal(),
+            steps: [
+              { base_step_id: null, draft_step: 0, change: 'add', certain: true, basis: null },
+            ],
+          },
+        ],
+      }),
+    );
+    renderApp('/imports/j-base');
+    const cocoa = await edit();
+    fireEvent.click(
+      await within(cocoa).findByRole('button', { name: /^Change Fold the invented/ }),
+    );
+    const step = await within(cocoa).findByDisplayValue(long);
+    expect(step).toHaveAccessibleDescription(
+      'At most 5,000 characters for a step, and this is 5,074: shorten it.',
+    );
+  });
+
   it('puts a line of the recipe in the variant to change it, before the next the variant lists', async () => {
     const draft = cocoaDraft();
     draft.lines!.reverse(); // the cocoa, then the flour

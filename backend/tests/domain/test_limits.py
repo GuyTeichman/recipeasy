@@ -27,6 +27,12 @@ SOURCE = Path(recipeasy.__file__).parent
         ('MAX_REVISION', 9_007_199_254_740_992),
         ('MAX_CAPTION', 300),
         ('MAX_PLURAL', 200),
+        ('MAX_DESCRIPTION', 5000),
+        ('MAX_STEP_TEXT', 5000),
+        ('MAX_NOTES', 10_000),
+        ('MAX_PREP_NOTE', 500),
+        ('MAX_SHORT_TEXT', 200),
+        ('MAX_SOURCE', 2048),
     ],
 )
 def test_a_limit_keeps_its_value(name, value):

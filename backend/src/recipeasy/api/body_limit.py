@@ -5,8 +5,8 @@ from starlette.datastructures import Headers
 from starlette.middleware.body_limit import MAX_BODY_SIZE_SCOPE_KEY, RequestBodyLimitMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-# These bodies are JSON, read whole into memory. The largest the app sends is a recipe or a draft: 200 steps of 10,000
-# characters and 500 lines, about 4 MB in Hebrew.
+# These bodies are JSON, read whole into memory. The largest the app sends is a draft: 200 steps of 10,000
+# characters and 500 lines, about 4 MB in Hebrew; a recipe's steps hold half that (#365).
 MAX_BODY_BYTES = 16 * 1024 * 1024
 
 
