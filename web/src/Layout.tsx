@@ -7,6 +7,7 @@ import { LateNoticeLine } from './LateNoticeLine';
 import { DraftsIcon, ImportIcon, RecipesIcon, SearchIcon, ShoppingIcon } from './NavIcons';
 import { OfflineBanner } from './offline/OfflineParts';
 import { currentChosen, useLists } from './shopping/lists';
+import { SettingsMenu } from './SettingsMenu';
 import { plural } from './text';
 import { usePageHeading } from './usePageHeading';
 
@@ -40,7 +41,7 @@ function useTabBarSpace(nav: RefObject<HTMLElement | null>) {
 
 /**
  * The frame around every page: the app name, the main sections (how many recipes are on the shopping
- * list, and the drafts on this device, if any) and the settings link, a warning while backups are
+ * list, and the drafts on this device, if any) and the settings menu (#388), a warning while backups are
  * not working, then the page, which also names the browser tab and takes the keyboard focus when it
  * opens. On a phone the main sections are a tab bar at the bottom of the screen, each with its icon
  * (#382; base.css).
@@ -94,9 +95,7 @@ export function Layout() {
             </NavLink>
           )}
         </nav>
-        <Link to="/settings" className="app-settings">
-          Settings
-        </Link>
+        <SettingsMenu />
       </header>
       <OfflineBanner />
       <main className="page" ref={main}>

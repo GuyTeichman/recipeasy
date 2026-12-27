@@ -2,7 +2,7 @@ import { Link, useParams, useSearchParams } from 'react-router';
 import { LoadError } from '../api/LoadError';
 import { useListAllVariants, useListRecipes, useListTags } from '../api/generated/recipeasy';
 import type { TagNodeOut } from '../api/generated/recipeasy.schemas';
-import { FilterPanel, LuckyPick, ShelfRow } from '../shelves/ShelfParts';
+import { LuckyPick, ShelfRow, TagFilterBar } from '../shelves/ShelfParts';
 import { filterQuery, useLuckyDraw, useTagFilter } from '../shelves/hooks';
 import {
   childShelves,
@@ -71,7 +71,10 @@ export function ShelfPage() {
           Could not load the variants: only recipes are shelved. Reload to try again.
         </p>
       )}
-      <FilterPanel items={entries} allTags={allTags} filter={filter} />
+      {/* The same Filter as on the Recipes page (#388). */}
+      <div className="recipes-toolbar">
+        <TagFilterBar items={entries} allTags={allTags} filter={filter} />
+      </div>
       {lucky.drawn !== null && (
         <LuckyPick
           drawn={lucky.drawn}

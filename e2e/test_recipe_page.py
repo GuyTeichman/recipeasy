@@ -135,7 +135,8 @@ def test_cooking_from_a_phone(page: Page, server):
 
     # The ingredients' own pages are in the settings, no longer in the top bar.
     expect(page.get_by_role('banner').get_by_role('link', name='Ingredients')).to_have_count(0)
-    page.get_by_role('link', name='Settings', exact=True).click()
+    page.get_by_role('button', name='Settings', exact=True).click()
+    page.get_by_role('menuitem', name='Settings').click()
     page.get_by_role('link', name='Open the ingredients').click()
     expect(page.get_by_role('heading', level=1)).to_have_text('Ingredients')
 

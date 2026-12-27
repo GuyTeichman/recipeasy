@@ -51,7 +51,8 @@ def test_changing_the_kitniyot_setting_reaches_recipe_pages_and_search(page: Pag
         page.get_by_role('button', name='Details of diet and allergens').click()
 
     def choose(name: str) -> None:
-        page.get_by_role('link', name='Settings', exact=True).click()
+        page.get_by_role('button', name='Settings', exact=True).click()
+        page.get_by_role('menuitem', name='Settings').click()
         heading = page.get_by_role('heading', name='Kitniyot at Passover', level=3)
         section = page.locator('.settings-row').filter(has=heading)
         radio = section.get_by_role('radio', name=name)
