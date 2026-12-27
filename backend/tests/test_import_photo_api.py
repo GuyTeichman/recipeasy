@@ -9,6 +9,7 @@ import os
 import threading
 
 import pytest
+import reading
 from fastapi.testclient import TestClient
 from images import encode
 from model_fakes import CARD, FakeExtractor, OnlyReader, card, ok, recipes
@@ -246,14 +247,14 @@ def test_reading_again_deletes_the_photos_of_the_siblings_it_discards(data_dir):
     with TestClient(app) as client:
         png = encode(Image.new('RGB', (64, 48), 'white'), 'PNG')
         job = answer(client.post('/api/imports/file', files={'file': ('card.png', png, 'image/png')}), 201)
-        answer(client.post(f'/api/imports/{job["id"]}/extract?reader=anthropic'))
+        reading.read(client, f'/api/imports/{job["id"]}/extract?reader=anthropic')
         sibling = next(item['id'] for item in answer(client.get('/api/imports')) if item['id'] != job['id'])
         answer(put_photo(client, job['id'], jpeg('red')))
         answer(put_photo(client, sibling, jpeg('blue')))
         kept = column(data_dir, job['id'])
         assert len(stored_photos(data_dir)) == 2
 
-        answer(client.post(f'/api/imports/{job["id"]}/extract', params={'reader': 'anthropic', 'replace': 'true'}))
+        reading.read(client, f'/api/imports/{job["id"]}/extract', {'reader': 'anthropic', 'replace': 'true'})
 
         assert client.get(f'/api/imports/{sibling}').status_code == 404
         # The sibling's photo goes with it; the import read again keeps its own.
@@ -261,8 +262,8 @@ def test_reading_again_deletes_the_photos_of_the_siblings_it_discards(data_dir):
         assert column(data_dir, job['id']) == kept
 
 
-def test_a_photo_changed_while_the_model_reads_keeps_the_reading(data_dir):
-    # The photo is not the draft: changing it meanwhile must not throw away a reading already paid for.
+def test_a_photo_is_not_changed_while_the_model_reads_and_can_be_once_it_ends(data_dir):
+    # #360: the import is held while the model reads it, so a reading already paid for is never thrown away.
     extractor = FakeExtractor()
     extractor.replies = [ok(card(title='Invented honey cake'))]
     extractor.gate = threading.Event()
@@ -271,18 +272,14 @@ def test_a_photo_changed_while_the_model_reads_keeps_the_reading(data_dir):
     with TestClient(app) as client:
         png = encode(Image.new('RGB', (64, 48), 'white'), 'PNG')
         job = answer(client.post('/api/imports/file', files={'file': ('card.png', png, 'image/png')}), 201)
-        answers = []
-        worker = threading.Thread(
-            target=lambda: answers.append(client.post(f'/api/imports/{job["id"]}/extract?reader=anthropic'))
-        )
-        worker.start()
+        reading.start(client, f'/api/imports/{job["id"]}/extract?reader=anthropic')
         assert extractor.started.wait(10)
-        url = answer(put_photo(client, job['id'], jpeg()))['photo_url']
+        refused = put_photo(client, job['id'], jpeg())
+        assert (refused.status_code, refused.json()['code']) == (409, 'import_reading')
         extractor.gate.set()
-        worker.join(10)
+        reading.finish(client)
 
-        [read] = answers
-        assert read.status_code == 200, read.text
+        url = answer(put_photo(client, job['id'], jpeg()))['photo_url']
         after = answer(client.get(f'/api/imports/{job["id"]}'))
         assert (after['draft']['title'], after['photo_url']) == ('Invented honey cake', url)
 

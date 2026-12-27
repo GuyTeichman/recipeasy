@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 from reader_fakes import OUT_OF_CREDITS, Pc
+from reading import AsBefore
 
 from recipeasy.config import Settings
 from recipeasy.main import create_app
@@ -36,8 +37,9 @@ def app(data_dir, provider, pc):
 
 @pytest.fixture
 def client(app):
+    # Each reading runs in the background now (#360): waited for, and answered as when it ran in its request.
     with TestClient(app) as test_client:
-        yield test_client
+        yield AsBefore(test_client)
 
 
 def listed(client, **params) -> list[dict]:

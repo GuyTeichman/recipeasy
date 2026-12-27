@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from images import encode
 from model_fakes import CARD, FakeExtractor, OnlyReader, ok, recipes
 from PIL import Image
+from reading import AsBefore
 
 from recipeasy.main import create_app
 
@@ -51,8 +52,9 @@ def extractor():
 def client(tmp_path, extractor):
     app = create_app(data_dir=tmp_path / 'data')
     app.state.readers = OnlyReader(extractor)
+    # Each reading runs in the background now (#360): waited for, and answered as when it ran in its request.
     with TestClient(app) as test_client:
-        yield test_client
+        yield AsBefore(test_client)
 
 
 _shades = itertools.count()

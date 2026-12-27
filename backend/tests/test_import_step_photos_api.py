@@ -14,6 +14,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
+import reading
 from fastapi.testclient import TestClient
 from images import encode
 from model_fakes import CARD, FakeExtractor, OnlyReader, ok, recipes, step_photo
@@ -85,7 +86,8 @@ def upload(client, data=None, name='card.png', kind='image/png') -> str:
 
 
 def read(client, job_id, **params):
-    return answer(client.post(f'/api/imports/{job_id}/extract', params={'reader': 'anthropic'} | params))
+    """Read the import with the model and wait for it (#360): the import as the reading left it."""
+    return reading.read(client, f'/api/imports/{job_id}/extract', {'reader': 'anthropic'} | params)
 
 
 def files(data_dir) -> int:
@@ -119,25 +121,28 @@ def test_accepting_or_dismissing_never_writes_the_draft(client):
     assert placed(after) == [[first], []]  # the draft as read no longer names the one dismissed
 
 
-def test_a_reading_in_flight_stands_when_a_photo_is_accepted_or_dismissed_meanwhile(client, extractor, data_dir):
+def test_a_photo_is_not_accepted_or_dismissed_while_a_reading_is_in_flight(client, extractor, data_dir):
+    # #360: the import is held while the model reads it, so the reading, paid for, stands as read.
     job = read(client, upload(client))
     base, (first, second) = f'/api/imports/{job["id"]}', [photo['id'] for photo in job['step_photos']]
     extractor.replies = [ok(recipes(TWO))]
     extractor.gate, extractor.started = threading.Event(), threading.Event()
-    answers = []
-    worker = threading.Thread(
-        target=lambda: answers.append(client.post(f'{base}/extract', params={'reader': 'anthropic', 'replace': True}))
-    )
-    worker.start()
+    reading.start(client, f'{base}/extract', {'reader': 'anthropic', 'replace': True})
     try:
         assert extractor.started.wait(10)
-        answer(client.post(f'{base}/step-photos/{first}/accept'))
-        assert client.delete(f'{base}/step-photos/{second}').status_code == 204
+        refused = [
+            client.post(f'{base}/step-photos/{first}/accept'),
+            client.post(f'{base}/step-photos/accept', json={'photo_ids': [first]}),
+            client.post(f'{base}/step-photos/{first}/make-import-photo'),
+            client.delete(f'{base}/step-photos/{second}'),
+        ]
+        assert [(r.status_code, r.json()['code']) for r in refused] == [(409, 'import_reading')] * 4
     finally:
         extractor.gate.set()
-        worker.join(10)
-    again = answer(answers[0])
+        reading.finish(client)
+    again = answer(client.get(base))
     assert len(again['step_photos']) == 2 and files(data_dir) == 2
+    assert not any(photo['accepted'] for photo in again['step_photos'])
 
 
 def accept_all(client, job, *photo_ids, status=200):
@@ -663,8 +668,8 @@ def test_a_reading_that_cannot_be_stored_leaves_no_file(client, extractor, data_
 
     job_id = upload(client)
     monkeypatch.setattr(imports_repo, 'set_step_photos', refuse)
-    with pytest.raises(RuntimeError):
-        client.post(f'/api/imports/{job_id}/extract?reader=anthropic')
+    failed = reading.failed(client, f'/api/imports/{job_id}/extract?reader=anthropic')
+    assert failed['error_code'] == 'failed'
     assert files(data_dir) == 0
     assert answer(client.get(f'/api/imports/{job_id}'))['draft'] is None
 

@@ -55,6 +55,10 @@ class ImportChangedError(ConflictError):
     """A write named a version of an import it no longer has: its draft was stored since. Nothing was written."""
 
 
+class ImportReadingError(ConflictError):
+    """A model is reading the import now (#360): it may not be edited, saved or discarded until that ends."""
+
+
 class DeletionChangedError(ConflictError):
     """A delete named what it would take, and it would take something else by now. Nothing was deleted."""
 

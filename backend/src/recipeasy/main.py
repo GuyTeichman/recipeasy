@@ -11,7 +11,7 @@ from fastapi import Depends, FastAPI
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from recipeasy import db, fetcher, imports, logs, photos, web
+from recipeasy import backup, db, fetcher, imports, logs, photos, web
 from recipeasy.api import (
     auth,
     catalogue,
@@ -46,21 +46,30 @@ from recipeasy.offsite import Offsite
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories import recipe_photos as photos_repo
 from recipeasy.repositories import resolved, users
-from recipeasy.services import export, model_budget, model_extraction, photo_suggestion
+from recipeasy.services import export, model_budget, model_extraction, photo_suggestion, reading_jobs
 from recipeasy.services.readers import Readers
 
 log = logging.getLogger(__name__)
 
 
+# How long a stop waits for each thing still going on, in turn (#360): the requests open (uvicorn), then a model's
+# reading, then a backup. Their sum stays under the service's TimeoutStopSec (scripts/recipeasy.service), so a normal
+# stop is never cut short by a kill; a test holds them to it.
+REQUESTS_STOP_S = 10
+STOP_WAITS_S = (REQUESTS_STOP_S, reading_jobs.STOP_WAIT_S, backup.STOP_TIMEOUT_S)
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Run the nightly backup check while the server runs; only a served app starts it, never a bare create_app."""
+    """Run the nightly backup check while the server runs; only a served app starts it, never a bare create_app. On
+    the way out, a model's reading still going on is given a little while, then marked interrupted (#360)."""
     scheduler = app.state.backup_scheduler
     if scheduler is not None:
         scheduler.start()
     try:
         yield
     finally:
+        app.state.readings.stop()
         if scheduler is not None:
             scheduler.stop()
 
@@ -110,8 +119,9 @@ def create_app(
         resolved.ensure_current(conn)
         # Sessions past their end are also deleted on each sign-in; this catches the ones nobody came back to.
         users.purge_expired(conn, now=datetime.now(UTC))
-        # Model calls a crash left unsettled (#45): they count at their reservation, the safe side of the caps.
-        model_extraction.settle_abandoned(conn, data_dir)
+        # Model calls a crash left unsettled (#45): they count at their reservation, the safe side of the caps. First,
+        # readings a stop or a crash left going on are marked interrupted (#360), for the cook to try again.
+        model_extraction.settle_abandoned(conn, data_dir, interrupt=reading_jobs.interrupt_left_over)
     finally:
         conn.close()
     app.state.db_path = data_dir / db.DATABASE_FILENAME
@@ -130,6 +140,8 @@ def create_app(
     # Model extraction (#45): the readers there are (#442), and the one extraction allowed at a time, whichever reads.
     app.state.readers = Readers(settings)
     app.state.extraction = model_extraction.ExtractionSlot()
+    # Readings run as background jobs (#360), each holding that slot.
+    app.state.readings = reading_jobs.ReadingJobs(app.state.db_path, data_dir, app.state.extraction)
     # The cloud's cost caps (#45), read on every paid call; a local model has none.
     app.state.budget = model_budget.Budget.from_settings(settings)
     app.state.backup = BackupService(
@@ -209,6 +221,8 @@ def server_options(settings: Settings) -> dict[str, Any]:
         'port': settings.port,
         'proxy_headers': True,
         'forwarded_allow_ips': TRUSTED_PROXIES,
+        # Past it, requests still open are dropped, so the stop goes on to the reading and the backup (STOP_WAITS_S).
+        'timeout_graceful_shutdown': REQUESTS_STOP_S,
     }
     if settings.tls_cert is not None and settings.tls_key is not None:
         options['ssl_certfile'] = str(settings.tls_cert)
