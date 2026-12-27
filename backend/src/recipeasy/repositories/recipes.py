@@ -401,7 +401,7 @@ def restore_recipes(
             _write_contents(conn, _with_multiples_normalised(conn, replace(recipe, lines=lines)))
             conn.executemany(
                 'INSERT INTO step_photo (id, step_id, position, path, caption, created_at) '
-                "VALUES (?, ?, ?, ?, ?, coalesce(?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')))",
+                f'VALUES (?, ?, ?, ?, ?, coalesce(?, {db.NOW}))',
                 [
                     (
                         photo.id,
