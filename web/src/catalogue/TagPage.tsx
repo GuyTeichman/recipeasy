@@ -46,7 +46,8 @@ const NO_TAGS: TagNodeOut[] = [];
 function usageText(use: TagUsageOut | undefined, hasChildren: boolean): string {
   if (use === undefined) return '';
   // Recipes under it may well carry a tag below it.
-  if (use.recipes === 0 && use.variants === 0) return hasChildren ? 'Not used itself' : 'Not used';
+  if (use.recipes === 0 && use.variants === 0)
+    return hasChildren ? 'No recipes of its own' : 'Not used';
   return usedBy(use).join(', ');
 }
 
@@ -422,7 +423,7 @@ function KindForm({ tag, all, onDone, onError }: FormProps & { all: TagNodeOut[]
       </div>
       {kind !== 'type' && (parents.length > 0 || children.length > 0) && (
         <p className="field-hint">
-          Only type tags sit under one another. To change the kind, first{' '}
+          Only a type tag can belong to another. To change the kind, first{' '}
           {[
             parents.length > 0 &&
               `take it out from under ${listed(tagNames(parents, all))} with Move…`,
@@ -472,11 +473,11 @@ function MoveForm({ tag, all, onDone, onError }: FormProps & { all: TagNodeOut[]
       }}
     >
       <fieldset className="tag-parents">
-        <legend>Sits under</legend>
+        <legend>Belongs to</legend>
         {boxes.map((parent, index) => (
           <select
             key={index}
-            aria-label={`Sits under, tag ${index + 1} of up to ${MAX_PARENTS}`}
+            aria-label={`Belongs to, tag ${index + 1} of up to ${MAX_PARENTS}`}
             value={parent}
             onChange={(event) =>
               setEdit({

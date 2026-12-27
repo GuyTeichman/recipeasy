@@ -105,11 +105,11 @@ describe('recipe shelves', () => {
       ['Frostings 2', ['Invented mocha sponge', 'Invented ganache']],
       ['Fillings 2', ['Invented mocha sponge', 'Invented ganache']],
       ['Sauces 1', ['Invented caramel sauce']],
-      ['Untagged 1', ['Invented toast']],
+      ['No tags yet 1', ['Invented toast']],
     ]);
     // A shelf's title opens its tag's page; Untagged has none.
     expect(screen.getByRole('link', { name: 'Cakes' })).toHaveAttribute('href', '/shelves/cakes');
-    expect(screen.queryByRole('link', { name: 'Untagged' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'No tags yet' })).toBeNull();
     // A variant's card opens its page and names its base.
     const mocha = screen.getAllByRole('link', { name: /Invented mocha sponge/ })[0]!;
     expect(mocha).toHaveAttribute('href', '/recipes/sponge/variants/mocha');
@@ -175,7 +175,7 @@ describe('recipe shelves', () => {
     await waitFor(() => expect(puts()).toEqual([{ order: [], hidden: ['sauces'] }]));
     // Two more taps while that save is on its way: each shows at once, nothing more is sent yet.
     fireEvent.click(screen.getByRole('checkbox', { name: 'Show Cakes' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Show Untagged' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show No tags yet' }));
     await waitFor(() =>
       expect(shelvesShown().map(([name]) => name)).toEqual(['Frostings 2', 'Fillings 2']),
     );
@@ -228,9 +228,9 @@ describe('recipe shelves', () => {
       'GET /api/settings/shelves': () => [200, { order: [], hidden: [] }],
     });
     renderApp('/');
-    await screen.findByRole('heading', { name: /Untagged/ });
+    await screen.findByRole('heading', { name: /No tags yet/ });
     expect(shelvesShown().at(-1)).toEqual([
-      'Untagged 2',
+      'No tags yet 2',
       // As old as it was made (June), so before the toast.
       ['Invented mocha sponge', 'Invented toast'],
     ]);

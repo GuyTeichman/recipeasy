@@ -15,6 +15,7 @@ import {
 import { RecipeScatter } from '../matrix/RecipeScatter';
 import { TagFilter } from '../matrix/TagFilter';
 import { ViewSwitch } from '../shelves/ShelfParts';
+import { plural } from '../text';
 
 /**
  * Recipes on a scatter plot of complexity against duration, filtered by manual tags. A tag takes in
@@ -135,7 +136,7 @@ function MatrixResult({
   const count =
     chosenTags.length > 0
       ? `${shown.length} of ${recipes.length} recipes`
-      : `${recipes.length} recipes`;
+      : plural(recipes.length, 'recipe');
   if (shown.length === 0) {
     return (
       <>

@@ -15,7 +15,15 @@ import { PhotoPlaceholder } from '../recipe/PhotoPlaceholder';
 import { useLoadable } from '../recipe/useLoadable';
 import { filterQuery, type useTagFilter } from './hooks';
 import { isolated } from '../text';
-import { moveShelf, type Shelf, type ShelfEntry, shelfOrder, topTags, UNTAGGED } from './shelves';
+import {
+  moveShelf,
+  type Shelf,
+  type ShelfEntry,
+  shelfOrder,
+  topTags,
+  UNTAGGED,
+  UNTAGGED_NAME,
+} from './shelves';
 import { type RecipesView, saveView } from './storage';
 
 /** The tag filter, folded away until opened (open from the start while a tag is chosen). */
@@ -286,7 +294,7 @@ export function ArrangeShelves({
           </p>
           <ol className="arrange-list">
             {order.map((id, index) => {
-              const name = id === UNTAGGED ? 'Untagged' : (names.get(id) ?? '');
+              const name = id === UNTAGGED ? UNTAGGED_NAME : (names.get(id) ?? '');
               return (
                 <li key={id}>
                   <label>

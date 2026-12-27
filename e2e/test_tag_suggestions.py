@@ -42,7 +42,7 @@ def test_suggested_tags_are_reviewed_and_put_recipes_on_their_shelves(page: Page
     curd, mystery, toast = make(server, CURD), make(server, MYSTERY), make(server, TOAST)
 
     page.goto(f'{server.url}/')
-    expect(page.locator('section.shelf h2')).to_have_text(['Untagged 3'])
+    expect(page.locator('section.shelf h2')).to_have_text(['No tags yet 3'])
     page.get_by_role('link', name='Suggest tags').click()
     expect(page.get_by_text('3 recipes have no type tag.')).to_be_visible()
     expect(page.get_by_text('Nothing leaves this PC')).to_be_visible()
@@ -72,5 +72,5 @@ def test_suggested_tags_are_reviewed_and_put_recipes_on_their_shelves(page: Page
     assert tags(server, toast) == []
 
     page.get_by_role('link', name='See the shelves').click()
-    expect(page.locator('section.shelf h2')).to_have_text(['Fillings 1', 'Sauces 1', 'Untagged 1'])
+    expect(page.locator('section.shelf h2')).to_have_text(['Fillings 1', 'Sauces 1', 'No tags yet 1'])
     expect(page.locator('section.shelf').last.locator('.shelf-card-title')).to_have_text([TOAST])
