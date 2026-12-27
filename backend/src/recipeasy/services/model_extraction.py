@@ -176,11 +176,12 @@ def settle_abandoned(
 ) -> int:
     """Settle, at their reservation, the paid calls a crash left pending; how many. Only while no extraction is
     running on this data dir (the lock is free): a batch run mid-call elsewhere keeps its row to settle itself.
-    `interrupt` runs first under the same lock: the server marks its readings left going on as interrupted (#360)."""
+    `interrupt` runs first, lock or not: the server marks its readings left going on as interrupted (#360). Only the
+    server claims a reading (a batch run never does), so one left going on at its start is its own, ended."""
+    if interrupt is not None:
+        interrupt(conn)
     try:
         with locks.exclusive_file(data_dir / LOCK_FILENAME):
-            if interrupt is not None:
-                interrupt(conn)
             pdf_pages.sweep(data_dir)  # a private PDF's copy left mid-split
             return model_budget.settle_abandoned(conn)
     except locks.LockHeldError:
@@ -300,6 +301,11 @@ class Extracted:
     problem: str | None
 
 
+# Where a reading keeps what it sends, beside its replies (never a digest: those are hex).
+PLAN = '_plan'
+RetrySends = Literal['nothing', 'steps', 'original']
+
+
 class KeptReplies:
     """The replies of one background reading (#360), kept on its import as they arrive, by a digest of what was sent.
 
@@ -356,6 +362,47 @@ class KeptReplies:
         key = self.key(extractor, document)
         imports_repo.keep_reply(self._conn, self._job_id, key, stored)
         self._replies[key] = stored
+
+    @staticmethod
+    def said(extractor: Extractor, translate: bool) -> dict[str, Any]:
+        """What a retry must ask as this reading did for its kept replies to stand: reader, models, prompt."""
+        return {
+            'provider': extractor.provider,
+            'model': getattr(extractor, 'model', None),
+            'text_model': getattr(extractor, 'text_model', None),
+            'translate': translate,
+        }
+
+    def plan(self, extractor: Extractor, translate: bool, documents: list[ModelDocument]) -> None:
+        """Keep what this reading sends, once its parts are known: a retry is free only if all of it was answered."""
+        plan = {'said': self.said(extractor, translate), 'parts': [self.key(extractor, d) for d in documents]}
+        self._put_plan(plan | {'steps': False})
+
+    def steps_asked(self) -> None:
+        """Note that each draft's step-inputs question (#484) was asked: a retry from here asks nothing more."""
+        plan = self._replies.get(PLAN)
+        if isinstance(plan, dict):
+            self._put_plan(plan | {'steps': True})
+
+    def _put_plan(self, plan: dict[str, Any]) -> None:
+        try:
+            imports_repo.keep_reply(self._conn, self._job_id, PLAN, plan)
+        except Exception:  # noqa: BLE001 - only what a retry would say it costs depends on it, and says more then
+            log.exception('the plan of a reading could not be kept')
+            return
+        self._replies[PLAN] = plan
+
+    @classmethod
+    def retry_sends(cls, replies: dict[str, Any], extractor: Extractor, translate: bool) -> RetrySends:
+        """What trying a failed reading again sends now (#360): `nothing` when every reply it needs is kept, for the
+        same reader, models and prompt; `steps` when only the step-inputs question is left; `original` otherwise."""
+        plan = replies.get(PLAN)
+        if not isinstance(plan, dict) or plan.get('said') != cls.said(extractor, translate):
+            return 'original'
+        parts = plan.get('parts')
+        if not isinstance(parts, list) or not parts or not all(isinstance(replies.get(key), dict) for key in parts):
+            return 'original'
+        return 'nothing' if plan.get('steps') is True else 'steps'
 
 
 def extract_job(
@@ -423,6 +470,8 @@ def read_held(
     if _parts_by_size(extractor, document) == 1 and not (extractor.local and document.kind == 'pdf'):
         extractor.check(document)  # else each part is checked as it is split off, or read out of the PDF
     parts = _parts(extractor, document, data_dir, budget)
+    if kept is not None:
+        kept.plan(extractor, document.translate, [part.document for part in parts])
     reads: list[tuple[Part, ReadReply]] = []
     stopped: str | None = None
     for part in parts:
@@ -447,6 +496,8 @@ def read_held(
     if kept is not None:
         kept.check_running()  # a reading stopped meanwhile asks nothing more, at a cost
     drafts = [_with_step_inputs(conn, extractor, draft, job.id, budget, kept) for draft in drafts]
+    if kept is not None:
+        kept.steps_asked()
     # Cut before the transaction (the PDF worker may take a while); deleted again if nothing comes to own them.
     suggested = _suggested_photos(document, read, data_dir, job_id)
     try:

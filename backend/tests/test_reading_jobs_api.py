@@ -8,17 +8,19 @@ import sqlite3
 import threading
 import time
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 from images import encode
-from model_fakes import FakeExtractor, OnlyReader, ok, unreachable
+from model_fakes import CARD, FakeExtractor, OnlyReader, ok, recipes, unreachable
 from PIL import Image
 from reading import failed, finish, read, start
 
-from recipeasy import db
+from recipeasy import db, locks
 from recipeasy.main import create_app
-from recipeasy.services import model_extraction
+from recipeasy.repositories import imports as imports_repo
+from recipeasy.services import model_extraction, reading_jobs
 
 
 @pytest.fixture
@@ -91,7 +93,8 @@ def test_the_read_request_answers_202_at_once_and_the_reading_ends_done_with_its
 
     polled = client.get(f'/api/imports/{job["id"]}/reading').json()
     assert polled['state'] == 'done' and polled['finished_at'] is not None and polled['error'] is None
-    assert polled['reply_kept'] is False  # let go once the draft is stored
+    assert polled['retry_sends'] is None  # it did not fail
+    assert imports_repo.kept_replies(connect(data_dir), job['id']) == {}  # let go once stored
     out = client.get(f'/api/imports/{job["id"]}').json()
     assert out['draft']['title'] == 'Invented honey cake'
     assert (out['model_outcome'], out['extraction']['state']) == ('ok', 'available')
@@ -183,7 +186,7 @@ def test_a_failure_before_any_reply_is_kept_with_its_reason_and_trying_again_sen
     reading = failed(client, f'/api/imports/{job["id"]}/extract?reader=anthropic')
     assert reading['error_code'] == 'model_unreachable'
     assert reading['error'] == 'The model could not be reached; try again'
-    assert reading['reply_kept'] is False  # so trying again is a new call, at its likely cost
+    assert reading['retry_sends'] == 'original'  # so trying again is a new call, at its likely cost
     assert client.get(f'/api/imports/{job["id"]}').json()['draft'] is None  # the import as it was
     # A failed reading holds nothing: the import can be edited again.
     assert client.delete(f'/api/imports/{upload(client)["id"]}').status_code == 204
@@ -205,7 +208,7 @@ def test_a_failure_after_the_reply_arrived_keeps_it_and_trying_again_reads_it_at
 
     monkeypatch.setattr(model_extraction, 'prepare_draft', broken)
     reading = failed(client, f'/api/imports/{job["id"]}/extract?reader=anthropic')
-    assert (reading['error_code'], reading['reply_kept']) == ('failed', True)
+    assert (reading['error_code'], reading['retry_sends']) == ('failed', 'steps')  # the step question is left
     assert 'invented bug' not in reading['error']  # the server's words, never the exception's
     assert len(extractor.sent) == 1
     assert ledger(data_dir) == [READ]  # it failed before the step inputs were asked
@@ -216,7 +219,38 @@ def test_a_failure_after_the_reply_arrived_keeps_it_and_trying_again_reads_it_at
     assert again['draft']['title'] == 'Invented honey cake'
     assert len(extractor.sent) == 1  # nothing sent again
     assert ledger(data_dir) == [READ, STEPS]  # nor charged again: only the step inputs, never asked before, are
-    assert again['reading']['reply_kept'] is False
+    assert again['reading']['retry_sends'] is None
+
+
+def test_a_failure_after_every_question_was_answered_is_tried_again_for_nothing(
+    client, extractor, data_dir, monkeypatch
+):
+    job = upload(client)
+
+    def broken(*args, **kwargs):
+        raise RuntimeError('an invented bug past the step inputs')
+
+    monkeypatch.setattr(model_extraction, '_suggested_photos', broken)
+    reading = failed(client, f'/api/imports/{job["id"]}/extract?reader=anthropic')
+    assert (reading['error_code'], reading['retry_sends']) == ('failed', 'nothing')
+    assert ledger(data_dir) == [READ, STEPS]
+
+    monkeypatch.undo()
+    extractor.replies = [unreachable()]  # were the model asked again, this reading would fail
+    again = read(client, f'/api/imports/{job["id"]}/extract/retry')
+    assert again['draft']['title'] == 'Invented honey cake'
+    assert (len(extractor.sent), len(extractor.asked)) == (1, 1)  # the reading and its step question, each once
+    assert ledger(data_dir) == [READ, STEPS]  # nothing more charged
+
+
+def test_a_retry_asked_otherwise_than_the_kept_replies_says_it_sends_the_original_again(client, extractor, monkeypatch):
+    job = upload(client)
+    monkeypatch.setattr(model_extraction, '_suggested_photos', lambda *a, **k: 1 / 0)
+    assert failed(client, f'/api/imports/{job["id"]}/extract?reader=anthropic')['retry_sends'] == 'nothing'
+    assert client.put('/api/settings/translate-imports', json={'on': False}).status_code == 200
+    reading = client.get(f'/api/imports/{job["id"]}/reading').json()
+    assert reading['retry_sends'] == 'original'  # the prompt is another now: the kept replies are not its answers
+    assert client.get(f'/api/imports/{job["id"]}').json()['reading']['retry_sends'] == 'original'
 
 
 def test_a_new_reading_lets_the_kept_reply_go_and_asks_again(client, extractor, data_dir, monkeypatch):
@@ -286,7 +320,7 @@ def test_a_stop_waits_briefly_then_marks_it_interrupted_and_what_it_reads_later_
     finish(client)
     out = client.get(f'/api/imports/{job["id"]}').json()
     assert (out['draft'], out['model_outcome'], out['reading']['state']) == (None, None, 'failed')
-    assert out['reading']['reply_kept'] is True  # its reply is kept: trying again costs nothing more
+    assert out['reading']['retry_sends'] == 'steps'  # its reply is kept: only the step question is left
     assert ledger(data_dir) == [READ]  # and its cost is settled; nothing else was asked
 
 
@@ -305,6 +339,142 @@ def test_an_import_gone_mid_reading_stores_nothing_but_its_cost_is_settled(clien
     assert [row[0] for row in ledger(data_dir)] == ['ok']
     # and the slot is free for the next one
     assert read(client, f'/api/imports/{upload(client)["id"]}/extract?reader=anthropic')['draft'] is not None
+
+
+def test_a_reading_left_going_on_is_marked_interrupted_at_start_up_while_a_batch_run_holds_the_lock(
+    data_dir, extractor
+):
+    """Only the server claims readings: one left going on is its own, ended, whoever holds the lock now."""
+    with TestClient(create_app(data_dir=data_dir)) as client:
+        job = upload(client)
+    conn = connect(data_dir)
+    conn.execute(
+        "UPDATE import_job SET reading_state = 'running', reading_provider = 'anthropic', "
+        "reading_started_at = '2026-12-27T18:00:00.000Z' WHERE id = ?",
+        (job['id'],),
+    )
+    conn.close()
+    with locks.exclusive_file(data_dir / model_extraction.LOCK_FILENAME):  # a batch run, mid-call
+        app = create_app(data_dir=data_dir)
+        app.state.readers = OnlyReader(extractor)
+        with TestClient(app):
+            pass
+    assert imports_repo.get_reading(connect(data_dir), job['id']).error_code == 'interrupted'
+
+
+# ---- what goes wrong around the reading itself ----
+
+
+def test_a_failed_reading_whose_first_write_fails_is_marked_failed_by_the_second(client, extractor, monkeypatch):
+    real, calls = imports_repo.fail_reading, []
+
+    def flaky(*args, **kwargs):
+        calls.append(args[2])
+        if len(calls) == 1:
+            raise sqlite3.OperationalError('database is locked')
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(imports_repo, 'fail_reading', flaky)
+    extractor.replies = [unreachable()]
+    reading = failed(client, f'/api/imports/{upload(client)["id"]}/extract?reader=anthropic')
+    assert (reading['error_code'], calls) == ('model_unreachable', ['model_unreachable'] * 2)
+
+
+def test_a_reading_whose_end_could_not_be_written_is_ended_when_next_looked_at(
+    client, extractor, data_dir, monkeypatch
+):
+    job = upload(client)
+
+    def never(*args, **kwargs):
+        raise sqlite3.OperationalError('disk I/O error')
+
+    monkeypatch.setattr(imports_repo, 'fail_reading', never)
+    extractor.replies = [unreachable()]
+    start(client, f'/api/imports/{job["id"]}/extract?reader=anthropic')
+    finish(client)
+    assert imports_repo.get_reading(connect(data_dir), job['id']).state == 'running'  # nothing reads it
+    assert client.app.state.extraction.job_id is None  # the slot is given back all the same
+    monkeypatch.undo()
+
+    reading = client.get(f'/api/imports/{job["id"]}/reading').json()
+    assert (reading['state'], reading['error_code']) == ('failed', 'interrupted')
+    assert client.put(f'/api/imports/{job["id"]}/photo', files={'file': ('p.png', encode(
+        Image.new('RGB', (8, 8)), 'PNG'), 'image/png')}).status_code == 200  # fmt: skip
+    assert read(client, f'/api/imports/{job["id"]}/extract/retry')['draft'] is not None
+
+
+def test_a_reading_left_queued_on_the_import_page_is_ended_and_can_be_tried_again(client, extractor, monkeypatch):
+    """Its thread could not open the database: the slot is given back, and the import page ends the reading."""
+    job = upload(client)
+
+    def cannot(*args, **kwargs):
+        raise sqlite3.OperationalError('unable to open database file')
+
+    monkeypatch.setattr(reading_jobs, 'db', SimpleNamespace(connect=cannot))
+    start(client, f'/api/imports/{job["id"]}/extract?reader=anthropic')
+    finish(client)
+    assert client.app.state.extraction.job_id is None
+    monkeypatch.undo()
+    out = client.get(f'/api/imports/{job["id"]}').json()
+    assert (out['reading']['state'], out['reading']['error_code']) == ('failed', 'interrupted')
+    assert out['extraction']['state'] == 'available'
+    assert extractor.sent == []
+    assert read(client, f'/api/imports/{job["id"]}/extract/retry')['draft'] is not None
+
+
+def test_a_reading_whose_thread_cannot_start_is_undone_and_the_slot_given_back(client, extractor, monkeypatch):
+    job = upload(client)
+
+    class Unstartable(threading.Thread):
+        def start(self):
+            raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(reading_jobs, 'threading', SimpleNamespace(Thread=Unstartable))
+    with pytest.raises(RuntimeError):
+        client.post(f'/api/imports/{job["id"]}/extract?reader=anthropic')
+    assert client.app.state.extraction.job_id is None
+    reading = client.get(f'/api/imports/{job["id"]}/reading').json()
+    assert (reading['state'], reading['error_code']) == ('failed', 'failed')
+    monkeypatch.undo()
+    assert read(client, f'/api/imports/{job["id"]}/extract/retry')['draft'] is not None
+
+
+# ---- siblings, and a saved import ----
+
+
+def test_while_an_import_is_read_again_the_imports_found_in_it_cannot_be_changed(client, extractor):
+    second = CARD | {'title': 'Invented lime loaf'}
+    extractor.replies = [ok(recipes(CARD, second))]
+    job = read(client, f'/api/imports/{upload(client)["id"]}/extract?reader=anthropic')
+    [sibling] = [entry for entry in client.get('/api/imports').json() if entry['id'] != job['id']]
+    sibling = client.get(f'/api/imports/{sibling["id"]}').json()
+    assert sibling['extracted_from'] == job['id']
+
+    gate = held(extractor)
+    extractor.replies = [ok(recipes(CARD, second))]
+    start(client, f'/api/imports/{job["id"]}/extract?reader=anthropic&replace=true')
+    wait_started(extractor)
+    base = f'/api/imports/{sibling["id"]}'
+    refused = [
+        client.put(f'{base}/draft', json=sibling['draft'] | {'title': 'Invented key lime loaf'}),
+        client.delete(base),
+        client.delete(f'{base}/photo'),
+    ]
+    assert [(r.status_code, r.json()['code']) for r in refused] == [(409, 'import_reading')] * len(refused)
+    gate.set()
+    finish(client)
+    assert client.get(f'/api/imports/{job["id"]}/reading').json()['state'] == 'done'
+
+
+def test_a_saved_import_keeps_no_reply_of_a_failed_reading(client, extractor, data_dir, monkeypatch):
+    job = read(client, f'/api/imports/{upload(client)["id"]}/extract?reader=anthropic')
+    monkeypatch.setattr(model_extraction, 'prepare_draft', lambda *a, **k: 1 / 0)
+    failed(client, f'/api/imports/{job["id"]}/extract?reader=anthropic&replace=true')
+    assert imports_repo.kept_replies(connect(data_dir), job['id']) != {}
+    monkeypatch.undo()
+    saved = client.post(f'/api/imports/{job["id"]}/save', json={'title': 'Invented honey cake'})
+    assert saved.status_code == 201, saved.text
+    assert imports_repo.kept_replies(connect(data_dir), job['id']) == {}
 
 
 # ---- short transactions ----
@@ -327,3 +497,24 @@ def test_a_requests_write_held_open_while_the_job_stores_its_reply_and_both_succ
 
     assert client.get(f'/api/imports/{job["id"]}').json()['draft']['title'] == 'Invented honey cake'
     assert client.get(f'/api/imports/{other["id"]}').json()['original_name'] == 'invented-renamed.png'
+
+
+def test_the_schema_names_import_reading_on_every_write_that_answers_it(client):
+    paths = client.get('/openapi.json').json()['paths']
+    writes = [
+        ('/api/imports/{job_id}/draft', 'put'),
+        ('/api/imports/{job_id}/save', 'post'),
+        ('/api/imports/{job_id}/save-as-variant', 'post'),
+        ('/api/imports/{job_id}/save-with-base', 'post'),
+        ('/api/imports/{job_id}', 'delete'),
+        ('/api/imports/{job_id}/photo', 'put'),
+        ('/api/imports/{job_id}/photo', 'delete'),
+        ('/api/imports/{job_id}/suggested-photo/accept', 'post'),
+        ('/api/imports/{job_id}/suggested-photo', 'delete'),
+        ('/api/imports/{job_id}/step-photos/accept', 'post'),
+        ('/api/imports/{job_id}/step-photos/{photo_id}/accept', 'post'),
+        ('/api/imports/{job_id}/step-photos/{photo_id}/make-import-photo', 'post'),
+        ('/api/imports/{job_id}/step-photos/{photo_id}', 'delete'),
+    ]
+    missing = [w for w in writes if 'import_reading' not in paths[w[0]][w[1]]['responses']['409']['description']]
+    assert missing == []

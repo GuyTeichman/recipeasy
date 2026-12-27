@@ -39,7 +39,8 @@ def test_a_reading_goes_queued_running_done(conn, job_id):
     with db.transaction(conn):
         imports_repo.finish_reading(conn, job_id)
     reading = imports_repo.get_reading(conn, job_id)
-    assert (reading.state, reading.error, reading.reply_kept) == ('done', None, False)
+    assert (reading.state, reading.error) == ('done', None)
+    assert imports_repo.kept_replies(conn, job_id) == {}
     assert reading.finished_at is not None
 
 
@@ -59,7 +60,8 @@ def test_a_claim_after_one_ended_starts_afresh_and_only_a_retry_keeps_its_replie
     assert imports_repo.claim_reading(conn, job_id, 'anthropic', replace=False, retry=False)
     # Claimed afresh: its replies are let go, and its error.
     reading = imports_repo.get_reading(conn, job_id)
-    assert (reading.state, reading.error, reading.error_code, reading.reply_kept) == ('queued', None, None, False)
+    assert (reading.state, reading.error, reading.error_code) == ('queued', None, None)
+    assert imports_repo.kept_replies(conn, job_id) == {}
 
     imports_repo.start_reading(conn, job_id)
     imports_repo.keep_reply(conn, job_id, 'b' * 64, {'text': '{}'})
@@ -133,6 +135,33 @@ def test_kept_replies_are_the_same_request_only(conn, job_id):
     assert again.get(Reader(), ModelDocument('text', 'text/plain', text=document.text, translate=True)) is None
     other = type('Other', (), {'provider': 'ollama', 'model': 'invented:3b', 'text_model': None})()
     assert again.get(other, document) is None
+
+
+class Reader:
+    provider, model, text_model = 'anthropic', 'invented-model-1', None
+
+
+def test_a_retry_is_free_only_when_every_reply_it_needs_is_kept_for_the_same_reader_and_prompt(conn, job_id):
+    imports_repo.claim_reading(conn, job_id, 'anthropic', replace=False, retry=False)
+    imports_repo.start_reading(conn, job_id)
+    kept = model_extraction.KeptReplies(conn, job_id)
+    sends = model_extraction.KeptReplies.retry_sends
+    parts = [ModelDocument('pdf', 'application/pdf', data=bytes([n]) * 8, translate=True) for n in (1, 2)]
+    reply = ModelReply(text='{"recipes": []}', stop='end', model='invented-model-1')
+    assert sends(imports_repo.kept_replies(conn, job_id), Reader(), True) == 'original'  # nothing planned
+
+    kept.plan(Reader(), True, parts)
+    kept.put(Reader(), parts[0], reply)
+    assert sends(imports_repo.kept_replies(conn, job_id), Reader(), True) == 'original'  # a part not answered
+    kept.put(Reader(), parts[1], reply)
+    assert sends(imports_repo.kept_replies(conn, job_id), Reader(), True) == 'steps'  # the step question is left
+    kept.steps_asked()
+    replies = imports_repo.kept_replies(conn, job_id)
+    assert sends(replies, Reader(), True) == 'nothing'
+    # Asked otherwise now, the kept replies are not this request's: it is sent again.
+    assert sends(replies, Reader(), False) == 'original'  # translating turned off
+    other = type('Other', (), {'provider': 'anthropic', 'model': 'invented-model-2', 'text_model': None})()
+    assert sends(replies, other, True) == 'original'  # another model chosen
 
 
 @pytest.mark.parametrize(

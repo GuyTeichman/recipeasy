@@ -46,7 +46,7 @@ def test_0034_keeps_every_job_of_a_version_33_database_with_no_reading_in_progre
     with TestClient(create_app(data_dir=tmp_path)) as client:
         job = client.get(f'/api/imports/{read}').json()
         assert job['reading'] == {'state': None, 'provider': None, 'error': None, 'error_code': None,
-                                  'started_at': None, 'finished_at': None, 'reply_kept': False}  # fmt: skip
+                                  'started_at': None, 'finished_at': None, 'retry_sends': None}  # fmt: skip
         assert job['extraction']['state'] != 'running'
         edited = client.put(f'/api/imports/{read}/draft', json=job['draft'] | {'title': 'Invented lime loaf'})
         assert edited.status_code == 200, edited.text

@@ -98,21 +98,24 @@ export function readingText(local: boolean): string {
     : 'Reading with the model… this can take a minute or two.';
 }
 
-/** Said of a reading this server does not follow: a batch run on the same data. */
-export const READ_ELSEWHERE = 'Being read by a batch run…';
-
 /**
- * Beside "Try again" (#360): a reply that arrived before the failure is read again with nothing sent
- * or charged for it; else the original is sent again, at its likely cost.
+ * Beside "Try again" (#360), as the server says what it sends now (`retry_sends`): free only when
+ * every reply it needs had arrived, for the same reader, models and translating setting; with only
+ * the step-inputs question left, that is asked; else the original is sent again, at its likely cost.
  */
 export function retryText(
-  reading: Pick<ReadingOut, 'reply_kept'>,
+  reading: Pick<ReadingOut, 'retry_sends'>,
   reader: Pick<Reader, 'local'> | null,
   cost: string,
 ): string {
-  if (reading.reply_kept)
+  const local = reader === null || reader.local;
+  if (reading.retry_sends === 'nothing')
     return "Reads the model's reply again, which had arrived: nothing is sent, and it costs nothing more.";
-  if (reader === null || reader.local) return 'Reads it again on this PC.';
+  if (reading.retry_sends === 'steps')
+    return local
+      ? "Reads the model's reply again, which had arrived, and asks it what each step uses."
+      : "Reads the model's reply again, which had arrived, and asks Anthropic one short question about the steps, at a small cost.";
+  if (local) return 'Reads it again on this PC.';
   return `Sends the original to Anthropic again.${cost ? ` ${cost}` : ''}`;
 }
 

@@ -30,7 +30,6 @@ import {
   extractFailure,
   extractLabel,
   goingOn,
-  READ_ELSEWHERE,
   readingText,
   replaceQuestion,
   REPLACE_TYPED_QUESTION,
@@ -75,8 +74,13 @@ export function ModelReading({
   } | null>(null);
   // A request on its way, before the server has said it started.
   const [asking, setAsking] = useState(false);
-  // Its answer lost on the way: said only if the server shows no reading started all the same.
-  const [lost, setLost] = useState<{ message: string; reader: Reader } | null>(null);
+  // Its answer lost on the way: said only if the server shows no reading started all the same, which
+  // it tells by the reading it shows: none, or the one there was before the request (its start).
+  const [lost, setLost] = useState<{
+    message: string;
+    reader: Reader;
+    before: string | null;
+  } | null>(null);
   const going = goingOn(job.reading);
   // Followed while it goes on, here or in another window, a few columns at a time.
   const following = going || (reading && !asking);
@@ -93,7 +97,8 @@ export function ModelReading({
       setReading(false);
       if (now.state === 'done') onRead(job.id, out.model_read_at);
       else setReplaceable(false);
-      if (lost !== null && now.state === null) setRefusal({ ...lost, code: null });
+      if (lost !== null && (now.state === null || now.started_at === lost.before))
+        setRefusal({ message: lost.message, reader: lost.reader, code: null });
       setLost(null);
     }
     void Promise.all([
@@ -130,7 +135,7 @@ export function ModelReading({
     ? found.data.readers.map((reader) => forWork(reader, work))
     : defaultOnly(job);
   const again = job.draft !== null || job.draft_raw !== null;
-  // A batch run on this data dir: not a reading this server follows.
+  // The server's model is busy with this import some other way: wait, as for a reading.
   const elsewhere = extraction.state === 'running' && !going && !reading;
   const busy = asking || reading || going || elsewhere;
   const readWith = readers.find((reader) => reader.provider === job.reading.provider) ?? null;
@@ -156,7 +161,8 @@ export function ModelReading({
       if (status === undefined) {
         // No answer: it may have started all the same. Whether it did, the server says next.
         queryClient.removeQueries({ queryKey: readingKey });
-        if (reader !== null) setLost({ message: extractFailure(error), reader });
+        const before = job.reading.started_at;
+        if (reader !== null) setLost({ message: extractFailure(error), reader, before });
         return;
       }
       setReading(false);
@@ -176,7 +182,8 @@ export function ModelReading({
     );
   };
   const tryAgain = () => {
-    if (!job.reading.reply_kept && dirty && !window.confirm(REPLACE_TYPED_QUESTION)) return;
+    if (job.reading.retry_sends === 'original' && dirty && !window.confirm(REPLACE_TYPED_QUESTION))
+      return;
     void start(readWith, () => retryExtraction(job.id));
   };
   const failed = !busy && job.reading.state === 'failed' ? job.reading : null;
@@ -214,7 +221,7 @@ export function ModelReading({
           onRead={() => read(reader)}
         />
       ))}
-      <p role="status">{reading || going ? readingText(local) : elsewhere ? READ_ELSEWHERE : ''}</p>
+      <p role="status">{reading || going || elsewhere ? readingText(local) : ''}</p>
       {(reading || going) && (
         <p>
           <Elapsed since={job.reading.started_at} />{' '}
@@ -254,7 +261,11 @@ function RetryRow({
   reader: Reader | null;
   onRetry: () => void;
 }) {
-  const sends = !reading.reply_kept && reader !== null && reader.problem === null && !reader.local;
+  const sends =
+    reading.retry_sends === 'original' &&
+    reader !== null &&
+    reader.problem === null &&
+    !reader.local;
   const estimate = useEstimateExtraction(
     jobId,
     { reader: reader?.provider ?? 'anthropic' },

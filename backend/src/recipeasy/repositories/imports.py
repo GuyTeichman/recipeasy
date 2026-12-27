@@ -96,7 +96,6 @@ class Reading:
     finished_at: str | None = None
     error: str | None = None
     error_code: str | None = None
-    reply_kept: bool = False  # a reply arrived and is kept: trying again reads it, and sends nothing for it
 
     @property
     def going_on(self) -> bool:
@@ -330,7 +329,7 @@ def update_draft(
     unsaid = [i for i, step in enumerate(document.get('steps') or ()) if 'photos' not in step]
     with db.transaction(conn):
         row = _writable(conn, job_id)
-        _not_reading(row)
+        _not_reading(conn, row)
         if unsaid and row['draft'] is not None:
             _keep_stored_photos(parse_draft_text(row['draft']), draft, unsaid)
         _keep_own_photos(conn, job_id, draft)
@@ -579,7 +578,6 @@ def get_reading(conn: sqlite3.Connection, job_id: str) -> Reading:
 
 
 def _reading(row: sqlite3.Row) -> Reading:
-    replies = row['reading_replies']
     return Reading(
         state=row['reading_state'],
         provider=row['reading_provider'],
@@ -588,7 +586,6 @@ def _reading(row: sqlite3.Row) -> Reading:
         finished_at=row['reading_finished_at'],
         error=row['reading_error'],
         error_code=row['reading_error_code'],
-        reply_kept=replies is not None and replies not in ('{}', ''),
     )
 
 
@@ -698,7 +695,7 @@ def _mark_saved(conn: sqlite3.Connection, job_id: str, recipe_id: str) -> None:
     cursor = conn.execute(
         f"UPDATE import_job SET status = 'saved', recipe_id = ?, draft = NULL, draft_version = NULL, "
         f'draft_raw = NULL, draft_problem = NULL, photo = NULL, suggested_photo = NULL, suggested_photo_note = NULL, '
-        f"updated_at = {db.NOW} WHERE id = ? AND status = 'review'",
+        f"reading_replies = NULL, updated_at = {db.NOW} WHERE id = ? AND status = 'review'",
         (recipe_id, job_id),
     )
     if cursor.rowcount != 1:
@@ -924,14 +921,24 @@ def _in_review(conn: sqlite3.Connection, job_id: str) -> sqlite3.Row:
 
 def _editable(conn: sqlite3.Connection, job_id: str) -> sqlite3.Row:
     """The job's row if the cook may change it: in review, and no model reading it now (#360)."""
-    return _not_reading(_in_review(conn, job_id))
+    return _not_reading(conn, _in_review(conn, job_id))
 
 
-def _not_reading(row: sqlite3.Row) -> sqlite3.Row:
+def _not_reading(conn: sqlite3.Connection, row: sqlite3.Row) -> sqlite3.Row:
+    """The row, unless a reading goes on of it or of the import it was found in: reading that one again with
+    `replace` discards or rewrites its siblings, so they are held as it is (#360)."""
     if row['reading_state'] in READING:
         raise ImportReadingError(
             f'import {row["id"]} is being read by the model; it can be changed once the reading ends'
         )
+    parent = row['extracted_from']
+    if parent is not None:
+        found = conn.execute('SELECT reading_state FROM import_job WHERE id = ?', (parent,)).fetchone()
+        if found is not None and found[0] in READING:
+            raise ImportReadingError(
+                f'import {parent}, where import {row["id"]} was found, is being read by the model; it can be changed '
+                'once the reading ends'
+            )
     return row
 
 

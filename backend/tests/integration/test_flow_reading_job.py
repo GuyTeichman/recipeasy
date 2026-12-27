@@ -95,7 +95,8 @@ def test_a_failure_says_why_and_try_again_reads_the_reply_already_received_at_no
     start(client, f'{base}/extract?reader=anthropic')
     finish(client)
     reading = get(client, f'{base}/reading')
-    assert (reading['state'], reading['error_code'], reading['reply_kept']) == ('failed', 'model_unreachable', False)
+    assert (reading['state'], reading['error_code']) == ('failed', 'model_unreachable')
+    assert reading['retry_sends'] == 'original'
     assert reading['error'] == 'The model could not be reached; try again'
     assert get(client, base)['draft'] is None
     nothing = spent(client)
@@ -107,7 +108,7 @@ def test_a_failure_says_why_and_try_again_reads_the_reply_already_received_at_no
     start(client, f'{base}/extract/retry')
     finish(client)
     reading = get(client, f'{base}/reading')
-    assert (reading['state'], reading['error_code'], reading['reply_kept']) == ('failed', 'failed', True)
+    assert (reading['state'], reading['error_code'], reading['retry_sends']) == ('failed', 'failed', 'steps')
     paid = spent(client)
     assert paid > nothing
     assert len(extractor.sent) == 2

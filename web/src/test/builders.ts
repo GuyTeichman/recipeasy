@@ -272,5 +272,5 @@ export const NO_READING: ReadingOut = {
   error_code: null,
   started_at: null,
   finished_at: null,
-  reply_kept: false,
+  retry_sends: null,
 };

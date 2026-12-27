@@ -19,7 +19,15 @@ from pydantic import BaseModel, ConfigDict, Field
 from recipeasy import imports, photos
 from recipeasy.api.auth import Owner
 from recipeasy.api.deps import Connection, DataDir
-from recipeasy.api.errors import CONFLICT, NOT_FOUND, TOO_LARGE, UNSUPPORTED, CodedError, CodedMessage, ErrorMessage
+from recipeasy.api.errors import (
+    IMPORT_READING,
+    NOT_FOUND,
+    TOO_LARGE,
+    UNSUPPORTED,
+    CodedError,
+    CodedMessage,
+    ErrorMessage,
+)
 from recipeasy.api.model_errors import ReaderChoice, ReaderNamed, model_call_errors, reader_for
 from recipeasy.api.recipe_fields import Id
 from recipeasy.api.recipe_photos import (
@@ -163,14 +171,18 @@ class ReadingOut(BaseModel):
     )
     started_at: str | None
     finished_at: str | None = Field(description='Null while it goes on')
-    reply_kept: bool = Field(
-        description="A reply had arrived before it failed: trying again reads it again, and doesn't send the "
-        'original again for it. False: trying again sends a new request, with its likely cost'
+    retry_sends: Literal['nothing', 'steps', 'original'] | None = Field(
+        description='What trying a failed reading again sends now; null unless failed. `nothing`: every reply it '
+        'needs had arrived, for the same reader, models and translating setting, and is read again at no cost; '
+        "`steps`: the reading's reply is read again, and the step-inputs question (#484) may be asked, at its own "
+        '(small) cost; `original`: the original is sent again, at its likely cost'
     )
 
     @classmethod
-    def from_domain(cls, reading: imports_repo.Reading) -> 'ReadingOut':
-        """Describe a stored reading."""
+    def from_domain(
+        cls, reading: imports_repo.Reading, retry_sends: model_extraction.RetrySends | None = None
+    ) -> 'ReadingOut':
+        """Describe a stored reading; `retry_sends` only counts for a failed one."""
         return cls(
             state=reading.state,
             provider=reading.provider,
@@ -178,8 +190,24 @@ class ReadingOut(BaseModel):
             error_code=reading.error_code,
             started_at=reading.started_at,
             finished_at=reading.finished_at,
-            reply_kept=reading.reply_kept and reading.state == 'failed',
+            retry_sends=(retry_sends or 'original') if reading.state == 'failed' else None,
         )
+
+
+def _reading_out(request: Request, conn: Connection, job_id: str) -> 'ReadingOut':
+    """The import's reading, ended first if nothing reads it any more, with what a retry would send now."""
+    reading = request.app.state.readings.reconcile(conn, job_id)
+    if reading.state != 'failed' or reading.provider is None:
+        return ReadingOut.from_domain(reading)
+    try:
+        extractor = request.app.state.readers.get(conn, reading.provider)
+    except Exception:  # noqa: BLE001 - a reader not set up now: trying again says so; nothing kept is free then
+        extractor = None
+    sends: model_extraction.RetrySends = 'original'
+    if extractor is not None:
+        replies = imports_repo.kept_replies(conn, job_id)
+        sends = model_extraction.KeptReplies.retry_sends(replies, extractor, settings_repo.translate_imports(conn))
+    return ReadingOut.from_domain(reading, sends)
 
 
 class ReadByOut(BaseModel):
@@ -280,7 +308,11 @@ class ImportJobOut(BaseModel):
 
     @classmethod
     def from_domain(
-        cls, job: ImportJob, extraction: ExtractionOut, offered: list[OfferedRecipeOut] | None = None
+        cls,
+        job: ImportJob,
+        extraction: ExtractionOut,
+        offered: list[OfferedRecipeOut] | None = None,
+        reading: ReadingOut | None = None,
     ) -> 'ImportJobOut':
         """Describe a stored job, giving its original's URL rather than its stored path."""
         return cls(
@@ -314,7 +346,7 @@ class ImportJobOut(BaseModel):
                 translated_by=list(job.read_by.translated_by),
             ),
             extraction=extraction,
-            reading=ReadingOut.from_domain(job.reading),
+            reading=reading or ReadingOut.from_domain(job.reading),
             offered_recipes=offered or [],
             photo_url=None if job.photo is None else f'/api/imports/{job.id}/photo?v={photo_version(job.photo)}',
             suggested_photo_url=None
@@ -341,10 +373,13 @@ def _extraction(request: Request, conn: Connection, job_id: str) -> ExtractionOu
 
 def _job_out(request: Request, conn: Connection, job_id: str) -> ImportJobOut:
     # Looked at first: a reading that ends between the two must not show as ended without its draft, as a failed one.
+    reading = _reading_out(request, conn, job_id)
     extraction = _extraction(request, conn, job_id)
     job = imports_repo.get_job(conn, job_id)
+    if job.reading.state != reading.state:  # it ended between the two: as it is now
+        reading = _reading_out(request, conn, job_id)
     if job.draft is None or job.status != 'review':
-        return ImportJobOut.from_domain(job, extraction)
+        return ImportJobOut.from_domain(job, extraction, reading=reading)
     # Offers are worked out now, not kept from extraction: an import read later in a batch, or one saved since,
     # is offered as it is now (the stored offers are replaced; nothing is written).
     recipes = imports_repo.offerable_recipes(conn, besides=job_id)
@@ -352,7 +387,7 @@ def _job_out(request: Request, conn: Connection, job_id: str) -> ImportJobOut:
     titles = {(recipe.recipe_id, recipe.import_id): recipe.title for recipe in recipes}
     offered = {(offer['recipe_id'], offer['import_id']) for line in draft['lines'] for offer in line['recipe_offers']}
     out = [OfferedRecipeOut(recipe_id=key[0], import_id=key[1], title=titles[key]) for key in sorted(offered, key=str)]
-    return ImportJobOut.from_domain(dataclasses.replace(job, draft=draft), extraction, out)
+    return ImportJobOut.from_domain(dataclasses.replace(job, draft=draft), extraction, out, reading)
 
 
 class ImportSummaryOut(BaseModel):
@@ -419,7 +454,9 @@ class ImportStepPhotosAcceptIn(BaseModel):
 IMPORT_CONFLICT = {
     409: {
         'model': CodedMessage | ErrorMessage,
-        'description': '`import_changed` (its draft was stored since `updated_at`), or another conflict',
+        'description': '`import_changed` (its draft was stored since `updated_at`); `import_reading`: a model is '
+        'reading this import, or the one it was found in, and it can be changed once the reading ends; or another '
+        'conflict',
     }
 }
 
@@ -584,9 +621,9 @@ def extract_import(
 def retry_extraction(request: Request, conn: Connection, job_id: str) -> ReadingOut:
     """Try a failed reading again (#360): with the same reader and `replace` as it was asked; 202 at once.
 
-    A reply that had arrived before it failed (`reply_kept`) is read again, and nothing is sent or charged for it;
-    else the original is sent again, at its likely cost (`GET .../extract/estimate`). 409 `not_failed` if the last
-    reading did not fail.
+    The replies that had arrived before it failed are read again, and nothing is sent or charged for them; what is
+    left is sent, at its likely cost (`retry_sends` says which; `GET .../extract/estimate`). 409 `not_failed` if the
+    last reading did not fail.
     """
     reading = imports_repo.get_reading(conn, job_id)
     if reading.state != 'failed' or reading.provider is None:
@@ -613,9 +650,9 @@ def _start_reading(
 
 
 @router.get('/{job_id}/reading', dependencies=[Owner], responses=NOT_FOUND)
-def get_import_reading(conn: Connection, job_id: str) -> ReadingOut:
+def get_import_reading(request: Request, conn: Connection, job_id: str) -> ReadingOut:
     """The state of the import's reading (#360), to poll while it goes on: a few columns, nothing worked out."""
-    return ReadingOut.from_domain(imports_repo.get_reading(conn, job_id))
+    return _reading_out(request, conn, job_id)
 
 
 # ---- review ----
@@ -747,7 +784,7 @@ def save_import(conn: Connection, data_dir: DataDir, job_id: str, body: ImportSa
     return RecipeOut.from_domain(saved.recipe)
 
 
-@router.delete('/{job_id}', dependencies=[Owner], status_code=204, responses=NOT_FOUND | CONFLICT)
+@router.delete('/{job_id}', dependencies=[Owner], status_code=204, responses=NOT_FOUND | IMPORT_READING)
 def discard_import(conn: Connection, data_dir: DataDir, job_id: str) -> Response:
     """Discard an import in review: its job and its original are deleted. 409 once saved (it goes with its recipe)."""
     discarded = imports_repo.discard_job(conn, job_id)
@@ -765,7 +802,7 @@ def discard_import(conn: Connection, data_dir: DataDir, job_id: str) -> Response
 @router.put(
     '/{job_id}/photo',
     dependencies=[Owner],
-    responses=NOT_FOUND | CONFLICT | TOO_LARGE | UNSUPPORTED,
+    responses=NOT_FOUND | IMPORT_READING | TOO_LARGE | UNSUPPORTED,
     # Refuses a larger body from its Content-Length, or while it streams in, before it is stored anywhere.
     max_body_size=photos.MAX_PHOTO_BYTES + PHOTO_MULTIPART_OVERHEAD,
 )
@@ -796,7 +833,7 @@ def get_import_photo(conn: Connection, data_dir: DataDir, job_id: str, v: PhotoV
     return serve_photo(data_dir, imports_repo.get_photo(conn, job_id), f'import {job_id} has no photo', v)
 
 
-@router.delete('/{job_id}/photo', dependencies=[Owner], status_code=204, responses=NOT_FOUND | CONFLICT)
+@router.delete('/{job_id}/photo', dependencies=[Owner], status_code=204, responses=NOT_FOUND | IMPORT_READING)
 def delete_import_photo(conn: Connection, data_dir: DataDir, job_id: str) -> Response:
     """Remove the photo of an import in review and delete its file; 204 if it had none. 409 once saved."""
     previous = imports_repo.set_photo(conn, job_id, None)
@@ -819,7 +856,7 @@ def get_import_suggested_photo(
     return serve_photo(data_dir, stored, f'import {job_id} has no photo to suggest', v)
 
 
-@router.post('/{job_id}/suggested-photo/accept', dependencies=[Owner], responses=NOT_FOUND | CONFLICT)
+@router.post('/{job_id}/suggested-photo/accept', dependencies=[Owner], responses=NOT_FOUND | IMPORT_READING)
 def accept_import_suggested_photo(request: Request, conn: Connection, data_dir: DataDir, job_id: str) -> ImportJobOut:
     """Use the photo offered as the import's photo, saved with its recipe; the photo it had before is deleted.
 
@@ -831,7 +868,7 @@ def accept_import_suggested_photo(request: Request, conn: Connection, data_dir: 
     return _job_out(request, conn, job_id)
 
 
-@router.delete('/{job_id}/suggested-photo', dependencies=[Owner], status_code=204, responses=NOT_FOUND | CONFLICT)
+@router.delete('/{job_id}/suggested-photo', dependencies=[Owner], status_code=204, responses=NOT_FOUND | IMPORT_READING)
 def dismiss_import_suggested_photo(conn: Connection, data_dir: DataDir, job_id: str) -> Response:
     """Turn down the photo offered, and its note: its file is deleted. 204 if none was offered; 409 once saved."""
     previous = imports_repo.dismiss_suggested_photo(conn, job_id)
@@ -857,7 +894,7 @@ def get_import_step_photo(
     return serve_photo(data_dir, stored, f'import {job_id} has no step photo {photo_id}', v)
 
 
-@router.post('/{job_id}/step-photos/accept', dependencies=[Owner], responses=NOT_FOUND | CONFLICT)
+@router.post('/{job_id}/step-photos/accept', dependencies=[Owner], responses=NOT_FOUND | IMPORT_READING)
 def accept_import_step_photos(
     request: Request, conn: Connection, job_id: str, body: ImportStepPhotosAcceptIn
 ) -> ImportJobOut:
@@ -870,14 +907,16 @@ def accept_import_step_photos(
     return _job_out(request, conn, job_id)
 
 
-@router.post('/{job_id}/step-photos/{photo_id}/accept', dependencies=[Owner], responses=NOT_FOUND | CONFLICT)
+@router.post('/{job_id}/step-photos/{photo_id}/accept', dependencies=[Owner], responses=NOT_FOUND | IMPORT_READING)
 def accept_import_step_photo(request: Request, conn: Connection, job_id: str, photo_id: str) -> ImportJobOut:
     """Use a photo suggested for a step: it is saved with the step it is on. 404 if there is none; 409 once saved."""
     imports_repo.accept_step_photo(conn, job_id, photo_id)
     return _job_out(request, conn, job_id)
 
 
-@router.post('/{job_id}/step-photos/{photo_id}/make-import-photo', dependencies=[Owner], responses=NOT_FOUND | CONFLICT)
+@router.post(
+    '/{job_id}/step-photos/{photo_id}/make-import-photo', dependencies=[Owner], responses=NOT_FOUND | IMPORT_READING
+)
 def make_step_photo_import_photo(
     request: Request, conn: Connection, data_dir: DataDir, job_id: str, photo_id: str
 ) -> ImportJobOut:
@@ -893,7 +932,7 @@ def make_step_photo_import_photo(
 
 
 @router.delete(
-    '/{job_id}/step-photos/{photo_id}', dependencies=[Owner], status_code=204, responses=NOT_FOUND | CONFLICT
+    '/{job_id}/step-photos/{photo_id}', dependencies=[Owner], status_code=204, responses=NOT_FOUND | IMPORT_READING
 )
 def dismiss_import_step_photo(conn: Connection, data_dir: DataDir, job_id: str, photo_id: str) -> Response:
     """Turn down a photo suggested for a step, or take back one accepted: its file is deleted. 204 if it was gone

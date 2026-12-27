@@ -11,7 +11,8 @@ arrives, the drafts, the end) is short, so a request's write waits at most for o
 
 A reply is kept on the import before it is parsed: "Try again" after a failure past that point reads it again, with
 no second charge. At start-up a reading left queued or running is marked failed, as interrupted, and a stop waits
-briefly for one (`STOP_WAIT_S`) before marking it so.
+briefly for one (`STOP_WAIT_S`) before marking it so. One found going on with no thread of this server reading it (its
+end could not be written) is marked so when it is looked at (`ReadingJobs.reconcile`).
 """
 
 import logging
@@ -103,6 +104,7 @@ class ReadingJobs:
         HasDraftError as `model_extraction.check_readable` says; ExtractionRunningError while any reading runs on this
         server, or this import's; NotFailedError to `retry` one that did not fail.
         """
+        self.reconcile(conn, job_id)
         job = imports_repo.get_job(conn, job_id)
         if retry and job.reading.state != 'failed':
             raise NotFailedError(f'the last reading of import {job_id} did not fail; there is nothing to try again')
@@ -119,7 +121,13 @@ class ReadingJobs:
                 target=self._run, args=(job_id, extractor, replace, budget), name='recipeasy-reading', daemon=True
             )
             self._thread, self._job_id = thread, job_id
-            thread.start()
+            try:
+                thread.start()
+            except BaseException:
+                log.exception('import %s: its reading could not be started', job_id)
+                self._thread = self._job_id = None
+                imports_repo.fail_reading(conn, job_id, 'failed', FAILED_TEXT)  # the claim undone: tried again
+                raise
             started = True
         finally:
             if not started:
@@ -127,8 +135,10 @@ class ReadingJobs:
         return imports_repo.get_reading(conn, job_id)
 
     def _run(self, job_id: str, extractor: Extractor, replace: bool, budget: model_budget.Budget | None) -> None:
-        conn = db.connect(self._db_path)
+        conn: sqlite3.Connection | None = None
         try:
+            # Inside the try: whatever fails, the slot is given back; a reading left queued is ended by `reconcile`.
+            conn = db.connect(self._db_path)
             try:
                 with model_extraction.across_processes(self._data_dir):
                     if not imports_repo.start_reading(conn, job_id):
@@ -141,13 +151,29 @@ class ReadingJobs:
                 log.info('import %s: its reading was stopped; what it read is not stored', job_id)
             except Exception as exc:  # noqa: BLE001 - every failure is the reading's, for the cook to see
                 code, message = failure_of(exc)
-                imports_repo.fail_reading(conn, job_id, code, message)
+                _fail(conn, job_id, code, message)
             except BaseException:
-                imports_repo.fail_reading(conn, job_id, INTERRUPTED, INTERRUPTED_TEXT)
+                _fail(conn, job_id, INTERRUPTED, INTERRUPTED_TEXT)
                 raise
+        except Exception:  # noqa: BLE001 - a thread's error goes nowhere but the log
+            log.exception('import %s: its reading could not run', job_id)
         finally:
-            conn.close()
+            if conn is not None:
+                conn.close()
             self._slot.give_back()
+
+    def reconcile(self, conn: sqlite3.Connection, job_id: str) -> imports_repo.Reading:
+        """The import's reading, marked failed as interrupted first if it is said to go on but no thread of this server
+        reads it (its end could not be written, or its thread never ran). NotFoundError if there is no such import.
+
+        Only this server claims a reading, holding the extraction slot for it from before the claim until its end is
+        written, so one going on while the slot is not this import's has ended."""
+        reading = imports_repo.get_reading(conn, job_id)
+        if not reading.going_on or self._slot.job_id == job_id:
+            return reading
+        log.warning('import %s: its reading was left going on with nothing reading it; marked as interrupted', job_id)
+        imports_repo.fail_reading(conn, job_id, INTERRUPTED, INTERRUPTED_TEXT)
+        return imports_repo.get_reading(conn, job_id)
 
     def wait(self, timeout: float | None = None) -> bool:
         """Wait for the reading started last; True once none is running."""
@@ -168,6 +194,17 @@ class ReadingJobs:
             imports_repo.fail_reading(conn, self._job_id, INTERRUPTED, INTERRUPTED_TEXT)
         finally:
             conn.close()
+
+
+def _fail(conn: sqlite3.Connection, job_id: str, code: str, message: str) -> None:
+    """Mark the reading failed, trying once more if the write fails (the database busy, say); if both fail it is left
+    going on, for `ReadingJobs.reconcile` to end when it is next looked at."""
+    for attempt in (1, 2):
+        try:
+            imports_repo.fail_reading(conn, job_id, code, message)
+            return
+        except Exception:  # noqa: BLE001 - logged; the second try, or reconcile, ends it
+            log.exception('import %s: its failed reading could not be marked so (try %d of 2)', job_id, attempt)
 
 
 def interrupt_left_over(conn: sqlite3.Connection) -> int:

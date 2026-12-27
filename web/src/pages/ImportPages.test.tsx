@@ -2543,7 +2543,7 @@ describe('reading the original with a model: review of #215', () => {
     );
   });
 
-  it('says when the import is being read by a batch run, and waits for it', async () => {
+  it('waits while the model is busy with the import some other way', async () => {
     fakeApi(
       reviewRoutes(
         { 'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE] },
@@ -2551,7 +2551,9 @@ describe('reading the original with a model: review of #215', () => {
       ),
     );
     renderApp('/imports/j1');
-    expect(await screen.findByText('Being read by a batch run…')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Reading with the model… this can take a minute or two.'),
+    ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Read with Claude' })).toBeDisabled();
   });
 
@@ -2593,7 +2595,7 @@ describe('reading the original with a model: review of #215', () => {
       finished_at: '2026-12-27T18:01:00.000Z',
       error: 'The reading failed on the server; its log has the details. Try again.',
       error_code: 'failed',
-      reply_kept: true,
+      retry_sends: 'nothing',
     };
     let retried = false;
     const calls = fakeApi(
@@ -2636,6 +2638,7 @@ describe('reading the original with a model: review of #215', () => {
       finished_at: '2026-12-27T18:01:00.000Z',
       error: 'The model could not be reached; try again',
       error_code: 'model_unreachable',
+      retry_sends: 'original',
     };
     fakeApi(
       reviewRoutes(
@@ -2839,7 +2842,7 @@ describe('choosing the reader (#442)', () => {
   }, 12_000);
 
   /** The connection drops in a reading; the import is then as `after` says, once the server answers. */
-  function dropped(after: () => ImportJobOut | null) {
+  function dropped(after: () => ImportJobOut | null, before: ImportJobOut = photoJob()) {
     let sent = false;
     return fakeApi(
       reviewRoutes(
@@ -2851,17 +2854,17 @@ describe('choosing the reader (#442)', () => {
             throw new TypeError('connection lost');
           },
           'GET /api/imports/j1': () => {
-            const job = sent ? after() : photoJob();
+            const job = sent ? after() : before;
             if (job === null) throw new TypeError('no answer');
             return [200, job];
           },
           'GET /api/imports/j1/reading': () => {
-            const job = sent ? after() : photoJob();
+            const job = sent ? after() : before;
             if (job === null) throw new TypeError('no answer');
             return [200, job.reading];
           },
         },
-        photoJob(),
+        before,
       ),
     );
   }
@@ -2898,6 +2901,27 @@ describe('choosing the reader (#442)', () => {
     fireEvent.change(title(), { target: { value: 'Typed before' } });
     await pressRead();
     await waitFor(() => expect(title()).toHaveValue('Invented honey cake'));
+  });
+
+  it('never shows an older failure as the one of a request whose answer was lost', async () => {
+    const older = photoJob({
+      reading: {
+        ...RUNNING,
+        provider: 'ollama',
+        state: 'failed',
+        finished_at: '2026-12-27T18:01:00.000Z',
+        error: 'An older invented failure',
+        error_code: 'model_unreachable',
+        retry_sends: 'original',
+      },
+    });
+    dropped(() => older, older); // the request never reached the server: the reading is the one before
+    renderApp('/imports/j1');
+    expect(await screen.findByRole('alert')).toHaveTextContent('An older invented failure.');
+    await pressRead();
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/^Could not read it/));
+    expect(screen.getByRole('alert')).not.toHaveTextContent('An older invented failure');
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 
   it('says it could not be read once the server shows that no reading went on', async () => {

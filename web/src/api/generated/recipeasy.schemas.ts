@@ -1554,6 +1554,18 @@ export const ReadingOutProvider = {
 } as const;
 
 /**
+ * What trying a failed reading again sends now; null unless failed. `nothing`: every reply it needs had arrived, for the same reader, models and translating setting, and is read again at no cost; `steps`: the reading's reply is read again, and the step-inputs question (#484) may be asked, at its own (small) cost; `original`: the original is sent again, at its likely cost
+ */
+export type ReadingOutRetrySends =
+  (typeof ReadingOutRetrySends)[keyof typeof ReadingOutRetrySends] | null;
+
+export const ReadingOutRetrySends = {
+  nothing: 'nothing',
+  steps: 'steps',
+  original: 'original',
+} as const;
+
+/**
  * A model's reading of the import, run as a background job (#360): poll `GET .../reading` while it goes on.
  */
 export interface ReadingOut {
@@ -1568,8 +1580,8 @@ export interface ReadingOut {
   started_at: string | null;
   /** Null while it goes on */
   finished_at: string | null;
-  /** A reply had arrived before it failed: trying again reads it again, and doesn't send the original again for it. False: trying again sends a new request, with its likely cost */
-  reply_kept: boolean;
+  /** What trying a failed reading again sends now; null unless failed. `nothing`: every reply it needs had arrived, for the same reader, models and translating setting, and is read again at no cost; `steps`: the reading's reply is read again, and the step-inputs question (#484) may be asked, at its own (small) cost; `original`: the original is sent again, at its likely cost */
+  retry_sends: ReadingOutRetrySends;
 }
 
 /**

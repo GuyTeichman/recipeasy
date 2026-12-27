@@ -55,6 +55,16 @@ class CodedMessage(BaseModel):
     code: str
 
 
+# What a write to an import answers while a model reads it (#360).
+IMPORT_READING = {
+    409: {
+        'model': CodedMessage | ErrorMessage,
+        'description': '`import_reading`: a model is reading this import, or the one it was found in; it can be '
+        'changed once the reading ends. No code: the import is saved, or another conflict',
+    }
+}
+
+
 class CodedError(Exception):
     """An HTTP error with a machine-readable `code` beside its message, and any headers (Retry-After)."""
 

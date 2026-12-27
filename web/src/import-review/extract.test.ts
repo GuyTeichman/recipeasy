@@ -126,11 +126,19 @@ describe('a reading run on the server (#360)', () => {
   });
 
   it('says what trying again sends, and what it may cost', () => {
-    const kept = { reply_kept: true };
+    const kept = { retry_sends: 'nothing' } as const;
     expect(retryText(kept, CLAUDE, 'About $0.02.')).toBe(
       "Reads the model's reply again, which had arrived: nothing is sent, and it costs nothing more.",
     );
-    const none = { reply_kept: false };
+    // Only the step-inputs question left: never promised free.
+    const steps = { retry_sends: 'steps' } as const;
+    expect(retryText(steps, CLAUDE, 'About $0.02.')).toBe(
+      "Reads the model's reply again, which had arrived, and asks Anthropic one short question about the steps, at a small cost.",
+    );
+    expect(retryText(steps, LOCAL, '')).toBe(
+      "Reads the model's reply again, which had arrived, and asks it what each step uses.",
+    );
+    const none = { retry_sends: 'original' } as const;
     expect(retryText(none, CLAUDE, 'About $0.02.')).toBe(
       'Sends the original to Anthropic again. About $0.02.',
     );
