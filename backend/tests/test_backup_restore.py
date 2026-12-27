@@ -280,6 +280,25 @@ def test_a_photo_harmed_after_it_is_copied_fails_the_test_restore(
     assert sorted(path.name for path in backup_dir.iterdir()) == ['.recipeasy-backup.lock']  # nothing kept
 
 
+def test_the_snapshot_database_is_read_only_where_a_backup_names_its_files(library, data_dir, backup_dir):
+    # _referenced and _name_missing read the copy that the manifest hashes, so they must not be able to write it.
+    gone = stored_photo(data_dir, library['recipe_id'])
+    assert service(data_dir, backup_dir).run() is True
+    copy = backup_dir / latest(backup_dir) / db.DATABASE_FILENAME
+    before = hashlib.sha256(copy.read_bytes()).hexdigest()
+
+    assert gone in backup._referenced(copy)
+    (named,) = backup._name_missing(copy, [gone])
+    assert (named.what, named.id, named.title) == ('the photo of recipe', library['recipe_id'], 'Invented shortbread')
+    conn = backup._read_only(copy)
+    try:
+        with pytest.raises(sqlite3.OperationalError, match='readonly'):
+            conn.execute("INSERT INTO setting (key, value) VALUES ('invented', 'x')")
+    finally:
+        conn.close()
+    assert hashlib.sha256(copy.read_bytes()).hexdigest() == before
+
+
 # ---- restoring ----
 
 

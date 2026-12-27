@@ -389,7 +389,7 @@ def _make_snapshot(data_dir: Path, backup_dir: Path, database: Path, *, now: dat
 
 def _name_missing(database: Path, missing: list[str]) -> tuple[MissingFile, ...]:
     """What uses each missing file, read from the backup's copy of the database."""
-    conn = sqlite3.connect(database)
+    conn = _read_only(database)
     try:
         return tuple(used_by(conn, path) for path in missing)
     finally:
@@ -528,11 +528,16 @@ def _check_integrity(conn: sqlite3.Connection, what: str) -> None:
 
 def _referenced(database: Path) -> set[str]:
     """The photo and original files a database copy refers to, of the shape the app writes."""
-    conn = sqlite3.connect(database)
+    conn = _read_only(database)
     try:
         return _referenced_paths(conn)
     finally:
         conn.close()
+
+
+def _read_only(database: Path) -> sqlite3.Connection:
+    """Open a snapshot's database copy read-only: nothing done through it can change the hash it is listed with."""
+    return sqlite3.connect(f'{Path(database).resolve().as_uri()}?mode=ro', uri=True)
 
 
 def _referenced_paths(conn: sqlite3.Connection) -> set[str]:
