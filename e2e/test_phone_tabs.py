@@ -124,6 +124,7 @@ def test_moving_between_places_with_the_tab_bar_and_putting_off_the_backup_notic
     # The shopping list's last line scrolls clear of the bar.
     page.goto(f'{server.url}/shopping-list?r={recipe}')
     expect(heading).to_have_text('Shopping list')
+    wait_for_the_whole_list(page)
     page.mouse.wheel(0, 20_000)
     page.wait_for_function('window.scrollY + innerHeight >= document.documentElement.scrollHeight - 1')
     last = page.locator('main p').last
@@ -133,6 +134,14 @@ def test_moving_between_places_with_the_tab_bar_and_putting_off_the_backup_notic
     # On paper there is no tab bar: the header's links stay in their row.
     page.emulate_media(media='print')
     assert page.locator('.app-nav').evaluate('nav => getComputedStyle(nav).position') == 'static'
+
+
+def wait_for_the_whole_list(page: Page) -> None:
+    """Wait until the long shopping list is drawn: on a slow runner the page can still be filling in after its heading
+    shows, and a scroll, a measurement or a focus then lands on a page that is about to change."""
+    page.wait_for_function(
+        "document.querySelectorAll('main a[href], main button:not([disabled]), main input:not([disabled])').length > 20"
+    )
 
 
 def long_recipe(api) -> str:
@@ -149,12 +158,8 @@ def test_tabbing_down_a_long_list_keeps_the_focus_above_the_tab_bar(page: Page, 
     page.goto(f'{server.url}/shopping-list?r={recipe}')
     expect(page.get_by_role('heading', level=1)).to_have_text('Shopping list')
     top_of_bar = box(page.get_by_role('navigation', name='Main'))['y']
-    # Wait for the whole list before focusing: on a slow runner the page can still be filling in, and a re-render
-    # then drops the focus to the body after a tab or two, ending the walk early.
-    page.wait_for_function(
-        "document.querySelectorAll('main a[href], main button:not([disabled]), main input:not([disabled])').length > 20"
-    )
-    page.wait_for_load_state('networkidle')
+    # Before focusing: a re-render while the list fills in drops the focus to the body, ending the walk early.
+    wait_for_the_whole_list(page)
     page.locator('main a').first.focus()
     seen = 0
     # Down the page to its end, where the focus leaves the page.
@@ -177,6 +182,7 @@ def test_large_text_on_a_small_phone(page: Page, server):
     )
     page.goto(f'{server.url}/shopping-list?r={recipe}')
     expect(page.get_by_role('heading', level=1)).to_have_text('Shopping list')
+    wait_for_the_whole_list(page)
     settings = box(page.get_by_role('button', name='Settings', exact=True))
     assert settings['x'] + settings['width'] <= 320
     # The header and the bar fit the screen (the list's own controls are another matter).
