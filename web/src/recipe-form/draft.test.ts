@@ -1092,6 +1092,13 @@ describe('textLengthProblems', () => {
       steps: [{ ...emptyStep(), key: 's1', text: 'w'.repeat(5001) }],
     });
     expect(textLengthProblems(stored, stored)).toEqual({});
+    // The spaces around a stored text are no change: the form trims what it sends.
+    const trimmed = { ...stored, steps: [{ ...stored.steps[0]!, text: ` ${'w'.repeat(5001)}` }] };
+    const withNewline = {
+      ...stored,
+      steps: [{ ...stored.steps[0]!, text: `${'w'.repeat(5001)}\n` }],
+    };
+    expect(textLengthProblems(trimmed, withNewline)).toEqual({});
     // Moved to a new place, the step is still as stored.
     const moved = {
       ...stored,

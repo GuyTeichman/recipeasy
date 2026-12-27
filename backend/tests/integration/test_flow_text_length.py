@@ -192,10 +192,10 @@ def frozen(tmp_path):
     buttercream = next(recipe for recipe in document['recipes'] if recipe['id'] == BUTTERCREAM)
     buttercream['title'] = LONG
     buttercream['description'] = words(5001)
-    buttercream['steps'][0]['text'] = words(5001)
+    buttercream['steps'][0]['text'] = words(5001) + '\n'  # the web form trims it when it sends it back
     buttercream['lines'][0]['prep_note'] = words(501)
     hazelnut = document['variants'][0]
-    hazelnut['operations'][0]['line']['prep_note'] = words(501)
+    hazelnut['operations'][0]['line']['prep_note'] = words(501) + '\n'
     hazelnut['operations'].append(
         {'op': 'add_step', 'after_step_id': None, 'step': {'id': SECOND_STEP, 'text': words(5002)}}
     )
@@ -216,22 +216,29 @@ def test_free_text_stored_before_its_cap_imports_whole_and_must_be_shortened_onl
     assert (recipe['title'], recipe['description'], recipe['steps'][0]['text'], recipe['lines'][0]['prep_note']) == (
         LONG,
         words(5001),
-        words(5001),
+        words(5001) + '\n',
         words(501),
     )
     variant_path = f'{path}/variants/{HAZELNUT}'
     variant = get(client, variant_path)
     shown = get(client, f'{variant_path}/resolved')
-    assert [len(step['text']) for step in shown['steps']] == [5002, 5001, len('Beat in half the sugar.')]
-    assert shown['lines'][0]['prep_note'] == words(501)
+    assert [len(step['text']) for step in shown['steps']] == [
+        5002,
+        5002,
+        len('Beat in half the sugar.'),
+    ]  # 5,001 and its newline
+    assert shown['lines'][0]['prep_note'] == words(501) + '\n'
 
-    # An edit leaving them as they are saves them whole; nothing is cut.
-    recipe = put(client, path, replace_body(recipe, notes='Invented note.'))
+    # An edit leaving them as they are saves them whole, as the form sends them (trimmed); nothing is cut.
+    body = replace_body(recipe, notes='Invented note.')
+    body['steps'][0]['text'] = body['steps'][0]['text'].strip()
+    recipe = put(client, path, body)
     assert (recipe['notes'], recipe['description'], recipe['steps'][0]['text']) == (
         'Invented note.',
         words(5001),
         words(5001),
     )
+    variant['operations'][0]['line']['prep_note'] = words(501)  # trimmed, as the variant editor sends it
     kept = put(client, variant_path, {'name': 'Hazelnut', 'operations': variant['operations'], 'source': 'An aunt'})
     assert (kept['source'], kept['operations']) == ('An aunt', variant['operations'])
 

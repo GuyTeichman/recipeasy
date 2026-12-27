@@ -366,6 +366,13 @@ def test_the_spaces_around_a_step_do_not_count_and_letters_are_counted_one_each(
     validate_recipe(Recipe(id='r1', title='Fig loaf', steps=(replace(STEP, text='\n ' + 'ע' * 5000 + ' \n'),)))
 
 
+def test_a_long_text_stored_with_spaces_around_it_is_as_stored_once_the_form_trims_them():
+    before = Recipe(
+        id='r1', title='Fig loaf', notes='n' * 10_001 + '\n', steps=(replace(STEP, text='w' * 5001 + '\n'),)
+    )
+    validate_recipe(replace(before, notes='n' * 10_001, steps=(replace(STEP, text=' ' + 'w' * 5001),)), before=before)
+
+
 def test_a_long_step_moved_to_another_place_is_still_as_stored():
     long = replace(STEP, text='w' * 5001)
     before = Recipe(id='r1', title='Fig loaf', steps=(long,))

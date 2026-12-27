@@ -504,11 +504,13 @@ def check_text_length(
 ) -> None:
     """Refuse `text` of more than `cap` characters, the spaces around it aside, unless it is one of `kept`: as stored.
 
-    Nothing is cut to fit: the error names the field and the cap, for the cook to shorten it.
+    Compared without the spaces around them too: the web form trims what it sends, so a stored step ending in a
+    newline comes back without it, unchanged. Nothing is cut to fit: the error names the field and the cap, for the
+    cook to shorten it.
     """
-    if text is None or text in kept:
+    if text is None:
         return
-    if (length := len(text.strip())) > cap:
+    if (length := len(text.strip())) > cap and text.strip() not in {old.strip() for old in kept if old is not None}:
         raise InvalidFieldError(loc, f'at most {cap:,} characters for {name}, and this is {length:,}: shorten it')
 
 

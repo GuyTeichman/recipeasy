@@ -128,7 +128,8 @@ export const MAX_STEP_TEXT = 5000;
 
 /**
  * Why `text` is too long for its field, as the server says it; null if it is not, or is one of the
- * `kept` (stored) values. Characters are counted as the server counts them, without the spaces around.
+ * `kept` (stored) values. Characters are counted as the server counts them, and values compared as it
+ * compares them, without the spaces around: a stored step ending in a newline is sent back trimmed.
  */
 export function lengthProblem(
   text: string | null | undefined,
@@ -136,9 +137,10 @@ export function lengthProblem(
   name: string,
   kept: ReadonlySet<string | null | undefined> = new Set(),
 ): string | null {
-  if (text === null || text === undefined || kept.has(text)) return null;
+  if (text === null || text === undefined) return null;
   const length = [...text.trim()].length;
-  return length > cap
+  const stored = [...kept].some((old) => old?.trim() === text.trim());
+  return length > cap && !stored
     ? `At most ${cap.toLocaleString('en')} characters for ${name}, and this is ${length.toLocaleString('en')}: shorten it.`
     : null;
 }
