@@ -21,12 +21,13 @@ repos:
         types_or: [python, pyi]
         require_serial: true
       # The type checker (#372), from the same locked environment; its settings are in backend/pyproject.toml. It
-      # checks the whole backend, not the files staged: a change to one module can break another's types.
+      # checks the whole backend, not the files staged: a change to one module can break another's types, and a change
+      # to its settings or to a locked dependency's version can change what it reports.
       - id: pyright
         name: pyright (locked version)
         language: system
         entry: uv run --project backend --locked pyright --project backend
-        types_or: [python, pyi]
+        files: ^backend/(.*\.pyi?|pyproject\.toml|uv\.lock)$
         pass_filenames: false
         require_serial: true
   - repo: https://github.com/pre-commit/pre-commit-hooks
