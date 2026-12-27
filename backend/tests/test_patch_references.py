@@ -331,11 +331,14 @@ def test_a_weight_change_stranding_a_patch_switching_to_the_variant_names_it(con
     assert "variant 'Switched' of 'Bun'" in str(error.value)
 
 
-def test_a_yield_change_stranding_an_unreadable_patch_s_amount_line_is_refused(conn):
+def test_a_yield_change_does_not_check_an_amount_in_a_patch_this_version_cannot_read(conn):
+    # The one answer #367 changed. The SQL read a newer format's operations as if they were v1's and refused this
+    # change for a v1-shaped line of 200 g. `patch_refs` reads only what this version can: a newer format's layout is
+    # unknown, so its amounts are not checked (the variant cannot be resolved here anyway), while its deletes stay
+    # refused (the tests above).
     curd = grams_curd(conn)
     sponge = create_recipe(conn, 'Sponge')
     future = create_variant(conn, sponge, 'Future')
     from_the_future(conn, future, add_line(quantity_text='200', quantity=200, unit='g', sub_recipe_id=curd.id))
-    with pytest.raises(InUseError) as error:
-        recipe_repo.update_recipe(conn, replace(curd, yield_quantity=4, yield_unit='pieces'), minted_ids=())
-    assert "variant 'Future' of 'Sponge'" in str(error.value)
+    saved = recipe_repo.update_recipe(conn, replace(curd, yield_quantity=4, yield_unit='pieces'), minted_ids=()).recipe
+    assert (saved.yield_quantity, saved.yield_unit) == (4, 'pieces')

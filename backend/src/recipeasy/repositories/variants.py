@@ -204,12 +204,12 @@ def delete_variant(conn: sqlite3.Connection, variant_id: str, *, base_recipe_id:
                 f'variant {variant["name"]!r} of {base_title!r} is used by {names}; '
                 'switch them to another variant first'
             )
-        switchers = patch_uses.variants_switching_to(conn, variant_id)
+        switchers = patch_uses.variants_using(conn, 'variant', variant_id)
         if switchers and _readable(variant):
             # Their switch would go stale with no save to mark them: refused, like the other uses of a patch.
             base_title = _base_title(conn, variant['base_recipe_id'])
             raise InUseError(patch_uses.in_use_message(f'variant {variant["name"]!r} of {base_title!r}', switchers))
-        switcher_ids = patch_uses.variant_ids_switching_to(conn, variant_id)
+        switcher_ids = patch_uses.variant_ids_using(conn, 'variant', variant_id)
         conn.execute('DELETE FROM variant WHERE id = ?', (variant_id,))
         variant_review.recheck_variant_ids(conn, switcher_ids)
         resolved.rebuild_all(conn)

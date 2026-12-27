@@ -135,8 +135,15 @@ function. Some deletes are refused (409, naming what still uses the thing):
   stale with no save to mark that variant);
 - a recipe or ingredient that a variant's line body uses. That use is found with `json_each` over
   `operations`, so a new format version that moves these fields must update that query too.
+  *(Note, 2026-12-27: since #367 no query reads the fields of a patch. `patch.patch_refs` is the one place that says where a
+  patch names an ingredient, sub-recipe, variant or tag (`patch.REFERENCES`); the delete refusals, the cycle check,
+  the sub-recipe amount checks and the tag repository load the patches and ask it. A test sorts every id field of
+  every operation into a reference or a place in the base, so a new operation or format version is caught there.
+  A stored patch is read for its references one operation at a time (`patch.parse_leniently`): one this version
+  cannot read hides nothing of the rest, and every id in it counts as a use for a delete and as an edge for the cycle
+  check, but asks for no amount the yield checks could test.)*
 
 A sub-recipe's yield change that strands a patch's amount line is refused too, naming the variant, and so
-is removing the measured weight such a line's amount relies on. These
-queries read each element through the parent array, so a malformed element gives NULL instead of failing. A line's variant must belong to the line's sub-recipe. `ADD COLUMN` cannot add a composite
+is removing the measured weight such a line's amount relies on. A
+malformed element never fails these checks (see the note above). A line's variant must belong to the line's sub-recipe. `ADD COLUMN` cannot add a composite
 foreign key, so triggers in 0005 enforce this, and the repository checks it first to name the field.

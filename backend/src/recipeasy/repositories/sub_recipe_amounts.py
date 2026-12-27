@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from recipeasy.domain.errors import InUseError, InvalidFieldError
-from recipeasy.domain.patch import Operation, meta_overrides, parse_operations
+from recipeasy.domain.patch import AddLine, Operation, ReplaceLine, SwitchSubVariant, meta_overrides, parse_operations
 from recipeasy.domain.ranges import plain_number
 from recipeasy.domain.recipe import ExtraYield, IngredientLine, Recipe, takes_multiple
 from recipeasy.domain.scaling import (
@@ -23,6 +23,7 @@ from recipeasy.domain.scaling import (
     sub_recipe_factor,
     takes_measured_weight,
 )
+from recipeasy.repositories import patch_uses
 
 ExtraPairs = tuple[tuple[float, str], ...]
 
@@ -97,19 +98,12 @@ class _AmountUser:
     variant_id: str | None
 
 
-# A patch's switch_sub_variant, with the stored line it switches (its amount) and the variant it switches to.
-# Elements are read through the parent array, so one that is no object gives NULLs.
-_SWITCHES = """
-SELECT v.name, b.title, l.quantity, l.unit, l.sub_recipe_id,
-       json_extract(v.operations, o.fullkey || '.variant_id') AS switch_to
-FROM variant v JOIN recipe b ON b.id = v.base_recipe_id, json_each(v.operations) AS o
-JOIN ingredient_line l ON l.id = json_extract(v.operations, o.fullkey || '.line_id')
-WHERE json_extract(v.operations, o.fullkey || '.op') = 'switch_sub_variant'
-"""
-
-
 def _amount_users(conn: sqlite3.Connection, recipe_id: str) -> list[_AmountUser]:
-    """Every line asking for an amount of the recipe `recipe_id`, of any of its variants or of itself."""
+    """Every line asking for an amount of the recipe `recipe_id`, of any of its variants or of itself.
+
+    A patch's references are those `patch_refs` reports; an operation this version cannot read asks for no amount
+    that could be checked.
+    """
     users = [
         _AmountUser(repr(row['title']), False, row['quantity'], row['unit'], row['sub_recipe_variant_id'])
         for row in conn.execute(
@@ -119,24 +113,24 @@ def _amount_users(conn: sqlite3.Connection, recipe_id: str) -> list[_AmountUser]
         )
     ]
     # Patch line bodies name no variant: a patch chooses one only with switch_sub_variant.
-    users += [
-        _AmountUser(f'variant {row["name"]!r} of {row["title"]!r}', True, row['quantity'], row['unit'], None)
-        for row in conn.execute(
-            'SELECT v.name, b.title, '
-            "json_extract(v.operations, o.fullkey || '.line.quantity') AS quantity, "
-            "json_extract(v.operations, o.fullkey || '.line.unit') AS unit "
-            'FROM variant v JOIN recipe b ON b.id = v.base_recipe_id, json_each(v.operations) AS o '
-            "WHERE json_extract(v.operations, o.fullkey || '.op') IN ('add_line', 'replace_line') "
-            "AND json_extract(v.operations, o.fullkey || '.line.sub_recipe_id') = ?",
-            (recipe_id,),
-        )
-    ]
-    users += [
-        _AmountUser(
-            f'variant {row["name"]!r} of {row["title"]!r}', True, row['quantity'], row['unit'], row['switch_to']
-        )
-        for row in conn.execute(f'{_SWITCHES} AND l.sub_recipe_id = ?', (recipe_id,))
-    ]
+    for patch in patch_uses.stored_patches(conn, [recipe_id]):
+        for ref in patch.refs:
+            # A sub-recipe sits only in a line body (`patch.REFERENCES`).
+            in_body = isinstance(ref.operation, AddLine | ReplaceLine)
+            if ref.kind == 'sub_recipe' and ref.target_id == recipe_id and in_body:
+                line = ref.operation.line
+                users.append(_AmountUser(_in_variant(patch), True, line.quantity, line.unit, None))
+    # A switch of a stored line taking the recipe asks for that line's amount, of the variant switched to.
+    lines = {
+        row['id']: row
+        for row in conn.execute('SELECT id, quantity, unit FROM ingredient_line WHERE sub_recipe_id = ?', (recipe_id,))
+    }
+    for patch in patch_uses.stored_patches(conn, lines) if lines else ():
+        for op in patch.operations:
+            if isinstance(op, SwitchSubVariant) and op.line_id in lines:
+                switched = lines[op.line_id]
+                user = _AmountUser(_in_variant(patch), True, switched['quantity'], switched['unit'], op.variant_id)
+                users.append(user)
     return users
 
 
@@ -150,13 +144,20 @@ def _variant_users(conn: sqlite3.Connection, variant_id: str) -> list[_AmountUse
             (variant_id,),
         )
     ]
-    users += [
-        _AmountUser(f'variant {row["name"]!r} of {row["title"]!r}', True, row['quantity'], row['unit'], variant_id)
-        for row in conn.execute(
-            f"{_SWITCHES} AND json_extract(v.operations, o.fullkey || '.variant_id') = ?", (variant_id,)
-        )
-    ]
+    for patch in patch_uses.stored_patches(conn, [variant_id]):
+        for ref in patch.refs:
+            # A variant sits only in a switch (`patch.REFERENCES`).
+            if ref.kind == 'variant' and ref.target_id == variant_id and isinstance(ref.operation, SwitchSubVariant):
+                row = conn.execute(
+                    'SELECT quantity, unit FROM ingredient_line WHERE id = ?', (ref.operation.line_id,)
+                ).fetchone()
+                if row is not None:  # a switch of a line that is gone asks for nothing
+                    users.append(_AmountUser(_in_variant(patch), True, row['quantity'], row['unit'], variant_id))
     return users
+
+
+def _in_variant(patch: patch_uses.StoredPatch) -> str:
+    return f'variant {patch.name!r} of {patch.base_title!r}'
 
 
 @dataclass(frozen=True)
