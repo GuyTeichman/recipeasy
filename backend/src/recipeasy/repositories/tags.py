@@ -34,7 +34,7 @@ from recipeasy.domain.patch import FORMAT_VERSION, AddTag, Operation, RemoveTag,
 from recipeasy.domain.tag_hierarchy import DroppedLink, check_kind, check_parents, merge_links, reattach_children
 from recipeasy.domain.variant import Variant
 from recipeasy.repositories import resolved, variants
-from recipeasy.starter_tags import STARTER_TAGS
+from recipeasy.starter_tags import BATCHES, StarterBatch
 
 _NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
 
@@ -229,16 +229,18 @@ def delete_tag(conn: sqlite3.Connection, tag_id: str) -> None:
         resolved.rebuild_all(conn)
 
 
-def seed_starter_tags(conn: sqlite3.Connection) -> None:
-    """Migration 0029's seed, by its rule: the starter tags whose id and name are free, and the links among them.
+def seed_starter_tags(conn: sqlite3.Connection, batch: StarterBatch) -> None:
+    """A batch's migration seed (0029, 0033), by its rule: its tags whose id and name are free, and their links.
 
-    A starter tag whose name (by name key) any tag has already is skipped, never merged, renamed or retyped, and a
-    link is made only between two starter tags this adds, so none touches a tag of the cook's. Run again, it adds
-    nothing: every starter tag is then there by id, or skipped. For the import's seed catch-up.
+    A starter tag whose name (by name key) any tag has already is skipped, never merged, renamed or retyped. A link
+    is made only between tags this adds, or between one of them and a starter tag of an earlier batch still as
+    seeded (its id, name and type kind), so none touches a tag of the cook's; and only where the hierarchy's caps
+    allow it, else that tag goes without the parent. Run again, it adds nothing: every starter tag is then there by
+    id, or skipped. For the import's seed catch-up.
     """
     with db.transaction(conn):
         added: set[str] = set()
-        for entry in STARTER_TAGS:
+        for entry in batch.tags:
             key = name_key(entry.name)
             if conn.execute('SELECT 1 FROM tag WHERE id = ? OR name_key = ?', (entry.id, key)).fetchone():
                 continue
@@ -246,15 +248,24 @@ def seed_starter_tags(conn: sqlite3.Connection) -> None:
                 "INSERT INTO tag (id, name, name_key, kind) VALUES (?, ?, ?, 'type')", (entry.id, entry.name, key)
             )
             added.add(entry.key)
-        ids = {entry.key: entry.id for entry in STARTER_TAGS}
-        restore_links(
-            conn,
-            {
-                entry.id: [ids[parent] for parent in entry.parents if parent in added]
-                for entry in STARTER_TAGS
-                if entry.key in added
-            },
-        )
+        stored = _all_tags(conn)
+        earlier = [entry for before in BATCHES[: BATCHES.index(batch)] for entry in before.tags]
+        usable = {entry.key: entry.id for entry in batch.tags if entry.key in added} | {
+            entry.key: entry.id for entry in earlier if stored.get(entry.id) == Tag(entry.id, entry.name, 'type')
+        }
+        wanted = [(entry.key, parent) for entry in batch.tags for parent in entry.parents] + list(batch.links)
+        current = {child: list(parents) for child, parents in links(conn).items()}
+        for child, parent in wanted:
+            if child not in usable or parent not in usable:
+                continue
+            child_id, parent_id = usable[child], usable[parent]
+            parents = [*current.get(child_id, ()), parent_id]
+            try:
+                check_parents(stored[child_id], parents, current, stored)
+            except InvalidFieldError:
+                continue  # no room for this parent (3 already, or a path too deep): the tag goes without it
+            restore_links(conn, {child_id: [parent_id]})
+            current[child_id] = parents
 
 
 def _raise_revisions(conn: sqlite3.Connection, tag_id: str) -> None:

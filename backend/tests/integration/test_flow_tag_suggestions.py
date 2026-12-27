@@ -182,3 +182,46 @@ def test_untagged_recipes_are_read_reviewed_and_shelved(client, model, data_dir)
     # And a later edit in the form goes on from the new revision.
     body = replace_body(after, title='Invented sharp curd', expected_revision=2)
     assert put(client, f'/api/recipes/{curd["id"]}', body)['revision'] == 3
+
+
+def test_an_invented_crumble_is_offered_crumbles_and_cobblers_and_lands_under_fruit_desserts(client, model):
+    # The second starter batch (#497) is among the type tags the model is sent: Crumbles & cobblers, under Fruit
+    # desserts, each by its number. The model is faked: it answers with the number the call gave that name.
+    apple = ingredient(client, 'Invented apple')
+    oats = ingredient(client, 'Invented oats')
+    lines = [{'ingredient_id': i['id'], 'quantity': 200, 'unit': 'g'} for i in (apple, oats)]
+    crumble = post(client, '/api/recipes', {'title': 'Invented apple crumble', 'lines': lines, 'steps': []})
+
+    [batch] = get(client, '/api/tag-suggestions/estimate')['batches']
+    assert batch['recipe_ids'] == [crumble['id']]
+    model_extract = model.extract
+
+    def extract(document):
+        body = json.loads(document.text.removeprefix('<document>\n').removesuffix('\n</document>'))
+        number = {name: n for n, name, _ in body['tags']}
+        listed = {name: above for _, name, above in body['tags']}
+        # Offered with its parent, as the model is told the tree.
+        assert listed['Crumbles & cobblers'] == [number['Fruit desserts']]
+        assert listed['Fruit desserts'] == []
+        model.replies = [reply(answer(document, {'Invented apple crumble': ['Crumbles & cobblers']}))]
+        return model_extract(document)
+
+    model.extract = extract
+    suggested = post(client, '/api/tag-suggestions', {'recipe_ids': batch['recipe_ids'], 'reader': 'anthropic'}, 200)
+    assert suggested['suggestions'] == [
+        {
+            'recipe_id': crumble['id'],
+            'title': 'Invented apple crumble',
+            'revision': 1,
+            'tag_ids': [STARTER['Crumbles & cobblers']],
+        }
+    ]
+
+    body = {'recipes': [{'recipe_id': crumble['id'], 'revision': 1, 'tag_ids': [STARTER['Crumbles & cobblers']]}]}
+    assert post(client, '/api/tag-suggestions/accept', body, 200)['results'] == [
+        {'recipe_id': crumble['id'], 'status': 'added'}
+    ]
+    assert tag_names(client, crumble['id']) == ['Crumbles & cobblers']
+    # On the Fruit desserts shelf, by the hierarchy; on no shelf of the first batch.
+    assert under(client, 'Fruit desserts') == ['Invented apple crumble']
+    assert under(client, 'Cakes') == []
