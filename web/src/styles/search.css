@@ -357,6 +357,7 @@
 }
 
 .did-you-mean .text-button {
+  padding: 0;
   font-weight: 600;
 }
 
