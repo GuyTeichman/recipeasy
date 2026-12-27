@@ -83,5 +83,3 @@ pythonVersion = "3.13"
 pythonPlatform = "Linux"
 typeCheckingMode = "basic"
 strict = ["src/recipeasy/domain"]
-# Being changed by #426 while this lands: checked once that work is in, so the two do not collide.
-ignore = ["src/recipeasy/domain/pasted_lines.py", "src/recipeasy/domain/text_recipe.py"]

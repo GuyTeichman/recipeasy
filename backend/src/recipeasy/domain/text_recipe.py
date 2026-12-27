@@ -253,7 +253,7 @@ def text_draft(text: str, *, title: str | None = None, source: str | None = None
         return TextDraft(None, NO_INGREDIENTS)
     draft = draft_schema.empty_draft()
     confidence = draft['confidence']
-    draft_lines = []
+    draft_lines: list[dict[str, Any]] = []
     for group, indexes in blocks:
         for index in indexes:
             if len(draft_lines) >= draft_schema.MAX_LINES:
@@ -623,7 +623,9 @@ def _reads_as_step(line: _Line) -> bool:
     return line.parsed is None or _NUMBERED.fullmatch(line.text) is not None or _is_sentence(line.text, strict=True)
 
 
-def _read_block(lines: list[_Line], index: int, group: str | None, blocks: list, typed: bool) -> int:
+def _read_block(
+    lines: list[_Line], index: int, group: str | None, blocks: list[tuple[str | None, list[int]]], typed: bool
+) -> int:
     """Read one block's lines from `index`, a sub-heading starting a new group; return where it stopped."""
     current: list[int] = []
     blocks.append((group, current))
@@ -767,7 +769,7 @@ def _paragraphs(lines: list[_Line], *, headed: bool, typed: bool) -> list[str]:
     without one, any heading ends it. A step's label ("Step 1") is passed over, and the line under it is a step. In
     typed text an instruction with no closing stop is one too, and under a method heading every line up to the notes.
     """
-    steps = []
+    steps: list[str] = []
     labelled = False
     for line in lines:
         text = line.text
@@ -802,12 +804,13 @@ def _is_sentence(text: str, *, strict: bool) -> bool:
 
 
 def _step(text: str) -> dict[str, Any]:
-    step = {
+    confidence = {'text': _MEDIUM}
+    step: dict[str, Any] = {
         'text': text,
         'duration_s': None,
         'temperature': None,
         'temperature_unit': None,
-        'confidence': {'text': _MEDIUM},
+        'confidence': confidence,
         'suggested_inputs': [],
         'checked': [],  # the cook's, in review (#220)
         'input_lines': [],
@@ -817,7 +820,7 @@ def _step(text: str) -> dict[str, Any]:
     }
     if len(text) > draft_schema.MAX_TEXT:
         step['text'] = text[: draft_schema.MAX_TEXT].rstrip()
-        step['confidence']['text'] = _LOW
+        confidence['text'] = _LOW
     return step
 
 
