@@ -143,7 +143,12 @@ export function VariantDraftEditor({
   const { draft, update, focusNext } = form;
   const tooLong = titleProblem(draft.title);
   const nameErrorId = `${inputId('title')}-error`;
-  const aliases = useAliasOffers(review, known, { importId: job.id, draft: current, kept: true });
+  const aliases = useAliasOffers(
+    review,
+    known,
+    { importId: job.id, draft: current, kept: true },
+    units,
+  );
   const amounts = useQuantityChecks(current);
 
   // The form's keys of each version of the draft, as proposals name its lines and steps by place.

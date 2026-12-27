@@ -760,9 +760,9 @@ describe('import review page', () => {
 
     await screen.findByLabelText('Title');
     fireEvent.click(within(ingredient(2)).getByRole('button', { name: 'Pâte' }));
-    // One tap creates it as proposed; the cook names it another way through the line's own inputs.
+    // Its name is offered to create, or to change first; the cook may name it through the line's inputs too.
     expect(
-      within(ingredient(3)).getByRole('button', { name: 'Create “Dragonfruit”' }),
+      within(ingredient(3)).getByRole('button', { name: 'Create “Dragonfruit”…' }),
     ).toBeInTheDocument();
     const name = within(editLine(3)).getByRole('combobox', { name: 'Ingredient' });
     expect(name).toHaveFocus();
@@ -2969,7 +2969,7 @@ describe('recipes offered for an assembly line', () => {
     expect(within(filling).queryByRole('button', { name: /German's/ })).toBeNull();
     // The new ingredient the line proposes is still there, beside the offer, created only on request.
     expect(
-      within(filling).getByRole('button', { name: 'Create “German Chocolate Filling/Icing”' }),
+      within(filling).getByRole('button', { name: 'Create “German Chocolate Filling/Icing”…' }),
     ).toBeInTheDocument();
 
     // Nothing is saved for the filling on the offer's word: the line must be settled first.
