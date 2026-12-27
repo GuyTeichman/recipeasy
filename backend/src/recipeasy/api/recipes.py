@@ -4,7 +4,7 @@ import uuid
 from dataclasses import replace
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from recipeasy import db, imports, photos
@@ -22,7 +22,6 @@ from recipeasy.api.recipe_responses import (
 )
 from recipeasy.domain.catalogue import RegionKey
 from recipeasy.domain.limits import MAX_SCALE_FACTOR, MIN_SCALE_FACTOR
-from recipeasy.domain.scaling import ScalingError
 from recipeasy.repositories import recipes as repo
 from recipeasy.repositories import resolution as resolution_repo
 
@@ -70,11 +69,7 @@ def get_scaled_recipe(
     Nothing is stored. 409 if sub-recipes are nested too deep or too many to follow, or if a scaled amount
     or factor is out of range.
     """
-    try:
-        tree = resolution_repo.scale_recipe(conn, recipe_id, factor)
-    except ScalingError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return ScaledRecipeOut.from_domain(tree)
+    return ScaledRecipeOut.from_domain(resolution_repo.scale_recipe(conn, recipe_id, factor))
 
 
 @router.put('/recipes/{recipe_id}', dependencies=[Owner], responses=NOT_FOUND | REVISION_CONFLICT)
