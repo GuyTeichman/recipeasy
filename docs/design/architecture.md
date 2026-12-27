@@ -1,6 +1,6 @@
 # Architecture
 
-The long-form source is [`design-doc.md`](design-doc.md); this is the short summary.
+The long-form source is the design doc, one file per section ([index](design-doc.md)); this is the short summary.
 
 ## Shape
 
@@ -89,7 +89,7 @@ A recipe has one meaning and several forms, each for its own reason, so a new fi
 
 ## Build phases
 
-All five are built; what is agreed but not built is in the design doc's *Decided, not built yet*.
+All five are built; what is agreed but not built is in the design doc's [*Decided, not built yet*](12-decided-not-built-yet.md).
 
 1. **Core** — data model, manual entry, unit conversion, scaling, recipe view.
 2. **Composition and variants** — sub-recipe lines, patches, resolution, stale patches.

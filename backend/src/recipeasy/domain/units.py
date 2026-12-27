@@ -1,6 +1,6 @@
 """Units and conversion: a small fixed table, normalising to grams or millilitres.
 
-Design choices (see docs/design/design-doc.md, "Units and scaling"):
+Design choices (see docs/design/04-units-and-scaling.md):
 
 - Own table, not the `pint` library: recipes need ~15 units, recipe-specific aliases
   ("cloves", "fl. oz.") and counted items, none of which pint gives for free, and pint's

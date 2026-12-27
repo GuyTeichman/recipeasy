@@ -3,6 +3,8 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (pre-1.0: minor = features, patch = fixes).
+Changes merged since the last release wait as fragments in [`changelog.d/`](changelog.d/README.md)
+and join `[Unreleased]` when the release is prepared.
 
 ## [Unreleased]
 

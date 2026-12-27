@@ -32,6 +32,9 @@ updates:
     commit-message:
       prefix: deps
     groups:
+      # Listed first, so it wins: @vitest/coverage-v8 must stay on vitest's own version, majors included (#371).
+      vitest:
+        patterns: ["vitest", "@vitest/*"]
       npm-minor-patch:
         patterns: ["*"]
         update-types: [minor, patch]
