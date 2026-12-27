@@ -10,8 +10,9 @@ export would pass on), the resolved rows (derived; an import rebuilds them), nam
 reference tables (regions, flags, tag kinds, schema versions), which every install has.
 
 A zip is written to a temp file beside its destination and renamed into place, so the destination never holds a
-partial export. A photo a recipe refers to whose file is gone fails the export, naming it: an export that cannot
-be restored is worse than none.
+partial export. A photo a recipe refers to whose file is gone fails the export: an export that cannot be restored is
+worse than none. The refusal has a line for each recipe and variant whose photos are gone, every one of them, and says
+how to fix them (#358); `missing_photos` gives the same lines for the Settings page to check before it downloads.
 """
 
 import hashlib
@@ -26,14 +27,13 @@ import time
 import uuid
 import zipfile
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, BinaryIO
 
 from recipeasy import db, photos
 from recipeasy.domain import export_format
-from recipeasy.missing_files import name_files, used_by
 from recipeasy.repositories import settings
 from recipeasy.repositories import tags as tags_repo
 from recipeasy.services.export_markdown import markdown_files
@@ -65,6 +65,71 @@ log = logging.getLogger(__name__)
 
 class MissingPhotoError(Exception):
     """A photo the library refers to has no file in the data dir, so the export could not be restored."""
+
+
+@dataclass(frozen=True)
+class MissingPhotos:
+    """One recipe or variant whose photo files are gone: its own photo, and how many of its step photos."""
+
+    recipe_id: str
+    variant_id: str | None
+    title: str
+    variant_name: str | None
+    photo: bool
+    step_photos: int
+
+    @property
+    def files(self) -> int:
+        return int(self.photo) + self.step_photos
+
+    def __str__(self) -> str:
+        whose = f'"{self.title}"' if self.variant_name is None else f'"{self.title}", variant "{self.variant_name}"'
+        steps = 'a step photo' if self.step_photos == 1 else f'{self.step_photos} step photos'
+        what = ['the photo'] * self.photo + [steps] * (self.step_photos > 0)
+        return f'{whose}: {" and ".join(what)}'
+
+
+def missing_photos(conn: sqlite3.Connection, data_dir: Path) -> list[MissingPhotos]:
+    """Each recipe and variant with a photo whose file is gone, by title: what stops an export."""
+    gone: dict[tuple[str, str | None], MissingPhotos] = {}
+
+    def lost(path: str, recipe_id: str, title: str, variant_id: str | None, name: str | None, *, step: bool) -> None:
+        if photos.locate(data_dir, path) is not None:
+            return
+        old = gone.get((recipe_id, variant_id)) or MissingPhotos(recipe_id, variant_id, title, name, False, 0)
+        gone[recipe_id, variant_id] = replace(old, photo=old.photo or not step, step_photos=old.step_photos + int(step))
+
+    for recipe_id, title, path in conn.execute('SELECT id, title, photo FROM recipe WHERE photo IS NOT NULL'):
+        lost(path, recipe_id, title, None, None, step=False)
+    for recipe_id, title, path in conn.execute(
+        'SELECT recipe.id, recipe.title, step_photo.path FROM step_photo '
+        'JOIN step ON step.id = step_photo.step_id JOIN recipe ON recipe.id = step.recipe_id'
+    ):
+        lost(path, recipe_id, title, None, None, step=True)
+    for variant_id, recipe_id, title, name, path in conn.execute(
+        'SELECT variant.id, recipe.id, recipe.title, variant.name, variant.photo FROM variant '
+        'JOIN recipe ON recipe.id = variant.base_recipe_id WHERE variant.photo IS NOT NULL'
+    ):
+        lost(path, recipe_id, title, variant_id, name, step=False)
+    # By title, a variant after its base recipe; the id parts two recipes of one title.
+    return sorted(
+        gone.values(),
+        key=lambda m: (m.title.casefold(), m.recipe_id, m.variant_name is not None, (m.variant_name or '').casefold()),
+    )
+
+
+def refusal(missing: list[MissingPhotos]) -> str:
+    """The export's refusal: a line for each recipe and variant whose photos are gone, then how to fix it."""
+    files = sum(owner.files for owner in missing)
+    one = files == 1
+    lead = 'A photo is' if one else f'{files} photos are'
+    them = 'it' if one else 'them'
+    fix = 'upload the photo again, or remove it' if one else 'upload each photo again or remove it'
+    lines = ''.join(f'- {owner}\n' for owner in missing)
+    return (
+        f'{lead} missing from the data folder, and an export without {them} could not be imported:\n{lines}'
+        f'Copy {them} back from a backup, {fix}, then export again.'
+    )
 
 
 class ExportTooLargeError(Exception):
@@ -193,15 +258,9 @@ def _write_snapshot(conn: sqlite3.Connection, data_dir: Path, file: BinaryIO) ->
         | {p['path'] for r in document['recipes'] for s in r['steps'] for p in s['photos']}
         | {v['photo'] for v in document['variants'] if 'photo' in v}
     )
-    if missing := [path for path in paths if photos.locate(data_dir, path) is None]:
-        one = len(missing) == 1
-        files_gone = 'A file is' if one else f'{len(missing)} files are'
-        them = 'it' if one else 'them'
-        raise MissingPhotoError(
-            f'{files_gone} missing from the data folder: {name_files(used_by(conn, path) for path in missing)}. '
-            f'An export without {them} could not be imported. Copy {them} back from a backup, upload the photo again, '
-            'or remove it, then export again.'
-        )
+    if any(photos.locate(data_dir, path) is None for path in paths):
+        # Every one named, not the first few (#358): the cook has to fix them all before an export can work.
+        raise MissingPhotoError(refusal(missing_photos(conn, data_dir)))
     files: dict[str, dict[str, Any]] = {}
     with zipfile.ZipFile(file, 'w') as archive:
         _write_entry(archive, 'README.txt', README.encode('utf-8'))

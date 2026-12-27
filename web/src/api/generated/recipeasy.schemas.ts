@@ -1314,6 +1314,27 @@ export interface ErrorMessage {
 }
 
 /**
+ * A recipe or variant whose photo files are gone, which stops an export until it is fixed.
+ */
+export interface MissingPhotosOut {
+  recipe_id: string;
+  variant_id: string | null;
+  /** Its own photo is gone */
+  photo: boolean;
+  /** How many of its step photos are gone (always 0 for a variant) */
+  step_photos: number;
+  /** The line the refusal has for it: `"Plum tart": the photo and 2 step photos` */
+  text: string;
+}
+
+/**
+ * Whether an export can be made now.
+ */
+export interface ExportCheckOut {
+  missing: MissingPhotosOut[];
+}
+
+/**
  * One extra yield: the same batch in other terms.
  */
 export interface ExtraYieldIn {

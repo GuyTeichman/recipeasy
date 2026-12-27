@@ -7,9 +7,10 @@ from typing import Annotated
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
+from recipeasy import db
 from recipeasy.api.auth import Owner
 from recipeasy.api.deps import Connection, DataDir
 from recipeasy.api.errors import CONFLICT, ErrorMessage
@@ -40,10 +41,44 @@ class ImportCountsOut(BaseModel):
     photos: int
 
 
+class MissingPhotosOut(BaseModel):
+    """A recipe or variant whose photo files are gone, which stops an export until it is fixed."""
+
+    recipe_id: str
+    variant_id: str | None
+    photo: bool = Field(description='Its own photo is gone')
+    step_photos: int = Field(description='How many of its step photos are gone (always 0 for a variant)')
+    text: str = Field(description='The line the refusal has for it: `"Plum tart": the photo and 2 step photos`')
+
+
+class ExportCheckOut(BaseModel):
+    """Whether an export can be made now."""
+
+    missing: list[MissingPhotosOut]
+
+
+@router.get('/check', dependencies=[Owner])
+def check_export(conn: Connection, data_dir: DataDir) -> ExportCheckOut:
+    """What would stop an export: each recipe and variant whose photo files are gone, by title (none: it can be
+    made). The Settings page asks before it downloads, so a refusal is shown on the page and the zip is never held
+    in the browser's memory."""
+    with db.read_snapshot(conn):
+        missing = export.missing_photos(conn, data_dir)
+    return ExportCheckOut(
+        missing=[
+            MissingPhotosOut(
+                recipe_id=m.recipe_id, variant_id=m.variant_id, photo=m.photo, step_photos=m.step_photos, text=str(m)
+            )
+            for m in missing
+        ]
+    )
+
+
 @router.get('', dependencies=[Owner], response_class=FileResponse, responses=_ZIP | _MISSING_PHOTO)
 def export_library(conn: Connection, data_dir: DataDir) -> FileResponse:
     """Download the whole library as a zip: `recipeasy.json` (every recipe, variant, ingredient, tag and setting) and
-    the photos. Import drafts and originals are not included. 500, naming it, if a photo's file is missing."""
+    the photos. Import drafts and originals are not included. 500 if a photo's file is missing, with a line for each
+    recipe and variant whose photos are gone."""
     try:
         path = export.export_to_data_dir(conn, data_dir)
     except (export.MissingPhotoError, export.ExportTooLargeError) as exc:

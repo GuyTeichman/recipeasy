@@ -1,11 +1,15 @@
-"""Scale through a sub-recipe, search, and export → import into a fresh library, in the browser (#222).
+"""Scale through a sub-recipe, search, and export → import into a fresh library, in the browser (#222); an export
+refused for a missing photo (#358).
 
 The library is set up through the API (setting it up is not the flow under test). Each flow is then driven through
 the pages a cook uses, and checked by what the page shows. Expected amounts are worked out by hand in comments.
 """
 
+import io
 import re
+import sqlite3
 
+from PIL import Image
 from playwright.sync_api import Page, expect
 
 from recipe_page import set_scale, set_units
@@ -172,6 +176,43 @@ def test_an_export_imported_into_a_fresh_library_reads_and_scales_as_before(page
     expect(ingredients.locator('li.line .amount').nth(1)).to_have_text('600 g')
     page.get_by_role('button', name='Show Invented chantilly').click()
     expect(ingredients.locator('li.line li.line')).to_have_text(['500 g test double cream', '100 g test icing sugar'])
+
+
+def test_an_export_with_a_photo_missing_names_its_recipe_on_the_page_until_it_is_fixed(page: Page, server):
+    # #358: the refusal is shown beside the button, not left on a raw error page or in the downloads list.
+    tart = server.api.post('/api/recipes', json={'title': 'Invented plum tart'}).json()
+    picture = io.BytesIO()
+    Image.new('RGB', (60, 40), (120, 40, 90)).save(picture, 'PNG')
+    stored = server.api.put(f'/api/recipes/{tart["id"]}/photo', files={'file': ('tart.png', picture.getvalue())})
+    assert stored.status_code == 200, stored.text
+    conn = sqlite3.connect(server.data_dir / 'recipeasy.db')
+    try:
+        path = conn.execute('SELECT photo FROM recipe WHERE id = ?', (tart['id'],)).fetchone()[0]
+    finally:
+        conn.close()
+    (server.data_dir / path).unlink()  # lost from disk
+
+    downloads = []
+    page.on('download', downloads.append)
+    page.goto(f'{server.url}/settings')
+    page.get_by_role('link', name='Export everything').click()
+    refusal = page.locator('.settings-row').filter(has_text='Export and import').get_by_role('alert')
+    expect(refusal).to_contain_text(
+        'Could not export: a photo is missing from the data folder, and an export without it could not be imported.'
+    )
+    expect(refusal.get_by_role('listitem')).to_have_text(['"Invented plum tart": the photo'])
+    expect(refusal).to_contain_text('Copy it back from a backup, upload the photo again, or remove it')
+    assert downloads == []
+
+    # The line opens the recipe to fix; with its photo removed, the export downloads.
+    refusal.get_by_role('link', name='"Invented plum tart": the photo').click()
+    expect(page.get_by_role('heading', level=1)).to_have_text('Invented plum tart')
+    assert server.api.delete(f'/api/recipes/{tart["id"]}/photo').status_code == 204
+    page.goto(f'{server.url}/settings')
+    with page.expect_download() as download:
+        page.get_by_role('link', name='Export everything').click()
+    assert download.value.suggested_filename.startswith('recipeasy-export-')
+    expect(page.get_by_role('alert')).to_have_count(0)
 
 
 def test_a_sub_recipe_line_is_counted_in_batches_or_by_weight(page: Page, server):

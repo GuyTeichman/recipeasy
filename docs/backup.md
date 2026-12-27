@@ -1,8 +1,9 @@
 # Backups and restoring them
 
 Recipeasy backs up its whole data folder every night: the database, recipe and step photos, and
-import originals. Each backup is tested by restoring it before it counts. This page covers setting
-it up, what the banner means, and how to restore.
+import originals. Each backup is tested before it counts, with the checks a restore makes: every file
+against the size and hash its manifest recorded, read where it lies in the backup, and the database
+opened in a temp folder. This page covers setting it up, what the banner means, and how to restore.
 
 **A backup holds all your private data**: every recipe, photo and imported page (and, once there
 is a login, its password hashes). Keep the backup folder private: not shared on the network for
