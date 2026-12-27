@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ApiError } from '../api/errors';
 import { getIngredient, updateIngredient } from '../api/generated/recipeasy';
-import type { IngredientReplace } from '../api/generated/recipeasy.schemas';
+import type { IngredientReplace, UnitOut } from '../api/generated/recipeasy.schemas';
 import type { LineDraft, RecipeDraft } from '../recipe-form/draft';
-import { aliasOffer, aliasRefusal, asReplace, withAlias } from './alias';
+import { aliasOffer, aliasRefusal, asReplace, unitWords, withAlias } from './alias';
 import { type KeptAlias, storedChoices, updateChoices } from './choices';
 import type { Review } from './review';
 
@@ -95,12 +95,15 @@ export interface AliasOffers {
 /**
  * Remembering corrected lines' names as aliases of the ingredients picked for them (#177). With
  * `keep`, what is ticked is also kept with the import's choices, as another page saves it (#378).
+ * A name with one of `units`' words in it is not offered (#384).
  */
 export function useAliasOffers(
   review: Review,
   known: KnownNames,
   keep: { importId: string; draft: RecipeDraft; kept: boolean },
+  units: readonly UnitOut[],
 ): AliasOffers {
+  const words = useMemo(() => unitWords(units), [units]);
   // Lines whose correction the cook asked to remember as an alias, each with the ingredient it was
   // ticked for: picking another ingredient leaves the new one unticked. And why the server refused any.
   const [remember, setRemember] = useState<ReadonlyMap<string, string>>(() => {
@@ -119,7 +122,7 @@ export function useAliasOffers(
   function offerFor(line: LineDraft) {
     const imported = review.lines[line.key];
     if (!imported || line.item === null) return null;
-    return aliasOffer(imported, line.item, known.get(line.item.id));
+    return aliasOffer(imported, line.item, known.get(line.item.id), words);
   }
   const toggle = (line: LineDraft) => {
     const id = line.item?.id;

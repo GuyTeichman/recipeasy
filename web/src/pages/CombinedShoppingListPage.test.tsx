@@ -473,6 +473,47 @@ describe('shopping list across several recipes', () => {
 });
 
 describe('shopping with the list (#380)', () => {
+  it("shows what the recipes say of eggs given in the kitchen's own, behind a button (#345)", async () => {
+    const shown = list();
+    // Six US large eggs (300 g), given as five of the kitchen's large: 300 g / 60 g.
+    shown.items[0] = {
+      ...shown.items[0]!,
+      ingredient_id: 'egg',
+      name: 'Sample egg',
+      required: {
+        totals: [
+          total({
+            text: '6',
+            item_size: 'l',
+            region_tag: 'us',
+            weight_text: '300 g',
+            translation: {
+              count: 5,
+              count_text: '5',
+              item_size: 'l',
+              display_name: 'eggs',
+              weight_text: '300 g',
+            },
+          }),
+        ],
+        others: [],
+      },
+    };
+    api(() => [200, shown]);
+    renderApp(THREE);
+    await screen.findByText('≈ 5 large');
+
+    // Not a hover title: a button, so a tap and the keyboard reach it, and its details say it.
+    const more = screen.getByRole('button', { name: 'For 2 recipes: Sample egg' });
+    const details = document.getElementById(more.getAttribute('aria-controls')!)!;
+    expect(details).not.toBeVisible();
+    fireEvent.click(more);
+    expect(more).toHaveAttribute('aria-expanded', 'true');
+    expect(within(details).getByText(/^Added up as the recipes have it/)).toHaveTextContent(
+      'Added up as the recipes have it: 6 large (US) (300 g)',
+    );
+  });
+
   it('moves a ticked row to the basket, counts what is left, and remembers it', async () => {
     api(() => [200, list()]);
     const { unmount } = renderApp(THREE);

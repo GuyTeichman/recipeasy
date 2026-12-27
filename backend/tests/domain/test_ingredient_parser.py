@@ -267,6 +267,18 @@ CASES = [
     ('1 cup café au lait', _expected('1 cup', 1.0, 'us_cup', 'café au lait')),
     ('100 g crème fraîche', _expected('100 g', 100.0, 'g', 'crème fraîche')),
     ('2 tsp 五香粉', _expected('2 tsp', 2.0, 'us_tsp', '五香粉')),
+    # ---- how full a measure is (#384): the amount is read past the word, which goes to the note, first ----
+    ('1 heaped tbsp glimmer sugar', _expected('1 tbsp', 1.0, 'us_tbsp', 'glimmer sugar', prep_note='heaped')),
+    ('1 level tsp zorble powder', _expected('1 tsp', 1.0, 'us_tsp', 'zorble powder', prep_note='level')),
+    ('2 scant cups zorble flour', _expected('2 cups', 2.0, 'us_cup', 'zorble flour', prep_note='scant')),
+    (
+        '1 Rounded tablespoon zorble cocoa',
+        _expected('1 tablespoon', 1.0, 'us_tbsp', 'zorble cocoa', prep_note='Rounded'),
+    ),
+    (
+        '1 heaping tsp zorble spice, sifted',
+        _expected('1 tsp', 1.0, 'us_tsp', 'zorble spice', prep_note='heaping, sifted'),
+    ),
 ]
 
 
@@ -327,6 +339,9 @@ def test_a_parsed_amount_saves_as_it_is_read(text, expected):
         'For the frosting:',  # a heading, not an ingredient
         '1 / 2 cup sugar',  # a spaced fraction: reading "1" would be a wrong number
         'Topping (optional):',
+        # Read without "heaped" the line is still none (#384): it stays unparsed, as "1 cup, packed brown sugar" does.
+        '1 heaped tbsp',
+        '1 heaped tbsp, sugar',
     ],
 )
 def test_text_that_cannot_be_read_is_unparsed_and_kept(text):

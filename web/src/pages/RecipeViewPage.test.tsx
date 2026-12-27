@@ -462,6 +462,7 @@ describe('recipe view', () => {
     // Hover shows the original; a tap (or Enter) shows it in the line, for touch and keyboard.
     const translated = within(first).getByRole('button', { name: /3 medium/ });
     expect(translated).toHaveAttribute('title', 'Recipe says: 3 large (US) eggs');
+    expect(translated).toHaveAccessibleDescription('Recipe says: 3 large (US) eggs');
     expect(translated).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(translated);
     expect(translated).toHaveAttribute('aria-expanded', 'true');
@@ -1423,6 +1424,46 @@ describe('recipe view: flow chart', () => {
     expect(rows).toContain('≈ 5 large eggs (300 g)');
     // Step 2's own row for the egg it takes: "1 egg", not "1 eggs".
     expect(rows).toContain('1 egg');
+  });
+
+  it('shows what the recipe says of an egg translated for the region, on tap as the list does (#345)', async () => {
+    const base = biscuits();
+    stubView(() => ({
+      ...base,
+      lines: [
+        line({
+          id: 'egg',
+          name: 'Egg',
+          text: '3',
+          weight_text: '150 g',
+          item_size: 'l',
+          region_tag: 'us',
+          display_name: 'eggs',
+          translation: {
+            count: 3,
+            count_text: '3',
+            item_size: 'm',
+            display_name: 'eggs',
+            weight_text: '150 g',
+          },
+        }),
+      ],
+      steps: [{ ...base.steps[0]!, input_line_ids: ['egg'], portions: {} }],
+    }));
+    renderApp('/recipes/r1?view=chart');
+
+    const table = await screen.findByRole('table');
+    const [row] = within(table).getAllByRole('rowheader');
+    // The kitchen's own medium eggs: no "(US)", which is the recipe's region, not theirs.
+    expect(row).toHaveTextContent(/^≈ 3 medium eggs \(150 g\)$/);
+    const amount = within(row!).getByRole('button', { name: '≈ 3 medium' });
+    expect(amount).toHaveAccessibleDescription('Recipe says: 3 large (US) eggs');
+    expect(amount).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(amount);
+    expect(amount).toHaveAttribute('aria-expanded', 'true');
+    expect(row).toHaveTextContent('Recipe says: 3 large (US) eggs');
+    fireEvent.click(amount);
+    expect(row).not.toHaveTextContent('Recipe says');
   });
 
   it('shows the written recipe when no step records what it uses', async () => {

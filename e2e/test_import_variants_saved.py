@@ -338,3 +338,22 @@ def test_a_line_taken_out_of_the_base_is_added_by_the_variant_that_changed_it(im
         },
         'waiting': [ALMOND_NAME],
     }
+
+
+def test_the_guess_says_which_group_the_line_is_in(page: Page, start, tmp_path):
+    """A base in two groups: the question names the group of the line it asks about (#471)."""
+    grouped = SPONGE | {
+        'ingredient_groups': [
+            {'label': None, 'lines': SPONGE['ingredient_groups'][0]['lines'][:3]},
+            {'label': 'Flavour', 'lines': SPONGE['ingredient_groups'][0]['lines'][3:]},
+        ]
+    }
+    cook, server = import_and_read(page, start, tmp_path, grouped, ALMOND)
+    question = cook.card(ALMOND_NAME).get_by_role('group').filter(has_text='One change is a guess')
+    expect(question).to_contain_text('instead of the 1 tsp Vanilla extract in Flavour, or as well?')
+    cook.answer(ALMOND_NAME, instead=True)
+    cook.accept_words(ALMOND_NAME)
+    cook.save(1)
+    # The almond extract takes the vanilla's place, in its group.
+    instead = [{'op': 'replace_line', 'line_id': 'extract', 'line': ALMOND_LINE | {'group_label': 'Flavour'}}]
+    assert saved(server)['variants'] == {ALMOND_NAME: ALMOND_INSTEAD | {'operations': instead}}

@@ -192,6 +192,30 @@ describe('an import with its variants', () => {
     });
   });
 
+  it('says which group the line asked about is in, when the recipe has more than one (#471)', async () => {
+    const grouped = lemonProposal({
+      problems: [],
+      lines: [
+        {
+          base_line_id: 'b-butter',
+          draft_line: 0,
+          change: 'swap',
+          certain: false,
+          basis: 'category',
+        },
+      ],
+    });
+    grouped.base_lines = grouped.base_lines.map((line) =>
+      line.id === 'b-butter' ? { ...line, group_label: 'Icing' } : line,
+    );
+    fakeApi(routes({ 'POST /api/imports/j-lemon/variant-proposal': () => [200, grouped] }));
+    renderApp('/imports/j-base');
+    const question = await within(await card(LEMON)).findByRole('group');
+    expect(question).toHaveTextContent(
+      'One change is a guess: is the 2 Lemon instead of the 100 g Butter in Icing, or as well?',
+    );
+  });
+
   it('says what the recipe needs, and holds the save until it is done', async () => {
     const problem = {
       part: 'recipe' as const,
