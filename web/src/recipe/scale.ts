@@ -4,8 +4,12 @@ import type { DisplayPreference } from '../api/generated/recipeasy.schemas';
 export const WEIGHT_UNITS = ['g', 'kg', 'oz', 'lb'] as const;
 export type WeightUnit = (typeof WEIGHT_UNITS)[number];
 
-/** Grams in one of each weight unit: the backend's own (an international pound is 453.59237 g). */
-export const GRAMS_PER: Record<WeightUnit, number> = {
+/**
+ * Grams in one of each weight unit: the backend's own (an international pound is 453.59237 g). Milligrams
+ * too, which a sub-recipe line may be in, though no target weight is offered in them.
+ */
+export const GRAMS_PER: Record<WeightUnit | 'mg', number> = {
+  mg: 0.001,
   g: 1,
   kg: 1000,
   oz: 453.59237 / 16,
