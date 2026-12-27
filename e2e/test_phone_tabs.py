@@ -38,11 +38,22 @@ def test_moving_between_places_with_the_tab_bar_and_putting_off_the_backup_notic
     heading = page.get_by_role('heading', level=1)
     expect(heading).to_have_text('Recipes')
 
-    # One row of header: the name and Settings, each a full-size target.
+    # One row of header: the name and the Settings gear (#388), each a full-size target.
     header = page.locator('.app-header')
     assert box(header)['height'] < 64
-    for name in ('Recipeasy', 'Settings'):
-        assert box(page.get_by_role('link', name=name, exact=True))['height'] >= 44
+    assert box(page.get_by_role('link', name='Recipeasy', exact=True))['height'] >= 44
+    gear = page.get_by_role('button', name='Settings', exact=True)
+    assert box(gear)['height'] >= 44
+    # Its menu opens on the screen, under it, each line a full-size target too.
+    gear.click()
+    menu = page.get_by_role('menu', name='Settings')
+    opened = box(menu)
+    assert opened['x'] >= 0 and opened['x'] + opened['width'] <= 390
+    for item in menu.get_by_role('menuitem').all():
+        assert box(item)['height'] >= 44
+    page.keyboard.press('Escape')
+    expect(menu).to_have_count(0)
+    expect(gear).to_be_focused()
 
     # The places in a bar along the bottom of the screen, the current one marked.
     tabs = page.get_by_role('navigation', name='Main')
@@ -81,7 +92,8 @@ def test_moving_between_places_with_the_tab_bar_and_putting_off_the_backup_notic
     page.reload()
     expect(heading).to_have_text('Recipes')
     expect(notice).to_have_count(0)
-    page.get_by_role('link', name='Settings', exact=True).click()
+    page.get_by_role('button', name='Settings', exact=True).click()
+    page.get_by_role('menuitem', name='Settings').click()
     expect(heading).to_have_text('Settings')
     expect(notice).to_have_count(0)
 
@@ -159,7 +171,7 @@ def test_large_text_on_a_small_phone(page: Page, server):
     )
     page.goto(f'{server.url}/shopping-list?r={recipe}')
     expect(page.get_by_role('heading', level=1)).to_have_text('Shopping list')
-    settings = box(page.get_by_role('link', name='Settings', exact=True))
+    settings = box(page.get_by_role('button', name='Settings', exact=True))
     assert settings['x'] + settings['width'] <= 320
     # The header and the bar fit the screen (the list's own controls are another matter).
     for frame in ('.app-header', '.app-nav'):

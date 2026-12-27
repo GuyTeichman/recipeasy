@@ -93,7 +93,7 @@ describe('keyboard focus when the page changes', () => {
     await heading('Search');
     await act(() => router.navigate(RECIPE));
     await screen.findByText('Loading recipe…');
-    const settings = screen.getByRole('link', { name: 'Settings' });
+    const settings = screen.getByRole('button', { name: 'Settings' });
     settings.focus();
     await act(async () =>
       answer(Response.json(recipeView({ id: 'r1', title: 'Invented rye crackers' }))),

@@ -96,6 +96,41 @@
   cursor: pointer;
 }
 
+/* A sheet over the page, from the bottom of a phone's screen: an import's original, the tag filter. */
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: flex-end;
+  background: rgb(43 29 23 / 0.6);
+}
+
+.sheet {
+  position: relative;
+  width: 100%;
+  max-height: 85dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-radius: 1rem 1rem 0 0;
+  background: var(--card);
+}
+
+.sheet-close {
+  position: absolute;
+  inset-block-start: 0.5rem;
+  inset-inline-end: 0.75rem;
+  min-height: 2.75rem;
+  padding: 0.25rem 1rem;
+  border: 1px solid var(--muted);
+  border-radius: 0.5rem;
+  font: inherit;
+  color: var(--ink);
+  background: var(--card);
+  cursor: pointer;
+}
+
 /* A button with a small menu under it. */
 .menu {
   position: relative;

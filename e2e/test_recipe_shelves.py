@@ -3,9 +3,12 @@
 A fresh install has the starter taxonomy, where Ganache sits under Frostings, Fillings and Glazes & syrups, Curds
 under Fillings, and Sponge cakes under Cakes. Recipes are saved over the API with those tags, but for the ganache,
 tagged in the form from a suggestion (#316); the shelves, the arranging and the lucky draw are driven in the browser.
-Hiding is saved on the server, so it holds after a reload, and a recipe reached only through hidden shelves is never
-drawn, while one on a visible shelf too still is.
+Hiding and moving, done on the shelves themselves from the toolbar's Arrange (#388), are saved on the server, so they
+hold after a reload; the toolbar's Filter narrows the shelves from a sheet. A recipe reached only through hidden shelves
+is never drawn, while one on a visible shelf too still is.
 """
+
+import re
 
 from playwright.sync_api import Page, expect
 
@@ -103,19 +106,50 @@ def test_recipes_land_on_their_shelves_and_the_dice_skip_hidden_ones(page: Page,
             and set(request.post_data_json['hidden']) == hidden
         )
 
-    page.get_by_text('Arrange shelves').click()
+    # Arranged on the shelves themselves (#388), from the toolbar's Arrange; a hidden shelf stays in sight meanwhile.
+    page.get_by_role('button', name='Arrange', exact=True).click()
     with page.expect_response(saves_both) as saved:
-        for name, left in (('Fillings', 4), ('Sauces', 3)):
+        for name in ('Fillings', 'Sauces'):
             box = page.get_by_role('checkbox', name=f'Show {name}')
             box.click()
             expect(box).not_to_be_checked()
-            expect(page.locator('section.shelf')).to_have_count(left)
-    # Saved on the server, so it holds after a reload, and on any other device.
+            expect(page.get_by_role('region', name=re.compile(rf'^{name} \d+ hidden$'))).to_be_visible()
     assert saved.value.ok
+    # Moved by keyboard, one place a press, past the empty shelves (Pastries … Meringues) that every top tag has, to
+    # the top: the button keeps the focus, so each press moves it on; at the top, the focus goes to its Move down.
+    move = page.get_by_role('button', name='Move Frostings up')
+    move.focus()
+    for press in range(7):
+        with page.expect_response(
+            lambda r: r.request.method == 'PUT' and r.url.endswith('/api/settings/shelves')
+        ) as moved:
+            page.keyboard.press('Enter')
+        assert moved.value.ok
+        if press < 6:
+            expect(move).to_be_focused()
+    expect(move).to_be_disabled()
+    expect(page.get_by_role('button', name='Move Frostings down')).to_be_focused()
+    expect(page.locator('section.shelf').first).to_have_accessible_name('Frostings 1')
+    page.get_by_role('button', name='Done arranging').click()
+    expect(page.locator('section.shelf')).to_have_count(3)
+    expect(page.get_by_role('checkbox', name='Show Cakes')).to_have_count(0)
+    # Saved on the server, so it holds after a reload, and on any other device.
     assert set(server.api.get('/api/settings/shelves').json()['hidden']) == hidden
     page.reload()
     expect(page.locator('section.shelf')).to_have_count(3)
-    assert shelves(page) == [('Cakes', [SPONGE]), ('Frostings', [GANACHE]), ('Glazes & syrups', [GANACHE])]
+    assert shelves(page) == [('Frostings', [GANACHE]), ('Cakes', [SPONGE]), ('Glazes & syrups', [GANACHE])]
+
+    # Filter by tag (#388): a sheet from the same toolbar; the chosen tag stays in sight once it is closed.
+    page.get_by_role('button', name='Filter', exact=True).click()
+    sheet = page.get_by_role('dialog', name='Filter by tag')
+    sheet.get_by_role('checkbox', name='Sponge cakes', exact=True).click()
+    expect(page.locator('section.shelf')).to_have_count(1)
+    sheet.get_by_role('button', name='Done').click()
+    expect(sheet).to_have_count(0)
+    expect(page.get_by_role('button', name='Filter, 1 tag chosen')).to_be_focused()
+    assert shelves(page) == [('Cakes', [SPONGE])]
+    page.get_by_role('button', name='Remove Sponge cakes from the filter').click()
+    expect(page.locator('section.shelf')).to_have_count(3)
 
     # The dice draw from the visible shelves only: the sponge and the ganache, never the curd or the caramel.
     page.get_by_role('button', name="I'm feeling lucky").click()

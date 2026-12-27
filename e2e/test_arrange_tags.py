@@ -23,7 +23,9 @@ def make(server, title, tag):
 
 def open_categories_and_tags(page: Page):
     """Through the app's own links, so what it read before is still cached."""
-    page.get_by_role('link', name='Settings', exact=True).click()
+    # Settings, from the header's gear (#388).
+    page.get_by_role('button', name='Settings', exact=True).click()
+    page.get_by_role('menuitem', name='Settings').click()
     page.get_by_role('link', name='Open the ingredients').click()
     page.get_by_role('link', name='Categories and tags').click()
     # The ingredients page opens its Ingredient categories tab.
