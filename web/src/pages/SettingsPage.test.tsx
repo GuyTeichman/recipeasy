@@ -440,6 +440,65 @@ describe('settings', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/could not save/i);
     expect(screen.getByRole('radio', { name: /^US/ })).toBeChecked();
   });
+
+  it('keeps "Could not save" when a change back was dropped, until the server is read (#477)', async () => {
+    // EU/UK is sent and reaches the server, its answer lost; US, chosen back meanwhile, is never sent.
+    let stored: string | null = 'us';
+    let answer: (answer: Answer) => void = () => undefined;
+    let sent = false;
+    fakeApi({
+      'GET /api/settings/kitchen-region': async () => {
+        await new Promise((done) => setTimeout(done, 50));
+        return [200, { region: stored }];
+      },
+      'PUT /api/settings/kitchen-region': (body) => {
+        stored = (body as { region: string | null }).region;
+        sent = true;
+        return new Promise<Answer>((done) => (answer = done));
+      },
+    });
+    renderApp('/settings');
+    const section = await settingsRow('Eggs you buy');
+    const us = await within(section).findByRole('radio', { name: /^US/ });
+    await waitFor(() => expect(us).toBeChecked());
+    fireEvent.click(within(section).getByRole('radio', { name: /EU\/UK/ }));
+    fireEvent.click(us);
+    await waitFor(() => expect(sent).toBe(true));
+    answer([502, { detail: 'Bad gateway' }]);
+    expect(await within(section).findByRole('alert')).toHaveTextContent(/could not save/i);
+    // Read again: the server holds EU/UK, not the US the cook chose last.
+    await waitFor(() =>
+      expect(within(section).getByRole('radio', { name: /EU\/UK/ })).toBeChecked(),
+    );
+    expect(within(section).getByRole('alert')).toHaveTextContent(/could not save/i);
+  });
+
+  it('says nothing failed when the server holds the region after all (#477)', async () => {
+    // The save reaches the server, but its answer is lost on the way back.
+    let stored: string | null = 'us';
+    const calls = fakeApi({
+      'GET /api/settings/kitchen-region': () => [200, { region: stored }],
+      'PUT /api/settings/kitchen-region': (body) => {
+        stored = (body as { region: string | null }).region;
+        return [502, { detail: 'Bad gateway' }];
+      },
+    });
+    renderApp('/settings');
+    const section = await settingsRow('Eggs you buy');
+    const us = await within(section).findByRole('radio', { name: /^US/ });
+    await waitFor(() => expect(us).toBeChecked());
+    fireEvent.click(within(section).getByRole('radio', { name: /not set/i }));
+    await waitFor(() =>
+      expect(
+        calls.filter((c) => c.method === 'GET' && c.path === '/api/settings/kitchen-region').length,
+      ).toBeGreaterThan(1),
+    );
+    await waitFor(() => expect(within(section).getByRole('status')).toBeEmptyDOMElement());
+    await waitFor(() =>
+      expect(within(section).getByRole('radio', { name: /not set/i })).toBeChecked(),
+    );
+    expect(within(section).queryByRole('alert')).not.toBeInTheDocument();
+  });
 });
 
 /** The export and import section: the backup section below it has alerts of its own. */
@@ -797,5 +856,61 @@ describe('translating imports (#294)', () => {
     fireEvent.click(box);
     expect(await within(section).findByRole('alert')).toHaveTextContent(/could not save/i);
     expect(box).toBeChecked();
+  });
+
+  it('keeps "Could not save" when a click back was dropped, until the server is read (#477)', async () => {
+    // Off is sent and reaches the server, its answer lost; on, clicked back meanwhile, is never sent.
+    let on = true;
+    let answer: (answer: Answer) => void = () => undefined;
+    let sent = false;
+    fakeApi({
+      'GET /api/settings/translate-imports': async () => {
+        await new Promise((done) => setTimeout(done, 50));
+        return [200, { on }];
+      },
+      'PUT /api/settings/translate-imports': (body) => {
+        on = (body as { on: boolean }).on;
+        sent = true;
+        return new Promise<Answer>((done) => (answer = done));
+      },
+    });
+    renderApp('/settings');
+    const section = await settingsRow('Translating imports');
+    const box = await within(section).findByRole('checkbox');
+    await waitFor(() => expect(box).toBeChecked());
+    fireEvent.click(box);
+    fireEvent.click(box);
+    await waitFor(() => expect(sent).toBe(true));
+    answer([502, { detail: 'Bad gateway' }]);
+    expect(await within(section).findByRole('alert')).toHaveTextContent(/could not save/i);
+    // Read again: the server holds off, not the on the cook clicked last.
+    await waitFor(() => expect(box).not.toBeChecked());
+    expect(within(section).getByRole('alert')).toHaveTextContent(/could not save/i);
+  });
+
+  it('says nothing failed when the server holds the change after all (#477)', async () => {
+    // The save reaches the server, but its answer is lost on the way back.
+    let on = true;
+    const calls = fakeApi({
+      'GET /api/settings/translate-imports': () => [200, { on }],
+      'PUT /api/settings/translate-imports': (body) => {
+        on = (body as { on: boolean }).on;
+        return [502, { detail: 'Bad gateway' }];
+      },
+    });
+    renderApp('/settings');
+    const section = await settingsRow('Translating imports');
+    const box = await within(section).findByRole('checkbox');
+    await waitFor(() => expect(box).toBeChecked());
+    fireEvent.click(box);
+    await waitFor(() =>
+      expect(
+        calls.filter((c) => c.method === 'GET' && c.path === '/api/settings/translate-imports')
+          .length,
+      ).toBeGreaterThan(1),
+    );
+    await waitFor(() => expect(within(section).getByRole('status')).toBeEmptyDOMElement());
+    await waitFor(() => expect(box).not.toBeChecked());
+    expect(within(section).queryByRole('alert')).not.toBeInTheDocument();
   });
 });

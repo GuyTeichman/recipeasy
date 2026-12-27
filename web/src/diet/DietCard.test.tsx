@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import { getGetDerivedTagGuideQueryKey } from '../api/generated/recipeasy';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import type {
@@ -268,6 +269,52 @@ describe('DietCard', () => {
   }
   const lines = (card: HTMLElement) =>
     [...card.querySelectorAll('.diet-lines p')].map((line) => line.textContent);
+
+  it('reads the tag guide afresh, since another device may have changed what a tag reads (#477)', async () => {
+    // The guide this device read before kitniyot were excluded elsewhere: Passover read no kitniyot.
+    const passover = {
+      key: 'kosher_for_passover',
+      label: 'Kosher for Passover',
+      assumes_sourcing: true,
+    };
+    const flags = [...GUIDE.flags, { key: 'kitniyot', label: 'Kitniyot' }];
+    const before = { ...GUIDE, flags, tags: [...GUIDE.tags, { ...passover, reads: ['chametz'] }] };
+    const now = {
+      ...GUIDE,
+      flags,
+      tags: [...GUIDE.tags, { ...passover, reads: ['chametz', 'kitniyot'] }],
+    };
+    const calls = fakeApi({ 'GET /api/derived-tags': () => [200, now] });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(getGetDerivedTagGuideQueryKey(), before);
+    // Invented: a millet whose kitniyot are not recorded leaves Passover unknown.
+    const tags = derived('yes');
+    tags.tags.push({
+      key: 'kosher_for_passover',
+      value: 'unknown',
+      optional_only: false,
+      implied: false,
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <DietCard
+            recipe={{
+              derived_tags: tags,
+              unrecorded_flags: [{ ingredient_id: 'i1', name: 'Test millet', flags: ['kitniyot'] }],
+            }}
+            needsReview={false}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const card = screen.getByRole('region', { name: 'Diet and allergens' });
+    fireEvent.click(await within(card).findByRole('button', { name: /^Details/ }));
+    // Not "its ingredients are not all listed", as the guide read before would have it.
+    expect(await within(card).findByText('Unknown because of what is not recorded:')).toBeVisible();
+    expect(card.querySelector('.diet-gaps')).toHaveTextContent('Test millet: kitniyot');
+    expect(calls).toEqual([{ method: 'GET', path: '/api/derived-tags', body: undefined }]);
+  });
 
   it('sums the tags up, the best case said as such', async () => {
     const card = await show(
