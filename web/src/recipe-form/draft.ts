@@ -106,6 +106,72 @@ export function titleProblem(title: string, stored?: string): string | null {
     : null;
 }
 
+/**
+ * The caps on a recipe's other free text (#365): the backend's domain/limits.py, which checks them on
+ * what is typed or changed, so a longer value stored before is sent back unchanged. No input has a
+ * maxLength: it would cut a pasted text short without a word.
+ */
+export const TEXT_CAPS = {
+  description: { cap: 5000, name: 'the description' },
+  yield_unit: { cap: 200, name: 'the yield unit' },
+  yield_label: { cap: 200, name: 'the yield label' },
+  tin_size: { cap: 200, name: 'the tin size' },
+  source: { cap: 2048, name: 'the source' },
+  notes: { cap: 10000, name: 'the notes' },
+} as const satisfies Partial<Record<RecipePath, { cap: number; name: string }>>;
+const LINE_TEXT_CAPS = {
+  group_label: { prop: 'groupLabel', cap: 200, name: "a group's name" },
+  unit: { prop: 'unit', cap: 200, name: "a line's unit" },
+  prep_note: { prop: 'prepNote', cap: 500, name: 'a prep note' },
+} as const satisfies Record<string, { prop: keyof LineDraft; cap: number; name: string }>;
+export const MAX_STEP_TEXT = 5000;
+
+/**
+ * Why `text` is too long for its field, as the server says it; null if it is not, or is one of the
+ * `kept` (stored) values. Characters are counted as the server counts them, without the spaces around.
+ */
+export function lengthProblem(
+  text: string | null | undefined,
+  cap: number,
+  name: string,
+  kept: ReadonlySet<string | null | undefined> = new Set(),
+): string | null {
+  if (text === null || text === undefined || kept.has(text)) return null;
+  const length = [...text.trim()].length;
+  return length > cap
+    ? `At most ${cap.toLocaleString('en')} characters for ${name}, and this is ${length.toLocaleString('en')}: shorten it.`
+    : null;
+}
+
+/**
+ * The draft's free text past its caps, by field path; a value as `stored` has it (the recipe's field,
+ * or any of its lines' or steps') is left alone, as the server leaves it.
+ */
+export function textLengthProblems(draft: RecipeDraft, stored?: RecipeDraft): FieldErrors {
+  const errors: FieldErrors = {};
+  for (const [path, { cap, name }] of Object.entries(TEXT_CAPS) as [
+    keyof typeof TEXT_CAPS,
+    { cap: number; name: string },
+  ][]) {
+    const prop = RECIPE_FIELDS[path].prop;
+    const problem = lengthProblem(draft[prop], cap, name, new Set(stored && [stored[prop]]));
+    if (problem !== null) errors[path] = problem;
+  }
+  for (const [field, { prop, cap, name }] of Object.entries(LINE_TEXT_CAPS)) {
+    const kept = new Set(stored?.lines.map((line) => line[prop] as string | null));
+    for (const line of draft.lines) {
+      const problem = lengthProblem(line[prop] as string | null, cap, name, kept);
+      if (problem !== null) errors[`lines.${line.key}.${field}`] = problem;
+    }
+  }
+  const texts = new Set(stored?.steps.map((step) => step.text));
+  for (const step of draft.steps) {
+    const problem = lengthProblem(step.text, MAX_STEP_TEXT, 'a step', texts);
+    if (problem !== null) errors[`steps.${step.key}.text`] = problem;
+  }
+  return errors;
+}
+
 /** How many extra yields a recipe may have, as the backend allows (MAX_EXTRA_YIELDS). */
 export const MAX_EXTRA_YIELDS = 5;
 
