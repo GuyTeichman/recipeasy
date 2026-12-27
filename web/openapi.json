@@ -6809,13 +6809,35 @@
         }
       }
     },
+    "/api/export/check": {
+      "get": {
+        "tags": [
+          "export"
+        ],
+        "summary": "Check Export",
+        "description": "What would stop an export: each recipe and variant whose photo files are gone, by title (none: it can be\nmade). The Settings page asks before it downloads, so a refusal is shown on the page and the zip is never held\nin the browser's memory.",
+        "operationId": "check_export",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportCheckOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/export": {
       "get": {
         "tags": [
           "export"
         ],
         "summary": "Export Library",
-        "description": "Download the whole library as a zip: `recipeasy.json` (every recipe, variant, ingredient, tag and setting) and\nthe photos. Import drafts and originals are not included. 500, naming it, if a photo's file is missing.",
+        "description": "Download the whole library as a zip: `recipeasy.json` (every recipe, variant, ingredient, tag and setting) and\nthe photos. Import drafts and originals are not included. 500 if a photo's file is missing, with a line for each\nrecipe and variant whose photos are gone.",
         "operationId": "export_library",
         "responses": {
           "200": {
@@ -9258,6 +9280,23 @@
         ],
         "title": "Excluded",
         "description": "Why a part is listed beside a total rather than added to it."
+      },
+      "ExportCheckOut": {
+        "properties": {
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/MissingPhotosOut"
+            },
+            "type": "array",
+            "title": "Missing"
+          }
+        },
+        "type": "object",
+        "required": [
+          "missing"
+        ],
+        "title": "ExportCheckOut",
+        "description": "Whether an export can be made now."
       },
       "ExtraYieldIn": {
         "properties": {
@@ -11895,6 +11934,50 @@
         ],
         "title": "MeasuredAs",
         "description": "How a baker with a scale and a marked jug measures an ingredient: what the default display shows it in (#169)."
+      },
+      "MissingPhotosOut": {
+        "properties": {
+          "recipe_id": {
+            "type": "string",
+            "title": "Recipe Id"
+          },
+          "variant_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variant Id"
+          },
+          "photo": {
+            "type": "boolean",
+            "title": "Photo",
+            "description": "Its own photo is gone"
+          },
+          "step_photos": {
+            "type": "integer",
+            "title": "Step Photos",
+            "description": "How many of its step photos are gone (always 0 for a variant)"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "description": "The line the refusal has for it: `\"Plum tart\": the photo and 2 step photos`"
+          }
+        },
+        "type": "object",
+        "required": [
+          "recipe_id",
+          "variant_id",
+          "photo",
+          "step_photos",
+          "text"
+        ],
+        "title": "MissingPhotosOut",
+        "description": "A recipe or variant whose photo files are gone, which stops an export until it is fixed."
       },
       "ModelUsageOut": {
         "properties": {

@@ -47,6 +47,7 @@ import type {
   ErrorMessage,
   EstimateExtractionParams,
   EstimateTagSuggestionsParams,
+  ExportCheckOut,
   ExtractImportParams,
   ExtractionEstimate,
   GetImportPhotoParams,
@@ -13217,13 +13218,163 @@ export const useRunBackup = <TError = ErrorType<ErrorMessage>, TContext = unknow
   return useMutation(getRunBackupMutationOptions(options), queryClient);
 };
 
+export const getCheckExportUrl = () => {
+  return `/api/export/check`;
+};
+
+/**
+ * What would stop an export: each recipe and variant whose photo files are gone, by title (none: it can be
+ * made). The Settings page asks before it downloads, so a refusal is shown on the page and the zip is never held
+ * in the browser's memory.
+ * @summary Check Export
+ */
+export const checkExport = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ExportCheckOut> => {
+  return apiFetch<ExportCheckOut>(getCheckExportUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getCheckExportQueryKey = () => {
+  const queryKey = [`/api/export/check`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof checkExport>>,
+    ErrorType<unknown>
+  >;
+};
+
+export const getCheckExportQueryOptions = <
+  TData = Awaited<ReturnType<typeof checkExport>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof checkExport>>, TError, TData>>;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getCheckExportQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof checkExport>>> = ({ signal }) =>
+    checkExport({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof checkExport>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof checkExport>>, TError> };
+};
+
+export type CheckExportQueryResult = NonNullable<Awaited<ReturnType<typeof checkExport>>>;
+export type CheckExportQueryError = ErrorType<unknown>;
+
+/**
+ * What would stop an export: each recipe and variant whose photo files are gone, by title (none: it can be
+ * made). The Settings page asks before it downloads, so a refusal is shown on the page and the zip is never held
+ * in the browser's memory.
+ * @summary Check Export
+ */
+export function useCheckExport<
+  TData = Awaited<ReturnType<typeof checkExport>>,
+  TError = ErrorType<unknown>,
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof checkExport>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof checkExport>>,
+          TError,
+          Awaited<ReturnType<typeof checkExport>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof checkExport>>, TError>;
+};
+/**
+ * What would stop an export: each recipe and variant whose photo files are gone, by title (none: it can be
+ * made). The Settings page asks before it downloads, so a refusal is shown on the page and the zip is never held
+ * in the browser's memory.
+ * @summary Check Export
+ */
+export function useCheckExport<
+  TData = Awaited<ReturnType<typeof checkExport>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof checkExport>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof checkExport>>,
+          TError,
+          Awaited<ReturnType<typeof checkExport>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof checkExport>>, TError>;
+};
+/**
+ * What would stop an export: each recipe and variant whose photo files are gone, by title (none: it can be
+ * made). The Settings page asks before it downloads, so a refusal is shown on the page and the zip is never held
+ * in the browser's memory.
+ * @summary Check Export
+ */
+export function useCheckExport<
+  TData = Awaited<ReturnType<typeof checkExport>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof checkExport>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof checkExport>>, TError>;
+};
+/**
+ * What would stop an export: each recipe and variant whose photo files are gone, by title (none: it can be
+ * made). The Settings page asks before it downloads, so a refusal is shown on the page and the zip is never held
+ * in the browser's memory.
+ * @summary Check Export
+ */
+export function useCheckExport<
+  TData = Awaited<ReturnType<typeof checkExport>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof checkExport>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof checkExport>>, TError>;
+} {
+  const queryOptions = getCheckExportQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof checkExport>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
 export const getExportLibraryUrl = () => {
   return `/api/export`;
 };
 
 /**
  * Download the whole library as a zip: `recipeasy.json` (every recipe, variant, ingredient, tag and setting) and
- * the photos. Import drafts and originals are not included. 500, naming it, if a photo's file is missing.
+ * the photos. Import drafts and originals are not included. 500 if a photo's file is missing, with a line for each
+ * recipe and variant whose photos are gone.
  * @summary Export Library
  */
 export const exportLibrary = async (options?: Parameters<typeof apiFetch>[1]): Promise<Blob> => {
@@ -13268,7 +13419,8 @@ export type ExportLibraryQueryError = ErrorType<ErrorMessage>;
 
 /**
  * Download the whole library as a zip: `recipeasy.json` (every recipe, variant, ingredient, tag and setting) and
- * the photos. Import drafts and originals are not included. 500, naming it, if a photo's file is missing.
+ * the photos. Import drafts and originals are not included. 500 if a photo's file is missing, with a line for each
+ * recipe and variant whose photos are gone.
  * @summary Export Library
  */
 export function useExportLibrary<
@@ -13293,7 +13445,8 @@ export function useExportLibrary<
 };
 /**
  * Download the whole library as a zip: `recipeasy.json` (every recipe, variant, ingredient, tag and setting) and
- * the photos. Import drafts and originals are not included. 500, naming it, if a photo's file is missing.
+ * the photos. Import drafts and originals are not included. 500 if a photo's file is missing, with a line for each
+ * recipe and variant whose photos are gone.
  * @summary Export Library
  */
 export function useExportLibrary<
@@ -13318,7 +13471,8 @@ export function useExportLibrary<
 };
 /**
  * Download the whole library as a zip: `recipeasy.json` (every recipe, variant, ingredient, tag and setting) and
- * the photos. Import drafts and originals are not included. 500, naming it, if a photo's file is missing.
+ * the photos. Import drafts and originals are not included. 500 if a photo's file is missing, with a line for each
+ * recipe and variant whose photos are gone.
  * @summary Export Library
  */
 export function useExportLibrary<
@@ -13335,7 +13489,8 @@ export function useExportLibrary<
 };
 /**
  * Download the whole library as a zip: `recipeasy.json` (every recipe, variant, ingredient, tag and setting) and
- * the photos. Import drafts and originals are not included. 500, naming it, if a photo's file is missing.
+ * the photos. Import drafts and originals are not included. 500 if a photo's file is missing, with a line for each
+ * recipe and variant whose photos are gone.
  * @summary Export Library
  */
 export function useExportLibrary<

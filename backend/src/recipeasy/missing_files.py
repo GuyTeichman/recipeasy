@@ -56,9 +56,8 @@ def used_by(conn: sqlite3.Connection, path: str) -> MissingFile:
     return MissingFile(path, 'used by', 'a recipe or import', None)
 
 
-def name_files(files: Iterable[MissingFile], *, limit: int | None = _NAMED) -> str:
-    """The files with what uses them, for a message to the cook: the first `limit` by name, or every one if None."""
+def name_files(files: Iterable[MissingFile]) -> str:
+    """The files with what uses them, the first few by name, for a message to the cook."""
     files = list(files)
-    if limit is None or len(files) <= limit:
-        return '; '.join(str(file) for file in files)
-    return '; '.join(str(file) for file in files[:limit]) + f'; and {len(files) - limit} more'
+    named = '; '.join(str(file) for file in files[:_NAMED])
+    return named if len(files) <= _NAMED else f'{named}; and {len(files) - _NAMED} more'

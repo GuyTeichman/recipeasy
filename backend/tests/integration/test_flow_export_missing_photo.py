@@ -35,64 +35,135 @@ def stored(data_dir, query: str, *args) -> str:
 
 
 def test_a_missing_photo_refuses_the_export_naming_each_recipe_and_variant_until_it_is_fixed(client, data_dir):
-    # Three recipes and a variant, four photos: a recipe photo, a step photo, a recipe photo and a variant photo.
+    # Three recipes and a variant, six photos: the drizzle's, the loaf's and its two step photos, the tart's, and the
+    # Almond variant's.
     drizzle = post(client, '/api/recipes', {'title': 'Invented lemon drizzle'})
-    loaf = post(client, '/api/recipes', {'title': 'Invented rye loaf', 'steps': [{'text': 'Shape the loaf.'}]})
+    loaf = post(
+        client,
+        '/api/recipes',
+        {'title': 'Invented rye loaf', 'steps': [{'text': 'Shape the loaf.'}, {'text': 'Score and bake.'}]},
+    )
     tart = post(client, '/api/recipes', {'title': 'Invented plum tart'})
     almond = post(client, f'/api/recipes/{tart["id"]}/variants', {'name': 'Almond', 'operations': []})
     upload(client, f'/api/recipes/{drizzle["id"]}/photo', 'yellow')
-    step_photos = f'/api/recipes/{loaf["id"]}/steps/{loaf["steps"][0]["id"]}/photos'
-    step_photo = upload(client, step_photos, 'brown', method='post', status=201)['steps'][0]['photos'][0]
+    upload(client, f'/api/recipes/{loaf["id"]}/photo', 'tan')
+    step_photos = [f'/api/recipes/{loaf["id"]}/steps/{step["id"]}/photos' for step in loaf['steps']]
+    shaped = upload(client, step_photos[0], 'brown', method='post', status=201)['steps'][0]['photos'][0]
+    scored = upload(client, step_photos[1], 'black', method='post', status=201)['steps'][1]['photos'][0]
     upload(client, f'/api/recipes/{tart["id"]}/photo', 'purple')
     variant_photo = f'/api/recipes/{tart["id"]}/variants/{almond["id"]}/photo'
     upload(client, variant_photo, 'white')
-    assert client.get('/api/export').status_code == 200  # all four files there: the export works
+    assert get(client, '/api/export/check') == {'missing': []}
+    assert client.get('/api/export').status_code == 200  # all six files there: the export works
 
-    # All four files are lost from disk. One more than a message names by default (3), so each must still be named.
-    lost = {
-        stored(data_dir, 'SELECT photo FROM recipe WHERE id = ?', drizzle['id']): (
-            f'the photo of recipe "Invented lemon drizzle" ({drizzle["id"]})'
-        ),
-        stored(data_dir, 'SELECT path FROM step_photo WHERE id = ?', step_photo['id']): (
-            f'a step photo of recipe "Invented rye loaf" ({loaf["id"]})'
-        ),
-        stored(data_dir, 'SELECT photo FROM recipe WHERE id = ?', tart['id']): (
-            f'the photo of recipe "Invented plum tart" ({tart["id"]})'
-        ),
-        stored(data_dir, 'SELECT photo FROM variant WHERE id = ?', almond['id']): (
-            f'the photo of variant "Invented plum tart: Almond" ({almond["id"]})'
-        ),
-    }
-    for path in lost:
+    # All six files are lost from disk.
+    for path in (
+        stored(data_dir, 'SELECT photo FROM recipe WHERE id = ?', drizzle['id']),
+        stored(data_dir, 'SELECT photo FROM recipe WHERE id = ?', loaf['id']),
+        stored(data_dir, 'SELECT path FROM step_photo WHERE id = ?', shaped['id']),
+        stored(data_dir, 'SELECT path FROM step_photo WHERE id = ?', scored['id']),
+        stored(data_dir, 'SELECT photo FROM recipe WHERE id = ?', tart['id']),
+        stored(data_dir, 'SELECT photo FROM variant WHERE id = ?', almond['id']),
+    ):
         (data_dir / path).unlink()
 
+    # One line for each recipe and variant, by title, with every one of its photos: none left out as "and N more".
+    assert get(client, '/api/export/check') == {
+        'missing': [
+            {
+                'recipe_id': drizzle['id'],
+                'variant_id': None,
+                'photo': True,
+                'step_photos': 0,
+                'text': '"Invented lemon drizzle": the photo',
+            },
+            {
+                'recipe_id': tart['id'],
+                'variant_id': None,
+                'photo': True,
+                'step_photos': 0,
+                'text': '"Invented plum tart": the photo',
+            },
+            {
+                'recipe_id': tart['id'],
+                'variant_id': almond['id'],
+                'photo': True,
+                'step_photos': 0,
+                'text': '"Invented plum tart", variant "Almond": the photo',
+            },
+            {
+                'recipe_id': loaf['id'],
+                'variant_id': None,
+                'photo': True,
+                'step_photos': 2,
+                'text': '"Invented rye loaf": the photo and 2 step photos',
+            },
+        ]
+    }
     refused = client.get('/api/export')
     assert refused.status_code == 500
-    named = '; '.join(f'{path}, {owner}' for path, owner in sorted(lost.items()))
     assert refused.json() == {
-        'detail': f'4 files are missing from the data folder: {named}. An export without them could not be imported. '
+        'detail': '6 photos are missing from the data folder, and an export without them could not be imported:\n'
+        '- "Invented lemon drizzle": the photo\n'
+        '- "Invented plum tart": the photo\n'
+        '- "Invented plum tart", variant "Almond": the photo\n'
+        '- "Invented rye loaf": the photo and 2 step photos\n'
         'Copy them back from a backup, upload each photo again or remove it, then export again.'
     }
     assert list((data_dir / 'exports').iterdir()) == []  # no partial export left behind
 
-    # The cook fixes each one: a new drizzle photo, the step photo and the tart photo removed, a new variant photo.
+    # The cook fixes some: a new drizzle photo, the tart photo removed, a new variant photo, one step photo removed.
     upload(client, f'/api/recipes/{drizzle["id"]}/photo', 'orange')
-    assert client.delete(f'{step_photos}/{step_photo["id"]}').status_code == 204
     assert client.delete(f'/api/recipes/{tart["id"]}/photo').status_code == 204
     upload(client, variant_photo, 'pink')
+    assert client.delete(f'{step_photos[0]}/{shaped["id"]}').status_code == 204
+    # The loaf's photo and one step photo are still gone, so the export is still refused, naming just those.
+    assert get(client, '/api/export/check') == {
+        'missing': [
+            {
+                'recipe_id': loaf['id'],
+                'variant_id': None,
+                'photo': True,
+                'step_photos': 1,
+                'text': '"Invented rye loaf": the photo and a step photo',
+            },
+        ]
+    }
+    assert client.get('/api/export').json() == {
+        'detail': '2 photos are missing from the data folder, and an export without them could not be imported:\n'
+        '- "Invented rye loaf": the photo and a step photo\n'
+        'Copy them back from a backup, upload each photo again or remove it, then export again.'
+    }
 
+    # Then the rest: the loaf's photo uploaded again, the other step photo removed.
+    upload(client, f'/api/recipes/{loaf["id"]}/photo', 'beige')
+    assert client.delete(f'{step_photos[1]}/{scored["id"]}').status_code == 204
+    assert get(client, '/api/export/check') == {'missing': []}
     exported = client.get('/api/export')
     assert exported.status_code == 200, exported.text
     with zipfile.ZipFile(io.BytesIO(exported.content)) as archive:
         document = json.loads(archive.read('recipeasy.json'))
         recipes = {recipe['title']: recipe for recipe in document['recipes']}
         drizzle_path = recipes['Invented lemon drizzle']['photo']
+        loaf_path = recipes['Invented rye loaf']['photo']
         variant_path = document['variants'][0]['photo']
-        # The two new photos, nothing of the two removed.
+        # The three new photos, nothing of the three removed.
         assert recipes['Invented plum tart']['photo'] is None
-        assert recipes['Invented rye loaf']['steps'][0]['photos'] == []
-        assert sorted(document['files']) == sorted([drizzle_path, variant_path])
+        assert [step['photos'] for step in recipes['Invented rye loaf']['steps']] == [[], []]
+        assert sorted(document['files']) == sorted([drizzle_path, loaf_path, variant_path])
         assert archive.read(drizzle_path) == client.get(f'/api/recipes/{drizzle["id"]}/photo').content
+        assert archive.read(loaf_path) == client.get(f'/api/recipes/{loaf["id"]}/photo').content
         assert archive.read(variant_path) == client.get(variant_photo).content
     # And the library reads back as fixed.
     assert get(client, f'/api/recipes/{tart["id"]}')['photo_url'] is None
+
+
+def test_one_missing_photo_is_worded_as_one(client, data_dir):
+    toast = post(client, '/api/recipes', {'title': 'Invented toast'})
+    upload(client, f'/api/recipes/{toast["id"]}/photo', 'gold')
+    (data_dir / stored(data_dir, 'SELECT photo FROM recipe WHERE id = ?', toast['id'])).unlink()
+    assert client.get('/api/export').json() == {
+        'detail': 'A photo is missing from the data folder, and an export without it could not be imported:\n'
+        '- "Invented toast": the photo\n'
+        'Copy it back from a backup, upload the photo again, or remove it, then export again.'
+    }
