@@ -74,6 +74,7 @@ from recipeasy.domain.units import UNITS, Dimension, Quantity, Unit, UnitError, 
 
 __all__ = [
     'CONTAINER_WORDS',
+    'HEBREW_MEASURE_WORDS',
     'MAX_LINE_LENGTH',
     'NOT_UNITS',
     'Confidence',
@@ -357,12 +358,17 @@ _STEP_ARTICLES = frozenset({'the', 'את', 'ואת'})
 _ONE_LETTER_CUP = re.compile(r'(?<![^\W\d_])c\.?$', re.IGNORECASE)
 # Between two ways of saying one amount in a bracket: "(14.6 oz / 423 g)", "(1 lb or 450 g)".
 _SAME_AGAIN = re.compile(r'\s*(?:[/,=]|(?:or|או)(?![^\W_]))\s*', re.IGNORECASE)
-# Words that mark a line optional, alone in brackets or as a piece of the note: English and Hebrew.
 # How full a measure is (#384): "1 heaped tbsp", and in Hebrew after the spoon, "כף גדושה" (a heaped spoon), "כפיות
-# שטוחות" (level teaspoons). The amount is read past the word, which goes to the note so nothing written is lost.
+# שטוחות" (level teaspoons). The amount is read past the word, which goes to the note so nothing written is lost. A
+# line still unread without it ("1 heaped tbsp", "1 heaped tbsp, sugar") stays unparsed, as "1 cup, packed sugar" does.
 _MEASURE_WORD = re.compile(r'\s*(heaped|heaping|level|rounded|scant|generous)\s+', re.IGNORECASE)
-_HEBREW_MEASURE_WORD = re.compile(r'\s+(גדושה|גדושות|שטוחה|שטוחות)(?=\s)')
+HEBREW_MEASURE_WORDS = frozenset(
+    {'גדוש', 'גדושה', 'גדושים', 'גדושות', 'שטוח', 'שטוחה', 'שטוחים', 'שטוחות', 'מחוק', 'מחוקה', 'מחוקים', 'מחוקות'}
+)
+"""Hebrew words after a spoon or cup saying how full it is: heaped (גדוש), level (שטוח, מחוק), in each form."""
+_HEBREW_MEASURE_WORD = re.compile(rf'\s+({"|".join(sorted(HEBREW_MEASURE_WORDS, key=len, reverse=True))})(?=\s|$)')
 
+# Words that mark a line optional, alone in brackets or as a piece of the note: English and Hebrew.
 _OPTIONAL_WORDS = frozenset({'optional', 'לא חובה', 'אופציונלי', 'אופציונאלי', 'רשות'})
 # "X או Y": an alternative to the ingredient (#181), kept in the note.
 _HEBREW_OR = re.compile(r'\s+(?=או\s)')

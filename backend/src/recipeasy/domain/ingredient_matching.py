@@ -36,7 +36,7 @@ from typing import Any
 
 from recipeasy.domain.draft import MAX_CANDIDATES, MAX_NAME
 from recipeasy.domain.inflection import hebrew_singulars, singulars
-from recipeasy.domain.ingredient_parser import CONTAINER_WORDS, NOT_UNITS, Confidence
+from recipeasy.domain.ingredient_parser import CONTAINER_WORDS, HEBREW_MEASURE_WORDS, NOT_UNITS, Confidence
 from recipeasy.domain.names import fold, name_key
 from recipeasy.domain.ranges import UNLISTED_ALIASES
 from recipeasy.domain.units import Dimension, Unit, UnitError, get_unit
@@ -247,8 +247,6 @@ _NUMBER = r'(?:\d+(?:[.,/\u2044]\d+)?[\u00bc-\u00be\u2150-\u215e]?|[\u00bc-\u00b
 _AMOUNT_WORD = re.compile(rf'{_NUMBER}(?:[-\u2013x\u00d7]{_NUMBER})*[x\u00d7]?(?P<unit>[^\W\d_]\S*)?')
 # Words before a unit saying how full it is: an amount's only with a number or unit after them ("level best").
 _MEASURE_WORDS = frozenset('heaped heaping level rounded scant generous'.split())
-# The Hebrew ones come after the spoon ("כף גדושה", a heaped spoon), and are never a food's.
-_HEBREW_MEASURE_WORDS = frozenset({'גדושה', 'גדושות', 'שטוחה', 'שטוחות'})
 _SPOONS = frozenset({'us_tsp', 'us_tbsp', 'il_tsp', 'il_tbsp'})
 _UNIT_WORDS = 3  # the longest unit name ("us fl oz")
 
@@ -266,14 +264,24 @@ def _unit_at(words: list[str], start: int) -> tuple[Unit, int] | None:
     return None
 
 
-def _without_amount(words: list[str]) -> list[str]:
-    """The words after the amount a name starts with ("2 x 400 g tins of", "a heaped tbsp"), if it starts with one."""
+def _is_ratio(word: str) -> bool:
+    """Whether a word is a blend's two parts in a hundred ("80/20", "50/50"), the product's, not an amount."""
+    parts = re.fullmatch(r'(\d+)/(\d+)', word)
+    return parts is not None and int(parts[1]) + int(parts[2]) == 100
+
+
+def _without_amount(words: list[str], *, counted: bool = False) -> list[str]:
+    """The words after the amount a name starts with ("2 x 400 g tins of", "a heaped tbsp"), if it starts with one.
+
+    `counted`: an amount stood before the words, since taken out ("(15-ounce) cans chickpeas").
+    """
     plain = [word.lower().strip(',;:') for word in words]
-    cut, position, before = 0, 0, None  # what the last word read was: a number, a measure word, a unit
+    # What the last word read was: a number, a measure word, a unit, a container.
+    cut, position, before = 0, 0, 'number' if counted else None
     while position < len(plain):
         word = plain[position]
         if (amount := _AMOUNT_WORD.fullmatch(word)) is not None:
-            if re.match(r'0\d', word):  # a grade, not an amount: "00 flour"
+            if re.match(r'0\d', word) or _is_ratio(word):  # a grade or a blend, no amount: "00 flour", "80/20 beef"
                 break
             tail = amount['unit']
             if tail is not None and (tail in NOT_UNITS or _unit_at([tail], 0) is None):
@@ -285,7 +293,7 @@ def _without_amount(words: list[str]) -> list[str]:
         elif word in _MEASURE_WORDS:
             position, before = position + 1, 'measure'
             continue
-        elif word in _HEBREW_MEASURE_WORDS:
+        elif word in HEBREW_MEASURE_WORDS:  # after the spoon, never a food's: "כף גדושה"
             position += 1
         elif word in ('of', 'של') and before in ('unit', 'container') and cut == position:
             position += 1
@@ -308,7 +316,8 @@ def _without_amount(words: list[str]) -> list[str]:
 
 def _proposed_name(name: str) -> str | None:
     """The name a new ingredient would get: the name as written, without how much or harmless modifiers, capitalised."""
-    words = _without_amount(_BRACKETED_AMOUNT.sub(' ', name).split()) or name.split()
+    counted = _BRACKETED_AMOUNT.match(name.lstrip()) is not None
+    words = _without_amount(_BRACKETED_AMOUNT.sub(' ', name).split(), counted=counted) or name.split()
     kept = [word for word in words if not set(fold(word).split()) <= HARMLESS_MODIFIERS] or words
     proposal = ' '.join(kept).strip(' ,.;:-')
     # A letter can grow when capitalised ("ß" is "SS"): cut back to what a draft's name may hold.

@@ -140,6 +140,8 @@ CASES = [
     ('1 כף גדושה סוכר', _expected('1 כף', 1.0, 'il_tbsp', 'סוכר', prep_note='גדושה')),
     ('2 כפיות שטוחות מלח', _expected('2 כפיות', 2.0, 'il_tsp', 'מלח', prep_note='שטוחות')),
     ('כף גדושה סוכר', _expected('כף', 1.0, 'il_tbsp', 'סוכר', prep_note='גדושה')),
+    ('1 כף מחוקה סוכר', _expected('1 כף', 1.0, 'il_tbsp', 'סוכר', prep_note='מחוקה')),  # level
+    ('1 כוס גדוש קמח', _expected('1 כוס', 1.0, 'il_cup', 'קמח', prep_note='גדוש')),  # heaped, masculine
     ('שקית סוכר וניל', _expected('שקית', 1.0, 'שקית', 'סוכר וניל')),
     # Package words are free-text units, as "1 can" is.
     ('1 פחית קרם קוקוס', _expected('1 פחית', 1.0, 'פחית', 'קרם קוקוס')),
@@ -229,6 +231,7 @@ def test_confidence_of_hebrew_parts(text, field, confidence):
         'כוס ורבע ליטר חלב',  # a cup and a quarter of a litre
         'לפבלובה:',  # a heading
         '2 כוסות',  # no ingredient
+        '1 כף גדושה',  # a heaped spoon of nothing, as "1 heaped tbsp"
     ],
 )
 def test_hebrew_text_that_cannot_be_read_is_unparsed(text):

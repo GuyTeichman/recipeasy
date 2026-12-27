@@ -216,6 +216,12 @@ def test_an_unknown_name_proposes_a_new_ingredient_without_its_modifiers(index):
         ('גדושה זורבל', 'זורבל'),
         ('כפית שטוחה זורבל', 'זורבל'),
         ('2 כוסות של קמח זורבל', 'קמח זורבל'),
+        ('כף מחוקה זורבל', 'זורבל'),  # level
+        ('2 כוסות גדושות זורבל', 'זורבל'),  # heaped cups
+        ('גדוש זורבל', 'זורבל'),  # heaped, masculine, its cup already read
+        # A container after a bracketed amount, as after a number.
+        ('(15-ounce) cans zorble beans', 'Zorble beans'),
+        ('(14 oz) (15 oz) can zorble beans', 'Zorble beans'),
     ],
 )
 def test_a_proposed_name_drops_how_much(index, name, proposed):
@@ -231,6 +237,9 @@ def test_a_proposed_name_drops_how_much(index, name, proposed):
         ('cup cakes', 'Cup cakes'),
         ('00 flour', '00 flour'),  # a grade of flour, not an amount
         ('5-spice zorble', '5-spice zorble'),
+        ('80/20 ground zorble', '80/20 ground zorble'),  # a ratio of the product, not an amount
+        ('T55 zorble flour', 'T55 zorble flour'),
+        ('7up', '7up'),
         # A count that is the ingredient stays (3 egg yolks), and so does a bracket with no amount in it.
         ('3 egg yolks', 'Egg yolks'),
         ('6 whole zorbles', 'Whole zorbles'),

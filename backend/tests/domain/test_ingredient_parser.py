@@ -339,6 +339,9 @@ def test_a_parsed_amount_saves_as_it_is_read(text, expected):
         'For the frosting:',  # a heading, not an ingredient
         '1 / 2 cup sugar',  # a spaced fraction: reading "1" would be a wrong number
         'Topping (optional):',
+        # Read without "heaped" the line is still none (#384): it stays unparsed, as "1 cup, packed brown sugar" does.
+        '1 heaped tbsp',
+        '1 heaped tbsp, sugar',
     ],
 )
 def test_text_that_cannot_be_read_is_unparsed_and_kept(text):
