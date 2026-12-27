@@ -13,7 +13,7 @@ suggestion the cook accepts, edits or skips; nothing here is stored. Pure: no da
 import json
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from recipeasy.domain.catalogue import Tag
 from recipeasy.domain.draft import clean_text
@@ -187,17 +187,23 @@ def parse_reply(text: str, recipes: int, vocabulary: Vocabulary) -> list[tuple[s
         reply = json.loads(text)
     except (ValueError, RecursionError) as exc:
         raise ModelReplyError(f'the reply is not valid JSON ({exc.__class__.__name__})') from exc
-    entries = reply.get('suggestions') if isinstance(reply, dict) else None
+    entries = cast(dict[str, Any], reply).get('suggestions') if isinstance(reply, dict) else None
     if not isinstance(entries, list):
         raise ModelReplyError('the reply must be a JSON object with a list of suggestions')
     found: dict[int, tuple[str, ...]] = {}
-    for entry in entries:
-        if not isinstance(entry, dict) or not _known(entry.get('recipe'), recipes) or entry['recipe'] in found:
+    for entry in cast(list[Any], entries):  # decoded JSON, each checked below
+        if not isinstance(entry, dict):
+            continue
+        entry = cast(dict[str, Any], entry)  # decoded JSON: an object's keys are strings
+        if not _known(entry.get('recipe'), recipes) or entry['recipe'] in found:
             continue
         numbers = entry.get('tags')
         if not isinstance(numbers, list):
             continue
-        ids = list(dict.fromkeys(vocabulary.tags[n - 1].id for n in numbers if _known(n, len(vocabulary.tags))))
+        known: list[int] = [
+            n for n in cast(list[Any], numbers) if _known(n, len(vocabulary.tags))
+        ]  # numbers, as _known checks
+        ids = list(dict.fromkeys(vocabulary.tags[n - 1].id for n in known))
         above = {tag for tag_id in ids for tag in ancestors(vocabulary.links, tag_id)}
         found[entry['recipe']] = tuple(tag_id for tag_id in ids if tag_id not in above)[:MAX_SUGGESTED]
     return [found.get(n, ()) for n in range(1, recipes + 1)]

@@ -20,7 +20,7 @@ import json
 import math
 import re
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from recipeasy.domain import draft as draft_schema
 from recipeasy.domain.extractor import ModelDocument, ModelTask
@@ -177,16 +177,20 @@ def parse_reply(text: str, draft: dict[str, Any]) -> list[list[ModelUse]]:
         document = json.loads(text)
     except (ValueError, RecursionError) as exc:
         raise ModelReplyError(f'the reply is not valid JSON ({exc.__class__.__name__})') from exc
-    if not isinstance(document, dict) or not isinstance(document.get('steps'), list):
+    if not isinstance(document, dict) or not isinstance(cast(dict[str, Any], document).get('steps'), list):
         raise ModelReplyError('the reply must be an object with a list of steps')
+    replies = cast(list[Any], cast(dict[str, Any], document)['steps'])  # decoded JSON, each checked below
     lines, steps = len(draft['lines']), len(draft['steps'])
     found: list[list[ModelUse]] = [[] for _ in range(steps)]
     answered: set[int] = set()
     # Every entry, bounded by the reply's size: one repeated, or off the rules, never hides the steps after it.
-    for entry in document['steps']:
+    for entry in replies:
         if len(answered) == steps:
             break
-        if not isinstance(entry, dict) or not isinstance(entry.get('uses'), list):
+        if not isinstance(entry, dict):
+            continue
+        entry = cast(dict[str, Any], entry)  # decoded JSON: an object's keys are strings
+        if not isinstance(entry.get('uses'), list):
             continue
         at = _index(entry.get('step'), 'S', steps)
         if at is None or at in answered:
@@ -211,7 +215,10 @@ def _index(value: Any, kind: str, count: int) -> int | None:
 
 def _use(entry: Any, at: int, lines: int, text: str) -> ModelUse | None:
     """One use of step `at` checked, or None to drop it."""
-    if not isinstance(entry, dict) or set(entry) != {'id', 'fraction', 'evidence'}:
+    if not isinstance(entry, dict):
+        return None
+    entry = cast(dict[str, Any], entry)  # decoded JSON: an object's keys are strings
+    if set(entry) != {'id', 'fraction', 'evidence'}:
         return None
     evidence, fraction = entry['evidence'], entry['fraction']
     if not isinstance(evidence, str):

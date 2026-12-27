@@ -69,7 +69,7 @@ class ResolvedTree:
     def stale_by_variant(self) -> dict[str, tuple[StaleOperation, ...]]:
         """Every variant resolved anywhere in the tree, once, with its stale operations (empty when there are none)."""
         found: dict[str, tuple[StaleOperation, ...]] = {}
-        nodes = [self]
+        nodes: list[ResolvedTree] = [self]
         while nodes:
             node = nodes.pop(0)
             if node.variant_id is not None:
@@ -135,7 +135,7 @@ def _resolve(
     stale: tuple[StaleOperation, ...] = ()
     if variant is not None:
         recipe, stale = _patched(recipe, variant, library)
-    subs = []
+    subs: list[ResolvedTree] = []
     for line in recipe.lines:
         if line.sub_recipe_id is None:
             continue

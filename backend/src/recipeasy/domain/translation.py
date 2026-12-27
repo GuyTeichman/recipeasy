@@ -184,8 +184,8 @@ def region_tag(
 
 def _unit(line: IngredientLine) -> Unit | None:
     """The line's unit, a bare number being a count; None for a free-text unit ("handfuls")."""
-    bare = line.unit is None or not line.unit.strip()
+    unit = line.unit
     try:
-        return get_unit('piece' if bare else line.unit)
+        return get_unit(unit if unit is not None and unit.strip() else 'piece')  # a bare number is a count
     except UnknownUnitError:
         return None

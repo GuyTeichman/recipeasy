@@ -150,7 +150,7 @@ class DraftReading:
     line_index: tuple[int, ...]
     step_index: tuple[int, ...]
     problems: tuple[Problem, ...]
-    unread_names: Mapping[int, str] = field(default_factory=dict)
+    unread_names: Mapping[int, str] = field(default_factory=dict[int, str])
     unsure: frozenset[str] = frozenset()
     changes: tuple[str, ...] = ()  # the variant's differences from its base, as the source words them
     from_model: bool = False  # a model said it is a version of another recipe, rather than the cook
@@ -251,10 +251,9 @@ def read_draft(draft: Mapping[str, Any], *, recipe_id: str, mint: Callable[[str,
         step_index.append(index)
         steps.append(replace(step, position=len(steps)))
     recipe = _read_recipe(draft, recipe_id, tuple(lines), tuple(steps), mint, problems)
-    checked = set(draft.get('checked') or ())
-    unsure = frozenset(
-        part for part, level in (draft.get('confidence') or {}).items() if level == 'low' and part not in checked
-    )
+    checked: set[str] = set(draft.get('checked') or ())
+    confidence: dict[str, str] = draft.get('confidence') or {}
+    unsure = frozenset(part for part, level in confidence.items() if level == 'low' and part not in checked)
     changes = tuple(draft.get('variant_changes') or ())
     return DraftReading(
         recipe,
@@ -274,7 +273,7 @@ def read_draft(draft: Mapping[str, Any], *, recipe_id: str, mint: Callable[[str,
 def unread_lines(draft: Mapping[str, Any], reading: DraftReading) -> tuple[UnreadLine, ...]:
     """The lines `reading` left out of the draft it was made from, in order, each with where it sits."""
     raw_lines = draft.get('lines') or ()
-    found = []
+    found: list[UnreadLine] = []
     for problem in reading.problems:
         if problem.part != 'line' or problem.index is None:
             continue
@@ -312,8 +311,9 @@ def _raw_amount(raw: Mapping[str, Any]) -> str | None:
 
 
 def _unsure_parts(raw: Mapping[str, Any]) -> list[str]:
-    checked = set(raw.get('checked') or ())
-    return [part for part, level in (raw.get('confidence') or {}).items() if level == 'low' and part not in checked]
+    checked: set[str] = set(raw.get('checked') or ())
+    confidence: dict[str, str] = raw.get('confidence') or {}
+    return [part for part, level in confidence.items() if level == 'low' and part not in checked]
 
 
 def _read_line(raw: Mapping[str, Any], index: int, line_id: str, problems: list[Problem]) -> IngredientLine | None:
@@ -453,7 +453,7 @@ def _read_recipe(
             Problem('recipe', None, ProblemReason.UNSURE, 'the yield needs both an amount and a unit', field='yield')
         )
         yield_quantity = yield_unit = None
-    extra_yields = []
+    extra_yields: list[ExtraYield] = []
     for raw in draft.get('extra_yields') or ():
         if raw.get('quantity') is None or not raw.get('unit'):
             problems.append(
@@ -573,7 +573,7 @@ def _may_miss_parts(base: Recipe, draft: DraftReading, whole: bool) -> list[Prob
     one that only refers to the base's ("make as above"). Counts, not pairings, so that a swapped ingredient or a
     reworded method, which removes as much as it adds, is never asked about. A base the cook picked is not either.
     """
-    found = []
+    found: list[Problem] = []
     if draft.cut_off:
         fate = 'removed' if whole else 'kept from the original recipe'
         message = f'the document cuts this version off, so what it does not show is {fate}: check the document'
@@ -768,7 +768,9 @@ class _Builder:
             or any(fits(other, base_line) for other in others_d)
         )
 
-    def _pair_across_groups(self, key_of: Callable[[IngredientLine], tuple], draft_lines: Sequence[int]) -> None:
+    def _pair_across_groups(
+        self, key_of: Callable[[IngredientLine], tuple[str | None, ...]], draft_lines: Sequence[int]
+    ) -> None:
         """Pair each of these with the one free base line of its key, when it is the only such draft line: a guess."""
         for d in draft_lines:
             key = key_of(self.dlines[d])
@@ -796,7 +798,7 @@ class _Builder:
 
     def _line_slots(
         self, lines: Sequence[IngredientLine], paired: Mapping[int, int], base_side: bool, skip: Collection[int] = ()
-    ) -> dict:
+    ) -> dict[int, tuple[str, int | None, int]]:
         """Each unpaired line's place: (group, the paired line before it in its group, its rank among the unpaired)."""
         slots: dict[int, tuple[str, int | None, int]] = {}
         anchor: dict[str, int | None] = {}
@@ -824,8 +826,8 @@ class _Builder:
         base_slots = self._line_slots(self.blines, self.line_of_base, True)
         # A line the cook left unpaired takes no place: it must not shift where the others sit.
         draft_slots = self._line_slots(self.dlines, self.line_of_draft, False, self.fixed_lines)
-        count_b: dict[tuple, int] = {}
-        count_d: dict[tuple, int] = {}
+        count_b: dict[tuple[str, int | None], int] = {}
+        count_d: dict[tuple[str, int | None], int] = {}
         for g, a, _ in base_slots.values():
             count_b[(g, a)] = count_b.get((g, a), 0) + 1
         for g, a, _ in draft_slots.values():
@@ -839,8 +841,9 @@ class _Builder:
                 and base_slots[b] == draft_slots[d]
                 and count_b[base_slots[b][:2]] == count_d[draft_slots[d][:2]]
             )
-            bc = self.blines[b].ingredient_id and self.category_of(self.blines[b].ingredient_id)
-            dc = self.dlines[d].ingredient_id and self.category_of(self.dlines[d].ingredient_id)
+            base_id, draft_id = self.blines[b].ingredient_id, self.dlines[d].ingredient_id
+            bc = base_id and self.category_of(base_id)
+            dc = draft_id and self.category_of(draft_id)
             category = bool(bc) and bc == dc
             basis = 'place_and_category' if place and category else 'place' if place else 'category'
             return int(place) + int(category), basis
@@ -935,7 +938,7 @@ class _Builder:
         return change
 
     def line_pairings(self) -> list[LinePairing]:
-        found = []
+        found: list[LinePairing] = []
         # What a line whose pairing is a guess uses: another base line of it may be the one it is.
         guessed = {
             _source_key(self.dlines[d])
@@ -1088,7 +1091,7 @@ class _Builder:
         return StepBody(**_given(fields))
 
     def step_pairings(self) -> list[StepPairing]:
-        found = []
+        found: list[StepPairing] = []
         for d in range(len(self.dsteps)):
             draft_index = self.draft.step_index[d]
             if d in self.step_of_draft:
@@ -1104,7 +1107,7 @@ class _Builder:
 
     def reordered(self) -> tuple[str, ...]:
         """What a whole draft's order changes that no v1 operation can: paired lines or steps in another order."""
-        found = []
+        found: list[str] = []
         if self.whole and _out_of_order([self.line_of_draft[d] for d in sorted(self.line_of_draft)]):
             found.append('line_order')
         if self.whole and _out_of_order([self.step_of_draft[d] for d in sorted(self.step_of_draft)]):

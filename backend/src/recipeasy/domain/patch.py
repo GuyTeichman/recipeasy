@@ -26,7 +26,7 @@ import re
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, cast
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
@@ -423,7 +423,7 @@ class PatchRef:
 
 def patch_refs(operations: Sequence[Operation]) -> tuple[PatchRef, ...]:
     """What `operations` name outside their base, in order, one per reference; a null (a switch back) names nothing."""
-    refs = []
+    refs: list[PatchRef] = []
     for operation in operations:
         for kind, path in REFERENCES.get(type(operation), ()):
             value: Any = operation
@@ -462,10 +462,11 @@ def parse_leniently(
     """
     if not isinstance(operations, list):  # no patch at all (the schema stores an array): nothing to read
         return LenientPatch((), _ids_in([operations]))
+    elements = cast(list[Any], operations)  # a list of decoded JSON, read element by element below
     try:
-        upgraded = upgrade(operations, format_version, to_version=to_version, steps=steps)
+        upgraded = upgrade(elements, format_version, to_version=to_version, steps=steps)
     except InvalidFieldError:  # a version this one does not know: no element can be read
-        return LenientPatch((), _ids_in(operations))
+        return LenientPatch((), _ids_in(elements))
     except Exception:  # noqa: BLE001 - a step choking on a junk element: upgrade the elements one at a time
         upgraded = None
     if upgraded is not None:
@@ -473,10 +474,11 @@ def parse_leniently(
             return LenientPatch(tuple(_OPERATIONS.validate_python(upgraded)), frozenset())
         except ValidationError:
             pass  # one bad element: read the others one at a time
-        pairs = [(element, element) for element in upgraded]
+        pairs: list[tuple[Any, Any]] = [(element, element) for element in upgraded]
     else:
-        pairs = [(element, _upgrade_one(element, format_version, to_version, steps)) for element in operations]
-    readable, unread = [], []
+        pairs = [(element, _upgrade_one(element, format_version, to_version, steps)) for element in elements]
+    readable: list[Operation] = []
+    unread: list[Any] = []
     for stored, element in pairs:
         try:
             readable.append(_OPERATION.validate_python(element))
@@ -488,7 +490,9 @@ def parse_leniently(
 _UNREADABLE = object()  # what an element an upgrade step cannot take becomes: no operation validates it
 
 
-def _upgrade_one(element: Any, format_version: int, to_version: int, steps: Mapping[int, Callable]) -> Any:
+def _upgrade_one(
+    element: Any, format_version: int, to_version: int, steps: Mapping[int, Callable[[list[Any]], list[Any]]]
+) -> Any:
     try:
         (upgraded,) = upgrade([element], format_version, to_version=to_version, steps=steps)
     except Exception:  # noqa: BLE001 - whatever a step raises on it, this element is unread
@@ -554,7 +558,7 @@ def apply(
     patching = _Patching(
         list(base.lines), list(base.steps), list(base.tags), {}, tags, variant_bases, derive or (lambda line: line)
     )
-    stale = []
+    stale: list[StaleOperation] = []
     for index, operation in enumerate(operations):
         problem = patching.apply(operation)
         if problem is not None:
@@ -590,7 +594,8 @@ def count_changes(operations: Sequence[Operation], base_tag_ids: Collection[str]
     keeps, and each detail set, the servings as one. Pass only operations that apply. The two counts share a
     table of cases, `tests/fixtures/variant/change-counts.json`.
     """
-    targets, details = set(), set()
+    targets: set[str] = set()
+    details: set[str] = set()
     tags = set(base_tag_ids)
     for operation in operations:
         match operation:
@@ -802,7 +807,7 @@ class _Patching:
     def _amounts_in_line_units(self, step: Step, body: StepBody) -> Step | tuple[str, StaleReason]:
         """The step with each amount it stores put in its line's unit, or why one cannot be."""
         lines = {line.id: line for line in self.lines}
-        portions = []
+        portions: list[tuple[str, Portion]] = []
         for input_id, portion in step.portions:
             if portion.kind == 'amount':
                 value = amount_in_line_unit(portion.value, body.portions[input_id].unit, lines[input_id])

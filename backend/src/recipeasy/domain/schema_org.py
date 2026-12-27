@@ -40,7 +40,7 @@ from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
-from typing import Any
+from typing import Any, TypeIs
 
 from recipeasy.domain import draft as draft_schema
 from recipeasy.domain.derived_tags import tag_definitions
@@ -268,7 +268,7 @@ class FoundRecipe:
     """
 
     node: dict[str, Any]
-    index: dict[str, Any] = field(default_factory=dict)
+    index: dict[str, Any] = field(default_factory=dict[str, Any])
 
 
 def find_recipe(document: str) -> FoundRecipe | None:
@@ -289,7 +289,7 @@ def article_images(document: str) -> Iterator[str]:
         for article in articles:
             for entry in _entries(article.get(name)):
                 entry = _deref(entry, index)
-                address = entry.get('url') or entry.get('contentUrl') if isinstance(entry, dict) else entry
+                address = entry.get('url') or entry.get('contentUrl') if _is_object(entry) else entry
                 if isinstance(address, str):
                     yield address
 
@@ -337,26 +337,26 @@ class _Scanner(HTMLParser):
 
     # -- elements --
 
-    def handle_starttag(self, tag: str, attr_list: list[tuple[str, str | None]]) -> None:
-        attrs = dict(attr_list)
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        named = dict(attrs)
         if tag == 'script':
-            self._start_script(attrs)
+            self._start_script(named)
         if tag in ('script', 'style'):
             self._raw = tag
-        if not self._stack and 'itemscope' not in attrs:
+        if not self._stack and 'itemscope' not in named:
             return  # outside any item: only an item's start matters
         if self._collecting and tag in _BLOCKS:
             self._add_chunk('\n')
-        props = list(dict.fromkeys((attrs.get('itemprop') or '').split()))[:8]  # a repeated name counts once
+        props = list(dict.fromkeys((named.get('itemprop') or '').split()))[:8]  # a repeated name counts once
         self._close_implied(tag)
         parent = self._item()
         tracked = tag not in _VOID and len(self._stack) < MAX_ELEMENTS_OPEN  # past the depth: read as plain
         entry: list[Any] = [tag, None, None, 0, parent]
-        if 'itemscope' in attrs:
-            entry[1] = self._new_item(attrs, props, parent)
+        if 'itemscope' in named:
+            entry[1] = self._new_item(named, props, parent)
         elif props and parent is not None:
             attribute = _VALUE_ATTRIBUTE.get(tag)
-            value = attrs.get(attribute) if attribute else None
+            value = named.get(attribute) if attribute else None
             if value is not None:
                 for prop in props:
                     _add_value(parent, prop, value[:MAX_FIELD_INPUT])
@@ -431,7 +431,9 @@ class _Scanner(HTMLParser):
         _tag, opened, _props, _start, inside = self._stack[-1]
         return opened if opened is not None else inside
 
-    def _new_item(self, attrs: dict[str, str | None], props: list[str], parent: dict[str, Any] | None) -> dict | None:
+    def _new_item(
+        self, attrs: dict[str, str | None], props: list[str], parent: dict[str, Any] | None
+    ) -> dict[str, Any] | None:
         if self._item_count >= MAX_ITEMS:
             return None
         self._item_count += 1
@@ -465,7 +467,7 @@ def _add_value(item: dict[str, Any], prop: str, value: Any) -> None:
     if prop not in item and len(item) > MAX_VALUES:
         return
     values = item.setdefault(prop, [])
-    if isinstance(values, list) and len(values) < MAX_VALUES:
+    if _is_array(values) and len(values) < MAX_VALUES:
         values.append(value)
 
 
@@ -476,9 +478,19 @@ _RECIPE_TYPES = frozenset({'Recipe'})
 _ARTICLE_TYPES = frozenset({'Article', 'BlogPosting', 'NewsArticle', 'WebPage'})
 
 
+def _is_object(value: Any) -> TypeIs[dict[str, Any]]:
+    """Whether a value read from the page is an object: a JSON object's keys, and a microdata item's, are strings."""
+    return isinstance(value, dict)
+
+
+def _is_array(value: Any) -> TypeIs[list[Any]]:
+    """Whether a value read from the page is a list of values."""
+    return isinstance(value, list)
+
+
 def _ld_roots(blocks: Iterable[str]) -> list[Any]:
     """The value of each JSON-LD block that is valid JSON, in page order."""
-    roots = []
+    roots: list[Any] = []
     for block in blocks:
         text = block.strip()
         # Some pages wrap the JSON in an HTML comment or CDATA marker, a leftover from old browsers.
@@ -502,7 +514,7 @@ def _walk(roots: list[Any], types: frozenset[str] = _RECIPE_TYPES) -> tuple[list
     while stack and visited < MAX_NODES:
         node, depth = stack.pop()
         visited += 1
-        if isinstance(node, dict):
+        if _is_object(node):
             node_id = node.get('@id')
             if isinstance(node_id, str) and len(node) > 1:
                 index.setdefault(node_id, node)
@@ -512,7 +524,7 @@ def _walk(roots: list[Any], types: frozenset[str] = _RECIPE_TYPES) -> tuple[list
             if 'Recipe' in named:
                 continue
             children = list(node.values())
-        elif isinstance(node, list):
+        elif _is_array(node):
             children = node
         else:
             continue
@@ -524,7 +536,7 @@ def _walk(roots: list[Any], types: frozenset[str] = _RECIPE_TYPES) -> tuple[list
 def _types(node: dict[str, Any]) -> list[str]:
     """The node's types without their vocabulary: 'Recipe' for 'Recipe', 'schema:Recipe', 'https://schema.org/Recipe'."""
     raw = node.get('@type')
-    values = raw if isinstance(raw, list) else [raw]
+    values: list[Any] = raw if _is_array(raw) else [raw]
     return [value.strip().rsplit('/', 1)[-1].rsplit(':', 1)[-1] for value in values[:16] if isinstance(value, str)]
 
 
@@ -533,7 +545,7 @@ def _types(node: dict[str, Any]) -> list[str]:
 
 def _deref(value: Any, index: dict[str, Any]) -> Any:
     """A `{"@id": ...}` reference replaced by the node it names, if the page has it."""
-    if isinstance(value, dict) and len(value) == 1 and isinstance(value.get('@id'), str):
+    if _is_object(value) and len(value) == 1 and isinstance(value.get('@id'), str):
         return index.get(value['@id'], value)
     return value
 
@@ -542,7 +554,7 @@ def _entries(value: Any) -> list[Any]:
     """A value as a list of its entries, a JSON-LD value being one or many."""
     if value is None:
         return []
-    return value[:MAX_LIST] if isinstance(value, list) else [value]
+    return value[:MAX_LIST] if _is_array(value) else [value]
 
 
 def _plain(value: Any, depth: int = 0) -> str | None:
@@ -554,9 +566,9 @@ def _plain(value: Any, depth: int = 0) -> str | None:
         return f'{value:g}' if isinstance(value, float) else str(value)
     if depth >= 3:
         return None
-    if isinstance(value, list):
+    if _is_array(value):
         return next((text for entry in value[:MAX_LIST] if (text := _plain(entry, depth + 1)) is not None), None)
-    if isinstance(value, dict):
+    if _is_object(value):
         for key in ('@value', 'text', 'name'):
             text = _plain(value.get(key), depth + 1)
             if text is not None:
@@ -578,7 +590,7 @@ def _clean(raw: str | None, *, single_line: bool = True) -> str | None:
 
 def _alternate_name(value: Any) -> str | None:
     """An `alternateName` entry as raw text: a string, or an object's `name` or `@value` that is one; else None."""
-    if isinstance(value, dict):
+    if _is_object(value):
         value = next((value[key] for key in ('name', '@value') if isinstance(value.get(key), str)), None)
     return value[:MAX_FIELD_INPUT] if isinstance(value, str) else None
 
@@ -680,7 +692,7 @@ class _Draft:
     # -- times --
 
     def _times(self) -> None:
-        durations = {}
+        durations: dict[str, tuple[str | None, int | None]] = {}
         for key in ('prepTime', 'cookTime', 'totalTime'):
             raw = self._first_text(self.get(key))
             durations[key] = (raw, parse_duration(raw) if raw is not None else None)
@@ -704,7 +716,7 @@ class _Draft:
     # -- tags and image --
 
     def _tags(self) -> None:
-        tags = []
+        tags: list[dict[str, str]] = []
         for key, kind in (('recipeCategory', 'type'), ('recipeCuisine', 'cuisine')):
             names: dict[str, str] = {}  # by its casefold, so a repeat costs nothing
             for entry in _entries(self.get(key)):
@@ -735,7 +747,7 @@ class _Draft:
         """The addresses an `image` value names, in order."""
         for entry in _entries(value):
             entry = _deref(entry, self.index)
-            raw = entry.get('url') or entry.get('contentUrl') if isinstance(entry, dict) else entry
+            raw = entry.get('url') or entry.get('contentUrl') if _is_object(entry) else entry
             url = raw.strip() if isinstance(raw, str) and len(raw) <= 2 * MAX_URL else None
             # Kept as text only: never fetched here. Only an http(s) address, so it is never a script or data URL.
             if url and len(url) <= MAX_URL and _HTTP_URL.fullmatch(url):
@@ -752,7 +764,8 @@ class _Draft:
             text = _clean(_plain(entry), single_line=False)
             if text is not None:
                 texts.extend(text.split('\n'))  # one string holding every line, as some pages give
-        lines, group = [], None
+        lines: list[dict[str, Any]] = []
+        group: str | None = None
         for text in texts[:MAX_LIST]:
             if len(lines) >= draft_schema.MAX_LINES:
                 break
@@ -772,7 +785,7 @@ class _Draft:
         self._read_instructions(self.get('recipeInstructions'), steps, None, 0)
         self.draft['steps'] = steps[: draft_schema.MAX_STEPS]
 
-    def _read_instructions(self, value: Any, steps: list, section: str | None, depth: int) -> None:
+    def _read_instructions(self, value: Any, steps: list[dict[str, Any]], section: str | None, depth: int) -> None:
         """Steps from an instructions value: text, HowToSteps, HowToSections, HowToTips, lists of them."""
         # `@id` references (or a microdata item listed twice) can make the instructions a cycle or a fan-out
         # that repeats: a node already on the current path is skipped, and the whole walk has one budget.
@@ -783,7 +796,7 @@ class _Draft:
             if len(steps) >= draft_schema.MAX_STEPS or self._visits > MAX_NODES:
                 return
             entry = _deref(entry, self.index)
-            if isinstance(entry, list | dict):
+            if _is_array(entry) or _is_object(entry):
                 if id(entry) in self._path:
                     continue
                 self._path.add(id(entry))
@@ -797,7 +810,9 @@ class _Draft:
                 self._add_step(steps, part, None, section)
                 section = None if part else section
 
-    def _read_entry(self, entry: list | dict, steps: list, section: str | None, depth: int) -> str | None:
+    def _read_entry(
+        self, entry: list[Any] | dict[str, Any], steps: list[dict[str, Any]], section: str | None, depth: int
+    ) -> str | None:
         """Steps from one list or object of the instructions; returns the heading still waiting for a step."""
         if isinstance(entry, list):
             before = len(steps)
@@ -833,14 +848,19 @@ class _Draft:
         return section if len(steps) == before else None
 
     def _add_step(
-        self, steps: list, text: str | None, duration: Any, section: str | None, image: str | None = None
+        self,
+        steps: list[dict[str, Any]],
+        text: str | None,
+        duration: Any,
+        section: str | None,
+        image: str | None = None,
     ) -> None:
         if not text:
             return
         if section:
             text = f'{section}: {text}'
         step: dict[str, Any] = {'text': text, 'duration_s': None, 'temperature': None, 'temperature_unit': None}
-        confidence = {}
+        confidence: dict[str, str] = {}
         if len(text) > draft_schema.MAX_TEXT:
             step['text'] = text[: draft_schema.MAX_TEXT].rstrip()
             confidence['text'] = _LOW
@@ -860,7 +880,7 @@ class _Draft:
         self.step_images.append(image)
 
     def _author_and_notes(self) -> None:
-        names = []
+        names: list[str] = []
         for entry in _entries(self.get('author')):
             name = self._text(entry)
             if name and name not in names:
@@ -885,13 +905,13 @@ def read_yield(texts: list[str], *, split: bool = True) -> tuple[dict[str, Any],
     """
     servings = bare = amount = None
     extras: list[dict[str, Any]] = []
-    original, parts = list(texts), []
+    original, parts = list(texts), list[str]()
     for text in texts:
         main, more = split_yields(text) if split else (text, [])
         parts.append(main)
         extras += more
     texts = parts
-    further = []
+    further: list[str] = []
     for text in texts:
         if match := _SERVINGS.fullmatch(text):
             low, high = int(match['low']), int(match['high']) if match['high'] else None
@@ -998,7 +1018,8 @@ def split_yields(text: str, *, low: bool = False) -> tuple[str, list[dict[str, A
 
 def _outside_brackets(text: str) -> list[str]:
     """The text cut at each "or" outside brackets: "6 cups (about 1.5 l, or 30 cupcakes)" is one part."""
-    parts, start = [], 0
+    parts: list[str] = []
+    start = 0
     for match in _OR.finditer(text):
         if text.count('(', 0, match.start()) == text.count(')', 0, match.start()):
             parts.append(text[start : match.start()].strip())
@@ -1074,8 +1095,8 @@ def read_extra_yield(text: str, *, low: bool = False) -> dict[str, Any] | None:
 
 def _distinct(extras: list[dict[str, Any]], main: tuple[float, str] | None) -> list[dict[str, Any]]:
     """The extra yields, each once, none the main yield again ("1 loaf" twice), at most MAX_EXTRA_YIELDS."""
-    seen = set() if main is None else {(main[0], main[1].casefold())}
-    kept = []
+    seen: set[tuple[Any, str]] = set() if main is None else {(main[0], main[1].casefold())}
+    kept: list[dict[str, Any]] = []
     for extra in extras:
         key = (extra['quantity'], (extra['unit'] or extra['note'] or '').casefold())
         if key not in seen:

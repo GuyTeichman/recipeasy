@@ -248,7 +248,7 @@ def _scale_line(
     scaled_by = line.scaled_by * factor
     # Grams and millilitres are a fixed multiple of the line's quantity, so they scale with it.
     normalised = None if line.normalised_quantity is None else _in_range(line.normalised_quantity * factor)
-    flags = []
+    flags: list[ScalingFlag] = []
     if (range_flag := _range_or_count_flag(line, quantity, scaled_by, counted=counted)) is not None:
         flags.append(range_flag)
     if line.ingredient_id is not None and line.ingredient_id in leavening_ids:
@@ -263,7 +263,7 @@ def scale(recipe: Recipe, factor: float, *, leavening_ingredient_ids: Collection
     if factor == 1:
         return ScaleResult(recipe, factor, ())
     flags: list[ScalingFlag] = []
-    lines = []
+    lines: list[IngredientLine] = []
     for line in recipe.lines:
         scaled, line_flags = _scale_line(line, factor, leavening_ingredient_ids)
         lines.append(scaled)
@@ -273,7 +273,7 @@ def scale(recipe: Recipe, factor: float, *, leavening_ingredient_ids: Collection
         flags.append(ScalingFlag(FlagTarget.RECIPE, recipe.id, FlagReason.FRACTIONAL_COUNT))
     if recipe.tin_size is not None:
         flags.append(ScalingFlag(FlagTarget.RECIPE, recipe.id, FlagReason.TIN_SIZE))
-    extra_yields = []
+    extra_yields: list[ExtraYield] = []
     for index, extra in enumerate(recipe.extra_yields):
         # Each extra yield is the same batch in other terms, so it scales and is flagged as the main yield is.
         quantity = _in_range(extra.quantity * factor)
@@ -539,14 +539,17 @@ def sub_recipe_factor(
     unit) pairs, the first that converts (#257): "3 cups" of a buttercream yielding 1 batch, or 6 cups, is half of it.
     """
     _require_positive_finite(quantity, 'sub-recipe quantity')
-    if takes_multiple(unit, yield_unit):
-        return quantity
-    if takes_measured_weight(unit, yield_unit=yield_unit, measured_weight_g=measured_weight_g):
+    if unit is None or takes_multiple(unit, yield_unit):
+        return quantity  # a bare amount is always a multiple
+    # takes_measured_weight holds only for a measured weight; checked again so the checker knows it is there.
+    if measured_weight_g is not None and takes_measured_weight(
+        unit, yield_unit=yield_unit, measured_weight_g=measured_weight_g
+    ):
         return _grams(quantity, unit) / measured_weight_g
     if yield_quantity is not None and yield_quantity > 0 and names_yield_unit(unit, yield_unit):
         return quantity / yield_quantity  # "1 batch" of a recipe yielding 2 batches: half of it
     try:
-        return _share_of_yields(quantity, unit, yield_quantity, yield_unit, extra_yields)  # unit is not bare here
+        return _share_of_yields(quantity, unit, yield_quantity, yield_unit, extra_yields)
     except NoYieldError:
         raise NoYieldError('the sub-recipe has no yield quantity to take an amount from') from None
 
@@ -689,7 +692,7 @@ def _scale_node(node: RecipeNode, factor: float | None, leavening_ids: Collectio
     else:
         result = scale(recipe, factor, leavening_ingredient_ids=leavening_ids)
         scaled, flags = result.recipe, list(result.flags)
-    nodes = []
+    nodes: list[ScaledTree] = []
     for line in lines:
         if line.id not in subs:
             continue

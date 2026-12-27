@@ -16,7 +16,7 @@ Pure: no Pillow, no PDF, no database.
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 FIELDS = ('page', 'width', 'height', 'left', 'top', 'right', 'bottom')
 MAX_FRAME = 10_000  # pixels a side: far past any image a model is shown
@@ -75,16 +75,16 @@ def photo_box_problem(value: Any) -> str | None:
 def _read(value: Any) -> PhotoBox | str | None:
     if value is None:
         return None
-    if not isinstance(value, dict) or set(value) != set(FIELDS):
+    if not isinstance(value, dict) or set(box := cast(dict[object, Any], value)) != set(FIELDS):
         return 'not an object with page, width, height, left, top, right and bottom'
-    page = value['page']
-    if page is not None and _whole(page, 1, MAX_PAGE) is None:
+    page = None if box['page'] is None else _whole(box['page'], 1, MAX_PAGE)
+    if box['page'] is not None and page is None:
         return f'its page is not a whole number from 1 to {MAX_PAGE}'
-    width, height = _whole(value['width'], 1, MAX_FRAME), _whole(value['height'], 1, MAX_FRAME)
+    width, height = _whole(box['width'], 1, MAX_FRAME), _whole(box['height'], 1, MAX_FRAME)
     if width is None or height is None:
         return f'its frame is not whole pixels from 1 to {MAX_FRAME}'
-    left, right = _whole(value['left'], 0, width), _whole(value['right'], 0, width)
-    top, bottom = _whole(value['top'], 0, height), _whole(value['bottom'], 0, height)
+    left, right = _whole(box['left'], 0, width), _whole(box['right'], 0, width)
+    top, bottom = _whole(box['top'], 0, height), _whole(box['bottom'], 0, height)
     if left is None or right is None or top is None or bottom is None:
         return f'its edges are not whole pixels inside its {width} x {height} frame'
     least = MIN_SHARE * min(width, height)

@@ -196,7 +196,8 @@ def _parse_one(text: str) -> float:
 def _parse_number(text: str) -> float:
     """Value of one _NUMBER match; ValueError for a number that may be read two ways ("1,000")."""
     readings = _readings(text)
-    if len(readings) > 1:
+    # Never empty: != 1, not > 1, so the checker knows one reading is left below.
+    if len(readings) != 1:
         raise ValueError(f'{text!r} may be a thousands separator or a decimal')
     return readings[0]
 
@@ -352,7 +353,7 @@ def _line_unit(unit: str | None) -> Unit | None:
 
 def _bracketed(quantity_text: str) -> list[tuple[tuple[float, ...], Unit | None]]:
     """Each bracketed amount's readings and unit (None if not in the table); unreadable numbers left out."""
-    amounts = []
+    amounts: list[tuple[tuple[float, ...], Unit | None]] = []
     for match in _BRACKETED.finditer(quantity_text):
         try:
             readings = _readings(match.group(1))
@@ -690,9 +691,8 @@ def text_unit_problem(quantity_text: str | None, unit: str | None) -> UnitMismat
     if quantity_text is None or not quantity_text.strip():
         return None
     bare = unit is None or not unit.strip()
-    try:
-        line_unit = get_unit('piece' if bare else unit)
-    except UnitError:
+    line_unit = _line_unit(unit)  # the table's, pieces for a bare count
+    if line_unit is None:
         return None
     if _stand_in_amount(quantity_text, unit) is not None:
         return None
@@ -815,7 +815,7 @@ def quantity_from_text(
         raise QuantityTextError(_too_large(quantity_text)) from None
     except (ValueError, ArithmeticError):
         return None  # "1/0": no number
-    if len(readings) > 1:
+    if len(readings) != 1:  # never empty: see _parse_number
         # "1,000.5": the separator must be a thousands one, but the number is still written two ways.
         if (decimals := re.match(r'[.,](\d+)', quantity_text[end:])) is not None:
             plain = re.sub(r'[.,\s]', '', number)

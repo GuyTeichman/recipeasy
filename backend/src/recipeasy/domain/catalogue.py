@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Literal, get_args
+from typing import Literal, cast, get_args
 
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.names import name_key
@@ -102,10 +102,12 @@ class Ingredient:
     default_item_size: ItemSize | None = None
     # Keyed by (size, region); a None region is a weight that holds everywhere (a garlic clove). A bare
     # size key means (size, None). A size with no entry has an unknown weight: conversion must say so.
-    item_weights: Mapping[tuple[ItemSize, Region | None], ItemWeight] = field(default_factory=dict)
+    item_weights: Mapping[tuple[ItemSize, Region | None], ItemWeight] = field(
+        default_factory=dict[tuple[ItemSize, Region | None], ItemWeight]
+    )
     aliases: tuple[str, ...] = ()
     # Flag key -> True ('yes') / False ('no'). A flag with no entry is unknown.
-    flags: Mapping[str, bool] = field(default_factory=dict)
+    flags: Mapping[str, bool] = field(default_factory=dict[str, bool])
     # Baking soda, baking powder, ...: scaling flags these because they don't scale linearly.
     # A plain boolean, unlike flags, because "not a leavening" is a safe default.
     leavening: bool = False
@@ -188,11 +190,12 @@ class Ingredient:
 
 def _weight_key(key: object) -> tuple[ItemSize, Region | None]:
     """An item-weight key as (size, region): a bare size is region-free; ValueError for a bad size or region."""
-    size, region = key if isinstance(key, tuple) else (key, None)
+    size, region = cast(tuple[object, object], key) if isinstance(key, tuple) else (key, None)
     if region is not None and region not in REGIONS:
         raise ValueError(f'unknown region {region!r} for an item weight: use one of {sorted(REGIONS)}, or None for all')
     # ItemSize(...) raises ValueError on an unknown size, so 'medium' cannot slip through.
-    return ItemSize(size), region
+    # None or one of REGIONS, checked above.
+    return ItemSize(size), cast(Region | None, region)
 
 
 @dataclass(frozen=True)

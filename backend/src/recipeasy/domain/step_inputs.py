@@ -180,7 +180,8 @@ class StepInputSuggester:
             if line.get('status') == 'unparsed':
                 continue
             names = [line.get('name')]
-            entry = entries.get(line.get('ingredient_id'))
+            ingredient_id = line.get('ingredient_id')
+            entry = entries.get(ingredient_id) if isinstance(ingredient_id, str) else None
             if entry is not None:
                 # A stored plural ("loaves of bread") is a name the cook may write, as ingredient matching reads it.
                 names += [entry.name, *entry.aliases, *((entry.plural_name,) if entry.plural_name else ())]
@@ -240,6 +241,7 @@ class StepInputSuggester:
             if end > len(tokens) or not all(_joined(tokens[k].gap_after) for k in range(at, end - 1)):
                 continue
             words = (first, *(token.word for token in tokens[at + 1 : end]))
+            found: dict[int, str] | None = None
             for last in name_forms(words[-1]):
                 found = self._names.get((*words[:-1], last))
                 if found:

@@ -98,7 +98,7 @@ def read_portion(text: str, line: IngredientLine | None, loc: tuple[str | int, .
     if line.quantity is None:
         raise InvalidFieldError(at, f'the line has no amount to take {text!r} from; give a fraction')
     amount = _in_line_unit(number, unit_text, line)
-    if amount is None and _plural_of_each_other(unit_text, line.unit):
+    if amount is None and line.unit is not None and _plural_of_each_other(unit_text, line.unit):
         # Free text matches only as typed, so "1 sprig" of a "sprigs" line needs the line's spelling.
         raise InvalidFieldError(
             at,
@@ -121,7 +121,7 @@ def amount_in_line_unit(value: float, unit: str | None, line: IngredientLine) ->
         return None
     if unit == line.unit:
         return value
-    return _in_line_unit(value, 'piece' if _bare(unit) else unit, line)
+    return _in_line_unit(value, _or_piece(unit), line)
 
 
 def move_amounts(steps: Sequence[Step], old: IngredientLine, new: IngredientLine) -> list[Step] | None:
@@ -130,9 +130,9 @@ def move_amounts(steps: Sequence[Step], old: IngredientLine, new: IngredientLine
     None when one cannot be: `new` has no quantity, or a unit the amount cannot be converted to (grams to
     millilitres). A fraction needs nothing: it is a share of whatever the line now is.
     """
-    moved = []
+    moved: list[Step] = []
     for step in steps:
-        portions = []
+        portions: list[tuple[str, Portion]] = []
         for input_id, portion in step.portions:
             if input_id == old.id and portion.kind == 'amount':
                 value = amount_in_line_unit(portion.value, old.unit, new)
@@ -199,10 +199,15 @@ def _bare(unit: str | None) -> bool:
     return unit is None or not unit.strip()
 
 
+def _or_piece(unit: str | None) -> str:
+    """The unit to look up: a bare count (no unit, or a blank one) is in pieces."""
+    return unit if unit is not None and unit.strip() else 'piece'
+
+
 def _line_unit(line: IngredientLine) -> Unit | None:
     """The line's unit from the table (a bare count is pieces); None for free text."""
     try:
-        return get_unit('piece' if _bare(line.unit) else line.unit)
+        return get_unit(_or_piece(line.unit))
     except UnknownUnitError:
         return None
 
@@ -217,7 +222,7 @@ def _plural_of_each_other(unit_text: str, line_unit: str | None) -> bool:
 
 def _line_unit_known(unit: str) -> bool:
     try:
-        get_unit('piece' if _bare(unit) else unit)
+        get_unit(_or_piece(unit))
     except UnknownUnitError:
         return False
     return True
@@ -228,7 +233,8 @@ def _free_text_key(unit: str) -> str:
 
 
 def _unit_name(line: IngredientLine) -> str:
-    return 'a count' if _bare(line.unit) else line.unit
+    unit = line.unit
+    return unit if unit is not None and unit.strip() else 'a count'
 
 
 def fraction_text(value: float) -> str:

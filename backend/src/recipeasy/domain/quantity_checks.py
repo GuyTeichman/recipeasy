@@ -167,7 +167,7 @@ class QuantityCheck:
     hints: list[QuantityHint]
     # Lines of a checked ingredient with an amount but no known weight (a free-text unit, no density), judged
     # against a known flour weight: the review says they were not checked rather than nothing.
-    unweighed: list[str] = field(default_factory=list)
+    unweighed: list[str] = field(default_factory=list[str])
 
 
 def check_quantities(lines: Sequence[WeighedLine]) -> QuantityCheck:
@@ -188,7 +188,9 @@ def check_quantities(lines: Sequence[WeighedLine]) -> QuantityCheck:
     if flour_g <= 0:
         return QuantityCheck(flour_g=None, checked=[], not_checked_reason='no_flour', hints=[])
 
-    checked, hints, unweighed = [], [], []
+    checked: list[str] = []
+    hints: list[QuantityHint] = []
+    unweighed: list[str] = []
     for line in to_check:
         if line.grams is None:
             unweighed.append(line.key)

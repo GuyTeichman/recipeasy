@@ -11,6 +11,7 @@ import json
 import re
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
+from typing import cast
 
 from recipeasy.domain.catalogue import Tag
 from recipeasy.domain.errors import InvalidFieldError
@@ -82,9 +83,11 @@ def decode(stored: str) -> ShelfLayout | None:
     """A stored layout, or None when it cannot be read (then the page shows its default, which hides nothing)."""
     try:
         value = json.loads(stored)
-        layout = ShelfLayout(tuple(value['order']), tuple(value['hidden']))
-        if not all(isinstance(shelf, str) for shelf in (*layout.order, *layout.hidden)):
+        order: tuple[object, ...] = tuple(value['order'])
+        hidden: tuple[object, ...] = tuple(value['hidden'])
+        if not all(isinstance(shelf, str) for shelf in (*order, *hidden)):
             return None
+        layout = ShelfLayout(cast(tuple[str, ...], order), cast(tuple[str, ...], hidden))  # each checked just above
         check_layout(layout)
     except (ValueError, TypeError, KeyError):
         return None

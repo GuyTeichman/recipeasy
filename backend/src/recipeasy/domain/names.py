@@ -26,7 +26,7 @@ def fold(name: str, *, marks: bool = False) -> str:
 
     With `marks`, accents and other marks are kept (composed again), so only case, spacing and punctuation fold.
     """
-    out = []
+    out: list[str] = []
     for ch in unicodedata.normalize('NFKD', name_key(name)):
         kind = unicodedata.category(ch)[0]
         if kind in 'LN' or (kind == 'M' and marks):

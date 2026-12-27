@@ -23,8 +23,8 @@ through, validates the same models strictly, cleaning each string, and reports t
 import json
 import re
 import unicodedata
-from collections.abc import Callable
-from typing import Annotated, Any, Literal, get_args
+from collections.abc import Callable, Collection
+from typing import Annotated, Any, Literal, cast, get_args
 
 from pydantic import (
     BaseModel,
@@ -189,11 +189,17 @@ class _Part(BaseModel):
     @model_validator(mode='before')
     @classmethod
     def _known_fields(cls, value: Any, info: ValidationInfo) -> Any:
-        if info.context is _STORED and isinstance(value, dict):
-            for key in value:
-                if key not in cls.model_fields or key in WORKED_OUT:
-                    raise ValueError((str(key),), 'is not a field')
+        if info.context is _STORED:
+            _refuse_unknown_fields(value, cls.model_fields)
         return value
+
+
+def _refuse_unknown_fields(value: object, fields: Collection[str]) -> None:
+    """ValueError for a key of a stored object (`value`, if it is one) that is no field, or a worked-out one."""
+    if isinstance(value, dict):
+        for key in cast(dict[Any, Any], value):
+            if key not in fields or key in WORKED_OUT:
+                raise ValueError((str(key),), 'is not a field')
 
 
 def _checked_after_suggestions(schema: dict[str, Any]) -> None:
@@ -234,7 +240,7 @@ class DraftLine(_Part):
         description='The catalogue ingredient it matched; null if none. How sure the match is: `confidence.ingredient`',
     )
     candidates: list[DraftCandidate] = Field(
-        default_factory=list,
+        default_factory=list[DraftCandidate],
         max_length=MAX_CANDIDATES,
         description='Ingredients to offer when the name matched none (several alike, or only similar), best first',
     )
@@ -246,13 +252,15 @@ class DraftLine(_Part):
         default=None, description='The variant of `sub_recipe_id` the cook linked, if any; never set by an import'
     )
     recipe_offers: list[DraftRecipeOffer] = Field(
-        default_factory=list,
+        default_factory=list[DraftRecipeOffer],
         max_length=MAX_OFFERS,
         description="Recipes whose title is the line's name, to offer as its sub-recipe; never linked by themselves",
     )
     optional: bool = False
     prep_note: _Text = None
-    confidence: dict[LinePart, Level] = Field(default_factory=dict, description='A part with no entry is high')
+    confidence: dict[LinePart, Level] = Field(
+        default_factory=dict[LinePart, Level], description='A part with no entry is high'
+    )
     amount_in_brackets: bool = Field(
         default=False,
         description="Whether `quantity` is the text's lone bracketed amount in `unit`, not its leading number "
@@ -260,7 +268,7 @@ class DraftLine(_Part):
         'is served, never stored; ignored when sent',
     )
     assumed: list[LinePart] = Field(
-        default_factory=list,
+        default_factory=list[LinePart],
         description='Parts reading the line had to assume (whose cup, a bare count, an amount written but not read): '
         'unlike `confidence`, which a model or loose text caps on every part, it marks only real guesses. Worked out '
         'from `text` when the draft is served, never stored; ignored when sent',
@@ -271,7 +279,7 @@ class DraftLine(_Part):
         'if it is none. Worked out when the draft is served, never stored; ignored when sent',
     )
     checked: list[LinePart] = Field(
-        default_factory=list,
+        default_factory=list[LinePart],
         description='Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read',
     )
 
@@ -282,12 +290,12 @@ class DraftSuggestedInput(_Part):
     Exactly one of the two lists is filled."""
 
     lines: list[_Index] = Field(
-        default_factory=list,
+        default_factory=list[_Index],
         max_length=MAX_CHOICES,
         description="Indexes into the draft's `lines`; two or more when the text could mean any one of them",
     )
     steps: list[_Index] = Field(
-        default_factory=list,
+        default_factory=list[_Index],
         max_length=MAX_CHOICES,
         description="Indexes of earlier steps in the draft's `steps` whose output it uses (#230)",
     )
@@ -321,31 +329,33 @@ class DraftStep(_Part):
     duration_s: _Whole = None
     temperature: _Temperature | None = None
     temperature_unit: Literal['C', 'F'] | None = None
-    confidence: dict[StepPart, Level] = Field(default_factory=dict, description='A part with no entry is high')
+    confidence: dict[StepPart, Level] = Field(
+        default_factory=dict[StepPart, Level], description='A part with no entry is high'
+    )
     checked: list[StepPart] = Field(
-        default_factory=list,
+        default_factory=list[StepPart],
         description='Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read',
     )
     suggested_inputs: list[DraftSuggestedInput] = Field(
-        default_factory=list,
+        default_factory=list[DraftSuggestedInput],
         max_length=MAX_SUGGESTIONS,
         description='Lines or earlier steps it seems to use, for the cook to confirm; none is an input until confirmed',
     )
     input_lines: list[_Index] = Field(
-        default_factory=list,
+        default_factory=list[_Index],
         max_length=MAX_LINES,
         description="What the cook made the step use (#220): indexes into the draft's `lines`",
     )
     input_steps: list[_Index] = Field(
-        default_factory=list, max_length=MAX_STEPS, description='Indexes of other steps in `steps`'
+        default_factory=list[_Index], max_length=MAX_STEPS, description='Indexes of other steps in `steps`'
     )
     portions: list[DraftPortion] = Field(
-        default_factory=list,
+        default_factory=list[DraftPortion],
         max_length=MAX_LINES + MAX_STEPS,
         description='How much of an input it uses, as typed; checked when the recipe is saved',
     )
     photos: list[_Id] = Field(
-        default_factory=list,
+        default_factory=list[_Id],
         max_length=MAX_STEP_PHOTOS,
         description="The import's step photos (#310) that are for this step, by id, in order; each on one step only. "
         "Whether one was accepted is in the import's `step_photos`. An id the import has no photo of is dropped",
@@ -359,8 +369,12 @@ class DraftExtraYield(_Part):
     unit: _Name = None
     note: _Name = None
     tin: _Name = None
-    confidence: dict[ExtraYieldPart, Level] = Field(default_factory=dict, description='A part with no entry is high')
-    checked: list[ExtraYieldPart] = Field(default_factory=list, description='Parts the cook confirmed in the review')
+    confidence: dict[ExtraYieldPart, Level] = Field(
+        default_factory=dict[ExtraYieldPart, Level], description='A part with no entry is high'
+    )
+    checked: list[ExtraYieldPart] = Field(
+        default_factory=list[ExtraYieldPart], description='Parts the cook confirmed in the review'
+    )
 
 
 class DraftTag(_Part):
@@ -398,38 +412,40 @@ class Draft(_Part):
         default=None, description='For a variant found beside its base in one original: the import holding the base'
     )
     variant_changes: list[_TextItem] = Field(
-        default_factory=list,
+        default_factory=list[_TextItem],
         max_length=MAX_CHANGES,
         description="A variant's differences from its base, as the source writes them",
     )
     region_inferred: bool = Field(default=False, description='Whether `region` was inferred rather than chosen')
     region_clues: list[_NameItem] = Field(
-        default_factory=list, max_length=MAX_CLUES, description='What the region was inferred from'
+        default_factory=list[_NameItem], max_length=MAX_CLUES, description='What the region was inferred from'
     )
-    tags: list[DraftTag] = Field(default_factory=list, max_length=MAX_TAGS)
+    tags: list[DraftTag] = Field(default_factory=list[DraftTag], max_length=MAX_TAGS)
     extra_yields: list[DraftExtraYield] = Field(
-        default_factory=list,
+        default_factory=list[DraftExtraYield],
         max_length=MAX_EXTRA_YIELDS,
         description='The same batch in other terms, as read (#259); none in a draft stored before them',
     )
     aliases: list[_Alias] = Field(
-        default_factory=list,
+        default_factory=list[_Alias],
         max_length=MAX_ALIASES,
         description='Other names the cook gave it in the review (#268); none in a draft stored before them',
     )
     alias_suggestions: list[_Alias] = Field(
-        default_factory=list,
+        default_factory=list[_Alias],
         max_length=MAX_ALIASES,
         description=(
             'Other names the source gives the recipe (#270), only ever suggested: the cook adds each to `aliases` '
             'or none; none in a draft stored before them'
         ),
     )
-    lines: list[DraftLine] = Field(default_factory=list, max_length=MAX_LINES)
-    steps: list[DraftStep] = Field(default_factory=list, max_length=MAX_STEPS)
-    confidence: dict[RecipePart, Level] = Field(default_factory=dict, description='A field with no entry is high')
+    lines: list[DraftLine] = Field(default_factory=list[DraftLine], max_length=MAX_LINES)
+    steps: list[DraftStep] = Field(default_factory=list[DraftStep], max_length=MAX_STEPS)
+    confidence: dict[RecipePart, Level] = Field(
+        default_factory=dict[RecipePart, Level], description='A field with no entry is high'
+    )
     checked: list[RecipePart] = Field(
-        default_factory=list,
+        default_factory=list[RecipePart],
         description='Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read',
     )
     measured_weight_g: _Number = Field(default=None, description='What the whole recipe weighs, if the cook weighed it')
@@ -462,9 +478,9 @@ def suggested_aliases(values: Any, title: str | None) -> list[str]:
     """
     if not isinstance(values, list):
         return []
-    seen = {recipe_name_key(title)} if title else set()
+    seen: set[str] = {recipe_name_key(title)} if title else set()
     found: list[str] = []
-    for value in values[:ALIAS_ENTRIES_READ]:
+    for value in cast(list[Any], values)[:ALIAS_ENTRIES_READ]:
         if not isinstance(value, str):
             continue
         name = ' '.join(clean_text(value).split())
@@ -557,7 +573,7 @@ def _check_parts(draft: dict[str, Any]) -> None:
         for j, portion in enumerate(step['portions']):
             if (portion['line'] is None) == (portion['step'] is None):
                 raise DraftError(('steps', i, 'portions', j), 'must name either a line or a step')
-    photos = set()
+    photos: set[str] = set()
     for i, step in enumerate(draft['steps']):
         for j, photo in enumerate(step['photos']):
             if photo in photos:
@@ -571,7 +587,7 @@ def _check_suggested_lines(draft: dict[str, Any]) -> None:
     for s, step in enumerate(draft['steps']):
         for i, suggestion in enumerate(step['suggested_inputs']):
             for field, what in (('lines', 'line'), ('steps', 'step')):
-                seen = set()
+                seen: set[int] = set()
                 for j, index in enumerate(suggestion[field]):
                     loc = ('steps', s, 'suggested_inputs', i, field, j)
                     if what == 'line' and index >= count:
@@ -596,7 +612,7 @@ def _check_step_inputs(draft: dict[str, Any]) -> None:
     lines, steps = len(draft['lines']), len(draft['steps'])
     for s, step in enumerate(draft['steps']):
         for field, count, what in (('input_lines', lines, 'line'), ('input_steps', steps, 'step')):
-            seen = set()
+            seen: set[int] = set()
             for i, index in enumerate(step[field]):
                 loc = ('steps', s, field, i)
                 if index >= count:
@@ -606,7 +622,7 @@ def _check_step_inputs(draft: dict[str, Any]) -> None:
                 if index in seen:
                     raise DraftError(loc, f'names a {what} twice')
                 seen.add(index)
-        named = set()
+        named: set[tuple[str, int]] = set()
         for p, portion in enumerate(step['portions']):
             loc = ('steps', s, 'portions', p)
             key = ('line', portion['line']) if portion['line'] is not None else ('step', portion['step'])

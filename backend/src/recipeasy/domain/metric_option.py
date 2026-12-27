@@ -33,7 +33,7 @@ import json
 import re
 from collections.abc import Callable
 from html.parser import HTMLParser
-from typing import Any
+from typing import Any, cast
 
 from recipeasy.domain import draft as draft_schema
 from recipeasy.domain.html_text import strip_html
@@ -85,7 +85,9 @@ class _Uncertain(Exception):
     """The plugin's data cannot be read for certain: the whole recipe keeps the page's default amounts."""
 
 
-def prefer_metric(document: str, draft: dict[str, Any], redraft: Callable[[str, str | None], dict]) -> dict[str, Any]:
+def prefer_metric(
+    document: str, draft: dict[str, Any], redraft: Callable[[str, str | None], dict[str, Any]]
+) -> dict[str, Any]:
     """The draft with its lines in the page's metric option, where the page has one that can be read for certain.
 
     `document` is the decoded page; `redraft(text, group)` drafts one line from its text, as the page's own lines
@@ -108,7 +110,9 @@ def prefer_metric(document: str, draft: dict[str, Any], redraft: Callable[[str, 
     return _with_note(draft | {'lines': lines}, METRIC_NOTE)
 
 
-def _redrafted(redraft: Callable[[str, str | None], dict], written: dict[str, Any], text: str) -> dict[str, Any]:
+def _redrafted(
+    redraft: Callable[[str, str | None], dict[str, Any]], written: dict[str, Any], text: str
+) -> dict[str, Any]:
     """The line redrafted from its metric text; _Uncertain unless it reads as plainly as an amount and a known unit.
 
     Checked before any line is replaced, so a metric amount that reads badly ("250 large flour", "1,000 g") falls
@@ -144,16 +148,16 @@ class _Buttons(HTMLParser):
         self.labels: list[tuple[str, str]] = []  # (system, label), in page order
         self._open: tuple[str, str, list[str]] | None = None  # (tag, system, text) of the button being read
 
-    def handle_starttag(self, tag: str, attr_list: list[tuple[str, str | None]]) -> None:
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if self._open is not None or len(self.labels) >= MAX_BUTTONS:
             return
-        attrs = dict(attr_list)
-        if 'wprm-unit-conversion' not in (attrs.get('class') or '').split():
+        named = dict(attrs)
+        if 'wprm-unit-conversion' not in (named.get('class') or '').split():
             return
-        system = (attrs.get('data-system') or '').strip()
+        system = (named.get('data-system') or '').strip()
         if not system.isdigit() or len(system) > 2:
             return
-        label = attrs.get('aria-label')
+        label = named.get('aria-label')
         if label:
             self.labels.append((system, label[:MAX_LABEL]))
         else:
@@ -206,9 +210,12 @@ def _read_data(raw: str | None) -> dict[str, Any]:
         data, end = json.JSONDecoder(strict=False).raw_decode(raw)
     except (ValueError, RecursionError) as exc:  # not JSON, cut off at the limit, or nested past the reader's limit
         raise _Uncertain from exc
-    if end > MAX_DATA_CHARS or not isinstance(data, dict) or not data or len(data) > MAX_RECIPES:
+    if end > MAX_DATA_CHARS or not isinstance(data, dict):
         raise _Uncertain
-    return data
+    found = cast(dict[str, Any], data)  # decoded JSON: an object's keys are strings
+    if not found or len(found) > MAX_RECIPES:
+        raise _Uncertain
+    return found
 
 
 # ---- the recipe's data ----
@@ -220,19 +227,24 @@ def _metric_lines(raw: str | None, labels: list[tuple[str, str]], draft: dict[st
     original = recipe.get('originalSystem')
     if isinstance(original, bool) or not isinstance(original, int) or not 1 <= original <= 9:
         raise _Uncertain
-    ingredients = recipe.get('ingredients')
-    if not isinstance(ingredients, list) or len(ingredients) > MAX_INGREDIENTS:
+    found = recipe.get('ingredients')
+    if not isinstance(found, list) or len(entries := cast(list[Any], found)) > MAX_INGREDIENTS:
         raise _Uncertain
-    ingredients = [entry for entry in ingredients if not (isinstance(entry, dict) and entry.get('type') == 'group')]
-    if not all(isinstance(entry, dict) for entry in ingredients):
+    entries = [
+        entry
+        for entry in entries
+        if not (isinstance(entry, dict) and cast(dict[str, Any], entry).get('type') == 'group')
+    ]
+    if not all(isinstance(entry, dict) for entry in entries):
         raise _Uncertain
+    ingredients = cast(list[dict[str, Any]], entries)  # each checked an object just above
     metric = _metric_system(labels, ingredients, str(original))
     if metric == str(original):
         return {}
     lines = draft['lines']
     if len(ingredients) != len(lines):
         raise _Uncertain
-    converted = {}
+    converted: dict[int, str] = {}
     for index, (entry, line) in enumerate(zip(ingredients, lines, strict=True)):
         text = _metric_text(entry, line['text'], metric)
         if text is not None:
@@ -242,13 +254,17 @@ def _metric_lines(raw: str | None, labels: list[tuple[str, str]], draft: dict[st
 
 def _recipe(data: dict[str, Any], title: str | None) -> dict[str, Any]:
     """The page's one recipe, or of several the one named as the draft is."""
-    recipes = list(data.values())
+    recipes: list[Any] = list(data.values())
     if len(recipes) > 1:
         wanted = _text(title).casefold() if isinstance(title, str) else None
-        recipes = [r for r in recipes if isinstance(r, dict) and wanted and _text(r.get('name')).casefold() == wanted]
+        recipes = [
+            r
+            for r in recipes
+            if isinstance(r, dict) and wanted and _text(cast(dict[str, Any], r).get('name')).casefold() == wanted
+        ]
     if len(recipes) != 1 or not isinstance(recipes[0], dict):
         raise _Uncertain
-    return recipes[0]
+    return cast(dict[str, Any], recipes[0])
 
 
 def _metric_system(labels: list[tuple[str, str]], ingredients: list[dict[str, Any]], original: str) -> str:
@@ -259,10 +275,10 @@ def _metric_system(labels: list[tuple[str, str]], ingredients: list[dict[str, An
         units[original].add(_unit_key(entry.get('unit')))
         converted = entry.get('converted')
         if isinstance(converted, dict):
-            for system, value in list(converted.items())[:9]:
+            for system, value in list(cast(dict[Any, Any], converted).items())[:9]:
                 if isinstance(system, str) and system.isdigit() and len(system) <= 2 and isinstance(value, dict):
                     systems.add(system)
-                    units.setdefault(system, set()).add(_unit_key(value.get('unit')))
+                    units.setdefault(system, set()).add(_unit_key(cast(dict[str, Any], value).get('unit')))
     by_label = {system for system, label in labels if _METRIC_WORD.search(label) and not _NOT_METRIC.search(label)}
     # A label is taken only for a system the data has, and whose own units are not imperial.
     if len(by_label) == 1 and (system := next(iter(by_label))) in systems and not units[system] & _IMPERIAL_UNITS:
@@ -304,12 +320,12 @@ def _metric_text(entry: dict[str, Any], written: str, metric: str) -> str | None
         return None
     if not isinstance(converted, dict):
         raise _Uncertain
-    value = converted.get(metric)
+    value = cast(dict[str, Any], converted).get(metric)
     if value is None:
         return None
     if not isinstance(value, dict):
         raise _Uncertain
-    m_amount, m_unit = value.get('amount'), value.get('unit', '')
+    m_amount, m_unit = cast(dict[str, Any], value).get('amount'), cast(dict[str, Any], value).get('unit', '')
     if not isinstance(m_amount, str) or not isinstance(m_unit, str):
         raise _Uncertain
     # Used only if it is plainly an amount and a unit: checked as given, never after markup is removed from it.

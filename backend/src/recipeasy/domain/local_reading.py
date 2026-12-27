@@ -20,7 +20,7 @@ from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from difflib import SequenceMatcher
-from typing import Any
+from typing import Any, cast
 
 from recipeasy.domain import draft as draft_schema
 from recipeasy.domain import model_draft
@@ -166,11 +166,12 @@ def completed(text: str, *, from_image: bool) -> dict[str, Any]:
         reply = json.loads(text)
     except (ValueError, RecursionError) as exc:
         raise model_draft.ModelReplyError(f'the reply is not valid JSON ({exc.__class__.__name__})') from exc
-    if isinstance(reply, dict) and isinstance(reply.get('recipes'), list):
-        for index, recipe in enumerate(reply['recipes']):
+    if isinstance(reply, dict) and isinstance(recipes := cast(dict[str, Any], reply).get('recipes'), list):
+        for index, recipe in enumerate(cast(list[Any], recipes)):
             if isinstance(recipe, dict):
-                _complete(recipe, index)
+                _complete(cast(dict[str, Any], recipe), index)
     model_draft.parse_reply(json.dumps(reply, ensure_ascii=False))  # its shape is checked before anything reads it
+    reply = cast(dict[str, Any], reply)  # parse_reply refuses a reply that is no object with a list of recipes
     reply['recipes'] = [model_draft.without_method_heading(recipe) for recipe in reply['recipes']]
     for recipe in reply['recipes']:
         # Now, before they are translated: a number of its own beside the piece's confuses the model.
@@ -185,10 +186,18 @@ def completed(text: str, *, from_image: bool) -> dict[str, Any]:
 
 
 def _complete(recipe: dict[str, Any], index: int) -> None:
-    for name, empty in (('starts_before_document', False), ('continues_after_document', False), ('unsure', [])):
+    for name, empty in (
+        ('starts_before_document', False),
+        ('continues_after_document', False),
+        ('unsure', list[str]()),
+    ):
         recipe.setdefault(name, list(empty) if isinstance(empty, list) else empty)
     groups = recipe.get('ingredient_groups')
-    groups = [group for group in groups if isinstance(group, dict)] if isinstance(groups, list) else []
+    groups = (
+        [cast(dict[str, Any], group) for group in cast(list[Any], groups) if isinstance(group, dict)]
+        if isinstance(groups, list)
+        else []
+    )
     equipment = recipe.pop('equipment', None)
     if isinstance(equipment, str) and equipment.strip():
         for group in groups:  # written there as well
@@ -231,7 +240,7 @@ def _doubtful_fractions(recipe: Mapping[str, Any], doubtful: Callable[[str], boo
     models here cannot be trusted to tell ½ from ⅓. In text it is one like 11/2, which a PDF makes of 1½.
     An ingredient with a weight beside its fraction ("⅓ cup sugar (66 g)") is read by its weight, so it is not among
     them."""
-    paths = []
+    paths: list[str] = []
     for g, group in enumerate(recipe['ingredient_groups']):
         for i, text in enumerate(group['lines']):
             line = draft_line(text, None)
@@ -355,7 +364,7 @@ def _script(text: str) -> str | None:
 
 def translation_items(reply: Mapping[str, Any]) -> list[Item]:
     """Every piece of a completed reading there is to translate, in the document's order."""
-    items = []
+    items: list[Item | None] = []
     for r, recipe in enumerate(reply['recipes']):
         at: tuple[str | int, ...] = ('recipes', r)
         for name in ('title', 'description', 'yield_text', 'servings_text', 'tin_size'):
@@ -448,9 +457,10 @@ def read_translations(text: str, items: Sequence[Item]) -> dict[Item, str] | Non
         reply = json.loads(text)
     except (ValueError, RecursionError):
         return None
-    lines = reply.get('lines') if isinstance(reply, dict) else None
-    if not isinstance(lines, list) or not all(isinstance(line, dict) for line in lines):
+    lines = cast(dict[str, Any], reply).get('lines') if isinstance(reply, dict) else None
+    if not isinstance(lines, list) or not all(isinstance(line, dict) for line in cast(list[Any], lines)):
         return None
+    lines = cast(list[dict[str, Any]], lines)  # each checked an object just above
     if [line.get('n') for line in lines] != list(range(1, len(items) + 1)):
         return None
     found: dict[Item, str] = {}
@@ -543,7 +553,7 @@ def parts_to_ask_again(items: Sequence[Item], found: Mapping[Item, str]) -> dict
 def put_together(parts: Mapping[Item, Sequence[Item]], found: Mapping[Item, str]) -> dict[Item, str]:
     """The pieces translated sentence by sentence, each whole again; one with a sentence that does not hold is left
     out."""
-    whole = {}
+    whole: dict[Item, str] = {}
     for item, sentences in parts.items():
         said = [found.get(sentence, '') for sentence in sentences]
         if not said or not all(
