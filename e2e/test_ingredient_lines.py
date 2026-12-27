@@ -212,3 +212,89 @@ def test_about_five_lines_fit_a_phones_screen_with_controls_large_enough_to_tap(
         assert box['width'] >= 44
     # Nothing makes the page wider than the phone.
     assert page.evaluate('document.documentElement.scrollWidth') == 390
+
+
+def test_pasted_lines_are_checked_then_added_fixed_and_saved(page: Page, server):
+    # #426: a list with bullets, numbers, a Hebrew line, a two-unit amount and a heading pasted → what was read, ticked
+    # → one unticked → added as cards, the heading's in its group → the unmatched one created from its proposed name
+    # → saved → read back on the recipe's page and from the API.
+    for name in ('Test egg', 'Test moon sugar', 'Test butter', 'Test milk', 'סוכר בדיקה'):
+        assert server.api.post('/api/ingredients', json={'name': name}).status_code == 201
+    page.goto(f'{server.url}/recipes/new')
+    page.get_by_label('Title').fill('Invented moon sponge')
+
+    page.get_by_role('button', name='Paste lines').click()
+    box = page.get_by_role('textbox', name='Paste lines')
+    expect(box).to_be_focused()
+    pasted = (
+        '• 3 test eggs, beaten\n- 120 g test moon sugar\n* 2 cups (480 ml) test milk\n100 גרם סוכר בדיקה\n-\n\n'
+        'For the test glaze:\n1) 50 g test butter\n2) 1 tsp test glimmer extract'
+    )
+    box.fill(pasted)
+    page.get_by_role('button', name='Read lines').click()
+
+    read = page.get_by_role('list', name='Read from what you pasted')
+    ticks = read.get_by_role('checkbox')
+    # The bracketed metric amount is shown in place of the cups, as the import review shows it.
+    expect(ticks).to_have_count(6)
+    assert [tick.get_attribute('aria-label') for tick in ticks.all()] == [
+        '3 Test egg',
+        '120 g Test moon sugar',
+        '480 ml Test milk',
+        '100 גרם סוכר בדיקה',
+        '50 g Test butter',
+        '1 tsp test glimmer extract',
+    ]
+    for tick in ticks.all():
+        expect(tick).to_be_checked()
+    expect(read.get_by_text('Not in the catalogue: you’ll choose or create it after adding')).to_have_count(1)
+    expect(read.get_by_text('note: beaten')).to_be_visible()
+    expect(read.get_by_role('heading')).to_have_text('For the test glaze')
+    # Nothing has joined the recipe yet.
+    expect(page.get_by_text('No ingredients yet.')).to_be_visible()
+
+    # Back to the text keeps it; read again, then the butter is left out.
+    page.get_by_role('button', name='Back to the text').click()
+    expect(box).to_have_value(pasted)
+    page.get_by_role('button', name='Read lines').click()
+    read.get_by_role('checkbox', name='50 g Test butter').uncheck()
+    page.get_by_role('button', name='Add these 5 lines').click()
+
+    expect(card(page, 5)).to_be_visible()
+    expect(card(page, 6)).to_have_count(0)
+    expect(card(page, 1).get_by_role('group', name='Ingredient')).to_have_text('Test egg')
+    expect(card(page, 3).get_by_role('group', name='Ingredient')).to_have_text('Test milk')
+    expect(card(page, 4).get_by_role('group', name='Ingredient')).to_have_text('סוכר בדיקה')
+    expect(page.get_by_role('textbox', name='Group heading above line 5')).to_have_value('For the test glaze')
+    expect(page.get_by_role('status').filter(has_text='Added 5 lines.')).to_have_text(
+        'Added 5 lines. Line 5 is not in the catalogue yet: choose or create “test glimmer extract”.'
+    )
+
+    # The unmatched line has the focus on its ingredient, which holds the proposed name, to create it there.
+    picker = card(page, 5).get_by_label('Ingredient', exact=True)
+    expect(picker).to_be_focused()
+    expect(picker).to_have_value('Test glimmer extract')
+    expect(matches(page, 5).last).to_have_text('Create “Test glimmer extract” as a new ingredient')
+    matches(page, 5).last.click()
+    expect(card(page, 5).get_by_role('group', name='Ingredient')).to_have_text('Test glimmer extract')
+
+    page.get_by_role('button', name='Create recipe').click()
+    page.wait_for_url(RECIPE_PAGE)
+    set_units(page, 'As entered')
+    assert shown(page) == [
+        '3 test eggs, beaten',
+        '120 g test moon sugar',
+        '480 ml test milk',
+        '100 g סוכר בדיקה',
+        'For the test glaze',
+        '1 tsp test glimmer extract',
+    ]
+    recipe = f'/api/recipes/{page.url.split("?")[0].rsplit("/", 1)[1]}'
+    fields = ('quantity', 'unit', 'prep_note', 'group_label')
+    assert [tuple(line[field] for field in fields) for line in server.api.get(recipe).json()['lines']] == [
+        (3, None, 'beaten', None),
+        (120, 'g', None, None),
+        (480, 'ml', None, None),
+        (100, 'g', None, None),
+        (1, 'us_tsp', None, 'For the test glaze'),
+    ]
