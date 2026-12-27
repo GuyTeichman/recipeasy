@@ -256,15 +256,16 @@
   margin: 0;
 }
 
-/* The name a new ingredient gets, seen and changeable before it is created (#384): one row with its buttons. */
+/* The name a new ingredient gets, seen and changeable before it is created (#384): one row with its buttons,
+   the buttons under it where the card is narrow. */
 .answers .new-ingredient-name {
-  flex: 1 1 18rem;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
   max-width: 32rem;
-  min-width: 0;
 }
 
 .answers .new-ingredient-name input {
-  flex: 1;
+  flex: 1 1 12rem;
   min-width: 0;
 }
 
