@@ -142,7 +142,7 @@ jobs:
 
   # The backend suite on Windows, which the home server runs on (#372): file locks, the renames of backup and restore,
   # and path separators behave differently there. A separate job, so the required `test` check keeps its name; the
-  # hooks already ran in `test`, so this one only runs pytest.
+  # hooks already ran in `test`, so this one only runs pytest, and without coverage, which `test` measures (#371).
   test-windows:
     name: test (windows)
     runs-on: windows-latest

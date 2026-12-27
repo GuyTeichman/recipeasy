@@ -6,6 +6,8 @@ alone (medium); the longest name wins at each place; a name two lines share offe
 portion only when it stands right before the name ("half the butter").
 """
 
+import time
+
 import pytest
 from cpu_time import cpu_time_under
 
@@ -297,16 +299,24 @@ def test_a_matched_ingredient_missing_from_the_catalogue_falls_back_to_the_parse
 
 
 def test_hostile_long_steps_are_suggested_in_bounded_time():
-    # 500 lines of long, overlapping names and 80 steps of 10 000 characters each, built from those very names and
-    # fraction words: every place in the text is a candidate.
+    # 500 lines of long, overlapping names and 80 steps built from those very names and fraction words: every place in
+    # the text is a candidate. A limit in seconds depends on the machine (5 s failed on GitHub's Windows runner, #372),
+    # so the test compares the same work at a quarter of the length: linear work takes about 4 times as long at full
+    # length, work that grows with the square of a step's length about 16 times.
     words = [f'w{n}' for n in range(30)]
     lines = [line(' '.join(words[n % 23 : n % 23 + 7]) + ' sugar') for n in range(500)]
     text = (' half of the ' + ' '.join(words) + ' sugar,') * 200
-    draft = validate_draft({'lines': lines, 'steps': [{'text': text[:10_000]}] * 80})
-    # The linear work alone takes about 2 s on a fast PC and 5.6 s on GitHub's Windows runner (#372), so the limit sits
-    # well above both; work that grew with the square of a 10 000-character step would still take far longer.
-    with cpu_time_under(15):
+
+    def cpu_time_for(length: int) -> float:
+        draft = validate_draft({'lines': lines, 'steps': [{'text': text[:length]}] * 80})
+        started = time.thread_time()
         suggest_step_inputs(draft, CATALOGUE)
+        return time.thread_time() - started
+
+    quarter = cpu_time_for(2_500)
+    with cpu_time_under(60):  # a backstop: about 2 s on a fast PC, 6 s on GitHub's Windows runner
+        full = cpu_time_for(10_000)
+    assert full / quarter < 8, f'{full:.2f} s at 10 000 characters, {quarter:.2f} s at 2 500'
 
 
 # ---- from review ----
