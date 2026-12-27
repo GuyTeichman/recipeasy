@@ -13,6 +13,7 @@ import { UNIT_PREFERENCE_KEY } from '../recipe/useUnitPreference';
 import { fakeApi } from '../test/fakeApi';
 import { FakeCache } from '../test/fakeCache';
 import { renderApp, requestedUrls, stubApi, withoutVariants } from '../test/render';
+import { readOpened } from '../search/recent';
 import { openMenu, pick } from '../test/menus';
 import { settled } from '../test/settled';
 import { lineView, recipeView, stepView, subRecipeView, tagOut } from '../test/builders';
@@ -123,6 +124,13 @@ beforeEach(() => {
 });
 
 describe('recipe view', () => {
+  it('is remembered on this device as recently opened, for search to offer (#392)', async () => {
+    stubView();
+    renderApp('/recipes/r1');
+    await screen.findByRole('heading', { level: 1 });
+    await waitFor(() => expect(readOpened()).toEqual(['r1']));
+  });
+
   it('shows the other names a recipe is known by in what there is about it (#268)', async () => {
     stubView(() => ({ ...biscuits(), aliases: ['Shortbread rounds', 'Petticoat tails'] }));
     renderApp('/recipes/r1');
