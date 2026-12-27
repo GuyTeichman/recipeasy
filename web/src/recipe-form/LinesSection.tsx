@@ -571,7 +571,7 @@ export function LineFields({
   };
 
   return (
-    <>
+    <div className="line-fields">
       <div className="line-main">
         <div className="field qty">
           <label htmlFor={inputId(`${path}.quantity_text`)} className="sr-only">
@@ -723,6 +723,6 @@ export function LineFields({
       )}
       {lineHint?.(line, choose)}
       {itemErrors('lines', line.key)}
-    </>
+    </div>
   );
 }
