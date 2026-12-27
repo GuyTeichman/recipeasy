@@ -57,11 +57,14 @@ only says which one is the default; `none` turns both off, whatever Settings say
   asks at once. Credentials that are there may still be refused, or have no credits: only a reading shows that.
 - A reading runs on the server, not in the page (#360). A reading on this PC takes minutes. The page counts the time,
   and you can leave it, reload it or close the phone: the reading goes on, and the draft is there when you come back.
-  Until it ends, that import can't be changed, saved or discarded; other imports and recipes can. One reading runs at a
+  Until it ends, that import, and the imports found in the same original, can't be changed, saved or discarded; other
+  imports and recipes can. One reading runs at a
   time, whichever model does it.
 - A reading that fails says why, on the import, until the next one. **Try again** reads it once more with the same
-  model. If the model's reply had already arrived (the failure came after it), the reply is read again: nothing is sent,
-  and it costs nothing more. If not, the original is sent again, and the page says so, with the likely cost. A reading
+  model. If every reply it needs had already arrived (the failure came after them), with the same model and the
+  same translating setting, they are read again: nothing is sent, and it costs nothing more. If only the short question
+  about what each step uses is left, that is asked. Otherwise the original is sent again, and the page says so, with
+  the likely cost. A reading
   cut short by the server stopping is marked as interrupted when it starts again.
 
 ## What is sent, and where
