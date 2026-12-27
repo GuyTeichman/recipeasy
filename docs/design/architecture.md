@@ -1,6 +1,6 @@
 # Architecture
 
-The long-form source is [`design-doc.md`](design-doc.md); this is the short summary.
+The long-form source is the design doc, one file per section ([index](design-doc.md)); this is the short summary.
 
 ## Shape
 
@@ -47,7 +47,10 @@ everywhere when last checked (2026-12), and a review should keep it so.
 
 Beside them at the top level are the modules that touch the outside world (`photos`, `imports` for the originals' files,
 `stored_files` under both, `fetcher`, `pdf_pages`, `backup`, `offsite`, `locks`), the seeded data (`curated_catalogue`,
-`starter_tags`, `seed_data`) and the command-line entry points (`*_cli`, `rebuild`, `seed`, `openapi`, `main`).
+`starter_tags`, `seed_data`) and the command-line entry points (`*_cli`, `rebuild`, `seed`, `openapi`, `main`), which
+share their start-up in `cli` (the data dir, and opening the database already there). `main.create_app` takes its
+`Settings`: the entry points read them from the environment, and `create_app()` without settings falls back to the
+environment.
 
 In `web/src/`, `pages/` holds the routes and each other folder one feature: its components and, in plain `.ts` files, the
 logic they are tested through. `recipe-form/` is shared by the recipe, variant, draft and import review pages.
@@ -86,7 +89,7 @@ A recipe has one meaning and several forms, each for its own reason, so a new fi
 
 ## Build phases
 
-All five are built; what is agreed but not built is in the design doc's *Decided, not built yet*.
+All five are built; what is agreed but not built is in the design doc's [*Decided, not built yet*](12-decided-not-built-yet.md).
 
 1. **Core** — data model, manual entry, unit conversion, scaling, recipe view.
 2. **Composition and variants** — sub-recipe lines, patches, resolution, stale patches.

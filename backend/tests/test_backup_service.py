@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from recipeasy import backup, imports, locks, photos
 from recipeasy.backup import BackupScheduler, BackupService, backup_state
+from recipeasy.config import Settings
 from recipeasy.main import create_app
 
 NOW = datetime(2026, 12, 18, 3, 0, tzinfo=UTC)
@@ -170,9 +171,9 @@ def test_back_up_now_without_a_backup_dir_is_409(tmp_path):
 def test_with_a_backup_dir_the_app_backs_up_on_start_and_stops_the_scheduler_on_shutdown(tmp_path, monkeypatch):
     backup_dir = tmp_path / 'backups'
     backup_dir.mkdir()
-    monkeypatch.setenv('RECIPEASY_BACKUP_DIR', str(backup_dir))
-    monkeypatch.setenv('RECIPEASY_BACKUP_ALLOW_SAME_DEVICE', 'true')
-    app = create_app(data_dir=tmp_path / 'data')
+    app = create_app(
+        data_dir=tmp_path / 'data', settings=Settings(backup_dir=backup_dir, backup_allow_same_device=True)
+    )
     scheduler = app.state.backup_scheduler
 
     with TestClient(app) as client:
@@ -186,9 +187,9 @@ def test_with_a_backup_dir_the_app_backs_up_on_start_and_stops_the_scheduler_on_
     assert (backup_dir / 'latest.txt').is_file()
 
 
-def test_the_app_can_be_built_with_its_scheduler_off(tmp_path, monkeypatch):
-    monkeypatch.setenv('RECIPEASY_BACKUP_DIR', str(tmp_path / 'backups'))
-    app = create_app(data_dir=tmp_path / 'data', schedule_backups=False)
+def test_the_app_can_be_built_with_its_scheduler_off(tmp_path):
+    settings = Settings(backup_dir=tmp_path / 'backups')
+    app = create_app(data_dir=tmp_path / 'data', settings=settings, schedule_backups=False)
     assert app.state.backup_scheduler is None
     assert app.state.backup.configured
 
@@ -196,9 +197,9 @@ def test_the_app_can_be_built_with_its_scheduler_off(tmp_path, monkeypatch):
 def test_back_up_now_while_a_backup_runs_starts_no_second(tmp_path, monkeypatch):
     backup_dir = tmp_path / 'backups'
     backup_dir.mkdir()
-    monkeypatch.setenv('RECIPEASY_BACKUP_DIR', str(backup_dir))
-    monkeypatch.setenv('RECIPEASY_BACKUP_ALLOW_SAME_DEVICE', '1')
-    app = create_app(data_dir=tmp_path / 'data')
+    app = create_app(
+        data_dir=tmp_path / 'data', settings=Settings(backup_dir=backup_dir, backup_allow_same_device=True)
+    )
     release = threading.Event()
     runs = []
 

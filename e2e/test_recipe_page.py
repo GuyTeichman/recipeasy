@@ -1,4 +1,4 @@
-"""The recipe page on a phone (#374, #338): the ingredients near the top, and everything else still in reach.
+"""The recipe page on a phone (#374, #338, #345): the ingredients near the top, and everything else still in reach.
 
 A cake with a photo, eggs and two variants, one of which swaps its butter for oil: open its photo, go to that
 variant and back, scale it to a typed factor and to a yield, change the units, and read its diet card.
@@ -138,3 +138,46 @@ def test_cooking_from_a_phone(page: Page, server):
     page.get_by_role('link', name='Settings', exact=True).click()
     page.get_by_role('link', name='Open the ingredients').click()
     expect(page.get_by_role('heading', level=1)).to_have_text('Ingredients')
+
+
+def test_what_the_recipe_says_of_an_egg_translated_for_the_kitchen_by_tap_and_keyboard(page: Page, server):
+    """A US recipe's 6 large eggs in an EU kitchen (#345): 6 x 50 g = 300 g, which is 5 EU large of 60 g exactly.
+
+    Shown as the kitchen's own in the flow chart, and what the recipe says is a tap (or Enter) away, not a hover.
+    """
+    api = server.api
+    egg = api.post(
+        '/api/ingredients',
+        json={
+            'name': 'Test egg',
+            'measured_as': 'count',
+            'default_item_size': 'l',
+            'regional_item_weights': {'eu': {'l': {'weight_g': 60}}, 'us': {'l': {'weight_g': 50}}},
+        },
+    )
+    assert egg.status_code == 201, egg.text
+    line = {'ingredient_id': egg.json()['id'], 'quantity': 6, 'unit': None, 'quantity_text': '6', 'item_size': 'l'}
+    response = api.post(
+        '/api/recipes',
+        json={
+            'title': 'Invented six-egg custard',
+            'region': 'us',
+            'lines': [line],
+            'steps': [{'text': 'Whisk the eggs.', 'input_lines': [0]}],
+        },
+    )
+    assert response.status_code == 201, response.text
+    assert api.put('/api/settings/kitchen-region', json={'region': 'eu'}).status_code == 200
+
+    page.goto(f'{server.url}/recipes/{response.json()["id"]}?view=chart')
+    row = page.get_by_role('rowheader')
+    expect(row).to_have_text('≈ 5 large test eggs (300 g)')
+    amount = row.get_by_role('button', name='≈ 5 large')
+    expect(amount).to_have_attribute('aria-expanded', 'false')
+    amount.click()  # a tap: a phone has no hover
+    expect(row).to_contain_text('Recipe says: 6 large (US) test eggs')
+    # And by keyboard: Enter on the focused amount folds it away again.
+    amount.focus()
+    page.keyboard.press('Enter')
+    expect(amount).to_have_attribute('aria-expanded', 'false')
+    expect(row).not_to_contain_text('Recipe says')

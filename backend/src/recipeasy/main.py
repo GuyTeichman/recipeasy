@@ -65,13 +65,17 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             scheduler.stop()
 
 
-def create_app(data_dir: Path | None = None, *, schedule_backups: bool = True) -> FastAPI:
+def create_app(
+    data_dir: Path | None = None, *, settings: Settings | None = None, schedule_backups: bool = True
+) -> FastAPI:
     """Build the app; creates the data dir and brings its database to the latest schema.
 
-    With RECIPEASY_BACKUP_DIR set, serving the app also runs the nightly backup (#48), unless `schedule_backups`
-    is False; "Back up now" works either way.
+    `settings` are read from the environment when not given; `data_dir`, when given, wins over theirs. With a backup
+    dir set, serving the app also runs the nightly backup (#48), unless `schedule_backups` is False; "Back up now"
+    works either way.
     """
-    settings = Settings()
+    if settings is None:
+        settings = Settings()
     data_dir = Path(data_dir) if data_dir is not None else settings.data_dir
     data_dir.mkdir(parents=True, exist_ok=True)
 
@@ -251,4 +255,4 @@ def _serve(settings: Settings) -> None:
         # Expected while developing (Vite serves the web app); on the home host it means a missing release download.
         log.warning('No web app at %s; serving the API only (docs/deploy.md).', settings.web_dir)
     # No log config of uvicorn's own, which would send its lines to the console only: `logs` takes them.
-    uvicorn.run(create_app(), log_config=None, **server_options(settings))
+    uvicorn.run(create_app(settings=settings), log_config=None, **server_options(settings))

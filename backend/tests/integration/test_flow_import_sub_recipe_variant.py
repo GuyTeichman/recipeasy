@@ -190,3 +190,60 @@ def test_a_vegan_topping_is_found_from_a_line_that_names_no_group(client, job, g
     ]
     contents = [[(inner['text'], inner['name']) for inner in line['sub_recipe']['lines']] for line in view]
     assert contents == [[('200 g', 'Invented cream')], [('300 g', 'Invented coconut milk')]]
+
+
+def test_a_vegan_ganache_in_two_groups_is_offered_before_the_plain_one(client, job, ganache):
+    """Plain ganache in no group, vegan in "Topping" and in "Side"; the import says "2 vegan ganache" (#471).
+
+    The guess the cook is asked about is one of the vegan lines, never the plain one switched; they answer by pairing
+    it with the other one, and the variant saves that.
+    """
+    recipe, vegan = ganache
+    draft = job['draft']
+    flour, covering = draft['lines']
+    plain = form_line(covering, sub_recipe_id=recipe['id'])
+    topping = with_vegan(form_line(covering), ganache) | {'group_label': 'Topping'}
+    side = with_vegan(form_line(covering), ganache) | {'group_label': 'Side'}
+    lines = [form_line(flour, ingredient_id=FLOUR), plain, topping, side]
+    torte = post(client, f'/api/imports/{job["id"]}/save', review_body(draft, lines))
+    _, plain_id, topping_id, side_id = (line['id'] for line in torte['lines'])
+    again = post(client, '/api/imports/url', {'url': 'https://example.com/torte'})
+    double = picked(again['draft']['lines'][1], ganache) | {'quantity_text': '2', 'quantity': 2}
+    put(client, f'/api/imports/{again["id"]}/draft', again['draft'] | {'title': 'Rich torte', 'lines': [double]})
+
+    asked = {'base_recipe_id': torte['id'], 'draft_holds': 'changes_only'}
+    proposal = post(client, f'/api/imports/{again["id"]}/variant-proposal', asked, 200)
+    ganaches = [
+        (p['base_line_id'], p['change'], p['certain'])
+        for p in proposal['lines']
+        if p['base_line_id'] in (plain_id, topping_id, side_id)
+    ]
+    assert ganaches == [(topping_id, 'rescale', False), (plain_id, 'kept', True), (side_id, 'kept', True)]
+    # Each base line says its group, for the review to tell the question's lines apart.
+    groups = {line['id']: line['group_label'] for line in proposal['base_lines']}
+    assert [groups[i] for i in (plain_id, topping_id, side_id)] == [None, 'Topping', 'Side']
+
+    # The cook says it is the side's.
+    asked |= {'line_pairs': [{'draft_line': 0, 'base_line_id': side_id}]}
+    proposal = post(client, f'/api/imports/{again["id"]}/variant-proposal', asked, 200)
+    assert proposal['operations'] == [{'op': 'rescale_line', 'line_id': side_id, 'factor': 2}]
+    body = {
+        'base_recipe_id': torte['id'],
+        'name': 'Rich torte',
+        'operations': proposal['operations'],
+        'updated_at': proposal['draft_updated_at'],
+    }
+    variant = post(client, f'/api/imports/{again["id"]}/save-as-variant', body)
+
+    view = get(client, f'/api/recipes/{torte["id"]}/variants/{variant["id"]}/view')['lines'][1:]
+    assert [(line['group_label'], line['text'], line['display_name']) for line in view] == [
+        (None, '1×', 'Invented ganache'),
+        ('Topping', '1×', 'Invented ganache (Vegan ganache)'),
+        ('Side', '2×', 'Invented ganache (Vegan ganache)'),
+    ]
+    contents = [[(inner['text'], inner['name']) for inner in line['sub_recipe']['lines']] for line in view]
+    assert contents == [
+        [('200 g', 'Invented cream')],
+        [('150 g', 'Invented coconut milk')],
+        [('300 g', 'Invented coconut milk')],
+    ]

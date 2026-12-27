@@ -245,7 +245,7 @@ function NewIngredient({
   };
   // Enter here creates the ingredient; it must not submit the whole recipe.
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== 'Enter') return;
+    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return; // an IME's Enter is the typing's
     event.preventDefault();
     void create();
   };

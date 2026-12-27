@@ -17,9 +17,8 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-from recipeasy import db
+from recipeasy import cli, db
 from recipeasy.auth import passwords
-from recipeasy.config import Settings
 from recipeasy.domain.errors import ConflictError, InvalidFieldError
 from recipeasy.repositories import users
 
@@ -92,18 +91,13 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument('--data-dir', type=Path, help='The data dir; defaults to RECIPEASY_DATA_DIR.')
     args = parser.parse_args(argv)
 
-    data_dir = args.data_dir if args.data_dir is not None else Settings().data_dir
-    # Never a new database: an account made in a stray one (a typo, a shell without the service's .env) would leave
-    # the running app open while the terminal said it was locked. The server creates the database on its first start.
+    data_dir = cli.data_dir_of(args.data_dir)
+    # Never a new database (`recipeasy.cli`): an account made in a stray one would leave the running app open.
     database = (data_dir / db.DATABASE_FILENAME).resolve()
-    if not database.is_file():
-        print(
-            f'recipeasy-user: no Recipeasy database at {database}; start Recipeasy once, or pass --data-dir',
-            file=sys.stderr,
-        )
+    conn = cli.open_existing('recipeasy-user', data_dir, hint='; start Recipeasy once, or pass --data-dir')
+    if conn is None:
         return 1
     try:
-        conn = db.open_database(data_dir)
         try:
             if args.command == 'add':
                 message = _add(conn, args.username, args.role)
@@ -116,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
     except InvalidFieldError as exc:
         print(f'recipeasy-user: {exc.message}', file=sys.stderr)
         return 1
-    except (_Refused, ConflictError, OSError, sqlite3.Error, db.MigrationError) as exc:
+    except (_Refused, ConflictError, *cli.OPEN_ERRORS) as exc:
         print(f'recipeasy-user: {exc}', file=sys.stderr)
         return 1
     print(message if args.command == 'list' else f'{message}\n(Database: {database})')
