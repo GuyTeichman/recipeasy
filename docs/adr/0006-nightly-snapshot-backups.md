@@ -13,9 +13,10 @@ and originals included, a tested restore and visible failures. The host is the a
 ## Decision
 
 The running app takes a nightly snapshot of the whole data dir with SQLite's online backup plus a copy of the
-files, checks each one by restoring it, and uploads each verified snapshot off site with restic. The current
-rules are in the design doc's [Backup and export](../design/09-security-backup-and-safety.md) and in
-[`docs/backup.md`](../backup.md).
+files, and checks each one by restoring it. When `RECIPEASY_OFFSITE_REPO` and `RECIPEASY_OFFSITE_PASSWORD_FILE` are
+both set, it also uploads each verified snapshot off site with restic (through rclone when the repository is on Google
+Drive). The current rules are under *Backup and export* in the design doc's
+[Security, backup, and safety](../design/09-security-backup-and-safety.md) section, and in [`docs/backup.md`](../backup.md).
 
 ## Alternatives considered
 
@@ -26,4 +27,4 @@ As the design doc's *Stack options* section recorded it (moved here word for wor
 ## Consequences
 
 One mechanism covers the database and the files together, at the cost of losing up to a day's changes between
-snapshots; the off-site copy needs restic and rclone set up outside the app.
+snapshots; the off-site copy, when wanted, needs restic (and rclone, for Google Drive) set up outside the app.

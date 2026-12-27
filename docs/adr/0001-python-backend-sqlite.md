@@ -67,7 +67,9 @@ Moving to Postgres later would need a migration but no model change.
 
 Moved here word for word from the design doc's *Stack options* section (#373), which weighed them before this decision; the section now states only what was chosen.
 
-Recommended starting point: SQLite, a Python backend, and a small installable web front end, hosted either at home behind a private network or on a small server. *(Decided: option A — see ADR-0001.)*
+> Recommended starting point: SQLite, a Python backend, and a small installable web front end, hosted either at home behind a private network or on a small server. *(Decided: option A — see ADR-0001.)*
+
+*(Quoted as the design doc had it: its "see ADR-0001" points at this record.)*
 
 **Database**
 

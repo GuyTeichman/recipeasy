@@ -26,16 +26,24 @@ The detail below moved here word for word from the [glossary](../../CONTEXT.md) 
 
 ### Revision
 
+*Glossary: [Revision](../../CONTEXT.md#revision)*
+
 A write sent with the revision it **expects** is refused when the recipe has moved on (a 409 carrying the recipe as it is now), so an edit that started from an older state never silently overwrites a save made since. Kept by export and import. Not `updated_at`: two saves in one millisecond, or a clock set back, must still differ.
 
 ### Local draft
+
+*Glossary: [Local draft](../../CONTEXT.md#local-draft)*
 
 A new recipe's draft carries the id the recipe will have (a uuid4 the device minted), so an upload retried after a lost answer finds it already saved; an edit's carries the recipe as it was and the **revision** it started from, so an upload is refused with a **conflict** if the recipe was saved since. Its photos are kept on the device with it and uploaded after the recipe is saved (the draft lasts until they are in, or the cook forgets them). Opening Edit offline reopens the recipe's draft if there is one. It belongs to the **account** that wrote it (#47): only that account sees or uploads it (one from before there were accounts, the owners), and signing out deletes it, after a warning.
 
 ### Conflict
 
+*Glossary: [Conflict](../../CONTEXT.md#conflict)*
+
 Shown field by field in three versions: what it was then (the *base*), the edit, and the server's version now; lines and steps are matched by stored id, and a changed order is one entry for the whole list, on the side that changed it (#313). Versions are compared by what a save sends, and two that differ never read the same (#304). The cook chooses: edit on top of the server's version (with their changes listed to copy in), save theirs over it (still conditional, on the server's revision now), or keep the server's. Nothing is merged automatically.
 
 ### Offline copy
+
+*Glossary: [Offline copy](../../CONTEXT.md#offline-copy)*
 
 Nothing is saved from it; a recipe edited offline becomes a **local draft**, which is why it also keeps each recipe as stored and the ingredient and unit lists. It keeps the names of the **derived tags** too, which every recipe's page shows. Refreshed on start, on getting the server back and on returning to the app (at most every 15 minutes), 30 seconds after the last of a run of saved changes, and when the units change; a refresh deletes what the server no longer has, and a recipe the server answers as gone leaves it at once. Never holds import originals, an ingredient's own page, settings or search.

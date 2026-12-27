@@ -69,24 +69,36 @@ The detail below moved here word for word from the [glossary](../../CONTEXT.md) 
 
 ### Recipe alias
 
+*Glossary: [Recipe alias](../../CONTEXT.md#recipe-alias)*
+
 At most 10 per recipe, each at most 200 characters, in the cook's order. Names are compared by the **recipe name key** (`fold`: case, spacing, punctuation and accents folded, plurals not), and an alias is unique across every recipe's title and alias: it is not its own title, not listed twice, not another recipe's alias or title, and no title is another recipe's alias. Titles alone may still repeat, as they always could. Searched with the title, at the title's weight; offered on import like the title, a tier below it. Recipes only: a **variant** has its own name, and shows (and is searched by) its base's aliases without owning them.
 
 ### Stable id
+
+*Glossary: [Stable id](../../CONTEXT.md#stable-id)*
 
 Order is a separate `position`.
 
 ### Step photo
 
+*Glossary: [Step photo](../../CONTEXT.md#step-photo)*
+
 It belongs to its step: kept when the step is edited or moved, deleted with it, and a variant that replaces or removes the step does so with its photos.
 
 ### Manual tag
+
+*Glossary: [Manual tag](../../CONTEXT.md#manual-tag)*
 
 A sub-recipe passes none to the recipes that use it. Renaming one keeps its id (and its links in the **type tag hierarchy**); **merging** tag A into B moves every recipe and patch use of A onto B, and A's links too, and deletes A; deleting one takes it off every recipe and drops its add/remove operations from every patch (#174), and puts the tags under it under its parents.
 
 ### Type tag hierarchy
 
+*Glossary: [Type tag hierarchy](../../CONTEXT.md#type-tag-hierarchy)*
+
 A recipe is **under** each tag it carries and every tag above those, so a search filter on Frostings finds a recipe tagged Swiss meringue buttercream, and excluding Frostings drops it; walked when searching, never stored on the resolved rows. Deleting a tag puts its children under its parents (refused if a child would pass 3 parents); merging moves its links onto the kept tag, dropping, and naming, any that would be a self-link, a duplicate, a cycle or on a flat tag.
 
 ### Starter taxonomy
+
+*Glossary: [Starter taxonomy](../../CONTEXT.md#starter-taxonomy)*
 
 Seeded beside the cook's own tags, never over them: one whose name the cook already uses is skipped, no link touches a tag of the cook's, and a link to an earlier batch's tag is made only while that tag is as seeded.
