@@ -301,6 +301,7 @@ def test_a_base_ingredient_not_matched_to_the_catalogue_is_shown_then_resolved_a
     expect(puree).to_be_focused()
     expect(puree).to_contain_text('matches nothing in your ingredients')
     puree.get_by_role('button', name='Create “').click()
+    puree.get_by_role('button', name='Create', exact=True).click()
     expect(puree).not_to_contain_text('matches nothing in your ingredients')
     page.get_by_role('button', name='Done', exact=True).click()
     page.wait_for_url(f'{base_url}#the-recipe')
