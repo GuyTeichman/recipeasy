@@ -18,6 +18,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 - Going back after a failed update is exact when run again (#473): once `go-back.ps1` (`go-back.sh`) has restored the backup it does not restore it again, nor refuse because the previous version has cleaned that backup up since; a restore cut short between moving the data folder aside and putting the backup in place is said as such, with where the folder went, and a run again restores into its place. After a successful return the file is renamed `go-back.used-<time>` and refuses to run again, so a later update can't leave it to restore an out-of-date backup. On Windows, a task whose user Task Scheduler gives only by number (SID) no longer stops the return when the restored folder is given back to that user.
+- With large text on a phone, the import review, the recipe form and the variant editor no longer scroll sideways (#496): an ingredient line's amount, unit and name stack instead of lying over each other, the buttons and checkboxes wrap, and a word too long for its box breaks.
 
 ## [0.9.0] - 2026-12-26
 

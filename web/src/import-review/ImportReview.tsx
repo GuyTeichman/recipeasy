@@ -451,26 +451,28 @@ export function ImportReview({
   const image = externalLink(job.draft?.image_url);
   return (
     <div ref={page} className="review-page">
-      <p className="back">
-        {back === null ? (
-          <Link to="/imports">All imports</Link>
-        ) : (
-          <Link to={back}>
-            {isBase
-              ? 'The recipe and its variants'
-              : `${isolated(base?.title ?? 'Its recipe')} and its variants`}
-          </Link>
-        )}
-      </p>
-      <div className="review-discard" inert={busy || photoBusy || restarting}>
-        <button
-          type="button"
-          className="link-button"
-          disabled={discarding}
-          onClick={() => void discard()}
-        >
-          {discarding ? 'Discarding…' : 'Discard import'}
-        </button>
+      <div className="review-top">
+        <p className="back">
+          {back === null ? (
+            <Link to="/imports">All imports</Link>
+          ) : (
+            <Link to={back}>
+              {isBase
+                ? 'The recipe and its variants'
+                : `${isolated(base?.title ?? 'Its recipe')} and its variants`}
+            </Link>
+          )}
+        </p>
+        <div className="review-discard" inert={busy || photoBusy || restarting}>
+          <button
+            type="button"
+            className="link-button"
+            disabled={discarding}
+            onClick={() => void discard()}
+          >
+            {discarding ? 'Discarding…' : 'Discard import'}
+          </button>
+        </div>
       </div>
       {discardError && (
         <p role="alert" className="inline-error">
