@@ -94,11 +94,18 @@ def test_a_recipe_typed_offline_is_kept_on_the_device_and_uploaded_when_back(pag
     # and answered by its service worker.
     wait_until_answered_offline(page, '/api/units')
     page.context.set_offline(True)
+    drafts_link = page.get_by_role('link', name=re.compile(r'^Drafts'))
+    # Offline, a new recipe is a draft on this device; opened and left, it keeps nothing (#392).
     page.get_by_role('link', name='New recipe').click()
-    # Offline, a new recipe starts as a draft on this device.
-    page.wait_for_url(re.compile(r'/drafts/[^/]+$'))
     expect(page.get_by_text('On this device only: not saved to the server.')).to_be_visible()
+    page.get_by_role('link', name='Recipes', exact=True).click()
+    expect(page.get_by_role('heading', name='Recipes')).to_be_visible()
+    expect(drafts_link).to_have_count(0)
+    # Typed in, it is kept: listed with the drafts, at its own address.
+    page.get_by_role('link', name='New recipe').click()
     page.get_by_label('Title').fill('Invented rye crackers')
+    page.wait_for_url(re.compile(r'/drafts/[^/]+$'))
+    expect(page.get_by_role('link', name='Drafts (1)')).to_be_visible()
     page.get_by_label('Work time (min)').fill('abt 20')
     page.get_by_role('button', name='Add ingredient').click()
     line = page.get_by_role('listitem', name='Ingredient 1')
@@ -155,8 +162,8 @@ def test_a_drafts_photo_reaches_a_recipe_saved_elsewhere_meanwhile(page: Page, s
     wait_until_answered_offline(page, '/api/units')
     page.context.set_offline(True)
     page.get_by_role('link', name='New recipe').click()
-    page.wait_for_url(re.compile(r'/drafts/[^/]+$'))
     page.get_by_label('Title').fill('Invented seed loaf')
+    page.wait_for_url(re.compile(r'/drafts/[^/]+$'))
     page.get_by_label('Add a photo').set_input_files(
         {'name': 'mine.png', 'mimeType': 'image/png', 'buffer': png((200, 90, 40))}
     )

@@ -56,10 +56,13 @@ async function keepPhoto(
 /** The draft's own photo: one, replaced by a new pick. Uploaded after the recipe is saved. */
 export function DraftRecipePhoto({
   draftId,
+  keep,
   photos,
   onServer,
 }: {
   draftId: string;
+  /** Writes the draft to the device first if it is not there yet; false if it could not be. */
+  keep: () => Promise<boolean>;
   photos: DraftPhoto[];
   /** An edit's recipe already has a photo on the server, which one added here replaces. */
   onServer: boolean;
@@ -68,6 +71,7 @@ export function DraftRecipePhoto({
   const [error, setError] = useState<string | null>(null);
   const current = photos.find((photo) => photo.target.kind === 'recipe');
   const pick = async (file: File) => {
+    if (!(await keep())) return setError(NOT_KEPT);
     // Stored in place of any other, in one go: a failed pick never loses the photo there was.
     setError(await keepPhoto(file, { draftId, target: { kind: 'recipe' }, position: 0 }));
   };
@@ -108,12 +112,15 @@ export function DraftRecipePhoto({
 /** A step's photos in a draft, added and removed on the device. */
 export function DraftStepPhotos({
   draftId,
+  keep,
   stepKey,
   stepNumber,
   photos,
   onServer,
 }: {
   draftId: string;
+  /** Writes the draft to the device first if it is not there yet; false if it could not be. */
+  keep: () => Promise<boolean>;
   stepKey: string;
   stepNumber: number;
   photos: DraftPhoto[];
@@ -126,6 +133,7 @@ export function DraftStepPhotos({
     (photo) => photo.target.kind === 'step' && photo.target.stepKey === stepKey,
   );
   const pick = async (file: File) => {
+    if (!(await keep())) return setError(NOT_KEPT);
     const position = Math.max(-1, ...mine.map((photo) => photo.position)) + 1;
     setError(await keepPhoto(file, { draftId, target: { kind: 'step', stepKey }, position }));
   };

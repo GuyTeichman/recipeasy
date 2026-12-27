@@ -115,7 +115,11 @@ export function DraftEditPage() {
   return <DraftEditor key={found.id} draft={found} />;
 }
 
-function DraftEditor({ draft }: { draft: LocalDraft }) {
+/**
+ * A draft in the form. One not `kept` yet (a new recipe opened offline) is written to the device only
+ * once something is typed or a photo is picked, so opening the form and leaving keeps nothing (#392).
+ */
+export function DraftEditor({ draft, kept = true }: { draft: LocalDraft; kept?: boolean }) {
   const navigate = useNavigate();
   const units = useListUnits({ query: { staleTime: Infinity } });
   const unitsReady = useOpenedOnce('units', !units.isPending);
@@ -129,6 +133,34 @@ function DraftEditor({ draft }: { draft: LocalDraft }) {
   // The form as last typed, and whether it is written yet.
   const latest = useRef<RecipeDraft>(draft.form);
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Whether the draft is on the device; and its first write, once asked for, which a write or
+  // photo waits for until then.
+  const onDevice = useRef(kept);
+  const created = useRef<Promise<boolean> | null>(null);
+
+  /** Write the draft to the device if it is not there yet; false if storage refused it. */
+  const keep = async () => {
+    if (onDevice.current) return true;
+    const now = new Date().toISOString();
+    created.current ??= putDraft({ ...draft, form: latest.current, updatedAt: now }).then(
+      () => {
+        onDevice.current = true;
+        setSavedAt(now);
+        setWriteFailed(false);
+        // The address of the draft from now on, so a reload or Back reopens it; not a navigation,
+        // which would open the form anew under the cook's typing.
+        if (location.pathname !== `/drafts/${draft.id}`) {
+          window.history.replaceState(window.history.state, '', `/drafts/${draft.id}`);
+        }
+        return true;
+      },
+      () => {
+        created.current = null;
+        return false;
+      },
+    );
+    return created.current;
+  };
 
   // A new version of the app waits for the editor to close before reloading the page.
   useEffect(() => editorOpened(), []);
@@ -136,6 +168,13 @@ function DraftEditor({ draft }: { draft: LocalDraft }) {
   const write = async () => {
     if (pending.current !== null) clearTimeout(pending.current);
     pending.current = null;
+    // Nothing typed in a draft not kept yet: still nothing to keep.
+    if (!onDevice.current && created.current === null && isBlank(latest.current)) return;
+    // Awaited only before the first write: an editor closing writes what is left straight away.
+    if (!onDevice.current && !(await keep())) {
+      setWriteFailed(true);
+      return;
+    }
     // Read again: an upload may have changed its state, or deleted it, since this page opened it.
     const stored = await getOpenedDraft(draft.id);
     if (stored === undefined) return;
@@ -190,6 +229,10 @@ function DraftEditor({ draft }: { draft: LocalDraft }) {
   const done = async (_body: unknown, form: RecipeDraft) => {
     latest.current = form;
     await write();
+    if (!onDevice.current) {
+      navigate('/drafts');
+      return;
+    }
     // A new recipe left blank, with no photo either, is not kept: there is nothing to upload.
     if (draft.kind === 'new' && isBlank(latest.current) && photos.length === 0) {
       await deleteDraft(draft.id);
@@ -224,6 +267,7 @@ function DraftEditor({ draft }: { draft: LocalDraft }) {
       {draft.yours && <YourChangesNote changes={draft.yours} />}
       <DraftRecipePhoto
         draftId={draft.id}
+        keep={keep}
         photos={photos}
         onServer={Boolean(draft.base?.photo_url)}
       />
@@ -240,6 +284,7 @@ function DraftEditor({ draft }: { draft: LocalDraft }) {
         stepPhotos={(step, stepNumber) => (
           <DraftStepPhotos
             draftId={draft.id}
+            keep={keep}
             stepKey={step.key}
             stepNumber={stepNumber}
             photos={photos}
