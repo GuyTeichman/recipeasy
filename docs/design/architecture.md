@@ -89,14 +89,16 @@ A recipe has one meaning and several forms, each for its own reason, so a new fi
 
 ## Build phases
 
-All five are built; what is agreed but not built is in the design doc's [*Decided, not built yet*](12-decided-not-built-yet.md).
+The build ran in five phases, each usable on its own; all five are built. Open questions were tracked as decision issues under #1, phases as #2–#6. Work since then is tracked issue by issue.
+What is agreed but not built is in the design doc's [*Decided, not built yet*](12-decided-not-built-yet.md).
 
-1. **Core** — data model, manual entry, unit conversion, scaling, recipe view.
+1. **Core** — data model, manual entry, unit conversion, scaling, and the recipe view on phone and computer.
 2. **Composition and variants** — sub-recipe lines, patches, resolution, stale patches.
 3. **Search** — resolved table, derived tags, full-text search, filters.
-4. **Import** — websites (schema.org) and text by rules, PDFs and photos through a model, with the review screen.
-5. **Hardening and extras** — backups, export, offline copy and local drafts, home deployment over
-   Tailscale, the flow chart and accounts with sign-in (#47).
+4. **Import** — websites first (schema.org) and text by rules, then PDFs and photos through a model, with the review
+   screen.
+5. **Hardening and extras** — backups (#48), export (#49), the offline copy and local drafts (#51, #106), home
+   deployment over Tailscale (#50), the flow chart (#52) and accounts with sign-in (#47).
 
 ## Explicitly out of scope for now
 

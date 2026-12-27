@@ -10,8 +10,7 @@ Only the author merges.
 
 ## How the backlog is organised
 
-- **Umbrella issues**, one per build phase in the design doc's
-  [*Open questions and build phases*](13-open-questions-and-build-phases.md) (label `umbrella` +
+- **Umbrella issues**, one per build phase in the [architecture](architecture.md#build-phases) doc (label `umbrella` +
   `phase-N`), plus one umbrella for open **decisions** (label `decision`). Each holds its tasks as
   GitHub **sub-issues**, so the umbrella shows progress.
 - **Sub-issues** are the unit of work: one branch, one PR. Each links the design-doc section it

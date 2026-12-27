@@ -29,7 +29,7 @@ public, the author's recipes are not.
 - [`CONTEXT.md`](CONTEXT.md) — domain glossary (base recipe, variant, patch, resolved recipe, …).
   Use these terms in code, tests and issues; add or sharpen a term the moment it's settled.
 - [`docs/design/design-doc.md`](docs/design/design-doc.md) — **the full design**, one file per section in `docs/design/`
-  (`01-overview.md` … `13-open-questions-and-build-phases.md`; the index links them in order): data model,
+  (`01-overview.md` … `12-decided-not-built-yet.md`; the index links them in order): data model,
   units/scaling, variants, search, import, security. Read the relevant section before implementing an issue.
   [*Decided, not built yet*](docs/design/12-decided-not-built-yet.md) lists approved work. A link to a heading
   must resolve: `backend/tests/test_markdown_links.py` checks every relative link in the repo's Markdown.
