@@ -38,3 +38,10 @@ def test_a_variant_s_shopping_list_answers_409_with_the_reason(client, too_deep)
     variant = post(client, f'/api/recipes/{too_deep["id"]}/variants', {'name': 'Invented doubled', 'operations': []})
     response = client.get(f'/api/recipes/{too_deep["id"]}/variants/{variant["id"]}/shopping-list')
     assert (response.status_code, response.json()) == (409, DEEP)
+
+
+def test_a_variant_resolved_for_its_editor_answers_409_with_the_reason(client, too_deep):
+    # Was an unhandled 500: this route never caught ScalingError itself.
+    variant = post(client, f'/api/recipes/{too_deep["id"]}/variants', {'name': 'Invented doubled', 'operations': []})
+    response = client.get(f'/api/recipes/{too_deep["id"]}/variants/{variant["id"]}/resolved')
+    assert (response.status_code, response.json()) == (409, DEEP)

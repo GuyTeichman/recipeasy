@@ -16,6 +16,9 @@ All notable changes to this project are documented here. The format follows
 - Reviewing what each step uses is faster (#484): a step's suggestions come first in its "Uses", ticked but marked as not yet used, each with why it was suggested, and one press of "Accept these N" takes them; untick one to drop it, or "Clear" them all. Nothing suggested is saved unless you accept it.
 - A step's "Uses" list shows what the step uses, then the ingredients no step uses yet, with the rest under "Show the other N ingredients and M steps", each marked with the other steps it is used in (#484), in the recipe form too. A tick never moves a box, and a line with no ingredient picked is named by its own words, not "Line 6".
 
+### Fixed
+- Opening a variant to edit when its sub-recipes are nested more than 16 levels deep now says why it cannot be opened (a 409 with the reason) instead of failing with a server error (#368).
+
 ## [0.9.0] - 2026-12-26
 
 ### Added
