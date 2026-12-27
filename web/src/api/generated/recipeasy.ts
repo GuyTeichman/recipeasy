@@ -75,6 +75,8 @@ import type {
   LookupIngredientParams,
   ModelUsageOut,
   PasswordChangeIn,
+  PastedLinesIn,
+  PastedLinesOut,
   PutRecipePhotoParams,
   QuantityCheckIn,
   QuantityCheckOut,
@@ -2533,6 +2535,99 @@ export function useReadQuantityText<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getReadIngredientLinesUrl = () => {
+  return `/api/ingredient-lines/read`;
+};
+
+/**
+ * Read pasted lines with the import's parser and matching, for the cook to check before they join a recipe.
+ *
+ * Nothing is stored or created, and no model is asked. 422 on `text` past the line limit.
+ * @summary Read Ingredient Lines
+ */
+export const readIngredientLines = async (
+  pastedLinesIn: PastedLinesIn,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<PastedLinesOut> => {
+  return apiFetch<PastedLinesOut>(getReadIngredientLinesUrl(), {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(pastedLinesIn),
+  });
+};
+
+export const getReadIngredientLinesMutationKey = () => ['readIngredientLines'] as const;
+
+export const getReadIngredientLinesMutationOptions = <
+  TError = ErrorType<HTTPValidationError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof readIngredientLines>>,
+    TError,
+    ReadIngredientLinesMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof readIngredientLines>>,
+  TError,
+  ReadIngredientLinesMutationVariables,
+  TContext
+> => {
+  const mutationKey = getReadIngredientLinesMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof readIngredientLines>>,
+    ReadIngredientLinesMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return readIngredientLines(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ReadIngredientLinesMutationResult = NonNullable<
+  Awaited<ReturnType<typeof readIngredientLines>>
+>;
+export type ReadIngredientLinesMutationBody = PastedLinesIn;
+export type ReadIngredientLinesMutationError = ErrorType<HTTPValidationError>;
+export type ReadIngredientLinesMutationVariables = { data: PastedLinesIn };
+
+/**
+ * Read pasted lines with the import's parser and matching, for the cook to check before they join a recipe.
+ *
+ * Nothing is stored or created, and no model is asked. 422 on `text` past the line limit.
+ * @summary Read Ingredient Lines
+ */
+export const useReadIngredientLines = <TError = ErrorType<HTTPValidationError>, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof readIngredientLines>>,
+      TError,
+      ReadIngredientLinesMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof readIngredientLines>>,
+  TError,
+  ReadIngredientLinesMutationVariables,
+  TContext
+> => {
+  return useMutation(getReadIngredientLinesMutationOptions(options), queryClient);
+};
 
 export const getListTagsUrl = () => {
   return `/api/tags`;

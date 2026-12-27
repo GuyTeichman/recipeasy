@@ -2288,6 +2288,31 @@ export interface PasswordChangeIn {
   new: string;
 }
 
+/**
+ * One line as an import reads it, and the name of the ingredient it matched.
+ */
+export interface PastedLineOut {
+  line: DraftLine;
+  /** The matched ingredient's name in the catalogue; null for none */
+  ingredient_name: string | null;
+}
+
+/**
+ * Plain text, one ingredient line to a line.
+ */
+export interface PastedLinesIn {
+  /**
+   * At most 100 non-blank lines
+   * @maxLength 20000
+   */
+  text: string;
+}
+
+export interface PastedLinesOut {
+  /** The non-blank lines, in order */
+  lines: PastedLineOut[];
+}
+
 export type PortionBodyKind = (typeof PortionBodyKind)[keyof typeof PortionBodyKind];
 
 export const PortionBodyKind = {

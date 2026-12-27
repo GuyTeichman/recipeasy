@@ -1171,6 +1171,48 @@
         }
       }
     },
+    "/api/ingredient-lines/read": {
+      "post": {
+        "tags": [
+          "recipes"
+        ],
+        "summary": "Read Ingredient Lines",
+        "description": "Read pasted lines with the import's parser and matching, for the cook to check before they join a recipe.\n\nNothing is stored or created, and no model is asked. 422 on `text` past the line limit.",
+        "operationId": "read_ingredient_lines",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PastedLinesIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PastedLinesOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/tags": {
       "get": {
         "tags": [
@@ -12480,6 +12522,65 @@
         ],
         "title": "PasswordChangeIn",
         "description": "The current password, and the new one: 12 to 256 characters, not the username."
+      },
+      "PastedLineOut": {
+        "properties": {
+          "line": {
+            "$ref": "#/components/schemas/DraftLine"
+          },
+          "ingredient_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ingredient Name",
+            "description": "The matched ingredient's name in the catalogue; null for none"
+          }
+        },
+        "type": "object",
+        "required": [
+          "line",
+          "ingredient_name"
+        ],
+        "title": "PastedLineOut",
+        "description": "One line as an import reads it, and the name of the ingredient it matched."
+      },
+      "PastedLinesIn": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Text",
+            "description": "At most 100 non-blank lines"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "PastedLinesIn",
+        "description": "Plain text, one ingredient line to a line."
+      },
+      "PastedLinesOut": {
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/PastedLineOut"
+            },
+            "type": "array",
+            "title": "Lines",
+            "description": "The non-blank lines, in order"
+          }
+        },
+        "type": "object",
+        "required": [
+          "lines"
+        ],
+        "title": "PastedLinesOut"
       },
       "PortionBody": {
         "properties": {
