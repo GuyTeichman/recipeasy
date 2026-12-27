@@ -38,6 +38,10 @@ describe('the kitniyot setting (#339)', () => {
     expect(exclude).toBeChecked();
     expect(allow).not.toBeChecked();
     expect(exclude.closest('label')).toHaveTextContent('Ashkenazi custom');
+    // Rule 7: an unrecorded fact is never taken for "no kitniyot" (#477).
+    expect(exclude.closest('label')).toHaveTextContent(
+      'An ingredient not yet recorded as kitniyot or not can leave the tag unknown, so the Passover filter leaves the recipe out.',
+    );
     expect(allow.closest('label')).toHaveTextContent('Sephardi custom');
 
     fireEvent.click(allow);
@@ -73,6 +77,25 @@ describe('the kitniyot setting (#339)', () => {
     ]);
     fireEvent.click(allow);
     await waitFor(() => expect(allow).toBeChecked());
+    expect(kept.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual([true, true, true]);
+  });
+
+  it('marks them out of date after a failure too, which may have changed every tag (#477)', async () => {
+    fakeApi({
+      [`GET ${PATH}`]: () => [200, { on: true }],
+      [`PUT ${PATH}`]: () => [502, { detail: 'Bad gateway' }],
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const kept: QueryKey[] = [
+      getViewRecipeQueryKey('r1'),
+      getSearchRecipesQueryKey({ derived: ['kosher_for_passover'] }),
+      getGetDerivedTagGuideQueryKey(),
+    ];
+    for (const key of kept) client.setQueryData(key, {});
+    renderApp('/settings', client);
+    const found = within(await section());
+    fireEvent.click(await found.findByRole('radio', { name: ALLOW }));
+    expect(await found.findByRole('alert')).toHaveTextContent(/could not save/i);
     expect(kept.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual([true, true, true]);
   });
 
@@ -126,6 +149,77 @@ describe('the kitniyot setting (#339)', () => {
     // Shown as chosen while it saved, then back to the stored choice.
     expect(found.getByRole('radio', { name: ALLOW })).toBeChecked();
     expect(found.getByRole('status')).toBeEmptyDOMElement();
+  });
+
+  it('reads the setting again after a failure, and says nothing failed when the server holds the choice (#477)', async () => {
+    // The save reaches the server, but its answer is lost on the way back.
+    let on = true;
+    const calls = fakeApi({
+      [`GET ${PATH}`]: () => [200, { on }],
+      [`PUT ${PATH}`]: (body) => {
+        on = (body as { on: boolean }).on;
+        return [502, { detail: 'Bad gateway' }];
+      },
+    });
+    renderApp('/settings');
+    const found = within(await section());
+    const allow = await found.findByRole('radio', { name: ALLOW });
+    fireEvent.click(allow);
+    await waitFor(() =>
+      expect(
+        calls.filter((call) => call.method === 'GET' && call.path === PATH).length,
+      ).toBeGreaterThan(1),
+    );
+    await waitFor(() => expect(found.getByRole('status')).toBeEmptyDOMElement());
+    await waitFor(() => expect(allow).toBeChecked());
+    expect(found.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('keeps "Could not save" when a change back was dropped and the setting cannot be read (#477)', async () => {
+    // Allow is sent and reaches the server, its answer lost; Exclude, chosen back meanwhile, is never sent.
+    let reads = 0;
+    let sent = false;
+    let answer: (answer: Answer) => void = () => undefined;
+    const calls = fakeApi({
+      [`GET ${PATH}`]: () => (reads++ === 0 ? [200, { on: true }] : [500, { detail: 'boom' }]),
+      [`PUT ${PATH}`]: () => {
+        sent = true;
+        return new Promise<Answer>((resolve) => (answer = resolve));
+      },
+    });
+    renderApp('/settings');
+    const found = within(await section());
+    fireEvent.click(await found.findByRole('radio', { name: ALLOW }));
+    fireEvent.click(found.getByRole('radio', { name: EXCLUDE }));
+    await waitFor(() => expect(sent).toBe(true));
+    answer([502, { detail: 'Bad gateway' }]);
+    expect(await found.findByText(/could not save/i)).toBeVisible();
+    await waitFor(() =>
+      expect(
+        calls.filter((call) => call.method === 'GET' && call.path === PATH).length,
+      ).toBeGreaterThan(1),
+    );
+    await waitFor(() => expect(found.getByRole('status')).toBeEmptyDOMElement());
+    // Nothing read since says what the server holds: the error stays, beside the failed read's own.
+    expect(found.getByText(/could not save/i)).toHaveAttribute('role', 'alert');
+  });
+
+  it('clears "Could not save" once the setting is read again holding the choice (#477)', async () => {
+    let on = true;
+    fakeApi({
+      [`GET ${PATH}`]: () => [200, { on }],
+      [`PUT ${PATH}`]: () => [500, { detail: 'boom' }],
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderApp('/settings', client);
+    const found = within(await section());
+    fireEvent.click(await found.findByRole('radio', { name: ALLOW }));
+    expect(await found.findByRole('alert')).toHaveTextContent(/could not save/i);
+    // The server answered after all (the cook's other device, say), and the page reads it again.
+    on = false;
+    await act(() => client.invalidateQueries());
+    await waitFor(() => expect(found.queryByRole('alert')).not.toBeInTheDocument());
+    expect(found.getByRole('radio', { name: ALLOW })).toBeChecked();
   });
 
   it('is off while offline, the page saying why, and on again with the connection', async () => {
