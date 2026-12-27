@@ -17,7 +17,7 @@ import { onTopOf } from './start';
 import { deleteDraft, DRAFT_FORMAT, getDraft, type LocalDraft, putDraft } from './store';
 import { conflictCurrent, hasErrors } from './upload';
 
-const KEEP_QUESTION = 'Keep the server’s version? This draft is deleted from this device.';
+const KEEP_QUESTION = 'Keep the other version? This draft is deleted from this device.';
 
 /**
  * /drafts/:draftId/conflict: an uploaded edit met a newer version of its recipe. The three
@@ -108,7 +108,7 @@ export function DraftConflictPage() {
         if (
           photos > 0 &&
           !window.confirm(
-            `Your draft leaves out steps the server's version has, with ${photos === 1 ? 'a photo' : `${photos} photos`}. Saving yours deletes ${photos === 1 ? 'it' : 'them'}. Save anyway?`,
+            `Your draft leaves out steps the other version has, with ${photos === 1 ? 'a photo' : `${photos} photos`}. Saving yours deletes ${photos === 1 ? 'it' : 'them'}. Save anyway?`,
           )
         ) {
           return;
@@ -137,7 +137,7 @@ export function DraftConflictPage() {
             setError(
               apiError(failure).status === undefined
                 ? 'Could not reach the server: the draft is kept.'
-                : 'The server refused your version as it now stands. Edit on top of the server’s version instead.',
+                : 'The server refused your version as it now stands. Edit on top of the other version instead.',
             );
           }
         } finally {

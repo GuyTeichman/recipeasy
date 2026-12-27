@@ -60,7 +60,7 @@ export function ShelfPage() {
       </p>
       <div className="page-heading">
         <h1 dir="auto">{tag.name}</h1>
-        {shelves.length > 0 && (
+        {luckyPool(shelves).length > 1 && (
           <button type="button" className="lucky-button" onClick={() => lucky.draw('all')}>
             <span aria-hidden="true">🎲</span> I'm feeling lucky
           </button>
