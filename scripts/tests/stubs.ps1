@@ -33,7 +33,11 @@ New-Module -Name FakeScheduledTasks {
         [CmdletBinding()] param([string]$TaskName)
         if ($TaskName -ne $env:FAKE_SERVICE_NAME) { Write-Error "no task $TaskName"; return }
         $on = -not (Test-Path (Join-Path $env:FAKE_SERVICE_DIR 'off'))
-        [pscustomobject]@{ State = 'Ready'; Settings = [pscustomobject]@{ Enabled = $on }; Principal = [pscustomobject]@{ UserId = $env:USERNAME } }
+        # Task Scheduler may give the user as a bare number (SID) rather than a name.
+        $user = if ($env:FAKE_TASK_USER_SID -like 'S-1-*') { $env:FAKE_TASK_USER_SID }
+            elseif ($env:FAKE_TASK_USER_SID) { [Security.Principal.WindowsIdentity]::GetCurrent().User.Value }
+            else { $env:USERNAME }
+        [pscustomobject]@{ State = 'Ready'; Settings = [pscustomobject]@{ Enabled = $on }; Principal = [pscustomobject]@{ UserId = $user } }
     }
     function Register-ScheduledTask { throw 'not in a test' }
     function Unregister-ScheduledTask { throw 'not in a test' }

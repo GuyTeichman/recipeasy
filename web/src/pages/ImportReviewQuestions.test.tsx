@@ -104,6 +104,11 @@ function open(draft = slump(), more: Parameters<typeof fakeApi>[0] = {}) {
 
 const line = (n: number) => screen.getByRole('listitem', { name: `Ingredient ${n}` });
 const button = (n: number, name: string | RegExp) => within(line(n)).getByRole('button', { name });
+/** Create the ingredient a line proposes, by the name it proposes: open the name, then confirm it. */
+const createAs = (n: number, proposed: string) => {
+  fireEvent.click(button(n, `Create “${proposed}”…`));
+  fireEvent.click(button(n, 'Create'));
+};
 const needed = () =>
   within(screen.getByRole('region', { name: 'What needs you' })).getByRole('status').textContent;
 
@@ -306,6 +311,48 @@ describe('a review that asks only what it must (#376)', () => {
     expect(line(1)).toHaveTextContent('Read as 2 Lemon juice, large, juiced.');
   });
 
+  it('creates the ingredient it proposes only once the cook has seen, and may change, its name (#384)', async () => {
+    const calls = open(slump(), {
+      'POST /api/ingredients': (body) => [
+        201,
+        { id: 'i-new', name: (body as { name: string }).name, aliases: [] },
+      ],
+    });
+    await screen.findByLabelText('Title');
+    const posted = () => calls.filter((c) => c.path === '/api/ingredients' && c.method === 'POST');
+
+    // The tap opens the name to create, chosen and focused; Escape puts it away, nothing made.
+    const opener = button(1, 'Create “Zorbleberries”…');
+    fireEvent.click(opener);
+    const name = within(line(1)).getByRole('textbox', { name: 'New ingredient’s name' });
+    expect(name).toHaveValue('Zorbleberries');
+    expect(name).toHaveFocus();
+    expect(name).toHaveAttribute('maxLength', '200'); // a draft name's limit
+    // An Enter that ends an input method's composition is the typing's, not a confirmation.
+    fireEvent.keyDown(name, { key: 'Enter', isComposing: true });
+    fireEvent.keyDown(name, { key: 'Escape' });
+    expect(within(line(1)).queryByRole('textbox', { name: 'New ingredient’s name' })).toBeNull();
+    expect(button(1, 'Create “Zorbleberries”…')).toHaveFocus();
+    // So does Cancel.
+    fireEvent.click(button(1, 'Create “Zorbleberries”…'));
+    fireEvent.click(button(1, 'Cancel'));
+    expect(button(1, 'Create “Zorbleberries”…')).toHaveFocus();
+    expect(posted()).toHaveLength(0);
+
+    // A blank name creates nothing; the name as changed is the one created, on Enter as on the button.
+    fireEvent.click(button(1, 'Create “Zorbleberries”…'));
+    const again = within(line(1)).getByRole('textbox', { name: 'New ingredient’s name' });
+    fireEvent.change(again, { target: { value: '  ' } });
+    expect(button(1, 'Create')).toBeDisabled();
+    fireEvent.change(again, { target: { value: ' Zorble berries ' } });
+    fireEvent.keyDown(again, { key: 'Enter' });
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0]?.body).toEqual({ name: 'Zorble berries' });
+    await waitFor(() => expect(needed()).toBe('2 things need you'));
+    // Enter here creates the ingredient, and never saves the recipe.
+    expect(calls.some((c) => c.path === '/api/imports/j1/save')).toBe(false);
+  });
+
   it('drops an ingredient created too late: another was picked meanwhile', async () => {
     let created = () => {};
     const waiting = new Promise<void>((resolve) => {
@@ -318,8 +365,11 @@ describe('a review that asks only what it must (#376)', () => {
       },
     });
     await screen.findByLabelText('Title');
-    fireEvent.click(button(1, 'Create “Zorbleberries”'));
+    createAs(1, 'Zorbleberries');
     expect(button(1, /^Blueberries/)).toBeDisabled();
+    // Marked, not disabled, while it is on its way: the focus stays on it.
+    expect(button(1, 'Creating…')).toHaveAttribute('aria-disabled', 'true');
+    expect(button(1, 'Creating…')).toBeEnabled();
     // By hand it still can be.
     fireEvent.change(within(editLine(1)).getByRole('combobox', { name: 'Ingredient' }), {
       target: { value: 'corn' },
@@ -344,7 +394,7 @@ describe('a review that asks only what it must (#376)', () => {
       },
     });
     await screen.findByLabelText('Title');
-    fireEvent.click(button(1, 'Create “Zorbleberries”'));
+    createAs(1, 'Zorbleberries');
     fireEvent.change(within(editLine(1)).getByLabelText('Amount'), { target: { value: '450 g' } });
     created();
     await waitFor(() => expect(needed()).toBe('2 things need you'));

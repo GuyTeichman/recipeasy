@@ -7,6 +7,7 @@ import type {
   SubRecipeView,
 } from '../api/generated/recipeasy.schemas';
 import { Flags } from './Flags';
+import { useRecipeSays } from './RecipeSays';
 import { SubRecipeIssues } from './SubRecipeIssues';
 import { type FlowCell, type FlowRow, layoutFlowChart } from './flowLayout';
 import {
@@ -173,36 +174,46 @@ function SubRecipeFacts({ sub }: { sub: SubRecipeView }) {
 /** "2 large Egg (100 g), beaten": the line as the ingredient list shows it, in short. */
 function LineLabel({ line }: { line: LineView }) {
   const translation = line.translation;
-  const amount = translation ? `≈ ${translation.count_text}` : (line.text ?? line.quantity_text);
-  const size = itemSizeLabel(translation ? translation.item_size : line.item_size);
+  // In the kitchen's own eggs, the amount is the list's button for what the recipe says (#345).
+  const says = useRecipeSays(line);
+  const amount = line.text ?? line.quantity_text;
   const tag = line.region_tag && `(${REGION_LABELS[line.region_tag]})`;
-  const sized = [size, tag].filter(Boolean).join(' ');
+  const sized = [itemSizeLabel(line.item_size), tag].filter(Boolean).join(' ');
   const weight = translation ? translation.weight_text : line.weight_text;
   // A translated count names its own number of items: "≈ 1 medium egg" for "2 small eggs".
   const name = translation ? translation.display_name : lineName(line);
   return (
-    <span className="flow-line" dir="auto">
-      {amount && <bdi className="amount">{amount}</bdi>} {sized && <bdi>{sized}</bdi>}
-      {sized && ' '}
-      {line.sub_recipe_id ? <Link to={subRecipePath(line)}>{name}</Link> : name}
-      {weight && (
-        <>
-          {' '}
-          <bdi>({weight})</bdi>
-        </>
-      )}
-      {line.prep_note && (
-        <span className="muted">
-          , <bdi>{line.prep_note}</bdi>
-        </span>
-      )}
-      {line.optional && (
-        <>
-          {' '}
-          <bdi className="optional">(optional)</bdi>
-        </>
-      )}
-    </span>
+    <>
+      <span className="flow-line" dir="auto">
+        {says ? (
+          says.amount
+        ) : (
+          <>
+            {amount && <bdi className="amount">{amount}</bdi>} {sized && <bdi>{sized}</bdi>}
+            {sized && ' '}
+          </>
+        )}
+        {line.sub_recipe_id ? <Link to={subRecipePath(line)}>{name}</Link> : name}
+        {weight && (
+          <>
+            {' '}
+            <bdi>({weight})</bdi>
+          </>
+        )}
+        {line.prep_note && (
+          <span className="muted">
+            , <bdi>{line.prep_note}</bdi>
+          </span>
+        )}
+        {line.optional && (
+          <>
+            {' '}
+            <bdi className="optional">(optional)</bdi>
+          </>
+        )}
+      </span>
+      {says?.note}
+    </>
   );
 }
 
