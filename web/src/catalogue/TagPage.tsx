@@ -423,7 +423,7 @@ function KindForm({ tag, all, onDone, onError }: FormProps & { all: TagNodeOut[]
       </div>
       {kind !== 'type' && (parents.length > 0 || children.length > 0) && (
         <p className="field-hint">
-          Only a type tag can belong to another. To change the kind, first{' '}
+          Only type tags can belong to one another. To change the kind, first{' '}
           {[
             parents.length > 0 &&
               `take it out from under ${listed(tagNames(parents, all))} with Move…`,

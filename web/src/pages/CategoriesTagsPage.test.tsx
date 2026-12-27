@@ -919,7 +919,7 @@ describe('the type tag outline and pages (#317, #499)', () => {
       });
       expect(
         screen.getByText(
-          'Only a type tag can belong to another. To change the kind, first take it out from ' +
+          'Only type tags can belong to one another. To change the kind, first take it out from ' +
             'under Frostings with Move… and move the 1 tag inside it elsewhere.',
         ),
       ).toBeInTheDocument();

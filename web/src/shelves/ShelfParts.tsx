@@ -295,6 +295,8 @@ export function ArrangeShelves({
           <ol className="arrange-list">
             {order.map((id, index) => {
               const name = id === UNTAGGED ? UNTAGGED_NAME : (names.get(id) ?? '');
+              // Quoted in labels, where "Show No tags yet" would not read as a name.
+              const labelName = id === UNTAGGED ? `“${UNTAGGED_NAME}”` : name;
               return (
                 <li key={id}>
                   <label>
@@ -302,14 +304,14 @@ export function ArrangeShelves({
                       type="checkbox"
                       checked={!hidden.has(id)}
                       onChange={(event) => show(id, event.target.checked)}
-                      aria-label={`Show ${name}`}
+                      aria-label={`Show ${labelName}`}
                     />
                     <bdi>{name}</bdi>
                   </label>
                   <span className="arrange-moves">
                     <button
                       type="button"
-                      aria-label={`Move ${name} up`}
+                      aria-label={`Move ${labelName} up`}
                       disabled={index === 0}
                       onClick={() => move(id, -1)}
                     >
@@ -317,7 +319,7 @@ export function ArrangeShelves({
                     </button>
                     <button
                       type="button"
-                      aria-label={`Move ${name} down`}
+                      aria-label={`Move ${labelName} down`}
                       disabled={index === order.length - 1}
                       onClick={() => move(id, 1)}
                     >

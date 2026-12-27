@@ -175,7 +175,10 @@ describe('recipe shelves', () => {
     await waitFor(() => expect(puts()).toEqual([{ order: [], hidden: ['sauces'] }]));
     // Two more taps while that save is on its way: each shows at once, nothing more is sent yet.
     fireEvent.click(screen.getByRole('checkbox', { name: 'Show Cakes' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Show No tags yet' }));
+    // That one shelf's name is quoted, so the label reads as a name (#388).
+    expect(screen.getByRole('button', { name: 'Move “No tags yet” up' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Move “No tags yet” down' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show “No tags yet”' }));
     await waitFor(() =>
       expect(shelvesShown().map(([name]) => name)).toEqual(['Frostings 2', 'Fillings 2']),
     );
@@ -352,6 +355,16 @@ describe('a shelf of one recipe', () => {
     // Only the Basque cheesecake is French.
     expect(shelvesShown()).toEqual([['Cakes 1', ['Invented basque cheesecake']]]);
     expect(screen.queryByRole('button', { name: /^Lucky pick from / })).toBeNull();
+    // Nor is the page's own 🎲 offered for one recipe in all.
+    expect(screen.queryByRole('button', { name: "I'm feeling lucky" })).toBeNull();
+  });
+
+  it("has no I'm feeling lucky on a tag's page with one recipe, as on one with more", async () => {
+    serve();
+    renderApp('/shelves/cheese');
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Cheesecakes');
+    expect(shelvesShown()).toEqual([['All 1', ['Invented basque cheesecake']]]);
+    expect(screen.queryByRole('button', { name: "I'm feeling lucky" })).toBeNull();
   });
 });
 

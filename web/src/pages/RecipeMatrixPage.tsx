@@ -135,7 +135,7 @@ function MatrixResult({
   if (recipes.length === 0) return <p>No recipes yet.</p>;
   const count =
     chosenTags.length > 0
-      ? `${shown.length} of ${recipes.length} recipes`
+      ? `${shown.length} of ${plural(recipes.length, 'recipe')}`
       : plural(recipes.length, 'recipe');
   if (shown.length === 0) {
     return (
