@@ -92,8 +92,9 @@ def test_on_port_80_a_name_without_a_port_came_straight_here(data_dir):
 
 
 def test_names_in_the_setting_are_answered_too(data_dir, monkeypatch):
+    # Read from the environment as the server reads it, so the names are cleaned as typed in the .env file.
     monkeypatch.setenv('RECIPEASY_ALLOWED_HOSTS', ' Recipes.example.com, pantry.lan. ,')
-    client = TestClient(create_app(data_dir=data_dir), base_url=HERE)
+    client = TestClient(create_app(data_dir=data_dir, settings=Settings()), base_url=HERE)
     statuses = {
         host: client.get('/api/health', headers={'Host': f'{host}:8321'}).status_code
         for host in ('recipes.example.com', 'pantry.lan', '127.0.0.1', 'www.recipes.example.com', 'elsewhere.example')
@@ -107,9 +108,8 @@ def test_names_in_the_setting_are_answered_too(data_dir, monkeypatch):
     }
 
 
-def test_the_name_it_listens_on_is_answered(data_dir, monkeypatch):
-    monkeypatch.setenv('RECIPEASY_HOST', 'pantry.example.com')
-    client = TestClient(create_app(data_dir=data_dir), base_url=HERE)
+def test_the_name_it_listens_on_is_answered(data_dir):
+    client = TestClient(create_app(data_dir=data_dir, settings=Settings(host='pantry.example.com')), base_url=HERE)
     assert client.get('/api/health', headers={'Host': 'pantry.example.com:8321'}).status_code == 200
 
 

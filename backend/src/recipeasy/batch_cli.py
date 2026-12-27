@@ -17,7 +17,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from recipeasy import batch_import, db, fetcher, logs
+from recipeasy import batch_import, cli, fetcher, logs
 from recipeasy.batch_import import GatherError, Item, Library, Outcome, Report, printable
 from recipeasy.config import Settings
 from recipeasy.domain.extractor import ExtractionFailedError, Extractor, PaidExtractor, Provider
@@ -117,23 +117,15 @@ def main(argv: list[str] | None = None, *, library_factory: Callable[..., Librar
     if args.reader and not args.extract:
         _parser().error('--reader says which model reads: give --extract too')
     settings = Settings()
-    data_dir = args.data_dir if args.data_dir is not None else settings.data_dir
+    data_dir = cli.data_dir_of(args.data_dir, settings)
     try:
         gathered = gather(args)
     except GatherError as exc:
         print(f'{PROG}: {exc}', file=sys.stderr)
         return 1
-    if not (data_dir / db.DATABASE_FILENAME).is_file():
-        # Like recipeasy-user: never create a library by accident in a mistyped data dir.
-        print(
-            f'{PROG}: no Recipeasy database in {data_dir.resolve()}; start Recipeasy there once first', file=sys.stderr
-        )
-        return 1
     factory = library_factory or _real_library
-    try:
-        conn = db.open_database(data_dir)
-    except (OSError, sqlite3.Error, db.MigrationError) as exc:
-        print(f'{PROG}: {exc}', file=sys.stderr)
+    conn = cli.open_existing(PROG, data_dir, hint='; start Recipeasy there once first')
+    if conn is None:
         return 1
     try:
         try:

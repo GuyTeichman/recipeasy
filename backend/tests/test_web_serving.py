@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from recipeasy.config import Settings
 from recipeasy.main import create_app
 
 INDEX = '<!doctype html><title>Recipeasy shell</title>'
@@ -25,9 +26,8 @@ def dist(tmp_path) -> Path:
 
 
 @pytest.fixture
-def client(dist, monkeypatch) -> TestClient:
-    monkeypatch.setenv('RECIPEASY_WEB_DIR', str(dist))
-    return TestClient(create_app())
+def client(dist) -> TestClient:
+    return TestClient(create_app(settings=Settings(web_dir=dist)))
 
 
 def test_root_serves_the_app_shell_uncached(client):
@@ -111,16 +111,16 @@ def test_the_shell_is_not_in_the_openapi_schema(client):
     assert all(path.startswith('/api') for path in paths)
 
 
-def test_without_a_build_only_the_api_is_served(tmp_path, monkeypatch):
-    monkeypatch.setenv('RECIPEASY_WEB_DIR', str(tmp_path / 'not-built'))
-    client = TestClient(create_app())
+def test_without_a_build_only_the_api_is_served(tmp_path):
+    client = TestClient(create_app(settings=Settings(web_dir=tmp_path / 'not-built')))
     assert client.get('/api/health').status_code == 200
     assert client.get('/').status_code == 404
 
 
 def test_web_serving_is_off_when_the_web_dir_is_empty(dist, monkeypatch):
+    # As the .env file says it: an empty value, read from the environment.
     monkeypatch.setenv('RECIPEASY_WEB_DIR', '')
-    client = TestClient(create_app())
+    client = TestClient(create_app(settings=Settings()))
     assert client.get('/').status_code == 404
 
 

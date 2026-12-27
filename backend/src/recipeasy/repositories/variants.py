@@ -43,8 +43,6 @@ from recipeasy.domain.recipe import check_name_length
 from recipeasy.domain.variant import Variant, VariantStatus, clean_source, status_for
 from recipeasy.repositories import patch_uses, recipe_checks, resolved, sub_recipe_amounts, variant_review
 
-_NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
-
 
 def get_variant(conn: sqlite3.Connection, variant_id: str, *, base_recipe_id: str | None = None) -> Variant:
     """Return the variant with this id (of `base_recipe_id`, when given), or raise NotFoundError.
@@ -168,7 +166,7 @@ def update_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
         status = _status(conn, variant, operations)
         conn.execute(
             'UPDATE variant SET name = ?, name_key = ?, format_version = ?, operations = ?, status = ?, source = ?, '
-            f'updated_at = {_NOW} WHERE id = ?',
+            f'updated_at = {db.NOW} WHERE id = ?',
             (
                 variant.name,
                 key,
@@ -239,7 +237,7 @@ def set_variant_photo(
     with db.transaction(conn):
         previous = get_variant_photo(conn, variant_id, base_recipe_id=base_recipe_id)
         if previous != photo:
-            conn.execute(f'UPDATE variant SET photo = ?, updated_at = {_NOW} WHERE id = ?', (photo, variant_id))
+            conn.execute(f'UPDATE variant SET photo = ?, updated_at = {db.NOW} WHERE id = ?', (photo, variant_id))
         return previous
 
 

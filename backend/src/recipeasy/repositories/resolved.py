@@ -40,7 +40,7 @@ from recipeasy.repositories import catalogue, recipes, settings, variants
 __all__ = [
     'BUILD_VERSION',
     'UnrecordedFlags',
-    'VariantEntry',
+    'ResolvedVariantEntry',
     'derived_tags',
     'ensure_current',
     'rebuild_all',
@@ -132,7 +132,7 @@ def stored_derived_tags(kosher_label: KosherLabel, stored: Iterable[sqlite3.Row]
 
 
 @dataclass(frozen=True)
-class VariantEntry:
+class ResolvedVariantEntry:
     """A variant as the recipe list shows it: its resolved row's names and times, and the photos it may show."""
 
     recipe_id: str
@@ -150,7 +150,7 @@ class VariantEntry:
     updated_at: str
 
 
-def variant_entries(conn: sqlite3.Connection) -> list[VariantEntry]:
+def variant_entries(conn: sqlite3.Connection) -> list[ResolvedVariantEntry]:
     """Every variant's resolved row, ordered by the name key of the variant's own name (as recipes are by title).
 
     Its tags are the resolved ones, its base's after its patch's add_tag and remove_tag, by name key (#285).
@@ -171,7 +171,7 @@ def variant_entries(conn: sqlite3.Connection) -> list[VariantEntry]:
         ):
             tags.setdefault(row['resolved_id'], []).append(Tag(row['id'], row['name'], row['kind']))
     entries = [
-        VariantEntry(
+        ResolvedVariantEntry(
             recipe_id=row['recipe_id'],
             variant_id=row['variant_id'],
             name=row['variant_name'],

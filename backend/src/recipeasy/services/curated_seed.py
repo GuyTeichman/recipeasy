@@ -196,7 +196,7 @@ def apply_fills(conn: sqlite3.Connection, fills: Sequence[Fill] | Iterable[Fill]
             count = _write_flags(conn, fill.ingredient_id, still)
             if count:
                 conn.execute(
-                    "UPDATE ingredient SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
+                    f'UPDATE ingredient SET updated_at = {db.NOW} WHERE id = ?',
                     (fill.ingredient_id,),
                 )
             written += count

@@ -17,6 +17,7 @@ All notable changes to this project are documented here. The format follows
 - A step's "Uses" list shows what the step uses, then the ingredients no step uses yet, with the rest under "Show the other N ingredients and M steps", each marked with the other steps it is used in (#484), in the recipe form too. A tick never moves a box, and a line with no ingredient picked is named by its own words, not "Line 6".
 
 ### Fixed
+- Opening a variant to edit when its sub-recipes are nested more than 16 levels deep now says why it cannot be opened (a 409 with the reason) instead of failing with a server error (#368).
 - In the flow chart, an egg amount given in your kitchen's own eggs ("≈ 5 large") now shows what the recipe says when tapped or pressed with Enter, as the ingredient list does, and no longer carries the recipe's region tag beside your own size (#345).
 - The import review no longer fills the catalogue with measures (#384). A new ingredient's proposed name leaves out bracketed amounts and leading amounts, units and words such as "heaped" ("Heaped tbsp glimmer sugar" proposes "Glimmer sugar"), and "Create “Glimmer sugar”…" now opens that name, ready to change, with Create and Cancel before anything is made. A line's name that starts with an amount or holds a bracketed amount is no longer offered as an alias.
 - An imported "1 heaped tbsp sugar" (or "1 level tsp", "2 scant cups", "1 כף גדושה סוכר") is read as 1 tbsp of sugar, with "heaped" in the note (#384), instead of a count of 1 and an ingredient named "heaped tbsp sugar".
