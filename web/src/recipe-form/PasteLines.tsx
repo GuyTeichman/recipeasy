@@ -201,7 +201,7 @@ export function PasteLines({
   );
 }
 
-/** One line read: ticked to add, with its note, or why it cannot be added. */
+/** One line read: ticked to add, with its note; a heading; or why it cannot be added. */
 function PreviewLine({
   item,
   units,
@@ -214,6 +214,12 @@ function PreviewLine({
   onTick: (ticked: boolean) => void;
 }) {
   const { line } = item;
+  if (item.heading !== null)
+    return (
+      <li className="paste-heading">
+        <h4 dir="auto">{item.heading}</h4>
+      </li>
+    );
   if (line === null)
     return (
       <li className="paste-unread">

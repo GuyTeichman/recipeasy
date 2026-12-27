@@ -2295,6 +2295,8 @@ export interface PastedLineOut {
   line: DraftLine;
   /** The matched ingredient's name in the catalogue; null for none */
   ingredient_name: string | null;
+  /** For a heading, the group label it gives the lines after it (their `group_label`); null for an ingredient line. A heading is never matched */
+  heading: string | null;
 }
 
 /**

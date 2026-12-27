@@ -7,6 +7,7 @@ import { addPasted, previewLines } from './pastedLines';
 function read(
   line: Partial<DraftLine> & { text: string },
   name: string | null = null,
+  heading: string | null = null,
 ): PastedLineOut {
   return {
     line: {
@@ -27,6 +28,7 @@ function read(
       ...line,
     },
     ingredient_name: name,
+    heading,
   };
 }
 
@@ -99,6 +101,17 @@ describe('previewLines', () => {
   });
 });
 
+describe('headings', () => {
+  it('shows a heading as one, with no form line', () => {
+    const [icing] = previewLines([
+      read({ text: 'For the icing:', status: 'unparsed' }, null, 'For the icing'),
+    ]);
+
+    expect(icing?.heading).toBe('For the icing');
+    expect(icing?.line).toBeNull();
+  });
+});
+
 describe('addPasted', () => {
   const flour: LineDraft = {
     key: 'l-flour',
@@ -125,6 +138,26 @@ describe('addPasted', () => {
       ['1 tsp', null, 'Sponge'],
     ]);
     expect(next.lines[1]?.key).toBe(items[0]?.key);
+  });
+
+  it("puts the lines under a pasted heading in its group, those above it in the last line's", () => {
+    const items = previewLines([
+      EGGS,
+      read({ text: 'For the icing:', status: 'unparsed' }, null, 'For the icing'),
+      read({ ...GLIMMER.line, group_label: 'For the icing' }),
+    ]);
+
+    const next = addPasted(
+      { ...emptyDraft(), lines: [flour] },
+      items,
+      new Set(items.map((item) => item.key)),
+    );
+
+    expect(next.lines.map((line) => [line.quantityText, line.groupLabel])).toEqual([
+      ['200', 'Sponge'],
+      ['3', 'Sponge'],
+      ['1 tsp', 'For the icing'],
+    ]);
   });
 
   it('leaves out a line that was unticked', () => {

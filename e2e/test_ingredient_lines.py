@@ -215,7 +215,8 @@ def test_about_five_lines_fit_a_phones_screen_with_controls_large_enough_to_tap(
 
 
 def test_pasted_lines_are_checked_then_added_fixed_and_saved(page: Page, server):
-    # #426: paste → what was read, ticked → one unticked → added as cards → the unmatched one created → saved.
+    # #426: a list with bullets and a heading pasted → what was read, ticked → one unticked → added as cards, the
+    # heading's in its group → the unmatched one created → saved.
     for name in ('Test egg', 'Test moon sugar', 'Test butter'):
         assert server.api.post('/api/ingredients', json={'name': name}).status_code == 201
     page.goto(f'{server.url}/recipes/new')
@@ -224,7 +225,10 @@ def test_pasted_lines_are_checked_then_added_fixed_and_saved(page: Page, server)
     page.get_by_role('button', name='Paste lines').click()
     box = page.get_by_role('textbox', name='Paste lines')
     expect(box).to_be_focused()
-    pasted = '3 test eggs, beaten\n120 g test moon sugar\n\n50 g test butter\n1 tsp test glimmer extract'
+    pasted = (
+        '• 3 test eggs, beaten\n- 120 g test moon sugar\n\n'
+        'For the test glaze:\n1) 50 g test butter\n2) 1 tsp test glimmer extract'
+    )
     box.fill(pasted)
     page.get_by_role('button', name='Read lines').click()
 
@@ -235,6 +239,7 @@ def test_pasted_lines_are_checked_then_added_fixed_and_saved(page: Page, server)
         expect(tick).to_be_checked()
     expect(read.get_by_text('Not in the catalogue: you’ll choose or create it after adding')).to_have_count(1)
     expect(read.get_by_text('note: beaten')).to_be_visible()
+    expect(read.get_by_role('heading')).to_have_text('For the test glaze')
     # Nothing has joined the recipe yet.
     expect(page.get_by_text('No ingredients yet.')).to_be_visible()
 
@@ -249,6 +254,7 @@ def test_pasted_lines_are_checked_then_added_fixed_and_saved(page: Page, server)
     expect(card(page, 4)).to_have_count(0)
     expect(card(page, 1).get_by_role('group', name='Ingredient')).to_have_text('Test egg')
     expect(card(page, 2).get_by_role('group', name='Ingredient')).to_have_text('Test moon sugar')
+    expect(page.get_by_role('textbox', name='Group heading above line 3')).to_have_value('For the test glaze')
     expect(page.get_by_role('status').filter(has_text='Added 3 lines.')).to_have_text(
         'Added 3 lines. Line 3 is not in the catalogue yet: choose or create “test glimmer extract”.'
     )
@@ -267,6 +273,7 @@ def test_pasted_lines_are_checked_then_added_fixed_and_saved(page: Page, server)
     assert shown(page) == [
         '3 test eggs, beaten',
         '120 g test moon sugar',
+        'For the test glaze',
         '1 tsp test glimmer extract',
     ]
     recipe = f'/api/recipes/{page.url.split("?")[0].rsplit("/", 1)[1]}'
@@ -274,5 +281,5 @@ def test_pasted_lines_are_checked_then_added_fixed_and_saved(page: Page, server)
     assert [tuple(line[field] for field in fields) for line in server.api.get(recipe).json()['lines']] == [
         (3, None, 'beaten', None),
         (120, 'g', None, None),
-        (1, 'us_tsp', None, None),
+        (1, 'us_tsp', None, 'For the test glaze'),
     ]

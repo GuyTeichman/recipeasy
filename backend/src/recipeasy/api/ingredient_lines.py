@@ -24,6 +24,10 @@ class PastedLineOut(BaseModel):
 
     line: DraftLine
     ingredient_name: str | None = Field(description="The matched ingredient's name in the catalogue; null for none")
+    heading: str | None = Field(
+        description='For a heading, the group label it gives the lines after it (their `group_label`); null for an '
+        'ingredient line. A heading is never matched'
+    )
 
 
 class PastedLinesOut(BaseModel):
@@ -40,8 +44,9 @@ def read_ingredient_lines(conn: Connection, body: PastedLinesIn) -> PastedLinesO
     names = {entry.ingredient_id: entry.name for entry in catalogue}
     out = []
     for read in read_pasted_lines(body.text, catalogue):
-        line = DraftLine.model_validate(read)
+        line = DraftLine.model_validate(read.line)
         # As an import's draft is served: a bracketed amount kept is said, for the form to show it in place.
         line.amount_in_brackets = amount_in_brackets(line.quantity_text, line.quantity, line.unit)
-        out.append(PastedLineOut(line=line, ingredient_name=names.get(line.ingredient_id or '')))
+        name = names.get(line.ingredient_id or '')
+        out.append(PastedLineOut(line=line, ingredient_name=name, heading=read.heading))
     return PastedLinesOut(lines=out)

@@ -12539,12 +12539,25 @@
             ],
             "title": "Ingredient Name",
             "description": "The matched ingredient's name in the catalogue; null for none"
+          },
+          "heading": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heading",
+            "description": "For a heading, the group label it gives the lines after it (their `group_label`); null for an ingredient line. A heading is never matched"
           }
         },
         "type": "object",
         "required": [
           "line",
-          "ingredient_name"
+          "ingredient_name",
+          "heading"
         ],
         "title": "PastedLineOut",
         "description": "One line as an import reads it, and the name of the ingredient it matched."

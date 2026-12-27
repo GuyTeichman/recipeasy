@@ -946,3 +946,9 @@ html:has(.recipe-form > .form-actions) {
 .paste-unread > span:first-child {
   padding: 0.5rem 0 0 1.75rem;
 }
+
+/* A pasted heading: the group the lines after it go into. */
+.paste-heading h4 {
+  margin: 0.5rem 0 0;
+  font-size: 1rem;
+}

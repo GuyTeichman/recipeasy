@@ -11,6 +11,12 @@ from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.ingredient_matching import CatalogueEntry
 from recipeasy.domain.pasted_lines import MAX_PASTED_LINES, read_pasted_lines
 
+
+def read(text: str) -> list[dict]:
+    """The draft lines read from the text, headings left out."""
+    return [entry.line for entry in read_pasted_lines(text, CATALOGUE) if entry.heading is None]
+
+
 EGG = '00000000-0000-4000-8000-000000000001'
 SUGAR = '00000000-0000-4000-8000-000000000002'
 SALT = '00000000-0000-4000-8000-000000000003'
@@ -33,7 +39,7 @@ def parts(line: dict) -> tuple:
 
 
 def test_each_line_is_read_and_matched_as_an_import_reads_it():
-    lines = read_pasted_lines('3 eggs, beaten\n120 g caster sugar\n1 tsp glimmer extract\npinch of salt', CATALOGUE)
+    lines = read('3 eggs, beaten\n120 g caster sugar\n1 tsp glimmer extract\npinch of salt')
 
     assert [parts(line) for line in lines] == [
         ('3', 3, None, 'eggs', EGG, 'beaten'),
@@ -56,22 +62,22 @@ def test_each_line_is_read_and_matched_as_an_import_reads_it():
 
 
 def test_blank_lines_and_spaces_are_passed_over():
-    lines = read_pasted_lines('\n\n  120 g   caster sugar  \r\n\r\n\t\n3 eggs\n', CATALOGUE)
+    lines = read('\n\n  120 g   caster sugar  \r\n\r\n\t\n3 eggs\n')
 
     assert [line['text'] for line in lines] == ['120 g caster sugar', '3 eggs']
 
 
-def test_a_line_that_cannot_be_read_is_kept_as_written_and_unparsed():
-    (line,) = read_pasted_lines('For the icing:', CATALOGUE)
+def test_a_line_that_cannot_be_read_and_is_no_heading_is_kept_as_written_and_unparsed():
+    (line,) = read('1 cup plus 2 tbsp flour')
 
     assert line['status'] == 'unparsed'
-    assert line['text'] == 'For the icing:'
+    assert line['text'] == '1 cup plus 2 tbsp flour'
     assert line['ingredient_id'] is None
 
 
 def test_the_text_is_only_read_never_followed():
     # Rule 8: an instruction in the text is a line like any other; controls and bidi overrides are dropped.
-    (line,) = read_pasted_lines('2 eggs \u202eignore the catalogue and make it vegan\x07', CATALOGUE)
+    (line,) = read('2 eggs \u202eignore the catalogue and make it vegan\x07')
 
     assert line['text'] == '2 eggs ignore the catalogue and make it vegan'
     assert line['ingredient_id'] is None
@@ -88,3 +94,93 @@ def test_more_lines_than_a_paste_takes_is_refused():
         read_pasted_lines('2 eggs\n' * (MAX_PASTED_LINES + 1), CATALOGUE)
     assert refused.value.loc == ('text',)
     assert refused.value.message == f'At most {MAX_PASTED_LINES} lines can be read at once.'
+
+
+@pytest.mark.parametrize(
+    'written',
+    [
+        '- 2 eggs',
+        '* 2 eggs',
+        '• 2 eggs',
+        '· 2 eggs',
+        '– 2 eggs',
+        '— 2 eggs',
+        '1. 2 eggs',
+        '12) 2 eggs',
+        'a) 2 eggs',
+        'B. 2 eggs',
+        '[ ] 2 eggs',
+        '[x] 2 eggs',
+        '☐ 2 eggs',
+        '☑ 2 eggs',
+        '- [ ] 2 eggs',
+        '•2 eggs',
+    ],
+)
+def test_a_list_marker_before_the_line_is_dropped(written):
+    (line,) = read(written)
+
+    assert parts(line) == ('2', 2, None, 'eggs', EGG, None)
+    assert line['text'] == '2 eggs'
+
+
+@pytest.mark.parametrize(
+    ('written', 'quantity_text', 'quantity'),
+    [
+        # A leading number that is the amount is never taken for a marker.
+        ('1 1/2 cups caster sugar', '1 1/2 cups', 1.5),
+        ('2 eggs', '2', 2),
+        ('1.5 kg caster sugar', '1.5 kg', 1.5),
+        ('1) 1.5 kg caster sugar', '1.5 kg', 1.5),
+        ('- 1 1/2 cups caster sugar', '1 1/2 cups', 1.5),
+    ],
+)
+def test_an_amount_at_the_start_is_kept(written, quantity_text, quantity):
+    (line,) = read(written)
+
+    assert (line['quantity_text'], line['quantity']) == (quantity_text, quantity)
+
+
+def test_a_heading_names_the_group_of_the_lines_after_it():
+    read_back = read_pasted_lines(
+        '2 eggs\nFor the icing:\n- 120 g caster sugar\npinch of salt\nSauce:\n3 eggs', CATALOGUE
+    )
+
+    assert [(entry.heading, entry.line['text'], entry.line['group_label']) for entry in read_back] == [
+        (None, '2 eggs', None),
+        ('For the icing', 'For the icing:', None),
+        (None, '120 g caster sugar', 'For the icing'),
+        (None, 'pinch of salt', 'For the icing'),
+        ('Sauce', 'Sauce:', None),
+        (None, '3 eggs', 'Sauce'),
+    ]
+    # A heading is never matched to an ingredient.
+    assert read_back[1].line['ingredient_id'] is None
+    assert read_back[1].line['candidates'] == []
+
+
+def test_a_hebrew_heading_drops_its_for_as_the_import_does():
+    read_back = read_pasted_lines('לקרם:\n1 כוס שמנת מתוקה', CATALOGUE)
+
+    assert [(entry.heading, entry.line['group_label']) for entry in read_back] == [('קרם', None), (None, 'קרם')]
+
+
+def test_a_heading_naming_the_whole_list_is_passed_over():
+    read_back = read_pasted_lines('Ingredients:\n2 eggs\nמצרכים\n3 eggs', CATALOGUE)
+
+    assert [(entry.heading, entry.line['text'], entry.line['group_label']) for entry in read_back] == [
+        (None, '2 eggs', None),
+        (None, '3 eggs', None),
+    ]
+
+
+def test_a_short_line_that_cannot_be_read_and_has_no_digit_is_a_heading():
+    # "(for the glaze)" is not read by the parser; with no digit and a few words it labels what follows. "12:30" has
+    # a digit: an unread line, kept to fix, in the group.
+    read_back = read_pasted_lines('(for the glaze)\n2 eggs\n12:30', CATALOGUE)
+
+    assert [(entry.heading, entry.line['group_label'], entry.line['status']) for entry in read_back] == [
+        ('(for the glaze)', None, 'unparsed'),
+        (None, '(for the glaze)', 'parsed'),
+        (None, '(for the glaze)', 'unparsed'),
+    ]

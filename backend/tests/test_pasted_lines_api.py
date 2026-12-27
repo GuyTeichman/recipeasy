@@ -62,3 +62,16 @@ def test_too_many_lines_are_refused_on_the_text(client):
     assert response.status_code == 422
     assert response.json()['detail'][0]['loc'] == ['body', 'text']
     assert response.json()['detail'][0]['msg'] == 'At most 100 lines can be read at once.'
+
+
+def test_a_bulleted_list_with_a_heading_reads_its_group(client):
+    sugar = post(client, '/api/ingredients', {'name': 'Test moon sugar'})['id']
+
+    lines = read(client, 'For the test icing:\n• 120 g test moon sugar')
+
+    assert [(line['heading'], line['line']['text'], line['line']['group_label']) for line in lines] == [
+        ('For the test icing', 'For the test icing:', None),
+        (None, '120 g test moon sugar', 'For the test icing'),
+    ]
+    assert lines[0]['ingredient_name'] is None
+    assert (lines[1]['line']['ingredient_id'], lines[1]['ingredient_name']) == (sugar, 'Test moon sugar')

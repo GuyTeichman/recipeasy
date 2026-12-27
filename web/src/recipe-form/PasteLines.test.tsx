@@ -15,6 +15,7 @@ const catalogue: Catalogue = {
 function read(
   line: Partial<DraftLine> & { text: string },
   name: string | null = null,
+  heading: string | null = null,
 ): PastedLineOut {
   return {
     line: {
@@ -28,6 +29,7 @@ function read(
       ...line,
     },
     ingredient_name: name,
+    heading,
   };
 }
 
@@ -158,6 +160,26 @@ describe('Paste lines', () => {
       expect(within(cards()[2]!).getByText('Choose an ingredient or recipe.')).toBeTruthy(),
     );
     expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('shows a heading, and adds the lines under it in its group', async () => {
+    const readLines = vi.fn<ReadLines>(async () => [
+      READ[0]!,
+      read({ text: 'For the icing:', status: 'unparsed' }, null, 'For the icing'),
+      read({ ...READ[1]!.line, group_label: 'For the icing' }, 'Caster sugar'),
+    ]);
+    renderForm(readLines);
+    const preview = await readPasted('2 eggs\nFor the icing:\n• 120 g caster sugar');
+
+    expect(preview.getByRole('heading', { name: 'For the icing' })).toBeTruthy();
+    expect(preview.getAllByRole('checkbox')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Add these 2 lines' }));
+
+    expect(cards()).toHaveLength(3);
+    expect(
+      (screen.getByRole('textbox', { name: 'Group heading above line 3' }) as HTMLInputElement)
+        .value,
+    ).toBe('For the icing');
   });
 
   it('goes back to the text as it was, to fix and read again', async () => {
