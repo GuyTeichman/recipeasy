@@ -45,6 +45,7 @@ jobs:
       # measured for the job summary only (#371): no threshold, so it never fails the job.
       - run: uv run pytest -q -n auto --cov --cov-report=json:coverage.json
       - name: Coverage summary
+        continue-on-error: true
         run: uv run --no-sync python ../tools/coverage_summary.py coverage.json --root src/recipeasy --title 'Backend coverage' >> "$GITHUB_STEP_SUMMARY"
 
   secrets:
@@ -166,6 +167,7 @@ jobs:
       # here and fail if anything differs, so a backend API change can't merge without its client.
       - uses: astral-sh/setup-uv@v7
       - name: Coverage summary
+        continue-on-error: true
         run: uv run --no-project python ../tools/coverage_summary.py coverage/coverage-summary.json --root src --title 'Web coverage' >> "$GITHUB_STEP_SUMMARY"
       - name: API client is up to date
         run: |

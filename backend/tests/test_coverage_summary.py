@@ -86,3 +86,23 @@ def test_main_prints_the_summary(tmp_path, monkeypatch, capsys):
     coverage_summary.main([str(report_file), '--root', str(root), '--title', 'Backend coverage'])
 
     assert capsys.readouterr().out.splitlines()[0] == '### Backend coverage: 75.2% of lines'
+
+
+def test_a_file_outside_the_root_is_counted_on_its_own_row(tmp_path):
+    root = tmp_path / 'src'
+    report = {
+        'total': {'lines': {'total': 15, 'covered': 12, 'skipped': 0, 'pct': 80}},
+        str(root / 'text.ts'): {'lines': {'total': 10, 'covered': 10, 'skipped': 0, 'pct': 100}},
+        str(tmp_path / 'vite.config.ts'): {'lines': {'total': 5, 'covered': 2, 'skipped': 0, 'pct': 40}},
+    }
+
+    rows = coverage_summary.summarise(report, root)
+
+    assert rows == [('(outside src)', 5, 2), ('(top-level files)', 10, 10)]
+
+
+def test_a_report_with_no_lines_has_no_total_percentage():
+    text = coverage_summary.markdown('Web coverage', [])
+
+    assert text.splitlines()[0] == '### Web coverage: n/a of lines'
+    assert text.splitlines()[-1] == '| **Total** | **0** | **0** | **n/a** |'

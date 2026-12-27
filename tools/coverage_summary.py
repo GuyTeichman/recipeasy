@@ -58,14 +58,16 @@ def markdown(title: str, rows: list[tuple[str, int, int]]) -> str:
     """Return the Markdown summary: a heading with the total, then a row per package and the total."""
     lines = sum(row[1] for row in rows)
     covered = sum(row[2] for row in rows)
+    # No lines at all means nothing was measured (an empty or changed report), not full coverage.
+    total = _percent(lines, covered) if lines else 'n/a'
     out = [
-        f'### {title}: {_percent(lines, covered)} of lines',
+        f'### {title}: {total} of lines',
         '',
         '| Package | Lines | Covered | % |',
         '| --- | ---: | ---: | ---: |',
     ]
     out += [f'| {name} | {n} | {c} | {_percent(n, c)} |' for name, n, c in rows]
-    out.append(f'| **Total** | **{lines}** | **{covered}** | **{_percent(lines, covered)}** |')
+    out.append(f'| **Total** | **{lines}** | **{covered}** | **{total}** |')
     return '\n'.join(out) + '\n'
 
 
