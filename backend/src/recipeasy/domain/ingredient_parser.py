@@ -42,6 +42,8 @@ Design choices (see docs/design/design-doc.md, "Import pipeline" and "Units and 
   the more precise one, so it wins over a cup or spoon it contradicts ("1 cup (200 ml) cream"), and over one can, tub
   or other container ("1 can tomatoes (400 g)"); two cans are counted. All three are medium. A bracket saying one
   amount twice, "(14.6 oz / 423 g)", is read as its metric one.
+- How full a measure is (#384): "1 heaped tbsp sugar", "2 scant cups", and in Hebrew after the spoon, "1 כף גדושה סוכר",
+  is read as "1 tbsp sugar" would be, the word ("heaped", "גדושה") put first in the note so nothing written is lost.
 - "1 Recipe Chocolate Cake", "½ batch Ganache": a recipe or batch word is a free-text unit (medium), so the name
   is the other recipe's title, which a draft offers as a sub-recipe and never links.
 """
@@ -356,6 +358,11 @@ _ONE_LETTER_CUP = re.compile(r'(?<![^\W\d_])c\.?$', re.IGNORECASE)
 # Between two ways of saying one amount in a bracket: "(14.6 oz / 423 g)", "(1 lb or 450 g)".
 _SAME_AGAIN = re.compile(r'\s*(?:[/,=]|(?:or|או)(?![^\W_]))\s*', re.IGNORECASE)
 # Words that mark a line optional, alone in brackets or as a piece of the note: English and Hebrew.
+# How full a measure is (#384): "1 heaped tbsp", and in Hebrew after the spoon, "כף גדושה" (a heaped spoon), "כפיות
+# שטוחות" (level teaspoons). The amount is read past the word, which goes to the note so nothing written is lost.
+_MEASURE_WORD = re.compile(r'\s*(heaped|heaping|level|rounded|scant|generous)\s+', re.IGNORECASE)
+_HEBREW_MEASURE_WORD = re.compile(r'\s+(גדושה|גדושות|שטוחה|שטוחות)(?=\s)')
+
 _OPTIONAL_WORDS = frozenset({'optional', 'לא חובה', 'אופציונלי', 'אופציונאלי', 'רשות'})
 # "X או Y": an alternative to the ingredient (#181), kept in the note.
 _HEBREW_OR = re.compile(r'\s+(?=או\s)')
@@ -406,12 +413,19 @@ class _Lead:
 class _Parser:
     """One parse of one stripped line, left to right: amount, item size, name, note."""
 
-    def __init__(self, line: str, customary: Customary | None) -> None:
+    def __init__(self, line: str, customary: Customary | None, *, measure_word_read: bool = False) -> None:
         self.line = line
         self.customary = customary
+        self.measure_word_read = measure_word_read  # one is read at most: "כף גדושה גדושה" keeps the second
 
     def parse(self) -> dict | None:
         """The parts of the line, or None when it cannot be read without a guess."""
+        if not self.measure_word_read and (measured := self._without_measure_word()) is not None:
+            line, word = measured
+            parts = _Parser(line, self.customary, measure_word_read=True).parse()
+            if parts is not None:
+                parts['prep_note'] = ', '.join(note for note in (word, parts['prep_note']) if note)
+            return parts
         if (container := self._one_container()) is not None:
             return container
         lead = self._lead()
@@ -457,6 +471,24 @@ class _Parser:
             # "מים או חלב": the name is one of two, so a match to it (and its diet tags) is for the cook to confirm.
             parts['confidence']['name'] = Confidence.MEDIUM
         return parts
+
+    def _without_measure_word(self) -> tuple[str, str] | None:
+        """The line without the word saying how full its measure is, and the word ("heaped"); None without one.
+
+        Only between an amount and a table unit ("1 heaped tbsp"), or right after a Hebrew spoon or cup ("כף גדושה").
+        """
+        line = self.line
+        number = leading_amount(line)
+        pos = 0 if number is None else number.end
+        if number is not None and (word := _MEASURE_WORD.match(line, pos)) is not None:
+            unit = self._unit(word.end())
+            if unit is not None and unit.unit is not None:
+                return f'{line[:pos]} {line[word.end() :]}', word.group(1)
+        unit = self._unit(pos)
+        if unit is not None and unit.unit is not None and unit.unit.system == 'il':
+            if (word := _HEBREW_MEASURE_WORD.match(line, unit.end)) is not None:
+                return line[: unit.end] + line[word.end() :], word.group(1)
+        return None
 
     def _lead(self) -> _Lead | None:
         """The amount and item size the line starts with; None when it starts with an amount it can't read."""

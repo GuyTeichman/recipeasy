@@ -236,11 +236,12 @@ def test_what_was_kept_as_it_is_is_not_asked_again_and_save_still_refuses_what_w
 
 def test_a_new_ingredient_is_created_by_the_name_the_cook_sees_without_its_measure(page: Page, server):
     # A line whose measure the rules cannot read keeps it in its name (#384): the name proposed leaves it out, and
-    # nothing is created until the cook has seen that name and confirmed it.
+    # nothing is created until the cook has seen that name and confirmed it. With a number, "heaped" is read past.
     page.goto(f'{server.url}/imports')
     page.get_by_label('Typed text').check()
     page.get_by_label('The recipe').fill(
-        'Invented glimmer biscuits\n\nIngredients\nHeaped tbsp glimmer sugar\n100 g rolled oats\n\nMethod\nBake.'
+        'Invented glimmer biscuits\n\nIngredients\nHeaped tbsp glimmer sugar\n1 heaped tbsp rolled oats'
+        '\n\nMethod\nBake.'
     )
     page.get_by_role('button', name='Import', exact=True).click()
     page.wait_for_url(re.compile(rf'/imports/{ID}$'))
@@ -268,3 +269,15 @@ def test_a_new_ingredient_is_created_by_the_name_the_cook_sees_without_its_measu
     [summary] = server.api.get('/api/recipes').json()
     stored = server.api.get(f'/api/recipes/{summary["id"]}').json()['lines']
     assert stored[0]['ingredient_id'] == created[0]['id']
+    oats = stored[1]
+    assert (oats['quantity_text'], oats['quantity'], oats['unit'], oats['prep_note']) == (
+        '1 tbsp',
+        1,
+        'us_tbsp',
+        'heaped',
+    )
+    assert named_ingredient(server, oats['ingredient_id']) == 'Rolled oats'
+
+
+def named_ingredient(server, ingredient_id: str) -> str:
+    return {item['id']: item['name'] for item in server.api.get('/api/ingredients').json()}[ingredient_id]

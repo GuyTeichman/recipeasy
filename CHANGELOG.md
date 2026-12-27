@@ -18,6 +18,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 - The import review no longer fills the catalogue with measures (#384). A new ingredient's proposed name leaves out bracketed amounts and leading amounts, units and words such as "heaped" ("Heaped tbsp glimmer sugar" proposes "Glimmer sugar"), and "Create “Glimmer sugar”…" now opens that name, ready to change, with Create and Cancel before anything is made. A line's name with a number or a unit in it is no longer offered as an alias.
+- An imported "1 heaped tbsp sugar" (or "1 level tsp", "2 scant cups", "1 כף גדושה סוכר") is read as 1 tbsp of sugar, with "heaped" in the note (#384), instead of a count of 1 and an ingredient named "heaped tbsp sugar".
 
 ## [0.9.0] - 2026-12-26
 

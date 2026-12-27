@@ -136,6 +136,10 @@ CASES = [
     ('כוס סוכר', _expected('כוס', 1.0, 'il_cup', 'סוכר')),
     ('כף סוכר', _expected('כף', 1.0, 'il_tbsp', 'סוכר')),
     ('כפית תמצית וניל', _expected('כפית', 1.0, 'il_tsp', 'תמצית וניל')),
+    # How full the spoon is, after it (#384): heaped, level. The amount is read past it; the word goes to the note.
+    ('1 כף גדושה סוכר', _expected('1 כף', 1.0, 'il_tbsp', 'סוכר', prep_note='גדושה')),
+    ('2 כפיות שטוחות מלח', _expected('2 כפיות', 2.0, 'il_tsp', 'מלח', prep_note='שטוחות')),
+    ('כף גדושה סוכר', _expected('כף', 1.0, 'il_tbsp', 'סוכר', prep_note='גדושה')),
     ('שקית סוכר וניל', _expected('שקית', 1.0, 'שקית', 'סוכר וניל')),
     # Package words are free-text units, as "1 can" is.
     ('1 פחית קרם קוקוס', _expected('1 פחית', 1.0, 'פחית', 'קרם קוקוס')),
