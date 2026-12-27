@@ -34,7 +34,9 @@ public, the author's recipes are not.
 - [`docs/design/workflow.md`](docs/design/workflow.md) — issue → branch → PR → CI → merge loop,
   standing authorization, screenshots, releases. **Read it before opening a PR.**
 - [`docs/adr/`](docs/adr/) — decisions that are hard to reverse and had a real trade-off.
-- `CHANGELOG.md` — every user-visible change gets a line under `## [Unreleased]`.
+- `CHANGELOG.md` — every user-visible change gets an entry, written as a fragment file in
+  [`changelog.d/`](changelog.d/README.md) (not in `CHANGELOG.md` itself); a release merges them into
+  `## [Unreleased]`.
 
 ## Hard rules (do not violate without the author's explicit sign-off)
 
