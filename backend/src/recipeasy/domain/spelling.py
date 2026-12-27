@@ -13,12 +13,27 @@ suggestion compares and reads in that form. Pure: no database.
 """
 
 from bisect import bisect_left
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from itertools import product
 
-__all__ = ['MAX_CORRECTED', 'allowed_distance', 'edit_distance', 'suggested_terms']
+__all__ = [
+    'CANDIDATES_PER_WORD',
+    'MAX_CORRECTED',
+    'MAX_TRIES',
+    'allowed_distance',
+    'edit_distance',
+    'suggested_terms',
+    'suggestions',
+]
 
 MAX_CORRECTED = 5
 """Most words one query may have corrected; past it the query is not a typo, and the work stays bounded."""
+
+CANDIDATES_PER_WORD = 3
+"""Most names offered in turn for one word, nearest first, should the nearest find nothing with the filters."""
+
+MAX_TRIES = 5
+"""Most corrected queries offered in turn, each a search to check it finds something: it bounds that work."""
 
 
 def allowed_distance(word: str) -> int:
@@ -55,20 +70,39 @@ def _starts_a_word(word: str, known: Sequence[str]) -> bool:
     return at < len(known) and known[at].startswith(word)
 
 
-def _closest(word: str, names: Mapping[str, int]) -> str | None:
-    """The name nearest `word` within its allowed distance (then most held, then first); None when none is."""
+def _closest(word: str, names: Mapping[str, int]) -> list[tuple[int, str]]:
+    """The names nearest `word` within its allowed distance, nearest first (then most held, then first), as
+    (distance, name), at most CANDIDATES_PER_WORD; none when no name is close enough."""
     limit = allowed_distance(word)
     if limit == 0:
-        return None
-    best: tuple[int, int, str] | None = None
+        return []
+    ranked: list[tuple[int, int, str]] = []
     for name, held in names.items():
         distance = edit_distance(word, name, limit)
-        if distance > limit:
-            continue
-        rank = (distance, -held, name)
-        if best is None or rank < best:
-            best = rank
-    return None if best is None else best[2]
+        if distance <= limit:
+            ranked.append((distance, -held, name))
+    return [(distance, name) for distance, _, name in sorted(ranked)[:CANDIDATES_PER_WORD]]
+
+
+def suggestions(words: Sequence[str], known: Sequence[str], names: Mapping[str, int]) -> Iterator[list[str]]:
+    """The corrected queries to try in turn, nearest in total first, at most MAX_TRIES; see `suggested_terms`.
+
+    Each word that starts no `known` word takes one of its closest names; the pairings are ordered by their total
+    distance, then by how far down each word's list they reach (the sum, then word by word).
+    """
+    unknown = [index for index, word in enumerate(words) if not _starts_a_word(word, known)]
+    if not unknown or len(unknown) > MAX_CORRECTED:
+        return
+    options = [_closest(words[index], names) for index in unknown]
+    if not all(options):
+        return
+    picks = product(*(range(len(found)) for found in options))
+    ranked = sorted(picks, key=lambda pick: (sum(options[i][p][0] for i, p in enumerate(pick)), sum(pick), pick))
+    for pick in ranked[:MAX_TRIES]:
+        corrected = list(words)
+        for i, p in enumerate(pick):
+            corrected[unknown[i]] = options[i][p][1]
+        yield corrected
 
 
 def suggested_terms(words: Sequence[str], known: Sequence[str], names: Mapping[str, int]) -> list[str] | None:
@@ -77,13 +111,4 @@ def suggested_terms(words: Sequence[str], known: Sequence[str], names: Mapping[s
     `known` is every indexed word, sorted; `names` the words of the names, each with how often they hold it (a row
     per column). None too when every word is already known, or more than MAX_CORRECTED would change.
     """
-    unknown = [index for index, word in enumerate(words) if not _starts_a_word(word, known)]
-    if not unknown or len(unknown) > MAX_CORRECTED:
-        return None
-    corrected = list(words)
-    for index in unknown:
-        closest = _closest(words[index], names)
-        if closest is None:
-            return None
-        corrected[index] = closest
-    return corrected
+    return next(suggestions(words, known, names), None)

@@ -95,3 +95,13 @@ def test_a_new_recipe_is_seen_by_the_next_suggestion(client, library):
     assert suggestion(client, q='brownei') == {'query': None}
     post(client, '/api/recipes', {'title': 'Invented brownie'})
     assert suggestion(client, q='brownei') == {'query': 'brownie'}
+
+
+def test_when_the_closest_word_finds_nothing_with_the_filters_the_next_closest_is_offered(client, library):
+    party = library['party']['id']
+    post(client, '/api/recipes', {'title': 'Invented brownie', 'tags': [{'name': 'Party', 'kind': 'occasion'}]})
+    post(client, '/api/recipes', {'title': 'Invented browned butter'})
+    # 'brownei' is one edit from both; held alike, 'browned' comes first.
+    assert suggestion(client, q='brownei') == {'query': 'browned'}
+    # Only the brownie is a Party recipe: 'browned' finds nothing there, so the next closest is offered.
+    assert suggestion(client, q='brownei', tag=party) == {'query': 'brownie'}

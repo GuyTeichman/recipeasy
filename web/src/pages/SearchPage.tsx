@@ -35,6 +35,8 @@ import { isolated } from '../text';
 /** How long typing must pause before the words are searched. */
 export const SEARCH_DELAY_MS = 300;
 
+const WORD = /[\p{L}\p{N}\p{Co}]/u;
+
 /**
  * Search every recipe and variant by words and filters. The whole search lives in the address, so
  * it can be bookmarked and the back button steps back through the filters.
@@ -80,7 +82,8 @@ export function SearchPage() {
   }
 
   // With no words and no filter, search starts from recent recipes instead of listing them all (#392).
-  const starting = state.q.trim() === '' && activeFilterCount(state) === 0;
+  // Words are letters and digits, as the index cuts them: punctuation alone is no search either.
+  const starting = !WORD.test(state.q) && activeFilterCount(state) === 0;
   const search = useSearchRecipes(toQueryParams(state), {
     query: { placeholderData: keepPreviousData, enabled: !starting },
   });
@@ -185,7 +188,7 @@ function Results({
     return (
       <>
         <p role="status">No recipe matches. Try fewer words or filters.</p>
-        {state.q.trim() !== '' && !search.isPlaceholderData && (
+        {WORD.test(state.q) && !search.isPlaceholderData && (
           <DidYouMean state={state} onSearch={onSearch} />
         )}
       </>

@@ -11,6 +11,7 @@ import { justAfter } from '../test/justAfter';
 import { renderApp, requestedUrls, stubApi } from '../test/render';
 import { recipeSummary, tagOut, variantListEntry } from '../test/builders';
 import { OPENED_KEY } from '../search/recent';
+import { getListAllVariantsQueryKey, getListRecipesQueryKey } from '../api/generated/recipeasy';
 
 // Invented ids, in the lowercase uuid form the app mints.
 const CAKE_TAG = '0b6c1d2e-0000-4000-8000-0000000000a1';
@@ -863,6 +864,29 @@ describe('search page', () => {
       expect(await screen.findByRole('heading', { level: 2, name: '1 result' })).toBeVisible();
       expect(screen.queryByRole('region', { name: 'Recently changed' })).toBeNull();
       expect(searches(fetchMock)[0]!.searchParams.get('tag')).toBe(CAKE_TAG);
+    });
+
+    it('forgets nothing on lists cached before the page opened: a new variant stays', async () => {
+      // Lists cached a minute ago, from before the variant was made; the refetch on opening has it.
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const before = Date.now() - 60_000;
+      queryClient.setQueryData(getListRecipesQueryKey(), [POUND_ENTRY, SOUP_ENTRY], {
+        updatedAt: before,
+      });
+      queryClient.setQueryData(getListAllVariantsQueryKey(), [], { updatedAt: before });
+      localStorage.setItem(OPENED_KEY, JSON.stringify(['pound/lemon', 'soup']));
+      library();
+      renderApp('/search', queryClient);
+      const opened = await screen.findByRole('region', { name: 'Recently opened' });
+      await within(opened).findByRole('link', { name: 'Lemon drizzle' });
+      expect(JSON.parse(localStorage.getItem(OPENED_KEY)!)).toEqual(['pound/lemon', 'soup']);
+    });
+
+    it('shows the start, not the whole library, for a query with no word in it', async () => {
+      const fetchMock = library();
+      renderApp('/search?q=%22*%22');
+      await screen.findByRole('region', { name: 'Recently changed' });
+      expect(searches(fetchMock)).toEqual([]);
     });
 
     it('says when the recent recipes cannot be loaded', async () => {

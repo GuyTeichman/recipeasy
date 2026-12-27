@@ -38,7 +38,7 @@ from recipeasy.domain.derived_tags import TAG_KEYS, DerivedTags
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.resolved import Problem
 from recipeasy.domain.search import COLUMN_WEIGHTS, match_expression, matched_alias, normalise, terms
-from recipeasy.domain.spelling import suggested_terms
+from recipeasy.domain.spelling import suggestions
 from recipeasy.repositories.recipes import aliases_of
 from recipeasy.repositories.resolved import stored_derived_tags
 
@@ -219,7 +219,8 @@ def suggestion(conn: sqlite3.Connection, query: str, filters: Filters = Filters(
 
     A word no indexed word starts with is replaced by the closest name (`domain.spelling`); words that find
     something stay. None when every word already finds something, when a word cannot be put right, or when the
-    query put right would still find nothing with `filters`. Raises InvalidFieldError as `search` does.
+    query put right would still find nothing with `filters` (the next closest names are tried, a few). Raises
+    InvalidFieldError as `search` does.
     """
     words = terms(query)
     conn.execute(_VOCABULARY)
@@ -233,11 +234,12 @@ def suggestion(conn: sqlite3.Connection, query: str, filters: Filters = Filters(
             known.add(row['term'])
             if row['col'] in _NAME_COLUMNS:
                 names[row['term']] = names.get(row['term'], 0) + row['doc']
-        corrected = suggested_terms(words, sorted(known), names)
-        if corrected is None:
-            return None
-        suggested = ' '.join(corrected)
-        return suggested if search(conn, suggested, filters) else None
+        # The nearest first; should it find nothing with the filters, the next nearest (a bounded few, #392).
+        for corrected in suggestions(words, sorted(known), names):
+            suggested = ' '.join(corrected)
+            if search(conn, suggested, filters):
+                return suggested
+        return None
 
 
 def _check(conn: sqlite3.Connection, filters: Filters) -> None:

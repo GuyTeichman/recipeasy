@@ -25,9 +25,17 @@ export function SearchStart() {
   const keys = useMemo(() => readOpened(), []);
   // When the page opened: how long ago each was changed is said from then, without ticking.
   const [now] = useState(Date.now);
+  // Only lists fetched since the page opened, and not being fetched again, say what is gone: a list
+  // cached from before a variant was made would forget it.
+  const fresh =
+    loaded &&
+    !recipes.isFetching &&
+    !variants.isFetching &&
+    recipes.dataUpdatedAt >= now &&
+    variants.dataUpdatedAt >= now;
   useEffect(() => {
-    if (loaded) pruneOpened(recipes.data, variants.data);
-  }, [loaded, recipes.data, variants.data]);
+    if (fresh) pruneOpened(recipes.data, variants.data);
+  }, [fresh, recipes.data, variants.data]);
 
   if (recipes.isError || variants.isError) {
     return (

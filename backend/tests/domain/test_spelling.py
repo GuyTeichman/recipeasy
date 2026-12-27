@@ -7,7 +7,15 @@ baking words, in English and Hebrew.
 
 import pytest
 
-from recipeasy.domain.spelling import MAX_CORRECTED, allowed_distance, edit_distance, suggested_terms
+from recipeasy.domain.spelling import (
+    CANDIDATES_PER_WORD,
+    MAX_CORRECTED,
+    MAX_TRIES,
+    allowed_distance,
+    edit_distance,
+    suggested_terms,
+    suggestions,
+)
 
 # ---- distance ----
 
@@ -121,3 +129,33 @@ def test_too_many_unknown_words_get_no_suggestion():
 
 def test_no_words_no_suggestion():
     assert suggested_terms([], KNOWN, NAMES) is None
+
+
+# ---- the next closest, for when the closest finds nothing with the filters ----
+
+
+def test_the_next_closest_words_follow_the_closest():
+    # 'tart': tara and taro at 1 (tara held more), then nothing else within 1.
+    assert list(suggestions(['tart'], ['taro', 'tara'], {'taro': 1, 'tara': 3})) == [['tara'], ['taro']]
+    # A known word stays in every one.
+    assert list(suggestions(['cake', 'tart'], ['cake', 'taro', 'tara'], {'taro': 1, 'tara': 3})) == [
+        ['cake', 'tara'],
+        ['cake', 'taro'],
+    ]
+
+
+def test_at_most_a_few_candidates_per_word_and_a_few_tries_in_all():
+    names = {name: 1 for name in ['tara', 'taro', 'tare', 'tars']}
+    # Four names at 1 from 'tart': only the first CANDIDATES_PER_WORD, alphabetical when held alike.
+    assert list(suggestions(['tart'], sorted(names), names)) == [['tara'], ['tare'], ['taro']][:CANDIDATES_PER_WORD]
+    # Two such words: 9 pairings, of which only MAX_TRIES, nearest in total first, then by rank.
+    tried = list(suggestions(['tart', 'tart'], sorted(names), names))
+    assert len(tried) == MAX_TRIES
+    assert tried[0] == ['tara', 'tara']
+    assert tried[1:3] == [['tara', 'tare'], ['tare', 'tara']]
+
+
+def test_the_nearer_pairing_is_tried_before_a_farther_one():
+    # 'biscote': biscotte at 1 (a t added), biscotti at 2 (e to t, an i added): held more, but farther.
+    names = {'biscotte': 1, 'biscotti': 9}
+    assert list(suggestions(['biscote'], sorted(names), names)) == [['biscotte'], ['biscotti']]
