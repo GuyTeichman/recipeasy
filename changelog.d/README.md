@@ -25,6 +25,6 @@ are dropped. A PR with changes in two sections adds two files (`373-thing.added.
 ```
 
 Under each heading the fragments go after the entries already there, by issue number and then by
-name. `python tools/assemble_changelog.py --dry-run` prints the `[Unreleased]` section a release
+name. `uv run --no-project python tools/assemble_changelog.py --dry-run` prints the `[Unreleased]` section a release
 would have, without changing anything; `backend/tests/test_assemble_changelog.py` checks that every
 fragment here can be read.

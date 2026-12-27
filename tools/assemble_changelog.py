@@ -20,7 +20,8 @@ UNRELEASED = '## [Unreleased]'
 # Keep a Changelog's sections, in its order; a section missing from [Unreleased] is added in this order.
 SECTIONS = ('Added', 'Changed', 'Deprecated', 'Removed', 'Fixed', 'Security')
 FRAGMENT_NAME = re.compile(r'(?P<name>[^.]+)\.(?P<section>[^.]+)\.md')
-NOT_FRAGMENTS = {'README.md'}
+# What else lives here: the format's description, and what an editor or Windows leaves (dotfiles, desktop.ini).
+NOT_FRAGMENTS = {'readme.md', 'desktop.ini'}
 
 
 class ChangelogError(Exception):
@@ -49,7 +50,7 @@ def read_fragments(folder: Path) -> list[Fragment]:
     sections = {section.lower(): section for section in SECTIONS}
     fragments = []
     for path in sorted(folder.iterdir(), key=_order):
-        if path.name in NOT_FRAGMENTS:
+        if path.name.lower() in NOT_FRAGMENTS or path.name.startswith('.'):
             continue
         match = FRAGMENT_NAME.fullmatch(path.name)
         if not match:
@@ -58,7 +59,12 @@ def read_fragments(folder: Path) -> list[Fragment]:
             raise ChangelogError(
                 f'{path.name}: unknown section {match["section"]!r} (use one of: {", ".join(sections)})'
             )
-        lines = [line.rstrip() for line in path.read_text(encoding='utf-8').splitlines() if line.strip()]
+        if not path.is_file():
+            raise ChangelogError(f'{path.name} is a folder, not a fragment file')
+        # utf-8-sig: Windows PowerShell 5.1 starts a UTF-8 file with a byte order mark. Split on "\n" only, not
+        # splitlines(), which would also break an entry at characters such as U+2028.
+        text = path.read_text(encoding='utf-8-sig')
+        lines = [line.rstrip() for line in text.split('\n') if line.strip()]
         if not lines or not lines[0].startswith('- '):
             raise ChangelogError(f'{path.name}: a fragment is one or more entries, each starting with "- "')
         if bad := next((line for line in lines if not line.startswith(('- ', ' ', '\t'))), None):
@@ -88,10 +94,16 @@ def assemble(text: str, fragments: list[Fragment]) -> str:
     preamble, *parts = re.split(r'^### (.+)\n', found.group(1), flags=re.MULTILINE)
     pairs = zip(parts[::2], parts[1::2], strict=True)
     sections = [(heading.strip(), body.strip('\n').split('\n')) for heading, body in pairs]
+    merged = '\n' + found.group(1) + '\n'
     for fragment in fragments:
+        # Already there: a run cut short after writing CHANGELOG.md, before every fragment was deleted, is run again.
+        if '\n' + '\n'.join(fragment.lines) + '\n' in merged:
+            continue
         existing = next((lines for heading, lines in sections if heading == fragment.section), None)
         if existing is not None:
-            existing[:] = [line for line in existing if line] + fragment.lines
+            while existing and not existing[-1].strip():
+                existing.pop()
+            existing.extend(fragment.lines)
             continue
         # Before the first section that comes after it in Keep a Changelog's order, or at the end.
         rank = SECTIONS.index(fragment.section)
@@ -127,6 +139,8 @@ def main(argv: list[str] | None = None) -> None:
         sys.stdout.reconfigure(encoding='utf-8')
         sys.stdout.write(unreleased_section(text))
         return
+    # CHANGELOG.md first, then the fragments: if the run stops between the two, running it again skips what is
+    # already merged and deletes the rest, so nothing is lost or added twice.
     changelog.write_text(text, encoding='utf-8', newline='\n')
     for fragment in fragments:
         fragment.path.unlink()

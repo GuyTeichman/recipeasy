@@ -159,6 +159,74 @@ def test_a_missing_folder_has_no_fragments(tmp_path):
     assert assemble_changelog.read_fragments(tmp_path / 'changelog.d') == []
 
 
+def test_dotfiles_and_desktop_ini_are_not_fragments(tmp_path):
+    folder = write_fragments(
+        tmp_path / 'changelog.d',
+        {'5-a.added.md': '- A (#5).\n', '.DS_Store': 'junk', '.6-b.added.md.swp': 'junk', 'desktop.ini': '[x]\n'},
+    )
+    assert [fragment.path.name for fragment in assemble_changelog.read_fragments(folder)] == ['5-a.added.md']
+
+
+def test_a_byte_order_mark_is_not_part_of_the_entry(tmp_path):
+    # Windows PowerShell 5.1 writes one at the start of a UTF-8 file.
+    folder = write_fragments(tmp_path / 'changelog.d', {})
+    (folder / '5-a.added.md').write_bytes('\ufeff- A pear timer (#5).\r\n'.encode())
+    assert assemble_changelog.read_fragments(folder)[0].lines == ['- A pear timer (#5).']
+
+
+def test_a_line_separator_character_does_not_split_an_entry(tmp_path):
+    folder = write_fragments(tmp_path / 'changelog.d', {'5-a.added.md': '- A pear\u2028timer (#5).\n'})
+    assert assemble_changelog.read_fragments(folder)[0].lines == ['- A pear\u2028timer (#5).']
+
+
+def test_a_folder_named_like_a_fragment_is_refused(tmp_path):
+    folder = write_fragments(tmp_path / 'changelog.d', {})
+    (folder / '5-a.added.md').mkdir()
+    with pytest.raises(assemble_changelog.ChangelogError, match='5-a.added.md'):
+        assemble_changelog.read_fragments(folder)
+
+
+def test_blank_lines_inside_an_existing_section_are_kept(tmp_path):
+    text = (
+        '# Changelog\n\n## [Unreleased]\n\n### Added\n- A lemon timer (#7).\n\n- A lime timer (#8).\n\n'
+        '## [0.3.2] - 2026-12-21\n'
+    )
+    result = assembled(tmp_path, {'12-pear.added.md': '- A pear timer (#12).\n'}, text)
+    assert '### Added\n- A lemon timer (#7).\n\n- A lime timer (#8).\n- A pear timer (#12).\n\n## [0.3.2]' in result
+
+
+def test_a_fragment_already_merged_is_not_added_again(tmp_path):
+    # A run cut short after writing CHANGELOG.md but before deleting every fragment is run again.
+    fragments = {'12-pear.added.md': '- A pear timer (#12).\n', '13-new.changed.md': '- Timers are round (#13).\n'}
+    once = assembled(tmp_path / 'one', fragments)
+    assert assembled(tmp_path / 'two', fragments, once) == once
+
+
+def test_main_run_again_after_a_partial_delete_adds_nothing_twice(tmp_path, monkeypatch):
+    (tmp_path / 'CHANGELOG.md').write_text(CHANGELOG, encoding='utf-8', newline='\n')
+    folder = write_fragments(
+        tmp_path / 'changelog.d',
+        {'12-pear.added.md': '- A pear timer (#12).\n', '13-plum.added.md': '- A plum timer (#13).\n'},
+    )
+    unlink = Path.unlink
+
+    def fail_on_the_second(path, *args, **kwargs):
+        if path.name == '13-plum.added.md':
+            raise PermissionError('in use')
+        unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'unlink', fail_on_the_second)
+    with pytest.raises(PermissionError):
+        assemble_changelog.main(['--root', str(tmp_path)])
+    monkeypatch.setattr(Path, 'unlink', unlink)
+
+    assemble_changelog.main(['--root', str(tmp_path)])
+
+    text = (tmp_path / 'CHANGELOG.md').read_text(encoding='utf-8')
+    assert '### Added\n- A lemon timer (#7).\n- A pear timer (#12).\n- A plum timer (#13).\n\n### Fixed' in text
+    assert sorted(path.name for path in folder.iterdir()) == ['README.md']
+
+
 @pytest.mark.parametrize(
     ('name', 'message'),
     [
