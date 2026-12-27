@@ -10,6 +10,9 @@ job. No approving
 review is required (solo maintainer); a clean-context agent review stands in for a second pair of eyes.
 Only the author merges.
 
+A sixth job, `test (windows)`, runs the backend test suite on `windows-latest` (file locks, backup and restore renames,
+paths), beside the Ubuntu `test` job; it is not required until it has run green (#372).
+
 ## How the backlog is organised
 
 - **Umbrella issues**, one per build phase in the [architecture](architecture.md#build-phases) doc (label `umbrella` +
