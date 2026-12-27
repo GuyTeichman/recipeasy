@@ -10,8 +10,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from recipeasy import db
-from recipeasy.config import Settings
+from recipeasy import cli, db
 from recipeasy.domain.errors import ConflictError, InvalidFieldError
 from recipeasy.services import export, library_import
 
@@ -26,12 +25,11 @@ def export_main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument('--data-dir', type=Path, help='The data dir; defaults to the configured RECIPEASY_DATA_DIR.')
     args = parser.parse_args(argv)
-    data_dir = args.data_dir if args.data_dir is not None else Settings().data_dir
-    if not (data_dir / db.DATABASE_FILENAME).is_file():
-        print(f'recipeasy-export: no Recipeasy database in {data_dir.resolve()}', file=sys.stderr)
+    data_dir = cli.data_dir_of(args.data_dir)
+    conn = cli.open_existing('recipeasy-export', data_dir)
+    if conn is None:
         return 1
     try:
-        conn = db.open_database(data_dir)
         try:
             summary = export.write_export(conn, data_dir, args.out)
         finally:
@@ -54,7 +52,7 @@ def import_main(argv: list[str] | None = None) -> int:
     parser.add_argument('file', type=Path, help='The export zip to import.')
     parser.add_argument('--data-dir', type=Path, help='The data dir; defaults to the configured RECIPEASY_DATA_DIR.')
     args = parser.parse_args(argv)
-    data_dir = args.data_dir if args.data_dir is not None else Settings().data_dir
+    data_dir = cli.data_dir_of(args.data_dir)
     try:
         with args.file.open('rb') as file:
             data_dir.mkdir(parents=True, exist_ok=True)

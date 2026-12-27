@@ -15,8 +15,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from recipeasy import db
-from recipeasy.config import Settings
+from recipeasy import cli, db
 from recipeasy.domain.derived_tags import FLAG_KEYS
 from recipeasy.services import curated_seed
 
@@ -73,18 +72,10 @@ def main(argv: list[str] | None = None, *, out=None) -> int:
     """Run `recipeasy-ingredients`; return the exit code."""
     out = out or sys.stdout
     args = _parser().parse_args(argv)
-    data_dir = args.data_dir if args.data_dir is not None else Settings().data_dir
+    data_dir = cli.data_dir_of(args.data_dir)
     path = data_dir / db.DATABASE_FILENAME
-    if not path.is_file():
-        # Like recipeasy-user: never create a library by accident in a mistyped data dir.
-        print(
-            f'{PROG}: no Recipeasy database in {data_dir.resolve()}; start Recipeasy there once first', file=sys.stderr
-        )
-        return 1
-    try:
-        conn = db.open_database(data_dir)
-    except (OSError, sqlite3.Error, db.MigrationError) as exc:
-        print(f'{PROG}: {exc}', file=sys.stderr)
+    conn = cli.open_existing(PROG, data_dir, hint='; start Recipeasy there once first')
+    if conn is None:
         return 1
     try:
         mode = '' if args.apply else ' (dry run: nothing is written)'
