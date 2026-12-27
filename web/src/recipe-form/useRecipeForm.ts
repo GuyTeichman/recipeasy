@@ -115,6 +115,9 @@ export function useRecipeForm({
             .split(' ')
             .map((id) => document.getElementById(id))
             .find((element) => element !== null) ?? null);
+    // A field in a closed fold ("More details", #388) cannot take focus: open the fold first.
+    const fold = target?.closest('details');
+    if (fold && !fold.open) fold.open = true;
     target?.focus();
     focusTarget.current = null;
   });

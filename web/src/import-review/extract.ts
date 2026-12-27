@@ -8,6 +8,7 @@ import type {
   ExtractionEstimate,
   ImportJobOut,
   ModelUsageOut,
+  ReadingOut,
 } from '../api/generated/recipeasy.schemas';
 import { modelNames, type Reader, readerName } from '../readers/readers';
 import { sentence } from '../recipe-form/draft';
@@ -40,6 +41,8 @@ const REFUSALS: Record<string, string> = {
   changed:
     'The import was changed while the model read it, so the reading was not kept. Try again.',
   extraction_running: 'Another reading is running. Try again when it is done.',
+  import_reading: 'The model is reading this import. It can be changed once the reading ends.',
+  not_failed: 'There is no failed reading to try again: the page was behind. Look at it again.',
   is_sibling: 'This recipe was found in another import: read that one again.',
 };
 
@@ -83,13 +86,38 @@ export function monthText(usage: ModelUsageOut): string {
     : `this month: ${dollars(usage.month_spent_usd)} of ${dollars(usage.monthly_cap_usd)}.`;
 }
 
-/** Said while it is not known whether a reading goes on, as the connection was lost. */
-export const CONNECTION_LOST =
-  'The connection was lost, but the reading may be going on. Looking for it…';
+/** Whether a reading goes on (#360): asked for, or running on the server. */
+export function goingOn(reading: Pick<ReadingOut, 'state'> | undefined): boolean {
+  return reading?.state === 'queued' || reading?.state === 'running';
+}
 
-/** Said of a reading that went on after the connection was lost, and left nothing. */
-export const FAILED_UNSEEN =
-  'The reading failed. The connection was lost before the server could say why.';
+/** What the review says while the model reads the import. */
+export function readingText(local: boolean): string {
+  return local
+    ? 'Reading on this PC… this can take several minutes.'
+    : 'Reading with the model… this can take a minute or two.';
+}
+
+/**
+ * Beside "Try again" (#360), as the server says what it sends now (`retry_sends`): free only when
+ * every reply it needs had arrived, for the same reader, models and translating setting; with only
+ * the step-inputs question left, that is asked; else the original is sent again, at its likely cost.
+ */
+export function retryText(
+  reading: Pick<ReadingOut, 'retry_sends'>,
+  reader: Pick<Reader, 'local'> | null,
+  cost: string,
+): string {
+  const local = reader === null || reader.local;
+  if (reading.retry_sends === 'nothing')
+    return "Reads the model's reply again, which had arrived: nothing is sent, and it costs nothing more.";
+  if (reading.retry_sends === 'steps')
+    return local
+      ? "Reads the model's reply again, which had arrived, and asks it what each step uses."
+      : "Reads the model's reply again, which had arrived, and asks Anthropic one short question about the steps, at a small cost.";
+  if (local) return 'Reads it again on this PC.';
+  return `Sends the original to Anthropic again.${cost ? ` ${cost}` : ''}`;
+}
 
 /** Why the reading failed, in the server's words when it gave any. */
 export function extractFailure(error: unknown): string {

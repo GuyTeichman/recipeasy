@@ -81,8 +81,9 @@ STALE_AFTER = timedelta(hours=48)
 KEEP_DAILY, KEEP_WEEKLY, KEEP_MONTHLY = 7, 4, 12
 KEEP_VERSIONS = 3
 _UNKNOWN_VERSION = 'unknown'
-# How long shutting down waits for a backup in progress before leaving it to die with the process.
-STOP_TIMEOUT_S = 120
+# How long shutting down waits for a backup in progress before leaving it to die with the process; main.STOP_WAITS_S
+# lines it up with the other waits of a stop, under the service's TimeoutStopSec.
+STOP_TIMEOUT_S = 60
 
 _FILE_DIRS = (photos.PHOTOS_DIR, imports.IMPORTS_DIR)
 _TIME_FORMAT = '%Y-%m-%dT%H%M%SZ'

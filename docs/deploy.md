@@ -404,6 +404,19 @@ del scripts\update-new.ps1
 
 The data dir isn't touched. On its next start, the new version brings the database up to date.
 
+The script never reinstalls the service unit (it is filled in for your host). When a release changes
+`scripts/recipeasy.service`, its changelog says so, with the command. Since the version that reads imports in the
+background (#360), stopping waits up to 10 s for open requests, 20 s for a model's reading and 60 s for a backup, so
+systemd must allow 120 s before it kills the server. On a Pi set up before that, add it once beside your unit, without
+changing the rest of it:
+
+```bash
+sudo mkdir -p /etc/systemd/system/recipeasy.service.d
+printf '[Service]\nTimeoutStopSec=120\n' | sudo tee /etc/systemd/system/recipeasy.service.d/stop-timeout.conf
+sudo systemctl daemon-reload
+systemctl show recipeasy -p TimeoutStopUSec      # TimeoutStopUSec=2min
+```
+
 ### If an update goes wrong
 
 An older version refuses to open a database a newer one has migrated, so going back takes the previous

@@ -11,6 +11,7 @@ import argparse
 import io
 import os
 import re
+import time
 from dataclasses import dataclass, field
 from fractions import Fraction
 from functools import partial
@@ -46,6 +47,10 @@ def invented_site(request: httpx.Request) -> httpx.Response:
     return httpx.Response(200, headers={'content-type': 'text/html; charset=utf-8'}, stream=body)
 
 
+# The longest a held reading waits: a test that forgets to let it go still ends.
+HOLD_S = 60
+
+
 @dataclass
 class InventedModel:
     """The models on this PC: they read every original as the reply they were given, never a network."""
@@ -53,6 +58,8 @@ class InventedModel:
     reply: str
     model: str
     text_model: str
+    # While this file is there, a reading waits for it to go (#360): a test sees the review while the model reads.
+    hold: Path | None = None
     provider: str = 'ollama'
     local: bool = True
     max_scan_pages: int = 10
@@ -68,6 +75,9 @@ class InventedModel:
         """The reply, whatever was sent; asked what each step uses (#484), it reads no step's, so the rules' stand."""
         if step_input_reading.is_task(document.task):
             return ModelReply(text='{"steps": [], "unused": []}', stop='end', model=self.text_model)
+        deadline = time.monotonic() + HOLD_S
+        while self.hold is not None and self.hold.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
         return ModelReply(text=self.reply, stop='end', model=self.model)
 
 
@@ -98,14 +108,14 @@ class BrokeClaude:
         raise ExtractionFailedError('auth', NO_CREDITS)
 
 
-def invented_readers(reply: str, default: str) -> None:
+def invented_readers(reply: str, default: str, hold: Path | None = None) -> None:
     """Have the app build these two in place of the real ones, and `default` read unless another is chosen."""
     os.environ['RECIPEASY_EXTRACT_PROVIDER'] = default
 
     def build(settings: Settings, provider: str) -> InventedModel | BrokeClaude:
         if provider == 'anthropic':
             return BrokeClaude(settings.anthropic_model)
-        return InventedModel(reply, settings.ollama_model, settings.ollama_text_model)
+        return InventedModel(reply, settings.ollama_model, settings.ollama_text_model, hold)
 
     readers.build_extractor = build
 
@@ -118,11 +128,12 @@ def main() -> None:
     parser.add_argument(
         '--claude-default', action='store_true', help='Claude, out of credits, reads unless told not to'
     )
+    parser.add_argument('--model-hold', type=Path, help='while this file is there, a reading on this PC waits')
     args = parser.parse_args()
     Settings.model_config['env_file'] = None  # never the developer's .env: see conftest.start_server
     if args.model_reply is not None:
         reply = args.model_reply.read_text(encoding='utf-8')
-        invented_readers(reply, 'anthropic' if args.claude_default else 'ollama')
+        invented_readers(reply, 'anthropic' if args.claude_default else 'ollama', args.model_hold)
     app = create_app(data_dir=args.data_dir, schedule_backups=False)
     site = {'resolve': lambda host, port: [PUBLIC], 'transport': httpx.MockTransport(invented_site)}
     app.state.fetch_page = partial(fetch_page, **site)

@@ -8,6 +8,7 @@ import io
 
 import httpx2
 import pytest
+import reading
 from flows import EGG, FLOUR, form_line, get, ok, post, put, review_body
 from model_fakes import NO_RECIPE, card
 from PIL import Image
@@ -46,14 +47,14 @@ def test_an_import_claude_could_not_read_is_read_on_this_pc_when_asked_and_saved
     pc.reply = card(title='Invented flat cake', ingredient_groups=lines, steps=['Bake for 30 minutes.'])
     job = photographed(client)
 
-    failed = client.post(f'/api/imports/{job}/extract?reader=anthropic')
-    assert (failed.status_code, failed.json()['code']) == (502, 'model_auth')
+    failed = reading.failed(client, f'/api/imports/{job}/extract?reader=anthropic')
+    assert failed['error_code'] == 'model_auth'
     untouched = get(client, f'/api/imports/{job}')
     assert pc.read_by == [] and untouched['draft'] is None and untouched['read_by'] is None
 
     claude, local = get(client, '/api/readers')['readers']
     assert (claude['provider'], local['provider'], local['problem']) == ('anthropic', 'ollama', None)
-    read = post(client, f'/api/imports/{job}/extract?reader=ollama', None, status=200)
+    read = reading.read(client, f'/api/imports/{job}/extract?reader=ollama')
     draft = read['draft']
     assert read['read_by'] == {'provider': 'ollama', 'model': 'qwen2.5vl:7b', 'translated_by': []}
     assert pc.read_by == ['qwen2.5vl:7b']
@@ -73,7 +74,7 @@ def test_an_import_claude_could_not_read_is_read_on_this_pc_when_asked_and_saved
     second = post(client, '/api/imports/text', {'text': 'Invented scones\n200 g flour\nBake.'})
     reader = second['extraction']['provider']
     assert reader == 'ollama'
-    post(client, f'/api/imports/{second["id"]}/extract?reader={reader}&replace=true', None, status=200)
+    reading.read(client, f'/api/imports/{second["id"]}/extract?reader={reader}&replace=true')
     assert pc.read_by == ['qwen2.5vl:7b', 'gemma3:12b']
 
 
@@ -81,7 +82,7 @@ def test_an_import_names_the_model_that_read_its_draft_until_another_reading_rep
     """#462: what was used, not what is set; a reading that leaves no draft changes nothing."""
     job = photographed(client)
     pc.reply = card(title='Invented flat cake')
-    post(client, f'/api/imports/{job}/extract?reader=ollama', None, status=200)
+    reading.read(client, f'/api/imports/{job}/extract?reader=ollama')
     local = {'provider': 'ollama', 'model': 'qwen2.5vl:7b', 'translated_by': []}
 
     # Another model chosen since has read nothing yet.
@@ -90,10 +91,10 @@ def test_an_import_names_the_model_that_read_its_draft_until_another_reading_rep
 
     again = f'/api/imports/{job}/extract?reader=anthropic&replace=true'
     pc.claude = OUT_OF_CREDITS
-    assert client.post(again).status_code == 502
+    assert reading.failed(client, again)['error_code'] == 'model_auth'
     assert get(client, f'/api/imports/{job}')['read_by'] == local
     pc.claude = httpx2.Response(200, json=message(NO_RECIPE))
-    kept = post(client, again, None, status=200)
+    kept = reading.read(client, again)
     assert (kept['model_outcome'], kept['draft']['title'], kept['read_by']) == (
         'no_recipe',
         'Invented flat cake',
@@ -102,7 +103,7 @@ def test_an_import_names_the_model_that_read_its_draft_until_another_reading_rep
 
     # Claude's answer names the model that gave it, here not the one asked.
     pc.claude = httpx2.Response(200, json=message(card(title='Invented tall cake'), model='claude-invented-1'))
-    replaced = post(client, again, None, status=200)
+    replaced = reading.read(client, again)
     assert replaced['draft']['title'] == 'Invented tall cake'
     claude = {'provider': 'anthropic', 'model': 'claude-invented-1', 'translated_by': []}
     assert replaced['read_by'] == claude
@@ -140,7 +141,7 @@ def test_a_draft_kept_over_a_newer_reading_does_not_take_that_models_name(client
     job = photographed(client)
     empty = get(client, f'/api/imports/{job}')
     pc.reply = card(title='Invented flat cake')
-    read = post(client, f'/api/imports/{job}/extract?reader=ollama', None, status=200)
+    read = reading.read(client, f'/api/imports/{job}/extract?reader=ollama')
     local = {'provider': 'ollama', 'model': 'qwen2.5vl:7b', 'translated_by': []}
     again = f'/api/imports/{job}/extract?reader=anthropic&replace=true'
 
@@ -151,7 +152,7 @@ def test_a_draft_kept_over_a_newer_reading_does_not_take_that_models_name(client
 
     # Read by Claude since: neither its name, nor a guess at another.
     pc.claude = httpx2.Response(200, json=message(card(title='Invented tall cake')))
-    claudes = post(client, again, None, status=200)
+    claudes = reading.read(client, again)
     assert claudes['read_by']['provider'] == 'anthropic'
     kept = kept_over(client, job, read, 'Typed here too')
     assert (kept['draft']['title'], kept['read_by']) == ('Typed here too', None)
@@ -160,13 +161,13 @@ def test_a_draft_kept_over_a_newer_reading_does_not_take_that_models_name(client
     assert kept_over(client, job, kept, 'Typed after')['read_by'] is None
 
     # Another reading names itself again; what was typed before any reading was read by none.
-    assert post(client, again, None, status=200)['read_by']['provider'] == 'anthropic'
+    assert reading.read(client, again)['read_by']['provider'] == 'anthropic'
     assert kept_over(client, job, empty, 'Typed by hand')['read_by'] is None
 
 
 def test_a_save_that_does_not_say_its_reading_changes_no_name(client, pc):
     job = photographed(client)
     pc.reply = card(title='Invented flat cake')
-    read = post(client, f'/api/imports/{job}/extract?reader=ollama', None, status=200)
+    read = reading.read(client, f'/api/imports/{job}/extract?reader=ollama')
     stored = put(client, f'/api/imports/{job}/draft', read['draft'] | {'title': 'Typed'})
     assert stored['read_by'] == read['read_by']

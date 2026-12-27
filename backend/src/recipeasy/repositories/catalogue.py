@@ -111,7 +111,7 @@ def delete_ingredient(conn: sqlite3.Connection, ingredient_id: str) -> None:
     """Delete an ingredient and what it owns; refused with InUseError while a recipe line or a patch uses it."""
     with db.transaction(conn):
         name = get_ingredient(conn, ingredient_id).name
-        if users := patch_uses.variants_using(conn, 'ingredient_id', ingredient_id):
+        if users := patch_uses.variants_using(conn, 'ingredient', ingredient_id):
             raise InUseError(patch_uses.in_use_message(f'ingredient {name!r}', users))
         try:
             with db.transaction(conn):  # a savepoint: the refused delete is undone, the transaction kept

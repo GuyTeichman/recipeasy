@@ -82,6 +82,7 @@ import type {
   ReadQuantityTextParams,
   ReadersIn,
   ReadersOut,
+  ReadingOut,
   RecipeCreate,
   RecipeDeletionOut,
   RecipeOut,
@@ -9683,26 +9684,29 @@ export const getExtractImportUrl = (jobId: string, params: ExtractImportParams) 
 };
 
 /**
- * Have a model read the import's original, and store what it read as the draft (#45).
+ * Start a model reading the import's original, to store what it read as the draft (#45); 202 at once (#360).
  *
- * The model is `reader`; if it fails, no other is tried.
+ * The model is `reader`; if it fails, no other is tried. The reading runs in the background, one at a time on this
+ * server: poll `GET .../reading` until it is `done` or `failed`, then read the import. Meanwhile the import cannot be
+ * edited, saved or discarded (409 `import_reading`). What it may not start for is answered at once, with nothing
+ * sent; what fails once it runs (the cost caps, the provider) is the reading's `error`, with its `error_code`.
  *
- * Runs only when asked, one at a time on this server, inside the request. What is sent is the original exactly: a
- * photo as stored (metadata already stripped), a PDF as uploaded (its own metadata included), a page's readable text
- * (never its markup), or the typed text; nothing else. The model only transcribes; the draft is read from its reply by
- * our own parser, matcher and rules, every field at most medium. Several recipes in one original give one import each,
- * sharing it (`extracted_from`). Model output that fails validation is kept as `draft_raw`. A failed call leaves the
- * import as it was. `replace` must be set to overwrite a draft; a reading that finds recipes then also discards the
- * other imports an earlier extraction made from it that are still in review, and skips recipes already saved from
- * them. A reading that finds none keeps the draft, and says why in `draft_problem`.
+ * What is sent is the original exactly: a photo as stored (metadata already stripped), a PDF as uploaded (its own
+ * metadata included), a page's readable text (never its markup), or the typed text; nothing else. The model only
+ * transcribes; the draft is read from its reply by our own parser, matcher and rules, every field at most medium.
+ * Several recipes in one original give one import each, sharing it (`extracted_from`). Model output that fails
+ * validation is kept as `draft_raw`. A failed reading leaves the import as it was. `replace` must be set to overwrite
+ * a draft; a reading that finds recipes then also discards the other imports an earlier extraction made from it that
+ * are still in review, and skips recipes already saved from them. A reading that finds none keeps the draft, and says
+ * why in `draft_problem`.
  * @summary Extract Import
  */
 export const extractImport = async (
   jobId: string,
   params: ExtractImportParams,
   options?: Parameters<typeof apiFetch>[1],
-): Promise<ImportJobOut> => {
-  return apiFetch<ImportJobOut>(getExtractImportUrl(jobId, params), {
+): Promise<ReadingOut> => {
+  return apiFetch<ReadingOut>(getExtractImportUrl(jobId, params), {
     ...options,
     method: 'POST',
   });
@@ -9711,7 +9715,7 @@ export const extractImport = async (
 export const getExtractImportMutationKey = () => ['extractImport'] as const;
 
 export const getExtractImportMutationOptions = <
-  TError = ErrorType<CodedMessage | ErrorMessage>,
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -9748,26 +9752,31 @@ export const getExtractImportMutationOptions = <
 
 export type ExtractImportMutationResult = NonNullable<Awaited<ReturnType<typeof extractImport>>>;
 
-export type ExtractImportMutationError = ErrorType<CodedMessage | ErrorMessage>;
+export type ExtractImportMutationError = ErrorType<
+  ErrorMessage | CodedMessage | HTTPValidationError
+>;
 export type ExtractImportMutationVariables = { jobId: string; params: ExtractImportParams };
 
 /**
- * Have a model read the import's original, and store what it read as the draft (#45).
+ * Start a model reading the import's original, to store what it read as the draft (#45); 202 at once (#360).
  *
- * The model is `reader`; if it fails, no other is tried.
+ * The model is `reader`; if it fails, no other is tried. The reading runs in the background, one at a time on this
+ * server: poll `GET .../reading` until it is `done` or `failed`, then read the import. Meanwhile the import cannot be
+ * edited, saved or discarded (409 `import_reading`). What it may not start for is answered at once, with nothing
+ * sent; what fails once it runs (the cost caps, the provider) is the reading's `error`, with its `error_code`.
  *
- * Runs only when asked, one at a time on this server, inside the request. What is sent is the original exactly: a
- * photo as stored (metadata already stripped), a PDF as uploaded (its own metadata included), a page's readable text
- * (never its markup), or the typed text; nothing else. The model only transcribes; the draft is read from its reply by
- * our own parser, matcher and rules, every field at most medium. Several recipes in one original give one import each,
- * sharing it (`extracted_from`). Model output that fails validation is kept as `draft_raw`. A failed call leaves the
- * import as it was. `replace` must be set to overwrite a draft; a reading that finds recipes then also discards the
- * other imports an earlier extraction made from it that are still in review, and skips recipes already saved from
- * them. A reading that finds none keeps the draft, and says why in `draft_problem`.
+ * What is sent is the original exactly: a photo as stored (metadata already stripped), a PDF as uploaded (its own
+ * metadata included), a page's readable text (never its markup), or the typed text; nothing else. The model only
+ * transcribes; the draft is read from its reply by our own parser, matcher and rules, every field at most medium.
+ * Several recipes in one original give one import each, sharing it (`extracted_from`). Model output that fails
+ * validation is kept as `draft_raw`. A failed reading leaves the import as it was. `replace` must be set to overwrite
+ * a draft; a reading that finds recipes then also discards the other imports an earlier extraction made from it that
+ * are still in review, and skips recipes already saved from them. A reading that finds none keeps the draft, and says
+ * why in `draft_problem`.
  * @summary Extract Import
  */
 export const useExtractImport = <
-  TError = ErrorType<CodedMessage | ErrorMessage>,
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -9788,6 +9797,256 @@ export const useExtractImport = <
 > => {
   return useMutation(getExtractImportMutationOptions(options), queryClient);
 };
+
+export const getRetryExtractionUrl = (jobId: string) => {
+  return `/api/imports/${jobId}/extract/retry`;
+};
+
+/**
+ * Try a failed reading again (#360): with the same reader and `replace` as it was asked; 202 at once.
+ *
+ * The replies that had arrived before it failed are read again, and nothing is sent or charged for them; what is
+ * left is sent, at its likely cost (`retry_sends` says which; `GET .../extract/estimate`). 409 `not_failed` if the
+ * last reading did not fail.
+ * @summary Retry Extraction
+ */
+export const retryExtraction = async (
+  jobId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ReadingOut> => {
+  return apiFetch<ReadingOut>(getRetryExtractionUrl(jobId), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getRetryExtractionMutationKey = () => ['retryExtraction'] as const;
+
+export const getRetryExtractionMutationOptions = <
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof retryExtraction>>,
+    TError,
+    RetryExtractionMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof retryExtraction>>,
+  TError,
+  RetryExtractionMutationVariables,
+  TContext
+> => {
+  const mutationKey = getRetryExtractionMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof retryExtraction>>,
+    RetryExtractionMutationVariables
+  > = (props) => {
+    const { jobId } = props ?? {};
+
+    return retryExtraction(jobId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RetryExtractionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof retryExtraction>>
+>;
+
+export type RetryExtractionMutationError = ErrorType<
+  ErrorMessage | CodedMessage | HTTPValidationError
+>;
+export type RetryExtractionMutationVariables = { jobId: string };
+
+/**
+ * Try a failed reading again (#360): with the same reader and `replace` as it was asked; 202 at once.
+ *
+ * The replies that had arrived before it failed are read again, and nothing is sent or charged for them; what is
+ * left is sent, at its likely cost (`retry_sends` says which; `GET .../extract/estimate`). 409 `not_failed` if the
+ * last reading did not fail.
+ * @summary Retry Extraction
+ */
+export const useRetryExtraction = <
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof retryExtraction>>,
+      TError,
+      RetryExtractionMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof retryExtraction>>,
+  TError,
+  RetryExtractionMutationVariables,
+  TContext
+> => {
+  return useMutation(getRetryExtractionMutationOptions(options), queryClient);
+};
+
+export const getGetImportReadingUrl = (jobId: string) => {
+  return `/api/imports/${jobId}/reading`;
+};
+
+/**
+ * The state of the import's reading (#360), to poll while it goes on: a few columns, nothing worked out.
+ * @summary Get Import Reading
+ */
+export const getImportReading = async (
+  jobId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ReadingOut> => {
+  return apiFetch<ReadingOut>(getGetImportReadingUrl(jobId), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getGetImportReadingQueryKey = (jobId: string) => {
+  const queryKey = [`/api/imports/${jobId}/reading`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getImportReading>>,
+    ErrorType<ErrorMessage | HTTPValidationError>
+  >;
+};
+
+export const getGetImportReadingQueryOptions = <
+  TData = Awaited<ReturnType<typeof getImportReading>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  jobId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImportReading>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetImportReadingQueryKey(jobId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getImportReading>>> = ({ signal }) =>
+    getImportReading(jobId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: jobId !== null && jobId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof getImportReading>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportReading>>, TError>;
+  };
+};
+
+export type GetImportReadingQueryResult = NonNullable<Awaited<ReturnType<typeof getImportReading>>>;
+export type GetImportReadingQueryError = ErrorType<ErrorMessage | HTTPValidationError>;
+
+/**
+ * The state of the import's reading (#360), to poll while it goes on: a few columns, nothing worked out.
+ * @summary Get Import Reading
+ */
+export function useGetImportReading<
+  TData = Awaited<ReturnType<typeof getImportReading>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  jobId: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImportReading>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getImportReading>>,
+          TError,
+          Awaited<ReturnType<typeof getImportReading>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportReading>>, TError>;
+};
+/**
+ * The state of the import's reading (#360), to poll while it goes on: a few columns, nothing worked out.
+ * @summary Get Import Reading
+ */
+export function useGetImportReading<
+  TData = Awaited<ReturnType<typeof getImportReading>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  jobId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImportReading>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getImportReading>>,
+          TError,
+          Awaited<ReturnType<typeof getImportReading>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportReading>>, TError>;
+};
+/**
+ * The state of the import's reading (#360), to poll while it goes on: a few columns, nothing worked out.
+ * @summary Get Import Reading
+ */
+export function useGetImportReading<
+  TData = Awaited<ReturnType<typeof getImportReading>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  jobId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImportReading>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportReading>>, TError>;
+};
+/**
+ * The state of the import's reading (#360), to poll while it goes on: a few columns, nothing worked out.
+ * @summary Get Import Reading
+ */
+export function useGetImportReading<
+  TData = Awaited<ReturnType<typeof getImportReading>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  jobId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImportReading>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportReading>>, TError>;
+} {
+  const queryOptions = getGetImportReadingQueryOptions(jobId, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportReading>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
 
 export const getListImportsUrl = () => {
   return `/api/imports`;
@@ -10099,7 +10358,7 @@ export const discardImport = async (
 export const getDiscardImportMutationKey = () => ['discardImport'] as const;
 
 export const getDiscardImportMutationOptions = <
-  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -10136,7 +10395,9 @@ export const getDiscardImportMutationOptions = <
 
 export type DiscardImportMutationResult = NonNullable<Awaited<ReturnType<typeof discardImport>>>;
 
-export type DiscardImportMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
+export type DiscardImportMutationError = ErrorType<
+  ErrorMessage | CodedMessage | HTTPValidationError
+>;
 export type DiscardImportMutationVariables = { jobId: string };
 
 /**
@@ -10144,7 +10405,7 @@ export type DiscardImportMutationVariables = { jobId: string };
  * @summary Discard Import
  */
 export const useDiscardImport = <
-  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -10742,7 +11003,7 @@ export const putImportPhoto = async (
 export const getPutImportPhotoMutationKey = () => ['putImportPhoto'] as const;
 
 export const getPutImportPhotoMutationOptions = <
-  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -10779,7 +11040,9 @@ export const getPutImportPhotoMutationOptions = <
 
 export type PutImportPhotoMutationResult = NonNullable<Awaited<ReturnType<typeof putImportPhoto>>>;
 export type PutImportPhotoMutationBody = BodyPutImportPhoto;
-export type PutImportPhotoMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
+export type PutImportPhotoMutationError = ErrorType<
+  ErrorMessage | CodedMessage | HTTPValidationError
+>;
 export type PutImportPhotoMutationVariables = { jobId: string; data: BodyPutImportPhoto };
 
 /**
@@ -10791,7 +11054,7 @@ export type PutImportPhotoMutationVariables = { jobId: string; data: BodyPutImpo
  * @summary Put Import Photo
  */
 export const usePutImportPhoto = <
-  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -11002,7 +11265,7 @@ export const deleteImportPhoto = async (
 export const getDeleteImportPhotoMutationKey = () => ['deleteImportPhoto'] as const;
 
 export const getDeleteImportPhotoMutationOptions = <
-  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -11041,7 +11304,9 @@ export type DeleteImportPhotoMutationResult = NonNullable<
   Awaited<ReturnType<typeof deleteImportPhoto>>
 >;
 
-export type DeleteImportPhotoMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
+export type DeleteImportPhotoMutationError = ErrorType<
+  ErrorMessage | CodedMessage | HTTPValidationError
+>;
 export type DeleteImportPhotoMutationVariables = { jobId: string };
 
 /**
@@ -11049,7 +11314,7 @@ export type DeleteImportPhotoMutationVariables = { jobId: string };
  * @summary Delete Import Photo
  */
 export const useDeleteImportPhoto = <
-  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -11280,7 +11545,7 @@ export const getDismissImportSuggestedPhotoMutationKey = () =>
   ['dismissImportSuggestedPhoto'] as const;
 
 export const getDismissImportSuggestedPhotoMutationOptions = <
-  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -11320,7 +11585,7 @@ export type DismissImportSuggestedPhotoMutationResult = NonNullable<
 >;
 
 export type DismissImportSuggestedPhotoMutationError = ErrorType<
-  ErrorMessage | HTTPValidationError
+  ErrorMessage | CodedMessage | HTTPValidationError
 >;
 export type DismissImportSuggestedPhotoMutationVariables = { jobId: string };
 
@@ -11329,7 +11594,7 @@ export type DismissImportSuggestedPhotoMutationVariables = { jobId: string };
  * @summary Dismiss Import Suggested Photo
  */
 export const useDismissImportSuggestedPhoto = <
-  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -11375,7 +11640,7 @@ export const getAcceptImportSuggestedPhotoMutationKey = () =>
   ['acceptImportSuggestedPhoto'] as const;
 
 export const getAcceptImportSuggestedPhotoMutationOptions = <
-  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -11414,7 +11679,9 @@ export type AcceptImportSuggestedPhotoMutationResult = NonNullable<
   Awaited<ReturnType<typeof acceptImportSuggestedPhoto>>
 >;
 
-export type AcceptImportSuggestedPhotoMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
+export type AcceptImportSuggestedPhotoMutationError = ErrorType<
+  ErrorMessage | CodedMessage | HTTPValidationError
+>;
 export type AcceptImportSuggestedPhotoMutationVariables = { jobId: string };
 
 /**
@@ -11424,7 +11691,7 @@ export type AcceptImportSuggestedPhotoMutationVariables = { jobId: string };
  * @summary Accept Import Suggested Photo
  */
 export const useAcceptImportSuggestedPhoto = <
-  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -11658,7 +11925,7 @@ export const dismissImportStepPhoto = async (
 export const getDismissImportStepPhotoMutationKey = () => ['dismissImportStepPhoto'] as const;
 
 export const getDismissImportStepPhotoMutationOptions = <
-  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -11697,7 +11964,9 @@ export type DismissImportStepPhotoMutationResult = NonNullable<
   Awaited<ReturnType<typeof dismissImportStepPhoto>>
 >;
 
-export type DismissImportStepPhotoMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
+export type DismissImportStepPhotoMutationError = ErrorType<
+  ErrorMessage | CodedMessage | HTTPValidationError
+>;
 export type DismissImportStepPhotoMutationVariables = { jobId: string; photoId: string };
 
 /**
@@ -11706,7 +11975,7 @@ export type DismissImportStepPhotoMutationVariables = { jobId: string; photoId: 
  * @summary Dismiss Import Step Photo
  */
 export const useDismissImportStepPhoto = <
-  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -11755,7 +12024,7 @@ export const acceptImportStepPhotos = async (
 export const getAcceptImportStepPhotosMutationKey = () => ['acceptImportStepPhotos'] as const;
 
 export const getAcceptImportStepPhotosMutationOptions = <
-  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -11794,7 +12063,9 @@ export type AcceptImportStepPhotosMutationResult = NonNullable<
   Awaited<ReturnType<typeof acceptImportStepPhotos>>
 >;
 export type AcceptImportStepPhotosMutationBody = ImportStepPhotosAcceptIn;
-export type AcceptImportStepPhotosMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
+export type AcceptImportStepPhotosMutationError = ErrorType<
+  ErrorMessage | CodedMessage | HTTPValidationError
+>;
 export type AcceptImportStepPhotosMutationVariables = {
   jobId: string;
   data: ImportStepPhotosAcceptIn;
@@ -11808,7 +12079,7 @@ export type AcceptImportStepPhotosMutationVariables = {
  * @summary Accept Import Step Photos
  */
 export const useAcceptImportStepPhotos = <
-  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -11852,7 +12123,7 @@ export const acceptImportStepPhoto = async (
 export const getAcceptImportStepPhotoMutationKey = () => ['acceptImportStepPhoto'] as const;
 
 export const getAcceptImportStepPhotoMutationOptions = <
-  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -11891,7 +12162,9 @@ export type AcceptImportStepPhotoMutationResult = NonNullable<
   Awaited<ReturnType<typeof acceptImportStepPhoto>>
 >;
 
-export type AcceptImportStepPhotoMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
+export type AcceptImportStepPhotoMutationError = ErrorType<
+  ErrorMessage | CodedMessage | HTTPValidationError
+>;
 export type AcceptImportStepPhotoMutationVariables = { jobId: string; photoId: string };
 
 /**
@@ -11899,7 +12172,7 @@ export type AcceptImportStepPhotoMutationVariables = { jobId: string; photoId: s
  * @summary Accept Import Step Photo
  */
 export const useAcceptImportStepPhoto = <
-  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -11947,7 +12220,7 @@ export const makeStepPhotoImportPhoto = async (
 export const getMakeStepPhotoImportPhotoMutationKey = () => ['makeStepPhotoImportPhoto'] as const;
 
 export const getMakeStepPhotoImportPhotoMutationOptions = <
-  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -11986,7 +12259,9 @@ export type MakeStepPhotoImportPhotoMutationResult = NonNullable<
   Awaited<ReturnType<typeof makeStepPhotoImportPhoto>>
 >;
 
-export type MakeStepPhotoImportPhotoMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
+export type MakeStepPhotoImportPhotoMutationError = ErrorType<
+  ErrorMessage | CodedMessage | HTTPValidationError
+>;
 export type MakeStepPhotoImportPhotoMutationVariables = { jobId: string; photoId: string };
 
 /**
@@ -11998,7 +12273,7 @@ export type MakeStepPhotoImportPhotoMutationVariables = { jobId: string; photoId
  * @summary Make Step Photo Import Photo
  */
 export const useMakeStepPhotoImportPhoto = <
-  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -12150,7 +12425,7 @@ export const saveImportAsVariant = async (
 export const getSaveImportAsVariantMutationKey = () => ['saveImportAsVariant'] as const;
 
 export const getSaveImportAsVariantMutationOptions = <
-  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -12189,7 +12464,9 @@ export type SaveImportAsVariantMutationResult = NonNullable<
   Awaited<ReturnType<typeof saveImportAsVariant>>
 >;
 export type SaveImportAsVariantMutationBody = SaveAsVariantIn;
-export type SaveImportAsVariantMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
+export type SaveImportAsVariantMutationError = ErrorType<
+  ErrorMessage | CodedMessage | HTTPValidationError
+>;
 export type SaveImportAsVariantMutationVariables = { jobId: string; data: SaveAsVariantIn };
 
 /**
@@ -12204,7 +12481,7 @@ export type SaveImportAsVariantMutationVariables = { jobId: string; data: SaveAs
  * @summary Save Import As Variant
  */
 export const useSaveImportAsVariant = <
-  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -12255,7 +12532,7 @@ export const saveImportWithBase = async (
 export const getSaveImportWithBaseMutationKey = () => ['saveImportWithBase'] as const;
 
 export const getSaveImportWithBaseMutationOptions = <
-  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -12294,7 +12571,9 @@ export type SaveImportWithBaseMutationResult = NonNullable<
   Awaited<ReturnType<typeof saveImportWithBase>>
 >;
 export type SaveImportWithBaseMutationBody = SaveWithBaseIn;
-export type SaveImportWithBaseMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
+export type SaveImportWithBaseMutationError = ErrorType<
+  ErrorMessage | CodedMessage | HTTPValidationError
+>;
 export type SaveImportWithBaseMutationVariables = { jobId: string; data: SaveWithBaseIn };
 
 /**
@@ -12307,7 +12586,7 @@ export type SaveImportWithBaseMutationVariables = { jobId: string; data: SaveWit
  * @summary Save Import With Base
  */
 export const useSaveImportWithBase = <
-  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -12358,7 +12637,7 @@ export const saveImportWithVariations = async (
 export const getSaveImportWithVariationsMutationKey = () => ['saveImportWithVariations'] as const;
 
 export const getSaveImportWithVariationsMutationOptions = <
-  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -12397,7 +12676,9 @@ export type SaveImportWithVariationsMutationResult = NonNullable<
   Awaited<ReturnType<typeof saveImportWithVariations>>
 >;
 export type SaveImportWithVariationsMutationBody = SaveWithVariationsIn;
-export type SaveImportWithVariationsMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
+export type SaveImportWithVariationsMutationError = ErrorType<
+  ErrorMessage | CodedMessage | HTTPValidationError
+>;
 export type SaveImportWithVariationsMutationVariables = {
   jobId: string;
   data: SaveWithVariationsIn;
@@ -12413,7 +12694,7 @@ export type SaveImportWithVariationsMutationVariables = {
  * @summary Save Import With Variations
  */
 export const useSaveImportWithVariations = <
-  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {

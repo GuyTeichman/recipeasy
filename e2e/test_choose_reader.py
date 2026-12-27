@@ -6,6 +6,8 @@ import re
 from PIL import Image
 from playwright.sync_api import Page, expect
 
+from import_review import read_with_model
+
 CARD = {
     'kind': 'recipe',
     'variant_of': None,
@@ -100,7 +102,7 @@ def test_a_draft_kept_over_a_newer_reading_is_not_given_that_models_name(page: P
     page.goto(f'{server.url}/imports/{job["id"]}')
     title = page.get_by_label('Title')
     title.fill('Typed by hand')
-    server.api.post(f'{path}/extract?reader=ollama').raise_for_status()
+    read_with_model(server, job['id'])
     page.get_by_role('button', name='Save draft').click()
     notice = page.get_by_role('alert').filter(has_text='A model has read this import since you opened it')
     notice.get_by_role('button', name='Keep what is here').click()
@@ -113,7 +115,7 @@ def test_a_draft_kept_over_a_newer_reading_is_not_given_that_models_name(page: P
     assert server.api.get(path).json()['read_by'] is None
 
     # Read again, it is named; an edit of that draft keeps the name.
-    server.api.post(f'{path}/extract?reader=ollama&replace=true').raise_for_status()
+    read_with_model(server, job['id'], 'reader=ollama&replace=true')
     page.reload()
     expect(summary).to_contain_text('Read by qwen2.5vl:7b on this PC:')
     title.fill('Invented honey loaf')
@@ -132,7 +134,7 @@ def test_a_long_model_name_wraps_on_a_phone(page: Page, start, tmp_path):
     server = start(model_reply=reply)
     with photo.open('rb') as file:
         job = server.api.post('/api/imports/file', files={'file': ('card.png', file, 'image/png')}).json()
-    server.api.post(f'/api/imports/{job["id"]}/extract?reader=ollama').raise_for_status()
+    read_with_model(server, job['id'])
     name = 'invented' * 25
 
     def renamed(route):

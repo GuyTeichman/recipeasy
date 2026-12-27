@@ -18,6 +18,7 @@ from model_fakes import CARD, NO_RECIPE, FakeExtractor, OnlyReader, card, ok, re
 from PIL import Image
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+from reading import AsBefore
 
 from recipeasy import db
 from recipeasy.domain.errors import UnreadableError
@@ -71,8 +72,9 @@ def app(data_dir, extractor):
 
 @pytest.fixture
 def client(app):
+    # Each reading runs in the background now (#360): waited for, and answered as it was when it ran in its request.
     with TestClient(app) as test_client:
-        yield test_client
+        yield AsBefore(test_client)
 
 
 def photo() -> bytes:
@@ -254,7 +256,10 @@ def test_a_failed_call_answers_with_the_reason_and_leaves_the_job_untouched(
     response = client.post(f'/api/imports/{job["id"]}/extract?reader=anthropic')
     assert response.status_code == status
     assert response.json() == {'detail': str(failure), 'code': code}
-    assert job_row(data_dir, job['id']) == before
+    reading = ('reading_',)
+    assert {k: v for k, v in job_row(data_dir, job['id']).items() if not k.startswith(reading)} == {
+        k: v for k, v in before.items() if not k.startswith(reading)
+    }  # all but the reading's own state (#360)
     assert before['model_outcome'] is None  # never read: a batch re-run tries it again
     assert (data_dir / before['original_path']).is_file()
     # And the slot is free again: the next try runs.
@@ -276,8 +281,7 @@ def test_a_busy_model_says_when_to_try_again(client, extractor):
     job = upload(client)
     response = client.post(f'/api/imports/{job["id"]}/extract?reader=anthropic')
     assert response.status_code == 503
-    assert response.json()['code'] == 'model_busy'
-    assert response.headers['retry-after'] == '30'
+    assert response.json() == {'detail': 'The model is busy; try again in 30 s', 'code': 'model_busy'}
 
 
 def test_a_document_the_provider_will_not_take_is_refused_unsent(client, extractor):
@@ -480,7 +484,7 @@ def test_replacing_discards_the_siblings_still_in_review_and_keeps_saved_ones(cl
 # ---- what a reply may never overwrite (review of #204) ----
 
 
-def test_a_draft_saved_by_hand_while_the_model_reads_is_kept(client, extractor):
+def test_a_draft_is_not_saved_by_hand_while_the_model_reads(client, extractor):
     extractor.gate = threading.Event()
     job = upload(client)
     answers = []
@@ -489,17 +493,17 @@ def test_a_draft_saved_by_hand_while_the_model_reads_is_kept(client, extractor):
     )
     worker.start()
     assert extractor.started.wait(10)
+    # #360: the import is held while the model reads it, so what is typed is refused, never lost under the reading.
     typed = client.put(f'/api/imports/{job["id"]}/draft', json={'title': 'Typed by hand'})
-    assert typed.status_code == 200, typed.text
+    assert (typed.status_code, typed.json()['code']) == (409, 'import_reading')
     extractor.gate.set()
     worker.join(10)
     [answer] = answers
-    assert answer.status_code == 409
-    assert answer.json()['code'] == 'changed'
+    assert answer.status_code == 200, answer.text
     after = client.get(f'/api/imports/{job["id"]}').json()
-    assert after['draft']['title'] == 'Typed by hand'
-    assert after['model_outcome'] is None
-    assert [item['id'] for item in client.get('/api/imports').json()] == [job['id']]
+    assert (after['draft']['title'], after['model_outcome']) == ('Invented honey cake', 'ok')
+    typed = client.put(f'/api/imports/{job["id"]}/draft', json={'title': 'Typed by hand'})
+    assert typed.status_code == 200, typed.text
 
 
 def test_a_sibling_is_never_extracted_on_its_own(client, extractor):

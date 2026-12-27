@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
-import { freshDraft, listDrafts, putDraft } from '../drafts/store';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { closeDrafts, freshDraft, listDrafts, putDraft } from '../drafts/store';
 import { emptyDraft } from '../recipe-form/draft';
 import { fakeApi } from '../test/fakeApi';
 import { renderApp } from '../test/render';
@@ -185,6 +185,26 @@ describe('signing out', () => {
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
     signedIn(DANA);
     expect(await listDrafts()).toEqual([]);
+  });
+
+  it('warns when the drafts cannot be read, rather than deleting them unseen (#388)', async () => {
+    signedIn(DANA);
+    const calls = fakeApi({ 'DELETE /api/session': () => [204, null] });
+    renderApp('/settings');
+    const out = await screen.findByRole('button', { name: 'Sign out' });
+    // The drafts' database will not open (blocked, or storage refused).
+    await closeDrafts();
+    vi.spyOn(indexedDB, 'open').mockImplementation(() => {
+      throw new DOMException('refused', 'UnknownError');
+    });
+    fireEvent.click(out);
+    expect(
+      await screen.findByText(/The drafts on this device could not be read/),
+    ).toBeInTheDocument();
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
+    vi.restoreAllMocks();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out and delete them' }));
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
   });
 
   it('needs the server: offline, nothing is deleted', async () => {
