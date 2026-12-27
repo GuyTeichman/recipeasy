@@ -127,12 +127,19 @@ def test_with_a_certificate_set_the_app_serves_https(monkeypatch, tmp_path):
     monkeypatch.setenv('RECIPEASY_TLS_KEY', str(key))
     trusted = ssl.create_default_context(cafile=str(ca_file))
 
+    # A TLS handshake on a busy CI runner (Windows, with every test worker going) can take longer than httpx's
+    # 5-second default; the test checks what is served, not how fast.
     with serving(server_options(Settings(_env_file=None))) as port:
-        response = httpx.get(f'https://127.0.0.1:{port}/api/health', verify=trusted)
-        redirect = httpx.get(f'https://127.0.0.1:{port}/api/recipes/', verify=trusted, follow_redirects=False)
+        response = httpx.get(f'https://127.0.0.1:{port}/api/health', verify=trusted, timeout=60)
+        redirect = httpx.get(
+            f'https://127.0.0.1:{port}/api/recipes/', verify=trusted, follow_redirects=False, timeout=60
+        )
         # Any name on the certificate, whatever it is: the browser has checked it (#356).
         named = httpx.get(
-            f'https://127.0.0.1:{port}/api/health', verify=trusted, headers={'Host': f'recipes.example.com:{port}'}
+            f'https://127.0.0.1:{port}/api/health',
+            verify=trusted,
+            headers={'Host': f'recipes.example.com:{port}'},
+            timeout=60,
         )
         with pytest.raises(httpx.HTTPError):
             # Plain HTTP to a TLS port is refused, not served.
