@@ -12,6 +12,7 @@ page's readable text (never its markup), or the typed text. Nothing else: no oth
 """
 
 import dataclasses
+import hashlib
 import itertools
 import json
 import logging
@@ -127,21 +128,32 @@ class ExtractionSlot:
     @contextmanager
     def hold(self, job_id: str) -> Iterator[None]:
         """Run the block as the one extraction; ExtractionRunningError at once if another is running."""
-        if not self._lock.acquire(blocking=False):
+        if not self.take(job_id):
             raise ExtractionRunningError('another extraction is running; try again when it finishes')
-        self.job_id = job_id
         try:
             yield
         finally:
-            self.job_id = None
-            self._lock.release()
+            self.give_back()
+
+    def take(self, job_id: str) -> bool:
+        """Take the slot for `job_id` if it is free; False at once if not. A background reading (#360) takes it in the
+        request and gives it back from its own thread, so it is a plain lock, which any thread may release."""
+        if not self._lock.acquire(blocking=False):
+            return False
+        self.job_id = job_id
+        return True
+
+    def give_back(self) -> None:
+        """Free the slot `take` took."""
+        self.job_id = None
+        self._lock.release()
 
 
 LOCK_FILENAME = '.recipeasy-extraction.lock'
 
 
 @contextmanager
-def _across_processes(data_dir: Path) -> Iterator[None]:
+def across_processes(data_dir: Path) -> Iterator[None]:
     """One extraction at a time on this data dir, whatever process runs it (the server, a batch run): an OS lock
     on a file in the data dir, let go if the process dies. ExtractionRunningError at once if another holds it."""
     try:
@@ -155,15 +167,20 @@ def _across_processes(data_dir: Path) -> Iterator[None]:
 def one_at_a_time(slot: ExtractionSlot, data_dir: Path, what: str) -> Iterator[None]:
     """Run the block as the one use of the model, on this server and across processes on this data dir; `what` is the
     import being read, or a name for a call about none. ExtractionRunningError at once if another runs."""
-    with slot.hold(what), _across_processes(data_dir):
+    with slot.hold(what), across_processes(data_dir):
         yield
 
 
-def settle_abandoned(conn: sqlite3.Connection, data_dir: Path) -> int:
+def settle_abandoned(
+    conn: sqlite3.Connection, data_dir: Path, *, interrupt: Callable[[sqlite3.Connection], object] | None = None
+) -> int:
     """Settle, at their reservation, the paid calls a crash left pending; how many. Only while no extraction is
-    running on this data dir (the lock is free): a batch run mid-call elsewhere keeps its row to settle itself."""
+    running on this data dir (the lock is free): a batch run mid-call elsewhere keeps its row to settle itself.
+    `interrupt` runs first under the same lock: the server marks its readings left going on as interrupted (#360)."""
     try:
         with locks.exclusive_file(data_dir / LOCK_FILENAME):
+            if interrupt is not None:
+                interrupt(conn)
             pdf_pages.sweep(data_dir)  # a private PDF's copy left mid-split
             return model_budget.settle_abandoned(conn)
     except locks.LockHeldError:
@@ -283,6 +300,64 @@ class Extracted:
     problem: str | None
 
 
+class KeptReplies:
+    """The replies of one background reading (#360), kept on its import as they arrive, by a digest of what was sent.
+
+    Kept before they are parsed, so that a failure after one arrived (a bug, a crash, the server stopping) is tried
+    again from it, with no second call or charge. A request is the same one when everything sent is: reader, model,
+    prompt choice and document.
+    """
+
+    def __init__(self, conn: sqlite3.Connection, job_id: str) -> None:
+        self._conn, self._job_id = conn, job_id
+        self._replies = imports_repo.kept_replies(conn, job_id)
+
+    @staticmethod
+    def key(extractor: Extractor, document: ModelDocument) -> str:
+        """A digest of everything a call sends."""
+        digest = hashlib.sha256()
+        said = {
+            'provider': extractor.provider,
+            'model': getattr(extractor, 'model', None),
+            'text_model': getattr(extractor, 'text_model', None),
+            'kind': document.kind,
+            'media_type': document.media_type,
+            'translate': document.translate,
+            'task': document.task,
+        }
+        digest.update(json.dumps(said, sort_keys=True, default=str).encode())
+        for part in (document.data, document.text.encode('utf-8', 'surrogatepass'), *document.pages):
+            digest.update(len(part).to_bytes(8, 'big'))
+            digest.update(part)
+        return digest.hexdigest()
+
+    def get(self, extractor: Extractor, document: ModelDocument) -> ModelReply | None:
+        """The reply kept for this very request, or None."""
+        found = self._replies.get(self.key(extractor, document))
+        if not isinstance(found, dict):
+            return None
+        try:
+            return ModelReply(**{**found, 'translated_by': tuple(found.get('translated_by', ()))})
+        except TypeError:  # kept by another version, of another shape: sent again
+            return None
+
+    def check_running(self) -> None:
+        """ReadingStoppedError if the reading was stopped (marked failed) or its import is gone."""
+        try:
+            running = imports_repo.get_reading(self._conn, self._job_id).state == 'running'
+        except NotFoundError:
+            running = False
+        if not running:
+            raise imports_repo.ReadingStoppedError(f'the reading of import {self._job_id} was stopped')
+
+    def put(self, extractor: Extractor, document: ModelDocument, reply: ModelReply) -> None:
+        """Keep a reply that just arrived, in its own short write."""
+        stored = dataclasses.asdict(reply)
+        key = self.key(extractor, document)
+        imports_repo.keep_reply(self._conn, self._job_id, key, stored)
+        self._replies[key] = stored
+
+
 def extract_job(
     conn: sqlite3.Connection,
     data_dir: Path,
@@ -306,55 +381,84 @@ def extract_job(
     if not extractor.local and budget is None:
         raise ValueError('a paid model needs a budget: pass budget=Budget.from_settings(settings)')
     with one_at_a_time(slot, data_dir, job_id):
-        job = imports_repo.get_job(conn, job_id)
-        if job.status != 'review':
-            raise ConflictError(f'import {job_id} has already been saved')
-        if job.extracted_from is not None:
-            raise SiblingError(f'import {job_id} was found in import {job.extracted_from}; read that one again instead')
-        if job.draft_version is not None and job.draft_version != draft_schema.DRAFT_VERSION:
-            raise UnreadableError(
-                f'the draft of import {job_id} was written by a newer Recipeasy; it is not overwritten'
-            )
-        has_draft = job.draft_version is not None or job.draft_raw is not None
-        if not replace and has_draft:
-            raise HasDraftError(f'import {job_id} already has a draft; replace it to extract again')
-        before = imports_repo.draft_state(conn, job_id)
-        # Read now, so a reading is sent under the prompt the setting names when it starts (#294).
-        document = document_for(job, data_dir, translate=settings_repo.translate_imports(conn))
-        if _parts_by_size(extractor, document) == 1 and not (extractor.local and document.kind == 'pdf'):
-            extractor.check(document)  # else each part is checked as it is split off, or read out of the PDF
-        parts = _parts(extractor, document, data_dir, budget)
-        reads: list[tuple[Part, ReadReply]] = []
-        stopped: str | None = None
-        for part in parts:
-            try:
-                reads.append((part, _read_part(conn, extractor, part, job_id, budget)))
-            except (ExtractionFailedError, model_budget.BudgetExceededError) as exc:
-                if not any(read.outcome == 'ok' for _, read in reads):
-                    raise
-                if isinstance(exc, ExtractionFailedError) and exc.kind == 'auth':
-                    # The draft says it plainly; whoever runs the server needs the setting (#477).
-                    log.warning('import %s: model call refused part-way: %s', job_id, exc.for_server)
-                # Some parts are read and paid for: keep them, and say which pages were not.
-                stopped = (
-                    f'Pages {part.first}–{parts[-1].last} were not read: {str(exc).rstrip(".")}. '
-                    'Reading the import again reads all of it.'
-                )
-                break
-        read = _join(reads, stopped)
-        # Matched and suggested before the transaction (it reads the catalogue), then each draft's step inputs asked
-        # of the same model (#484): what it answers only adds to the rules' suggestions, and its failure loses nothing.
-        drafts = [prepare_draft(conn, job.id, draft) for draft in read.drafts]
-        drafts = [_with_step_inputs(conn, extractor, draft, job.id, budget) for draft in drafts]
-        # Cut before the transaction (the PDF worker may take a while); deleted again if nothing comes to own them.
-        suggested = _suggested_photos(document, read, data_dir, job_id)
+        return read_held(conn, data_dir, job_id, extractor, replace=replace, budget=budget)
+
+
+def check_readable(job: ImportJob, *, replace: bool) -> None:
+    """Raise why the job may not be read now, as `extract_job` says; nothing is sent or written."""
+    if job.status != 'review':
+        raise ConflictError(f'import {job.id} has already been saved')
+    if job.extracted_from is not None:
+        raise SiblingError(f'import {job.id} was found in import {job.extracted_from}; read that one again instead')
+    if job.draft_version is not None and job.draft_version != draft_schema.DRAFT_VERSION:
+        raise UnreadableError(f'the draft of import {job.id} was written by a newer Recipeasy; it is not overwritten')
+    if not replace and (job.draft_version is not None or job.draft_raw is not None):
+        raise HasDraftError(f'import {job.id} already has a draft; replace it to extract again')
+
+
+def read_held(
+    conn: sqlite3.Connection,
+    data_dir: Path,
+    job_id: str,
+    extractor: Extractor,
+    *,
+    replace: bool = False,
+    budget: model_budget.Budget | None = None,
+    kept: KeptReplies | None = None,
+) -> Extracted:
+    """`extract_job`'s work, with the extraction slot and its file lock already held by the caller.
+
+    With `kept` (a reading run as a background job, #360), each reply is kept the moment it arrives, and one kept for
+    the same request before is read again instead of sending it; what is read is stored only while that reading is
+    still running (`imports_repo.finish_reading`), and marks it done in the same transaction.
+    """
+    if not extractor.local and budget is None:
+        raise ValueError('a paid model needs a budget: pass budget=Budget.from_settings(settings)')
+    job = imports_repo.get_job(conn, job_id)
+    check_readable(job, replace=replace)
+    has_draft = job.draft_version is not None or job.draft_raw is not None
+    before = imports_repo.draft_state(conn, job_id)
+    # Read now, so a reading is sent under the prompt the setting names when it starts (#294).
+    document = document_for(job, data_dir, translate=settings_repo.translate_imports(conn))
+    if _parts_by_size(extractor, document) == 1 and not (extractor.local and document.kind == 'pdf'):
+        extractor.check(document)  # else each part is checked as it is split off, or read out of the PDF
+    parts = _parts(extractor, document, data_dir, budget)
+    reads: list[tuple[Part, ReadReply]] = []
+    stopped: str | None = None
+    for part in parts:
         try:
-            return _store(conn, data_dir, job, read, drafts, before=before, has_draft=has_draft, suggested=suggested)
-        except BaseException:
-            for found in suggested or []:
-                for path in found.paths:
-                    photos.remove(data_dir, path)
-            raise
+            reads.append((part, _read_part(conn, extractor, part, job_id, budget, kept)))
+        except (ExtractionFailedError, model_budget.BudgetExceededError) as exc:
+            if not any(read.outcome == 'ok' for _, read in reads):
+                raise
+            if isinstance(exc, ExtractionFailedError) and exc.kind == 'auth':
+                # The draft says it plainly; whoever runs the server needs the setting (#477).
+                log.warning('import %s: model call refused part-way: %s', job_id, exc.for_server)
+            # Some parts are read and paid for: keep them, and say which pages were not.
+            stopped = (
+                f'Pages {part.first}–{parts[-1].last} were not read: {str(exc).rstrip(".")}. '
+                'Reading the import again reads all of it.'
+            )
+            break
+    read = _join(reads, stopped)
+    # Matched and suggested before the transaction (it reads the catalogue), then each draft's step inputs asked
+    # of the same model (#484): what it answers only adds to the rules' suggestions, and its failure loses nothing.
+    drafts = [prepare_draft(conn, job.id, draft) for draft in read.drafts]
+    if kept is not None:
+        kept.check_running()  # a reading stopped meanwhile asks nothing more, at a cost
+    drafts = [_with_step_inputs(conn, extractor, draft, job.id, budget, kept) for draft in drafts]
+    # Cut before the transaction (the PDF worker may take a while); deleted again if nothing comes to own them.
+    suggested = _suggested_photos(document, read, data_dir, job_id)
+    try:
+        return _store(
+            conn, data_dir, job, read, drafts, before=before, has_draft=has_draft, suggested=suggested,
+            reading=kept is not None,
+        )  # fmt: skip
+    except BaseException:
+        for found in suggested or []:
+            for path in found.paths:
+                photos.remove(data_dir, path)
+        raise
 
 
 # How long cutting the photos of one reading may go on (each PDF worker run has its own limit, a page needs
@@ -639,13 +743,20 @@ def charged_call[Read](
     job_id: str | None,
     budget: model_budget.Budget | None,
     read: Callable[[ModelReply], tuple[Read, Outcome]],
+    kept: KeptReplies | None = None,
 ) -> tuple[ModelReply, Read, Outcome]:
     """Send one document, its worst case reserved first for a paid model and settled after; the reply, and what `read`
     makes of it, with the outcome the ledger records.
 
     Every call to a model goes through here, whatever it asks. `tokens` is the exact input, counted for a paid model
     and None for a local one. Hold the extraction slot (`one_at_a_time`) around it.
+
+    With `kept` (#360), the reply is kept the moment it arrives, before `read` parses it; and a reply kept for this very
+    request is read instead of sending it, with nothing reserved or charged (`tokens` is then not needed).
     """
+    if kept is not None and (reply := kept.get(extractor, document)) is not None:
+        found, outcome = read(reply)
+        return reply, found, outcome
     usage_id = None
     if not extractor.local:
         if budget is None or tokens is None:
@@ -668,6 +779,11 @@ def charged_call[Read](
             model_budget.settle(conn, usage_id, cost_microusd=None, input_tokens=None, output_tokens=None,
                                 outcome='error')  # fmt: skip
         raise
+    if kept is not None:
+        try:
+            kept.put(extractor, document, reply)
+        except Exception:  # noqa: BLE001 - keeping it is for a retry: the reply, paid for, is read all the same
+            log.exception('a model reply could not be kept for trying again')
     found, outcome = read(reply)
     if usage_id is not None:
         model_budget.settle(
@@ -683,6 +799,7 @@ def _with_step_inputs(
     draft: dict[str, Any],
     job_id: str,
     budget: model_budget.Budget | None,
+    kept: KeptReplies | None = None,
 ) -> dict[str, Any]:
     """The draft with what the model reads each step to use set beside the rules' suggestions (#484), in one more call
     over the draft read; the draft as it was if there is nothing to ask, or the call or its reply fails.
@@ -706,9 +823,10 @@ def _with_step_inputs(
 
     try:
         extractor.check(document)
-        tokens = None if extractor.local else extractor.count_input_tokens(document)  # type: ignore[attr-defined]
+        known = kept is not None and kept.get(extractor, document) is not None  # read again: nothing is counted
+        tokens = None if extractor.local or known else extractor.count_input_tokens(document)  # type: ignore[attr-defined]
         reply, uses, outcome = charged_call(
-            conn, extractor, document, tokens=tokens, job_id=job_id, budget=budget, read=on_reply
+            conn, extractor, document, tokens=tokens, job_id=job_id, budget=budget, read=on_reply, kept=kept
         )
     except (
         DocumentRefusedError,
@@ -738,7 +856,12 @@ def _with_step_inputs(
 
 
 def _read_part(
-    conn: sqlite3.Connection, extractor: Extractor, part: Part, job_id: str, budget: model_budget.Budget | None
+    conn: sqlite3.Connection,
+    extractor: Extractor,
+    part: Part,
+    job_id: str,
+    budget: model_budget.Budget | None,
+    kept: KeptReplies | None = None,
 ) -> ReadReply:
     """Send one part of an import; what its reply leaves."""
 
@@ -749,7 +872,7 @@ def _read_part(
         return dataclasses.replace(read, read_by=(by,) * len(read.drafts)), read.outcome
 
     reply, read, _ = charged_call(
-        conn, extractor, part.document, tokens=part.tokens, job_id=job_id, budget=budget, read=on_reply
+        conn, extractor, part.document, tokens=part.tokens, job_id=job_id, budget=budget, read=on_reply, kept=kept
     )
     # Never the content: only what identifies the call.
     log.info(
@@ -940,6 +1063,7 @@ def _store(
     before: tuple[Any, ...],
     has_draft: bool,
     suggested: list[Suggested] | None = None,
+    reading: bool = False,
 ) -> Extracted:
     """Store what a reply left on the job (and new siblings), the model's outcome noted on each, in one transaction.
 
@@ -948,7 +1072,8 @@ def _store(
     Only a reply with recipes replaces anything: one that found none, was refused, cut off or unreadable leaves a
     job's draft, with who read it (#462), and its siblings as they were, and only says why. A recipe already saved
     from a sibling is skipped.
-    ChangedError, storing nothing, if the job changed while the model read it.
+    ChangedError, storing nothing, if the job changed while the model read it. With `reading` (a background job, #360),
+    its reading is marked done in the same transaction, and ReadingStoppedError, storing nothing, if it was stopped.
 
     `suggested` holds the photos already stored for each draft, or None to leave suggestions alone: each job stored is
     offered its own, those it was offered before deleted, and any for a draft skipped deleted too. Its step photos go
@@ -960,6 +1085,8 @@ def _store(
     unused: list[str] = []
     existing = imports_repo.saved_recipe_names(conn)
     with db.transaction(conn):
+        if reading:
+            imports_repo.finish_reading(conn, job.id)
         if imports_repo.draft_state(conn, job.id) != before:
             raise ChangedError(f'import {job.id} changed while the model read it; its reading was not stored')
         if read.outcome != 'ok':

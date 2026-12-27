@@ -14,6 +14,7 @@ import pytest
 from flows import EGG, FLOUR, form_line, get, post, review_body
 from model_fakes import OnlyReader
 from PIL import Image
+from reading import read as read_import
 
 from recipeasy.domain import step_input_reading
 from recipeasy.providers.ollama import OllamaExtractor
@@ -102,7 +103,7 @@ def test_a_hebrew_scan_read_on_this_pc_saves_as_the_english_recipe_with_its_own_
     assert job['extraction']['local'] is True
 
     assert job['read_by'] is None
-    read = post(client, f'/api/imports/{job["id"]}/extract?reader=anthropic', None, status=200)
+    read = read_import(client, f'/api/imports/{job["id"]}/extract?reader=anthropic')
     draft = read['draft']
     # Each model for what it did (#462): the one read the scan, the other translated it.
     assert read['read_by'] == {'provider': 'ollama', 'model': 'invented-eyes', 'translated_by': ['invented-words']}

@@ -19,6 +19,7 @@ from recipeasy.domain.errors import (
     DeletionChangedError,
     IdTakenError,
     ImportChangedError,
+    ImportReadingError,
     InvalidFieldError,
     NotFoundError,
     RevisionChangedError,
@@ -218,6 +219,10 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(ImportChangedError)
     async def _import_changed(request: Request, exc: ImportChangedError) -> JSONResponse:
         return JSONResponse(status_code=409, content={'detail': str(exc), 'code': 'import_changed'})
+
+    @app.exception_handler(ImportReadingError)
+    async def _import_reading(request: Request, exc: ImportReadingError) -> JSONResponse:
+        return JSONResponse(status_code=409, content={'detail': str(exc), 'code': 'import_reading'})
 
     @app.exception_handler(DeletionChangedError)
     async def _deletion_changed(request: Request, exc: DeletionChangedError) -> JSONResponse:

@@ -36,7 +36,7 @@ from recipeasy.domain import draft as draft_schema
 from recipeasy.domain import model_draft, schema_org
 from recipeasy.domain.draft import MAX_IMPORT_STEP_PHOTOS, NOT_STORED, Draft, DraftLine
 from recipeasy.domain.errors import InvalidFieldError, NotFoundError
-from recipeasy.domain.extractor import model_names
+from recipeasy.domain.extractor import Extractor, model_names
 from recipeasy.domain.html_text import page_text
 from recipeasy.domain.ingredient_parser import assumed_parts
 from recipeasy.domain.limits import MAX_URL
@@ -45,7 +45,7 @@ from recipeasy.domain.recipe import MAX_STEP_PHOTOS
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories import settings as settings_repo
 from recipeasy.repositories.imports import ImportJob, ImportStepPhoto
-from recipeasy.services import import_capture, model_budget, model_extraction
+from recipeasy.services import import_capture, model_budget, model_extraction, reading_jobs
 from recipeasy.services.import_capture import (  # noqa: F401 - re-exported: the reasons tests and the web read
     NO_RECIPE_DATA,
     NO_RECIPE_DATA_READ,
@@ -145,6 +145,43 @@ class ExtractionOut(BaseModel):
     )
 
 
+class ReadingOut(BaseModel):
+    """A model's reading of the import, run as a background job (#360): poll `GET .../reading` while it goes on."""
+
+    state: Literal['queued', 'running', 'done', 'failed'] | None = Field(
+        description='`queued` and `running`: it goes on, and the import cannot be changed meanwhile (409 '
+        '`import_reading`); `done`: what it read is stored (`model_outcome` says what that was); `failed`: see '
+        '`error`. '
+        'Null if no reading was run this way'
+    )
+    provider: Literal['anthropic', 'ollama'] | None = Field(description='The reader it was asked of')
+    error: str | None = Field(description='Why it failed, in plain words; null unless failed')
+    error_code: str | None = Field(
+        description='What failed, as the read request would have answered: `over_budget`, `over_import_cap`, '
+        '`document_refused`, `model_unreachable`, `model_auth`, `model_failed`, `model_busy`, `extraction_running`, '
+        '`interrupted` (the server stopped), `changed`, `has_draft`, `failed` (a fault on the server), ...'
+    )
+    started_at: str | None
+    finished_at: str | None = Field(description='Null while it goes on')
+    reply_kept: bool = Field(
+        description="A reply had arrived before it failed: trying again reads it again, and doesn't send the "
+        'original again for it. False: trying again sends a new request, with its likely cost'
+    )
+
+    @classmethod
+    def from_domain(cls, reading: imports_repo.Reading) -> 'ReadingOut':
+        """Describe a stored reading."""
+        return cls(
+            state=reading.state,
+            provider=reading.provider,
+            error=reading.error,
+            error_code=reading.error_code,
+            started_at=reading.started_at,
+            finished_at=reading.finished_at,
+            reply_kept=reading.reply_kept and reading.state == 'failed',
+        )
+
+
 class ReadByOut(BaseModel):
     """Who read an import's draft (#462): the model that was used, whatever is chosen in Settings now."""
 
@@ -216,6 +253,7 @@ class ImportJobOut(BaseModel):
         'reading (`model_outcome` is then `ok`)'
     )
     extraction: ExtractionOut
+    reading: ReadingOut = Field(description='The last reading run as a background job (#360)')
     offered_recipes: list[OfferedRecipeOut] = Field(
         default_factory=list, description="The title of each recipe or import the draft's lines are offered"
     )
@@ -276,6 +314,7 @@ class ImportJobOut(BaseModel):
                 translated_by=list(job.read_by.translated_by),
             ),
             extraction=extraction,
+            reading=ReadingOut.from_domain(job.reading),
             offered_recipes=offered or [],
             photo_url=None if job.photo is None else f'/api/imports/{job.id}/photo?v={photo_version(job.photo)}',
             suggested_photo_url=None
@@ -290,7 +329,7 @@ def _extraction(request: Request, conn: Connection, job_id: str) -> ExtractionOu
     default = request.app.state.readers.describe(conn)
     if default is None:
         return ExtractionOut(state='off', provider=None, model=None, local=None, translate=None)
-    running = request.app.state.extraction.job_id == job_id
+    running = request.app.state.extraction.job_id == job_id or imports_repo.get_reading(conn, job_id).going_on
     return ExtractionOut(
         state='running' if running else 'available',
         provider=default.provider,
@@ -462,22 +501,21 @@ def create_import_from_text(request: Request, conn: Connection, data_dir: DataDi
 # ---- model extraction (#45) ----
 
 _EXTRACT_ERRORS = {
-    404: {'model': ErrorMessage, 'description': 'No such import, or its original is gone'},
+    404: {'model': ErrorMessage, 'description': 'No such import'},
     409: {
-        'model': CodedMessage,
-        'description': '`extraction_running`: another extraction is running; `has_draft`: the import has a draft '
-        'and `replace` was not set; `is_sibling`: it was found in another import, read that one again; `changed`: '
-        'it was edited while the model read it, and the reading was not stored; no code: the import is saved, or '
-        'holds a draft from a newer Recipeasy',
+        'model': CodedMessage | ErrorMessage,
+        'description': '`extraction_running`: a reading is running, of this import or another; `has_draft`: the import '
+        'has a draft and `replace` was not set; `is_sibling`: it was found in another import, read that one again; no '
+        'code: the import is saved, or holds a draft from a newer Recipeasy',
     },
-    422: {
-        'model': CodedMessage,
-        'description': '`document_refused`: the provider will not take this original; `over_import_cap`: reading it '
-        'could cost more, or send more tokens, than one import may',
+    502: {'model': CodedMessage, 'description': '`model_failed`: the reader is not set up; nothing was sent'},
+    503: {'model': CodedMessage, 'description': '`extraction_off`'},
+}
+_RETRY_ERRORS = _EXTRACT_ERRORS | {
+    409: {
+        'model': CodedMessage | ErrorMessage,
+        'description': '`not_failed`: the last reading did not fail; else as `POST .../extract`',
     },
-    402: {'model': CodedMessage, 'description': "`over_budget`: it could pass this month's cap; nothing was sent"},
-    502: {'model': CodedMessage, 'description': '`model_unreachable`, `model_auth` or `model_failed`; nothing changed'},
-    503: {'model': CodedMessage, 'description': '`extraction_off`, or `model_busy` (with Retry-After)'},
 }
 
 
@@ -514,42 +552,70 @@ def estimate_extraction(
     )
 
 
-@router.post('/{job_id}/extract', dependencies=[Owner], responses=_EXTRACT_ERRORS)
+@router.post('/{job_id}/extract', dependencies=[Owner], status_code=202, responses=_EXTRACT_ERRORS)
 def extract_import(
     request: Request,
     conn: Connection,
-    data_dir: DataDir,
     job_id: str,
     reader: ReaderNamed,
     replace: bool = False,
-) -> ImportJobOut:
-    """Have a model read the import's original, and store what it read as the draft (#45).
+) -> ReadingOut:
+    """Start a model reading the import's original, to store what it read as the draft (#45); 202 at once (#360).
 
-    The model is `reader`; if it fails, no other is tried.
+    The model is `reader`; if it fails, no other is tried. The reading runs in the background, one at a time on this
+    server: poll `GET .../reading` until it is `done` or `failed`, then read the import. Meanwhile the import cannot be
+    edited, saved or discarded (409 `import_reading`). What it may not start for is answered at once, with nothing
+    sent; what fails once it runs (the cost caps, the provider) is the reading's `error`, with its `error_code`.
 
-    Runs only when asked, one at a time on this server, inside the request. What is sent is the original exactly: a
-    photo as stored (metadata already stripped), a PDF as uploaded (its own metadata included), a page's readable text
-    (never its markup), or the typed text; nothing else. The model only transcribes; the draft is read from its reply by
-    our own parser, matcher and rules, every field at most medium. Several recipes in one original give one import each,
-    sharing it (`extracted_from`). Model output that fails validation is kept as `draft_raw`. A failed call leaves the
-    import as it was. `replace` must be set to overwrite a draft; a reading that finds recipes then also discards the
-    other imports an earlier extraction made from it that are still in review, and skips recipes already saved from
-    them. A reading that finds none keeps the draft, and says why in `draft_problem`.
+    What is sent is the original exactly: a photo as stored (metadata already stripped), a PDF as uploaded (its own
+    metadata included), a page's readable text (never its markup), or the typed text; nothing else. The model only
+    transcribes; the draft is read from its reply by our own parser, matcher and rules, every field at most medium.
+    Several recipes in one original give one import each, sharing it (`extracted_from`). Model output that fails
+    validation is kept as `draft_raw`. A failed reading leaves the import as it was. `replace` must be set to overwrite
+    a draft; a reading that finds recipes then also discards the other imports an earlier extraction made from it that
+    are still in review, and skips recipes already saved from them. A reading that finds none keeps the draft, and says
+    why in `draft_problem`.
     """
     extractor = reader_for(request, conn, reader)
+    return _start_reading(request, conn, job_id, extractor, replace=replace, retry=False)
+
+
+@router.post('/{job_id}/extract/retry', dependencies=[Owner], status_code=202, responses=_RETRY_ERRORS)
+def retry_extraction(request: Request, conn: Connection, job_id: str) -> ReadingOut:
+    """Try a failed reading again (#360): with the same reader and `replace` as it was asked; 202 at once.
+
+    A reply that had arrived before it failed (`reply_kept`) is read again, and nothing is sent or charged for it;
+    else the original is sent again, at its likely cost (`GET .../extract/estimate`). 409 `not_failed` if the last
+    reading did not fail.
+    """
+    reading = imports_repo.get_reading(conn, job_id)
+    if reading.state != 'failed' or reading.provider is None:
+        raise CodedError(409, 'not_failed', f'the last reading of import {job_id} did not fail; nothing to try again')
+    extractor = reader_for(request, conn, reading.provider)
+    return _start_reading(request, conn, job_id, extractor, replace=reading.replace, retry=True)
+
+
+def _start_reading(
+    request: Request, conn: Connection, job_id: str, extractor: Extractor, *, replace: bool, retry: bool
+) -> ReadingOut:
     try:
         with model_call_errors():
-            model_extraction.extract_job(
-                conn, data_dir, job_id, extractor, slot=request.app.state.extraction, replace=replace,
-                budget=request.app.state.budget,
-            )  # fmt: skip
+            started = request.app.state.readings.start(
+                conn, job_id, extractor, replace=replace, budget=request.app.state.budget, retry=retry
+            )
+    except reading_jobs.NotFailedError as exc:
+        raise CodedError(409, 'not_failed', str(exc)) from exc
     except model_extraction.HasDraftError as exc:
         raise CodedError(409, 'has_draft', str(exc)) from exc
     except model_extraction.SiblingError as exc:
         raise CodedError(409, 'is_sibling', str(exc)) from exc
-    except model_extraction.ChangedError as exc:
-        raise CodedError(409, 'changed', str(exc)) from exc
-    return _job_out(request, conn, job_id)
+    return ReadingOut.from_domain(started)
+
+
+@router.get('/{job_id}/reading', dependencies=[Owner], responses=NOT_FOUND)
+def get_import_reading(conn: Connection, job_id: str) -> ReadingOut:
+    """The state of the import's reading (#360), to poll while it goes on: a few columns, nothing worked out."""
+    return ReadingOut.from_domain(imports_repo.get_reading(conn, job_id))
 
 
 # ---- review ----

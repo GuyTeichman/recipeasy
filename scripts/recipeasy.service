@@ -24,8 +24,10 @@ WorkingDirectory=@REPO@
 ExecStart=@REPO@/backend/.venv/bin/recipeasy
 Restart=on-failure
 RestartSec=5
-# The server stops cleanly on SIGTERM (the nightly backup's lock is released by the OS either way).
-TimeoutStopSec=30
+# The server stops cleanly on SIGTERM: it waits up to 10 s for open requests, 20 s for a model reading (#360) and
+# 60 s for a backup in progress (main.STOP_WAITS_S), so the kill comes only past all three. The backup's lock is
+# released by the OS either way.
+TimeoutStopSec=120
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=full
