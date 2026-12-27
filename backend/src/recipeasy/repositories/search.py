@@ -37,11 +37,12 @@ from recipeasy.domain.catalogue import Tag
 from recipeasy.domain.derived_tags import TAG_KEYS, DerivedTags
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.resolved import Problem
-from recipeasy.domain.search import COLUMN_WEIGHTS, match_expression, matched_alias, normalise
+from recipeasy.domain.search import COLUMN_WEIGHTS, match_expression, matched_alias, normalise, terms
+from recipeasy.domain.spelling import suggested_terms
 from recipeasy.repositories.recipes import aliases_of
 from recipeasy.repositories.resolved import stored_derived_tags
 
-__all__ = ['Filters', 'SearchHit', 'rebuild_index', 'search']
+__all__ = ['Filters', 'SearchHit', 'rebuild_index', 'search', 'suggestion']
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -204,6 +205,39 @@ def search(conn: sqlite3.Connection, query: str, filters: Filters = Filters()) -
         )
         for row in rows
     ]
+
+
+# The index's own word list (FTS5's fts5vocab, one row per word and column), made per connection in its temp schema
+# so the database file is not changed. 'col' rows say how many rows hold the word in each column.
+_VOCABULARY = 'CREATE VIRTUAL TABLE IF NOT EXISTS temp.resolved_vocab USING fts5vocab(main, resolved_fts, col)'
+# The columns whose words are names (titles, aliases, variant names, tags, ingredients): what a typo is put right to.
+_NAME_COLUMNS = ('search_title', 'search_tags', 'search_ingredients')
+
+
+def suggestion(conn: sqlite3.Connection, query: str, filters: Filters = Filters()) -> str | None:
+    """`query` with its typos put right from the library's names (#392), if that finds something; else None.
+
+    A word no indexed word starts with is replaced by the closest name (`domain.spelling`); words that find
+    something stay. None when every word already finds something, when a word cannot be put right, or when the
+    query put right would still find nothing with `filters`. Raises InvalidFieldError as `search` does.
+    """
+    words = terms(query)
+    conn.execute(_VOCABULARY)
+    with db.read_snapshot(conn):
+        _check(conn, filters)
+        if not words:
+            return None
+        known: set[str] = set()
+        names: dict[str, int] = {}
+        for row in conn.execute('SELECT term, col, doc FROM temp.resolved_vocab'):
+            known.add(row['term'])
+            if row['col'] in _NAME_COLUMNS:
+                names[row['term']] = names.get(row['term'], 0) + row['doc']
+        corrected = suggested_terms(words, sorted(known), names)
+        if corrected is None:
+            return None
+        suggested = ' '.join(corrected)
+        return suggested if search(conn, suggested, filters) else None
 
 
 def _check(conn: sqlite3.Connection, filters: Filters) -> None:

@@ -98,12 +98,14 @@ import type {
   ScaledRecipeOut,
   SearchHitOut,
   SearchRecipesParams,
+  SearchSuggestionOut,
   SessionOut,
   SetRecipeRegionParams,
   ShelfLayoutSetting,
   ShoppingListView,
   SignInIn,
   StepPhotoPatch,
+  SuggestSearchParams,
   TagIn,
   TagMergeIn,
   TagMergedOut,
@@ -8263,6 +8265,192 @@ export function useSearchRecipes<
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof searchRecipes>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getSuggestSearchUrl = (params?: SuggestSearchParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = [
+      'tag',
+      'exclude_tag',
+      'derived',
+      'ingredient',
+      'exclude_ingredient',
+      'category',
+      'exclude_category',
+    ];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? 'null' : String(v));
+      });
+      return;
+    }
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/search/suggestion?${stringifiedParams}`
+    : `/api/search/suggestion`;
+};
+
+/**
+ * Did you mean: the query with each word that finds nothing replaced by the closest word of the library.
+ *
+ * Takes the same words and filters as search. 422 for an id that names nothing.
+ * @summary Suggest Search
+ */
+export const suggestSearch = async (
+  params?: SuggestSearchParams,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<SearchSuggestionOut> => {
+  return apiFetch<SearchSuggestionOut>(getSuggestSearchUrl(params), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getSuggestSearchQueryKey = (params?: SuggestSearchParams) => {
+  const queryKey = [`/api/search/suggestion`, ...(params ? [params] : [])] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof suggestSearch>>,
+    ErrorType<HTTPValidationError>
+  >;
+};
+
+export const getSuggestSearchQueryOptions = <
+  TData = Awaited<ReturnType<typeof suggestSearch>>,
+  TError = ErrorType<HTTPValidationError>,
+>(
+  params?: SuggestSearchParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof suggestSearch>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getSuggestSearchQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof suggestSearch>>> = ({ signal }) =>
+    suggestSearch(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof suggestSearch>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof suggestSearch>>, TError> };
+};
+
+export type SuggestSearchQueryResult = NonNullable<Awaited<ReturnType<typeof suggestSearch>>>;
+export type SuggestSearchQueryError = ErrorType<HTTPValidationError>;
+
+/**
+ * Did you mean: the query with each word that finds nothing replaced by the closest word of the library.
+ *
+ * Takes the same words and filters as search. 422 for an id that names nothing.
+ * @summary Suggest Search
+ */
+export function useSuggestSearch<
+  TData = Awaited<ReturnType<typeof suggestSearch>>,
+  TError = ErrorType<HTTPValidationError>,
+>(
+  params: undefined | SuggestSearchParams,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof suggestSearch>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof suggestSearch>>,
+          TError,
+          Awaited<ReturnType<typeof suggestSearch>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof suggestSearch>>, TError>;
+};
+/**
+ * Did you mean: the query with each word that finds nothing replaced by the closest word of the library.
+ *
+ * Takes the same words and filters as search. 422 for an id that names nothing.
+ * @summary Suggest Search
+ */
+export function useSuggestSearch<
+  TData = Awaited<ReturnType<typeof suggestSearch>>,
+  TError = ErrorType<HTTPValidationError>,
+>(
+  params?: SuggestSearchParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof suggestSearch>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof suggestSearch>>,
+          TError,
+          Awaited<ReturnType<typeof suggestSearch>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof suggestSearch>>, TError>;
+};
+/**
+ * Did you mean: the query with each word that finds nothing replaced by the closest word of the library.
+ *
+ * Takes the same words and filters as search. 422 for an id that names nothing.
+ * @summary Suggest Search
+ */
+export function useSuggestSearch<
+  TData = Awaited<ReturnType<typeof suggestSearch>>,
+  TError = ErrorType<HTTPValidationError>,
+>(
+  params?: SuggestSearchParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof suggestSearch>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof suggestSearch>>, TError>;
+};
+/**
+ * Did you mean: the query with each word that finds nothing replaced by the closest word of the library.
+ *
+ * Takes the same words and filters as search. 422 for an id that names nothing.
+ * @summary Suggest Search
+ */
+export function useSuggestSearch<
+  TData = Awaited<ReturnType<typeof suggestSearch>>,
+  TError = ErrorType<HTTPValidationError>,
+>(
+  params?: SuggestSearchParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof suggestSearch>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof suggestSearch>>, TError>;
+} {
+  const queryOptions = getSuggestSearchQueryOptions(params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof suggestSearch>>, TError>;
   };
 
   return withQueryKey(query, queryOptions.queryKey);
