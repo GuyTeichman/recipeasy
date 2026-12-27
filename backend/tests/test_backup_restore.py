@@ -746,6 +746,10 @@ def test_a_snapshot_from_an_older_recipeasy_is_upgraded_on_restore(tmp_path):
     assert result.counts == {'recipes': 0, 'variants': 0, 'photos': 0, 'originals': 0}
     restored = db.connect(tmp_path / 'restored' / 'recipeasy.db')
     assert db.schema_version(restored) == len(db.load_migrations())
+    # Every migration's checksum is recorded (#371), the 13 the snapshot had run included, from the files as they are.
+    checksums = dict(restored.execute('SELECT version, checksum FROM schema_version').fetchall())
+    files = {int(path.name[:4]): path.read_bytes().replace(b'\r\n', b'\n') for path in db.MIGRATIONS_DIR.glob('*.sql')}
+    assert checksums == {version: hashlib.sha256(text).hexdigest() for version, text in files.items()}
     restored.close()
 
 

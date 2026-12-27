@@ -74,7 +74,9 @@ public, the author's recipes are not.
    that changes what stored data means ships an export upgrade step in the same PR, and one that
    seeds the catalogue a seed catch-up step; a tightened save rule or name key must still import
    data that was valid before ([`docs/export-format.md`](docs/export-format.md), *Versions*). The
-   frozen fixtures in `backend/tests/fixtures/export/` are never edited.
+   frozen fixtures in `backend/tests/fixtures/export/` are never edited, and neither is a migration
+   that has shipped: write a new one (the runner keeps each applied migration's checksum and logs a
+   warning naming any whose file changed, #371).
 7. **Never claim what the data can't support.** Diet/allergen tags are derived from ingredient
    flags and report the *best case*: what the recipe can be with suitable products (dark chocolate
    can be dairy free, so its `dairy` is *no*). Checking that a particular brand is suitable is the

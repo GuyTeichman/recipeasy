@@ -55,6 +55,15 @@ environment.
 In `web/src/`, `pages/` holds the routes and each other folder one feature: its components and, in plain `.ts` files, the
 logic they are tested through. `recipe-form/` is shared by the recipe, variant, draft and import review pages.
 
+### Migrations
+
+`db/migrations/NNNN_name.sql`, numbered one past the highest, each run once at start-up in its own transaction with its
+row in `schema_version` (the rules are in `db/__init__.py`). That row keeps the file's checksum (#371): SHA-256 of its
+text with LF line endings and no BOM, so a Windows and a Linux checkout agree. At every open the runner compares each
+applied migration's file with it and logs a warning naming any that changed, with what to do; the start goes on,
+because what ran is in the database already. A shipped migration is never edited: the change goes in a new one. Rows
+applied before the column existed (migration 0035) get the checksum of their file as it was on the first start after.
+
 ## Adding a field to a recipe
 
 A recipe has one meaning and several forms, each for its own reason, so a new field visits all of these. Extra yields
