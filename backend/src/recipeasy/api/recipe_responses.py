@@ -2,7 +2,7 @@
 
 import math
 from dataclasses import replace
-from typing import Literal
+from typing import Literal, overload
 
 from pydantic import BaseModel, Field
 
@@ -84,6 +84,10 @@ class LineOut(BaseModel):
     )
 
 
+@overload
+def _significant(value: float) -> float: ...
+@overload
+def _significant(value: float | None) -> float | None: ...
 def _significant(value: float | None) -> float | None:
     """`value` to 10 significant digits, so float noise (0.37499999999999994) reads as meant (0.375).
 
@@ -265,7 +269,8 @@ class RecipeOut(RecipeSummaryOut):
                     quantity_text=line.quantity_text,
                     quantity=line.quantity if line.scaled_by == 1 else _significant(line.quantity),
                     unit=line.unit,
-                    item_size=line.item_size,
+                    # The domain line holds its size as text; the response, as the ItemSize it names.
+                    item_size=None if line.item_size is None else ItemSize(line.item_size),
                     ingredient_id=line.ingredient_id,
                     ingredient_name=line.ingredient_name,
                     sub_recipe_id=line.sub_recipe_id,

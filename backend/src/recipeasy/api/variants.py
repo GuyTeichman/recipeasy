@@ -22,7 +22,7 @@ Its own source (#286) is a column too: who or where the variant comes from, besi
 
 import uuid
 from collections.abc import Sequence
-from typing import Annotated, Literal, TypedDict
+from typing import Annotated, Any, Literal, TypedDict, overload
 
 from fastapi import APIRouter, Query, Response
 from fastapi.responses import FileResponse
@@ -116,6 +116,7 @@ class VariantOut(BaseModel):
     @classmethod
     def from_domain(cls, variant: Variant) -> 'VariantOut':
         """Describe a domain variant."""
+        assert variant.created_at is not None and variant.updated_at is not None  # a stored one: the database sets both
         return cls(
             id=variant.id,
             base_recipe_id=variant.base_recipe_id,
@@ -162,6 +163,10 @@ class VariantPhotoOut(BaseModel):
     photo_url: str = Field(description=PHOTO_URL_DESCRIPTION)
 
 
+@overload
+def variant_photo_url(recipe_id: str, variant_id: str, stored: str) -> str: ...
+@overload
+def variant_photo_url(recipe_id: str, variant_id: str, stored: str | None) -> str | None: ...
 def variant_photo_url(recipe_id: str, variant_id: str, stored: str | None) -> str | None:
     """Where to GET a variant's own photo, versioned by its stored name; None without one."""
     if stored is None:
@@ -441,8 +446,9 @@ def view_variant(
         # Resolved again for the variant's own level only: the scaled tree does not carry stale operations.
         stale = variant_review.broken_operations(conn, variant)
     own = variant_photo_url(recipe_id, variant.id, variant.photo)
+    fields: dict[str, Any] = dict(view) | {'photo_url': own or view.photo_url}  # the view's, with the variant's photo
     return VariantView(
-        **(dict(view) | {'photo_url': own or view.photo_url}),
+        **fields,
         photo_is_base=own is None and view.photo_url is not None,
         variant=VariantRef(id=variant.id, name=variant.name, status=variant.status, source=variant.source),
         stale_operations=[

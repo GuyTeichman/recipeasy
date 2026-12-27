@@ -403,7 +403,7 @@ def _read_step(
                 continue
             line: IngredientLine | None = lines[input_id]
         else:
-            input_id = step_ids.get(portion.get('step'))  # type: ignore[arg-type]
+            input_id = step_ids.get(portion.get('step'))
             if input_id is None or input_id not in input_steps:
                 continue
             line = None

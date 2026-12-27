@@ -205,7 +205,9 @@ def _to_srgb(image: Image.Image, icc_profile: bytes | None, mode: str) -> Image.
     if icc_profile and ImageCms is not None:
         try:
             source = ImageCms.ImageCmsProfile(io.BytesIO(icc_profile))
-            return ImageCms.profileToProfile(image, source, ImageCms.createProfile('sRGB'), outputMode=mode)
+            converted = ImageCms.profileToProfile(image, source, ImageCms.createProfile('sRGB'), outputMode=mode)
+            assert converted is not None  # None only when converted in place, which this does not ask for
+            return converted
         except (ImageCms.PyCMSError, OSError, ValueError, TypeError):
             # An unreadable profile, or one that does not fit the pixels: keep the pixels as they are.
             log.info('dropping an unusable colour profile', exc_info=True)

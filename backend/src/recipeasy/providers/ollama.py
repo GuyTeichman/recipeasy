@@ -28,7 +28,13 @@ import httpx
 
 from recipeasy.config import is_cloud_model
 from recipeasy.domain import local_reading, model_draft
-from recipeasy.domain.extractor import DocumentRefusedError, ExtractionFailedError, ModelDocument, ModelReply
+from recipeasy.domain.extractor import (
+    DocumentRefusedError,
+    ExtractionFailedError,
+    ModelDocument,
+    ModelReply,
+    Provider,
+)
 
 MAX_IMAGE_BYTES = 10 * 1024 * 1024  # as a photo upload may be (photos.MAX_PHOTO_BYTES); a larger stored one is refused
 # Ollama's default context is 4 096 tokens on most PCs, and it drops what overflows without an error: ask for enough
@@ -63,7 +69,7 @@ class _Answer:
 class OllamaExtractor:
     """Models on this machine, through Ollama's chat endpoint."""
 
-    provider = 'ollama'
+    provider: Provider = 'ollama'
     local = True
     max_scan_pages = MAX_SCAN_PAGES
 

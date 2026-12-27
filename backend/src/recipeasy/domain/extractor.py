@@ -134,7 +134,7 @@ def cost_microusd(price: Price, input_tokens: int, output_tokens: int) -> int:
 class Extractor(Protocol):
     """A configured model provider."""
 
-    provider: str  # 'anthropic' or 'ollama', as configured
+    provider: Provider  # as configured
     model: str
     local: bool  # runs on this machine: nothing leaves it, and it costs nothing per call
 

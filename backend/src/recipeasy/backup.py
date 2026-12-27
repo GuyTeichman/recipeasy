@@ -280,12 +280,12 @@ def list_snapshots(backup_dir: Path) -> list[str]:
         entries = list(Path(backup_dir).iterdir())
     except OSError:
         return []
-    names = [
-        entry.name
+    keyed = [
+        (key, entry.name)
         for entry in entries
-        if _snapshot_key(entry.name) is not None and entry.is_dir() and (entry / MANIFEST).is_file()
+        if (key := _snapshot_key(entry.name)) is not None and entry.is_dir() and (entry / MANIFEST).is_file()
     ]
-    return sorted(names, key=lambda name: _snapshot_key(name))
+    return [name for _, name in sorted(keyed, key=lambda pair: pair[0])]
 
 
 def _holders(backup_dir: Path, names: Iterable[str], missing: Iterable[str]) -> set[str]:
@@ -994,6 +994,7 @@ class BackupService:
         return result is not None
 
     def _upload(self, snapshot: Path, name: str, *, prune: bool) -> None:
+        assert self.offsite is not None  # called only when an offsite copy is configured
         started = self.clock()
         stored = read_status(self.data_dir).get('offsite')
         remote = dict(stored) if isinstance(stored, dict) else {}

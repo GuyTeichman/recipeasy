@@ -33,7 +33,7 @@ from typing import Any, BinaryIO
 
 from recipeasy import db, photos, starter_tags
 from recipeasy.domain import export_format
-from recipeasy.domain.catalogue import Ingredient, IngredientCategory, ItemWeight, MeasuredAs, Tag
+from recipeasy.domain.catalogue import Ingredient, IngredientCategory, ItemSize, ItemWeight, MeasuredAs, Tag
 from recipeasy.domain.errors import ConflictError, InvalidFieldError
 from recipeasy.domain.export_format import ExportDocument, LineDoc, RecipeDoc, VariantDoc, invalid
 from recipeasy.domain.names import name_key
@@ -295,10 +295,11 @@ def _own_tags(conn: sqlite3.Connection) -> int:
 def _open(file: BinaryIO) -> zipfile.ZipFile:
     """The zip, refused if it is none or lists more entries than any export holds (before its directory is read)."""
     try:
-        end = zipfile._EndRecData(file)  # the end record only; ZipFile reads the whole central directory
-        if end is not None and end[zipfile._ECD_ENTRIES_TOTAL] > MAX_ENTRIES:
+        # zipfile's own reader of the end record, private and so not in its stubs (reportAttributeAccessIssue).
+        end = zipfile._EndRecData(file)  # pyright: ignore[reportAttributeAccessIssue]
+        if end is not None and end[zipfile._ECD_ENTRIES_TOTAL] > MAX_ENTRIES:  # pyright: ignore[reportAttributeAccessIssue]
             raise ImportTooLargeError(f'the file lists more than {MAX_ENTRIES:,} entries; no export holds that many')
-        if end is not None and end[zipfile._ECD_SIZE] > MAX_DIRECTORY_BYTES:
+        if end is not None and end[zipfile._ECD_SIZE] > MAX_DIRECTORY_BYTES:  # pyright: ignore[reportAttributeAccessIssue]
             raise ImportTooLargeError(f'the zip directory is larger than {MAX_DIRECTORY_BYTES:,} bytes')
         file.seek(0)
         archive = zipfile.ZipFile(file)
@@ -487,11 +488,7 @@ def _recipe(
                     temperature_unit=step.temperature_unit,
                     input_line_ids=tuple(i.line_id for i in step.inputs if i.line_id is not None),
                     input_step_ids=tuple(i.from_step_id for i in step.inputs if i.from_step_id is not None),
-                    portions=tuple(
-                        (i.line_id or i.from_step_id, Portion(i.portion_kind, i.portion_value))
-                        for i in step.inputs
-                        if i.portion_kind is not None
-                    ),
+                    portions=tuple(_portion(i) for i in step.inputs if i.portion_kind is not None),
                     photos=tuple(StepPhoto(p.id, p.path, p.caption) for p in step.photos),
                 )
                 for step in doc.steps
@@ -578,6 +575,14 @@ def _infinite(document: Any) -> tuple[str | int, ...] | None:
     return None
 
 
+def _portion(step_input: export_format.StepInputDoc) -> tuple[str, Portion]:
+    """An input's portion, keyed by the line or step it takes."""
+    # The export's own checks: an input names one of a line and a step, and a portion's kind comes with its value.
+    input_id = step_input.line_id or step_input.from_step_id
+    assert input_id is not None and step_input.portion_kind is not None and step_input.portion_value is not None
+    return input_id, Portion(step_input.portion_kind, step_input.portion_value)
+
+
 def _ingredient(doc: export_format.IngredientDoc) -> Ingredient:
     return Ingredient(
         id=doc.id,
@@ -585,8 +590,9 @@ def _ingredient(doc: export_format.IngredientDoc) -> Ingredient:
         category_id=doc.category_id,
         density_g_per_ml=doc.density_g_per_ml,
         density_source=doc.density_source,
-        default_item_size=doc.default_item_size,
-        item_weights={(w.size, w.region): ItemWeight(w.weight_g, w.source) for w in doc.item_weights},
+        # The export holds a size as its text; the domain ingredient, as the ItemSize it names, as when read back.
+        default_item_size=None if doc.default_item_size is None else ItemSize(doc.default_item_size),
+        item_weights={(ItemSize(w.size), w.region): ItemWeight(w.weight_g, w.source) for w in doc.item_weights},
         aliases=tuple(doc.aliases),
         flags={key: value == 'yes' for key, value in doc.flags.items()},
         leavening=doc.leavening,

@@ -53,12 +53,18 @@ from recipeasy.repositories import variants as variants_repo
 MAX_PROBLEM_CHARS = 1000
 
 
+# What the `import_job` table's CHECK constraints allow (migrations 0014 and 0021), so a row read back is one of these.
+JobStatus = Literal['review', 'saved']
+SourceKind = Literal['url', 'file', 'text']
+ModelOutcome = Literal['ok', 'invalid_output', 'no_recipe', 'refused', 'truncated']
+
+
 @dataclass(frozen=True)
 class Duplicate:
     """Another job with the same original bytes or the same final URL."""
 
     id: str
-    status: str
+    status: JobStatus
     recipe_id: str | None
 
 
@@ -78,12 +84,6 @@ class StepPhotoOffer(NamedTuple):
     step: int
     path: str
     best_guess: bool
-
-
-# What the `import_job` table's CHECK constraints allow (migrations 0014 and 0021), so a row read back is one of these.
-JobStatus = Literal['review', 'saved']
-SourceKind = Literal['url', 'file', 'text']
-ModelOutcome = Literal['ok', 'invalid_output', 'no_recipe', 'refused', 'truncated']
 
 
 ReadingState = Literal['queued', 'running', 'done', 'failed']
@@ -163,7 +163,7 @@ class JobSummary:
 def create_job(
     conn: sqlite3.Connection,
     *,
-    source_kind: str,
+    source_kind: SourceKind,
     original_path: str,
     media_type: str,
     size_bytes: int,

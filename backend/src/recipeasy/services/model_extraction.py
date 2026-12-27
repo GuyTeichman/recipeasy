@@ -964,12 +964,13 @@ def _on_whole_pages(read: ReadReply, part: Part) -> ReadReply:
     """The reading with each photo's page counted in the whole PDF, not the part sent; a page past the part, none."""
     if part.first is None or not read.photos:
         return read
-    pages = part.last - part.first + 1 if part.last is not None else 0
+    first = part.first
+    pages = part.last - first + 1 if part.last is not None else 0
 
     def moved(box: PhotoBox | None) -> PhotoBox | None:
         if box is None or box.page is None or box.page > pages:
             return None
-        return dataclasses.replace(box, page=part.first + box.page - 1)
+        return dataclasses.replace(box, page=first + box.page - 1)
 
     step_photos = tuple(
         tuple(dataclasses.replace(photo, box=box) for photo in found if (box := moved(photo.box)) is not None)
@@ -1155,7 +1156,7 @@ def _store(
         for draft in drafts[1:]:
             skip = fold(draft['title'] or '') in saved
             ids.append(None if skip else imports_repo.create_sibling(conn, job.id))
-        if in_place:
+        if in_place and job.draft is not None:  # in place only over a stored draft
             for step, was in zip(drafts[0]['steps'], job.draft['steps'], strict=True):
                 step['photos'] = was['photos']
         for index, draft in enumerate(drafts):
@@ -1171,8 +1172,8 @@ def _store(
                 if other_id is not None and other_id != job_id and other['title']
             ]
             imports_repo.attach_extraction(conn, job_id, model_draft.offer_recipes(draft, existing + siblings))
-            if read.notes[index] is not None:
-                imports_repo.note_problem(conn, job_id, read.notes[index])
+            if (note := read.notes[index]) is not None:
+                imports_repo.note_problem(conn, job_id, note)
             imports_repo.record_model_outcome(conn, job_id, read.outcome)
             imports_repo.set_read_by(conn, job_id, read.read_by[index])
             if suggested is not None:

@@ -118,8 +118,11 @@ def _amount_users(conn: sqlite3.Connection, recipe_id: str, what: str) -> list[_
         _refuse_unread(patch, [recipe_id], what)
         for ref in patch.refs:
             # A sub-recipe sits only in a line body (`patch.REFERENCES`).
-            in_body = isinstance(ref.operation, AddLine | ReplaceLine)
-            if ref.kind == 'sub_recipe' and ref.target_id == recipe_id and in_body:
+            if (
+                ref.kind == 'sub_recipe'
+                and ref.target_id == recipe_id
+                and isinstance(ref.operation, AddLine | ReplaceLine)
+            ):
                 line = ref.operation.line
                 users.append(_AmountUser(_in_variant(patch), True, line.quantity, line.unit, None))
     # A switch of a stored line taking the recipe asks for that line's amount, of the variant switched to.

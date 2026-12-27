@@ -11,7 +11,7 @@ import logging
 import sqlite3
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any, BinaryIO
+from typing import Any, BinaryIO, NotRequired, TypedDict, Unpack
 
 from recipeasy import fetcher, imports, photos
 from recipeasy.domain import draft as draft_schema
@@ -24,7 +24,7 @@ from recipeasy.domain.page_photo import page_photo
 from recipeasy.fetcher import FetchedPage, FetchError
 from recipeasy.repositories import catalogue as catalogue_repo
 from recipeasy.repositories import imports as imports_repo
-from recipeasy.repositories.imports import ImportJob
+from recipeasy.repositories.imports import ImportJob, SourceKind
 from recipeasy.services import photo_suggestion
 
 log = logging.getLogger(__name__)
@@ -228,7 +228,18 @@ def capture_text(conn: sqlite3.Connection, data_dir: Path, text: str) -> str:
     return job_id
 
 
-def _store(conn: sqlite3.Connection, data_dir: Path, original: imports.PreparedOriginal, **source: str | None) -> str:
+class _Source(TypedDict):
+    """Where an original came from, as its job stores it."""
+
+    source_kind: SourceKind
+    source_url: NotRequired[str | None]
+    final_url: NotRequired[str | None]
+    original_name: NotRequired[str | None]
+
+
+def _store(
+    conn: sqlite3.Connection, data_dir: Path, original: imports.PreparedOriginal, **source: Unpack[_Source]
+) -> str:
     """Write the original, then insert its job and return its id; the file is deleted again if the insert fails."""
     stored = imports.save(data_dir, original)
     return _insert(
@@ -252,7 +263,7 @@ def _insert(
     charset: str | None,
     size: int,
     sha256: str,
-    **source: str | None,
+    **source: Unpack[_Source],
 ) -> str:
     """Insert the job of an original already written to `stored`; the file is deleted again if the insert fails."""
     try:
