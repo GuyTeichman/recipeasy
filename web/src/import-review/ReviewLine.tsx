@@ -46,6 +46,8 @@ const PARTS: Record<string, string> = {
   prep_note: 'prep note',
 };
 const LINE_FIELDS = [...Object.keys(PARTS), 'optional'];
+/** The longest name a draft holds, and so the longest the import proposes (draft.py `MAX_NAME`). */
+const MAX_NAME = 200;
 
 /**
  * An imported line in the review (#376): a compact row while there is nothing to ask of it, else a box
@@ -555,6 +557,7 @@ function PickIngredient({
   };
   // Enter creates the ingredient, never submitting the whole recipe; Escape puts the name away.
   const onNameKey = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) return; // Enter that ends an IME composition is the typing's
     if (event.key === 'Enter') {
       event.preventDefault();
       if (naming !== null && !creating) void create(naming);
@@ -624,20 +627,31 @@ function PickIngredient({
                   type="text"
                   dir="auto"
                   value={naming}
+                  maxLength={MAX_NAME}
                   readOnly={creating}
                   aria-invalid={error !== null || undefined}
                   aria-describedby={error !== null ? `${nameId}-error` : undefined}
                   onChange={(event) => setNaming(event.target.value)}
                   onKeyDown={onNameKey}
                 />
+                {/* Not disabled while creating, only marked so: a disabled button would drop the focus on it. */}
                 <button
                   type="button"
-                  disabled={creating || naming.trim() === ''}
-                  onClick={() => void create(naming)}
+                  disabled={naming.trim() === ''}
+                  aria-disabled={creating || undefined}
+                  onClick={() => {
+                    if (!creating) void create(naming);
+                  }}
                 >
                   {creating ? 'Creating…' : 'Create'}
                 </button>
-                <button type="button" disabled={creating} onClick={cancel}>
+                <button
+                  type="button"
+                  aria-disabled={creating || undefined}
+                  onClick={() => {
+                    if (!creating) cancel();
+                  }}
+                >
                   Cancel
                 </button>
               </span>

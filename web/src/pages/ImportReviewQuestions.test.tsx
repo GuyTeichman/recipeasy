@@ -327,6 +327,9 @@ describe('a review that asks only what it must (#376)', () => {
     const name = within(line(1)).getByRole('textbox', { name: 'New ingredient’s name' });
     expect(name).toHaveValue('Zorbleberries');
     expect(name).toHaveFocus();
+    expect(name).toHaveAttribute('maxLength', '200'); // a draft name's limit
+    // An Enter that ends an input method's composition is the typing's, not a confirmation.
+    fireEvent.keyDown(name, { key: 'Enter', isComposing: true });
     fireEvent.keyDown(name, { key: 'Escape' });
     expect(within(line(1)).queryByRole('textbox', { name: 'New ingredient’s name' })).toBeNull();
     expect(button(1, 'Create “Zorbleberries”…')).toHaveFocus();
@@ -364,6 +367,9 @@ describe('a review that asks only what it must (#376)', () => {
     await screen.findByLabelText('Title');
     createAs(1, 'Zorbleberries');
     expect(button(1, /^Blueberries/)).toBeDisabled();
+    // Marked, not disabled, while it is on its way: the focus stays on it.
+    expect(button(1, 'Creating…')).toHaveAttribute('aria-disabled', 'true');
+    expect(button(1, 'Creating…')).toBeEnabled();
     // By hand it still can be.
     fireEvent.change(within(editLine(1)).getByRole('combobox', { name: 'Ingredient' }), {
       target: { value: 'corn' },

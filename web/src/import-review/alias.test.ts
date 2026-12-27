@@ -63,27 +63,48 @@ describe('aliasOffer', () => {
 });
 
 describe('aliasOffer and how much a name says (#384)', () => {
-  const words = unitWords(UNITS);
+  // The test units, and a tablespoon: a spoon's name is never a food's first word.
+  const words = unitWords([
+    ...UNITS,
+    { name: 'us_tbsp', label: 'tbsp (US)', system: 'us', dimension: 'volume', aliases: ['tbsp'] },
+  ]);
   const offer = (name: string) => aliasOffer(line({ name }), butter, BUTTER, words);
 
-  it('offers no name with a number in it', () => {
-    expect(offer('(400 g) unsalted butter')).toBeNull();
+  it('offers no name that starts with an amount, as the proposed name leaves it out', () => {
+    expect(offer('200 g unsalted butter')).toBeNull();
     expect(offer('2 x 250 unsalted butter')).toBeNull();
-    expect(offer('unsalted butter ½')).toBeNull();
-  });
-
-  it('offers no name with a weight or volume’s word in it, in any case or spelling', () => {
-    expect(offer('Cups unsalted butter')).toBeNull();
-    expect(offer('unsalted butter, grams')).toBeNull();
+    expect(offer('200g unsalted butter')).toBeNull();
+    expect(offer('½ cup unsalted butter')).toBeNull();
+    expect(offer('2 eggs unsalted butter')).toBeNull(); // a count unit after a number is an amount too
+    expect(offer('Heaped tbsp unsalted butter')).toBeNull();
+    expect(offer('a heaped cup of unsalted butter')).toBeNull();
+    expect(offer('tbsp unsalted butter')).toBeNull();
     expect(offer('pound of unsalted butter')).toBeNull();
-    expect(offer('US cup butter')).toBeNull();
+    expect(offer('גדושה חמאה')).toBeNull(); // "heaped", after a spoon already read
   });
 
-  it('still offers a name whose only unit word is a count, or one letter', () => {
-    // "egg" is a counted unit, as it is the food; a lone "c" is no word to judge by.
-    expect(offer('egg butter')).toBe('egg butter');
-    expect(offer('c butter')).toBe('c butter');
-    expect(offer('unsalted butter')).toBe('unsalted butter');
+  it('offers no name with a bracketed amount anywhere in it', () => {
+    expect(offer('(400 g) unsalted butter')).toBeNull();
+    expect(offer('unsalted butter (about 250 g)')).toBeNull();
+  });
+
+  it('still offers names whose number or unit word is the food’s own', () => {
+    for (const name of [
+      'gram flour',
+      'pound cake',
+      'cup cakes',
+      '00 flour',
+      '5-spice powder',
+      '7up',
+      'T55 flour',
+      '80/20 ground beef',
+      'egg butter', // a count unit with no number before it
+      'unsalted butter 82%',
+      'butter (optional)',
+      'level best butter',
+    ]) {
+      expect(offer(name)).toBe(name);
+    }
   });
 });
 
