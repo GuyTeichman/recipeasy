@@ -1,9 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { type ChangeEvent, useId, useRef, useState } from 'react';
+import { type ChangeEvent, type MouseEvent, useId, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { checkServer, describeUpload } from '../api/errors';
+import { checkServer, describeError, describeUpload } from '../api/errors';
 import { LoadError } from '../api/LoadError';
 import {
+  checkExport,
   getExportLibraryUrl,
   getGetKitchenRegionSettingQueryKey,
   getGetTranslateImportsSettingQueryKey,
@@ -16,10 +17,12 @@ import {
 } from '../api/generated/recipeasy';
 import type {
   ImportCountsOut,
+  MissingPhotosOut,
   KitchenRegionSettingRegion,
 } from '../api/generated/recipeasy.schemas';
 import { AccountSettings } from '../auth/AccountSettings';
 import { useCanWrite, useSession } from '../auth/session';
+import { download } from '../download';
 import { BackupServerDetails, BackupSettings } from '../backup/BackupSettings';
 import { KitniyotSettings } from '../diet/KitniyotSettings';
 import { EditLink } from '../offline/OfflineParts';
@@ -146,6 +149,28 @@ function ExportImport() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<ImportCountsOut | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [missing, setMissing] = useState<MissingPhotosOut[]>([]);
+
+  // The server refuses an export with a photo file missing (#358), so ask first and show why here: a
+  // plain link would leave the reason on a raw error page, or in the downloads list. Asking, rather
+  // than fetching the zip itself, keeps a library of photos out of the page's memory.
+  const startExport = async (event: MouseEvent<HTMLAnchorElement>) => {
+    event.preventDefault();
+    if (checking) return;
+    setChecking(true);
+    setError(null);
+    setMissing([]);
+    try {
+      const check = await checkExport();
+      if (check.missing.length === 0) download(getExportLibraryUrl());
+      else setMissing(check.missing);
+    } catch (failure) {
+      setError(describeError(failure, { action: 'export' }));
+    } finally {
+      setChecking(false);
+    }
+  };
 
   const pick = async (event: ChangeEvent<HTMLInputElement>) => {
     const input = event.currentTarget;
@@ -182,7 +207,7 @@ function ExportImport() {
       name="Export and import"
       line={<p className="muted">Recipes, photos and settings in one zip. Keep it private.</p>}
       control={
-        <a href={getExportLibraryUrl()} download className="button-link">
+        <a href={getExportLibraryUrl()} download className="button-link" onClick={startExport}>
           Export everything
         </a>
       }
@@ -206,15 +231,18 @@ function ExportImport() {
           </label>
         </>
       )}
+      {missing.length > 0 && <MissingPhotos missing={missing} />}
       {/* Always mounted: a live region added together with its text is often not announced. */}
       <p role="status" className="live-status">
-        {busy
-          ? 'Importing… a large library takes a while.'
-          : done !== null
-            ? `Imported ${plural(done.recipes, 'recipe')}, ${plural(done.variants, 'variant')}, ` +
-              `${plural(done.ingredients, 'ingredient')}, ${plural(done.tags, 'tag')} and ` +
-              `${plural(done.photos, 'photo')}.`
-            : ''}
+        {checking
+          ? 'Checking the photos…'
+          : busy
+            ? 'Importing… a large library takes a while.'
+            : done !== null
+              ? `Imported ${plural(done.recipes, 'recipe')}, ${plural(done.variants, 'variant')}, ` +
+                `${plural(done.ingredients, 'ingredient')}, ${plural(done.tags, 'tag')} and ` +
+                `${plural(done.photos, 'photo')}.`
+              : ''}
       </p>
       {error !== null && (
         <p role="alert" className="inline-error">
@@ -222,6 +250,41 @@ function ExportImport() {
         </p>
       )}
     </SettingsRow>
+  );
+}
+
+/** Why an export was refused: each recipe and variant whose photo files are gone, linked, and how to fix it. */
+function MissingPhotos({ missing }: { missing: MissingPhotosOut[] }) {
+  const photos = missing.reduce((sum, owner) => sum + Number(owner.photo) + owner.step_photos, 0);
+  const one = photos === 1;
+  const them = one ? 'it' : 'them';
+  return (
+    <div role="alert" className="inline-error">
+      <p>
+        Could not export: {one ? 'a photo is' : `${photos} photos are`} missing from the data
+        folder, and an export without {them} could not be imported.
+      </p>
+      <ul>
+        {missing.map((owner) => (
+          <li key={`${owner.recipe_id}/${owner.variant_id ?? ''}`}>
+            <Link
+              to={
+                owner.variant_id === null
+                  ? `/recipes/${owner.recipe_id}`
+                  : `/recipes/${owner.recipe_id}/variants/${owner.variant_id}`
+              }
+            >
+              {owner.text}
+            </Link>
+          </li>
+        ))}
+      </ul>
+      <p>
+        Copy {them} back from a backup,{' '}
+        {one ? 'upload the photo again, or remove it' : 'upload each photo again or remove it'},
+        then export again.
+      </p>
+    </div>
   );
 }
 

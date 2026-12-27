@@ -4,6 +4,10 @@ import { setSession } from '../auth/session';
 import { type Answer, fakeApi } from '../test/fakeApi';
 import { renderApp } from '../test/render';
 import { settingsRow } from '../test/settings';
+import { download } from '../download';
+
+// The download itself is the browser's: the tests check that it is started, and with what.
+vi.mock('../download', () => ({ download: vi.fn<(url: string) => void>() }));
 
 // Invented accounts.
 const DANA = { id: 'u-dana', username: 'Dana', role: 'owner' as const };
@@ -685,6 +689,124 @@ describe('export and import', () => {
     const link = await screen.findByRole('link', { name: 'Export everything' });
     expect(link).toHaveAttribute('href', '/api/export');
     expect(link).toHaveAttribute('download');
+  });
+
+  it('checks the photos first, then downloads the export (#358)', async () => {
+    const calls = fakeApi({
+      ...REGION,
+      'GET /api/recipes': () => [200, [{ id: 'r1', title: 'Invented toast' }]],
+      'GET /api/export/check': () => [200, { missing: [] }],
+    });
+    renderApp('/settings');
+    fireEvent.click(await screen.findByRole('link', { name: 'Export everything' }));
+    await waitFor(() => expect(download).toHaveBeenCalledWith('/api/export'));
+    expect(calls.filter((c) => c.path === '/api/export/check')).toHaveLength(1);
+    expect(within(exportSection()).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('names each recipe and variant whose photos are missing, and downloads nothing (#358)', async () => {
+    vi.mocked(download).mockClear();
+    fakeApi({
+      ...REGION,
+      'GET /api/recipes': () => [200, [{ id: 'r1', title: 'Invented toast' }]],
+      'GET /api/export/check': () => [
+        200,
+        {
+          missing: [
+            {
+              recipe_id: 'r-tart',
+              variant_id: null,
+              photo: true,
+              step_photos: 0,
+              text: '"Invented plum tart": the photo',
+            },
+            {
+              recipe_id: 'r-tart',
+              variant_id: 'v-almond',
+              photo: true,
+              step_photos: 0,
+              text: '"Invented plum tart", variant "Almond": the photo',
+            },
+            {
+              recipe_id: 'r-loaf',
+              variant_id: null,
+              photo: true,
+              step_photos: 2,
+              text: '"Invented rye loaf": the photo and 2 step photos',
+            },
+          ],
+        },
+      ],
+    });
+    renderApp('/settings');
+    fireEvent.click(await screen.findByRole('link', { name: 'Export everything' }));
+    const alert = await within(exportSection()).findByRole('alert');
+    // 1 + 1 + (1 + 2) = 5 photos.
+    expect(alert).toHaveTextContent(
+      'Could not export: 5 photos are missing from the data folder, and an export without them could not be imported.',
+    );
+    const items = within(alert).getAllByRole('listitem');
+    expect(items.map((item) => item.textContent)).toEqual([
+      '"Invented plum tart": the photo',
+      '"Invented plum tart", variant "Almond": the photo',
+      '"Invented rye loaf": the photo and 2 step photos',
+    ]);
+    // Each opens the recipe or variant to fix.
+    expect(within(items[0]!).getByRole('link')).toHaveAttribute('href', '/recipes/r-tart');
+    expect(within(items[1]!).getByRole('link')).toHaveAttribute(
+      'href',
+      '/recipes/r-tart/variants/v-almond',
+    );
+    expect(within(items[2]!).getByRole('link')).toHaveAttribute('href', '/recipes/r-loaf');
+    expect(alert).toHaveTextContent(
+      'Copy them back from a backup, upload each photo again or remove it, then export again.',
+    );
+    expect(download).not.toHaveBeenCalled();
+  });
+
+  it('words one missing photo as one (#358)', async () => {
+    fakeApi({
+      ...REGION,
+      'GET /api/recipes': () => [200, [{ id: 'r1', title: 'Invented toast' }]],
+      'GET /api/export/check': () => [
+        200,
+        {
+          missing: [
+            {
+              recipe_id: 'r1',
+              variant_id: null,
+              photo: true,
+              step_photos: 0,
+              text: '"Invented toast": the photo',
+            },
+          ],
+        },
+      ],
+    });
+    renderApp('/settings');
+    fireEvent.click(await screen.findByRole('link', { name: 'Export everything' }));
+    const alert = await within(exportSection()).findByRole('alert');
+    expect(alert).toHaveTextContent(
+      'Could not export: a photo is missing from the data folder, and an export without it could not be imported.',
+    );
+    expect(alert).toHaveTextContent(
+      'Copy it back from a backup, upload the photo again, or remove it, then export again.',
+    );
+  });
+
+  it('says to check the server when the check gets no answer (#358)', async () => {
+    vi.mocked(download).mockClear();
+    fakeApi({
+      ...REGION,
+      'GET /api/recipes': () => [200, [{ id: 'r1', title: 'Invented toast' }]],
+      'GET /api/export/check': () => [502, 'Bad Gateway'],
+    });
+    renderApp('/settings');
+    fireEvent.click(await screen.findByRole('link', { name: 'Export everything' }));
+    expect(await within(exportSection()).findByRole('alert')).toHaveTextContent(
+      'Could not export. Check that the server is running, then try again.',
+    );
+    expect(download).not.toHaveBeenCalled();
   });
 
   it('offers import only while there are no recipes', async () => {
