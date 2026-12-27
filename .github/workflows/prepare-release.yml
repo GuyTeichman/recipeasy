@@ -41,6 +41,9 @@ jobs:
             echo "::error::v${version} is on main but has no tag. Publish it first (the Release workflow)."
             exit 1
           }
+      # Each merged PR left its entry as a file in changelog.d/; they go into [Unreleased] before it is dated.
+      - name: Merge the changelog fragments
+        run: uv run --no-project python tools/assemble_changelog.py
       - name: Bump the version and date the changelog
         id: bump
         env:
@@ -55,7 +58,8 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git switch -c "release-v${VERSION}"
-          git commit -m "Release v${VERSION}" -- CHANGELOG.md backend/pyproject.toml backend/uv.lock
+          git add -A changelog.d
+          git commit -m "Release v${VERSION}" -- CHANGELOG.md changelog.d backend/pyproject.toml backend/uv.lock
           git push origin "release-v${VERSION}" || {
             echo "::error::Could not push release-v${VERSION}. If the branch exists, this release is already being prepared: merge its PR, or delete the branch and run this again."
             exit 1
