@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeApi } from '../test/fakeApi';
 import { apiFetch } from './fetcher';
 import { ApiError, apiError, checkServer, describeError, describeUpload } from './errors';
@@ -178,4 +178,35 @@ it('checkServer says what to do next', () => {
   expect(checkServer('Could not load the tags', 'reload')).toBe(
     'Could not load the tags. Check that the server is running, then reload.',
   );
+});
+
+describe('with the device offline (#392)', () => {
+  const offline = () => vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  afterEach(() => vi.restoreAllMocks());
+
+  it('checkServer says the device is offline and what still works, not to check the server', () => {
+    offline();
+    expect(checkServer('Not saved')).toBe(
+      "Not saved. You're offline: recipes saved on this device still open, and new recipes and edits are kept as drafts on it. Try again once you're connected.",
+    );
+    expect(checkServer('Could not load the tags', 'reload')).toBe(
+      "Could not load the tags. You're offline: recipes saved on this device still open, and new recipes and edits are kept as drafts on it. Reload once you're connected.",
+    );
+  });
+
+  it('describeError says so for a request that found no connection', async () => {
+    const error = await thrown(null);
+    offline();
+    expect(describeError(error, { action: 'save the recipe' })).toBe(
+      "Could not save the recipe. You're offline: recipes saved on this device still open, and new recipes and edits are kept as drafts on it. Try again once you're connected.",
+    );
+  });
+
+  it('still gives the server’s own reason when it had one', async () => {
+    const error = await thrown([409, NAME_TAKEN]);
+    offline();
+    expect(describeError(error, { action: 'add it' })).toBe(
+      "Could not add it: name 'Test loaf' is already taken.",
+    );
+  });
 });
