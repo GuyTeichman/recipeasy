@@ -1,57 +1,44 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { LoadError } from '../api/LoadError';
-import { useListRecipes, useListTags, useListTagUsage } from '../api/generated/recipeasy';
+import { useListRecipes, useListTags } from '../api/generated/recipeasy';
 import { TagInKind, type TagNodeOut } from '../api/generated/recipeasy.schemas';
 import { tagParents, withAncestors } from '../matrix/matrix';
 import { EditLink } from '../offline/OfflineParts';
 import { matchTags, TAG_KIND_LABELS, tagChoices } from '../recipe-form/tagChoices';
-import { isolated, listed, plural } from '../text';
+import { isolated, listed } from '../text';
 import { OutlineList } from './Outline';
-import { type OutlineNode, openState, tagAddress, wayTo } from './outlineModel';
-import {
-  keepPlaces,
-  recipesUnder,
-  tagOutline,
-  type TagPlace,
-  tagsInside,
-  usedTags,
-} from './tagOutline';
+import { type OutlineNode, openState, tagAddress, tagCounts, wayTo } from './outlineModel';
+import { keepPlaces, recipesUnder, tagOutline, type TagPlace } from './tagOutline';
+import { useLastOpened } from './useLastOpened';
 
 const NO_TAGS: TagNodeOut[] = [];
-
-/** "3 recipes · 2 inside", "none": the recipes under a tag (once the list is read) and the tags inside it. */
-function tagCounts(recipes: number | undefined, inside: number): string {
-  return [
-    recipes === undefined ? '' : recipes === 0 ? 'none' : plural(recipes, 'recipe'),
-    inside > 0 ? `${inside} inside` : '',
-  ]
-    .filter(Boolean)
-    .join(' · ');
-}
 
 /**
  * The recipe tags as a folded outline (#499, option A of its mock-ups): type tags nested, the
  * others in a flat list per kind. "Find a tag" keeps the matches and opens the way to them; the kind
- * buttons and "Hide unused" narrow it. A row opens the tag's own page.
+ * buttons and "Hide unused" (tags no recipe is under, as the counts say) narrow it. A row opens the
+ * tag's own page.
  */
 export function TagTree({ current }: { current: string | null }) {
   const tags = useListTags();
-  const usage = useListTagUsage();
   const recipes = useListRecipes();
   const id = useId();
   const [find, setFind] = useState('');
   const [kinds, setKinds] = useState<TagInKind[]>([]);
   const [hideUnused, setHideUnused] = useState(false);
   const [opened, setOpened] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const outline = useRef<HTMLElement>(null);
+  const shown = useLastOpened(current, outline);
   const all = Array.isArray(tags.data) ? tags.data : NO_TAGS;
+  const counts = recipes.data === undefined ? undefined : recipesUnder(recipes.data, all);
   const searching = find.trim() !== '';
 
   let keep = new Set(
     all.filter((tag) => kinds.length === 0 || kinds.includes(tag.kind)).map((tag) => tag.id),
   );
-  if (hideUnused && usage.data !== undefined) {
-    const used = usedTags(all, usage.data);
-    keep = new Set([...keep].filter((tagId) => used.has(tagId)));
+  // By the same count the rows show: recipes under the tag (variants are counted on its page).
+  if (hideUnused && counts !== undefined) {
+    keep = new Set([...keep].filter((tagId) => (counts.get(tagId) ?? 0) > 0));
   }
   if (searching) {
     // A tag found is shown in its place: with every tag above it.
@@ -64,7 +51,7 @@ export function TagTree({ current }: { current: string | null }) {
     keep = new Set([...keep].filter((tagId) => found.has(tagId)));
   }
 
-  const counts = recipes.data === undefined ? undefined : recipesUnder(recipes.data, all);
+  // The tags inside are those the outline shows, so a row's count is what opening it shows.
   const node = (place: TagPlace): OutlineNode => ({
     key: place.path,
     id: place.tag.id,
@@ -72,7 +59,7 @@ export function TagTree({ current }: { current: string | null }) {
     href: tagAddress(place.tag.id),
     counts: tagCounts(
       counts === undefined ? undefined : (counts.get(place.tag.id) ?? 0),
-      tagsInside(place.tag.id, all).size,
+      place.children.length,
     ),
     note: place.alsoUnder.length > 0 ? `also under ${listed(place.alsoUnder.map(isolated))}` : '',
     children: place.children.map(node),
@@ -90,7 +77,7 @@ export function TagTree({ current }: { current: string | null }) {
     .filter((group) => group.nodes.length > 0);
   const way = wayTo(
     groups.flatMap((group) => group.nodes),
-    current,
+    shown,
   );
   const isOpen = openState(opened, (row) => searching || way.has(row.key));
 
@@ -100,7 +87,8 @@ export function TagTree({ current }: { current: string | null }) {
     );
 
   return (
-    <section className="catalogue-outline" aria-label="All recipe tags">
+    <section ref={outline} className="catalogue-outline" aria-label="All recipe tags">
+      <h2 className="sr-only">Recipe tags</h2>
       {tags.data !== undefined && tags.isError && (
         <p role="alert" className="inline-error">
           Could not reload the tags: showing them as last loaded.

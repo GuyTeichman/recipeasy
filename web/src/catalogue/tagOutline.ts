@@ -1,4 +1,4 @@
-import type { TagNodeOut, TagUsageOut } from '../api/generated/recipeasy.schemas';
+import type { TagNodeOut } from '../api/generated/recipeasy.schemas';
 import { tagParents, withAncestors } from '../matrix/matrix';
 import { shelfOrder } from '../shelves/shelves';
 import { listed } from '../text';
@@ -63,16 +63,6 @@ export function tagsInside(id: string, tags: readonly TagNodeOut[]): Set<string>
     if (tag.id !== id && withAncestors(tag.id, parents).has(id)) inside.add(tag.id);
   }
   return inside;
-}
-
-/** The tags in use (#499): each a recipe or variant uses, and every tag above one of those. */
-export function usedTags(tags: readonly TagNodeOut[], usage: readonly TagUsageOut[]): Set<string> {
-  const parents = tagParents(tags);
-  return new Set(
-    usage
-      .filter((use) => use.recipes > 0 || use.variants > 0)
-      .flatMap((use) => [...withAncestors(use.tag_id, parents)]),
-  );
 }
 
 /** How many recipes are under each tag: carrying it, or a tag inside it. A tag none is under is left out. */

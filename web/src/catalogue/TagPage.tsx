@@ -1,9 +1,12 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, type ReactNode, useId, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
+import { describeError } from '../api/errors';
 import { LoadError } from '../api/LoadError';
 import {
   deleteTag,
   ensureTag,
+  listTags,
   mergeTag,
   updateTag,
   useListRecipes,
@@ -20,7 +23,7 @@ import { tagParents, withAncestors } from '../matrix/matrix';
 import { findTag, TAG_KIND_LABELS, tagChoices } from '../recipe-form/tagChoices';
 import { isolated, listed, plural } from '../text';
 import { DetailFrame } from './Outline';
-import { TAGS_HOME, tagAddress } from './outlineModel';
+import { TAGS_HOME, tagAddress, tagCounts } from './outlineModel';
 import {
   deleteEffect,
   firstPath,
@@ -32,7 +35,7 @@ import {
   tagsInside,
   tagsUnder,
 } from './tagOutline';
-import { useWrite } from './useWrite';
+import { lowered, useWrite } from './useWrite';
 
 const MAX_PARENTS = 3; // the server's cap (domain/tag_hierarchy.py)
 const MAX_LEVELS = 4; // likewise: tags along a path from a top tag down
@@ -146,7 +149,7 @@ function TagDetail({ tag, all }: { tag: TagNodeOut; all: TagNodeOut[] }) {
     `${TAG_KIND_LABELS[tag.kind]} tag`,
     usageText(use, children.length > 0),
     inside.size > 0 && counts !== undefined
-      ? `${plural(counts.get(tag.id) ?? 0, 'recipe')} with the tags inside`
+      ? `${plural(counts.get(tag.id) ?? 0, 'recipe')} counting the tags inside`
       : '',
   ].filter(Boolean);
 
@@ -208,8 +211,6 @@ function TagDetail({ tag, all }: { tag: TagNodeOut; all: TagNodeOut[] }) {
                   (links.get(child.id) ?? []).filter((id) => id !== tag.id),
                   all,
                 );
-                const childCount = counts?.get(child.id) ?? 0;
-                const childInside = tagsInside(child.id, all).size;
                 return (
                   <li key={child.id}>
                     <span className="outline-text">
@@ -223,16 +224,10 @@ function TagDetail({ tag, all }: { tag: TagNodeOut; all: TagNodeOut[] }) {
                       )}
                     </span>
                     <span className="outline-counts muted">
-                      {[
-                        counts === undefined
-                          ? ''
-                          : childCount === 0
-                            ? 'none'
-                            : plural(childCount, 'recipe'),
-                        childInside > 0 ? `${childInside} inside` : '',
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
+                      {tagCounts(
+                        counts === undefined ? undefined : (counts.get(child.id) ?? 0),
+                        tagsUnder(child.id, all).length,
+                      )}
                     </span>
                   </li>
                 );
@@ -561,7 +556,11 @@ function MergeForm({
   );
 }
 
-/** A new type tag, made and put inside this one: two writes, as the recipe editor makes a tag first. */
+/**
+ * A new type tag, made and put inside this one: two writes, as the recipe editor makes a tag first.
+ * A name a tag already has is that tag, and an Add never moves it (that is Move…'s job), so the list
+ * is read afresh first. If the server will not put the new tag here, it is taken back.
+ */
 function AddInside({
   tag,
   all,
@@ -570,21 +569,54 @@ function AddInside({
   onError,
 }: FormProps & { all: TagNodeOut[]; error: string }) {
   const id = useId();
+  const queryClient = useQueryClient();
   const [name, setName] = useState('');
-  const { busy, save } = useSave({ onDone, onError });
+  const [busy, setBusy] = useState(false);
+  const taken = (other: { name: string }) =>
+    `There is already a tag ${other.name}: open it and use Move… to put it here.`;
 
-  const add = () => {
-    const trimmed = name.trim();
-    // A name a tag has already is that tag: putting it here would move it, which is Move…'s job.
-    const taken = findTag(all, trimmed);
-    if (taken !== undefined) {
-      onError(`There is already a tag ${taken.name}: open it and use Move… to put it here.`);
-      return;
+  /** The writes, and what to tell the cook: '' when the tag is made and placed. */
+  const make = async (wanted: string): Promise<string> => {
+    let fresh: TagNodeOut[];
+    let made: { id: string; name: string };
+    try {
+      fresh = await listTags();
+      const found = findTag(fresh, wanted);
+      if (found !== undefined) return taken(found);
+      made = await ensureTag({ name: wanted, kind: 'type' });
+    } catch (failure) {
+      return describeError(failure, { action: 'add the tag', say: lowered });
     }
-    void save('add the tag', async () => {
-      const made = await ensureTag({ name: trimmed, kind: 'type' });
+    // Made by someone else between the read and the write: it is theirs, not to be moved.
+    if (fresh.some((other) => other.id === made.id)) return taken(made);
+    try {
       await updateTag(made.id, { name: made.name, kind: 'type', parents: [tag.id] });
-    });
+      return '';
+    } catch (failure) {
+      const why = describeError(failure, {
+        action: `put ${made.name} inside ${tag.name}`,
+        say: lowered,
+      });
+      try {
+        await deleteTag(made.id); // new a moment ago: nothing uses it yet
+        return `${why} ${made.name} was not kept.`;
+      } catch {
+        return `${why} ${made.name} was made but not placed: it is a shelf of its own until you move it.`;
+      }
+    }
+  };
+
+  const add = async () => {
+    const wanted = name.trim();
+    const known = findTag(all, wanted);
+    if (known !== undefined) return onError(taken(known));
+    setBusy(true);
+    const message = await make(wanted);
+    // Whatever was written, the lists show it: a tag made but not placed is in the outline too.
+    await queryClient.invalidateQueries();
+    setBusy(false);
+    if (message === '') onDone();
+    else onError(message);
   };
 
   return (
@@ -593,7 +625,7 @@ function AddInside({
       submit="Add"
       busy={busy}
       onCancel={onDone}
-      onSubmit={add}
+      onSubmit={() => void add()}
     >
       <div className="field">
         <label htmlFor={`${id}-name`}>Name of the new tag</label>

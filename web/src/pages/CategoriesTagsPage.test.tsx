@@ -128,10 +128,19 @@ describe('the two tabs (#499)', () => {
     renderApp(TAG('t-loaf'));
     await findPage('Loaf');
     const tabs = screen.getByRole('navigation', { name: 'Categories and tags' });
+    // Within the tab, not the tab's own page.
     expect(within(tabs).getByRole('link', { name: 'Recipe tags' })).toHaveAttribute(
       'aria-current',
-      'page',
+      'true',
     );
+  });
+
+  it('heads each outline with the tab’s name, under the page’s h1', async () => {
+    api();
+    renderApp(PATH);
+    expect(
+      await within(outline()).findByRole('heading', { level: 2, name: 'Recipe tags' }),
+    ).toBeInTheDocument();
   });
 });
 
@@ -178,7 +187,9 @@ describe('the category outline and pages', () => {
     });
     expect(names(list)).toEqual(['Test baking', 'Test pantry']);
     await waitFor(() =>
-      expect(row('Test pantry', categoryOutline())).toHaveTextContent('No ingredients · 2 inside'),
+      expect(row('Test pantry', categoryOutline())).toHaveTextContent(
+        'No ingredients · 1 category inside',
+      ),
     );
     const open = within(categoryOutline()).getByRole('button', {
       name: 'Categories inside Test pantry',
@@ -186,7 +197,9 @@ describe('the category outline and pages', () => {
     expect(open).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(open);
     expect(open).toHaveAttribute('aria-expanded', 'true');
-    expect(row('Test tree nuts', categoryOutline())).toHaveTextContent('2 ingredients · 1 inside');
+    expect(row('Test tree nuts', categoryOutline())).toHaveTextContent(
+      '2 ingredients · 1 category inside',
+    );
     expect(within(categoryOutline()).queryByRole('link', { name: 'Test pistachios' })).toBeNull();
   });
 
@@ -406,7 +419,7 @@ describe('the flat recipe tags', () => {
     const occasions = await within(outline()).findByRole('list', { name: 'Occasion tags' });
     expect(names(occasions)).toEqual(['Picnic', 'Pinic']);
     await waitFor(() => expect(row('Picnic')).toHaveTextContent('1 recipe'));
-    expect(row('Pinic')).toHaveTextContent('none');
+    expect(row('Pinic')).toHaveTextContent('No recipes');
     expect(within(outline()).queryByRole('list', { name: 'Cuisine tags' })).toBeNull();
     // No buttons on the rows: a tag's actions are on its page.
     expect(within(occasions).queryAllByRole('button')).toEqual([]);
@@ -593,9 +606,9 @@ describe('the type tag outline and pages (#317, #499)', () => {
       renderApp(PATH);
       await within(outline()).findByRole('link', { name: 'Frostings' });
       expect(names(types())).toEqual(['Cookies', 'Meringues', 'Frostings']);
-      await waitFor(() => expect(row('Frostings')).toHaveTextContent('1 recipe · 3 inside'));
-      expect(row('Meringues')).toHaveTextContent('1 recipe · 2 inside');
-      expect(row('Cookies')).toHaveTextContent('none');
+      await waitFor(() => expect(row('Frostings')).toHaveTextContent('1 recipe · 1 tag inside'));
+      expect(row('Meringues')).toHaveTextContent('1 recipe · 1 tag inside');
+      expect(row('Cookies')).toHaveTextContent('No recipes');
       expect(row('Cookies')).not.toHaveTextContent('inside');
       expect(within(outline()).queryByRole('button', { name: 'Tags inside Cookies' })).toBeNull();
       expect(within(outline()).queryByRole('link', { name: 'Buttercreams' })).toBeNull();
@@ -605,7 +618,7 @@ describe('the type tag outline and pages (#317, #499)', () => {
       fireEvent.click(open);
       expect(open).toHaveAttribute('aria-expanded', 'true');
       expect(names(under('Frostings'))).toEqual(['Buttercreams']);
-      expect(row('Buttercreams')).toHaveTextContent('1 recipe · 2 inside');
+      expect(row('Buttercreams')).toHaveTextContent('1 recipe · 1 tag inside');
       // Only one level opens at a time.
       expect(within(outline()).queryByRole('link', { name: 'Meringue buttercreams' })).toBeNull();
       fireEvent.click(open);
@@ -644,6 +657,19 @@ describe('the type tag outline and pages (#317, #499)', () => {
         target: { value: 'nothing' },
       });
       expect(within(outline()).getByText('No tag matches.')).toBeInTheDocument();
+    });
+
+    it('claims no tags inside a match whose tags inside are left out of a search', async () => {
+      tree();
+      renderApp(PATH);
+      fireEvent.change(await within(outline()).findByLabelText('Find a tag'), {
+        target: { value: 'butter' },
+      });
+      // Swiss meringue, inside Meringue buttercreams, does not match.
+      await waitFor(() => expect(row('Buttercreams')).toHaveTextContent('1 recipe · 1 tag inside'));
+      const mbc = row('Meringue buttercreams');
+      expect(mbc).not.toHaveTextContent('inside');
+      expect(within(mbc).queryByRole('button')).toBeNull();
     });
 
     it('shows only the kinds chosen, any number of them', async () => {
@@ -698,6 +724,19 @@ describe('the type tag outline and pages (#317, #499)', () => {
       );
     });
 
+    it('puts focus back on the tag’s row on the way back from its page', async () => {
+      tree();
+      const { router } = renderApp(PATH);
+      await within(outline()).findByRole('link', { name: 'Frostings' });
+      openRow('Frostings');
+      fireEvent.click(within(outline()).getByRole('link', { name: 'Buttercreams' }));
+      await findPage('Buttercreams');
+      await act(() => router.navigate(-1));
+      await waitFor(() =>
+        expect(within(outline()).getByRole('link', { name: 'Buttercreams' })).toHaveFocus(),
+      );
+    });
+
     it('opens the way to the tag whose page is open', async () => {
       tree();
       renderApp(TAG('smbc'));
@@ -731,7 +770,7 @@ describe('the type tag outline and pages (#317, #499)', () => {
       ]);
       expect(
         await within(butter).findByText(
-          'Type tag · Not used itself · 1 recipe with the tags inside',
+          'Type tag · Not used itself · 1 recipe counting the tags inside',
         ),
       ).toBeInTheDocument();
       const inside = within(butter).getByRole('list', { name: 'Inside Buttercreams' });
@@ -942,6 +981,75 @@ describe('the type tag outline and pages (#317, #499)', () => {
       );
     });
 
+    it('adds no tag by a name a tag was given since the list was read', async () => {
+      let tags = TREE;
+      const calls = tree({ 'GET /api/tags': () => [200, tags] });
+      renderApp(TAG('butter'));
+      await action('Buttercreams', '+ Add a tag inside');
+      tags = [...TREE, tag('imer', 'Italian meringue', 'type', ['mer'])];
+      fireEvent.change(within(page('Buttercreams')).getByLabelText('Name of the new tag'), {
+        target: { value: 'Italian meringue' },
+      });
+      fireEvent.click(within(page('Buttercreams')).getByRole('button', { name: 'Add' }));
+      expect(await within(page('Buttercreams')).findByRole('alert')).toHaveTextContent(
+        'There is already a tag Italian meringue: open it and use Move… to put it here.',
+      );
+      expect(writes(calls)).toEqual([]);
+    });
+
+    it('takes back a new tag the server will not put inside, saying why', async () => {
+      const detail = 'a path has at most 4 tags';
+      const calls = tree({
+        'POST /api/tags': (body) => [200, { id: 'imer', ...(body as object) }],
+        'PUT /api/tags/imer': () => [
+          422,
+          { detail: [{ loc: ['body', 'parents', 0], msg: detail }] },
+        ],
+        'DELETE /api/tags/imer': () => [204, null],
+      });
+      renderApp(TAG('butter'));
+      await action('Buttercreams', '+ Add a tag inside');
+      fireEvent.change(within(page('Buttercreams')).getByLabelText('Name of the new tag'), {
+        target: { value: 'Italian meringue' },
+      });
+      fireEvent.click(within(page('Buttercreams')).getByRole('button', { name: 'Add' }));
+      expect(await within(page('Buttercreams')).findByRole('alert')).toHaveTextContent(
+        `Could not put Italian meringue inside Buttercreams: ${detail}. Italian meringue was not kept.`,
+      );
+      expect(writes(calls).map(({ method, path }) => `${method} ${path}`)).toEqual([
+        'POST /api/tags',
+        'PUT /api/tags/imer',
+        'DELETE /api/tags/imer',
+      ]);
+    });
+
+    it('says a new tag was made but not placed when it cannot be taken back either', async () => {
+      const reads = { count: 0 };
+      const calls = tree({
+        'GET /api/tags': () => {
+          reads.count += 1;
+          return [200, TREE];
+        },
+        'POST /api/tags': (body) => [200, { id: 'imer', ...(body as object) }],
+        'PUT /api/tags/imer': () => [409, { detail: 'too many parents' }],
+        'DELETE /api/tags/imer': () => [409, { detail: 'in use' }],
+      });
+      renderApp(TAG('butter'));
+      await action('Buttercreams', '+ Add a tag inside');
+      fireEvent.change(within(page('Buttercreams')).getByLabelText('Name of the new tag'), {
+        target: { value: 'Italian meringue' },
+      });
+      const before = reads.count;
+      fireEvent.click(within(page('Buttercreams')).getByRole('button', { name: 'Add' }));
+      expect(await within(page('Buttercreams')).findByRole('alert')).toHaveTextContent(
+        'Could not put Italian meringue inside Buttercreams: too many parents. Italian meringue ' +
+          'was made but not placed: it is a shelf of its own until you move it.',
+      );
+      expect(writes(calls)).toHaveLength(3);
+      // The lists are read again: the new tag shows in the outline.
+      await waitFor(() => expect(reads.count).toBeGreaterThan(before + 1));
+    });
+
     it('adds no tag by a name a tag already has, saying where to move that one from', async () => {
       const calls = tree();
       renderApp(TAG('butter'));
@@ -974,6 +1082,6 @@ describe('where it lives', () => {
     renderApp('/ingredients');
     expect(
       (await screen.findByRole('link', { name: 'Categories and tags' })).getAttribute('href'),
-    ).toBe(PATH);
+    ).toBe(CATEGORIES_PATH);
   });
 });

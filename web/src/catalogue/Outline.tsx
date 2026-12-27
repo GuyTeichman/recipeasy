@@ -42,18 +42,22 @@ export function OutlineList(props: OutlineProps) {
               ) : (
                 <span className="outline-toggle" aria-hidden="true" />
               )}
-              <span className="outline-text">
-                <Link
-                  to={node.href}
-                  className="outline-link"
-                  dir="auto"
-                  aria-current={node.id === current ? 'page' : undefined}
-                >
-                  {node.name}
-                </Link>
-                {node.note !== '' && <span className="outline-note muted">{node.note}</span>}
+              {/* Name and counts wrap within this, never under the ▸, with large text on a phone. */}
+              <span className="outline-main">
+                <span className="outline-text">
+                  <Link
+                    to={node.href}
+                    className="outline-link"
+                    dir="auto"
+                    data-outline-id={node.id}
+                    aria-current={node.id === current ? 'page' : undefined}
+                  >
+                    {node.name}
+                  </Link>
+                  {node.note !== '' && <span className="outline-note muted">{node.note}</span>}
+                </span>
+                <span className="outline-counts muted">{node.counts}</span>
               </span>
-              <span className="outline-counts muted">{node.counts}</span>
             </div>
             {open && <OutlineList {...props} nodes={node.children} label={`Inside ${node.name}`} />}
           </li>

@@ -231,7 +231,7 @@
   text-decoration: none;
 }
 
-.catalogue-tabs a[aria-current='page'] {
+.catalogue-tabs a[aria-current] {
   border-bottom-color: var(--accent);
   font-weight: 600;
   color: var(--ink);
@@ -294,10 +294,19 @@
 
 .outline-row {
   display: flex;
-  flex-wrap: wrap;
   gap: 0 0.25rem;
   align-items: center;
   padding-right: 0.75rem;
+}
+
+/* The name and its counts: the counts go to a line of their own when there is no room. */
+.outline-main {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  gap: 0 0.5rem;
+  align-items: center;
+  min-width: 0;
 }
 
 .outline-toggle {
@@ -317,18 +326,25 @@ button.outline-toggle {
 
 .outline-text {
   display: flex;
-  /* Room for a name: with large text on a narrow screen, the counts go to a line of their own. */
   flex: 1 1 8rem;
   flex-direction: column;
   justify-content: center;
   min-width: 0;
-  min-height: 2.75rem;
 }
 
+/* The whole name cell is the link's target, at least 44 px tall. */
 .outline-link {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
   overflow-wrap: anywhere;
   text-decoration: none;
   color: var(--ink);
+}
+
+.outline-note {
+  margin-top: -0.5rem;
+  padding-bottom: 0.375rem;
 }
 
 .outline-link:hover {
@@ -406,14 +422,13 @@ button.outline-toggle {
   border-bottom: 1px solid var(--line);
 }
 
-.detail-list li > a {
-  flex: 1 1 auto;
-  padding: 0.5rem 0;
-  overflow-wrap: anywhere;
-}
-
+.detail-list li > a,
 .detail-list .outline-text a {
-  padding: 0.25rem 0;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  min-height: 2.75rem;
+  overflow-wrap: anywhere;
 }
 
 /* A phone: the page stands in for the outline, with a link back; before one is chosen, the outline. */

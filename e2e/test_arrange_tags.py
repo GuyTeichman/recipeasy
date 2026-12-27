@@ -25,6 +25,9 @@ def open_categories_and_tags(page: Page):
     page.get_by_role('link', name='Settings', exact=True).click()
     page.get_by_role('link', name='Open the ingredients').click()
     page.get_by_role('link', name='Categories and tags').click()
+    # The ingredients page opens its Ingredient categories tab.
+    expect(page.get_by_role('region', name='All ingredient categories')).to_be_visible()
+    page.get_by_role('navigation', name='Categories and tags').get_by_role('link', name='Recipe tags').click()
 
 
 def test_a_tag_renamed_moved_merged_and_deleted_from_its_page(page: Page, server):
@@ -49,6 +52,10 @@ def test_a_tag_renamed_moved_merged_and_deleted_from_its_page(page: Page, server
     tag_page = page.get_by_role('region', name='Possets', exact=True)
     expect(tag_page.get_by_role('heading', name='Possets', exact=True)).to_be_focused()
     expect(outline).to_be_hidden()
+    # Back to the outline, at the tag's row, then on to its page again.
+    page.go_back()
+    expect(outline.get_by_role('link', name='Possets', exact=True)).to_be_focused()
+    outline.get_by_role('link', name='Possets', exact=True).click()
     expect(tag_page.get_by_role('list', name='Recipes tagged Possets').get_by_role('link')).to_have_text([POSSET])
 
     tag_page.get_by_role('button', name='Rename').click()

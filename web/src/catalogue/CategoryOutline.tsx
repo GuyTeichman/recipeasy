@@ -1,4 +1,4 @@
-import { type FormEvent, useId, useState } from 'react';
+import { type FormEvent, useId, useRef, useState } from 'react';
 import { LoadError } from '../api/LoadError';
 import { createCategory, useListCategories, useListIngredients } from '../api/generated/recipeasy';
 import type { CategoryOut } from '../api/generated/recipeasy.schemas';
@@ -12,7 +12,8 @@ import {
   parentOptions,
   wayTo,
 } from './outlineModel';
-import { categoryTree, insideOf } from './tree';
+import { categoryTree } from './tree';
+import { useLastOpened } from './useLastOpened';
 import { useWrite } from './useWrite';
 
 /** The ingredient categories as a folded outline (#499), like the tags, with the New category form. */
@@ -21,6 +22,8 @@ export function CategoryOutline({ current }: { current: string | null }) {
   const ingredients = useListIngredients();
   const [opened, setOpened] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [error, setError] = useState('');
+  const outline = useRef<HTMLElement>(null);
+  const shown = useLastOpened(current, outline);
   const all = categories.data ?? [];
   const held = heldBy(ingredients.data);
 
@@ -33,7 +36,10 @@ export function CategoryOutline({ current }: { current: string | null }) {
       id: category.id,
       name: category.name,
       href: categoryAddress(category.id),
-      counts: categoryCounts(held.get(category.id) ?? 0, insideOf(all, category.id).size - 1),
+      counts: categoryCounts(
+        held.get(category.id) ?? 0,
+        all.filter((other) => other.parent_id === category.id).length,
+      ),
       note: '',
       children: [],
     };
@@ -41,11 +47,12 @@ export function CategoryOutline({ current }: { current: string | null }) {
     (depth === 0 ? roots : (stack[depth - 1]?.children ?? roots)).push(node);
     stack[depth] = node;
   }
-  const way = wayTo(roots, current);
+  const way = wayTo(roots, shown);
   const isOpen = openState(opened, (row) => way.has(row.key));
 
   return (
-    <section className="catalogue-outline" aria-label="All ingredient categories">
+    <section ref={outline} className="catalogue-outline" aria-label="All ingredient categories">
+      <h2 className="sr-only">Ingredient categories</h2>
       <p className="muted small">
         Categories group the ingredient catalogue, and search can include or leave out a category,
         with every category under it. Keep the hierarchy small: a few levels at most.

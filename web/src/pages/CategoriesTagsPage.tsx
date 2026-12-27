@@ -14,6 +14,8 @@ export function CategoriesTagsPage() {
   const categoryPage = useMatch(`${CATEGORIES_HOME}/:categoryId`);
   const categories = useMatch(`${CATEGORIES_HOME}/*`) !== null;
   const detail = tagPage ?? categoryPage;
+  // The tab's own page, or a page within it.
+  const here = detail ? 'true' : 'page';
 
   return (
     <>
@@ -22,10 +24,10 @@ export function CategoriesTagsPage() {
       </p>
       <h1>Categories and tags</h1>
       <nav aria-label="Categories and tags" className="catalogue-tabs">
-        <Link to={TAGS_HOME} aria-current={categories ? undefined : 'page'}>
+        <Link to={TAGS_HOME} aria-current={categories ? undefined : here}>
           Recipe tags
         </Link>
-        <Link to={CATEGORIES_HOME} aria-current={categories ? 'page' : undefined}>
+        <Link to={CATEGORIES_HOME} aria-current={categories ? here : undefined}>
           Ingredient categories
         </Link>
       </nav>

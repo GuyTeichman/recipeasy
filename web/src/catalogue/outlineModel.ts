@@ -57,10 +57,25 @@ export function heldBy(ingredients: readonly IngredientOut[] | undefined): Map<s
   return held;
 }
 
-/** "2 ingredients · 1 inside", "No ingredients". */
+/**
+ * "3 recipes · 2 tags inside", "No recipes": the recipes under a tag (once the list is read) and the
+ * tags directly inside it, which is what opening its row shows.
+ */
+export function tagCounts(recipes: number | undefined, inside: number): string {
+  return [
+    recipes === undefined ? '' : recipes === 0 ? 'No recipes' : plural(recipes, 'recipe'),
+    inside > 0 ? `${plural(inside, 'tag')} inside` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/** "2 ingredients · 1 category inside", "No ingredients": the categories directly inside it. */
 export function categoryCounts(held: number, inside: number): string {
   const ingredients = held === 0 ? 'No ingredients' : plural(held, 'ingredient');
-  return inside > 0 ? `${ingredients} · ${inside} inside` : ingredients;
+  return inside > 0
+    ? `${ingredients} · ${plural(inside, 'category', 'categories')} inside`
+    : ingredients;
 }
 
 /** The parent choices for a category: every other category, by path, none inside `id`. */

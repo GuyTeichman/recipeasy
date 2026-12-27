@@ -11,7 +11,6 @@ import {
   tagOutline,
   type TagPlace,
   tagsInside,
-  usedTags,
 } from './tagOutline';
 
 const tag = (
@@ -215,15 +214,6 @@ describe('the outline’s counts and filters (#499)', () => {
     expect([...tagsInside('frost', TAGS)].sort()).toEqual(['butter', 'ganache', 'mbc', 'smbc']);
     expect([...tagsInside('mer', TAGS)].sort()).toEqual(['mbc', 'smbc']);
     expect(tagsInside('french', TAGS).size).toBe(0);
-  });
-
-  it('counts a tag as used when a recipe or variant uses it or a tag inside it', () => {
-    const used = usedTags(TAGS, [
-      { tag_id: 'smbc', recipes: 1, variants: 0 },
-      { tag_id: 'french', recipes: 0, variants: 1 },
-      { tag_id: 'cakes', recipes: 0, variants: 0 },
-    ]);
-    expect([...used].sort()).toEqual(['butter', 'french', 'frost', 'mbc', 'mer', 'smbc']);
   });
 
   it('counts each recipe once under every tag it is under', () => {

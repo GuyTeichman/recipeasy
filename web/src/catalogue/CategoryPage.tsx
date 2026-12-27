@@ -18,7 +18,6 @@ import {
   heldBy,
   parentOptions,
 } from './outlineModel';
-import { insideOf } from './tree';
 import { useWrite } from './useWrite';
 
 /**
@@ -195,7 +194,10 @@ function CategoryDetail({ category, all }: { category: CategoryOut; all: Categor
                   {child.name}
                 </Link>
                 <span className="outline-counts muted">
-                  {categoryCounts(held.get(child.id) ?? 0, insideOf(all, child.id).size - 1)}
+                  {categoryCounts(
+                    held.get(child.id) ?? 0,
+                    all.filter((other) => other.parent_id === child.id).length,
+                  )}
                 </span>
               </li>
             ))}
