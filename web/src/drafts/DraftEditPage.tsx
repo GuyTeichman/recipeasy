@@ -16,6 +16,7 @@ import { useKnownTags } from '../recipe-form/useKnownTags';
 import { useOpenedOnce } from '../recipe-form/useOpenedOnce';
 import { editorOpened } from '../offline/update';
 import { SubRecipeVariantSelect } from '../variant/SubRecipeVariantSelect';
+import { showSubRecipeSize } from '../recipe-form/showSubRecipeSize';
 import { DraftRecipePhoto, DraftStepPhotos } from './DraftPhotos';
 import { isBlank, useDraftPhotos } from './start';
 import {
@@ -312,6 +313,7 @@ export function DraftEditor({ draft, kept = true }: { draft: LocalDraft; kept?: 
         subRecipeVariant={(line, label, onChange) => (
           <SubRecipeVariantSelect line={line} label={label} onChange={onChange} />
         )}
+        subRecipeSize={showSubRecipeSize}
       />
     </>
   );

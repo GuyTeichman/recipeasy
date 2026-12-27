@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { AliasField } from './AliasField';
 import {
   chooseRegion,
@@ -11,8 +11,48 @@ import {
 import { ExtraYieldRows } from './ExtraYieldRows';
 import { type FormTools, inputId } from './formTools';
 import type { RecipeFormProps } from './RecipeForm';
+import { RECIPE_FIELDS, type RecipePath } from './fields';
 import { RegionPicker } from './RegionPicker';
 import { TextField } from './TextField';
+
+/** The details few recipes need (#388), folded under "More details"; complexity is not one of them. */
+const FOLDED: readonly RecipePath[] = ['yield_label', 'tin_size', 'measured_weight_g'];
+
+/**
+ * The "More details" fold. It opens by itself when a recipe has one of its fields filled, on the
+ * first render or when a draft arrives with one (a conflict's other version), and stays open while
+ * one of them has an error or a note, so no filled or flagged field is ever out of sight. Otherwise
+ * it stays as the cook left it: clearing a field does not snap it shut.
+ */
+function MoreDetails({
+  filled,
+  hasMarks,
+  children,
+}: {
+  filled: boolean;
+  hasMarks: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(filled);
+  const [wasFilled, setWasFilled] = useState(filled);
+  // Set while rendering, as React allows for state derived from props: no frame shows it shut.
+  if (filled !== wasFilled) {
+    setWasFilled(filled);
+    if (filled) setOpen(true);
+  }
+  return (
+    <details
+      className="more-details"
+      open={open || hasMarks}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary>
+        More details <span className="summary-hint">· yield label, tin size, weight</span>
+      </summary>
+      {children}
+    </details>
+  );
+}
 
 /** The recipe itself: its names, what it makes, how long it takes, whom it serves and its region. */
 export function DetailsSection({
@@ -28,7 +68,8 @@ export function DetailsSection({
   initial: RecipeDraft;
   note: ReactNode;
 } & Pick<RecipeFormProps, 'units' | 'takenNames' | 'aliasSuggestions'>) {
-  const { draft, errors, update, focusNext, field, describedBy, noteFor, errorFor } = form;
+  const { draft, errors, update, focusNext, field, describedBy, noteFor, noted, errorFor } = form;
+  const filled = FOLDED.some((path) => draft[RECIPE_FIELDS[path].prop].trim() !== '');
   const weighNudge = wantsMeasuredWeight(draft, units);
   const updateExtraYield = (key: string, patch: Partial<ExtraYieldDraft>, field: string) =>
     update(
@@ -90,12 +131,6 @@ export function DetailsSection({
           label="Yield unit"
           placeholder="cookies, g, slices"
         />
-        <TextField
-          form={form}
-          path="yield_label"
-          label="Or a yield label"
-          placeholder="one 23 cm cake"
-        />
       </div>
       {draft.extraYields !== undefined && (
         <ExtraYieldRows
@@ -153,7 +188,6 @@ export function DetailsSection({
           inputMode="numeric"
           className="narrow"
         />
-        <TextField form={form} path="tin_size" label="Tin size" placeholder="23 cm round" />
       </div>
       <div className="field-row">
         <TextField
@@ -172,25 +206,6 @@ export function DetailsSection({
           inputMode="numeric"
           className="narrow"
         />
-        <div className="field">
-          <label htmlFor={inputId('measured_weight_g')}>Weighs (g)</label>
-          <input
-            type="text"
-            {...field('measured_weight_g')}
-            aria-describedby={
-              [describedBy('measured_weight_g'), weighNudge && 'weigh-nudge']
-                .filter(Boolean)
-                .join(' ') || undefined
-            }
-            inputMode="decimal"
-            className="narrow"
-            value={draft.measuredWeight}
-            onChange={(event) =>
-              update({ ...draft, measuredWeight: event.target.value }, 'measured_weight_g')
-            }
-          />
-          {errorFor('measured_weight_g')}
-        </div>
       </div>
       <RegionPicker
         draft={draft}
@@ -198,12 +213,42 @@ export function DetailsSection({
         note={noteFor('region')}
         describedBy={describedBy('region')}
       />
-      {weighNudge && (
-        // A weight lets other recipes take this one by amount ("400 g"), which a counted yield cannot give.
-        <p id="weigh-nudge" className="field-hint">
-          Weigh what it makes, so it can be used by amount in other recipes.
-        </p>
-      )}
+      <MoreDetails hasMarks={FOLDED.some((path) => path in errors || noted(path))} filled={filled}>
+        <div className="field-row">
+          <TextField
+            form={form}
+            path="yield_label"
+            label="Or a yield label"
+            placeholder="one 23 cm cake"
+          />
+          <TextField form={form} path="tin_size" label="Tin size" placeholder="23 cm round" />
+          <div className="field">
+            <label htmlFor={inputId('measured_weight_g')}>Weighs (g)</label>
+            <input
+              type="text"
+              {...field('measured_weight_g')}
+              aria-describedby={
+                [describedBy('measured_weight_g'), weighNudge && 'weigh-nudge']
+                  .filter(Boolean)
+                  .join(' ') || undefined
+              }
+              inputMode="decimal"
+              className="narrow"
+              value={draft.measuredWeight}
+              onChange={(event) =>
+                update({ ...draft, measuredWeight: event.target.value }, 'measured_weight_g')
+              }
+            />
+            {errorFor('measured_weight_g')}
+          </div>
+        </div>
+        {weighNudge && (
+          // A weight lets other recipes take this one by amount ("400 g"), which a counted yield cannot give.
+          <p id="weigh-nudge" className="field-hint">
+            Weigh what it makes, so it can be used by amount in other recipes.
+          </p>
+        )}
+      </MoreDetails>
     </section>
   );
 }

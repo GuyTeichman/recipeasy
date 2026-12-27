@@ -172,3 +172,64 @@ def test_an_export_imported_into_a_fresh_library_reads_and_scales_as_before(page
     expect(ingredients.locator('li.line .amount').nth(1)).to_have_text('600 g')
     page.get_by_role('button', name='Show Invented chantilly').click()
     expect(ingredients.locator('li.line li.line')).to_have_text(['500 g test double cream', '100 g test icing sugar'])
+
+
+def test_a_sub_recipe_line_is_counted_in_batches_or_by_weight(page: Page, server):
+    """Edit the layer cake's sub-recipe lines with the Batches | Weight switch, and weigh the genoise (#388).
+
+    300 g of the 600 g chantilly is half a batch: switched to batches it is saved as 1/2 x, which still makes 300 g.
+    The genoise was never weighed, so it can't be counted by weight; weighed at 450 g in its own form (under More
+    details, folded away until a recipe has one), its 2 batches are 2 x 450 = 900 g.
+    """
+    cake = layer_cake(server.api)
+    layer, genoise = cake['layer']['id'], cake['genoise']['id']
+    page.goto(f'{server.url}/recipes/{layer}/edit')
+    # Nothing in the cake's yield label, tin or weight: they are folded away. Complexity is not.
+    expect(page.get_by_label('Complexity (1–10)')).to_be_visible()
+    expect(page.get_by_label('Tin size')).to_be_hidden()
+
+    sponge_line = page.get_by_role('listitem', name='Ingredient 1')
+    cream_line = page.get_by_role('listitem', name='Ingredient 2')
+    sponge_switch = sponge_line.get_by_role('group', name='Count Invented genoise on line 1 in')
+    cream_switch = cream_line.get_by_role('group', name='Count Invented chantilly on line 2 in')
+    expect(cream_switch.get_by_role('button', name='Weight')).to_have_attribute('aria-pressed', 'true')
+    expect(cream_line).to_contain_text('= ½ batch')
+    expect(cream_line).to_contain_text('Invented chantilly makes 600 g')
+
+    cream_switch.get_by_role('button', name='Batches').click()
+    expect(cream_line.get_by_label('Amount')).to_have_value('1/2')
+    expect(cream_line).to_contain_text('= 300 g')
+
+    sponge_switch.get_by_role('button', name='Weight').click()
+    expect(sponge_line.get_by_text('Invented genoise has no weight yet')).to_have_text(
+        'Invented genoise has no weight yet: give it one in its own recipe (More details, Weighs) '
+        'to count it by weight.'
+    )
+    expect(sponge_switch.get_by_role('button', name='Batches')).to_have_attribute('aria-pressed', 'true')
+    expect(sponge_line.get_by_label('Amount')).to_have_value('2')
+
+    page.get_by_role('button', name='Save changes').click()
+    expect(page.get_by_role('heading', level=1)).to_have_text('Invented layer cake')
+    stored = server.api.get(f'/api/recipes/{layer}').json()['lines']
+    assert [(line['quantity_text'], line['unit']) for line in stored] == [('2', 'x'), ('1/2', 'x')]
+    page.get_by_role('button', name='Show Invented chantilly').click()
+    expect(page.locator('section.ingredients')).to_contain_text('Makes 300 g')
+
+    # The genoise has a tin size, so its More details are open; its weight goes in there.
+    page.goto(f'{server.url}/recipes/{genoise}/edit')
+    expect(page.get_by_label('Tin size')).to_have_value('20 cm round')
+    page.get_by_label('Weighs (g)').fill('450')
+    page.get_by_role('button', name='Save changes').click()
+    expect(page.get_by_role('heading', level=1)).to_have_text('Invented genoise')
+
+    page.goto(f'{server.url}/recipes/{layer}/edit')
+    expect(sponge_line).to_contain_text('= 900 g')
+    expect(sponge_line).to_contain_text('Invented genoise makes 1 sponge · weighs 450 g')
+    sponge_switch.get_by_role('button', name='Weight').click()
+    expect(sponge_line.get_by_label('Amount')).to_have_value('900')
+    expect(sponge_line.get_by_label('Unit')).to_have_value('g')
+    expect(sponge_line).to_contain_text('= 2 batches')
+    page.get_by_role('button', name='Save changes').click()
+    expect(page.get_by_role('heading', level=1)).to_have_text('Invented layer cake')
+    stored = server.api.get(f'/api/recipes/{layer}').json()['lines']
+    assert [(line['quantity_text'], line['unit']) for line in stored] == [('900', 'g'), ('1/2', 'x')]

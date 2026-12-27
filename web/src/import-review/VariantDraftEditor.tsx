@@ -30,6 +30,7 @@ import { ChangeCard, LeftOutRow, ReadRow, type RowMark } from '../variant/Change
 import { changeButtonId } from '../variant/rowIds';
 import { lineWords } from '../variant/rows';
 import { SubRecipeVariantSelect } from '../variant/SubRecipeVariantSelect';
+import { showSubRecipeSize } from '../recipe-form/showSubRecipeSize';
 import { useVariantNames } from '../variant/useVariantNames';
 import { ChangedElsewhere } from './ChangedElsewhere';
 import { useFocusAfter } from './focusInput';
@@ -454,6 +455,7 @@ export function VariantDraftEditor({
                   subRecipeVariant={(line, label, onChange) => (
                     <SubRecipeVariantSelect line={line} label={label} onChange={onChange} />
                   )}
+                  subRecipeSize={showSubRecipeSize}
                   amountsAsTyped
                   lineHint={(line, choose) => (
                     <LineReview
