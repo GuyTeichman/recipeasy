@@ -887,3 +887,62 @@ html:has(.recipe-form > .form-actions) {
   margin: 0.25rem 0 0;
   font-size: 0.875rem;
 }
+
+/* ---- pasting lines (#426) ---- */
+
+/* Under the ingredients, a card of its own: a button, then the box and what was read from it. */
+.paste-lines {
+  padding: 0.75rem 1rem;
+  border: 1px dashed var(--line);
+  border-radius: 0.75rem;
+  background: var(--card);
+}
+
+.paste-lines > .field-hint:empty {
+  display: none;
+}
+
+.paste-lines h3 {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+}
+
+.paste-lines textarea {
+  font-family: ui-monospace, Consolas, monospace;
+}
+
+.paste-lines .add-buttons {
+  margin-top: 0.5rem;
+}
+
+.paste-preview {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.paste-preview li {
+  display: flex;
+  flex-direction: column;
+  padding: 0.25rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.paste-preview li:first-child {
+  border-top: none;
+}
+
+/* Under the line's text, beside its tick. */
+.paste-note,
+.paste-flag {
+  margin-left: 1.75rem;
+  font-size: 0.875rem;
+}
+
+.paste-flag {
+  color: var(--flag-ink);
+}
+
+.paste-unread > span:first-child {
+  padding: 0.5rem 0 0 1.75rem;
+}

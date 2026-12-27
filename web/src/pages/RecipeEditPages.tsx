@@ -40,6 +40,7 @@ import { PhotoAfterSaving, PhotoEditor } from '../recipe-form/PhotoEditor';
 import { DeleteRecipe } from '../recipe-form/DeleteRecipe';
 import { PhotoWriteContext } from '../recipe-form/photoChanges';
 import { StepPhotoEditor, StepPhotosAfterSaving } from '../recipe-form/StepPhotoEditor';
+import { readLines } from '../recipe-form/readLines';
 import { readQuantity } from '../recipe-form/readQuantity';
 import { takenNames } from '../recipe-form/names';
 import { RecipeForm } from '../recipe-form/RecipeForm';
@@ -604,6 +605,7 @@ function RecipeEditor({
         catalogue={catalogue}
         knownTags={knownTags}
         readQuantity={readQuantity}
+        readLines={readLines}
         onSubmit={onSubmit}
         submitLabel={submitLabel}
         onDirtyChange={keepDirty}

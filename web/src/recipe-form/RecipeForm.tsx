@@ -8,6 +8,7 @@ import { type FieldNote, inputId } from './formTools';
 import type { Catalogue } from './IngredientPicker';
 import { type LineRowProps, LinesSection } from './LinesSection';
 import type { TakenNames } from './names';
+import { PasteLines, type ReadLines } from './PasteLines';
 import { StepsSection } from './StepsSection';
 import type { UsesHint } from './StepUses';
 import { type NewTags, TagsSection } from './TagsSection';
@@ -22,6 +23,8 @@ export interface RecipeFormProps {
   catalogue: Catalogue;
   /** Asks the server what typed amount text will store, to warn about text it can't read. */
   readQuantity?: ReadQuantity;
+  /** Reads pasted ingredient lines as an import does (#426); omitted, there is no "Paste lines". */
+  readLines?: ReadLines;
   /**
    * Save the request body. Reject with the API's error (`status`, `info`) to have a 422 placed on
    * the inputs it names; any other failure is shown at the top of the form.
@@ -135,6 +138,7 @@ export function RecipeForm({
   units,
   catalogue,
   readQuantity,
+  readLines,
   onSubmit,
   submitLabel,
   submitSecondary = false,
@@ -199,6 +203,7 @@ export function RecipeForm({
         lineRow={lineRow}
         amountsAsTyped={amountsAsTyped}
       />
+      {readLines && <PasteLines form={form} units={units} readLines={readLines} />}
       <StepsSection
         form={form}
         note={sectionNotes.steps}

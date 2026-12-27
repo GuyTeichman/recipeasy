@@ -212,3 +212,67 @@ def test_about_five_lines_fit_a_phones_screen_with_controls_large_enough_to_tap(
         assert box['width'] >= 44
     # Nothing makes the page wider than the phone.
     assert page.evaluate('document.documentElement.scrollWidth') == 390
+
+
+def test_pasted_lines_are_checked_then_added_fixed_and_saved(page: Page, server):
+    # #426: paste → what was read, ticked → one unticked → added as cards → the unmatched one created → saved.
+    for name in ('Test egg', 'Test moon sugar', 'Test butter'):
+        assert server.api.post('/api/ingredients', json={'name': name}).status_code == 201
+    page.goto(f'{server.url}/recipes/new')
+    page.get_by_label('Title').fill('Invented moon sponge')
+
+    page.get_by_role('button', name='Paste lines').click()
+    box = page.get_by_role('textbox', name='Paste lines')
+    expect(box).to_be_focused()
+    pasted = '3 test eggs, beaten\n120 g test moon sugar\n\n50 g test butter\n1 tsp test glimmer extract'
+    box.fill(pasted)
+    page.get_by_role('button', name='Read lines').click()
+
+    read = page.get_by_role('list', name='Read from what you pasted')
+    ticks = read.get_by_role('checkbox')
+    expect(ticks).to_have_count(4)
+    for tick in ticks.all():
+        expect(tick).to_be_checked()
+    expect(read.get_by_text('Not in the catalogue: you’ll choose or create it after adding')).to_have_count(1)
+    expect(read.get_by_text('note: beaten')).to_be_visible()
+    # Nothing has joined the recipe yet.
+    expect(page.get_by_text('No ingredients yet.')).to_be_visible()
+
+    # Back to the text keeps it; read again, then the butter is left out.
+    page.get_by_role('button', name='Back to the text').click()
+    expect(box).to_have_value(pasted)
+    page.get_by_role('button', name='Read lines').click()
+    read.get_by_role('checkbox', name='50 g Test butter').uncheck()
+    page.get_by_role('button', name='Add these 3 lines').click()
+
+    expect(card(page, 3)).to_be_visible()
+    expect(card(page, 4)).to_have_count(0)
+    expect(card(page, 1).get_by_role('group', name='Ingredient')).to_have_text('Test egg')
+    expect(card(page, 2).get_by_role('group', name='Ingredient')).to_have_text('Test moon sugar')
+    expect(page.get_by_role('status').filter(has_text='Added 3 lines.')).to_have_text(
+        'Added 3 lines. Line 3 is not in the catalogue yet: choose or create “test glimmer extract”.'
+    )
+
+    # The unmatched line has the focus on its ingredient, to create it there.
+    picker = card(page, 3).get_by_label('Ingredient', exact=True)
+    expect(picker).to_be_focused()
+    page.keyboard.type('test glimmer extract')
+    expect(matches(page, 3).last).to_have_text('Create “test glimmer extract” as a new ingredient')
+    matches(page, 3).last.click()
+    expect(card(page, 3).get_by_role('group', name='Ingredient')).to_have_text('test glimmer extract')
+
+    page.get_by_role('button', name='Create recipe').click()
+    page.wait_for_url(RECIPE_PAGE)
+    set_units(page, 'As entered')
+    assert shown(page) == [
+        '3 test eggs, beaten',
+        '120 g test moon sugar',
+        '1 tsp test glimmer extract',
+    ]
+    recipe = f'/api/recipes/{page.url.split("?")[0].rsplit("/", 1)[1]}'
+    fields = ('quantity', 'unit', 'prep_note', 'group_label')
+    assert [tuple(line[field] for field in fields) for line in server.api.get(recipe).json()['lines']] == [
+        (3, None, 'beaten', None),
+        (120, 'g', None, None),
+        (1, 'us_tsp', None, None),
+    ]
