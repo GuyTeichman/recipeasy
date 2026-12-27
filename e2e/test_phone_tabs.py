@@ -149,6 +149,12 @@ def test_tabbing_down_a_long_list_keeps_the_focus_above_the_tab_bar(page: Page, 
     page.goto(f'{server.url}/shopping-list?r={recipe}')
     expect(page.get_by_role('heading', level=1)).to_have_text('Shopping list')
     top_of_bar = box(page.get_by_role('navigation', name='Main'))['y']
+    # Wait for the whole list before focusing: on a slow runner the page can still be filling in, and a re-render
+    # then drops the focus to the body after a tab or two, ending the walk early.
+    page.wait_for_function(
+        "document.querySelectorAll('main a[href], main button:not([disabled]), main input:not([disabled])').length > 20"
+    )
+    page.wait_for_load_state('networkidle')
     page.locator('main a').first.focus()
     seen = 0
     # Down the page to its end, where the focus leaves the page.
