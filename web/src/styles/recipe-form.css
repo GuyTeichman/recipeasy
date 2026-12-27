@@ -1,12 +1,14 @@
 /* "Also known as" (#268): the box to add a name, with its button beside it. */
 .alias-add {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
   margin-top: 0.25rem;
 }
 
+/* The button below the box only when both do not fit on one row, as with very large text (#496). */
 .alias-add input {
-  flex: 1 1 auto;
+  flex: 1 1 10rem;
   min-width: 0;
 }
 
@@ -337,6 +339,7 @@
 
 .line-second {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.375rem;
   align-items: center;
   margin-top: 0.375rem;
@@ -489,12 +492,42 @@
   }
 }
 
+/* With large text on a narrow screen, the amount, the unit and the name have no room side by side
+   (#496): each takes a row of its own, as wide as the card, rather than lying over each other. In
+   rem, so the same proportions as at normal text: no phone at normal text is this narrow. The
+   fields' own box is the container, wherever they are drawn: a line's card, a line with a question,
+   a variant's change. After the wide-screen rule above, which it overrides when both match. */
+.line-fields {
+  container: line-fields / inline-size;
+}
+
+@container line-fields (max-width: 13rem) {
+  .line-main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .recipe-form .line-main .qty input,
+  .recipe-form .line-main .unit select,
+  .recipe-form .line-main .unit input {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+  }
+
+  .line-main .ingredient-picker > :not(input, .sr-only) {
+    grid-column: 1 / -1;
+  }
+}
+
 .check {
   display: inline-flex;
   gap: 0.5rem;
   align-items: center;
+  /* Narrower than a word only when the screen is (#496): the word breaks, the page stays put. */
+  min-width: 0;
   min-height: 2.75rem;
   margin-right: 1rem;
+  overflow-wrap: anywhere;
 }
 
 .check input {
@@ -710,6 +743,8 @@
   position: sticky;
   bottom: var(--tab-bar-space);
   display: flex;
+  /* Onto a second row only when the buttons do not fit on one, as with very large text. */
+  flex-wrap: wrap;
   gap: 0.75rem;
   padding: 0.75rem 0;
   /* Above a phone's tab bar (#382), which takes the home indicator's room; the room otherwise. */

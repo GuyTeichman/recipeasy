@@ -98,19 +98,38 @@ write_go_back() {
         printf 'export %s=%q\n' RECIPEASY_SERVICE "$service" RECIPEASY_RELEASES "$releases" \
             RECIPEASY_WAIT_SECONDS "$wait_seconds"
         cat <<'BODY'
+# What a run of this file got done, kept beside it by the backup's name, so that a run again goes on exactly from there.
+ledger="$repo/go-back.state"
+in_ledger() { [ -f "$ledger" ] && grep -qxF -- "$1" "$ledger"; }
+
+# A restore cut short between its two renames leaves no data folder, and the one it replaced beside it.
+aside() {
+    local found=("$data".before-restore-*)
+    [ -e "${found[-1]}" ] && printf '%s' "${found[-1]}"
+}
+
 main() {
     set -euo pipefail
-    state='Nothing was changed.' doing='git' finished=no
+    state='Nothing was changed.' doing='git' finished=no restoring=no
     trap finish EXIT
     trap 'doing="interrupted ($doing)"; exit 130' HUP INT TERM
+    # Before the cd: it may have been started by a path relative to where it was.
+    self="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
     cd "$repo"
-    local head installed=no answer status=0 expected=0 deadline
+    local head installed=no restored='' answer status=0 expected=0 deadline used moved
+    # A later update of the old version's may leave this file be: it names a backup that is no longer the one to use.
+    if in_ledger "used=$snapshot"; then
+        doing='this file has gone back once already. It is used up'
+        return 1
+    fi
     head=$(git rev-parse HEAD)
     if [ "$head" != "$new_commit" ] && [ "$head" != "$old_commit" ]; then
         doing="this file goes back from $new to $old, and neither is installed. It is out of date"
         return 1
     fi
-    if [ -n "$restores" ] && [ ! -f "$snapshot/MANIFEST.json" ]; then
+    # Once restored, the backup is no longer needed, and the old version's own backups may have cleaned it up.
+    if [ -n "$restores" ] && in_ledger "restored=$snapshot"; then restored=yes; fi
+    if [ -n "$restores" ] && [ -z "$restored" ] && [ ! -f "$snapshot/MANIFEST.json" ]; then
         doing="the backup is not at $snapshot. Its drive may not be connected; or $old has run again since, and then cleaned it up"
         return 1
     fi
@@ -118,11 +137,21 @@ main() {
     if [ "$head" = "$old_commit" ] && [ -z "$(git status --porcelain --untracked-files=no)" ] \
         && [ -f web/dist/index.html ] && [ ! -e web/dist.new ]; then installed=yes; fi
     echo "This goes back from Recipeasy $new to $old."
-    if [ -n "$restores" ]; then
+    if [ -n "$restored" ]; then
+        echo "The backup ${snapshot##*/} was restored by a run before, so it is not restored again."
+    elif [ -n "$restores" ]; then
         echo "The data in $data is replaced by the backup ${snapshot##*/} (the time is UTC)."
         echo "What was saved after it is not in it. The folder it replaces is kept beside it."
+        if [ ! -e "$data" ]; then
+            # Only a restore this file began says where the folder went: an older one moved aside may be another's.
+            if in_ledger "restoring=$snapshot" && moved=$(aside); then
+                echo "$data is not there: a restore before was cut short, and the folder it replaced is $moved."
+            else
+                echo "$data is not there: the backup is restored in its place."
+            fi
+        fi
     fi
-    if [ -n "$restores" ] && [ "$installed" = yes ] && systemctl is-enabled --quiet "$RECIPEASY_SERVICE"; then
+    if [ -n "$restores" ] && [ -z "$restored" ] && [ "$installed" = yes ] && systemctl is-enabled --quiet "$RECIPEASY_SERVICE"; then
         echo "NOTE: $old is installed and its service is on, so this was done before. Going on would undo what was saved since."
     fi
     if [ "${1:-}" != --yes ]; then
@@ -148,8 +177,16 @@ main() {
         doing="stopping the $RECIPEASY_SERVICE service"
         sudo systemctl disable --quiet --now "$RECIPEASY_SERVICE"
         state="Recipeasy $old is installed but STOPPED, and its service is off. The data folder is as it was."
-        doing='the restore'
-        backend/.venv/bin/recipeasy-restore "$snapshot" --data-dir "$data" --replace
+        if [ -z "$restored" ]; then
+            doing="writing $ledger"
+            printf 'restoring=%s\n' "$snapshot" >>"$ledger"
+            doing='the restore' restoring=yes
+            backend/.venv/bin/recipeasy-restore "$snapshot" --data-dir "$data" --replace
+            restoring=no
+            state="Recipeasy $old is installed but STOPPED, and its service is off. The backup is restored."
+            doing="writing $ledger"
+            printf 'restored=%s\n' "$snapshot" >>"$ledger"
+        fi
     fi
     state="Recipeasy $old is installed with its data, but its service could not be started."
     doing="starting the $RECIPEASY_SERVICE service"
@@ -165,10 +202,27 @@ main() {
     done
     finished=yes
     echo "Recipeasy $old is running again on port $port."
+    # Retired: a later update by the old version's script, which may not replace it, must not leave it to be run again.
+    local marked=yes
+    printf 'used=%s\n' "$snapshot" 2>/dev/null >>"$ledger" || { marked=no; echo "WARNING: $ledger could not be written."; }
+    used="$repo/go-back.used-$(date -u +%Y%m%dT%H%M%SZ).sh"
+    if mv -- "$self" "$used"; then
+        echo "This file has done its work: it is now ${used##*/}."
+        if [ "$marked" = no ]; then echo 'It is not marked as used, so delete it: it must not be run again.'; fi
+    elif [ "$marked" = yes ]; then
+        echo "WARNING: $self could not be renamed; it is marked as used, so it will not run again."
+    else
+        echo "WARNING: $self could not be renamed nor marked as used: delete it, it must not be run again."
+    fi
 }
 
 finish() {
+    local moved
     [ "$finished" = no ] || return 0
+    if [ "$restoring" = yes ] && [ ! -e "$data" ]; then
+        moved=$(aside) || true
+        state="Recipeasy $old is installed but STOPPED, and its service is off. The restore was cut short: $data is not there, and the folder it replaced is $moved."
+    fi
     printf '\n%s\n' "go-back: STOPPED: $doing." "$state" \
         'Once the cause is put right, run the same command again: it goes on from where this is.' >&2
     exit 1

@@ -30,6 +30,13 @@
 body {
   margin: 0;
   min-height: 100dvh;
+  /* A long word in large text on a narrow screen breaks rather than widening the page (#496). */
+  overflow-wrap: break-word;
+}
+
+/* A fieldset is never narrower than its contents by default, which widens the page around it (#496). */
+fieldset {
+  min-width: 0;
 }
 
 a {
@@ -72,8 +79,6 @@ h1 {
   margin: 0 0 0.5rem;
   font-size: 2rem;
   line-height: 1.2;
-  /* A long word in large text on a narrow screen breaks rather than widening the page. */
-  overflow-wrap: break-word;
 }
 
 .muted {
