@@ -213,6 +213,8 @@ def test_an_export_with_a_photo_missing_names_its_recipe_on_the_page_until_it_is
         page.get_by_role('link', name='Export everything').click()
     assert download.value.suggested_filename.startswith('recipeasy-export-')
     expect(page.get_by_role('alert')).to_have_count(0)
+
+
 def test_a_sub_recipe_line_is_counted_in_batches_or_by_weight(page: Page, server):
     """Edit the layer cake's sub-recipe lines with the Batches | Weight switch, and weigh the genoise (#388).
 
