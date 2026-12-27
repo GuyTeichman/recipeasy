@@ -193,3 +193,43 @@ def test_a_checksum_that_is_not_hex_sha256_is_refused_by_the_table(tmp_path):
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute("UPDATE schema_version SET checksum = 'not-a-checksum' WHERE version = 1")
     conn.close()
+
+
+# ---- a backfill that cannot write ----
+
+
+def test_a_locked_database_still_opens_and_its_checksums_are_recorded_at_a_later_open(tmp_path, monkeypatch, caplog):
+    conn = migrated_to(tmp_path, LATEST)
+    conn.execute('UPDATE schema_version SET checksum = NULL')  # as a database is on its first start with 0035
+    conn.close()
+    monkeypatch.setattr(db, 'BUSY_TIMEOUT_MS', 50)  # not wait the app's 5 s for the lock
+    holder = sqlite3.connect(tmp_path / db.DATABASE_FILENAME, autocommit=True)
+    holder.execute('BEGIN IMMEDIATE')  # another process mid-write
+
+    opened = db.open_database(tmp_path)  # the start goes on
+
+    assert set(stored(opened).values()) == {None}
+    [message] = warnings(caplog)
+    assert 'could not record' in message.lower()
+    assert 'changed since' not in message  # an unrecorded checksum is not an edit
+    holder.execute('ROLLBACK')
+    holder.close()
+    opened.close()
+    caplog.clear()
+
+    later = db.open_database(tmp_path)
+
+    assert stored(later) == {v: expected_checksum(path) for v, path in bundled().items()}
+    assert warnings(caplog) == []
+    later.close()
+
+
+def test_the_warning_about_an_edit_reads_right_outside_the_server_too(tmp_path, caplog):
+    conn = migrated_to(tmp_path, LATEST)
+    folder = tmp_path / f'migrations-v{LATEST}'
+    [edited] = folder.glob('0003_*.sql')
+    edit(edited, '-- invented\n')
+    db.migrate(conn, folder)
+    [message] = warnings(caplog)
+    assert 'starts' not in message  # also logged by a restore or a command-line tool
+    conn.close()

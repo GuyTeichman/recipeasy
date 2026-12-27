@@ -306,15 +306,17 @@ def _check_checksums(conn: sqlite3.Connection, migrations: list[Migration]) -> N
                 )
         rows = conn.execute('SELECT version, checksum FROM schema_version ORDER BY version').fetchall()
     except sqlite3.Error as exc:
-        raise MigrationError(f'could not record the checksums of the applied migrations: {exc}') from exc
+        # Only bookkeeping: a database locked by another writer still opens, and the next open tries again.
+        log.warning('Could not record or check the checksums of the applied migrations, continuing: %s', exc)
+        return
     for version, checksum in rows:
         migration = files.get(version)
-        if migration is not None and checksum != migration.checksum:
+        if migration is not None and checksum is not None and checksum != migration.checksum:
             log.warning(
                 'Migration %s.sql has changed since it was applied to this database: the file no longer matches '
-                'the checksum recorded then. The database is unchanged, and Recipeasy starts as usual. If you edited '
-                'it, put the file back as it was (git checkout) and make the change in a new migration; if you did '
-                'not, reinstall this version of Recipeasy, as its files may be damaged.',
+                'the checksum recorded then. The database is unchanged; continuing. If you edited it, put the file '
+                'back as it was (git checkout) and make the change in a new migration; if you did not, reinstall '
+                'this version of Recipeasy, as its files may be damaged.',
                 migration.name,
             )
 
