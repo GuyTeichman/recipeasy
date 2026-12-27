@@ -9,7 +9,6 @@ import {
   type ScalingFlagOut,
   type StepView,
   type SubRecipeView,
-  type TranslationView,
   type VariantView,
 } from '../api/generated/recipeasy.schemas';
 import { type Mark, type MetaField, variantChanges, withRemoved } from '../variant/changes';
@@ -27,6 +26,7 @@ import { StepPhotos } from '../recipe/StepPhotos';
 import { Flags } from '../recipe/Flags';
 import { SubRecipeIssues } from '../recipe/SubRecipeIssues';
 import { FlowChart } from '../recipe/FlowChart';
+import { useRecipeSays } from '../recipe/RecipeSays';
 import {
   formatDuration,
   formatFactor,
@@ -513,47 +513,10 @@ function LineGroups({
   ));
 }
 
-/**
- * A line in the kitchen's own eggs, "≈ 3 medium": hovering shows what the recipe says, and a tap
- * (or Enter) shows it in the line, since a phone has no hover.
- */
-function TranslatedAmount({
-  translation,
-  original,
-  showOriginal,
-  noteId,
-  onToggle,
-}: {
-  translation: TranslationView;
-  original: string;
-  showOriginal: boolean;
-  noteId: string;
-  onToggle: () => void;
-}) {
-  const size = itemSizeLabel(translation.item_size);
-  return (
-    <>
-      <button
-        type="button"
-        className="translation"
-        dir="auto"
-        title={`Recipe says: ${original}`}
-        aria-expanded={showOriginal}
-        aria-controls={showOriginal ? noteId : undefined}
-        onClick={onToggle}
-      >
-        <span className="amount">≈ {translation.count_text}</span>
-        {size && ` ${size}`}
-      </button>{' '}
-    </>
-  );
-}
-
 function Line({ line, mark }: { line: LineView; mark?: Mark }) {
   const [open, setOpen] = useState(false);
-  const [showOriginal, setShowOriginal] = useState(false);
   const panelId = useId();
-  const originalId = useId();
+  const says = useRecipeSays(line);
   // An unmeasured line shows its typed text ("a pinch"); `text` is the backend's display string.
   const amount = line.text ?? line.quantity_text;
   const size = itemSizeLabel(line.item_size);
@@ -567,19 +530,12 @@ function Line({ line, mark }: { line: LineView; mark?: Mark }) {
   const tag = line.region_tag && `(${REGION_LABELS[line.region_tag]})`;
   const sized = [size, tag].filter(Boolean).join(' ');
   const translation = line.translation;
-  const original = [amount, sized, name].filter(Boolean).join(' ');
   // A translated count names its own number of items: "≈ 1 medium egg" for "2 small eggs".
   const shownName = translation ? translation.display_name : name;
   const content = (
     <>
-      {translation ? (
-        <TranslatedAmount
-          translation={translation}
-          original={original}
-          showOriginal={showOriginal}
-          noteId={originalId}
-          onToggle={() => setShowOriginal(!showOriginal)}
-        />
+      {says ? (
+        says.amount
       ) : (
         <>
           {amount && <bdi className="amount">{amount}</bdi>} {sized && <bdi>{sized}</bdi>}
@@ -627,11 +583,7 @@ function Line({ line, mark }: { line: LineView; mark?: Mark }) {
         {mark === 'removed' ? <del>{content}</del> : content}
         <MarkBadge mark={mark} />
       </span>
-      {translation && showOriginal && (
-        <span id={originalId} className="line-note">
-          Recipe says: <bdi>{original}</bdi>
-        </span>
-      )}
+      {says?.note}
       {line.note && <span className="line-note">{NOTE_LABELS[line.note]}</span>}
       <Flags flags={line.flags} />
       {sub && (
