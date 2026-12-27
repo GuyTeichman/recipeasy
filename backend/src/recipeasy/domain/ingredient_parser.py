@@ -7,7 +7,7 @@ so a draft line saves as it was read: the quantity text gives the quantity throu
 uses (``ranges.quantity_from_text``), with its rules for numbers (fractions, mixed numbers, decimal
 commas, a possible thousands separator never guessed).
 
-Design choices (see docs/design/design-doc.md, "Import pipeline" and "Units and scaling"):
+Design choices (see docs/design/07-import-pipeline.md and 04-units-and-scaling.md):
 
 - Own rules over the unit table, not an ingredient-parser library. ingredient-parser-nlp, the
   maintained one, is an English-only statistical model pulling in nltk, numpy and pint, whose unit

@@ -28,7 +28,11 @@ public, the author's recipes are not.
   `tools/` — developer helpers (UI screenshots, preparing a release).
 - [`CONTEXT.md`](CONTEXT.md) — domain glossary (base recipe, variant, patch, resolved recipe, …).
   Use these terms in code, tests and issues; add or sharpen a term the moment it's settled.
-- [`docs/design/design-doc.md`](docs/design/design-doc.md) — **the full design**: data model, units/scaling, variants, search, import, security. Read the relevant section before implementing an issue. Its *Decided, not built yet* lists approved work.
+- [`docs/design/design-doc.md`](docs/design/design-doc.md) — **the full design**, one file per section in `docs/design/`
+  (`01-overview.md` … `13-open-questions-and-build-phases.md`; the index links them in order): data model,
+  units/scaling, variants, search, import, security. Read the relevant section before implementing an issue.
+  [*Decided, not built yet*](docs/design/12-decided-not-built-yet.md) lists approved work. A link to a heading
+  must resolve: `backend/tests/test_markdown_links.py` checks every relative link in the repo's Markdown.
 - [`docs/design/architecture.md`](docs/design/architecture.md) — data model summary, the backend's
   layers, **every place a new recipe field must go**, build phases, what's explicitly out of scope.
 - [`docs/design/workflow.md`](docs/design/workflow.md) — issue → branch → PR → CI → merge loop,

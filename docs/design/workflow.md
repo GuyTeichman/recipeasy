@@ -12,11 +12,13 @@ Only the author merges.
 
 ## How the backlog is organised
 
-- **Umbrella issues**, one per build phase in [`design-doc.md`](design-doc.md) (label `umbrella` +
+- **Umbrella issues**, one per build phase in the design doc's
+  [*Open questions and build phases*](13-open-questions-and-build-phases.md) (label `umbrella` +
   `phase-N`), plus one umbrella for open **decisions** (label `decision`). Each holds its tasks as
   GitHub **sub-issues**, so the umbrella shows progress.
 - **Sub-issues** are the unit of work: one branch, one PR. Each links the design-doc section it
-  implements, lists acceptance criteria, and names what it is blocked by. Read that section before
+  implements (one file per section in `docs/design/`, listed in [`design-doc.md`](design-doc.md)),
+  lists acceptance criteria, and names what it is blocked by. Read that section before
   starting; if the issue and the design doc disagree, ask, then fix whichever is wrong.
 - **Order:** finish a phase's sub-issues roughly in number order. A blocker that is still an
   *open issue* blocks; a blocker that is an *open PR* usually doesn't — stack on it, unless its
