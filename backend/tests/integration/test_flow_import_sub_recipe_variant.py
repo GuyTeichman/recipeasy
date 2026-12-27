@@ -47,14 +47,14 @@ def with_vegan(line, ganache):
 
 
 def picked(draft_line, ganache):
-    """A draft line as "Keep for later" stores it once the cook picked the vegan ganache: the pick is theirs."""
+    """A draft line as "Save draft" stores it once the cook picked the vegan ganache: the pick is theirs."""
     return with_vegan(draft_line, ganache) | {'checked': ['ingredient']}
 
 
 def test_a_variant_set_in_review_is_named_and_used_by_the_recipe_page_and_the_list(client, job, ganache):
     recipe, vegan = ganache
     draft = job['draft']
-    # "Keep for later" first: the choice is in the draft when the review is opened again.
+    # "Save draft" first: the choice is in the draft when the review is opened again.
     kept = draft | {'lines': [draft['lines'][0], picked(draft['lines'][1], ganache)]}
     put(client, f'/api/imports/{job["id"]}/draft', kept)
     draft = get(client, f'/api/imports/{job["id"]}')['draft']

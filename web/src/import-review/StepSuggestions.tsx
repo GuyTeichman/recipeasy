@@ -13,7 +13,7 @@ export interface Pick {
 /**
  * A step's suggested inputs, first in its "Uses" (#484): each one line or step, ticked but dashed,
  * since none is used until the cook presses "Accept these N", with why it was suggested. Unticked,
- * it is dropped at once, as with "Keep for later" it would otherwise come back ticked; the line or
+ * it is dropped at once, after "Save draft" it would otherwise come back ticked; the line or
  * step is still there to tick below. A name several lines answer to asks which one; nothing is used until it is picked.
  */
 export function StepSuggestions({

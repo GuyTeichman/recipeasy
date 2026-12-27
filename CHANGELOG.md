@@ -11,9 +11,9 @@ All notable changes to this project are documented here. The format follows
 - 37 more built-in categories (#497), sweet and savory: Confections (fudge and milk sweets, chocolates, candies, marshmallows), Fruit desserts (crumbles and cobblers, baked and poached fruit), Puddings & spoon desserts, Frozen desserts, Plated desserts, Small cakes under Cakes, Fried doughs under Pastries, and Savory bakes, Mains, Soups, Salads, Starters & snacks, Sides, Condiments & preserves, Breakfast and Crêpes & pancakes. Your own tags come first: a name you already use is skipped, nothing is linked to your tags or to a built-in one you renamed, and no recipe is retagged. They show in the tag picker and on Categories & tags, are offered by "Suggest tags", and come with a restored older export too.
 
 ### Changed
+- The import review's "Keep for later" is now "Save draft" (#485), and its bar keeps one row: "Save recipe", "Save draft" and "⋯" (More actions). In "⋯", "Discard changes", usable while something is not saved, asks first and brings the review back to the draft as last saved; "Discard import" still deletes the whole import. On a phone "⋯" also has "Show source", once the "Original" button, which opens what was imported.
 - Reviewing what each step uses is faster (#484): a step's suggestions come first in its "Uses", ticked but marked as not yet used, each with why it was suggested, and one press of "Accept these N" takes them; untick one to drop it, or "Clear" them all. Nothing suggested is saved unless you accept it.
 - A step's "Uses" list shows what the step uses, then the ingredients no step uses yet, with the rest under "Show the other N ingredients and M steps", each marked with the other steps it is used in (#484), in the recipe form too. A tick never moves a box, and a line with no ingredient picked is named by its own words, not "Line 6".
-
 
 ## [0.9.0] - 2026-12-26
 

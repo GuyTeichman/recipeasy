@@ -96,3 +96,86 @@ describe('MenuButton', () => {
     expect(button).toHaveFocus();
   });
 });
+
+describe('MenuButton in a bar stuck to the screen’s foot (#485)', () => {
+  function bar() {
+    render(
+      <MemoryRouter>
+        <MenuButton
+          label="More actions"
+          items={[
+            {
+              key: 'narrow',
+              label: 'Show source',
+              className: 'hidden-here',
+              onSelect: vi.fn<() => void>(),
+            },
+            { key: 'one', label: 'One', onSelect: vi.fn<() => void>() },
+            { key: 'two', label: 'Two', onSelect: vi.fn<() => void>() },
+          ]}
+        >
+          ⋯
+        </MenuButton>
+      </MemoryRouter>,
+    );
+    return screen.getByRole('button', { name: 'More actions' });
+  }
+  const key = (name: string) => fireEvent.keyDown(document.activeElement!, { key: name });
+
+  it('gives a line its own class', () => {
+    fireEvent.click(bar());
+    expect(screen.getByRole('menuitem', { name: 'Show source' })).toHaveClass(
+      'menu-item',
+      'hidden-here',
+    );
+  });
+
+  it('skips a line hidden at this width, by the browser’s word', () => {
+    const proto = HTMLElement.prototype as { checkVisibility?: () => boolean };
+    proto.checkVisibility = function (this: HTMLElement) {
+      return !this.classList.contains('hidden-here');
+    };
+    try {
+      fireEvent.click(bar());
+      expect(screen.getByRole('menuitem', { name: 'One' })).toHaveFocus();
+      key('ArrowUp');
+      expect(screen.getByRole('menuitem', { name: 'Two' })).toHaveFocus();
+      key('ArrowDown');
+      expect(screen.getByRole('menuitem', { name: 'One' })).toHaveFocus();
+      key('Home');
+      expect(screen.getByRole('menuitem', { name: 'One' })).toHaveFocus();
+    } finally {
+      delete proto.checkVisibility;
+    }
+  });
+
+  it('skips a line its styles hide where the browser cannot say (#485)', () => {
+    const style = document.createElement('style');
+    style.textContent = '.hidden-here { display: none; }';
+    document.head.append(style);
+    try {
+      fireEvent.click(bar());
+      expect(screen.getByRole('menuitem', { name: 'One' })).toHaveFocus();
+      key('ArrowUp');
+      key('ArrowDown');
+      expect(screen.getByRole('menuitem', { name: 'One' })).toHaveFocus();
+    } finally {
+      style.remove();
+    }
+  });
+
+  it('never scrolls the page to give focus: opening, moving, closing', () => {
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    const button = bar();
+    fireEvent.click(button);
+    key('ArrowDown');
+    key('End');
+    key('Home');
+    key('ArrowUp');
+    key('Escape');
+    expect(button).toHaveFocus();
+    expect(focus.mock.calls.length).toBeGreaterThanOrEqual(6);
+    for (const [options] of focus.mock.calls) expect(options).toEqual({ preventScroll: true });
+    focus.mockRestore();
+  });
+});

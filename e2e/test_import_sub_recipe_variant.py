@@ -62,8 +62,8 @@ def test_a_variant_chosen_in_review_is_the_one_the_recipe_page_names_and_shows(p
     covering.get_by_role('button', name='Done with line 2').click()
     expect(line(page, 2)).to_contain_text(VEGAN)
     # Kept for later, it is as it was left.
-    page.get_by_role('button', name='Keep for later').click()
-    expect(page.get_by_text('Progress saved')).to_be_visible()
+    page.get_by_role('button', name='Save draft').click()
+    expect(page.get_by_text('Draft saved')).to_be_visible()
     page.reload()
     expect(line(page, 2)).to_contain_text(VEGAN)
     page.get_by_role('button', name='Save recipe').click()

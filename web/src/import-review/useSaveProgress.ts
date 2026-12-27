@@ -44,7 +44,7 @@ export const IMPORT_CHANGED = 'import_changed';
 export const AUTOSAVE_MS = 800;
 
 /**
- * "Keep for later" (#220): whether anything is unsaved, storing it, and what came of that. With `auto`
+ * "Save draft" (#220): whether anything is unsaved, storing it, and what came of that. With `auto`
  * (#378) each change is stored by itself once settled, one save at a time; what was refused is tried
  * again at the next change, when the connection is back, or when asked.
  *
@@ -97,7 +97,7 @@ export function useSaveProgress(
       draft: JSON.stringify(out.draft),
     }));
   };
-  // What "Keep for later" last stored (#220): leaving asks only about what came after it. Checked
+  // What "Save draft" last stored (#220): leaving asks only about what came after it. Checked
   // marks and the photos' steps count too, since they are stored with the draft.
   const snapshot = (draft: RecipeDraft, marks: ReadonlySet<string>, placement: Placement) =>
     JSON.stringify([draft, [...marks].sort(), placement]);
@@ -245,7 +245,7 @@ export function useSaveProgress(
           if (apiError(error).code === IMPORT_CHANGED && (await recheck())) return send();
           throw error;
         });
-      setNote({ text: 'Progress saved. The import stays in review.', failed: false });
+      setNote({ text: 'Draft saved. The import stays in review.', failed: false });
       return true;
     } catch (error) {
       const { status, code, reason, problems } = apiError(error);
@@ -255,8 +255,8 @@ export function useSaveProgress(
       setNote({
         text:
           reason !== null
-            ? `Progress not saved: ${place}${place ? reason : sentence(reason)}`
-            : checkServer('Progress not saved'),
+            ? `Draft not saved: ${place}${place ? reason : sentence(reason)}`
+            : checkServer('Draft not saved'),
         failed: true,
       });
       // Saved as a recipe meanwhile (another tab): show that rather than a form that cannot save.
