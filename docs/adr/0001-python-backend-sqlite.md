@@ -56,6 +56,11 @@ Coverage (#371) is measured with **pytest-cov** (coverage.py, on Python's `sys.m
 package, in the `test` and `web` job summaries (`tools/coverage_summary.py`): no threshold and no
 coverage service.
 
+The Python type checker (#372) is **pyright**, pinned in the backend's dev group (with Node from `nodejs-wheel`, so
+it needs no Node install), run by a pre-commit hook and its own step in the `test` job. It is strict on
+`recipeasy.domain` and basic on the rest of `src`, and widens package by package; the tests are not checked yet.
+It checks as on Linux (`pythonPlatform`), so a Windows machine and CI agree.
+
 ## Alternatives considered
 
 - Django + HTMX: one codebase and a free admin, but offline use and rich editors are harder.

@@ -117,6 +117,7 @@ uv run pytest -n 8           # the whole suite on 8 parallel workers (pytest-xdi
 uv run pytest -n 8 --cov     # the same, with line coverage (no threshold; CI shows it per package in the job summary, #371)
 uv run pytest tests/integration   # just the golden paths (a few seconds)
 uv run ruff check . && uv run ruff format .
+uv run pyright               # type check: strict on recipeasy.domain, basic on the rest of src (#372)
 uv run recipeasy             # serve on http://127.0.0.1:8000
 uv tool install pre-commit   # once per machine: a persistent install (a uvx hook breaks on cache clean)
 pre-commit install           # once per clone, from the repo root: blocks commits that fail the hooks
@@ -137,8 +138,8 @@ uv run --project backend --group e2e playwright install chromium   # once per ma
 uv run --project backend --group e2e pytest e2e   # own backends on free ports with temp data, drives Chromium (~40 s)
 ```
 
-CI (`.github/workflows/ci.yml`) runs `test` (every pre-commit hook except the two data/secret ones, then pytest, the
-integration flows included), `secrets` (gitleaks over the PR's
+CI (`.github/workflows/ci.yml`) runs `test` (every pre-commit hook except the two data/secret ones, pyright, then
+pytest, the integration flows included), `secrets` (gitleaks over the PR's
 commits, plus the `forbid-private-data` check over every tracked file), `web` (format, lint,
 typecheck, Vitest, build, and a check that the generated API client matches the backend) and `e2e` (builds the web
 app, installs Chromium, runs `e2e/`) on every PR, and on `main` only when dependencies change. The ruleset on `main` requires
@@ -147,7 +148,8 @@ update scripts, on Linux and Windows) and `test (windows)` (the backend suite on
 
 ## Style
 
-- Python: ruff, line length 120, single quotes, type hints on public functions.
+- Python: ruff, line length 120, single quotes, type hints on public functions, checked by pyright (strict in
+  `recipeasy.domain`). A `# pyright: ignore[rule]` names its rule and says why beside it.
 - TypeScript: strict, Prettier (single quotes, width 100), oxlint with the React hooks rules as errors.
 - Comment the *why*; give public functions a one-line docstring.
 - Prefer plain SQL/SQLite features (FTS5, JSON) over adding infrastructure.
