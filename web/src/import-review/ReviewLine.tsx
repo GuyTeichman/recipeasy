@@ -1,4 +1,13 @@
-import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  Fragment,
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import type { UnitOut } from '../api/generated/recipeasy.schemas';
 import { createFailure } from '../recipe-form/createFailure';
 import type { LineDraft } from '../recipe-form/draft';
@@ -480,7 +489,10 @@ function Question({
   }
 }
 
-/** A line whose ingredient is not known: those it may be, and the new one it proposes, made only when asked. */
+/**
+ * A line whose ingredient is not known: those it may be, and the new one it proposes, made only when
+ * asked, by a name the cook sees and may change first (#384).
+ */
 function PickIngredient({
   imported,
   written,
@@ -500,9 +512,35 @@ function PickIngredient({
 }) {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The new ingredient's name while it is being chosen; null while only offered.
+  const [naming, setNaming] = useState<string | null>(null);
+  const nameId = useId();
+  const nameInput = useRef<HTMLInputElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  // Where focus goes when the name opens or is put away: its field, or the button that opened it.
+  const focusNext = useRef<'name' | 'opener' | null>(null);
+  useLayoutEffect(() => {
+    if (focusNext.current === 'name') {
+      nameInput.current?.focus();
+      nameInput.current?.select();
+    }
+    if (focusNext.current === 'opener') opener.current?.focus();
+    focusNext.current = null;
+  });
   const { candidates, recipeOffers, newIngredientName } = imported;
   const name = imported.name ?? imported.text;
-  const create = async (proposed: string) => {
+  const openName = (proposed: string) => {
+    focusNext.current = 'name';
+    setNaming(proposed);
+  };
+  const cancel = () => {
+    focusNext.current = 'opener';
+    setNaming(null);
+    setError(null);
+  };
+  const create = async (typed: string) => {
+    const proposed = typed.trim();
+    if (proposed === '') return;
     setCreating(true);
     setError(null);
     try {
@@ -513,6 +551,17 @@ function PickIngredient({
     } catch (failure) {
       setError(createFailure(failure));
       setCreating(false);
+    }
+  };
+  // Enter creates the ingredient, never submitting the whole recipe; Escape puts the name away.
+  const onNameKey = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      if (naming !== null && !creating) void create(naming);
+    } else if (event.key === 'Escape' && !creating) {
+      event.preventDefault();
+      event.stopPropagation();
+      cancel();
     }
   };
   return (
@@ -564,13 +613,42 @@ function PickIngredient({
                 ))}
               </ul>
             )}
-            {newIngredientName !== null ? (
+            {newIngredientName !== null && naming !== null ? (
+              <span className="inline-inputs new-ingredient-name">
+                <label htmlFor={nameId} className="sr-only">
+                  New ingredient’s name
+                </label>
+                <input
+                  ref={nameInput}
+                  id={nameId}
+                  type="text"
+                  dir="auto"
+                  value={naming}
+                  readOnly={creating}
+                  aria-invalid={error !== null || undefined}
+                  aria-describedby={error !== null ? `${nameId}-error` : undefined}
+                  onChange={(event) => setNaming(event.target.value)}
+                  onKeyDown={onNameKey}
+                />
+                <button
+                  type="button"
+                  disabled={creating || naming.trim() === ''}
+                  onClick={() => void create(naming)}
+                >
+                  {creating ? 'Creating…' : 'Create'}
+                </button>
+                <button type="button" disabled={creating} onClick={cancel}>
+                  Cancel
+                </button>
+              </span>
+            ) : newIngredientName !== null ? (
               <button
+                ref={opener}
                 type="button"
                 disabled={creating}
-                onClick={() => void create(newIngredientName)}
+                onClick={() => openName(newIngredientName)}
               >
-                {creating ? 'Creating…' : `Create “${isolated(newIngredientName)}”`}
+                {`Create “${isolated(newIngredientName)}”…`}
               </button>
             ) : (
               candidates.length === 0 && (
@@ -581,7 +659,7 @@ function PickIngredient({
             )}
           </div>
           {error !== null && (
-            <p role="alert" className="field-error">
+            <p id={`${nameId}-error`} role="alert" className="field-error">
               {error}
             </p>
           )}

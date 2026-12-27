@@ -16,6 +16,9 @@ All notable changes to this project are documented here. The format follows
 - Reviewing what each step uses is faster (#484): a step's suggestions come first in its "Uses", ticked but marked as not yet used, each with why it was suggested, and one press of "Accept these N" takes them; untick one to drop it, or "Clear" them all. Nothing suggested is saved unless you accept it.
 - A step's "Uses" list shows what the step uses, then the ingredients no step uses yet, with the rest under "Show the other N ingredients and M steps", each marked with the other steps it is used in (#484), in the recipe form too. A tick never moves a box, and a line with no ingredient picked is named by its own words, not "Line 6".
 
+### Fixed
+- The import review no longer fills the catalogue with measures (#384). A new ingredient's proposed name leaves out bracketed amounts and leading amounts, units and words such as "heaped" ("Heaped tbsp glimmer sugar" proposes "Glimmer sugar"), and "Create “Glimmer sugar”…" now opens that name, ready to change, with Create and Cancel before anything is made. A line's name with a number or a unit in it is no longer offered as an alias.
+
 ## [0.9.0] - 2026-12-26
 
 ### Added

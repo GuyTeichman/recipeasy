@@ -221,7 +221,8 @@ def test_what_was_kept_as_it_is_is_not_asked_again_and_save_still_refuses_what_w
     page.reload()
     expect(count).to_have_text('1 thing needs you')
 
-    line(page, 1).get_by_role('button', name='Create “Zorbleberries”').click()
+    line(page, 1).get_by_role('button', name='Create “Zorbleberries”…').click()
+    line(page, 1).get_by_role('button', name='Create', exact=True).click()
     expect(count).to_have_text('Nothing left to answer')
     page.get_by_role('button', name='Save recipe').click()
     expect(page.get_by_role('heading', level=1, name='Invented berry slump')).to_be_visible()
@@ -231,3 +232,39 @@ def test_what_was_kept_as_it_is_is_not_asked_again_and_save_still_refuses_what_w
     assert (stored[2]['quantity_text'], stored[2]['quantity']) == ('2-3 tbsp', 3)
     assert (stored[4]['quantity_text'], stored[4]['quantity']) == (None, None)
     assert (stored[7]['quantity_text'], stored[7]['quantity']) == (None, None)
+
+
+def test_a_new_ingredient_is_created_by_the_name_the_cook_sees_without_its_measure(page: Page, server):
+    # A line whose measure the rules cannot read keeps it in its name (#384): the name proposed leaves it out, and
+    # nothing is created until the cook has seen that name and confirmed it.
+    page.goto(f'{server.url}/imports')
+    page.get_by_label('Typed text').check()
+    page.get_by_label('The recipe').fill(
+        'Invented glimmer biscuits\n\nIngredients\nHeaped tbsp glimmer sugar\n100 g rolled oats\n\nMethod\nBake.'
+    )
+    page.get_by_role('button', name='Import', exact=True).click()
+    page.wait_for_url(re.compile(rf'/imports/{ID}$'))
+    sugar = line(page, 1)
+    expect(sugar).to_contain_text('matches nothing in your ingredients')
+    before = {item['name'] for item in server.api.get('/api/ingredients').json()}
+
+    sugar.get_by_role('button', name='Create “Glimmer sugar”…').click()
+    name = sugar.get_by_role('textbox', name='New ingredient’s name')
+    expect(name).to_be_focused()
+    expect(name).to_have_value('Glimmer sugar')
+    name.press('Escape')
+    expect(name).to_have_count(0)
+    expect(sugar.get_by_role('button', name='Create “Glimmer sugar”…')).to_be_focused()
+    assert {item['name'] for item in server.api.get('/api/ingredients').json()} == before
+
+    sugar.get_by_role('button', name='Create “Glimmer sugar”…').click()
+    name.press('Enter')  # as proposed
+    expect(sugar).not_to_contain_text('matches nothing in your ingredients')
+    page.get_by_role('button', name='Save recipe').click()
+    expect(page.get_by_role('heading', level=1, name='Invented glimmer biscuits')).to_be_visible()
+
+    created = [item for item in server.api.get('/api/ingredients').json() if item['name'] not in before]
+    assert [(item['name'], item['aliases']) for item in created] == [('Glimmer sugar', [])]
+    [summary] = server.api.get('/api/recipes').json()
+    stored = server.api.get(f'/api/recipes/{summary["id"]}').json()['lines']
+    assert stored[0]['ingredient_id'] == created[0]['id']

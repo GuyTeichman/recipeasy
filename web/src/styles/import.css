@@ -256,6 +256,18 @@
   margin: 0;
 }
 
+/* The name a new ingredient gets, seen and changeable before it is created (#384): one row with its buttons. */
+.answers .new-ingredient-name {
+  flex: 1 1 18rem;
+  max-width: 32rem;
+  min-width: 0;
+}
+
+.answers .new-ingredient-name input {
+  flex: 1;
+  min-width: 0;
+}
+
 /* The line as the original writes it, right above its inputs. */
 .line-original {
   display: flex;
