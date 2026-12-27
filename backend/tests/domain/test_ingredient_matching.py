@@ -207,6 +207,12 @@ def test_an_unknown_name_proposes_a_new_ingredient_without_its_modifiers(index):
         ('200g zorble flakes', 'Zorble flakes'),
         ('3 cloves black garlic', 'Black garlic'),
         ('tbsp. glimmer sugar', 'Glimmer sugar'),  # a spoon is never a food's first word
+        # A unit in the plural is a measure, not a food's first word: its number was lost.
+        ('Cups zorble butter', 'Zorble butter'),
+        ('Grams zorble flour', 'Zorble flour'),
+        ('Ounces zorble cheese', 'Zorble cheese'),
+        ('Tablespoons zorble sugar', 'Zorble sugar'),
+        ('כוסות קמח זורבל', 'קמח זורבל'),
         # A bracketed amount, anywhere.
         ('(400 g) coconut cream', 'Coconut cream'),
         ('coconut cream (about 400 ml)', 'Coconut cream'),

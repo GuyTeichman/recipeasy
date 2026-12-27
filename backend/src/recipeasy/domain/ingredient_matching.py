@@ -23,7 +23,7 @@ candidates with their score, best first: a suggestion, never a match. An unmatch
 new ingredient would get, for the cook to accept or change; nothing is ever created here. The proposal leaves out how
 much the name says (#384): a bracketed amount anywhere, and a leading amount, unit, container or measure word ("heaped
 tbsp", "2 x 400 g tins of"). A unit's word with no amount before it is kept, as it may be the food's own ("gram flour",
-"pound cake"), but for a spoon's.
+"pound cake"), but for a spoon's and one in the plural ("Cups butter").
 
 Pure: the catalogue comes in as entries, and nothing here touches the database.
 """
@@ -264,6 +264,13 @@ def _unit_at(words: list[str], start: int) -> tuple[Unit, int] | None:
     return None
 
 
+def _is_plural(typed: str) -> bool:
+    """Whether a unit's word is in the plural ("cups", "grams", "כוסות"): a measure whose number was lost, where the
+    singular may be the food's own word ("cup cakes", "gram flour")."""
+    last = typed.split()[-1]
+    return (len(last) > 2 and last.endswith('s')) or last.endswith(('ות', 'ים'))
+
+
 def _is_ratio(word: str) -> bool:
     """Whether a word is a blend's two parts in a hundred ("80/20", "50/50"), the product's, not an amount."""
     parts = re.fullmatch(r'(\d+)/(\d+)', word)
@@ -302,8 +309,9 @@ def _without_amount(words: list[str], *, counted: bool = False) -> list[str]:
         elif (found := _unit_at(plain, position)) is not None:
             unit, count = found
             after = plain[position + count] if position + count < len(plain) else None
+            plural = _is_plural(' '.join(plain[position : position + count]))
             measured = unit.dimension is not Dimension.COUNT and (
-                before == 'measure' or after in ('of', 'של') or unit.name in _SPOONS
+                before == 'measure' or after in ('of', 'של') or unit.name in _SPOONS or plural
             )
             if before != 'number' and not measured:
                 break

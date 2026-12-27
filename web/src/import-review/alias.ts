@@ -93,6 +93,12 @@ const HEBREW_MEASURE_WORDS = new Set(
   ['גדוש', 'שטוח', 'מחוק'].flatMap((word) => [word, `${word}ה`, `${word}ים`, `${word}ות`]),
 );
 
+/** Whether a unit's word is plural ("cups", "כוסות"): a measure, where "cup cakes" may be a food. */
+function isPlural(typed: string): boolean {
+  const last = typed.split(' ').at(-1) ?? '';
+  return (last.length > 2 && last.endsWith('s')) || /(?:ות|ים)$/.test(last);
+}
+
 /** Whether a word is a blend's two parts in a hundred ("80/20"), the product's, not an amount. */
 function isRatio(word: string): boolean {
   const parts = /^(\d+)\/(\d+)$/.exec(word);
@@ -101,7 +107,8 @@ function isRatio(word: string): boolean {
 
 /**
  * Whether a name says how much, as the server's proposed name leaves it out: a bracketed amount
- * anywhere, or a leading amount, measure word or spoon ("200 g …", "heaped tbsp …", "cup of …"). A
+ * anywhere, or a leading amount, measure word, spoon or plural unit ("200 g …", "heaped tbsp …",
+ * "cup of …", "Cups …"). A
  * number or unit word that may be the food's own is not: "gram flour", "00 flour", "80/20 beef", "7up".
  */
 function saysHowMuch(name: string, units: UnitWords): boolean {
@@ -128,7 +135,9 @@ function saysHowMuch(name: string, units: UnitWords): boolean {
       const typed = unitKey(words.slice(at, at + count).join(' '));
       if (at + count > words.length || !units.measures.has(typed)) continue;
       const after = words[at + count];
-      return measured || units.spoons.has(typed) || after === 'of' || after === 'של';
+      return (
+        measured || units.spoons.has(typed) || isPlural(typed) || after === 'of' || after === 'של'
+      );
     }
     return false;
   }

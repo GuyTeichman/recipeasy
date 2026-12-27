@@ -63,10 +63,18 @@ describe('aliasOffer', () => {
 });
 
 describe('aliasOffer and how much a name says (#384)', () => {
-  // The test units, and a tablespoon: a spoon's name is never a food's first word.
+  // The test units, a tablespoon (a spoon's name is never a food's first word), and plurals.
   const words = unitWords([
     ...UNITS,
     { name: 'us_tbsp', label: 'tbsp (US)', system: 'us', dimension: 'volume', aliases: ['tbsp'] },
+    { name: 'lb', label: 'lb', system: null, dimension: 'mass', aliases: ['pound', 'pounds'] },
+    {
+      name: 'il_cup',
+      label: 'cup (IL)',
+      system: 'il',
+      dimension: 'volume',
+      aliases: ['כוס', 'כוסות'],
+    },
   ]);
   const offer = (name: string) => aliasOffer(line({ name }), butter, BUTTER, words);
 
@@ -80,6 +88,11 @@ describe('aliasOffer and how much a name says (#384)', () => {
     expect(offer('a heaped cup of unsalted butter')).toBeNull();
     expect(offer('tbsp unsalted butter')).toBeNull();
     expect(offer('pound of unsalted butter')).toBeNull();
+    // A unit in the plural is a measure, its number lost: "cup cakes" may be a food, "Cups butter" is not.
+    expect(offer('Cups unsalted butter')).toBeNull();
+    expect(offer('Grams unsalted butter')).toBeNull();
+    expect(offer('Pounds unsalted butter')).toBeNull();
+    expect(offer('כוסות חמאה')).toBeNull();
     expect(offer('גדושה חמאה')).toBeNull(); // "heaped", after a spoon already read
   });
 
