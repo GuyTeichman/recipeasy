@@ -4,7 +4,9 @@ Work is tracked as GitHub issues and reaches `main` only through pull requests. 
 protected by a ruleset: no direct or force pushes, no deletion, and the `test`, `secrets`,
 `web` and `e2e` CI checks, which run on every PR, must all pass before it can merge, on a branch up to date with `main`. So what
 lands was already tested, and `main` runs CI itself only when dependencies change. A fifth job, `update-scripts`, lints
-`scripts/` and runs both update scripts for real, on Linux and on Windows; the ruleset does not require it. No approving
+`scripts/` and runs both update scripts for real, on Linux and on Windows; the ruleset does not require it. The `test` and
+`web` jobs also measure line coverage and show it per package in their job summary (#371): read it, it never fails a
+job. No approving
 review is required (solo maintainer); a clean-context agent review stands in for a second pair of eyes.
 Only the author merges.
 
