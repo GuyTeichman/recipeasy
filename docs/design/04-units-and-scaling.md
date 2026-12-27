@@ -7,7 +7,7 @@ Every quantity is stored twice: as entered, and normalised to grams or millilitr
 - Weight to weight and volume to volume use fixed factors.
 - Volume to weight uses the ingredient's density. If the density is missing, the app says so instead of guessing.
 - Counted items (eggs, cloves) use the ingredient's weight per item for the line's size (or the ingredient's default size).
-- **Regions** (#67). What "large" means depends on where the recipe comes from: a US large egg is 50 g out of the shell, an EU one 60 g. A recipe has a **region**, `us` or `eu` (EU and UK), or none when unknown, marked as inferred by the app or set by the cook. A weight per item is recorded either for every region (a garlic clove, a stick of butter) or for one region. A counted line takes its recipe's region's weight, else the one for every region; never another region's, and never a default region. With neither it has no grams: *region unknown* when the recipe has no region and the size has only regional weights, otherwise a missing weight. A sub-recipe is weighed in its own region; a variant in its base's, as no patch operation changes it. A typed weight ("2 eggs (110 g)", "100 g egg") needs no region. Changing a recipe's region recomputes its lines' grams on save. Saving a recipe that has no region infers it from its **region clues** (the units its lines were typed in and its oven temperatures; CONTEXT.md lists them), and stores the result marked inferred; when the clues disagree or there are none it stays unknown, never a default. The view flags an unknown region only when a line's weight depends on it, shows what the clues suggest, and sets either region in one tap; an inferred region is shown as inferred, to confirm or change.
+- **Regions** (#67). What "large" means depends on where the recipe comes from: a US large egg is 50 g out of the shell, an EU one 60 g. A recipe has a **region**, `us` or `eu` (EU and UK), or none when unknown, marked as inferred by the app or set by the cook. A weight per item is recorded either for every region (a garlic clove, a stick of butter) or for one region. A counted line takes its recipe's region's weight, else the one for every region; never another region's, and never a default region. With neither it has no grams: *region unknown* when the recipe has no region and the size has only regional weights, otherwise a missing weight. A sub-recipe is weighed in its own region; a variant in its base's, as no patch operation changes it. A typed weight ("2 eggs (110 g)", "100 g egg") needs no region. Changing a recipe's region recomputes its lines' grams on save. Saving a recipe that has no region infers it from its **region clues** (the units its lines were typed in and its oven temperatures; [*Region clue*](#region-clue) below lists them), and stores the result marked inferred; when the clues disagree or there are none it stays unknown, never a default. The view flags an unknown region only when a line's weight depends on it, shows what the clues suggest, and sets either region in one tap; an inferred region is shown as inferred, to confirm or change.
 - Seeded egg weights (edible part, shell off): US S/M/L/XL 38/44/50/56 g, white L 33 g, yolk L 17 g (USDA FoodData Central SR Legacy); EU M 51 g and L 60 g, each the midpoint of its Regulation (EU) 2023/2465 band in shell (M 53–63 g, L 63–73 g) times 0.88, the edible share after SR Legacy's 12 % shell refuse. EU S and XL bands are open-ended, so they have no weight. EU white and yolk are derived from the EU egg with USDA's large-egg proportions (white 33/50, yolk 17/50): L 40 g and 20 g, M 34 g and 17 g, each `source` saying so. An unsized egg is large in every region.
 - Upgrading to regions (migration 0013) leaves existing recipes' region unknown, never guessed; the seeded egg rows become US where they are still exactly the seed's, and a weight the cook edited stays theirs for every region. Lines that counted an egg size whose weight became regional lose their grams until the recipe is given a region. An export (#49) carries each recipe's region and each weight's region; a later format without them would read as region unknown and weights for every region, the same rule as the upgrade.
 - US and UK cups, pints, quarts, gallons and fluid ounces are distinct units; an unqualified cup, pint, quart, gallon, fl oz, tsp or tbsp means the US unit, and an import records which one the source meant.
@@ -77,3 +77,133 @@ Every quantity is stored twice: as entered, and normalised to grams or millilitr
   - Copied text says what is left to buy, without what is ticked; what is at home is named in a last line ("Not listed, probably at home: Salt, Water"). Paper shows every row, folded aisles included.
 - **Across several recipes** (`/shopping-list`, reached from the header's *Shopping* link, which counts the recipes on it): the cook picks recipes and variants, each with its own scale (a factor, a target yield or a target weight), and gets one list summed by exactly the rules above, sub-recipes included. Each row opens to where its total comes from ("Butter 475 g: Cake 375 g, Cookies 100 g"), each recipe's share summed by the same rules on its own lines (a count the whole list sums with no grams is counted in each share too, so the shares read as the total does: "Lemons 7.5: Cake 3, Tart 4.5"; and where the total is given in the kitchen's eggs, each share is given in the same size and steps, whole, halves or tenths, the total's count apportioned by the shares' grams, each rounded down and the steps left over going to the largest remainders, so the shares always add up to the total: 2 US large (100 g) and 2 large of no region taken as EU (120 g) are ≈ 3½ large, Cake 1½ and Tart 2; three US recipes of 1 large egg each, 150 g, are 3 medium, 1 each, not 0 each); a line not added up says which chosen recipe (and sub-recipe) it is in, and so does a flag. The same recipe may be chosen twice, each at its own scale; a variant and its base may be chosen together. Variants needing review are listed once, wherever in any tree they are. At most 30 recipes (`POST /api/shopping-list`, 422 above): a read sent as a POST, because each chosen recipe is a record with optional fields that repeated query parameters would carry only as parallel lists.
 - **Nothing is stored on the server** (no schema): the selection lives in the page URL (`?r=<recipe>[_<variant>][_x<factor>|_y<yield>[_u<unit>]|_w<weight><unit>]`, repeated; bookmarkable; `_u` names the extra yield a target is in, none for the main yield), and in the browser (localStorage), which remembers the last 20 lists. The one opened or changed last is the current one: the header link opens and counts it. A recipe or variant page's *Add to list* adds it, at the scale shown, to the current list and stays on the page (#390): it says so there, with *Undo*, including when the recipe was already on it (it is then on it twice, both added up), or that the list is full. Pressed again at the same scale it adds nothing. *Undo* takes off only the copy that press added, and is not offered once that copy was removed or rescaled in another tab. An address opens a list once, as a list of its own beside the others (unless it is just what the current one holds). From then on its history entry's state names that list, and what the browser remembers of it wins over the address: Back, a reload and a tab left open all show what was added since, and a list opened in another tab takes nobody else's place. Only Back and Forward among the changes just made on the list page itself undo and redo them. So the address is for opening a list, from a bookmark or on another device; it is not where the list is kept. A saved, named menu would need a table and is not built.
+
+## From the glossary
+
+The detail below moved here word for word from the [glossary](../../CONTEXT.md) (#373), which keeps a short definition of each term and links to its part here.
+
+### Free-text unit
+
+*Glossary: [Free-text unit](../../CONTEXT.md#free-text-unit)*
+
+An amount with no number ("a pinch") has no quantity, so nothing scales.
+
+### Yield
+
+*Glossary: [Yield](../../CONTEXT.md#yield)*
+
+Composition and scaling depend on it.
+
+### Extra yield
+
+*Glossary: [Extra yield](../../CONTEXT.md#extra-yield)*
+
+A buttercream making "1 batch" also makes "6 cups", or "30 cupcakes" (to frost); a batter making "2 layers" (8″ round) also makes "18 cupcakes" (muffin tin). At most 5, in the cook's order, and only beside a main yield; never in a multiple's word (`batch`, `x`), and each in its own measure: no two yields in the same word or in units of one kind ("1.5 l" and "6 cups"), and none by weight beside a measured weight, so an amount fits one yield at most. Each scales with the recipe and is flagged like the main yield (a count no longer whole, its tin whenever the factor is not 1). A sub-recipe line may ask for an amount in any of them, and scaling to a target yield may use any of them: the measured-weight rule first, then the main yield, then the extra yields in order; one that fits none is refused, never guessed, and removing an extra yield a line relies on is refused like a yield change. A variant shows its base's, as it has its base's main yield (no patch operation changes either). Not servings: "Serves 8" stays apart.
+
+### Ingredient line
+
+*Glossary: [Ingredient line](../../CONTEXT.md#ingredient-line)*
+
+Typed quantity text that reads as a number or range must agree with the quantity (a range ends at it), or, in text that is no range and holds one bracketed amount, give it as that amount in the line's unit ("1 stick (113 g)" stored as 113 g, a **dual unit**). A bracketed amount comparable with the line's unit must agree with it, within 10 % across units since printed conversions are rounded ("2 cups (475 ml)" stored as 2 cups is fine; "(113 g)" stored as 200 g is stale); free text ("a pinch") is kept as is. A number typed with no quantity is a missing quantity.
+
+### Compound amount
+
+*Glossary: [Compound amount](../../CONTEXT.md#compound-amount)*
+
+The typed text is kept, and shown as entered it stays in both units. Two amounts that are no such sum ("1 lb 2 cups", "1 cup plus 2 tbsp") are refused when typed.
+
+### Leavening
+
+*Glossary: [Leavening](../../CONTEXT.md#leavening)*
+
+It is not a flag, because "not a leavening" is a safe default. Scaling flags leavening lines because they don't scale linearly.
+
+### Measured weight
+
+*Glossary: [Measured weight](../../CONTEXT.md#measured-weight)*
+
+When a recipe's yield is not a weight ("2 layers", a volume, a label, none), a weight amount of it ("400 g") is taken against its measured weight; without one, that amount has no factor. A weight yield is used first, and a volume or count amount never uses it. A variant may set its own (a line choosing the variant uses that one). Scaling to a **target weight** ("1.5 kg" of a sponge weighed at 1.2 kg is ×1.25) goes through it the same way.
+
+### Item size
+
+*Glossary: [Item size](../../CONTEXT.md#item-size)*
+
+A missing weight is reported, never guessed.
+
+### Multiple
+
+*Glossary: [Multiple](../../CONTEXT.md#multiple)*
+
+Written `x`, `×`, `times`, `recipe(s)` or `batch(es)`, or as a bare number with no unit: on a sub-recipe line a bare number means batches, never pieces (a cook's "½ ganache" is half the recipe), unless its typed text names a unit ("3 pieces"), which is refused rather than guessed. A word that is also the sub-recipe's own yield unit is a share of that yield instead ("1 batch" of a recipe making 2 batches is half of it), so a yield edit that would turn such a share into a multiple, or back, is refused until the line is changed, unless the line takes as much either way ("1 batch" of a recipe making 1 batch).
+
+### Unit
+
+*Glossary: [Unit](../../CONTEXT.md#unit)*
+
+"c" is a US cup, unless what follows is recognised as another language's abbreviation ("c. à table", "c. de miel", "c.c."). A "tasse" has no single size: free text. The **Israeli cup** (240 ml) and the 15 ml and 5 ml spoons are units of their own (`il_cup`, `il_tbsp`, `il_tsp`, system `il`), named by their Hebrew words (כוס, כף, כפית and plurals), the spoons by their French names too ("c. à soupe", "c. à café", #296), so a Hebrew recipe's cup is never taken for a US or a metric one, nor an English "cup" for an Israeli one; Hebrew words for metric units (גרם, ג', ק"ג, מ"ל, ליטר) are aliases. Accents in a unit's name do not matter ("pièces" is `piece`).
+
+### Weight per item
+
+*Glossary: [Weight per item](../../CONTEXT.md#weight-per-item)*
+
+A line's weight is its recipe's region's, else the one recorded for every region; never another region's. With neither it is unknown: *region unknown* when the recipe has no region and the size has only regional weights, else *missing*. A weight the cook entered for every region wins in every region.
+
+### Region
+
+*Glossary: [Region](../../CONTEXT.md#region)*
+
+Stored on the recipe with whether the app **inferred** it or the cook set it. Inferred from **region clues**, only when they agree; else unknown. A sub-recipe keeps its own; a variant has its base's. Never guessed: recipes from before regions stay unknown.
+
+### Region clue
+
+*Glossary: [Region clue](../../CONTEXT.md#region-clue)*
+
+*Strong*: a line's unit as typed (cups, quarts, gallons: US; metric and UK units: EU/UK) and an oven temperature (°F: US; °C, gas mark: EU/UK); tsp, tbsp, oz, lb, pint, fl oz, the Israeli cup and spoons, and counts (a stick of celery too) say nothing, nor does a bracketed amount ("2 large eggs (100 g)") or a bracketed temperature ("350 °F (175 °C)" is US). *Weak*: an ingredient name only one side uses ("all-purpose flour", "caster sugar"), from an import's own text. Strong clues decide when all agree and none, strong or weak, disagrees; weak ones only with no strong clue, at least two agreeing and none against. Saving infers the region while it has none; an inferred one is kept, marked inferred, until the cook picks one or asks again; a recipe the app inferred and found nothing for stays unknown, marked inferred.
+
+### Measured as
+
+*Glossary: [Measured as](../../CONTEXT.md#measured-as)*
+
+Any of them under 15 ml (or that volume's grams by the density), and 1 tbsp of any kind, is a **small amount**: the nearest measuring spoon, ⅛ tsp to 1 tbsp, with its real grams after the name, "¾ tsp baking powder (3 g)"; no spoon within 20 % of it shows the grams alone; with no density a small volume stays as typed (rule 7). A poured weight with no density stays in grams. **Imperial** applies the same rule in US units: weighed in ounces (pounds and ounces from 1 lb), poured in US cups where a friendly cup fits, else fluid ounces, a small amount as the spoon alone, a count with its ounces. The display preference `metric_weight` is labelled **Metric**. Display only: grams, scaling and totals do not change; other units are unaffected.
+
+### Shown as a count
+
+*Glossary: [Shown as a count](../../CONTEXT.md#shown-as-a-count)*
+
+Per ingredient, not per unit: a stick of butter is a count, but butter reads fine in grams. Before #169 the flag `display_as_count`, which is still read from older clients and exports. A line typed in grams stays as typed, one whose weight is unknown shows as entered with its note, and grams, scaling and totals do not change.
+
+### Plural name
+
+*Glossary: [Plural name](../../CONTEXT.md#plural-name)*
+
+The name follows a count directly only for a bare count, the unit `piece`, or a count unit that is the name's own noun ("2 eggs" of Egg reads "2 eggs", not "2 eggs Egg"); any other unit carries its own plural ("3 cloves garlic"). The count shown decides: singular at 1 or less ("½ egg", "<½ egg"), a range by its high end. A stored plural must not be another ingredient's name or alias.
+
+### Line name
+
+*Glossary: [Line name](../../CONTEXT.md#line-name)*
+
+A one-word proper name looks plain too ("Nutella" → "nutella"): accepted, since the rule cannot tell it from a common noun. Headings, pickers and the catalogue keep the stored name; a sub-recipe line shows its title as written, then the variant it uses, if any, in brackets: "Ganache (Vegan ganache)".
+
+### Kitchen region
+
+*Glossary: [Kitchen region](../../CONTEXT.md#kitchen-region)*
+
+Display only: it decides what a line is **translated** into and which counts get a region tag ("2 extra large (US) eggs"); stored grams never change. Unset means nothing is translated or tagged.
+
+### Translation
+
+*Glossary: [Translation](../../CONTEXT.md#translation)*
+
+Applies to a line typed in a weight (whatever the recipe's region) and to a count weighed in a region other than the kitchen's. Each size the kitchen has a weight for is rounded to a whole item; a count is kept only within 5 % of the grams; the default size (large) wins whenever it is kept, else the smallest error. Never a range, a count of unknown region, or one already in the kitchen's eggs. With no count close enough, the line stays as entered. A **shopping list** total is translated the same way, but falls back to a half, then one decimal, rather than staying as summed.
+
+### Portion
+
+*Glossary: [Portion](../../CONTEXT.md#portion)*
+
+An input from an earlier step takes a fraction only. An input with no portion uses the whole, or whatever is left. Portions of one line or step that add up to more than the whole (past 1 %; an amount of a range counts against its high end) are flagged on save and in the view, never refused.
+
+### Shopping list
+
+*Glossary: [Shopping list](../../CONTEXT.md#shopping-list)*
+
+Grams and millilitres of one ingredient add up through its density; without one they are two totals. Counts of an ingredient weighed by **region** (eggs) are never one count across regions, since a US and an EU large egg are different eggs: every part with grams is summed in grams, and with a **kitchen region** set a part of a recipe of unknown region is taken as the kitchen's own size, weighed so and merged, the total saying so ("2 assumed to be EU/UK sizes"; the author's call on #66). With no kitchen region, or a size the kitchen has no weight for, such a part is a count of its own beside the grams ("1 large, region unknown"), never folded in. Other counts with no weight per item add up as counts, needing no conversion: parts of one count unit (a bare number is a piece; "clove" and "cloves" are one) and one item size, so 3 lemons + 4.5 lemons is 7.5 lemons, while large and small, or cloves and pieces, stay separate counts. Such a count shows grams only when every part of it has them, never a partial gram sum. A free-text unit (scaled as a count) adds up by unit and size, case and plural folded: 2 cans + 4 cans is 6 cans; a can and a jar, or a small and a large can, stay apart; never in grams. Amount words with no number ("a pinch", "a dash", the parser's vocabulary) add up by word, as written, since scaling leaves them alone: 2 pinches, 1 dash. Any other part with no normalised quantity ("to taste", no amount), or in a sub-recipe whose amount is unknown, is listed beside the totals, never dropped or guessed. Optional lines, and everything under an optional sub-recipe line, are a total of their own, kept out of what the recipe needs. A typed range counts at its high end, the most you'll need. A sub-recipe of unknown amount or with no lines is flagged. Totals show as recipe lines do: in the chosen units, eggs count first (a count when every part is one size and region); under metric weight, eggs not already all the kitchen's own are given as the kitchen region's eggs by the **translation** rule, but to the nearest half where no whole count fits ("≈ 1½ medium (75 g)"), and to one decimal where no half is within 5 % ("≈ 1.8 large (110 g)"), the summed grams always beside them. Items are alphabetical; no packaging (a total count of eggs, not cartons). A total that reads as a fraction of a whole item also says how many to **buy**, rounded up (2 for 1½ lemons), the need beside it; never a weight, a volume or a free-text unit. A row can be **ticked** (in the basket) at what each recipe on the list needs of it then, and comes back if there is more to buy than that; what a recipe needed no longer counts once it leaves the list (a recipe and its variant are two); a **staple** (water, salt) starts under *Probably at home*, off the list. Ticks and what is at home are kept on the device, never on the server. A list may also span several **chosen recipes** (recipes or variants, each at its own scale, the same one possibly twice): parts are pooled per ingredient and summed by the same rules, and each total has every chosen recipe's **share**, its own parts summed alone, except that a count the whole list sums with no grams is counted in each share too (lemons 7.5: Cake 3, Tart 4.5), and where the total is given in the kitchen region's eggs each share is given in the same size and steps, the total's count apportioned by grams so the shares add up to it (≈ 3½ large: Cake 1½, Tart 2).

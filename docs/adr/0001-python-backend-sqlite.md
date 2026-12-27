@@ -67,3 +67,31 @@ coverage service.
 
 Two languages and two toolchains (uv, Node). One writer at a time, which is fine for one user.
 Moving to Postgres later would need a migration but no model change.
+
+## The options as the design doc weighed them
+
+Moved here word for word from the design doc's *Stack options* section (#373), which weighed them before this decision; the section now states only what was chosen.
+
+> Recommended starting point: SQLite, a Python backend, and a small installable web front end, hosted either at home behind a private network or on a small server. *(Decided: option A — see ADR-0001.)*
+
+*(Quoted as the design doc had it: its "see ADR-0001" points at this record.)*
+
+**Database**
+
+| Option | For | Against |
+| --- | --- | --- |
+| SQLite (chosen) | One file; built-in full-text search (FTS5) and JSON; trivial to back up and move | One writer at a time, which does not matter for one user |
+| Postgres | Richer types and search; easier to grow to several users | A server to run, patch, and back up |
+
+**Application**
+
+| Option | For | Against |
+| --- | --- | --- |
+| A. Python API (FastAPI) + separate web front end (React; see ADR-0001) — **chosen** | Domain logic in Python, where the scraping, unit, and model libraries are strongest; front end can work offline | Two codebases and two languages |
+| B. Python, server-rendered (Django + HTMX) | One codebase; Django's admin gives a data-entry interface for free; least front-end work | Offline use and rich editors (patches, step graph) are harder |
+| C. TypeScript throughout (SvelteKit or Next.js) | One language for everything; best installable-app and offline support | Import and unit libraries are thinner than Python's |
+| D. Backend-in-a-box (PocketBase) | Login, file storage, and admin interface out of the box | Patch resolution and derived tags fit poorly in its hook model; still on 0.x and its GitHub repository showed as archived on 26 Oct 2026, so check its status first ([releases](https://github.com/pocketbase/pocketbase/releases)) |
+
+**Supporting pieces**
+
+- Units: a small own table of fixed factors (`recipeasy.domain.units`) plus the app's own density table; `pint` was evaluated and not needed (see #15).

@@ -212,3 +212,97 @@ Typed or pasted text, and the readable text of a page with no schema.org data, a
 - **A step's "Uses" list** *(#484; the recipe form and an import's review alike)* is grouped so the likely inputs come first (`recipe-form/usage.ts`): **In this step** (what it uses, a wrongly ticked later step too, to untick), then **Ingredients not used yet** (lines no step uses, and the step just before while nothing uses its result), then **"Show the other N ingredients and M steps"**, a disclosure (`aria-expanded`) holding the rest; each is marked with the other steps it is used in ("used in step K"). The middle group is "Not used yet" when it holds a step. A line or step shown as a suggestion is not listed again below it. Each box stays in the group it was in when "Uses" was opened, so a tick never moves it (the focus stays on it, and an unticked one never hides behind the disclosure); the groups are worked out again when "Uses" is opened and when suggestions are accepted or cleared, never when one is unticked. A line with no ingredient picked is named as the import read it (its name, or while it has no amount its words, "zest of 2 lemons"), and a blank one as the list numbers it ("Ingredient 7").
 - **How the steps use the ingredients** *(#484; `usageNotes`)*. Each ingredient, and each step but the last, should be used once, or in parts that make the whole. Above the review's method, a note names what breaks that: the ingredients no step uses yet (not an optional or a blank line), the steps no later step uses, what two steps use whole ("200 g Butter is used whole by steps 2 and 5"), what is used whole (typed as 1) and in part too, what is used only in part ("Only ½ of 100 g sugar is used"), and parts that add up to more than the whole. Portions are read as the server reads them (`domain/portions.py`): a blank one is the whole, or what is left beside other uses, so "half the flour" then "the remaining flour" is all of it, once, and only two or more blank (or whole) uses with no part are "used whole" twice; a shortfall is named only when no use is blank. Only plain fractions are added up: a portion given as an amount ("1 tbsp") says nothing of the rest, so nothing is claimed of it (rule 7), and decimals within 2 % of the whole ("0.33" three times) count as the whole. Two unused lines of one name read "salt, twice". The note changes as inputs are ticked or accepted. Read where it stands, not announced (no live region). A reminder only: saving with some unused is allowed.
 - **Bounded.** One pass over each step's words, looking up only names that start with the word at hand (at most eight words long); a fraction is looked for in at most 120 characters before a name. A draft of near 1 MiB of hostile step text against 500 lines is read in under a second.
+
+## From the glossary
+
+The detail below moved here word for word from the [glossary](../../CONTEXT.md) (#373), which keeps a short definition of each term and links to its part here.
+
+### Tag suggestion
+
+*Glossary: [Tag suggestion](../../CONTEXT.md#tag-suggestion)*
+
+Always a tag that exists, the most specific that fits; the model may suggest none. It lives only on the page where the cook accepts, edits or skips it: accepting adds the tag to the recipe, and nothing is stored before.
+
+### Import job
+
+*Glossary: [Import job](../../CONTEXT.md#import-job)*
+
+Saving creates the recipe and clears the draft in one step; the job and its original are kept as provenance (source, final URL, hash, dates) and deleted with the recipe. Discarding a job in review deletes it and its original. A failed capture makes no job. Another job with the same original bytes or the same final URL is flagged as a **duplicate**, never refused.
+
+### Original
+
+*Glossary: [Original](../../CONTEXT.md#original)*
+
+Named by the server and identified by its content, never by a file name; a page is only ever served back as plain text. Not exported (an export would pass on someone else's page), but backed up with the data dir.
+
+### Draft
+
+*Glossary: [Draft](../../CONTEXT.md#draft)*
+
+Versioned JSON, its strings cleaned of control characters and bidi overrides. Extractor output that fails the schema is kept as raw text with its first problem, to fix by hand. **Save draft** (named "Keep for later" before #485) stores the review as it stands in the draft, the import still in review (#220): the edits, the step inputs the cook confirmed, and which parts are **checked** (marked checked, or changed, by the cook), listed beside the confidence and never raising it, so a checked part means the cook confirmed it, never that the import was sure. **Discard changes** brings the review back to the draft as last saved. A **photo** added in the review belongs to the import until it is saved, then to the recipe; discarding the import deletes it. A **suggested photo** is one the import found (the dish cut from a photo, or from the image a PDF page draws, where the model saw it, or the page's own photo): only offered, it becomes the import's photo when the cook accepts it, and is deleted otherwise. A **suggested step photo** (#310) is one the import found for a step, *offered* until the cook *accepts* it; the draft's step names it, so it moves with the step, and it is marked a **best guess** when no number or caption ties it to the step. Accepted, it becomes the step's **step photo** when the import is saved; otherwise it is deleted. Saving checks every recipe rule; an ingredient the draft matched that has since been deleted reads as unmatched.
+
+### Model reader
+
+*Glossary: [Model reader](../../CONTEXT.md#model-reader)*
+
+One is the default, chosen in Settings; the cook can pick the other each time, and the app never changes it by itself. An import keeps which models read its draft (#462).
+
+### Translated import
+
+*Glossary: [Translated import](../../CONTEXT.md#translated-import)*
+
+The draft records its **source language** ("Hebrew") for the review's note, never saved with the recipe. Only a model translates: a draft read by rules (schema.org data, page or typed text) stays in its language.
+
+### Schema.org data
+
+*Glossary: [Schema.org data](../../CONTEXT.md#schemaorg-data)*
+
+A page without it keeps no draft and says why. Its image address is kept as text, never fetched.
+
+### Text draft
+
+*Glossary: [Text draft](../../CONTEXT.md#text-draft)*
+
+Ingredient blocks are found by their headings, the method by numbered steps or the sentences after its heading, and every field is marked unsure. Text with no ingredient block gives no draft, only a reason.
+
+### Model extraction
+
+*Glossary: [Model extraction](../../CONTEXT.md#model-extraction)*
+
+Runs only when the cook asks, one at a time. The model only **transcribes** (each line and step as written, with what it could not read listed as *unsure*), with no tools, under a fixed prompt saying the document is untrusted data; our own parser, matcher and rules structure what it wrote, every field at most *medium*, an unsure one *low*, and no tags. Its reply is validated before use; one that fails is kept as raw text. Which model reads (none, a cloud one, or one on this machine) is a setting.
+
+### Sibling import
+
+*Glossary: [Sibling import](../../CONTEXT.md#sibling-import)*
+
+Each is reviewed and saved as its own recipe; the file is deleted only with the last job that uses it. A variant's draft names its base's import and its differences as text, or says it is **complete** (written out in full in the source, #320); a line naming another recipe found, or one already in the library, is **offered** it as a sub-recipe, never linked.
+
+### Variant proposal
+
+*Glossary: [Variant proposal](../../CONTEXT.md#variant-proposal)*
+
+Uses only the patch's existing operations; what none can say (yield, tin, notes, order) stays the base's. A draft read as a variant's changes only keeps what it does not list; a complete one removes it. Its base is a saved recipe, or another import still in review read as a **stand-in** whose ids it keeps when both are saved together; a line of that draft that cannot be read yet (its ingredient not matched to the catalogue, say) is shown in its place, never paired, and holds the save (#318). Saving it marks the import saved under the base recipe.
+
+### Parsed line
+
+*Glossary: [Parsed line](../../CONTEXT.md#parsed-line)*
+
+A **dual unit**'s metric amount is preferred when it is one bracketed number, the other kept as the alternate; "1 (14 oz) can" is one can, the bracket (here not metric) the **package size** of each. A bracketed metric amount also wins over a cup or spoon it contradicts, is the amount of one can, tub or other container ("1 can tomatoes (400 g)" is 400 g; two cans are counted), and is the line's amount when the line has no other ("cream (200 ml)"), each at medium confidence (#438); a bracket saying one amount in two units that agree ("14.6 oz / 423 g") is its metric one. Each part has a confidence: *high* (read as written), *medium* (read with an assumption the text does not state: an unqualified cup taken as US, a bare count, a one-letter "T") or *low* (written but not read, so left unset). An amount in two units, "1 lb 2 oz", is a **compound amount**. Hebrew lines are read by the same rules (#181): Hebrew unit and number words ("חצי כוס", "כוס וחצי", "שתי"), package words as free-text units, "(לא חובה)" marking a line optional, and "X או Y" keeping X as the name and "או Y" in the note; a Hebrew unit word in the singular with no number is one of it ("כוס סוכר"). Text that cannot be read without a guess (two amounts added, "1 cup plus 2 tbsp", an unreadable range, no ingredient) is an **unparsed** line, kept whole to fix by hand.
+
+### Ingredient match
+
+*Glossary: [Ingredient match](../../CONTEXT.md#ingredient-match)*
+
+*High*: the same name, alias or stored plural by name key, or once spelling is folded (punctuation, the last word's plural or singular by the rules the view writes plurals with: "eggs" is Egg). *Medium*: the same once accents are dropped ("creme fraiche"), or once **harmless modifiers** (preparation words such as "chopped", then "ripe" and sizes) are left out. A word that can make another ingredient ("unsalted", "ground", "minced", "dried", "fresh") is never left out; the catalogue decides with an alias. A name matching two ingredients, or only similar to some, matches none: they are offered as **candidates** with a score (0 to 1), and a new ingredient is proposed by name, never created.
+
+### Quantity check
+
+*Glossary: [Quantity check](../../CONTEXT.md#quantity-check)*
+
+It covers baking soda, baking powder, salt and active dry yeast, each judged as a share of the recipe's **flour weight**, the baker's percentage. That weight is the summed grams of the seeded wheat and rye flours. A line is a hint above twice its typical high. When the same number in the next smaller unit (tbsp to tsp, cup to tbsp) lands in the typical range, the hint asks about it ("Did the source mean 1 tsp?"). With lines to check but no flour weight, the review says the amounts were not checked, so that silence never reads as "looks fine". Salt is checked only beside a leavening or yeast. Cook-created ingredients are not checked, and too little is never a hint.
+
+### Suggested input
+
+*Glossary: [Suggested input](../../CONTEXT.md#suggested-input)*
+
+Found by the line's parsed name, its matched ingredient's name or an alias (*high*), or less surely by that name without harmless modifiers or by its last word ("sugar" for caster sugar: *medium*, and only after a determiner, linking word, amount or the sentence's first word, so "lemon juice" is not orange juice), folded as an **ingredient match** folds. A name several lines answer to is a choice between them (*low*), never one picked. A name starting a sentence, or followed by "the"/"a" with no determiner before it, is a verb ("cream the butter"), and one followed by a made thing ("the egg mixture") describes it: neither is suggested. A fraction right before the name ("half the butter") is its suggested **portion**; "the remaining", an amount, or the line named twice in the step suggest none. An earlier step is suggested by the recipe's **order** (#484): a step that carries on takes the latest earlier step no one has taken, a set-up step (oven, tin) feeds the step that fills or bakes, "Meanwhile" starts a new part, a named part ("the egg mixture", "the filling") links to that part's latest step, and the last step takes what is left; a choice settles on the first line not used yet. When a **model reads** the import, it is also asked which lines and steps each step uses, and its answer is merged in (both agree: one level surer; they differ: a choice). Each suggestion carries its **reason** ("named", "first unused sugar", "follows on from step 2", "the model agrees").

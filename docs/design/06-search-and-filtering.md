@@ -137,3 +137,37 @@ Built in #36, on SQLite FTS5 (`resolved_fts`, an external-content index over fiv
 - A resolved row is rebuilt when its base, its patch, any sub-recipe it uses, or an ingredient's classification changes.
 - At personal scale, rebuilding every row on each save is acceptable and simplest. Each row holds its recipe's own times and complexity (after a variant's overrides), never summed from sub-recipes.
 - A variant whose patch this version cannot read, or a tree too deep or too large to resolve, keeps a row holding only its names, with derived tags hidden, so it stays findable by title and is never guessed at.
+
+## From the glossary
+
+The detail below moved here word for word from the [glossary](../../CONTEXT.md) (#373), which keeps a short definition of each term and links to its part here.
+
+### Flag
+
+*Glossary: [Flag](../../CONTEXT.md#flag)*
+
+No recorded value means **unknown** — never *no* — and a new flag starts unknown for every ingredient; a flag with no clear best case is left unknown. Saving an ingredient with `meat`, `fish`, `shellfish`, `slaughter_byproduct`, `dairy` or `egg` *yes* fills in an unknown `animal_derived` as *yes* and refuses it recorded *no*. The **curated catalogue** (#233) records every flag of about 200 common ingredients this way; the cook's own ingredients can be filled from it by name (`recipeasy-ingredients fill-flags`), only where a flag is unknown.
+
+### Search text
+
+*Glossary: [Search text](../../CONTEXT.md#search-text)*
+
+Normalised the same way as a query: casefolded, every mark (accents, Hebrew niqqud and cantillation) and invisible format character dropped. A query matches each typed word as the start of a word, all of them; ranked by bm25 weighted towards the title, then tags, ingredients, notes and steps (a weighting, not a strict order).
+
+### Search filter
+
+*Glossary: [Search filter](../../CONTEXT.md#search-filter)*
+
+Optional lines count both ways ("without hazelnuts" drops a recipe that only offers them). Unknown never passes: a derived tag reading unknown, a missing time or complexity, a row whose derived tags are hidden for an exclusion or a derived tag, a row whose contents are incomplete (a recipe in its tree, even an optional sub-recipe, has no lines) for an exclusion, and a row that could not be resolved for any filter.
+
+### Derived tag
+
+*Glossary: [Derived tag](../../CONTEXT.md#derived-tag)*
+
+A recipe with no ingredient lines is unknown, and so is one using a sub-recipe with no lines (its contents are unknown, not empty), unless a recorded *yes* fails it. Optional lines count; a tag that fails only because of them is *no*, **optional only** ("contains optional tree nuts"). Kosher, Kosher for Passover and Halal assume suitably sourced ingredients. A tag is **implied** when a stricter tag that includes it reads *yes* (vegan implies vegetarian, dairy free and egg free; vegetarian implies pescatarian, fish free and shellfish free; Kosher for Passover implies Kosher): a list of the recipe's tags leaves it out, while its value, and filters on it, stay (#409). Stored on each resolved recipe whose derived tags are not hidden.
+
+### Kitniyot setting
+
+*Glossary: [Kitniyot setting](../../CONTEXT.md#kitniyot-setting)*
+
+Changing it rebuilds every resolved recipe.
