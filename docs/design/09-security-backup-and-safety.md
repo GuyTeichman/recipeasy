@@ -47,3 +47,35 @@ The app is private by default, treats everything it imports as untrusted, and ne
 - Diet and allergen tags are derived, never read "yes" when data is missing, and are hidden on variants that need review.
 - Imports are reviewed against the original before saving.
 - The app states that derived tags depend on how ingredients are classified, report what a recipe can be with suitable products, and leave checking the brand (and traces) to the cook.
+
+## From the glossary
+
+The detail below moved here word for word from the [glossary](../../CONTEXT.md) (#373), which keeps a short definition of each term and links to its part here.
+
+### Export
+
+Versioned by its own **export format version** (now 1), independent of the schema; an older export is upgraded on import, one version at a time, and a newer one refused. Leaves out import jobs, drafts and originals, and derived data.
+
+### Import (of an export)
+
+The export's catalogue, tags and settings replace the target's; ids and timestamps are kept, photos are stored under new names, and derived values (normalised quantities, a variant's status, the resolved recipes) are worked out again.
+
+### Backup
+
+It counts only once it has been restored into a temp folder and checked. Holds the cook's private data, so it stays private and out of the repo.
+
+### Snapshot
+
+Complete on its own; unchanged files are hard-links to the previous snapshot's. Kept by retention: the newest of each of the last 7 days, 4 ISO weeks and 12 months that have one, and the newest by each of the last 3 app versions and at each of the last 3 schema versions, so the last one before an update stays (#282).
+
+### Off-site copy
+
+Off unless both of its settings are set. A failed upload never undoes the local backup's success; it has its own state (`ok`, `failing`, `stale`) in the status and the banner. Its password lives only in a file outside the repo (and the cook's password manager), read by restic, never by Recipeasy.
+
+### Account
+
+Created by an owner (the first one only on the server's own terminal, `recipeasy-user add --owner`); there is no public sign-up. Never exported; backups keep it.
+
+### Role
+
+What an **account** may do. One shared library, not one per account. There is always at least one enabled owner: the last one can't be demoted, disabled or deleted.
