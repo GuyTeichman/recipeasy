@@ -315,17 +315,43 @@ describe("I'm feeling lucky", () => {
 
   it("draws from one shelf with that shelf's 🎲, within the chosen tags", async () => {
     serve();
-    renderApp('/?tag=french');
+    localStorage.removeItem(RECENT_PICKS_KEY);
+    renderApp('/?tag=layer');
     await screen.findByRole('heading', { name: /Cakes/ });
-    for (const r of [0, 0.99]) {
+    // Only the sponge and its mocha variant are layer cakes, the Basque cheesecake not: the first
+    // draw takes the first of the two, the second the other, as it avoids the last pick.
+    const picks = [0, 0].map((r) => {
       vi.spyOn(Math, 'random').mockReturnValue(r);
       fireEvent.click(screen.getByRole('button', { name: 'Lucky pick from Cakes' }));
-      // Only the Basque cheesecake is French.
-      expect(pick()).toBe('Invented basque cheesecake');
-    }
+      return pick();
+    });
+    expect(picks).toEqual(['Invented sponge', 'Invented mocha sponge']);
     expect(screen.getByRole('region', { name: 'Lucky pick' })).toHaveTextContent('From Cakes');
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('region', { name: 'Lucky pick' })).toBeNull();
+  });
+});
+
+describe('a shelf of one recipe', () => {
+  it('has no 🎲: there is nothing to pick between (#388)', async () => {
+    serve();
+    renderApp('/');
+    await screen.findByRole('heading', { name: /Cakes/ });
+    const dice = screen.getAllByRole('button', { name: /^Lucky pick from / });
+    expect(dice.map((button) => button.getAttribute('aria-label'))).toEqual([
+      'Lucky pick from Cakes',
+      'Lucky pick from Frostings',
+      'Lucky pick from Fillings',
+    ]);
+  });
+
+  it('has none either once the chosen tags leave it one', async () => {
+    serve();
+    renderApp('/?tag=french');
+    await screen.findByRole('heading', { name: /Cakes/ });
+    // Only the Basque cheesecake is French.
+    expect(shelvesShown()).toEqual([['Cakes 1', ['Invented basque cheesecake']]]);
+    expect(screen.queryByRole('button', { name: /^Lucky pick from / })).toBeNull();
   });
 });
 

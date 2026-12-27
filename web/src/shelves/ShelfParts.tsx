@@ -144,15 +144,18 @@ export function ShelfRow({
         </h2>
         <span className="shelf-actions">
           {action}
-          <button
-            type="button"
-            className="lucky-button"
-            aria-label={`Lucky pick from ${shelf.name}`}
-            title={`Lucky pick from ${shelf.name}`}
-            onClick={onLucky}
-          >
-            <span aria-hidden="true">🎲</span>
-          </button>
+          {/* One recipe is nothing to pick between (#388). */}
+          {shelf.entries.length > 1 && (
+            <button
+              type="button"
+              className="lucky-button"
+              aria-label={`Lucky pick from ${shelf.name}`}
+              title={`Lucky pick from ${shelf.name}`}
+              onClick={onLucky}
+            >
+              <span aria-hidden="true">🎲</span>
+            </button>
+          )}
         </span>
       </div>
       <ul className="shelf-row">
