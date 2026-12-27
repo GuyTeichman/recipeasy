@@ -131,15 +131,16 @@ def test_recipes_land_on_their_shelves_and_the_dice_skip_hidden_ones(page: Page,
     # With two to draw from and the last pick avoided, Try another alternates: both come up.
     assert picked == {f'/recipes/{sponge}', f'/recipes/{ganache}'}
 
-    # A shelf's own dice draw from it alone.
-    page.get_by_role('button', name='Lucky pick from Cakes').click()
-    expect(pick).to_contain_text('From Cakes')
-    expect(pick.locator('.shelf-card-title')).to_have_text(SPONGE)
+    # A shelf of one recipe has no dice of its own: there is nothing to pick between (#388).
+    expect(page.locator('section.shelf .lucky-button')).to_have_count(0)
 
     # The pick opens its recipe.
-    pick.locator('.shelf-card').click()
-    page.wait_for_url(f'{server.url}/recipes/{sponge}')
-    expect(page.get_by_role('heading', level=1)).to_have_text(SPONGE)
+    card = pick.locator('.shelf-card')
+    title = card.locator('.shelf-card-title').inner_text()
+    href = card.get_attribute('href')
+    card.click()
+    page.wait_for_url(f'{server.url}{href}')
+    expect(page.get_by_role('heading', level=1)).to_have_text(title)
 
     # A shelf's title opens its tag's page, with a sub-shelf per tag under it.
     page.go_back()
