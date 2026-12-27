@@ -32,7 +32,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv sync --locked
       # Every pre-commit hook (ruff check + format, whitespace, large files) over all files, so a
       # commit made without the local hook still fails here. The two data/secret hooks run in `secrets`.
@@ -61,7 +61,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_ENABLE_COMMENTS: false
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       # Backstop for the local hook (which only runs if installed): fail if any tracked file is
       # private data — exports, backups, databases, data/ dirs, PDFs, photos, env files.
       - name: No private data tracked
@@ -89,7 +89,7 @@ jobs:
         run: |
           npm ci
           npm run build
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       # The backend's lock with its `e2e` group (Playwright); the `test` job never installs it.
       - name: Install the suite and Chromium
         working-directory: backend
@@ -128,7 +128,7 @@ jobs:
         run: |
           shellcheck scripts/*.sh
           pwsh -NoProfile -Command 'Invoke-ScriptAnalyzer scripts -Recurse -Settings scripts/PSScriptAnalyzerSettings.psd1 -EnableExit'
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: false
       - name: Run the scripts
@@ -155,7 +155,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv sync --locked
       - run: uv run pytest -q -n auto
 
@@ -184,7 +184,7 @@ jobs:
       - run: npm run build
       # The typed client is generated from the backend's OpenAPI schema and committed. Regenerate both
       # here and fail if anything differs, so a backend API change can't merge without its client.
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Coverage summary
         continue-on-error: true
         run: uv run --no-project python ../tools/coverage_summary.py coverage/coverage-summary.json --root src --title 'Web coverage' >> "$GITHUB_STEP_SUMMARY"
