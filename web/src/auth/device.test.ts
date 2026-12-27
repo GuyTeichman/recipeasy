@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { OPENED_KEY } from '../search/recent';
 import { MARKS_KEY } from '../shopping/marks';
 import { CHOSEN_KEY, loadChosen, saveChosen } from '../shopping/lists';
 import { fakeApi } from '../test/fakeApi';
@@ -30,8 +31,11 @@ describe('the device across sessions (#47)', () => {
     full.mockRestore();
     expect(loadChosen()).toHaveLength(1);
 
+    localStorage.setItem(OPENED_KEY, '["r1"]');
+
     await signOutHere({ clearQueries: () => undefined, deleteDrafts: async () => undefined });
     expect(loadChosen()).toEqual([]);
+    expect(localStorage.getItem(OPENED_KEY)).toBeNull(); // nor what was opened (#392)
   });
 
   it('keeps the screens for the same account, starts afresh for another', async () => {
@@ -42,6 +46,7 @@ describe('the device across sessions (#47)', () => {
     env.refreshOffline.mockClear();
     localStorage.setItem(CHOSEN_KEY, '[]');
     localStorage.setItem(MARKS_KEY, '{}');
+    localStorage.setItem(OPENED_KEY, '["r1"]');
     env.clearQueries.mockClear();
     clearOfflineCopy.mockClear();
 
@@ -53,12 +58,14 @@ describe('the device across sessions (#47)', () => {
     expect(env.refreshOffline).toHaveBeenCalledTimes(1);
     expect(localStorage.getItem(CHOSEN_KEY)).toBe('[]');
     expect(localStorage.getItem(MARKS_KEY)).toBe('{}');
+    expect(localStorage.getItem(OPENED_KEY)).toBe('["r1"]');
 
     sessionEnded();
     as(EZRA); // another account: nothing of Dana's
     expect(env.clearQueries).toHaveBeenCalledTimes(1);
     expect(localStorage.getItem(CHOSEN_KEY)).toBeNull();
     expect(localStorage.getItem(MARKS_KEY)).toBeNull();
+    expect(localStorage.getItem(OPENED_KEY)).toBeNull();
     await vi.waitFor(() => expect(env.refreshOffline).toHaveBeenCalledTimes(2));
     stop();
   });

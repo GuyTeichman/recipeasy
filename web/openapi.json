@@ -1171,6 +1171,48 @@
         }
       }
     },
+    "/api/ingredient-lines/read": {
+      "post": {
+        "tags": [
+          "recipes"
+        ],
+        "summary": "Read Ingredient Lines",
+        "description": "Read pasted lines with the import's parser and matching, for the cook to check before they join a recipe.\n\nNothing is stored or created, and no model is asked. 422 on `text` past the line limit.",
+        "operationId": "read_ingredient_lines",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PastedLinesIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PastedLinesOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/tags": {
       "get": {
         "tags": [
@@ -4341,6 +4383,228 @@
                     "$ref": "#/components/schemas/SearchHitOut"
                   },
                   "title": "Response Search Recipes"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/search/suggestion": {
+      "get": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Suggest Search",
+        "description": "Did you mean: the query with each word that finds nothing replaced by the closest word of the library.\n\nTakes the same words and filters as search. 422 for an id that names nothing.",
+        "operationId": "suggest_search",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "The words a search found nothing for; empty: no suggestion",
+              "default": "",
+              "title": "Q"
+            },
+            "description": "The words a search found nothing for; empty: no suggestion"
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "maxItems": 50,
+              "description": "Manual tag ids it must have, every one",
+              "default": [],
+              "title": "Tag"
+            },
+            "description": "Manual tag ids it must have, every one"
+          },
+          {
+            "name": "exclude_tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "maxItems": 50,
+              "description": "Manual tag ids it must not have, any of them",
+              "default": [],
+              "title": "Exclude Tag"
+            },
+            "description": "Manual tag ids it must not have, any of them"
+          },
+          {
+            "name": "derived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "vegetarian",
+                  "pescatarian",
+                  "vegan",
+                  "gluten_free",
+                  "dairy_free",
+                  "egg_free",
+                  "peanut_free",
+                  "tree_nut_free",
+                  "soy_free",
+                  "sesame_free",
+                  "fish_free",
+                  "shellfish_free",
+                  "alcohol_free",
+                  "kosher",
+                  "kosher_for_passover",
+                  "halal"
+                ],
+                "type": "string"
+              },
+              "maxItems": 50,
+              "description": "Derived tags that must each read yes; unknown never matches, nor does a recipe whose derived tags are hidden",
+              "default": [],
+              "title": "Derived"
+            },
+            "description": "Derived tags that must each read yes; unknown never matches, nor does a recipe whose derived tags are hidden"
+          },
+          {
+            "name": "ingredient",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "maxItems": 50,
+              "description": "Ingredient ids it must use, every one, anywhere in its tree (optional lines count)",
+              "default": [],
+              "title": "Ingredient"
+            },
+            "description": "Ingredient ids it must use, every one, anywhere in its tree (optional lines count)"
+          },
+          {
+            "name": "exclude_ingredient",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "maxItems": 50,
+              "description": "Ingredient ids it must not use anywhere in its tree, optional lines included. A recipe whose derived tags are hidden (a patch in its tree needs review) never passes: its contents are uncertain",
+              "default": [],
+              "title": "Exclude Ingredient"
+            },
+            "description": "Ingredient ids it must not use anywhere in its tree, optional lines included. A recipe whose derived tags are hidden (a patch in its tree needs review) never passes: its contents are uncertain"
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "maxItems": 50,
+              "description": "Ingredient category ids: for each, it uses an ingredient in it or in a category under it",
+              "default": [],
+              "title": "Category"
+            },
+            "description": "Ingredient category ids: for each, it uses an ingredient in it or in a category under it"
+          },
+          {
+            "name": "exclude_category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "maxItems": 50,
+              "description": "Ingredient category ids: it uses no ingredient in any of them or under them, as for exclusions",
+              "default": [],
+              "title": "Exclude Category"
+            },
+            "description": "Ingredient category ids: it uses no ingredient in any of them or under them, as for exclusions"
+          },
+          {
+            "name": "max_work_time_s",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 31622400,
+              "minimum": 0,
+              "description": "Work time at most this; none recorded never passes",
+              "title": "Max Work Time S"
+            },
+            "description": "Work time at most this; none recorded never passes"
+          },
+          {
+            "name": "max_total_time_s",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 31622400,
+              "minimum": 0,
+              "description": "Total time at most this; none recorded never passes",
+              "title": "Max Total Time S"
+            },
+            "description": "Total time at most this; none recorded never passes"
+          },
+          {
+            "name": "max_complexity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 10,
+              "minimum": 1,
+              "description": "Complexity at most this; none recorded never passes",
+              "title": "Max Complexity"
+            },
+            "description": "Complexity at most this; none recorded never passes"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchSuggestionOut"
                 }
               }
             }
@@ -12807,6 +13071,78 @@
         "title": "PasswordChangeIn",
         "description": "The current password, and the new one: 12 to 256 characters, not the username."
       },
+      "PastedLineOut": {
+        "properties": {
+          "line": {
+            "$ref": "#/components/schemas/DraftLine"
+          },
+          "ingredient_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ingredient Name",
+            "description": "The matched ingredient's name in the catalogue; null for none"
+          },
+          "heading": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heading",
+            "description": "For a heading, the group label it gives the lines after it (their `group_label`); null for an ingredient line. A heading is never matched"
+          }
+        },
+        "type": "object",
+        "required": [
+          "line",
+          "ingredient_name",
+          "heading"
+        ],
+        "title": "PastedLineOut",
+        "description": "One line as an import reads it, and the name of the ingredient it matched."
+      },
+      "PastedLinesIn": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Text",
+            "description": "At most 100 non-blank lines"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "PastedLinesIn",
+        "description": "Plain text, one ingredient line to a line."
+      },
+      "PastedLinesOut": {
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/PastedLineOut"
+            },
+            "type": "array",
+            "title": "Lines",
+            "description": "The non-blank lines, in order"
+          }
+        },
+        "type": "object",
+        "required": [
+          "lines"
+        ],
+        "title": "PastedLinesOut"
+      },
       "PortionBody": {
         "properties": {
           "kind": {
@@ -16002,6 +16338,28 @@
         ],
         "title": "SearchHitOut",
         "description": "A base recipe (`variant_id` null) or one of its named variants that a search found."
+      },
+      "SearchSuggestionOut": {
+        "properties": {
+          "query": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Query",
+            "description": "The words put right from the library's own names (titles, aliases, variant names, tags, ingredients), normalised, which find something with the same filters; null when no word needs it, none can be put right, or that would still find nothing"
+          }
+        },
+        "type": "object",
+        "required": [
+          "query"
+        ],
+        "title": "SearchSuggestionOut",
+        "description": "What a search that found nothing might have meant (#392)."
       },
       "SessionOut": {
         "properties": {

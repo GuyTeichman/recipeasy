@@ -39,6 +39,7 @@ import {
   validateDraft,
 } from '../recipe-form/draft';
 import { RECIPE_FIELDS, RECIPE_PATHS, type RecipePath } from '../recipe-form/fields';
+import { formLine } from '../recipe-form/formLine';
 import type { TakenNames } from '../recipe-form/names';
 import { onNoStep, type Placement, PLACE_BEFORE_SAVING, unplacedText } from './stepPhotos';
 
@@ -432,23 +433,7 @@ function importLine(
       }),
     };
 
-  // Written in full, so the text reads back as exactly the number it is sent with.
-  const quantityText = precise === null ? text(line.quantity_text) : String(precise);
-  return {
-    key,
-    groupLabel: text(line.group_label),
-    quantityText,
-    // The import's number goes with its text while that is unchanged; with no number, the server
-    // reads the text itself, and refuses what it cannot read rather than store no amount.
-    ...(line.quantity_text && line.quantity !== null && line.quantity !== undefined
-      ? { known: { quantityText, quantity: line.quantity, unit: line.unit ?? null } }
-      : {}),
-    unit: line.unit ?? null,
-    itemSize: line.item_size ?? null,
-    item,
-    optional: line.optional ?? false,
-    prepNote: text(line.prep_note),
-  };
+  return { key, ...formLine(line, item) };
 }
 
 /**

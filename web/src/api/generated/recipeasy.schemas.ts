@@ -2365,6 +2365,33 @@ export interface PasswordChangeIn {
   new: string;
 }
 
+/**
+ * One line as an import reads it, and the name of the ingredient it matched.
+ */
+export interface PastedLineOut {
+  line: DraftLine;
+  /** The matched ingredient's name in the catalogue; null for none */
+  ingredient_name: string | null;
+  /** For a heading, the group label it gives the lines after it (their `group_label`); null for an ingredient line. A heading is never matched */
+  heading: string | null;
+}
+
+/**
+ * Plain text, one ingredient line to a line.
+ */
+export interface PastedLinesIn {
+  /**
+   * At most 100 non-blank lines
+   * @maxLength 20000
+   */
+  text: string;
+}
+
+export interface PastedLinesOut {
+  /** The non-blank lines, in order */
+  lines: PastedLineOut[];
+}
+
 export type PortionBodyKind = (typeof PortionBodyKind)[keyof typeof PortionBodyKind];
 
 export const PortionBodyKind = {
@@ -3500,6 +3527,14 @@ export interface SearchHitOut {
   matched_alias: string | null;
 }
 
+/**
+ * What a search that found nothing might have meant (#392).
+ */
+export interface SearchSuggestionOut {
+  /** The words put right from the library's own names (titles, aliases, variant names, tags, ingredients), normalised, which find something with the same filters; null when no word needs it, none can be put right, or that would still find nothing */
+  query: string | null;
+}
+
 export type UserOutRole = (typeof UserOutRole)[keyof typeof UserOutRole];
 
 export const UserOutRole = {
@@ -4518,6 +4553,95 @@ export type SearchRecipesDerivedItem =
   (typeof SearchRecipesDerivedItem)[keyof typeof SearchRecipesDerivedItem];
 
 export const SearchRecipesDerivedItem = {
+  vegetarian: 'vegetarian',
+  pescatarian: 'pescatarian',
+  vegan: 'vegan',
+  gluten_free: 'gluten_free',
+  dairy_free: 'dairy_free',
+  egg_free: 'egg_free',
+  peanut_free: 'peanut_free',
+  tree_nut_free: 'tree_nut_free',
+  soy_free: 'soy_free',
+  sesame_free: 'sesame_free',
+  fish_free: 'fish_free',
+  shellfish_free: 'shellfish_free',
+  alcohol_free: 'alcohol_free',
+  kosher: 'kosher',
+  kosher_for_passover: 'kosher_for_passover',
+  halal: 'halal',
+} as const;
+
+export type SuggestSearchParams = {
+  /**
+   * The words a search found nothing for; empty: no suggestion
+   * @maxLength 200
+   */
+  q?: string;
+  /**
+   * Manual tag ids it must have, every one
+   * @maxItems 50
+   * @items.pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+   */
+  tag?: string[];
+  /**
+   * Manual tag ids it must not have, any of them
+   * @maxItems 50
+   * @items.pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+   */
+  exclude_tag?: string[];
+  /**
+   * Derived tags that must each read yes; unknown never matches, nor does a recipe whose derived tags are hidden
+   * @maxItems 50
+   */
+  derived?: SuggestSearchDerivedItem[];
+  /**
+   * Ingredient ids it must use, every one, anywhere in its tree (optional lines count)
+   * @maxItems 50
+   * @items.pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+   */
+  ingredient?: string[];
+  /**
+   * Ingredient ids it must not use anywhere in its tree, optional lines included. A recipe whose derived tags are hidden (a patch in its tree needs review) never passes: its contents are uncertain
+   * @maxItems 50
+   * @items.pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+   */
+  exclude_ingredient?: string[];
+  /**
+   * Ingredient category ids: for each, it uses an ingredient in it or in a category under it
+   * @maxItems 50
+   * @items.pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+   */
+  category?: string[];
+  /**
+   * Ingredient category ids: it uses no ingredient in any of them or under them, as for exclusions
+   * @maxItems 50
+   * @items.pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+   */
+  exclude_category?: string[];
+  /**
+   * Work time at most this; none recorded never passes
+   * @minimum 0
+   * @maximum 31622400
+   */
+  max_work_time_s?: number;
+  /**
+   * Total time at most this; none recorded never passes
+   * @minimum 0
+   * @maximum 31622400
+   */
+  max_total_time_s?: number;
+  /**
+   * Complexity at most this; none recorded never passes
+   * @minimum 1
+   * @maximum 10
+   */
+  max_complexity?: number;
+};
+
+export type SuggestSearchDerivedItem =
+  (typeof SuggestSearchDerivedItem)[keyof typeof SuggestSearchDerivedItem];
+
+export const SuggestSearchDerivedItem = {
   vegetarian: 'vegetarian',
   pescatarian: 'pescatarian',
   vegan: 'vegan',

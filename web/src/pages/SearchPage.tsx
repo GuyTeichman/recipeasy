@@ -6,6 +6,7 @@ import {
   useGetDerivedTagGuide,
   useListAllVariants,
   useSearchRecipes,
+  useSuggestSearch,
   type SearchRecipesQueryError,
 } from '../api/generated/recipeasy';
 import type {
@@ -14,12 +15,12 @@ import type {
   VariantListEntryOut,
 } from '../api/generated/recipeasy.schemas';
 import { useOffline } from '../offline/connection';
-import { EditLink } from '../offline/OfflineParts';
 import { containsLine } from '../diet/diet';
 import { formatDuration } from '../recipe/format';
 import { groupHits, moreVariantsLabel, otherVariants, type HitGroup } from '../search/results';
 import { BEST_CASE, focusAddFilter } from '../search/filters';
 import { SearchFilters } from '../search/SearchFilters';
+import { SearchStart } from '../search/SearchStart';
 import {
   activeFilterCount,
   EMPTY_SEARCH,
@@ -33,6 +34,8 @@ import { isolated } from '../text';
 
 /** How long typing must pause before the words are searched. */
 export const SEARCH_DELAY_MS = 300;
+
+const WORD = /[\p{L}\p{N}\p{Co}]/u;
 
 /**
  * Search every recipe and variant by words and filters. The whole search lives in the address, so
@@ -78,8 +81,11 @@ export function SearchPage() {
     update({ ...EMPTY_SEARCH, group: state.group, q: text });
   }
 
+  // With no words and no filter, search starts from recent recipes instead of listing them all (#392).
+  // Words are letters and digits, as the index cuts them: punctuation alone is no search either.
+  const starting = !WORD.test(state.q) && activeFilterCount(state) === 0;
   const search = useSearchRecipes(toQueryParams(state), {
-    query: { placeholderData: keepPreviousData },
+    query: { placeholderData: keepPreviousData, enabled: !starting },
   });
   const guide = useGetDerivedTagGuide();
   const searchBoxId = useId();
@@ -114,17 +120,29 @@ export function SearchPage() {
         />
       </form>
       <SearchFilters ref={filters} state={state} onChange={update} onClear={clearFilters} />
-      <div className="search-options">
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={state.group}
-            onChange={(event) => update({ group: event.target.checked })}
+      {starting ? (
+        <SearchStart />
+      ) : (
+        <>
+          <div className="search-options">
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={state.group}
+                onChange={(event) => update({ group: event.target.checked })}
+              />
+              Group variants under their recipe
+            </label>
+          </div>
+          <Results
+            search={search}
+            guide={guide}
+            state={state}
+            onClearFilters={clearFilters}
+            onSearch={(q) => update({ q })}
           />
-          Group variants under their recipe
-        </label>
-      </div>
-      <Results search={search} guide={guide} state={state} onClearFilters={clearFilters} />
+        </>
+      )}
     </>
   );
 }
@@ -134,11 +152,13 @@ function Results({
   guide,
   state,
   onClearFilters,
+  onSearch,
 }: {
   search: UseQueryResult<SearchHitOut[], SearchRecipesQueryError>;
   guide: UseQueryResult<DerivedTagGuideOut>;
   state: SearchState;
   onClearFilters: () => void;
+  onSearch: (q: string) => void;
 }) {
   const offline = useOffline();
   // Grouped, each recipe can show its variants the search did not find; ungrouped, none are needed.
@@ -164,18 +184,14 @@ function Results({
     );
   }
   const hits = search.data;
-  const searched = state.q.trim() !== '' || activeFilterCount(state) > 0;
   if (hits.length === 0) {
-    return searched ? (
-      <p role="status">No recipe matches. Try fewer words or filters.</p>
-    ) : (
-      <p role="status">
-        No recipes yet.{' '}
-        <EditLink to="/recipes/new" draftable>
-          Add one
-        </EditLink>
-        .
-      </p>
+    return (
+      <>
+        <p role="status">No recipe matches. Try fewer words or filters.</p>
+        {WORD.test(state.q) && !search.isPlaceholderData && (
+          <DidYouMean state={state} onSearch={onSearch} />
+        )}
+      </>
     );
   }
   const showsDerived = hits.some((hit) => hit.derived_tags !== null);
@@ -219,6 +235,22 @@ function Results({
         </ul>
       )}
     </>
+  );
+}
+
+/** Words the library holds, close to those typed, that find something (#392); nothing when there are none. */
+function DidYouMean({ state, onSearch }: { state: SearchState; onSearch: (q: string) => void }) {
+  const suggestion = useSuggestSearch(toQueryParams(state));
+  const query = suggestion.data?.query ?? null;
+  if (query === null) return null;
+  return (
+    <p className="did-you-mean">
+      Did you mean{' '}
+      <button type="button" className="text-button" dir="auto" onClick={() => onSearch(query)}>
+        {query}
+      </button>
+      ?
+    </p>
   );
 }
 

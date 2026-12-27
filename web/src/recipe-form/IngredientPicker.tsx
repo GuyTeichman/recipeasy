@@ -37,6 +37,8 @@ interface IngredientPickerProps {
   catalogue: Catalogue;
   invalid?: boolean;
   describedBy?: string;
+  /** What the box starts with, searched at once: a pasted line's proposed name (#426). */
+  initialQuery?: string;
 }
 
 type Results =
@@ -60,9 +62,10 @@ export function IngredientPicker({
   catalogue,
   invalid = false,
   describedBy,
+  initialQuery = '',
 }: IngredientPickerProps) {
   const [editing, setEditing] = useState(value === null);
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(value === null ? initialQuery : '');
   const [results, setResults] = useState<Results>({ state: 'idle' });
   const [createError, setCreateError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -120,7 +123,11 @@ export function IngredientPicker({
   const searching = editing && trimmed !== '';
   useEffect(() => {
     if (!searching) return;
+    // A box that starts with a name (#426) is drawn by a click elsewhere ("Add these lines"), and React
+    // may run this while that click still bubbles: a click from before the listener closes nothing.
+    const since = performance.now();
     const onClick = (event: MouseEvent) => {
+      if (event.timeStamp < since) return;
       if (!wrapperRef.current?.contains(event.target as Node)) setClosed(true);
     };
     document.addEventListener('click', onClick);

@@ -13,12 +13,14 @@
  * - The screens themselves (and the answers they show, in memory) stay mounted behind the sign-in
  *   page when a session ends on its own, so an editor half typed keeps its text for the same
  *   account; signing out here, or another account signing in, drops them.
- * - The shopping lists' chosen recipes, ticks and what is at home go with the account too.
+ * - The shopping lists' chosen recipes, ticks and what is at home go with the account too, and so
+ *   do the recipes search lists as recently opened (#392).
  */
 import { apiError } from '../api/errors';
 import { forgetChoices } from '../import-review/choices';
 import { signOut } from '../api/generated/recipeasy';
 import { clearOfflineCopy } from '../offline/controller';
+import { forgetOpened } from '../search/recent';
 import { MARKS_KEY } from '../shopping/marks';
 import { forgetLists } from '../shopping/lists';
 import { onSessionChange, signedOutHere } from './session';
@@ -35,7 +37,7 @@ export function handleSessionChanges(env: DeviceEnv): () => void {
   return onSessionChange((change) => {
     if (change === 'signed_in') {
       env.clearQueries();
-      forgetShoppingList();
+      forgetAccountTraces();
       forgetChoices();
     }
     if (change === 'returned') env.refreshOffline();
@@ -46,8 +48,9 @@ export function handleSessionChanges(env: DeviceEnv): () => void {
   });
 }
 
-function forgetShoppingList() {
+function forgetAccountTraces() {
   forgetLists();
+  forgetOpened();
   try {
     localStorage.removeItem(MARKS_KEY);
   } catch {
@@ -79,7 +82,7 @@ export async function signOutHere({
     await clearOfflineCopy();
   } finally {
     clearQueries();
-    forgetShoppingList();
+    forgetAccountTraces();
     forgetChoices();
     signedOutHere();
   }
