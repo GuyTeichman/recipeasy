@@ -13,7 +13,10 @@ const CHOICES = [
   {
     on: true,
     label: 'Exclude kitniyot',
-    hint: 'Ashkenazi custom: a recipe with rice or beans is not tagged Kosher for Passover.',
+    hint:
+      'Ashkenazi custom: a recipe with rice or beans is not tagged Kosher for Passover. ' +
+      'An ingredient not yet recorded as kitniyot or not leaves the tag unknown, so the Passover ' +
+      'filter leaves the recipe out.',
   },
   {
     on: false,
@@ -33,10 +36,15 @@ export function KitniyotSettings() {
         // The server worked out every recipe's tags again: no page, search or tag filter is current.
         return queryClient.invalidateQueries();
       },
+      // A save whose answer was lost may have reached the server and changed every tag all the same.
+      onError: () => queryClient.invalidateQueries(),
     },
   });
-  const save = useQueuedSave('Kitniyot at Passover', (on: boolean) =>
-    mutation.mutateAsync({ data: { on } }),
+  const save = useQueuedSave(
+    'Kitniyot at Passover',
+    (on: boolean) => mutation.mutateAsync({ data: { on } }),
+    undefined,
+    { stored: query.data?.on, refetch: query.refetch },
   );
   const current = save.wanted !== null ? save.wanted.value : query.data?.on;
   return (

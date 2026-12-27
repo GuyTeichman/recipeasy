@@ -440,6 +440,33 @@ describe('settings', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/could not save/i);
     expect(screen.getByRole('radio', { name: /^US/ })).toBeChecked();
   });
+
+  it('says nothing failed when the server holds the region after all (#477)', async () => {
+    // The save reaches the server, but its answer is lost on the way back.
+    let stored: string | null = 'us';
+    const calls = fakeApi({
+      'GET /api/settings/kitchen-region': () => [200, { region: stored }],
+      'PUT /api/settings/kitchen-region': (body) => {
+        stored = (body as { region: string | null }).region;
+        return [502, { detail: 'Bad gateway' }];
+      },
+    });
+    renderApp('/settings');
+    const section = await settingsRow('Eggs you buy');
+    const us = await within(section).findByRole('radio', { name: /^US/ });
+    await waitFor(() => expect(us).toBeChecked());
+    fireEvent.click(within(section).getByRole('radio', { name: /not set/i }));
+    await waitFor(() =>
+      expect(
+        calls.filter((c) => c.method === 'GET' && c.path === '/api/settings/kitchen-region').length,
+      ).toBeGreaterThan(1),
+    );
+    await waitFor(() => expect(within(section).getByRole('status')).toBeEmptyDOMElement());
+    await waitFor(() =>
+      expect(within(section).getByRole('radio', { name: /not set/i })).toBeChecked(),
+    );
+    expect(within(section).queryByRole('alert')).not.toBeInTheDocument();
+  });
 });
 
 /** The export and import section: the backup section below it has alerts of its own. */
@@ -797,5 +824,31 @@ describe('translating imports (#294)', () => {
     fireEvent.click(box);
     expect(await within(section).findByRole('alert')).toHaveTextContent(/could not save/i);
     expect(box).toBeChecked();
+  });
+
+  it('says nothing failed when the server holds the change after all (#477)', async () => {
+    // The save reaches the server, but its answer is lost on the way back.
+    let on = true;
+    const calls = fakeApi({
+      'GET /api/settings/translate-imports': () => [200, { on }],
+      'PUT /api/settings/translate-imports': (body) => {
+        on = (body as { on: boolean }).on;
+        return [502, { detail: 'Bad gateway' }];
+      },
+    });
+    renderApp('/settings');
+    const section = await settingsRow('Translating imports');
+    const box = await within(section).findByRole('checkbox');
+    await waitFor(() => expect(box).toBeChecked());
+    fireEvent.click(box);
+    await waitFor(() =>
+      expect(
+        calls.filter((c) => c.method === 'GET' && c.path === '/api/settings/translate-imports')
+          .length,
+      ).toBeGreaterThan(1),
+    );
+    await waitFor(() => expect(within(section).getByRole('status')).toBeEmptyDOMElement());
+    await waitFor(() => expect(box).not.toBeChecked());
+    expect(within(section).queryByRole('alert')).not.toBeInTheDocument();
   });
 });

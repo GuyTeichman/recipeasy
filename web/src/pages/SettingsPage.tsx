@@ -237,12 +237,18 @@ function KitchenRegion() {
         // the choice is saved, and the next one should not wait for every page to refetch (#477).
         void queryClient.invalidateQueries();
       },
+      // A save whose answer was lost may have reached the server all the same (#477).
+      onError: () => void queryClient.invalidateQueries(),
     },
   });
-  const save = useQueuedSave('Eggs you buy', (choice: Choice) =>
-    mutation.mutateAsync({ data: { region: choice === 'unset' ? null : choice } }),
-  );
   const stored: Choice | undefined = query.data && (query.data.region ?? 'unset');
+  const save = useQueuedSave(
+    'Eggs you buy',
+    (choice: Choice) =>
+      mutation.mutateAsync({ data: { region: choice === 'unset' ? null : choice } }),
+    undefined,
+    { stored, refetch: query.refetch },
+  );
   const current = save.wanted !== null ? save.wanted.value : stored;
   return (
     <SettingsRow
@@ -301,8 +307,11 @@ function TranslateImports() {
         queryClient.setQueryData(getGetTranslateImportsSettingQueryKey(), saved),
     },
   });
-  const save = useQueuedSave('Translating imports', (on: boolean) =>
-    mutation.mutateAsync({ data: { on } }),
+  const save = useQueuedSave(
+    'Translating imports',
+    (on: boolean) => mutation.mutateAsync({ data: { on } }),
+    undefined,
+    { stored: query.data?.on, refetch: query.refetch },
   );
   const on = save.wanted !== null ? save.wanted.value : query.data?.on;
   return (
