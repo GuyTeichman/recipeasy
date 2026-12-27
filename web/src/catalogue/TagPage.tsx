@@ -20,6 +20,8 @@ import {
   type TagUsageOut,
 } from '../api/generated/recipeasy.schemas';
 import { tagParents, withAncestors } from '../matrix/matrix';
+import type { ComboOption } from '../search/combo';
+import { Combobox } from '../search/Combobox';
 import { findTag, TAG_KIND_LABELS, tagChoices } from '../recipe-form/tagChoices';
 import { isolated, listed, plural } from '../text';
 import { DetailFrame } from './Outline';
@@ -438,7 +440,10 @@ function KindForm({ tag, all, onDone, onError }: FormProps & { all: TagNodeOut[]
   );
 }
 
-/** What it sits under: one box per parent, and an empty one to add another, up to the cap. */
+/**
+ * What it belongs to (#388): the parents chosen, as chips with ×, and a box to find another by typing,
+ * each match saying where it sits, up to the cap.
+ */
 function MoveForm({ tag, all, onDone, onError }: FormProps & { all: TagNodeOut[] }) {
   const links = tagParents(all);
   const stored = links.get(tag.id) ?? [];
@@ -457,7 +462,14 @@ function MoveForm({ tag, all, onDone, onError }: FormProps & { all: TagNodeOut[]
     stored,
     new Set(choices.map((choice) => choice.tag.id)),
   );
-  const boxes = parents.length < MAX_PARENTS ? [...parents, ''] : parents;
+  const choose = (next: readonly string[]) => setEdit({ parents: next, over: stored });
+  const options: ComboOption[] = choices
+    .filter(({ tag: { id } }) => !parents.includes(id))
+    .map(({ tag: other, place }) => ({
+      id: other.id,
+      label: other.name,
+      ...(place.startsWith('under ') && { detail: `in ${place.slice('under '.length)}` }),
+    }));
 
   return (
     <ActionForm
@@ -474,32 +486,39 @@ function MoveForm({ tag, all, onDone, onError }: FormProps & { all: TagNodeOut[]
     >
       <fieldset className="tag-parents">
         <legend>Belongs to</legend>
-        {boxes.map((parent, index) => (
-          <select
-            key={index}
-            aria-label={`Belongs to, tag ${index + 1} of up to ${MAX_PARENTS}`}
-            value={parent}
-            onChange={(event) =>
-              setEdit({
-                parents: boxes.with(index, event.target.value).filter((value) => value !== ''),
-                over: stored,
-              })
-            }
-          >
-            <option value="">
-              {parents.length > 1 && parent ? 'Remove' : index === 0 ? 'None' : 'Add another…'}
-            </option>
-            {choices
-              .filter(({ tag: { id } }) => id === parent || !parents.includes(id))
-              .map(({ tag: other, place }) => (
-                <option key={other.id} value={other.id}>
-                  {links.get(other.id)?.length ? `${other.name} (${place})` : other.name}
-                </option>
-              ))}
-          </select>
-        ))}
+        <ul className="chips" aria-label="Belongs to">
+          {parents.map((id) => {
+            const name = tagNames([id], all)[0] ?? id;
+            return (
+              <li key={id}>
+                <bdi>{name}</bdi>
+                <button
+                  type="button"
+                  className="chip-remove"
+                  aria-label={`Remove ${name}`}
+                  onClick={() => choose(parents.filter((parent) => parent !== id))}
+                >
+                  <span aria-hidden="true">×</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
         {parents.length === 0 && (
           <p className="field-hint">Under no other tag, it is a shelf of its own.</p>
+        )}
+        {parents.length < MAX_PARENTS ? (
+          <Combobox
+            // A new box for each choice: empty, and focused for the next one (or after a removal).
+            key={parents.join()}
+            label="Add a tag it belongs to"
+            options={options}
+            emptyReason="No other type tag can hold it."
+            hint={`Up to ${MAX_PARENTS} · a tag can’t go under itself or under anything inside it.`}
+            onPick={(option) => choose([...parents, option.id])}
+          />
+        ) : (
+          <p className="field-hint">Up to {MAX_PARENTS}: remove one to choose another.</p>
         )}
       </fieldset>
     </ActionForm>

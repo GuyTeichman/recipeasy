@@ -12,7 +12,8 @@ interface ComboboxProps {
   /** A short list to scroll rather than type in: a phone's keyboard stays down. */
   short?: boolean;
   onPick: (option: ComboOption) => void;
-  onCancel: () => void;
+  /** Stops choosing; omitted where the box stays (a form's own Cancel does that), with no button. */
+  onCancel?: () => void;
 }
 
 /**
@@ -93,7 +94,7 @@ export function Combobox({
       case 'Escape':
         if (open) setOpen(false);
         else if (query !== '') setQuery('');
-        else onCancel();
+        else onCancel?.();
         break;
     }
   }
@@ -133,9 +134,11 @@ export function Combobox({
           onBlur={() => setOpen(false)}
           onKeyDown={onKeyDown}
         />
-        <button type="button" className="button-link" onClick={onCancel}>
-          Cancel
-        </button>
+        {onCancel !== undefined && (
+          <button type="button" className="button-link" onClick={onCancel}>
+            Cancel
+          </button>
+        )}
       </div>
       {hint !== undefined && (
         <p id={hintId} className="muted combo-hint">
@@ -176,5 +179,6 @@ export function Combobox({
 /** An option's name, with "(wholemeal)" after one found only through another name. */
 function optionText(option: ComboOption, query: string): string {
   const alias = matchedAlias(option, query);
-  return alias === null ? option.label : `${option.label} (${alias})`;
+  const named = alias === null ? option.label : `${option.label} (${alias})`;
+  return option.detail === undefined ? named : `${named} · ${option.detail}`;
 }
