@@ -1,4 +1,5 @@
-"""Add search filters one by one → the results narrow → take one away → reload → open a result (#379).
+"""Add search filters one by one → the results narrow → take one away → reload → open a result (#379); and what
+search offers before anything is typed and for a typo (#392).
 
 The library is set up through the API, of ingredients from the seeded catalogue, whose recorded facts the diet filter
 reads. What each filter leaves is worked out by hand from the lines below.
@@ -147,3 +148,32 @@ def test_grouped_search_shows_the_matching_variant_then_the_others_on_request(pa
     others.get_by_role('link', name='Two small loaves').click()
     page.wait_for_url(re.compile(r'/recipes/[0-9a-f-]{36}/variants/[0-9a-f-]{36}(\?.*)?$'))
     expect(page.get_by_role('heading', level=1)).to_have_text('Two small loaves')
+
+
+def test_an_empty_search_shows_recent_recipes_and_a_typo_is_offered_the_library_words(page: Page, server):
+    """Open a recipe → search shows it as recently opened, beside what changed last → a typo finds nothing, and the
+    words offered find the recipe (#392)."""
+    library(server.api)
+    recipes = {recipe['title']: recipe['id'] for recipe in server.api.get('/api/recipes').json()}
+    page.goto(f'{server.url}/recipes/{recipes["Invented almond torte"]}')
+    expect(page.get_by_role('heading', level=1)).to_have_text('Invented almond torte')
+
+    page.goto(f'{server.url}/search')
+    opened = page.get_by_role('region', name='Recently opened')
+    expect(opened.get_by_role('link')).to_have_text(['Invented almond torte'])
+    changed = page.get_by_role('region', name='Recently changed').get_by_role('link')
+    expect(changed).to_have_count(4)
+    assert sorted(changed.all_inner_texts()) == sorted(LIBRARY)
+    expect(page.locator('.search-count')).to_have_count(0)  # nothing searched yet
+
+    page.get_by_role('searchbox', name='Search recipes').fill('invented almnd')
+    expect(page.get_by_text('No recipe matches.')).to_be_visible()
+    offer = page.get_by_role('button', name='invented almond', exact=True)
+    expect(page.locator('.did-you-mean')).to_have_text('Did you mean invented almond?')
+    offer.click()
+    expect(page.get_by_role('searchbox', name='Search recipes')).to_have_value('invented almond')
+    expect(page.locator('.search-count')).to_have_text('1 result')
+    expect(page.locator('.result-title')).to_have_text(['Invented almond torte'])
+    opened_link = page.get_by_role('link', name='Invented almond torte')
+    opened_link.click()
+    page.wait_for_url(re.compile(r'/recipes/[0-9a-f-]{36}(\?.*)?$'))

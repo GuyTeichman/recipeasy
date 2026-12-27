@@ -46,6 +46,7 @@ import { useUnitPreference } from '../recipe/useUnitPreference';
 import { useWakeLock } from '../recipe/useWakeLock';
 import { useOffline } from '../offline/connection';
 import { noteViewed } from '../offline/controller';
+import { noteOpened } from '../search/recent';
 import { EditLink } from '../offline/OfflineParts';
 import { pageKey } from '../offline/policy';
 import { useOfflineState } from '../offline/store';
@@ -133,6 +134,10 @@ export function RecipeViewPage() {
   const scaleValue = scale?.value;
   const scaleUnit = scale?.kind === 'weight' ? scale.unit : undefined;
   const scaleYieldUnit = scale?.kind === 'yield' ? scale.unit : undefined;
+  // Search lists it as recently opened (#392), offline too: only its key is kept, on this device.
+  useEffect(() => {
+    if (loaded) noteOpened(recipeId, variantId);
+  }, [loaded, recipeId, variantId]);
   useEffect(() => {
     if (!loaded || offline) return;
     const shown: Scale | null =

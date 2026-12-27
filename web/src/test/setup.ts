@@ -29,6 +29,8 @@ afterEach(async () => {
   localStorage.removeItem('recipeasy.luckyRecent');
   // Each test starts with the backup notice not hidden (#382).
   localStorage.removeItem('recipeasy.backupNoticeHidden');
+  // Nor any recently opened recipes (#392).
+  localStorage.removeItem('recipeasy.recentlyOpened');
   reloadOfflineState();
   // Nor any choices made for a variant in review (#323).
   forgetChoices();

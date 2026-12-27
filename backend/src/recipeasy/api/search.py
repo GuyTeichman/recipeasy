@@ -1,8 +1,13 @@
-"""Search (#36, #37): `GET /api/search`, ranked hits over every resolved base recipe and variant, filtered."""
+"""Search (#36, #37): `GET /api/search`, ranked hits over every resolved base recipe and variant, filtered.
 
+`GET /api/search/suggestion` (#392) puts a query that finds nothing right from the library's own words.
+"""
+
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Annotated, Literal
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field
 
@@ -81,17 +86,17 @@ class SearchHitOut(BaseModel):
         )
 
 
-@router.get('/search', dependencies=[Reader])
-def search_recipes(
-    conn: Connection,
-    q: Annotated[
-        str,
-        Query(
-            max_length=MAX_QUERY,
-            description='Words to find, each as the start of a word, all of them; accents, case and Hebrew vowel '
-            'points are ignored. Empty, or with no letters or digits: every recipe and variant, by title',
-        ),
-    ] = '',
+Words = Annotated[
+    str,
+    Query(
+        max_length=MAX_QUERY,
+        description='Words to find, each as the start of a word, all of them; accents, case and Hebrew vowel '
+        'points are ignored. Empty, or with no letters or digits: every recipe and variant, by title',
+    ),
+]
+
+
+def search_filters(
     tag: Annotated[Ids, _ids('Manual tag ids it must have, every one')] = [],  # noqa: B006 - FastAPI copies it
     exclude_tag: Annotated[Ids, _ids('Manual tag ids it must not have, any of them')] = [],  # noqa: B006
     derived: Annotated[
@@ -130,14 +135,9 @@ def search_recipes(
         int,
         Query(ge=MIN_COMPLEXITY, le=MAX_COMPLEXITY, description='Complexity at most this; none recorded never passes'),
     ] = None,  # pyright: ignore[reportArgumentType]
-) -> list[SearchHitOut]:
-    """Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.
-
-    Best matches first, weighted towards title matches, then tags, ingredients, and notes or steps. The filters
-    narrow the hits, with or without words; a recipe that could not be resolved matches none of them. 422 for an
-    id that names nothing.
-    """
-    filters = repo.Filters(
+) -> repo.Filters:
+    """The search filters from the query parameters, shared by search and its suggestion."""
+    return repo.Filters(
         tags=tuple(tag),
         exclude_tags=tuple(exclude_tag),
         derived=tuple(derived),
@@ -149,10 +149,17 @@ def search_recipes(
         max_total_time_s=max_total_time_s,
         max_complexity=max_complexity,
     )
+
+
+SearchFilters = Annotated[repo.Filters, Depends(search_filters)]
+
+
+@contextmanager
+def _filter_errors() -> Iterator[None]:
+    """An id naming nothing: a 422 in the same shape as FastAPI's own errors, located in the query."""
     try:
-        hits = repo.search(conn, q, filters)
+        yield
     except InvalidFieldError as exc:
-        # A query parameter, not a body field: the same shape as FastAPI's own errors, located in the query.
         name, *rest = exc.loc
         raise RequestValidationError(
             [
@@ -164,7 +171,45 @@ def search_recipes(
                 }
             ]
         ) from exc
+
+
+@router.get('/search', dependencies=[Reader])
+def search_recipes(conn: Connection, filters: SearchFilters, q: Words = '') -> list[SearchHitOut]:
+    """Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.
+
+    Best matches first, weighted towards title matches, then tags, ingredients, and notes or steps. The filters
+    narrow the hits, with or without words; a recipe that could not be resolved matches none of them. 422 for an
+    id that names nothing.
+    """
+    with _filter_errors():
+        hits = repo.search(conn, q, filters)
     return [SearchHitOut.from_domain(hit) for hit in hits]
+
+
+class SearchSuggestionOut(BaseModel):
+    """What a search that found nothing might have meant (#392)."""
+
+    query: str | None = Field(
+        description="The words put right from the library's own names (titles, aliases, variant names, tags, "
+        'ingredients), normalised, which find something with the same filters; null when no word needs it, '
+        'none can be put right, or that would still find nothing'
+    )
+
+
+@router.get('/search/suggestion', dependencies=[Reader])
+def suggest_search(
+    conn: Connection,
+    filters: SearchFilters,
+    q: Annotated[
+        str, Query(max_length=MAX_QUERY, description='The words a search found nothing for; empty: no suggestion')
+    ] = '',
+) -> SearchSuggestionOut:
+    """Did you mean: the query with each word that finds nothing replaced by the closest word of the library.
+
+    Takes the same words and filters as search. 422 for an id that names nothing.
+    """
+    with _filter_errors():
+        return SearchSuggestionOut(query=repo.suggestion(conn, q, filters))
 
 
 # The query parameter each `Filters` field comes from.
