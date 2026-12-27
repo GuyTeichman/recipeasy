@@ -44,8 +44,22 @@ export function lineParts(
   return { amount: [amount, multiple, unit].filter(Boolean).join(' '), name };
 }
 
-/** A line in a few words, to pick it by in a step's "Uses" list: "200 g Flour", or "Line 3". */
-export function lineLabel(line: LineDraft, index: number, units: readonly UnitOut[]): string {
+/**
+ * A line in a few words, to pick it by in a step's "Uses" list: "200 g Flour". With no ingredient
+ * picked, it is named as `written` (an import's line as the original says it, #484); with
+ * nothing at all, as the list names it: "Ingredient 3".
+ */
+export function lineLabel(
+  line: LineDraft,
+  index: number,
+  units: readonly UnitOut[],
+  written?: string | null,
+): string {
   const { amount, name } = lineParts(line, units);
-  return [amount, name].filter(Boolean).join(' ') || `Line ${index + 1}`;
+  return [amount, name || written].filter(Boolean).join(' ') || `Ingredient ${index + 1}`;
+}
+
+/** Whether a line says nothing yet: no amount, no ingredient, and no words of an import's. */
+export function blankLine(line: LineDraft, written?: string | null): boolean {
+  return line.quantityText.trim() === '' && line.item === null && !written;
 }

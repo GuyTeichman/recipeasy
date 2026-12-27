@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Draft } from '../api/generated/recipeasy.schemas';
 import {
   emptyAlias,
+  emptyLine,
   type RecipeDraft,
   moveItem,
   removeLine,
@@ -22,6 +23,7 @@ import {
   tied,
   unreadText,
   valueAt,
+  writtenName,
 } from './review';
 import { captureError } from './capture';
 
@@ -1328,5 +1330,23 @@ describe('a variant written out in full (#320)', () => {
     ]);
     const { variant_complete: _, variant_cut_off: __, ...old } = scones();
     expect(saved(old as Draft)).toEqual([false, false]);
+  });
+});
+
+describe('writtenName (#484)', () => {
+  const imported = (text: string, name: string | null) =>
+    ({ text, name, unparsed: true }) as Parameters<typeof writtenName>[0];
+  const blank = { ...emptyLine(), key: 'l1' };
+
+  it("names a line with no amount or ingredient by the import's words", () => {
+    expect(writtenName(imported('zest of 2 lemons', null), blank)).toBe('zest of 2 lemons');
+    expect(writtenName(imported('2 cups flour, sifted', 'flour'), blank)).toBe('flour');
+  });
+
+  it('never repeats an amount the cook typed', () => {
+    const typed = { ...blank, quantityText: '2 cups' };
+    expect(writtenName(imported('2 cups flour, sifted', null), typed)).toBeNull();
+    expect(writtenName(imported('2 cups flour, sifted', 'flour'), typed)).toBe('flour');
+    expect(writtenName(undefined, blank)).toBeNull();
   });
 });
