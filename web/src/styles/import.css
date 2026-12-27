@@ -61,6 +61,12 @@
   gap: 1rem 2rem;
 }
 
+/* A grid item is by default never narrower than its contents: at large text, the form's inputs set
+   a width wider than a phone (#496). */
+.import-form {
+  min-width: 0;
+}
+
 .original {
   min-width: 0;
   padding: 0.25rem 1rem 1rem;
@@ -528,11 +534,6 @@
 /* At the bar's end, so that the menu, which opens towards the start, has the bar's width to open in. */
 .form-actions .menu {
   margin-inline-start: auto;
-}
-
-/* Onto a second row only when the buttons do not fit on one, as with very large text. */
-.import-form .form-actions {
-  flex-wrap: wrap;
 }
 
 /* Its lines are a menu's, not the form's buttons. */

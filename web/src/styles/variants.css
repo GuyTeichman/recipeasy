@@ -319,7 +319,8 @@
 /* As many details side by side as fit, each with its mark below it. */
 .change-details {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  /* Never wider than the section: 10rem of large text is wider than a phone (#496). */
+  grid-template-columns: repeat(auto-fill, minmax(min(10rem, 100%), 1fr));
   gap: 0 0.75rem;
   align-items: start;
 }
@@ -335,10 +336,6 @@
 
 .change-details .field-row .field {
   flex: 1 1 0;
-}
-
-.change-details .field-row label {
-  white-space: nowrap;
 }
 
 .change-detail-mark {
