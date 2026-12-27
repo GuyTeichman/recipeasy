@@ -804,6 +804,26 @@ describe('import review page', () => {
     expect(lines[2]).not.toHaveProperty('quantity');
   });
 
+  it('shows a step over 5,000 characters whole, asking the cook to shorten it before it is saved', async () => {
+    const long = 'Fold the invented batter gently. '.repeat(152).trim(); // 5,015
+    const calls = fakeApi(
+      reviewRoutes(
+        { 'POST /api/imports/j1/save': () => [201, savedRecipe()] },
+        job({ draft: { ...draft(), steps: [{ text: long }] } }),
+      ),
+    );
+    renderApp('/imports/j1');
+
+    const step = await screen.findByRole('textbox', { name: 'Step 1' });
+    expect(step).toHaveValue(long);
+    expect(step).toHaveAccessibleDescription(
+      'At most 5,000 characters for a step, and this is 5,015: shorten it.',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await screen.findByRole('button', { name: 'Save recipe' });
+    expect(calls.some((c) => c.path === '/api/imports/j1/save')).toBe(false);
+  });
+
   it('shows a title over 50 characters whole, asking the cook to shorten it before it is saved', async () => {
     const long = 'Invented three-layer caramelised hazelnut meringue cake'; // 55
     const calls = fakeApi(

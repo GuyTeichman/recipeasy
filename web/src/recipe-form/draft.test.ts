@@ -18,6 +18,7 @@ import {
   removeLine,
   removeStep,
   reserveKeys,
+  textLengthProblems,
   titleProblem,
   typedAmount,
   toRequest,
@@ -1044,5 +1045,69 @@ describe('titleProblem', () => {
 
   it('says how long a longer one is', () => {
     expect(titleProblem('a'.repeat(63))).toBe('At most 50 characters, and this is 63: shorten it.');
+  });
+});
+
+describe('textLengthProblems', () => {
+  const recipe = (changes: Partial<RecipeDraft> = {}): RecipeDraft => ({
+    ...emptyDraft(),
+    title: 'Invented fig loaf',
+    lines: [{ ...emptyLine(), key: 'l1', prepNote: 'softened' }],
+    steps: [{ ...emptyStep(), key: 's1', text: 'Whisk the eggs.' }],
+    ...changes,
+  });
+
+  it('takes each field up to its cap, counted as the server counts', () => {
+    const full = recipe({
+      description: 'd'.repeat(5000),
+      notes: `  ${'🍰'.repeat(10000)}\n`,
+      source: 's'.repeat(2048),
+      tinSize: 't'.repeat(200),
+      lines: [
+        { ...emptyLine(), key: 'l1', prepNote: 'p'.repeat(500), groupLabel: 'g'.repeat(200) },
+      ],
+      steps: [{ ...emptyStep(), key: 's1', text: 'ע'.repeat(5000) }],
+    });
+    expect(textLengthProblems(full)).toEqual({});
+  });
+
+  it('names the field and the cap of one past it, beside its input', () => {
+    const long = recipe({
+      description: 'd'.repeat(5001),
+      yieldUnit: 'u'.repeat(201),
+      lines: [{ ...emptyLine(), key: 'l1', prepNote: 'p'.repeat(501) }],
+      steps: [{ ...emptyStep(), key: 's1', text: 'w'.repeat(5001) }],
+    });
+    expect(textLengthProblems(long)).toEqual({
+      description: 'At most 5,000 characters for the description, and this is 5,001: shorten it.',
+      yield_unit: 'At most 200 characters for the yield unit, and this is 201: shorten it.',
+      'lines.l1.prep_note': 'At most 500 characters for a prep note, and this is 501: shorten it.',
+      'steps.s1.text': 'At most 5,000 characters for a step, and this is 5,001: shorten it.',
+    });
+  });
+
+  it('lets a longer value stored before be until it is changed', () => {
+    const stored = recipe({
+      notes: 'n'.repeat(10001),
+      steps: [{ ...emptyStep(), key: 's1', text: 'w'.repeat(5001) }],
+    });
+    expect(textLengthProblems(stored, stored)).toEqual({});
+    // The spaces around a stored text are no change: the form trims what it sends.
+    const trimmed = { ...stored, steps: [{ ...stored.steps[0]!, text: ` ${'w'.repeat(5001)}` }] };
+    const withNewline = {
+      ...stored,
+      steps: [{ ...stored.steps[0]!, text: `${'w'.repeat(5001)}\n` }],
+    };
+    expect(textLengthProblems(trimmed, withNewline)).toEqual({});
+    // Moved to a new place, the step is still as stored.
+    const moved = {
+      ...stored,
+      steps: [{ ...emptyStep(), key: 's0', text: 'Grease the tin.' }, ...stored.steps],
+    };
+    expect(textLengthProblems(moved, stored)).toEqual({});
+    const changed = { ...stored, steps: [{ ...stored.steps[0]!, text: 'w'.repeat(5002) }] };
+    expect(textLengthProblems(changed, stored)).toEqual({
+      'steps.s1.text': 'At most 5,000 characters for a step, and this is 5,002: shorten it.',
+    });
   });
 });

@@ -1,7 +1,7 @@
 """The longest recipe and variant names stay inside the screen: the phone's shopping list and the shelves' cards.
 
 A native select is as wide as its longest option, which made the shopping list scroll sideways; a shelf's cards all
-stretched to its longest title.
+stretched to its longest title. Text stored before its cap stays until it is changed, then is held to it.
 """
 
 import sqlite3
@@ -82,3 +82,37 @@ def test_a_longer_name_stored_before_the_cap_stays_as_the_variant_is_edited(page
     save.click()
     page.wait_for_url(f'**/variants/{variant}')
     expect(page.get_by_role('heading', level=1, name=VARIANT)).to_be_visible()
+
+
+# A long step, as a recipe from before the caps on free text (#365) may have: 5,000 characters is the most typed now.
+WORDS = 'Fold the invented batter over itself, slowly. '  # 46
+OLDER_STEP = (WORDS * 110).strip()  # 5,059
+
+
+def test_a_longer_step_stored_before_the_cap_stays_until_it_is_changed(page: Page, server):
+    recipe = make(server, 'Invented pound cake')
+    # No save makes one now, so it is put where an older version (or an import of its export) left it.
+    with closing(sqlite3.connect(next(server.data_dir.glob('*.db')))) as db, db:
+        db.execute('UPDATE step SET text = ? WHERE recipe_id = ?', (OLDER_STEP, recipe))
+
+    page.goto(f'{server.url}/recipes/{recipe}/edit')
+    step = page.get_by_role('textbox', name='Step 1')
+    expect(step).to_have_value(OLDER_STEP)
+    page.get_by_label('Description').fill('Invented, and long-winded.')
+    page.get_by_role('button', name='Save').click()
+    page.wait_for_url(f'**/recipes/{recipe}')  # its page, once saved
+    saved = server.api.get(f'/api/recipes/{recipe}').json()
+    assert (saved['description'], saved['steps'][0]['text']) == ('Invented, and long-winded.', OLDER_STEP)
+
+    # Changed, it is held to the cap, beside the step, and nothing is cut.
+    page.goto(f'{server.url}/recipes/{recipe}/edit')
+    step.fill(OLDER_STEP + ' Rest it.')
+    page.get_by_role('button', name='Save').click()
+    expect(page.locator(f'#{step.get_attribute("id")}-error')).to_have_text(
+        'At most 5,000 characters for a step, and this is 5,068: shorten it.'
+    )
+    expect(step).to_have_value(OLDER_STEP + ' Rest it.')
+    step.fill(OLDER_STEP[:5000])
+    page.get_by_role('button', name='Save').click()
+    page.wait_for_url(f'**/recipes/{recipe}')  # its page, once saved
+    assert server.api.get(f'/api/recipes/{recipe}').json()['steps'][0]['text'] == OLDER_STEP[:5000]
