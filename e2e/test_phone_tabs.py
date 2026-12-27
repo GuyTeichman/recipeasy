@@ -4,12 +4,14 @@ The page fixture is a phone, 390 x 844. Backups are not set up on a test server,
 is made through the API (making it is not the flow under test); the rest is driven as a cook uses the app.
 """
 
+import json
 import re
 from datetime import UTC, datetime, timedelta
 
 from playwright.sync_api import Page, expect
 
 from import_review import edit_line
+from test_import_questions import SLUMP, TEXT
 
 PHONE_HEIGHT = 844
 START = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
@@ -229,9 +231,7 @@ def test_forms_do_not_scroll_sideways_with_large_text_on_a_small_phone(page: Pag
     tag_id = next(t['id'] for t in server.api.get('/api/tags').json() if t['name'] == 'Invented bars')
     category = server.api.get('/api/ingredient-categories').json()[0]['id']
 
-    page.add_init_script(
-        "document.addEventListener('DOMContentLoaded', () => { document.documentElement.style.fontSize = '200%'; })"
-    )
+    large_text(page)
     page.goto(f'{server.url}/imports')
     page.get_by_label('Address of the page').fill('https://recipes.example/almond-shortcake')
     page.get_by_role('button', name='Import', exact=True).click()
@@ -263,8 +263,55 @@ def test_forms_do_not_scroll_sideways_with_large_text_on_a_small_phone(page: Pag
                 if not apart(back, discard):
                     too_wide.append((width, 'review header', 'All imports over Discard import', back, discard))
                 edit_line(page, 1)  # its inputs open, wider than its line read
-            if not page.evaluate('document.documentElement.scrollWidth <= innerWidth'):
-                too_wide.append((width, url.removeprefix(server.url), page.evaluate(WIDEST)))
-            if overlapping := page.evaluate(OVERLAPPING):
-                too_wide.append((width, url.removeprefix(server.url), 'inputs over each other', overlapping))
+            if url.endswith(f'/variants/{variant}/edit'):
+                page.get_by_role('button', name='Change 100 g Granulated sugar').click()  # a line change open
+                expect(page.get_by_label('Amount')).to_be_visible()
+            too_wide += misfits(page, width, url.removeprefix(server.url))
+    assert not too_wide, '\n'.join(map(str, too_wide))
+
+
+def large_text(page: Page) -> None:
+    """The text at twice its size on every page loaded from now on."""
+    page.add_init_script(
+        "document.addEventListener('DOMContentLoaded', () => { document.documentElement.style.fontSize = '200%'; })"
+    )
+
+
+def misfits(page: Page, width: int, where: str) -> list:
+    """What does not fit the page as it stands: a sideways scroll, a line's inputs over each other."""
+    found = []
+    if not page.evaluate('document.documentElement.scrollWidth <= innerWidth'):
+        found.append((width, where, page.evaluate(WIDEST)))
+    if overlapping := page.evaluate(OVERLAPPING):
+        found.append((width, where, 'inputs over each other', overlapping))
+    return found
+
+
+def test_a_line_with_a_question_opened_to_edit_fits_with_large_text(page: Page, start, tmp_path):
+    """A line the review asks about, opened with its own inputs, fits a 320 px and a 390 px phone at twice the text
+    size (#496): it is not a line's card, and was not stacked like one. The model is mocked (`serve_app`)."""
+    reply = tmp_path / 'reply.json'
+    reply.write_text(json.dumps({'recipes': [SLUMP], 'source_language': None}), encoding='utf-8')
+    server = start(model_reply=reply)
+    page.goto(f'{server.url}/imports')
+    page.get_by_label('Typed text').check()
+    page.get_by_label('The recipe').fill(TEXT)
+    page.get_by_role('button', name='Import', exact=True).click()
+    page.wait_for_url(re.compile(r'/imports/[0-9a-f-]{36}$'))
+    page.once('dialog', lambda dialog: dialog.accept())
+    page.get_by_role('button', name='Read again with the local model').click()
+    expect(page.get_by_role('region', name='What needs you').get_by_role('status')).to_have_text(
+        '3 things need you', timeout=20_000
+    )
+    review = page.url
+
+    large_text(page)
+    too_wide = []
+    for width in (320, 390):
+        page.set_viewport_size({'width': width, 'height': 640})
+        page.goto(review)
+        berries = edit_line(page, 1)
+        expect(berries.get_by_role('group', name='The original')).to_contain_text('zorbleberries')
+        expect(berries.get_by_label('Amount')).to_be_visible()
+        too_wide += misfits(page, width, 'zorbleberries, asked and open')
     assert not too_wide, '\n'.join(map(str, too_wide))

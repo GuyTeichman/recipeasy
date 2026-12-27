@@ -279,6 +279,8 @@
 
 .change-card-head {
   display: flex;
+  /* Its actions under its title when both do not fit on one row, as with large text (#496). */
+  flex-wrap: wrap;
   gap: 0.5rem;
   align-items: center;
   justify-content: space-between;

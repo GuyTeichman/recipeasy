@@ -337,27 +337,6 @@
   text-overflow: ellipsis;
 }
 
-/* With large text on a narrow screen, the amount, the unit and the name have no room side by side
-   (#496): each takes a row of its own, as wide as the card, rather than lying over each other. In
-   rem, so the same proportions as at normal text: no phone at normal text is this narrow. */
-.line-card {
-  container: line-card / inline-size;
-}
-
-@container line-card (max-width: 13rem) {
-  .line-main {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .recipe-form .line-main .qty input,
-  .recipe-form .line-main .unit select,
-  .recipe-form .line-main .unit input {
-    width: 100%;
-    min-width: 0;
-    max-width: none;
-  }
-}
-
 .line-second {
   display: flex;
   flex-wrap: wrap;
@@ -510,6 +489,33 @@
   .recipe-form .line-main .unit input {
     flex: 1;
     width: 0;
+  }
+}
+
+/* With large text on a narrow screen, the amount, the unit and the name have no room side by side
+   (#496): each takes a row of its own, as wide as the card, rather than lying over each other. In
+   rem, so the same proportions as at normal text: no phone at normal text is this narrow. The
+   fields' own box is the container, wherever they are drawn: a line's card, a line with a question,
+   a variant's change. After the wide-screen rule above, which it overrides when both match. */
+.line-fields {
+  container: line-fields / inline-size;
+}
+
+@container line-fields (max-width: 13rem) {
+  .line-main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .recipe-form .line-main .qty input,
+  .recipe-form .line-main .unit select,
+  .recipe-form .line-main .unit input {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+  }
+
+  .line-main .ingredient-picker > :not(input, .sr-only) {
+    grid-column: 1 / -1;
   }
 }
 
