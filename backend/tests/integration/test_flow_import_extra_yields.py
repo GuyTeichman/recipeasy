@@ -7,6 +7,7 @@ amounts are worked out by hand in comments.
 """
 
 import pytest
+import reading
 from flows import form_line, get, ingredient, post, review_body
 from images import encode
 from model_fakes import CARD, FakeExtractor, OnlyReader, ok, recipes
@@ -35,7 +36,7 @@ def test_a_buttercream_with_two_yields_is_taken_by_the_cup_in_a_cake(client, ext
     response = client.post('/api/imports/file', files={'file': ('card.png', photo, 'image/png')})
     assert response.status_code == 201, response.text
     job = response.json()
-    draft = post(client, f'/api/imports/{job["id"]}/extract?reader=anthropic', None, status=200)['draft']
+    draft = reading.read(client, f'/api/imports/{job["id"]}/extract?reader=anthropic')['draft']
 
     # Read: 6 cups, and 30 cupcakes "enough to frost", both at medium (an "or" says the same batch; rule 7).
     assert (draft['yield_quantity'], draft['yield_unit'], draft['yield_label']) == (6, 'cups', None)

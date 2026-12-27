@@ -8,6 +8,7 @@ import { type FieldNote, inputId } from './formTools';
 import type { Catalogue } from './IngredientPicker';
 import { type LineRowProps, LinesSection } from './LinesSection';
 import type { TakenNames } from './names';
+import type { SizeSource } from './amountSwitch';
 import { PasteLines, type ReadLines } from './PasteLines';
 import { StepsSection } from './StepsSection';
 import type { UsesHint } from './StepUses';
@@ -68,6 +69,11 @@ export interface RecipeFormProps {
     label: string,
     onChange: (variantId: string | undefined) => void,
   ) => ReactNode;
+  /**
+   * What a sub-recipe line's sub-recipe makes and weighs, for its "Batches | Weight" switch (#388):
+   * the page fetches it and hands it to `show`. Omitted, the switch converts nothing and says why.
+   */
+  subRecipeSize?: (line: LineDraft, show: (size: SizeSource) => ReactNode) => ReactNode;
   /**
    * Extra words under a line, such as "scaled ×1.5 in this variant"; `choose` picks what the line
    * uses, as its ingredient picker would (an import's review offers its candidates this way).
@@ -153,6 +159,7 @@ export function RecipeForm({
   confirmRemoveStep,
   sectionNotes = {},
   subRecipeVariant,
+  subRecipeSize,
   lineHint,
   lineRow,
   amountsAsTyped,
@@ -202,6 +209,7 @@ export function RecipeForm({
         catalogue={catalogue}
         readQuantity={readQuantity}
         subRecipeVariant={subRecipeVariant}
+        subRecipeSize={subRecipeSize}
         lineHint={lineHint}
         lineRow={lineRow}
         amountsAsTyped={amountsAsTyped}

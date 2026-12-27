@@ -27,13 +27,21 @@ import {
 import { type Catalogue, IngredientPicker } from './IngredientPicker';
 import { ItemActions } from './ItemActions';
 import type { RecipeFormProps } from './RecipeForm';
+import { SubRecipeAmount } from './SubRecipeAmount';
+import { amountMode, batchesOf, batchWord, type SizeSource, sizeState } from './amountSwitch';
 import { UnitPicker } from './UnitPicker';
 import { findUnit, isMultiple } from './units';
 import { isolated } from '../text';
 
 export type LineParts = Pick<
   RecipeFormProps,
-  'units' | 'catalogue' | 'readQuantity' | 'subRecipeVariant' | 'lineHint' | 'amountsAsTyped'
+  | 'units'
+  | 'catalogue'
+  | 'readQuantity'
+  | 'subRecipeVariant'
+  | 'subRecipeSize'
+  | 'lineHint'
+  | 'amountsAsTyped'
 >;
 
 /** What is said of a heading that went as the cook left it, until the next change to the groups. */
@@ -430,6 +438,9 @@ function lineTools(
   return { change, choose };
 }
 
+/** Where the page gives no sub-recipe sizes: the switch can only say it cannot convert. */
+const unsized = (_line: LineDraft, show: (size: SizeSource) => ReactNode) => show('unavailable');
+
 /** What a line's amount will store, where its text does not say just that (`AmountNote`). */
 function LineAmountNote({
   line,
@@ -503,6 +514,7 @@ export function LineFields({
   catalogue,
   readQuantity,
   subRecipeVariant,
+  subRecipeSize,
   lineHint,
   amountsAsTyped = false,
   group = 'field',
@@ -547,6 +559,8 @@ export function LineFields({
     if (held && !open) setOpen(true);
   }, [held, open, setOpen]);
   const more = open || held;
+  const subRecipe = line.item?.kind === 'recipe' ? line.item : null;
+  const sizeSource = subRecipeSize ?? unsized;
   // What is set behind "⋯", in words while it is closed.
   const set = [
     line.itemSize !== null && line.item?.kind !== 'recipe' && `Size: ${SIZE_LABELS[line.itemSize]}`,
@@ -581,6 +595,24 @@ export function LineFields({
     change({ unit }, 'unit', ...fields);
   };
 
+  const unitPicker = (
+    <div className="field unit">
+      <label htmlFor={inputId(`${path}.unit`)} className="sr-only">
+        Unit
+      </label>
+      <UnitPicker
+        id={inputId(`${path}.unit`)}
+        lineLabel={label}
+        units={units}
+        value={line.unit}
+        allowMultiple={subRecipe !== null}
+        invalid={`${path}.unit` in errors}
+        describedBy={describedBy(`${path}.unit`)}
+        onChange={(unit) => chooseUnit(unit)}
+      />
+    </div>
+  );
+
   return (
     <div className="line-fields">
       <div className="line-main">
@@ -597,21 +629,22 @@ export function LineFields({
             onBlur={leaveAmount}
           />
         </div>
-        <div className="field unit">
-          <label htmlFor={inputId(`${path}.unit`)} className="sr-only">
-            Unit
-          </label>
-          <UnitPicker
-            id={inputId(`${path}.unit`)}
-            lineLabel={label}
-            units={units}
-            value={line.unit}
-            allowMultiple={line.item?.kind === 'recipe'}
-            invalid={`${path}.unit` in errors}
-            describedBy={describedBy(`${path}.unit`)}
-            onChange={(unit) => chooseUnit(unit)}
-          />
-        </div>
+        {subRecipe === null || `${path}.unit` in errors
+          ? unitPicker
+          : // Counted in batches or in the yield's word, the unit is the switch's to set (#388); any
+            // other unit, or an error on it, has the picker.
+            sizeSource(line, (source) => {
+              const size = sizeState(source, units);
+              const mode = amountMode(line.unit, size, units);
+              if (mode === 'other' || mode === 'weight') return unitPicker;
+              return (
+                <span className="field unit unit-fixed">
+                  {mode === 'counted'
+                    ? line.unit
+                    : batchWord(batchesOf(line.quantityText, line.unit, size, units))}
+                </span>
+              );
+            })}
         <div className="field item">
           <span className="sr-only" id={`${inputId(`${path}.item`)}-label`}>
             Ingredient
@@ -643,13 +676,21 @@ export function LineFields({
       )}
       {errorFor(`${path}.unit`)}
       {errorFor(`${path}.item`)}
-      {/* Said for a new line; for one already saved, behind "⋯". */}
-      {line.item?.kind === 'recipe' && (more || line.id === undefined) && (
-        <p className="field-hint">
-          How much: a number alone, or with “× the recipe”, makes it that many times (2, ½); a unit
-          takes an amount of what it makes (400 g). Leave the amount empty for “as needed”.
-        </p>
-      )}
+      {subRecipe !== null &&
+        sizeSource(line, (size) => (
+          <SubRecipeAmount
+            quantityText={line.quantityText}
+            unit={line.unit}
+            name={subRecipe.name}
+            label={label}
+            size={sizeState(size, units)}
+            units={units}
+            onSwitch={({ quantityText, unit }) => {
+              typedUnit.current = null;
+              change({ ...typedAmount(line, quantityText), unit }, 'quantity_text', 'unit');
+            }}
+          />
+        ))}
       {line.item?.kind === 'recipe' &&
         subRecipeVariant?.(line, label, (variantId) => {
           const { variantId: _dropped, ...item } = line.item as LineItem;

@@ -55,9 +55,17 @@ only says which one is the default; `none` turns both off, whatever Settings say
 - To see what can be used, Recipeasy asks Ollama on this machine for its list of models, and looks whether Claude has
   credentials. Nothing is read, sent or charged for it. The answer is kept for half a minute; **Check again** in Settings
   asks at once. Credentials that are there may still be refused, or have no credits: only a reading shows that.
-- A reading on this PC takes minutes. The page counts the time, and you can leave it: the reading goes on, and the draft
-  is there when you come back. If the connection drops, a phone asleep for example, the page looks for the reading until
-  the server answers. What you typed meanwhile stays until you choose between it and the new draft. One reading runs at a time, whichever model does it.
+- A reading runs on the server, not in the page (#360). A reading on this PC takes minutes. The page counts the time,
+  and you can leave it, reload it or close the phone: the reading goes on, and the draft is there when you come back.
+  Until it ends, that import, and the imports found in the same original, can't be changed, saved or discarded; other
+  imports and recipes can. One reading runs at a
+  time, whichever model does it.
+- A reading that fails says why, on the import, until the next one. **Try again** reads it once more with the same
+  model. If every reply it needs had already arrived (the failure came after them), with the same model and the
+  same translating setting, they are read again: nothing is sent, and it costs nothing more. If only the short question
+  about what each step uses is left, that is asked. Otherwise the original is sent again, and the page says so, with
+  the likely cost. A reading
+  cut short by the server stopping is marked as interrupted when it starts again.
 
 ## What is sent, and where
 

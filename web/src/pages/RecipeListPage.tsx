@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { LoadError } from '../api/LoadError';
 import { EditLink } from '../offline/OfflineParts';
@@ -19,13 +19,19 @@ import { RecipeThumbnail } from '../recipe/RecipePhoto';
 import { formatDuration } from '../recipe/format';
 import { nameKey } from '../recipe-form/names';
 import {
-  ArrangeShelves,
-  FilterPanel,
+  ArrangedShelf,
+  ArrangeNotes,
   LuckyPick,
   ShelfRow,
+  TagFilterBar,
   ViewSwitch,
 } from '../shelves/ShelfParts';
-import { useLuckyDraw, useTagFilter } from '../shelves/hooks';
+import {
+  type ShelfArranging,
+  useLuckyDraw,
+  useShelfArranging,
+  useTagFilter,
+} from '../shelves/hooks';
 import {
   baseFirst,
   buildShelves,
@@ -37,7 +43,7 @@ import {
   UNTAGGED,
 } from '../shelves/shelves';
 import { readView, type RecipesView, saveView } from '../shelves/storage';
-import { isolated } from '../text';
+import { isolated, plural } from '../text';
 
 /** One entry of the list: a recipe, or a variant shown as the resolved recipe it is (#283). */
 type Entry =
@@ -137,6 +143,20 @@ export function RecipeListPage() {
   });
   // The 🎲 draws from the visible shelves in either view, so both wait for the layout too.
   const loading = recipes.isPending || tagList.isPending || layoutQuery.isPending;
+  const arranging = useShelfArranging(allTags, layout);
+  const [arrangeOn, setArrangeOn] = useState(false);
+  // Another view, then back, is not arranging any more.
+  const [arrangedView, setArrangedView] = useState(view);
+  if (arrangedView !== view) {
+    setArrangedView(view);
+    setArrangeOn(false);
+  }
+  // Arranged from a layout or a tag list that failed to load, a tap would save over the cook's own
+  // layout; and there is nothing to arrange in the list, or for a reader.
+  const canArrange =
+    view === 'shelves' && arranging.writable && !layoutQuery.isError && !tagList.isError;
+  const arrangingNow = arrangeOn && canArrange;
+  const ready = !loading && !recipes.isError && recipeList.length > 0;
 
   return (
     <>
@@ -155,7 +175,26 @@ export function RecipeListPage() {
         </div>
       </div>
       <Deleted />
-      <ViewSwitch current={view} />
+      {/* The views, the filter and arranging in one row (#388). */}
+      <div className="recipes-toolbar">
+        <ViewSwitch current={view} />
+        {ready && (
+          <TagFilterBar items={entries} allTags={allTags} filter={filter}>
+            {canArrange && (
+              <button
+                type="button"
+                className={['toolbar-button', arrangingNow ? 'primary' : null]
+                  .filter(Boolean)
+                  .join(' ')}
+                onClick={() => setArrangeOn(!arrangingNow)}
+              >
+                {arrangingNow ? 'Done arranging' : 'Arrange'}
+              </button>
+            )}
+          </TagFilterBar>
+        )}
+      </div>
+      {arrangingNow && <ArrangeNotes arranging={arranging} />}
       {loading ? (
         <p role="status">Loading recipes…</p>
       ) : recipes.isError ? (
@@ -169,7 +208,12 @@ export function RecipeListPage() {
               Could not load the variants: only recipes are listed. Reload to try again.
             </p>
           )}
-          <FilterPanel items={entries} allTags={allTags} filter={filter} />
+          {view === 'shelves' && (layoutQuery.isError || tagList.isError) && (
+            <p role="alert" className="inline-error">
+              Could not load the shelf layout or the tags: shelves are in the default order. Reload
+              to arrange them.
+            </p>
+          )}
           {lucky.drawn !== null && (
             <LuckyPick
               drawn={lucky.drawn}
@@ -177,26 +221,16 @@ export function RecipeListPage() {
               onClose={lucky.close}
             />
           )}
-          {shown.length === 0 ? (
+          {arrangingNow && !arranging.offline ? (
+            // The shelves themselves are placed, so what is on each counts whatever the filter.
+            <ArrangingView
+              shelves={buildShelves(entries, allTags, layout, { withHidden: true })}
+              arranging={arranging}
+            />
+          ) : shown.length === 0 ? (
             <p>Nothing has all the chosen tags.</p>
           ) : view === 'shelves' ? (
-            <ShelvesView
-              shelves={shelves}
-              chosen={filter.chosen}
-              onLucky={lucky.draw}
-              arrange={
-                // Arranged from a layout or a tag list that failed to load, a tap would save
-                // over the cook's own layout.
-                layoutQuery.isError || tagList.isError ? (
-                  <p role="alert" className="inline-error">
-                    Could not load the shelf layout or the tags: shelves are in the default order.
-                    Reload to arrange them.
-                  </p>
-                ) : (
-                  <ArrangeShelves tags={allTags} layout={layout} />
-                )
-              }
-            />
+            <ShelvesView shelves={shelves} chosen={filter.chosen} onLucky={lucky.draw} />
           ) : (
             <ListView
               recipes={filterByTags(recipeList, filter.chosen, tagParents(allTags))}
@@ -209,16 +243,75 @@ export function RecipeListPage() {
   );
 }
 
+/**
+ * The shelves being arranged (#388): every shelf there can be, each with its controls, hidden ones
+ * too. Those with recipes on them in order, then those with none folded into one group (a new
+ * install has dozens of top tags), each still moving one place in the whole order. A shelf moved
+ * keeps the focus on the button that moved it (or, at an end, the other one), brought into view, so
+ * the keyboard can carry on.
+ */
+function ArrangingView({ shelves, arranging }: { shelves: Shelf[]; arranging: ShelfArranging }) {
+  const byId = new Map(shelves.map((shelf) => [shelf.id, shelf]));
+  const placed = arranging.order.map((id, index) => ({ id, index, shelf: byId.get(id) ?? null }));
+  const full = placed.filter(({ shelf }) => shelf !== null);
+  const empty = placed.filter(({ shelf }) => shelf === null);
+  const [emptyOpen, setEmptyOpen] = useState(false);
+  const emptyId = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const moved = useRef<{ id: string; by: -1 | 1 } | null>(null);
+  useLayoutEffect(() => {
+    const at = moved.current;
+    if (at === null) return;
+    moved.current = null;
+    const find = (by: number) =>
+      root.current?.querySelector<HTMLButtonElement>(`[data-move="${at.id}:${by}"]`);
+    const same = find(at.by);
+    const target = same && !same.disabled ? same : find(-at.by);
+    target?.focus();
+    target?.scrollIntoView?.({ block: 'nearest' });
+  });
+  const tracked: ShelfArranging = {
+    ...arranging,
+    move: (id, by) => {
+      // Only a shelf that moved: one at an end already would take the focus on a later render.
+      const done = arranging.move(id, by);
+      if (done) moved.current = { id, by };
+      return done;
+    },
+  };
+  const shelf = ({ id, index, shelf: on }: (typeof placed)[number]) => (
+    <ArrangedShelf key={id} id={id} shelf={on} index={index} arranging={tracked} />
+  );
+  return (
+    <div ref={root}>
+      {full.map(shelf)}
+      {empty.length > 0 && (
+        <div className="empty-shelves">
+          <button
+            type="button"
+            className="button-link"
+            aria-expanded={emptyOpen}
+            aria-controls={emptyOpen ? emptyId : undefined}
+            onClick={() => setEmptyOpen(!emptyOpen)}
+          >
+            <span aria-hidden="true">{emptyOpen ? '▾' : '▸'}</span>{' '}
+            {plural(empty.length, 'empty shelf', 'empty shelves')}
+          </button>
+          {emptyOpen && <div id={emptyId}>{empty.map(shelf)}</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ShelvesView({
   shelves,
   chosen,
   onLucky,
-  arrange,
 }: {
   shelves: Shelf[];
   chosen: readonly string[];
   onLucky: (scope: string) => void;
-  arrange: ReactNode;
 }) {
   return (
     <>
@@ -238,7 +331,6 @@ function ShelvesView({
           }
         />
       ))}
-      {arrange}
     </>
   );
 }

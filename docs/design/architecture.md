@@ -38,7 +38,7 @@ everywhere when last checked (2026-12), and a review should keep it so.
 | Where | Holds |
 | --- | --- |
 | `api/` | FastAPI routes and the request and response models |
-| `services/` | Work that spans several repositories, files or a model: the recipe page and the shopping list, capture, extraction, export, library import, variant import |
+| `services/` | Work that spans several repositories, files or a model: the recipe page and the shopping list, capture, extraction (a model's reading runs as a background job in the server, `reading_jobs`, #360), export, library import, variant import |
 | `repositories/` | SQL, and the save rules that need the database (uniqueness, cycles, amounts other recipes rely on) |
 | `providers/` | The model providers behind `domain/extractor.py` |
 | `auth/` | Password hashing and sign-in rate limits |

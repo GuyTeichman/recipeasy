@@ -9,6 +9,7 @@ The model is `model_fakes.FakeExtractor` at the provider interface (`app.state.r
 """
 
 import pytest
+import reading
 from flows import EGG, FLOUR, form_line, get, post, put, review_body
 from images import encode
 from model_fakes import CARD, FakeExtractor, OnlyReader, ok, recipes, translated
@@ -46,7 +47,7 @@ def test_a_translated_photo_saves_as_the_english_recipe_the_cook_reviewed(client
     assert job['extraction']['translate'] is True  # the review page says a reading translates
     extractor.replies = [ok(translated(HONEY_CAKE, language='French'))]
 
-    out = post(client, f'/api/imports/{job["id"]}/extract?reader=anthropic', None, status=200)
+    out = reading.read(client, f'/api/imports/{job["id"]}/extract?reader=anthropic')
 
     [sent] = extractor.sent
     assert sent.translate is True  # sent under the translating prompt and schema
@@ -104,7 +105,7 @@ def test_with_the_setting_off_the_next_reading_copies_the_card_as_written(client
     }
     extractor.replies = [ok(recipes(gateau))]
 
-    draft = post(client, f'/api/imports/{job["id"]}/extract?reader=anthropic', None, status=200)['draft']
+    draft = reading.read(client, f'/api/imports/{job["id"]}/extract?reader=anthropic')['draft']
 
     [sent] = extractor.sent
     assert sent.translate is False

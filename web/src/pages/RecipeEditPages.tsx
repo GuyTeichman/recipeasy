@@ -56,6 +56,7 @@ import { freshDraft, newDraftId } from '../drafts/store';
 import { isOffline, useOffline } from '../offline/connection';
 import { editorOpened } from '../offline/update';
 import { SubRecipeVariantSelect } from '../variant/SubRecipeVariantSelect';
+import { showSubRecipeSize } from '../recipe-form/showSubRecipeSize';
 
 const NO_UNITS: UnitOut[] = [];
 
@@ -615,6 +616,7 @@ function RecipeEditor({
         subRecipeVariant={(line, label, onChange) => (
           <SubRecipeVariantSelect line={line} label={label} onChange={onChange} />
         )}
+        subRecipeSize={showSubRecipeSize}
         cancel={
           <Link to={cancelTo} className="button-link">
             Cancel
