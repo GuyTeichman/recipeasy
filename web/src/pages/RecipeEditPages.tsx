@@ -49,7 +49,9 @@ import { useItemNames } from '../recipe-form/useItemNames';
 import { useOpenedOnce } from '../recipe-form/useOpenedOnce';
 import { useUnsavedChangesWarning } from '../recipe-form/useUnsavedChangesWarning';
 import type { SavedState } from './RecipeViewPage';
+import { DraftEditor } from '../drafts/DraftEditPage';
 import { startEditDraft, startNewDraft, useDrafts } from '../drafts/start';
+import { freshDraft, newDraftId } from '../drafts/store';
 import { isOffline, useOffline } from '../offline/connection';
 import { editorOpened } from '../offline/update';
 import { SubRecipeVariantSelect } from '../variant/SubRecipeVariantSelect';
@@ -64,24 +66,26 @@ const removeStepQuestion = (stepNumber: number, photos: number) =>
   } will be deleted when you save.`;
 
 /**
- * /recipes/new: a blank form; saving creates the recipe and opens it. Opened offline, it starts a
- * draft on this device instead (#106).
+ * /recipes/new: a blank form; saving creates the recipe and opens it. Opened offline, it is a draft
+ * on this device instead (#106), kept there once something is typed (#392).
  */
 export function NewRecipePage() {
   const initial = useMemo(() => emptyDraft(), []);
   // Decided once, as the page opens: a connection dropping later offers to keep it as a draft.
   const [offlineAtStart] = useState(isOffline);
-  const { open, failed } = useDraftOpener();
-  useEffect(() => {
-    if (offlineAtStart) open(() => startNewDraft());
-  }, [offlineAtStart, open]);
-  if (offlineAtStart) {
-    return failed ? (
-      <p role="alert">{NO_DRAFT}</p>
-    ) : (
-      <p role="status">Starting a draft on this device…</p>
-    );
-  }
+  const [draft] = useState(() =>
+    offlineAtStart
+      ? freshDraft({
+          id: newDraftId(),
+          kind: 'new',
+          recipeId: null,
+          baseRevision: null,
+          base: null,
+          form: initial,
+        })
+      : null,
+  );
+  if (draft !== null) return <DraftEditor draft={draft} kept={false} />;
   return (
     <RecipeEditor
       heading="New recipe"
