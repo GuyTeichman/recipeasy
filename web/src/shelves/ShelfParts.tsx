@@ -1,61 +1,98 @@
-import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { checkServer } from '../api/errors';
-import {
-  getGetShelfLayoutSettingQueryKey,
-  putShelfLayoutSetting,
-} from '../api/generated/recipeasy';
-import type { ShelfLayoutSetting, TagNodeOut } from '../api/generated/recipeasy.schemas';
-import { useCanWrite } from '../auth/session';
+import type { TagNodeOut } from '../api/generated/recipeasy.schemas';
 import type { Tagged } from '../matrix/matrix';
 import { TagFilter } from '../matrix/TagFilter';
-import { useOffline } from '../offline/connection';
 import { PhotoPlaceholder } from '../recipe/PhotoPlaceholder';
 import { useLoadable } from '../recipe/useLoadable';
-import { filterQuery, type useTagFilter } from './hooks';
-import { isolated } from '../text';
-import {
-  moveShelf,
-  type Shelf,
-  type ShelfEntry,
-  shelfOrder,
-  topTags,
-  UNTAGGED,
-  UNTAGGED_NAME,
-} from './shelves';
+import { Sheet } from '../Sheet';
+import { filterQuery, type ShelfArranging, type useTagFilter } from './hooks';
+import { isolated, plural } from '../text';
+import { type Shelf, type ShelfEntry, UNTAGGED, UNTAGGED_NAME } from './shelves';
 import { type RecipesView, saveView } from './storage';
 
-/** The tag filter, folded away until opened (open from the start while a tag is chosen). */
-export function FilterPanel({
+/**
+ * The tag filter as a toolbar button (#388) that opens a sheet with the tags to tick, counting the
+ * chosen ones, then `children` (the toolbar's other buttons), then each chosen tag, with a button
+ * to take it off, so what narrows the page shows while the sheet is closed. In a `.recipes-toolbar`.
+ */
+export function TagFilterBar({
   items,
   allTags,
   filter,
+  children,
 }: {
   items: readonly Tagged[];
   allTags: TagNodeOut[];
   filter: ReturnType<typeof useTagFilter>;
+  children?: ReactNode;
 }) {
-  const [open, setOpen] = useState(filter.chosen.length > 0);
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const chips = useRef<HTMLUListElement>(null);
+  const count = filter.chosen.length;
+  const names = new Map(allTags.map((tag) => [tag.id, tag.name]));
+
+  const remove = (id: string, index: number) => {
+    filter.toggle(id, false);
+    // On to the next chip, else the one before; with none left, the button itself.
+    const left = [...(chips.current?.querySelectorAll('button') ?? [])].filter(
+      (_, at) => at !== index,
+    );
+    (left[index] ?? left[index - 1] ?? button.current)?.focus();
+  };
+
   return (
-    <details
-      className="filter-panel"
-      open={open}
-      onToggle={(event) => setOpen(event.currentTarget.open)}
-    >
-      <summary>
-        Filter by tag{filter.chosen.length > 0 && ` (${filter.chosen.length} chosen)`}
-      </summary>
-      <div className="controls">
-        <TagFilter
-          items={items}
-          allTags={allTags}
-          chosen={filter.chosen}
-          onToggle={filter.toggle}
-          onClear={filter.clear}
-        />
-      </div>
-    </details>
+    <>
+      <button
+        ref={button}
+        type="button"
+        className="toolbar-button filter-button"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={count === 0 ? undefined : `Filter, ${plural(count, 'tag')} chosen`}
+        onClick={() => setOpen(true)}
+      >
+        Filter
+        {count > 0 && <span className="toolbar-count">{count}</span>}
+      </button>
+      {children}
+      {count > 0 && (
+        <ul className="chips chosen-tags" aria-label="Chosen tags" ref={chips}>
+          {filter.chosen.map((id, index) => (
+            <li key={id}>
+              <bdi>{names.get(id)}</bdi>
+              <button
+                type="button"
+                className="chip-remove"
+                aria-label={`Remove ${names.get(id) ?? ''} from the filter`}
+                onClick={() => remove(id, index)}
+              >
+                <span aria-hidden="true">×</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {open && (
+        <Sheet
+          label="Filter by tag"
+          closeLabel="Done"
+          className="filter-sheet"
+          onClose={() => setOpen(false)}
+        >
+          <h2>Filter by tag</h2>
+          <TagFilter
+            items={items}
+            allTags={allTags}
+            chosen={filter.chosen}
+            onToggle={filter.toggle}
+            onClear={filter.clear}
+          />
+        </Sheet>
+      )}
+    </>
   );
 }
 
@@ -218,134 +255,113 @@ export function LuckyPick({
   );
 }
 
-/**
- * The cook's order and visibility of the front page's shelves: up and down buttons and a Show box
- * per shelf, which work alike with a finger, a mouse or a keyboard (no drag). Saved at once, on the
- * server, so every device shows the same. Owners only, and only online.
- */
-export function ArrangeShelves({
-  tags,
-  layout,
-}: {
-  tags: readonly TagNodeOut[];
-  layout: ShelfLayoutSetting;
-}) {
-  const writable = useCanWrite();
-  const offline = useOffline();
-  const queryClient = useQueryClient();
-  const [failed, setFailed] = useState(false);
-  // Saves one at a time, so the server ends on the last tap: each tap shows at once, and a save
-  // still waiting when a newer tap comes is skipped for it. The chain outlives the panel, so a
-  // tap made just before leaving the page is still saved.
-  const latest = useRef<ShelfLayoutSetting | null>(null);
-  const saving = useRef<Promise<void>>(Promise.resolve());
-  if (!writable) return null;
-
-  const key = getGetShelfLayoutSettingQueryKey();
-  const save = (next: ShelfLayoutSetting) => {
-    // A refetch still on its way would put the old layout back over this tap.
-    void queryClient.cancelQueries({ queryKey: key });
-    queryClient.setQueryData(key, next);
-    latest.current = next;
-    saving.current = saving.current.then(async () => {
-      if (latest.current !== next) return;
-      try {
-        const saved = await putShelfLayoutSetting(next);
-        if (latest.current === next) {
-          latest.current = null;
-          queryClient.setQueryData(key, saved);
-        }
-        setFailed(false);
-      } catch {
-        if (latest.current === next) latest.current = null;
-        setFailed(true);
-        // Show what the server holds after all.
-        await queryClient.invalidateQueries({ queryKey: key });
-      }
-    });
-  };
-
-  const names = new Map(topTags(tags).map((tag) => [tag.id, tag.name]));
-  const order = shelfOrder(tags, layout);
-  const hidden = new Set(layout.hidden);
-  // Each tap builds on the one before, even if the page has not shown that one yet.
-  // While a save is on its way, the last tap is the truth, whatever a refetch put in the cache.
-  const current = () =>
-    latest.current ?? queryClient.getQueryData<ShelfLayoutSetting>(key) ?? layout;
-  const move = (id: string, by: -1 | 1) => {
-    const before = current();
-    const next = moveShelf(tags, before, id, by);
-    if (next !== null) save({ order: next, hidden: before.hidden });
-  };
-  const show = (id: string, on: boolean) => {
-    const { order: kept, hidden: before } = current();
-    save({ order: kept, hidden: on ? before.filter((h) => h !== id) : [...before, id] });
-  };
-
+/** What arranging is, under the toolbar while the shelves are arranged: or why it can't be done. */
+export function ArrangeNotes({ arranging }: { arranging: ShelfArranging }) {
+  if (arranging.offline) {
+    return <p className="muted arrange-notes">Arranging the shelves needs a connection.</p>;
+  }
   return (
-    <details className="arrange-shelves">
-      <summary>Arrange shelves</summary>
-      {offline ? (
-        <p className="muted">Arranging the shelves needs a connection.</p>
-      ) : (
-        <>
-          <p className="muted">
-            Move a shelf up or down, or untick it to hide it here and from the 🎲 draw.
-          </p>
-          <ol className="arrange-list">
-            {order.map((id, index) => {
-              const name = id === UNTAGGED ? UNTAGGED_NAME : (names.get(id) ?? '');
-              // Quoted in labels, where "Show Not sorted yet" would not read as a name.
-              const labelName = id === UNTAGGED ? `“${UNTAGGED_NAME}”` : name;
-              return (
-                <li key={id}>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={!hidden.has(id)}
-                      onChange={(event) => show(id, event.target.checked)}
-                      aria-label={`Show ${labelName}`}
-                    />
-                    <bdi>{name}</bdi>
-                  </label>
-                  <span className="arrange-moves">
-                    <button
-                      type="button"
-                      aria-label={`Move ${labelName} up`}
-                      disabled={index === 0}
-                      onClick={() => move(id, -1)}
-                    >
-                      <span aria-hidden="true">↑</span>
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Move ${labelName} down`}
-                      disabled={index === order.length - 1}
-                      onClick={() => move(id, 1)}
-                    >
-                      <span aria-hidden="true">↓</span>
-                    </button>
-                  </span>
-                </li>
-              );
-            })}
-          </ol>
-          {(layout.order.length > 0 || layout.hidden.length > 0) && (
-            <button
-              type="button"
-              className="button-link"
-              onClick={() => save({ order: [], hidden: [] })}
-            >
-              Back to the default order, every shelf shown
-            </button>
-          )}
-          {failed && (
-            <p role="alert" className="inline-error">
-              {checkServer('Could not save the shelves')}
-            </p>
-          )}
-        </>
+    <div className="arrange-notes">
+      <p className="muted">
+        Move a shelf up or down, or untick it to hide it here and from the 🎲 draw.
+      </p>
+      {arranging.changed && (
+        <button type="button" className="button-link" onClick={arranging.reset}>
+          Back to the default order, every shelf shown
+        </button>
       )}
-    </details>
+      {arranging.failed && (
+        <p role="alert" className="inline-error">
+          {checkServer('Could not save the shelves')}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A shelf while the shelves are arranged: its Show box and name, its count, and its up and down
+ * buttons, over its cards. Hidden, or with nothing on it, it shows no cards and says so.
+ */
+export function ArrangedShelf({
+  id,
+  shelf,
+  index,
+  arranging,
+}: {
+  id: string;
+  /** What is on it, within the chosen tags; null for nothing. */
+  shelf: Shelf | null;
+  index: number;
+  arranging: ShelfArranging;
+}) {
+  const headingId = `shelf-${id}`;
+  const boxId = `show-shelf-${id}`;
+  const hidden = arranging.hidden.has(id);
+  const name = shelf?.name ?? (id === UNTAGGED ? UNTAGGED_NAME : (arranging.names.get(id) ?? ''));
+  // Quoted in labels, where "Show Not sorted yet" would not read as a name.
+  const labelName = id === UNTAGGED ? `“${UNTAGGED_NAME}”` : name;
+  const last = arranging.order.length - 1;
+  return (
+    <section
+      className={['shelf', 'shelf-arranged', hidden ? 'shelf-hidden' : null]
+        .filter(Boolean)
+        .join(' ')}
+      aria-labelledby={headingId}
+    >
+      <div className="shelf-heading">
+        {/* The box before the heading, not in it: the shelf's name is the heading's text alone. */}
+        <span className="arrange-show">
+          <input
+            id={boxId}
+            type="checkbox"
+            checked={!hidden}
+            onChange={(event) => arranging.show(id, event.target.checked)}
+            aria-label={`Show ${labelName}`}
+          />
+          <h2 id={headingId}>
+            <label htmlFor={boxId}>
+              <bdi>{name}</bdi>
+            </label>{' '}
+            <span className="muted shelf-count">{shelf?.entries.length ?? 0}</span>
+            {(hidden || shelf === null) && (
+              <>
+                {' '}
+                <span className="shelf-state">{hidden ? 'hidden' : 'empty'}</span>
+              </>
+            )}
+          </h2>
+        </span>
+        <span className="arrange-moves">
+          <button
+            type="button"
+            data-move={`${id}:-1`}
+            aria-label={`Move ${labelName} up`}
+            disabled={index === 0}
+            onClick={() => arranging.move(id, -1)}
+          >
+            <span aria-hidden="true">↑</span>
+          </button>
+          <button
+            type="button"
+            data-move={`${id}:1`}
+            aria-label={`Move ${labelName} down`}
+            disabled={index === last}
+            onClick={() => arranging.move(id, 1)}
+          >
+            <span aria-hidden="true">↓</span>
+          </button>
+        </span>
+      </div>
+      {!hidden && shelf !== null && (
+        <ul className="shelf-row">
+          {shelf.entries.map((entry) => (
+            <li key={entry.key}>
+              <ShelfCard entry={entry} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

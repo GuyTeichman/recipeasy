@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   RecipeSummaryOut,
@@ -6,6 +6,7 @@ import type {
   TagNodeOut,
   VariantListEntryOut,
 } from '../api/generated/recipeasy.schemas';
+import { reportReachable, resetConnection } from '../offline/connection';
 import { RECENT_PICKS_KEY, VIEW_KEY } from '../shelves/storage';
 import { fakeApi } from '../test/fakeApi';
 import { renderApp } from '../test/render';
@@ -90,6 +91,7 @@ function shelvesShown() {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  resetConnection();
 });
 
 describe('recipe shelves', () => {
@@ -123,20 +125,44 @@ describe('recipe shelves', () => {
     expect(shelvesShown().map(([name]) => name)).toEqual(['Sauces 1', 'Fillings 2', 'Cakes 3']);
   });
 
-  it('arranges the shelves with up and down buttons and a Show box, saved on the server', async () => {
+  it('arranges the shelves in place with up and down buttons and a Show box, saved on the server (#388)', async () => {
     const calls = serve();
     renderApp('/');
-    fireEvent.click(await screen.findByText('Arrange shelves'));
+    const arrange = await screen.findByRole('button', { name: 'Arrange' });
+    // In the toolbar, beside the views and the filter, not in a fold under the last shelf.
+    expect(arrange.closest('.recipes-toolbar')).not.toBeNull();
+    expect(screen.queryByRole('checkbox', { name: 'Show Cakes' })).toBeNull();
+    // Focused first, as a tap or a click does in a browser (not in jsdom).
+    arrange.focus();
+    fireEvent.click(arrange);
+    // The same button leaves the mode, so the keyboard stays where it was.
+    const done = screen.getByRole('button', { name: 'Done arranging' });
+    expect(done).toBe(arrange);
+    expect(done).toHaveFocus();
+    // The shelves themselves take the controls; their 🎲 and Suggest tags wait meanwhile.
+    expect(screen.queryByRole('button', { name: /Lucky pick from/ })).toBeNull();
+    const cakes = screen.getByRole('region', { name: 'Cakes 3' });
+    expect(within(cakes).getByRole('checkbox', { name: 'Show Cakes' })).toBeChecked();
+    expect(
+      within(cakes)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toHaveLength(3);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Move Sauces up' }));
+    const up = screen.getByRole('button', { name: 'Move Sauces up' });
+    fireEvent.click(up);
     await waitFor(() => expect(shelvesShown()[2]?.[0]).toBe('Sauces 1'));
+    // The button that moved keeps the focus, so another press moves it on.
+    expect(screen.getByRole('button', { name: 'Move Sauces up' })).toHaveFocus();
     expect(calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([
       // Every shelf, Sauces swapped with Fillings; none hidden. Untagged, not moved, stays last.
       { order: ['cakes', 'frostings', 'sauces', 'fillings'], hidden: [] },
     ]);
 
+    // Hidden, a shelf stays in sight while arranging, dimmed and marked, without its cards.
     fireEvent.click(screen.getByRole('checkbox', { name: 'Show Cakes' }));
-    await waitFor(() => expect(shelvesShown()[0]?.[0]).toBe('Frostings 2'));
+    await waitFor(() => expect(shelvesShown()[0]).toEqual(['Cakes 3 hidden', []]));
+    expect(screen.getByRole('region', { name: 'Cakes 3 hidden' })).toHaveClass('shelf-hidden');
     expect(screen.getByRole('checkbox', { name: 'Show Cakes' })).not.toBeChecked();
     await waitFor(() =>
       expect(calls.filter((c) => c.method === 'PUT').at(-1)?.body).toEqual({
@@ -144,11 +170,57 @@ describe('recipe shelves', () => {
         hidden: ['cakes'],
       }),
     );
+    const leave = screen.getByRole('button', { name: 'Done arranging' });
+    leave.focus();
+    fireEvent.click(leave);
+    expect(shelvesShown().map(([name]) => name)).toEqual([
+      'Frostings 2',
+      'Sauces 1',
+      'Fillings 2',
+      'Not sorted yet 1',
+    ]);
+    expect(screen.getByRole('button', { name: 'Arrange' })).toHaveFocus();
+    expect(screen.queryByRole('checkbox', { name: 'Show Frostings' })).toBeNull();
 
     // Back to the default: the layout is unset.
+    fireEvent.click(screen.getByRole('button', { name: 'Arrange' }));
     fireEvent.click(screen.getByRole('button', { name: /Back to the default order/ }));
     await waitFor(() => expect(shelvesShown()[0]?.[0]).toBe('Cakes 3'));
     expect(calls.filter((c) => c.method === 'PUT').at(-1)?.body).toEqual({ order: [], hidden: [] });
+  });
+
+  it('lists a shelf with nothing on it while arranging, to place it before it fills', async () => {
+    serve({ order: [], hidden: [] });
+    renderApp('/?tag=french');
+    fireEvent.click(await screen.findByRole('button', { name: 'Arrange' }));
+    // Only the basque cheesecake is French: the other shelves are empty within the filter.
+    expect(shelvesShown().map(([name]) => name)).toEqual([
+      'Cakes 1',
+      'Frostings 0 empty',
+      'Fillings 0 empty',
+      'Sauces 0 empty',
+      'Not sorted yet 0 empty',
+    ]);
+    expect(screen.getByRole('button', { name: 'Move Sauces up' })).toBeEnabled();
+  });
+
+  it('needs a connection to arrange, as before', async () => {
+    serve();
+    renderApp('/');
+    fireEvent.click(await screen.findByRole('button', { name: 'Arrange' }));
+    expect(screen.getByRole('checkbox', { name: 'Show Cakes' })).toBeInTheDocument();
+    act(() => reportReachable(false));
+    expect(screen.getByText('Arranging the shelves needs a connection.')).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'Show Cakes' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Move Sauces up' })).toBeNull();
+  });
+
+  it('has no Arrange in the list view, only the filter', async () => {
+    serve();
+    renderApp('/?view=list');
+    await waitFor(() => expect(document.querySelector('.recipe-list')).not.toBeNull());
+    expect(screen.queryByRole('button', { name: 'Arrange' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Filter' })).toBeInTheDocument();
   });
 
   it('sends taps one save at a time, the server ending on the last', async () => {
@@ -169,7 +241,7 @@ describe('recipe shelves', () => {
         }),
     });
     renderApp('/');
-    fireEvent.click(await screen.findByText('Arrange shelves'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Arrange' }));
     const puts = () => calls.filter((c) => c.method === 'PUT').map((c) => c.body);
     fireEvent.click(screen.getByRole('checkbox', { name: 'Show Sauces' }));
     await waitFor(() => expect(puts()).toEqual([{ order: [], hidden: ['sauces'] }]));
@@ -180,7 +252,13 @@ describe('recipe shelves', () => {
     expect(screen.getByRole('button', { name: 'Move “Not sorted yet” down' })).toBeDisabled();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Show “Not sorted yet”' }));
     await waitFor(() =>
-      expect(shelvesShown().map(([name]) => name)).toEqual(['Frostings 2', 'Fillings 2']),
+      expect(shelvesShown().map(([name]) => name)).toEqual([
+        'Cakes 3 hidden',
+        'Frostings 2',
+        'Fillings 2',
+        'Sauces 1 hidden',
+        'Not sorted yet 1 hidden',
+      ]),
     );
     expect(puts()).toHaveLength(1);
     release();
@@ -189,6 +267,7 @@ describe('recipe shelves', () => {
     expect(puts()[1]).toEqual({ order: [], hidden: ['sauces', 'cakes', 'untagged'] });
     release();
     await waitFor(() => expect(stored.hidden).toEqual(['sauces', 'cakes', 'untagged']));
+    fireEvent.click(screen.getByRole('button', { name: 'Done arranging' }));
     expect(shelvesShown().map(([name]) => name)).toEqual(['Frostings 2', 'Fillings 2']);
   });
 
@@ -201,7 +280,7 @@ describe('recipe shelves', () => {
       'PUT /api/settings/shelves': () => [500, { detail: 'boom' }],
     });
     renderApp('/');
-    fireEvent.click(await screen.findByText('Arrange shelves'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Arrange' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Show Cakes' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not save the shelves');
     await waitFor(() => expect(shelvesShown()[0]?.[0]).toBe('Cakes 3'));
@@ -218,7 +297,7 @@ describe('recipe shelves', () => {
     });
     renderApp('/');
     await screen.findByRole('heading', { name: /Cakes/ });
-    expect(screen.queryByText('Arrange shelves')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Arrange' })).toBeNull();
     expect(screen.getByRole('alert')).toHaveTextContent('Could not load the shelf layout');
   });
 
@@ -244,7 +323,12 @@ describe('recipe shelves', () => {
     renderApp('/?tag=french');
     await screen.findByRole('heading', { name: /Cakes/ });
     expect(shelvesShown()).toEqual([['Cakes 1', ['Invented basque cheesecake']]]);
-    expect(screen.getByRole('checkbox', { name: 'French' })).toBeChecked();
+    // With the sheet closed, the button counts them and each chosen tag shows, to take off.
+    expect(screen.getByRole('button', { name: 'Filter, 1 tag chosen' })).toHaveTextContent(
+      'Filter1',
+    );
+    const chosen = screen.getByRole('list', { name: 'Chosen tags' });
+    expect(within(chosen).getByRole('listitem')).toHaveTextContent('French');
     const views = screen.getByRole('navigation', { name: 'View' });
     expect(within(views).getByRole('link', { name: 'List' })).toHaveAttribute(
       'href',
@@ -259,6 +343,47 @@ describe('recipe shelves', () => {
       'href',
       '/shelves/cakes?tag=french',
     );
+    fireEvent.click(screen.getByRole('button', { name: 'Remove French from the filter' }));
+    await waitFor(() => expect(shelvesShown()).toHaveLength(5));
+    expect(screen.queryByRole('list', { name: 'Chosen tags' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Filter' })).toHaveFocus();
+  });
+
+  it('chooses the tags in a sheet opened from the toolbar (#388)', async () => {
+    serve();
+    renderApp('/');
+    const filter = await screen.findByRole('button', { name: 'Filter' });
+    expect(filter.closest('.recipes-toolbar')).not.toBeNull();
+    expect(filter).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(filter).toHaveAttribute('aria-expanded', 'false');
+    // No fold of checkboxes on the page itself any more.
+    expect(screen.queryByRole('checkbox', { name: 'French' })).toBeNull();
+    // Focused first, as a tap or a click does in a browser (not in jsdom).
+    filter.focus();
+    fireEvent.click(filter);
+    const sheet = screen.getByRole('dialog', { name: 'Filter by tag' });
+    expect(filter).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(within(sheet).getByRole('checkbox', { name: 'French' }));
+    // Applied at once, behind the sheet.
+    await waitFor(() =>
+      expect(shelvesShown()).toEqual([['Cakes 1', ['Invented basque cheesecake']]]),
+    );
+    expect(within(sheet).getByRole('checkbox', { name: 'French' })).toBeChecked();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Done' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const counted = screen.getByRole('button', { name: 'Filter, 1 tag chosen' });
+    expect(counted).toHaveFocus();
+    // Escape closes it too; Clear tags inside empties the filter.
+    fireEvent.click(counted);
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'Filter by tag' })).getByRole('button', {
+        name: 'Clear tags',
+      }),
+    );
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(shelvesShown()).toHaveLength(5));
+    expect(screen.getByRole('button', { name: 'Filter' })).toHaveFocus();
   });
 
   it('remembers the view last used on this device', async () => {
@@ -392,6 +517,26 @@ describe('a shelf page', () => {
     fireEvent.click(screen.getByRole('button', { name: "I'm feeling lucky" }));
     expect(screen.getByRole('region', { name: 'Lucky pick' })).toHaveTextContent('From Frostings');
     expect(pick()).toBe('Invented ganache');
+  });
+
+  it('filters by tag from the same Filter button and sheet (#388)', async () => {
+    serve();
+    renderApp('/shelves/cakes');
+    await screen.findByRole('heading', { name: /Layer cakes/ });
+    // No view switch or Arrange here: the filter alone.
+    expect(screen.queryByRole('navigation', { name: 'View' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Arrange' })).toBeNull();
+    const filter = screen.getByRole('button', { name: 'Filter' });
+    filter.focus();
+    fireEvent.click(filter);
+    const sheet = screen.getByRole('dialog', { name: 'Filter by tag' });
+    fireEvent.click(within(sheet).getByRole('checkbox', { name: 'French' }));
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Done' }));
+    await waitFor(() =>
+      expect(shelvesShown()).toEqual([['Cheesecakes 1', ['Invented basque cheesecake']]]),
+    );
+    expect(screen.getByRole('button', { name: 'Filter, 1 tag chosen' })).toHaveFocus();
+    expect(screen.getByRole('list', { name: 'Chosen tags' })).toHaveTextContent('French');
   });
 
   it('says so for a tag that is gone', async () => {
