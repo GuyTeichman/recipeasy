@@ -30,7 +30,7 @@ from recipeasy import db
 from recipeasy.domain.catalogue import Tag
 from recipeasy.domain.errors import InvalidFieldError, NameTakenError, NotFoundError, UnreadableError
 from recipeasy.domain.names import name_key
-from recipeasy.domain.patch import FORMAT_VERSION, AddTag, Operation, RemoveTag, dump_operations
+from recipeasy.domain.patch import FORMAT_VERSION, AddTag, Operation, RemoveTag, dump_operations, patch_refs
 from recipeasy.domain.tag_hierarchy import DroppedLink, check_kind, check_parents, merge_links, reattach_children
 from recipeasy.domain.variant import Variant
 from recipeasy.repositories import resolved, variants
@@ -319,7 +319,7 @@ def _final_has(operations: tuple[Operation, ...], start: set[str], tags: set[str
 
 
 def _names_tag(op: Operation, tag_id: str) -> bool:
-    return isinstance(op, AddTag | RemoveTag) and op.tag_id == tag_id
+    return any(ref.kind == 'tag' and ref.target_id == tag_id for ref in patch_refs((op,)))
 
 
 def _store_operations(conn: sqlite3.Connection, variant: Variant, operations: tuple[Operation, ...]) -> None:
@@ -366,7 +366,7 @@ def _variants_by_tag(conn: sqlite3.Connection) -> dict[str, set[str]]:
             variant = variants.variant_from_row(row)
         except UnreadableError:
             continue
-        for op in variant.operations:
-            if isinstance(op, AddTag | RemoveTag):
-                users.setdefault(op.tag_id, set()).add(variant.id)
+        for ref in patch_refs(variant.operations):
+            if ref.kind == 'tag':
+                users.setdefault(ref.target_id, set()).add(variant.id)
     return users

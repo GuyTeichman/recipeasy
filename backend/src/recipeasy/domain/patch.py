@@ -20,7 +20,9 @@ repository adds).
 """
 
 import copy
+import json
 import math
+import re
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
@@ -53,15 +55,19 @@ from recipeasy.domain.recipe import (
 
 __all__ = [
     'FORMAT_VERSION',
+    'REFERENCES',
     'UPGRADES',
     'AddLine',
     'AddStep',
     'AddTag',
+    'LenientPatch',
     'LineBody',
     'NewLine',
     'NewStep',
     'Operation',
+    'PatchRef',
     'PatchResult',
+    'RefKind',
     'PortionBody',
     'RemoveLine',
     'RemoveStep',
@@ -78,7 +84,9 @@ __all__ = [
     'dump_operations',
     'line_from_body',
     'meta_overrides',
+    'parse_leniently',
     'parse_operations',
+    'patch_refs',
     'prepare_line_body',
     'upgrade',
 ]
@@ -340,6 +348,7 @@ Operation = Annotated[
 """One patch operation of the current format version."""
 
 _OPERATIONS = TypeAdapter(list[Operation])
+_OPERATION: TypeAdapter[Operation] = TypeAdapter(Operation)
 
 
 def upgrade(
@@ -383,6 +392,112 @@ def parse_operations(operations: Any, format_version: int) -> tuple[Operation, .
 def dump_operations(operations: Sequence[Operation]) -> list[dict[str, Any]]:
     """The stored, current-version form of `operations`: only the fields each was given, explicit nulls kept."""
     return [operation.model_dump(mode='json', exclude_unset=True) for operation in operations]
+
+
+RefKind = Literal['ingredient', 'sub_recipe', 'variant', 'tag']
+"""What an operation can name outside its base: something a delete or merge elsewhere could leave dangling."""
+
+REFERENCES: Mapping[type, tuple[tuple[RefKind, str], ...]] = {
+    ReplaceLine: (('ingredient', 'line.ingredient_id'), ('sub_recipe', 'line.sub_recipe_id')),
+    AddLine: (('ingredient', 'line.ingredient_id'), ('sub_recipe', 'line.sub_recipe_id')),
+    SwitchSubVariant: (('variant', 'variant_id'),),
+    AddTag: (('tag', 'tag_id'),),
+    RemoveTag: (('tag', 'tag_id'),),
+}
+"""Each operation kind -> the fields (a dotted path) naming something outside its base, and what kind each names.
+
+The one place that says where a reference sits in a patch (#367): the repositories ask `patch_refs`, never the stored
+JSON. Every other id field names the base's own lines and steps, or one the patch mints; a test sorts every id field
+of every operation into one or the other, so a new operation or format version cannot slip past.
+"""
+
+
+@dataclass(frozen=True)
+class PatchRef:
+    """One reference of a patch: its kind, the id it names, and the operation that holds it."""
+
+    kind: RefKind
+    target_id: str
+    operation: 'Operation'
+
+
+def patch_refs(operations: Sequence[Operation]) -> tuple[PatchRef, ...]:
+    """What `operations` name outside their base, in order, one per reference; a null (a switch back) names nothing."""
+    refs = []
+    for operation in operations:
+        for kind, path in REFERENCES.get(type(operation), ()):
+            value: Any = operation
+            for name in path.split('.'):
+                value = getattr(value, name)
+            if value is not None:
+                refs.append(PatchRef(kind, value, operation))
+    return tuple(refs)
+
+
+@dataclass(frozen=True)
+class LenientPatch:
+    """A stored patch read as far as this version can: its readable operations, and the ids in the rest."""
+
+    operations: tuple['Operation', ...]
+    unread_ids: frozenset[str]
+
+
+_AN_ID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
+
+
+def parse_leniently(
+    operations: Any,
+    format_version: int,
+    *,
+    steps: Mapping[int, Callable[[list[Any]], list[Any]]] = UPGRADES,
+    to_version: int = FORMAT_VERSION,
+) -> LenientPatch:
+    """Stored operations (decoded JSON) of `format_version`, each read on its own; never raises.
+
+    For a question that must not be blocked, or misled, by one bad element: which variants refer to something. An
+    operation this version cannot read (corrupt, or of a newer format version, whose layout is unknown) hides nothing
+    of the others. What it refers to cannot be known, so every id in it is kept in `unread_ids`: a caller refusing a
+    delete counts it as a use, one walking what a variant contains as an edge. Use `parse_operations` to read a patch
+    to apply or store it. `steps` and `to_version` are `upgrade`'s, for tests.
+    """
+    if not isinstance(operations, list):  # no patch at all (the schema stores an array): nothing to read
+        return LenientPatch((), _ids_in([operations]))
+    try:
+        upgraded = upgrade(operations, format_version, to_version=to_version, steps=steps)
+    except InvalidFieldError:  # a version this one does not know: no element can be read
+        return LenientPatch((), _ids_in(operations))
+    except Exception:  # noqa: BLE001 - a step choking on a junk element: upgrade the elements one at a time
+        upgraded = None
+    if upgraded is not None:
+        try:
+            return LenientPatch(tuple(_OPERATIONS.validate_python(upgraded)), frozenset())
+        except ValidationError:
+            pass  # one bad element: read the others one at a time
+        pairs = [(element, element) for element in upgraded]
+    else:
+        pairs = [(element, _upgrade_one(element, format_version, to_version, steps)) for element in operations]
+    readable, unread = [], []
+    for stored, element in pairs:
+        try:
+            readable.append(_OPERATION.validate_python(element))
+        except ValidationError:
+            unread.append(stored)
+    return LenientPatch(tuple(readable), _ids_in(unread))
+
+
+_UNREADABLE = object()  # what an element an upgrade step cannot take becomes: no operation validates it
+
+
+def _upgrade_one(element: Any, format_version: int, to_version: int, steps: Mapping[int, Callable]) -> Any:
+    try:
+        (upgraded,) = upgrade([element], format_version, to_version=to_version, steps=steps)
+    except Exception:  # noqa: BLE001 - whatever a step raises on it, this element is unread
+        return _UNREADABLE
+    return upgraded
+
+
+def _ids_in(elements: Sequence[Any]) -> frozenset[str]:
+    return frozenset(_AN_ID.findall(json.dumps(list(elements))))
 
 
 class StaleReason(StrEnum):

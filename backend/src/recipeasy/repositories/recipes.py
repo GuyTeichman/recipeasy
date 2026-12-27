@@ -325,7 +325,7 @@ def _deletion_refusal(conn: sqlite3.Connection, recipe: Recipe) -> str | None:
         names = ', '.join(repr(row['name']) for row in sorted(rows, key=lambda row: row['name_key']))
         what, them = ('a variant', 'it') if len(rows) == 1 else ('variants', 'them')
         return f'recipe {recipe.title!r} has {what} {names}; delete {them} first'
-    if users := patch_uses.variants_using(conn, 'sub_recipe_id', recipe.id):
+    if users := patch_uses.variants_using(conn, 'sub_recipe', recipe.id):
         return patch_uses.in_use_message(f'recipe {recipe.title!r}', users)
     # The schema refuses these too (a NO ACTION foreign key), but could not say which they are.
     rows = conn.execute(
