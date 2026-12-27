@@ -2,9 +2,10 @@
 
 A fresh install has the starter taxonomy, where Curds sits under Fillings. A recipe's new type tag, Possets, starts as
 a shelf of its own. On a phone the cook finds it in the folded outline, opens its page, renames it, and moves it under
-Curds and Sauces: the recipe moves to the Fillings and Sauces shelves without a reload, and its page says so. The
-rules the server keeps are shown on the tag's page. Then the tag is merged into another, Syllabubs, which takes its
-recipe and its place, and Syllabubs is deleted: its recipes lose it, and the page goes to the tag it sat under.
+Curds and Sauces: the recipe moves to the Fillings and Sauces shelves without a reload, its page says so, and the
+tag there opens its shelf. The rules the server keeps are shown on the tag's page. Then the tag is merged into
+another, Syllabubs, which takes its recipe and its place, and Syllabubs is deleted: its recipes lose it, and the page
+goes to the tag it sat under.
 """
 
 from playwright.sync_api import Page, expect
@@ -66,8 +67,8 @@ def test_a_tag_renamed_moved_merged_and_deleted_from_its_page(page: Page, server
 
     tag_page.get_by_role('button', name='Move…').click()
     expect(tag_page.get_by_text('it is a shelf of its own')).to_be_visible()
-    tag_page.get_by_label('Sits under, tag 1').select_option('Curds (under Fillings)')
-    tag_page.get_by_label('Sits under, tag 2').select_option('Sauces')
+    tag_page.get_by_label('Belongs to, tag 1').select_option('Curds (under Fillings)')
+    tag_page.get_by_label('Belongs to, tag 2').select_option('Sauces')
     tag_page.get_by_role('button', name='Save').click()
     crumbs = tag_page.get_by_role('navigation', name='Breadcrumb').get_by_role('link')
     expect(crumbs).to_have_text(['Recipe tags', 'Fillings', 'Curds'])
@@ -78,7 +79,7 @@ def test_a_tag_renamed_moved_merged_and_deleted_from_its_page(page: Page, server
     crumbs.filter(has_text='Fillings').click()
     fillings = page.get_by_role('region', name='Fillings', exact=True)
     fillings.get_by_role('button', name='Move…').click()
-    assert 'Lemon possets' not in fillings.get_by_label('Sits under, tag 1').inner_text()
+    assert 'Lemon possets' not in fillings.get_by_label('Belongs to, tag 1').inner_text()
     fillings.get_by_role('button', name='Cancel').click()
     fillings.get_by_role('button', name='Change kind').click()
     fillings.get_by_label('Kind', exact=True).select_option('Other')
@@ -92,6 +93,10 @@ def test_a_tag_renamed_moved_merged_and_deleted_from_its_page(page: Page, server
     expect(page.get_by_role('list', name='Tags').get_by_role('listitem')).to_have_text(
         ['Lemon possets under Fillings, Sauces']
     )
+    # The tag on the recipe page opens its shelf: the recipes with that tag (#388).
+    page.get_by_role('list', name='Tags').get_by_role('link', name='Lemon possets', exact=True).click()
+    expect(page.get_by_role('heading', level=1)).to_have_text('Lemon possets')
+    expect(page.locator('section.shelf .shelf-card-title')).to_have_text([POSSET])
 
     # Merged into Syllabubs, which takes its recipe and its place under Curds and Sauces.
     open_categories_and_tags(page)

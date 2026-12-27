@@ -145,7 +145,15 @@ which the home host's update script installs; see [`docs/deploy.md`](../deploy.m
 
 ## Dependencies
 
-Dependabot opens weekly grouped PRs for Python (uv), npm (`web/`) and GitHub Actions, labelled
+Dependabot opens weekly grouped PRs for Python (uv) and npm (`web/`), and a monthly one for GitHub Actions, labelled
 `dependencies`. A bump of FastAPI or orval can change the generated API client; if the `web` job
 reports it stale, run `npm run api` in `web/` and push the result to the Dependabot branch.
 They go through the same CI gate; the author merges them.
+
+**Pin new actions by SHA** (#372). Every `uses:` in `.github/workflows/` names a full commit SHA with its version
+tag in a trailing comment (`actions/checkout@<40-hex sha> # v7.0.1`), so a moved or hijacked tag can't change what
+CI runs; Dependabot updates the SHA and the comment together. Look the SHA up with
+`git ls-remote https://github.com/<owner>/<repo> 'refs/tags/<tag>*'` (for an annotated tag, the `^{}` line is the
+commit). The same goes for what CI runs through pre-commit: the hook repos' `rev:` in `.pre-commit-config.yaml` are
+SHAs with a `# frozen: <tag>` comment (`pre-commit autoupdate --freeze` writes them that way; Dependabot doesn't
+update these, so bump them by hand), and CI runs a pinned `uvx pre-commit@<version>`.

@@ -382,14 +382,14 @@ function NotDeleted() {
 }
 
 const dropPhotosQuestion = (photos: number) =>
-  `Your version leaves out steps the server's has, with ${
+  `Your version leaves out steps the other version has, with ${
     photos === 1 ? 'a photo' : `${photos} photos`
   }. Saving yours deletes ${photos === 1 ? 'it' : 'them'}. Save anyway?`;
 
 /** Why a save over the server's version failed, for the conflict screen. */
 function overwriteFailure(error: unknown): string {
   if (apiError(error).status === 422) {
-    return 'The server refused your version as it now stands (it may name something since removed). Edit on top of the server’s version instead.';
+    return 'The server refused your version as it now stands (it may name something since removed). Edit on top of the other version instead.';
   }
   return describeError(error, { action: 'save' });
 }

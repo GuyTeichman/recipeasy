@@ -29,7 +29,7 @@ def test_a_new_variant_is_listed_beside_its_base_and_its_page_goes_by_its_own_na
 
     page.get_by_role('link', name='Recipes', exact=True).click()
     # Shelves, the default since #285: both untagged, the original first though the variant is newer (#385).
-    untagged = page.locator('section.shelf', has=page.get_by_role('heading', name='Untagged'))
+    untagged = page.locator('section.shelf', has=page.get_by_role('heading', name='Not sorted yet'))
     cards = untagged.locator('.shelf-card')
     expect(cards.locator('.shelf-card-title')).to_have_text(['Invented vanilla ice cream', 'Invented pandan ice cream'])
     expect(cards.nth(1)).to_have_attribute('href', variant_path)

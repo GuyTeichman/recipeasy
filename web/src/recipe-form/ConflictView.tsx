@@ -74,7 +74,7 @@ export function ConflictView({
                 <Value value={change.base} changed={false} />
                 <dt>{mineLabel}</dt>
                 <Value value={change.mine} changed={change.mineChanged} />
-                <dt>Now on the server</dt>
+                <dt>Saved meanwhile</dt>
                 <Value value={change.current} changed={change.currentChanged} />
               </dl>
             </li>
@@ -88,26 +88,26 @@ export function ConflictView({
       )}
       <div className="conflict-actions">
         <button type="button" className="primary" disabled={busy} onClick={onEditOnTop}>
-          Edit on top of the server’s version
+          Edit on top of the other version
         </button>
         <button type="button" disabled={busy} onClick={onUseMine}>
           {busy ? 'Saving…' : 'Save mine over it'}
         </button>
         <button type="button" disabled={busy} onClick={onKeepServer}>
-          Keep the server’s version
+          Keep the other version
         </button>
       </div>
       <ul className="muted conflict-help">
         <li>
-          <strong>Edit on top</strong> opens the server’s version, with your changes listed above
-          the form to copy in by hand.
+          <strong>Edit on top</strong> opens the other version, with your changes listed above the
+          form to copy in by hand.
         </li>
         <li>
-          <strong>Save mine over it</strong> replaces the server’s version with yours, including
-          what the server changed: a step it has and yours does not is deleted, with its photos.
+          <strong>Save mine over it</strong> replaces the other version with yours, including what
+          changed in it: a step it has and yours does not is deleted, with its photos.
         </li>
         <li>
-          <strong>Keep the server’s version</strong> drops your changes.
+          <strong>Keep the other version</strong> drops your changes.
         </li>
       </ul>
     </section>
@@ -121,7 +121,7 @@ export function YourChangesNote({ changes }: { changes: FieldChange[] }) {
   return (
     <aside className="your-changes" aria-labelledby={headingId}>
       <h2 id={headingId}>Your changes, to copy in</h2>
-      <p className="muted">This form shows the server’s version. These are what you had changed:</p>
+      <p className="muted">This form shows the other version. These are what you had changed:</p>
       <dl>
         {changes.map((change) => (
           <div key={change.key}>

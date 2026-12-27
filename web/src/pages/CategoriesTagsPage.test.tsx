@@ -500,8 +500,19 @@ describe('the flat recipe tags', () => {
     const { router } = renderApp(TAG('t-pinic'));
     fireEvent.click(within(await findPage('Pinic')).getByRole('button', { name: 'Merge…' }));
     const into = within(page('Pinic')).getByLabelText('Merge into') as HTMLSelectElement;
-    expect([...into.options].map((o) => o.textContent)).toEqual(['Loaf', 'Picnic']);
+    // Nothing chosen to begin with, so one stray press merges nothing (#388).
+    expect([...into.options].map((o) => o.textContent)).toEqual([
+      'Choose a tag…',
+      'Loaf',
+      'Picnic',
+    ]);
+    expect(into.value).toBe('');
+    const mergeButton = within(page('Pinic')).getByRole('button', { name: 'Merge' });
+    expect(mergeButton).toBeDisabled();
+    fireEvent.click(mergeButton);
+    expect(confirm).not.toHaveBeenCalled();
     fireEvent.change(into, { target: { value: 't-picnic' } });
+    expect(mergeButton).toBeEnabled();
     fireEvent.click(within(page('Pinic')).getByRole('button', { name: 'Merge' }));
     expect(confirm).toHaveBeenCalledWith(
       'Merge Pinic into Picnic? Every recipe and variant tagged Pinic is tagged Picnic instead, ' +
@@ -595,7 +606,7 @@ describe('the type tag outline and pages (#317, #499)', () => {
     within(list).getByRole('list', { name: `Inside ${name}` });
   const openRow = (name: string) =>
     fireEvent.click(within(outline()).getAllByRole('button', { name: `Tags inside ${name}` })[0]!);
-  const parentBoxes = () => screen.queryAllByLabelText(/^Sits under, tag/) as HTMLSelectElement[];
+  const parentBoxes = () => screen.queryAllByLabelText(/^Belongs to, tag/) as HTMLSelectElement[];
   const optionsOf = (select: HTMLSelectElement) => [...select.options].map((o) => o.textContent);
   const action = async (name: string, button: string) =>
     fireEvent.click(within(await findPage(name)).getByRole('button', { name: button }));
@@ -770,7 +781,7 @@ describe('the type tag outline and pages (#317, #499)', () => {
       ]);
       expect(
         await within(butter).findByText(
-          'Type tag · Not used itself · 1 recipe counting the tags inside',
+          'Type tag · No recipes of its own · 1 recipe counting the tags inside',
         ),
       ).toBeInTheDocument();
       const inside = within(butter).getByRole('list', { name: 'Inside Buttercreams' });
@@ -908,7 +919,7 @@ describe('the type tag outline and pages (#317, #499)', () => {
       });
       expect(
         screen.getByText(
-          'Only type tags sit under one another. To change the kind, first take it out from ' +
+          'Only type tags can belong to one another. To change the kind, first take it out from ' +
             'under Frostings with Move… and move the 1 tag inside it elsewhere.',
         ),
       ).toBeInTheDocument();
@@ -918,7 +929,7 @@ describe('the type tag outline and pages (#317, #499)', () => {
       const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
       const calls = tree();
       renderApp(TAG('butter'));
-      await within(await findPage('Buttercreams')).findByText(/Not used itself/);
+      await within(await findPage('Buttercreams')).findByText(/No recipes of its own/);
       fireEvent.click(within(page('Buttercreams')).getByRole('button', { name: 'Delete' }));
       expect(confirm).toHaveBeenLastCalledWith(
         'Delete the tag Buttercreams? Nothing uses it. The tag under it, Meringue buttercreams, ' +

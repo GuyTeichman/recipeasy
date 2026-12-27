@@ -15,7 +15,15 @@ import { PhotoPlaceholder } from '../recipe/PhotoPlaceholder';
 import { useLoadable } from '../recipe/useLoadable';
 import { filterQuery, type useTagFilter } from './hooks';
 import { isolated } from '../text';
-import { moveShelf, type Shelf, type ShelfEntry, shelfOrder, topTags, UNTAGGED } from './shelves';
+import {
+  moveShelf,
+  type Shelf,
+  type ShelfEntry,
+  shelfOrder,
+  topTags,
+  UNTAGGED,
+  UNTAGGED_NAME,
+} from './shelves';
 import { type RecipesView, saveView } from './storage';
 
 /** The tag filter, folded away until opened (open from the start while a tag is chosen). */
@@ -144,15 +152,18 @@ export function ShelfRow({
         </h2>
         <span className="shelf-actions">
           {action}
-          <button
-            type="button"
-            className="lucky-button"
-            aria-label={`Lucky pick from ${shelf.name}`}
-            title={`Lucky pick from ${shelf.name}`}
-            onClick={onLucky}
-          >
-            <span aria-hidden="true">🎲</span>
-          </button>
+          {/* One recipe is nothing to pick between (#388). */}
+          {shelf.entries.length > 1 && (
+            <button
+              type="button"
+              className="lucky-button"
+              aria-label={`Lucky pick from ${shelf.name}`}
+              title={`Lucky pick from ${shelf.name}`}
+              onClick={onLucky}
+            >
+              <span aria-hidden="true">🎲</span>
+            </button>
+          )}
         </span>
       </div>
       <ul className="shelf-row">
@@ -283,7 +294,9 @@ export function ArrangeShelves({
           </p>
           <ol className="arrange-list">
             {order.map((id, index) => {
-              const name = id === UNTAGGED ? 'Untagged' : (names.get(id) ?? '');
+              const name = id === UNTAGGED ? UNTAGGED_NAME : (names.get(id) ?? '');
+              // Quoted in labels, where "Show Not sorted yet" would not read as a name.
+              const labelName = id === UNTAGGED ? `“${UNTAGGED_NAME}”` : name;
               return (
                 <li key={id}>
                   <label>
@@ -291,14 +304,14 @@ export function ArrangeShelves({
                       type="checkbox"
                       checked={!hidden.has(id)}
                       onChange={(event) => show(id, event.target.checked)}
-                      aria-label={`Show ${name}`}
+                      aria-label={`Show ${labelName}`}
                     />
                     <bdi>{name}</bdi>
                   </label>
                   <span className="arrange-moves">
                     <button
                       type="button"
-                      aria-label={`Move ${name} up`}
+                      aria-label={`Move ${labelName} up`}
                       disabled={index === 0}
                       onClick={() => move(id, -1)}
                     >
@@ -306,7 +319,7 @@ export function ArrangeShelves({
                     </button>
                     <button
                       type="button"
-                      aria-label={`Move ${name} down`}
+                      aria-label={`Move ${labelName} down`}
                       disabled={index === order.length - 1}
                       onClick={() => move(id, 1)}
                     >

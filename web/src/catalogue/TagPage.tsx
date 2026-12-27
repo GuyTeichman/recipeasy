@@ -46,7 +46,8 @@ const NO_TAGS: TagNodeOut[] = [];
 function usageText(use: TagUsageOut | undefined, hasChildren: boolean): string {
   if (use === undefined) return '';
   // Recipes under it may well carry a tag below it.
-  if (use.recipes === 0 && use.variants === 0) return hasChildren ? 'Not used itself' : 'Not used';
+  if (use.recipes === 0 && use.variants === 0)
+    return hasChildren ? 'No recipes of its own' : 'Not used';
   return usedBy(use).join(', ');
 }
 
@@ -308,6 +309,7 @@ function ActionForm({
   label,
   submit,
   busy,
+  disabled = false,
   onSubmit,
   onCancel,
   children,
@@ -315,6 +317,8 @@ function ActionForm({
   label: string;
   submit: string;
   busy: boolean;
+  /** The submit button is off: nothing to send yet. */
+  disabled?: boolean;
   onSubmit: () => void;
   onCancel: () => void;
   children: ReactNode;
@@ -330,7 +334,7 @@ function ActionForm({
     >
       {children}
       <div className="manage-actions">
-        <button type="submit" className="button-link small primary" disabled={busy}>
+        <button type="submit" className="button-link small primary" disabled={busy || disabled}>
           {submit}
         </button>
         <button type="button" className="button-link small" onClick={onCancel}>
@@ -419,7 +423,7 @@ function KindForm({ tag, all, onDone, onError }: FormProps & { all: TagNodeOut[]
       </div>
       {kind !== 'type' && (parents.length > 0 || children.length > 0) && (
         <p className="field-hint">
-          Only type tags sit under one another. To change the kind, first{' '}
+          Only type tags can belong to one another. To change the kind, first{' '}
           {[
             parents.length > 0 &&
               `take it out from under ${listed(tagNames(parents, all))} with Move…`,
@@ -469,11 +473,11 @@ function MoveForm({ tag, all, onDone, onError }: FormProps & { all: TagNodeOut[]
       }}
     >
       <fieldset className="tag-parents">
-        <legend>Sits under</legend>
+        <legend>Belongs to</legend>
         {boxes.map((parent, index) => (
           <select
             key={index}
-            aria-label={`Sits under, tag ${index + 1} of up to ${MAX_PARENTS}`}
+            aria-label={`Belongs to, tag ${index + 1} of up to ${MAX_PARENTS}`}
             value={parent}
             onChange={(event) =>
               setEdit({
@@ -512,8 +516,9 @@ function MergeForm({
   const id = useId();
   const write = useWrite();
   const others = all.filter((other) => other.id !== tag.id);
+  // Nothing chosen to begin with: a stray press must not merge two tags (#388).
   const [into, setInto] = useState('');
-  const kept = others.find((other) => other.id === into) ?? others[0];
+  const kept = others.find((other) => other.id === into);
   const [busy, setBusy] = useState(false);
 
   const merge = async () => {
@@ -535,6 +540,7 @@ function MergeForm({
       label={`Merge ${tag.name}`}
       submit="Merge"
       busy={busy}
+      disabled={kept === undefined}
       onCancel={onDone}
       onSubmit={() => void merge()}
     >
@@ -542,9 +548,12 @@ function MergeForm({
         <label htmlFor={`${id}-into`}>Merge into</label>
         <select
           id={`${id}-into`}
-          value={kept?.id}
+          value={kept?.id ?? ''}
           onChange={(event) => setInto(event.target.value)}
         >
+          <option value="" disabled>
+            Choose a tag…
+          </option>
           {others.map((other) => (
             <option key={other.id} value={other.id}>
               {other.name}

@@ -162,7 +162,7 @@ describe('buildShelves', () => {
       ['frostings', 'Frostings', 'frostings', ['/ganache']],
       ['fillings', 'Fillings', 'fillings', ['/ganache']],
       // A cuisine tag alone is no type tag: untagged. Same time: by name.
-      [UNTAGGED, 'Untagged', null, ['/loose', '/toast']],
+      [UNTAGGED, 'Not sorted yet', null, ['/loose', '/toast']],
     ]);
   });
 
@@ -181,7 +181,7 @@ describe('buildShelves', () => {
     expect(shelves.map((s) => [s.id, s.name, keys(s.entries)])).toEqual([
       ['ganache', 'Ganache', ['/ganache']],
       ['layer', 'Layer cakes', ['/sponge']],
-      [UNTAGGED, 'Untagged', ['/toast']],
+      [UNTAGGED, 'Not sorted yet', ['/toast']],
     ]);
   });
 
