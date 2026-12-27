@@ -11,10 +11,11 @@ yield, a tin, notes, a new order of the lines) is listed in `Proposal.not_expres
 base's. Each pairing records whether it is **certain** or a **guess**, so a review can show the guesses to fix:
 
 - lines pair by ingredient (or sub-recipe) id in their group: certain. A sub-recipe's line pairs with the one of the
-  same variant first (for a changes-only line with no group, in any group: a guess); with none, the pairing in its
-  group is a guess when there is another line it could be, there or, in the same variant, in another group. The same
-  ingredient in another group pairs only when it is the one candidate both ways: a guess. While a line's pairing is
-  such a guess, the removal of another line of its recipe is one too.
+  same variant first (for a changes-only line with no group, in any group: a guess, the first of them when several
+  groups have it); with none, the pairing in its group is a guess when there is another line it could be, there or,
+  in the same variant, in another group. The same ingredient in another group pairs only when it is the one
+  candidate both ways: a guess. While a line's pairing is such a guess, the removal of another line of its recipe is
+  one too.
 - an unpaired base line and an unpaired draft line pair as a swap (`replace_line`, which keeps the steps' links to
   the line) only when both are in the same group and they sit in the same place between paired lines, or their
   ingredients are in the same top category, each the other's single best candidate: a guess. Otherwise the base
@@ -729,6 +730,7 @@ class _Builder:
                 if any(_exact_key(self.blines[b]) == _exact_key(line) and _group(self.blines[b]) for b in free_b):
                     self.line_basis[d] = (False, 'ingredient')
         self._pair_across_groups(_exact_key, [d for d in free_d if self._any_group(d)])
+        self._pair_variant_elsewhere([d for d in self._free_lines()[1] if self._any_group(d)])
         free_b, free_d = self._free_lines()
         for d in free_d:
             line = self.dlines[d]
@@ -771,6 +773,20 @@ class _Builder:
             free_b, free_d = self._free_lines()
             bases = [b for b in free_b if key_of(self.blines[b]) == key]
             if len(bases) == 1 and [o for o in free_d if key_of(self.dlines[o]) == key] == [d]:
+                self._pair_line(d, bases[0], False, 'ingredient_other_group')
+
+    def _pair_variant_elsewhere(self, draft_lines: Sequence[int]) -> None:
+        """A sub-recipe's line with no group, its variant in several of the base's groups: the first of them, a guess.
+
+        Rather than a line of another variant in no group (#471): what the cook is asked is then whether it is one of
+        the lines it may well be, and the others are kept.
+        """
+        for d in draft_lines:
+            line = self.dlines[d]
+            if not line.sub_recipe_id:
+                continue
+            bases = [b for b in self._free_lines()[0] if _exact_key(self.blines[b]) == _exact_key(line)]
+            if bases:
                 self._pair_line(d, bases[0], False, 'ingredient_other_group')
 
     def _line_slots(

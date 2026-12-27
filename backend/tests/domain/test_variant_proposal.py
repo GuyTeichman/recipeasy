@@ -914,9 +914,32 @@ def test_a_changes_only_line_without_its_group_is_the_one_of_its_variant_in_any_
     assert result == [(L_WHITE, 1, WHITE, None), (L_DARK, 2, DARK, 'Topping')]
 
 
-def applied_lines(proposal):
-    result = apply(ganache_cake(None, 'Topping'), proposal.operations, tags={}, variant_bases={})
+def applied_lines(proposal, base=None):
+    result = apply(base or ganache_cake(None, 'Topping'), proposal.operations, tags={}, variant_bases={})
     return result.recipe.lines
+
+
+L_SIDE = uid(73)
+
+
+def test_a_changes_only_line_without_its_group_is_one_of_its_variant_when_two_groups_have_it():
+    # White in no group, dark in "Topping" and in "Side" (#471): "2 dark ganache" is one of the dark ones, a guess
+    # the cook is asked about, never the white one switched to dark.
+    cake = ganache_cake(None, 'Topping')
+    side = replace(cake.lines[1], id=L_SIDE, position=2, group_label='Side')
+    base = replace(cake, lines=(*cake.lines, side))
+
+    proposal = proposal_for(draft([TWO_DARK], []), whole=False, base=base)
+
+    assert pairs_of(proposal) == [
+        (L_DARK, 0, 'rescale', False, 'ingredient_other_group'),
+        (L_WHITE, None, 'kept', True, None),
+        (L_SIDE, None, 'kept', True, None),
+    ]
+    result = [
+        (row.id, row.quantity, row.sub_recipe_variant_id, row.group_label) for row in applied_lines(proposal, base)
+    ]
+    assert result == [(L_WHITE, 1, WHITE, None), (L_DARK, 2, DARK, 'Topping'), (L_SIDE, 1, DARK, 'Side')]
 
 
 def test_in_a_whole_recipe_a_line_of_its_group_pairs_as_a_guess_while_its_variant_is_elsewhere():
