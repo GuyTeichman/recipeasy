@@ -10,7 +10,8 @@ export would pass on), the resolved rows (derived; an import rebuilds them), nam
 reference tables (regions, flags, tag kinds, schema versions), which every install has.
 
 A zip is written to a temp file beside its destination and renamed into place, so the destination never holds a
-partial export. A photo a recipe refers to whose file is gone fails the export, naming it: an export that cannot
+partial export. A photo a recipe refers to whose file is gone fails the export, naming every recipe and variant whose
+file is gone and how to fix it (#358): an export that cannot
 be restored is worse than none.
 """
 
@@ -197,10 +198,12 @@ def _write_snapshot(conn: sqlite3.Connection, data_dir: Path, file: BinaryIO) ->
         one = len(missing) == 1
         files_gone = 'A file is' if one else f'{len(missing)} files are'
         them = 'it' if one else 'them'
+        fix = 'upload the photo again, or remove it' if one else 'upload each photo again or remove it'
+        # Every one named, not the first few (#358): the cook has to fix them all before an export can work.
+        owners = name_files((used_by(conn, path) for path in missing), limit=None)
         raise MissingPhotoError(
-            f'{files_gone} missing from the data folder: {name_files(used_by(conn, path) for path in missing)}. '
-            f'An export without {them} could not be imported. Copy {them} back from a backup, upload the photo again, '
-            'or remove it, then export again.'
+            f'{files_gone} missing from the data folder: {owners}. An export without {them} could not be imported. '
+            f'Copy {them} back from a backup, {fix}, then export again.'
         )
     files: dict[str, dict[str, Any]] = {}
     with zipfile.ZipFile(file, 'w') as archive:
