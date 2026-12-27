@@ -204,11 +204,21 @@ OVERLAPPING = """() => {
 }"""
 
 
+def apart(a, b) -> bool:
+    """Whether two boxes do not intersect."""
+    return not (
+        a['x'] < b['x'] + b['width'] - 1
+        and b['x'] < a['x'] + a['width'] - 1
+        and a['y'] < b['y'] + b['height'] - 1
+        and b['y'] < a['y'] + a['height'] - 1
+    )
+
+
 def test_forms_do_not_scroll_sideways_with_large_text_on_a_small_phone(page: Page, server):
     """At twice the text size, the pages with forms fit a 320 px and a 390 px phone (#496): the import review, the
     recipe form, the variant editor, Settings and Categories and tags. A text input's built-in width of about 20
     characters, doubled, used to set the narrowest the import review could be. Nor does an ingredient line's row
-    squeeze its inputs over each other to fit."""
+    squeeze its inputs over each other to fit, nor the review's header put its two links on top of each other."""
     ingredients = {item['name']: item['id'] for item in server.api.get('/api/ingredients').json()}
     line = {'ingredient_id': ingredients['Granulated sugar'], 'quantity_text': '100 g', 'unit': 'g'}
     tag = {'name': 'Invented bars', 'kind': 'type'}
@@ -247,6 +257,11 @@ def test_forms_do_not_scroll_sideways_with_large_text_on_a_small_phone(page: Pag
                 expect(page.get_by_text(shown, exact=True).first).to_be_attached()
             page.wait_for_load_state('networkidle')
             if url == review:
+                # The way back and Discard share a row only while they fit (#496).
+                back = box(page.get_by_role('link', name='All imports'))
+                discard = box(page.get_by_role('button', name='Discard import'))
+                if not apart(back, discard):
+                    too_wide.append((width, 'review header', 'All imports over Discard import', back, discard))
                 edit_line(page, 1)  # its inputs open, wider than its line read
             if not page.evaluate('document.documentElement.scrollWidth <= innerWidth'):
                 too_wide.append((width, url.removeprefix(server.url), page.evaluate(WIDEST)))

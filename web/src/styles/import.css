@@ -113,10 +113,25 @@
 }
 
 /* The review that asks only what it must (#376): what needs the cook, first. */
+/* The way back and "Discard import" share a row while they fit, and wrap rather than overlap with
+   large text (#496). */
+.review-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin: 1rem 0 0;
+}
+
+.review-top .back {
+  margin: 0;
+}
+
+/* Its taller button centred on the line of text beside it. */
 .review-discard {
   display: flex;
-  justify-content: flex-end;
-  margin-top: -2.75rem;
+  margin-top: -0.25rem;
 }
 
 .review-discard .link-button {
