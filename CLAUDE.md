@@ -110,6 +110,7 @@ cd backend
 uv sync                      # install (creates backend/.venv)
 uv run pytest                # tests (tests/integration/: golden-path flows through the real app, #222)
 uv run pytest -n 8           # the whole suite on 8 parallel workers (pytest-xdist; CI uses one per core)
+uv run pytest -n 8 --cov     # the same, with line coverage (no threshold; CI shows it per package in the job summary, #371)
 uv run pytest tests/integration   # just the golden paths (a few seconds)
 uv run ruff check . && uv run ruff format .
 uv run recipeasy             # serve on http://127.0.0.1:8000
@@ -121,6 +122,7 @@ cd web
 npm ci                       # install
 npm run dev                  # serve on http://127.0.0.1:5173, proxying /api to :8000
 npm test                     # Vitest
+npm run test:coverage        # Vitest with line coverage (the web job's summary shows it per folder)
 npm run lint && npm run typecheck && npm run format:check
 npm run build                # static build in web/dist/
 npm run api                  # regenerate openapi.json + the typed client from the backend

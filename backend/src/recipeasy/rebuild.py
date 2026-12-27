@@ -7,12 +7,10 @@ never creates a database: a dir with none is refused, so a typo cannot leave an 
 """
 
 import argparse
-import sqlite3
 import sys
 from pathlib import Path
 
-from recipeasy import db
-from recipeasy.config import Settings
+from recipeasy import cli
 from recipeasy.repositories import resolved, search
 
 
@@ -21,12 +19,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog='recipeasy-rebuild', description='Rebuild every resolved recipe.')
     parser.add_argument('--data-dir', type=Path, help='The data dir; defaults to the configured RECIPEASY_DATA_DIR.')
     args = parser.parse_args(argv)
-    data_dir = args.data_dir if args.data_dir is not None else Settings().data_dir
-    if not (data_dir / db.DATABASE_FILENAME).is_file():
-        print(f'recipeasy-rebuild: no Recipeasy database in {data_dir.resolve()}', file=sys.stderr)
+    data_dir = cli.data_dir_of(args.data_dir)
+    conn = cli.open_existing('recipeasy-rebuild', data_dir)
+    if conn is None:
         return 1
     try:
-        conn = db.open_database(data_dir)
         try:
             # The full-text index first, from the rows as stored: deleting a row removes its words from the index,
             # which must hold them for that to work, so an index out of step is put right before the rows go.
@@ -34,7 +31,7 @@ def main(argv: list[str] | None = None) -> int:
             count = resolved.rebuild_all(conn)
         finally:
             conn.close()
-    except (OSError, sqlite3.Error, db.MigrationError) as exc:
+    except cli.OPEN_ERRORS as exc:
         print(f'recipeasy-rebuild: {exc}', file=sys.stderr)
         return 1
     print(f'Rebuilt {count} resolved recipes in {data_dir.resolve()}')

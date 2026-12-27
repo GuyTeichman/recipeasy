@@ -59,7 +59,7 @@ from importlib import metadata
 from pathlib import Path
 from typing import Any
 
-from recipeasy import db, imports, locks, logs, photos
+from recipeasy import cli, db, imports, locks, logs, photos
 from recipeasy.config import REPO_ROOT, Settings
 from recipeasy.missing_files import MissingFile, name_files, used_by
 from recipeasy.offsite import Offsite, OffsiteError, check_due
@@ -1082,7 +1082,7 @@ def backup_main(argv: list[str] | None = None) -> int:
     parser.add_argument('--backup-dir', type=Path, help='Where backups go; defaults to RECIPEASY_BACKUP_DIR.')
     args = parser.parse_args(argv)
     settings = Settings()
-    data_dir = args.data_dir if args.data_dir is not None else settings.data_dir
+    data_dir = cli.data_dir_of(args.data_dir, settings)
     backup_dir = args.backup_dir if args.backup_dir is not None else settings.backup_dir
     if backup_dir is None:
         print('recipeasy-backup: no backup folder: set RECIPEASY_BACKUP_DIR or pass --backup-dir', file=sys.stderr)

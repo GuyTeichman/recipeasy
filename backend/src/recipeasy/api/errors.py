@@ -1,5 +1,5 @@
-"""Errors as HTTP responses: 404 not found, 409 conflict, 413/415 refused photo or import, 422 invalid field, and
-503 busy or 500 for what no route expects."""
+"""Errors as HTTP responses: 404 not found, 409 conflict or a tree that cannot be scaled, 413/415 refused photo or
+import, 422 invalid field, and 503 busy or 500 for what no route expects."""
 
 import email.message
 import logging
@@ -23,6 +23,7 @@ from recipeasy.domain.errors import (
     NotFoundError,
     RevisionChangedError,
 )
+from recipeasy.domain.scaling import ScalingError
 from recipeasy.imports import OriginalTooLargeError, UnsupportedOriginalError
 from recipeasy.photos import ImageTooLargeError, UnsupportedImageError
 from recipeasy.services.library_import import ImportTooLargeError
@@ -196,6 +197,12 @@ def install_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(ConflictError)
     async def _conflict(request: Request, exc: ConflictError) -> JSONResponse:
+        return JSONResponse(status_code=409, content={'detail': str(exc)})
+
+    @app.exception_handler(ScalingError)
+    async def _cannot_scale(request: Request, exc: ScalingError) -> JSONResponse:
+        # A tree or an amount that cannot be resolved, scaled or added up: too deep, a yield it cannot convert to, a
+        # number out of range. A bad scale the cook asked for is a BadScaleError, a 422 at its parameter.
         return JSONResponse(status_code=409, content={'detail': str(exc)})
 
     @app.exception_handler(CodedError)

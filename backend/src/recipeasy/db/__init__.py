@@ -21,6 +21,8 @@ from pathlib import Path
 DATABASE_FILENAME = 'recipeasy.db'
 MIGRATIONS_DIR = Path(__file__).parent / 'migrations'
 BUSY_TIMEOUT_MS = 5000
+# The time now as SQL, in the form the schema's defaults write: for an UPDATE that stamps `updated_at` and the like.
+NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
 
 _MIGRATION_FILENAME = re.compile(r'^(\d{4})_[a-z0-9_]+\.sql$')
 # Statements that would end or nest the runner's transaction and so break its all-or-nothing guarantee.
