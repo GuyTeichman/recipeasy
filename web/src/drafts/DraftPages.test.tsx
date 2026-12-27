@@ -84,22 +84,82 @@ async function stored(fields: Partial<LocalDraft> & Pick<LocalDraft, 'form'>) {
 afterEach(() => vi.restoreAllMocks());
 
 describe('offline, the recipe editors keep a draft on the device', () => {
-  it('"New recipe" opens a draft, marked as not saved, that keeps what is typed', async () => {
+  it('"New recipe" opens a draft, marked as not saved, kept once something is typed (#392)', async () => {
     const calls = api();
     reportReachable(false);
-    const { router } = renderApp('/recipes/new');
+    renderApp('/recipes/new');
 
     expect(await screen.findByText('On this device only: not saved to the server.')).toBeVisible();
-    const draft = (await listDrafts())[0]!;
-    expect(router.state.location.pathname).toBe(`/drafts/${draft.id}`);
-    expect([draft.kind, draft.state]).toEqual(['new', 'unsent']);
+    // Opening the form is not a draft yet: nothing typed, nothing kept.
+    expect(await listDrafts()).toEqual([]);
 
     fireEvent.change(screen.getByLabelText('Title'), {
       target: { value: 'Oat biscuits' },
     });
+    await waitFor(async () => expect(await listDrafts()).toHaveLength(1));
+    const draft = (await listDrafts())[0]!;
+    expect([draft.kind, draft.state, draft.recipeId]).toEqual(['new', 'unsent', null]);
     await waitFor(async () => expect((await getDraft(draft.id))?.form.title).toBe('Oat biscuits'));
+    // Typed on, the same draft: not a second one.
+    fireEvent.change(screen.getByLabelText('Title'), {
+      target: { value: 'Oat biscuits, thin' },
+    });
+    await waitFor(async () =>
+      expect((await getDraft(draft.id))?.form.title).toBe('Oat biscuits, thin'),
+    );
+    expect(await listDrafts()).toHaveLength(1);
     // Nothing went to the server: that waits for Upload.
     expect(writes(calls)).toEqual([]);
+  });
+
+  it('"New recipe" opened offline and left untouched keeps no draft (#392)', async () => {
+    api();
+    reportReachable(false);
+    const { router } = renderApp('/recipes/new');
+    expect(await screen.findByLabelText('Title')).toBeVisible();
+    await act(() => router.navigate('/'));
+    await act(() => new Promise((resolve) => setTimeout(resolve, DRAFT_SAVE_DELAY_MS + 50)));
+    expect(await listDrafts()).toEqual([]);
+
+    // "Done" with nothing typed goes to the drafts, keeping none either.
+    await act(() => router.navigate('/recipes/new'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/drafts'));
+    expect(await listDrafts()).toEqual([]);
+  });
+
+  it('a new draft first kept after its page was left does not take over the next page’s address', async () => {
+    api();
+    reportReachable(false);
+    window.history.replaceState(null, '', '/');
+    const { router } = renderApp('/recipes/new');
+    fireEvent.change(await screen.findByLabelText('Title'), {
+      target: { value: 'Oat biscuits' },
+    });
+    // Left before the pause is over: the draft is kept as the page closes, after the next one opened.
+    await act(() => router.navigate('/'));
+    await waitFor(async () => expect(await listDrafts()).toHaveLength(1));
+    expect(window.location.pathname).toBe('/');
+  });
+
+  it('"Done" stays on a new draft the device would not keep, saying so (#392)', async () => {
+    api();
+    reportReachable(false);
+    const { router } = renderApp('/recipes/new');
+    fireEvent.change(await screen.findByLabelText('Title'), {
+      target: { value: 'Oat biscuits' },
+    });
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(
+      await screen.findByText(
+        'Could not keep the latest changes on this device: storage may be full.',
+      ),
+    ).toBeVisible();
+    expect(router.state.location.pathname).toBe('/recipes/new');
+    expect(screen.getByLabelText('Title')).toHaveValue('Oat biscuits');
   });
 
   it('a draft opened again after a reload has what was typed', async () => {
@@ -626,6 +686,30 @@ describe('photos in a draft', () => {
     });
     expect(await within(step).findByRole('alert')).toHaveTextContent('over 10 MiB');
     expect(await listDraftPhotos(ID)).toHaveLength(1);
+  });
+
+  it('a photo picked first in a new offline recipe keeps the draft with it (#392)', async () => {
+    api();
+    reportReachable(false);
+    const had = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+    URL.createObjectURL = () => 'blob:draft-photo';
+    URL.revokeObjectURL = () => undefined;
+    onTestFinished(() => {
+      URL.createObjectURL = had.create;
+      URL.revokeObjectURL = had.revoke;
+    });
+    renderApp('/recipes/new');
+    const picker = await screen.findByLabelText('Add a photo');
+    // An earlier test's editor may still be writing as it closes: only drafts made here count.
+    const before = new Set((await listDrafts()).map((draft) => draft.id));
+    const made = async () => (await listDrafts()).filter((draft) => !before.has(draft.id));
+    fireEvent.change(picker, { target: { files: [jpeg()] } });
+    await waitFor(async () => expect(await made()).toHaveLength(1));
+    const [draft] = await made();
+    await waitFor(async () => expect(await listDraftPhotos(draft!.id)).toHaveLength(1));
+    expect(
+      await screen.findByRole('img', { name: "The recipe's photo, kept on this device" }),
+    ).toBeVisible();
   });
 
   it('lists a saved draft’s refused photo with why, and forgets it once asked', async () => {

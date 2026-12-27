@@ -25,7 +25,9 @@ export function DietCard({
 }) {
   const derived = recipe.derived_tags;
   const guide = useGetDerivedTagGuide({
-    query: { enabled: derived !== null, staleTime: 5 * 60_000 },
+    // Read afresh for each recipe shown: what Kosher for Passover reads follows the kitniyot setting,
+    // which another device may have changed (#477).
+    query: { enabled: derived !== null },
   });
   return (
     <section className="diet-card" aria-label="Diet and allergens">

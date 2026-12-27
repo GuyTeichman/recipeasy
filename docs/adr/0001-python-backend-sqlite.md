@@ -51,6 +51,11 @@ Going back to TS 6 would bring typescript-eslint back but **not** openapi-typesc
 outside its `^5.x` peer range too), so don't downgrade TypeScript to "fix" either choice. Revisit
 when typescript-eslint supports TS 7.
 
+Coverage (#371) is measured with **pytest-cov** (coverage.py, on Python's `sys.monitoring`) and
+**@vitest/coverage-v8**, which must stay on the same version as `vitest`. CI only reports it, per
+package, in the `test` and `web` job summaries (`tools/coverage_summary.py`): no threshold and no
+coverage service.
+
 ## Alternatives considered
 
 - Django + HTMX: one codebase and a free admin, but offline use and rich editors are harder.

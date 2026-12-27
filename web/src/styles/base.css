@@ -45,8 +45,10 @@ a {
 
 .app-header {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+  align-items: center;
+  justify-content: flex-start;
   padding: 0.75rem 1rem;
   padding-top: max(0.75rem, env(safe-area-inset-top));
   /* Clear of a notch or rounded corner at the side, the page drawn to the edges (viewport-fit). */
@@ -108,14 +110,6 @@ h3 {
 }
 
 /* ---- header navigation ---- */
-
-.app-header {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 1.5rem;
-  align-items: center;
-  justify-content: flex-start;
-}
 
 /* Settings sits at the far end, past the main sections. */
 .app-settings {

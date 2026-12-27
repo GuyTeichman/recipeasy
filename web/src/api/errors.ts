@@ -68,9 +68,18 @@ export function apiError(error: unknown): ApiError {
 export const isRefusal = (error: unknown): boolean =>
   [404, 409, 422].includes(apiError(error).status ?? 0);
 
-/** What failed, then the usual advice: "Could not load the tags. Check that the server is running, …". */
-export const checkServer = (failed: string, then: 'try again' | 'reload' = 'try again'): string =>
-  `${failed}. Check that the server is running, then ${then}.`;
+/**
+ * What failed, then the usual advice: "Could not load the tags. Check that the server is running, …".
+ * With the device itself offline that advice would mislead, so it says so and what still works
+ * (#392). Online but out of reach (a phone away from the home server) is the server's to check.
+ */
+export function checkServer(failed: string, then: 'try again' | 'reload' = 'try again'): string {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    const next = then === 'reload' ? 'Reload' : 'Try again';
+    return `${failed}. You're offline: recipes saved on this device still open, and new recipes and edits are kept as drafts on it. ${next} once you're connected.`;
+  }
+  return `${failed}. Check that the server is running, then ${then}.`;
+}
 
 interface Attempt {
   /** What was tried, after "Could not": "save the recipe". */

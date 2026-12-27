@@ -3,6 +3,8 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) (pre-1.0: minor = features, patch = fixes).
+Changes merged since the last release wait as fragments in [`changelog.d/`](changelog.d/README.md)
+and join `[Unreleased]` when the release is prepared.
 
 ## [Unreleased]
 
@@ -14,9 +16,12 @@ All notable changes to this project are documented here. The format follows
 - Settings › Categories and tags is calmer (#499): two tabs, Recipe tags and Ingredient categories, each a folded outline where only the top tags show until you open one, with each row's recipe count and how many tags opening it shows, and no buttons on the rows. "Find a tag" opens the way to its matches, and Type, Cuisine, Occasion, Other and "Hide unused" narrow the list. Each tag and category has its own page, beside the outline on a wide screen and in its place on a phone: where it sits, how many recipes use it, Rename, Change kind, Move…, Merge… and Delete (with the same rules and questions as before), the tags inside it with "+ Add a tag inside", and the recipes tagged with it; a category's page lists its ingredients. The ingredients page's "Categories and tags" button opens the Ingredient categories tab.
 - The import review's "Keep for later" is now "Save draft" (#485), and its bar keeps one row: "Save recipe", "Save draft" and "⋯" (More actions). In "⋯", "Discard changes", usable while something is not saved, asks first and brings the review back to the draft as last saved; "Discard import" still deletes the whole import. On a phone "⋯" also has "Show source", once the "Original" button, which opens what was imported.
 - Reviewing what each step uses is faster (#484): a step's suggestions come first in its "Uses", ticked but marked as not yet used, each with why it was suggested, and one press of "Accept these N" takes them; untick one to drop it, or "Clear" them all. Nothing suggested is saved unless you accept it.
+- Offline, New recipe keeps a draft on the device only once you type something or pick a photo (#392), so opening it and leaving no longer leaves an empty draft behind.
+- A message about something that could not be loaded or saved while the device is offline now says "You're offline" and what still works, instead of asking you to check that the server is running (#392). With the device online and the server out of reach, it still says to check the server.
 - A step's "Uses" list shows what the step uses, then the ingredients no step uses yet, with the rest under "Show the other N ingredients and M steps", each marked with the other steps it is used in (#484), in the recipe form too. A tick never moves a box, and a line with no ingredient picked is named by its own words, not "Line 6".
 
 ### Fixed
+- Settings no longer says "Could not save" beside a choice that was saved (#477): after a failed save it reads the setting again, and the message goes once that read shows the server holding your choice, as when a save reached the server but its answer was lost. A recipe's diet details read the tag guide afresh, so after the kitniyot setting changes on another device an unknown Kosher for Passover names the ingredient again. "Exclude kitniyot" now says that an ingredient not yet recorded as kitniyot or not can leave the tag unknown, so the Passover filter leaves the recipe out.
 - Opening a variant to edit when its sub-recipes are nested more than 16 levels deep now says why it cannot be opened (a 409 with the reason) instead of failing with a server error (#368).
 - In the flow chart, an egg amount given in your kitchen's own eggs ("≈ 5 large") now shows what the recipe says when tapped or pressed with Enter, as the ingredient list does, and no longer carries the recipe's region tag beside your own size (#345).
 - The import review no longer fills the catalogue with measures (#384). A new ingredient's proposed name leaves out bracketed amounts and leading amounts, units and words such as "heaped" ("Heaped tbsp glimmer sugar" proposes "Glimmer sugar"), and "Create “Glimmer sugar”…" now opens that name, ready to change, with Create and Cancel before anything is made. A line's name that starts with an amount or holds a bracketed amount is no longer offered as an alias.

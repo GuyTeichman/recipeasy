@@ -1,3 +1,4 @@
+import { checkServer } from '../api/errors';
 import { useState } from 'react';
 
 /**
@@ -34,7 +35,7 @@ export function ChangedElsewhere({
           ? 'What you typed here is still on screen, but is not kept: reload to go on from the new one, or keep what is here in its place.'
           : 'Reload to go on from it.'}
       </p>
-      {failed && <p>That did not work. Check that the server is running, then try again.</p>}
+      {failed && <p>{checkServer('That did not work')}</p>}
       <div className="bundle-buttons">
         <button type="button" className="button-link" onClick={() => void run(onReload)}>
           Reload

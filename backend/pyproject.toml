@@ -7,9 +7,9 @@ authors = [
 ]
 requires-python = ">=3.13"
 dependencies = [
-    "anthropic>=2.23.0",
+    "anthropic>=2.25.0",
     "argon2-cffi>=25.1.0",
-    "fastapi>=0.168.3",
+    "fastapi>=0.168.4",
     "httpx>=0.29.0",
     "pillow>=13.0.0",
     "pydantic-settings>=2.16.4",
@@ -39,6 +39,7 @@ build-backend = "uv_build"
 dev = [
     "httpx>=0.29.0",
     "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
     "pytest-xdist>=3.9.0",
     "ruff>=0.17.8",
     "trustme>=1.2.1",
@@ -52,6 +53,13 @@ e2e = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+# Coverage is off unless asked for (`pytest --cov`, as CI's `test` job does, #371): it is reported, never enforced.
+[tool.coverage.run]
+source_pkgs = ["recipeasy"]
+# Python's sys.monitoring, not the default tracer: it slows a test far less (a CPU-time-bound test, test_step_inputs'
+# hostile long steps, went from 2.2 s to 6.6 s under the tracer, past its 5 s limit, and to 2.9 s with this).
+core = "sysmon"
 
 [tool.ruff]
 line-length = 120
