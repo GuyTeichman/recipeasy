@@ -5,7 +5,8 @@
 > Decisions made since: stack **A** (Python/FastAPI + SQLite + separate web front end), with a
 > React + TypeScript front end (#7) — see [ADR-0001](../adr/0001-python-backend-sqlite.md); hosting at home
 > ([ADR-0004](../adr/0004-home-hosting.md)), reached over HTTPS through Tailscale, from home or away
-> ([ADR-0005](../adr/0005-tailscale-https-remote-access.md)). The build phases below are tracked as umbrella
+> ([ADR-0005](../adr/0005-tailscale-https-remote-access.md)). The build phases
+> ([Open questions and build phases](13-open-questions-and-build-phases.md)) are tracked as umbrella
 > issues on GitHub, with one sub-issue per task.
 
 The design is split into one file per section (#373), listed here in order. Approved work that is not
