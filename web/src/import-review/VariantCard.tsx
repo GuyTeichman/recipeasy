@@ -330,7 +330,7 @@ function Question({
         {kind === 'line' ? (
           <>
             is the {isolated(after)} <strong>instead of</strong> the {isolated(before)}
-            {where !== null && <> {isolated(where)}</>}, or as well?
+            {where !== null && <> {where}</>}, or as well?
           </>
         ) : (
           <>

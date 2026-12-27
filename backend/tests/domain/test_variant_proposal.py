@@ -1148,3 +1148,13 @@ def test_steps_that_cannot_be_similar_are_not_compared_in_full(monkeypatch):
 
     assert [pairing.change for pairing in proposal.steps] == ['add'] * 30 + ['remove'] * 30
     assert (built, compared) == (30, 0)  # one matcher per draft step; no word is shared, so no pair needs more
+
+
+def test_two_changes_only_lines_of_one_variant_elsewhere_are_both_guesses():
+    # White in no group, dark in "Topping"; the draft lists "2 dark" and "3 dark", neither with a group (#471). Either
+    # may be the topping's, so neither pairing is certain, and the white one is never switched without a question.
+    three_dark = ganache(DARK) | {'quantity': 3, 'quantity_text': '3'}
+    proposal = proposal_for(draft([TWO_DARK, three_dark], []), whole=False, base=ganache_cake(None, 'Topping'))
+
+    paired = [(p.draft_line, p.certain) for p in proposal.lines if p.draft_line is not None]
+    assert paired == [(0, False), (1, False)]

@@ -730,7 +730,9 @@ class _Builder:
                 if any(_exact_key(self.blines[b]) == _exact_key(line) and _group(self.blines[b]) for b in free_b):
                     self.line_basis[d] = (False, 'ingredient')
         self._pair_across_groups(_exact_key, [d for d in free_d if self._any_group(d)])
-        self._pair_variant_elsewhere([d for d in self._free_lines()[1] if self._any_group(d)])
+        # Which lines were free before, so that a line just paired elsewhere still makes one in its group a guess.
+        before_b, before_d = self._free_lines()
+        self._pair_variant_elsewhere([d for d in before_d if self._any_group(d)])
         free_b, free_d = self._free_lines()
         for d in free_d:
             line = self.dlines[d]
@@ -741,7 +743,7 @@ class _Builder:
                 if b not in self.line_of_base and (_source_key(self.blines[b]), _group(self.blines[b])) == place
             ]
             if left:
-                self._pair_line(d, left[0], self._only_in_place(left[0], d, free_b, free_d), 'ingredient')
+                self._pair_line(d, left[0], self._only_in_place(left[0], d, before_b, before_d), 'ingredient')
         for key_of in (_exact_key, _source_key):
             self._pair_across_groups(key_of, self._free_lines()[1])
 
@@ -779,14 +781,17 @@ class _Builder:
         """A sub-recipe's line with no group, its variant in several of the base's groups: the first of them, a guess.
 
         Rather than a line of another variant in no group (#471): what the cook is asked is then whether it is one of
-        the lines it may well be, and the others are kept.
+        the lines it may well be, and the others are kept. Not when more draft lines of it are free than base lines:
+        one of them is then another line's, and which is left to the pairing by place.
         """
         for d in draft_lines:
             line = self.dlines[d]
             if not line.sub_recipe_id:
                 continue
-            bases = [b for b in self._free_lines()[0] if _exact_key(self.blines[b]) == _exact_key(line)]
-            if bases:
+            free_b, free_d = self._free_lines()
+            bases = [b for b in free_b if _exact_key(self.blines[b]) == _exact_key(line)]
+            drafts = [o for o in free_d if _exact_key(self.dlines[o]) == _exact_key(line)]
+            if bases and len(drafts) <= len(bases):
                 self._pair_line(d, bases[0], False, 'ingredient_other_group')
 
     def _line_slots(

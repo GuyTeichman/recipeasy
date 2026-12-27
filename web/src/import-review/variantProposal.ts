@@ -13,7 +13,8 @@ import type {
 import { amountInWords, preciseMeasure } from '../recipe-form/amountText';
 import { MAX_TITLE, minutes, sentence, titleProblem } from '../recipe-form/draft';
 import { recipeWithVariant } from '../recipe-form/lineLabel';
-import { nameKey } from '../recipe-form/names';
+import { isolated } from '../text';
+import { nameKey, recipeNameKey } from '../recipe-form/names';
 
 /**
  * Saving an import as a variant (#290): the server's proposal (#275) as the review shows it, the
@@ -197,12 +198,13 @@ export interface PairChoice {
  * one group: a recipe used in two of them is otherwise two lines alike (#471). Empty with one group.
  */
 function baseGroups(proposal: VariantProposalOut): Map<string, string> {
-  const key = (label: string | null) => (label ?? '').trim().toLowerCase();
-  if (new Set(proposal.base_lines.map((line) => key(line.group_label))).size < 2) return new Map();
+  // Groups compare as the server pairs them (`fold`): "Icing" and "ICING." are one.
+  const keys = proposal.base_lines.map((line) => recipeNameKey(line.group_label ?? ''));
+  if (new Set(keys).size < 2) return new Map();
   return new Map(
-    proposal.base_lines.map((line) => {
+    proposal.base_lines.map((line, i) => {
       const label = line.group_label?.trim();
-      return [line.id, label ? `in ${label}` : 'in no group'];
+      return [line.id, keys[i] && label ? `in ${isolated(label)}` : 'in no group'];
     }),
   );
 }
@@ -632,7 +634,7 @@ export interface PairQuestion {
   /** What the base has, and what the variant lists, in words. */
   before: string;
   after: string;
-  /** The base line's group ("in Icing"), when the base has more than one (#471). */
+  /** The base line's group ("in Icing", the name set apart), when the base has more than one (#471). */
   where: string | null;
   /** The base step's number. */
   stepNumber: number | null;

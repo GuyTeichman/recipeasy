@@ -712,7 +712,9 @@ describe('the questions a proposal leaves open (#378)', () => {
     expect(icing([null, 'Icing', 'Icing'])).toEqual(['in Icing']);
     expect(icing(['Icing', null, 'Icing'])).toEqual(['in no group']);
     // One group for all, named or not, tells no line apart.
-    expect(icing(['Icing', ' icing', 'Icing'])).toEqual([null]);
+    expect(icing(['Icing', ' ICING.', 'Icing'])).toEqual([null]);
+    // A right-to-left name is set apart from the words around it.
+    expect(icing([null, 'ציפוי', 'ציפוי'])).toEqual(['in \u2068ציפוי\u2069']);
   });
 
   it('keeps the question once answered, so that the answer can be changed', () => {
