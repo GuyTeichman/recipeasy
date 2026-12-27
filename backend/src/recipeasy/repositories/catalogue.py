@@ -94,7 +94,7 @@ def update_ingredient(conn: sqlite3.Connection, ingredient: Ingredient) -> Ingre
         conn.execute(
             'UPDATE ingredient SET name = ?, category_id = ?, density_g_per_ml = ?, density_source = ?, '
             'default_item_size = ?, leavening = ?, measured_as = ?, plural_name = ?, name_key = ?, '
-            "updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
+            f'updated_at = {db.NOW} WHERE id = ?',
             (*_ingredient_values(ingredient)[1:], name_key(ingredient.name), ingredient.id),
         )
         _insert_owned_rows(conn, ingredient)
@@ -389,8 +389,7 @@ def _move_contents(conn: sqlite3.Connection, category_id: str, name: str, move_t
             target = get_category(conn, move_to).name
             raise CycleError(f'cannot move the contents of {name!r} into {target!r}, which is inside it')
     conn.execute(
-        "UPDATE ingredient SET category_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') "
-        'WHERE category_id = ?',
+        f'UPDATE ingredient SET category_id = ?, updated_at = {db.NOW} WHERE category_id = ?',
         (move_to, category_id),
     )
     conn.execute('UPDATE ingredient_category SET parent_id = ? WHERE parent_id = ?', (move_to, category_id))

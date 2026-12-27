@@ -12,7 +12,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Query
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field
 
@@ -36,7 +36,7 @@ from recipeasy.domain.recipe_display import (
     ShownTranslation,
 )
 from recipeasy.domain.regions import RegionInference
-from recipeasy.domain.scaling import BadScaleError, FlagReason, ScalingError, targets_measured_weight
+from recipeasy.domain.scaling import BadScaleError, FlagReason, targets_measured_weight
 from recipeasy.domain.variant import Variant
 from recipeasy.repositories import recipes as repo
 from recipeasy.services import recipe_view as service
@@ -465,8 +465,8 @@ def build_view(
 
 @contextmanager
 def scale_errors_answered(where: Literal['query', 'body']) -> Iterator[None]:
-    """Answer 422 at the parameter, in `where`, for a scale that cannot be used, and 409 for a tree or an amount that
-    cannot be resolved, scaled or added up."""
+    """Answer 422 at the parameter, in `where`, for a scale that cannot be used. A tree or an amount that cannot be
+    resolved, scaled or added up is a 409, as every route answers a ScalingError (`api.errors`)."""
     try:
         yield
     except BadScaleError as error:
@@ -474,5 +474,3 @@ def scale_errors_answered(where: Literal['query', 'body']) -> Iterator[None]:
         raise RequestValidationError(
             [{'type': 'value_error', 'loc': (where, *error.loc), 'msg': error.message}]
         ) from error
-    except ScalingError as error:
-        raise HTTPException(status_code=409, detail=str(error)) from error

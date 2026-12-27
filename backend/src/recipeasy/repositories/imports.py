@@ -43,7 +43,6 @@ from recipeasy.repositories import recipe_photos as photos_repo
 from recipeasy.repositories import recipes as recipes_repo
 from recipeasy.repositories import variants as variants_repo
 
-_NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
 MAX_PROBLEM_CHARS = 1000
 
 
@@ -344,7 +343,7 @@ def attach_raw(conn: sqlite3.Connection, job_id: str, raw: str, problem: str) ->
 def record_model_outcome(conn: sqlite3.Connection, job_id: str, outcome: str) -> None:
     """Note that a model has read the job, and what that left (#45), so it is never sent twice by accident."""
     conn.execute(
-        f'UPDATE import_job SET model_outcome = ?, model_extracted_at = {_NOW}, updated_at = {_NOW} WHERE id = ?',
+        f'UPDATE import_job SET model_outcome = ?, model_extracted_at = {db.NOW}, updated_at = {db.NOW} WHERE id = ?',
         (outcome, job_id),
     )
 
@@ -416,7 +415,7 @@ def note_problem(conn: sqlite3.Connection, job_id: str, problem: str) -> None:
         elif before:
             problem = before
         conn.execute(
-            f'UPDATE import_job SET draft_problem = ?, updated_at = {_NOW} WHERE id = ?',
+            f'UPDATE import_job SET draft_problem = ?, updated_at = {db.NOW} WHERE id = ?',
             (problem, job_id),
         )
 
@@ -555,8 +554,8 @@ def _mark_saved(conn: sqlite3.Connection, job_id: str, recipe_id: str) -> None:
     # One statement: the CHECKs hold `saved` and `recipe_id` together and a saved job without a draft.
     cursor = conn.execute(
         f"UPDATE import_job SET status = 'saved', recipe_id = ?, draft = NULL, draft_version = NULL, "
-        f'draft_raw = NULL, draft_problem = NULL, photo = NULL, '
-        f"suggested_photo = NULL, suggested_photo_note = NULL, updated_at = {_NOW} WHERE id = ? AND status = 'review'",
+        f'draft_raw = NULL, draft_problem = NULL, photo = NULL, suggested_photo = NULL, suggested_photo_note = NULL, '
+        f"updated_at = {db.NOW} WHERE id = ? AND status = 'review'",
         (recipe_id, job_id),
     )
     if cursor.rowcount != 1:
@@ -676,7 +675,7 @@ def set_step_photos(conn: sqlite3.Connection, job_id: str, offers: Sequence[Step
             'INSERT INTO import_step_photo (id, import_job_id, path, best_guess) VALUES (?, ?, ?, ?)',
             [(photo_id, job_id, offer.path, int(offer.best_guess)) for photo_id, offer in taken],
         )
-        conn.execute(f'UPDATE import_job SET draft = ?, updated_at = {_NOW} WHERE id = ?', (text, job_id))
+        conn.execute(f'UPDATE import_job SET draft = ?, updated_at = {db.NOW} WHERE id = ?', (text, job_id))
         return unused
 
 
@@ -800,7 +799,7 @@ def _set_draft(
     problem: str | None,
 ) -> None:
     conn.execute(
-        f'UPDATE import_job SET draft = ?, draft_version = ?, draft_raw = ?, draft_problem = ?, updated_at = {_NOW} '
+        f'UPDATE import_job SET draft = ?, draft_version = ?, draft_raw = ?, draft_problem = ?, updated_at = {db.NOW} '
         'WHERE id = ?',
         (draft, version, raw, problem, job_id),
     )

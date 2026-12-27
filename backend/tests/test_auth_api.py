@@ -425,9 +425,8 @@ def test_with_no_accounts_nothing_needs_a_session(data_dir):
         assert (response.status_code, response.json()) == (401, UNKNOWN_BODY)
 
 
-def test_require_login_with_no_accounts_refuses_everything(data_dir, monkeypatch):
-    monkeypatch.setenv('RECIPEASY_REQUIRE_LOGIN', '1')
-    with https_client(create_app(data_dir=data_dir)) as client:
+def test_require_login_with_no_accounts_refuses_everything(data_dir):
+    with https_client(create_app(data_dir=data_dir, settings=Settings(require_login=True))) as client:
         assert client.get('/api/session').json() == {'auth_required': True, 'user': None, 'csrf_token': None}
         assert client.get('/api/recipes').status_code == 401
         assert client.post('/api/recipes', json={'title': 'Quince tart'}).status_code == 401

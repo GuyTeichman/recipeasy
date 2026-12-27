@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 from reader_fakes import OUT_OF_CREDITS, Pc
 
+from recipeasy.config import Settings
 from recipeasy.main import create_app
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.services.readers import Readers
@@ -29,9 +30,8 @@ def provider():
 
 
 @pytest.fixture
-def app(data_dir, monkeypatch, provider, pc):
-    monkeypatch.setenv('RECIPEASY_EXTRACT_PROVIDER', provider)
-    return create_app(data_dir=data_dir)
+def app(data_dir, provider, pc):
+    return create_app(data_dir=data_dir, settings=Settings(extract_provider=provider))
 
 
 @pytest.fixture
@@ -260,14 +260,14 @@ def test_an_unknown_reader_is_refused(client):
     assert choose(client, reader='other').status_code == 422
 
 
-def test_a_choice_holds_and_the_next_reading_follows_it(client, pc, data_dir):
+def test_a_choice_holds_and_the_next_reading_follows_it(client, pc, data_dir, provider):
     chosen = choose(client, 'ollama', image_model='invented:latest')
     assert chosen.status_code == 200, chosen.text
     first = chosen.json()['readers'][0]
     assert (first['provider'], first['model'], first['text_model']) == ('ollama', 'invented:latest', WORDS)
     client.post(f'/api/imports/{photo(client)}/extract', params={'reader': 'ollama'})
     assert pc.read_by == ['invented:latest']
-    with TestClient(create_app(data_dir=data_dir)) as restarted:
+    with TestClient(create_app(data_dir=data_dir, settings=Settings(extract_provider=provider))) as restarted:
         assert listed(restarted)[0]['model'] == 'invented:latest'
 
 
@@ -284,12 +284,11 @@ def test_a_change_leaves_the_rest_as_it_is_now(client):
     assert (claude['default'], local['model'], local['text_model']) == (True, 'invented:latest', 'invented:latest')
 
 
-def test_the_server_s_own_values_are_stored_as_no_choice(client, data_dir, monkeypatch):
+def test_the_server_s_own_values_are_stored_as_no_choice(client, data_dir):
     choose(client, 'ollama', image_model='invented:latest')
     choose(client, 'anthropic')  # back to what the server says
-    monkeypatch.setenv('RECIPEASY_EXTRACT_PROVIDER', 'ollama')
-    monkeypatch.setenv('RECIPEASY_OLLAMA_MODEL', 'another:7b')
-    with TestClient(create_app(data_dir=data_dir)) as later:
+    settings = Settings(extract_provider='ollama', ollama_model='another:7b')
+    with TestClient(create_app(data_dir=data_dir, settings=settings)) as later:
         assert (listed(later)[0]['provider'], listed(later)[0]['model']) == ('ollama', 'another:7b')
 
 

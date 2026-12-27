@@ -187,7 +187,7 @@ def settle(
     with db.transaction(conn):
         conn.execute(
             'UPDATE model_usage SET outcome = ?, input_tokens = ?, output_tokens = ?,'
-            " cost_microusd = coalesce(?, reserved_microusd), settled_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
+            f' cost_microusd = coalesce(?, reserved_microusd), settled_at = {db.NOW}'
             " WHERE id = ? AND outcome = 'pending'",
             (outcome, input_tokens, output_tokens, cost_microusd, usage_id),
         )
@@ -198,7 +198,7 @@ def settle_abandoned(conn: sqlite3.Connection) -> int:
     with db.transaction(conn):
         cursor = conn.execute(
             "UPDATE model_usage SET outcome = 'error', cost_microusd = reserved_microusd,"
-            " settled_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE outcome = 'pending'"
+            f" settled_at = {db.NOW} WHERE outcome = 'pending'"
         )
     return cursor.rowcount
 
