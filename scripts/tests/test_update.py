@@ -135,13 +135,15 @@ def restore():
     staging = Path(tempfile.mkdtemp(dir=args.data_dir.parent, prefix='.restoring-'))
     shutil.copytree(args.snapshot, staging, dirs_exist_ok=True, copy_function=shutil.copyfile)
     (staging / 'MANIFEST.json').unlink()
+    asides = (Path(f'{args.data_dir}.before-restore-{n}') for n in range(1, 99))
+    aside = next(path for path in asides if not path.exists())
     if os.environ.get('FAKE_RESTORE_CUT_SHORT'):  # as one that dies between its two renames
-        args.data_dir.rename(f'{args.data_dir}.before-restore-1')
+        args.data_dir.rename(aside)
         sys.exit('cut short')
     if args.data_dir.exists():
         if not args.replace:
             sys.exit('not empty')
-        args.data_dir.rename(f'{args.data_dir}.before-restore-1')
+        args.data_dir.rename(aside)
     staging.rename(args.data_dir)
     if sys.platform == 'win32':
         shut_out(args.data_dir)
@@ -792,13 +794,30 @@ def used_go_back_files(host: Host) -> list[Path]:
 
 def test_a_return_that_went_well_retires_its_file(host: Host) -> None:
     host.update(BROKEN)
-    assert_gone_back(host, *host.go_back(go_back_command(host)))
+    # Elsewhere, run by a path relative to where it is started from.
+    command = go_back_command(host, None if WINDOWS else host.go_back_file.relative_to(host.root))
+    assert_gone_back(host, *host.go_back(command))
     assert not host.go_back_file.exists()
     (used,) = used_go_back_files(host)
     assert f'Goes back from Recipeasy {BROKEN} to {OLD}' in used.read_text(encoding='utf-8-sig')
 
 
+def test_what_one_return_noted_does_not_change_the_next(host: Host) -> None:
+    host.update(BROKEN)
+    assert_gone_back(host, *host.go_back(go_back_command(host)))
+    code, said = host.update(BROKEN)
+    assert code == 1
+    assert host.schema == 2
+    assert SNAPSHOT not in host.go_back_file.read_text(encoding='utf-8-sig')  # a backup of its own
+    code, said = host.go_back(go_back_command(host))
+    assert 'restored by a run before' not in said
+    assert 'used up' not in said
+    assert_gone_back(host, code, said)
+    assert len(used_go_back_files(host)) == 2
+
+
 def test_going_back_again_after_the_restore_does_not_restore_again(host: Host) -> None:
+    before = access(host.data)
     host.update(BROKEN)
     host.extra = {'FAKE_SERVICE_FAIL': 'start'}
     code, said = host.go_back(go_back_command(host))
@@ -806,6 +825,11 @@ def test_going_back_again_after_the_restore_does_not_restore_again(host: Host) -
     assert 'Restored a backup of 0.1.0 with 0.1.0' in said
     assert f'Recipeasy {OLD} is installed with its data, but its ' in said
     assert host.schema == 1
+    if WINDOWS:  # as if cut short before the folder was given back: the run again gives it back all the same
+        me = f'{os.environ["USERDOMAIN"]}\\{os.environ["USERNAME"]}'
+        command = ['icacls', host.data, '/inheritance:r', '/grant:r', f'{me}:(OI)(CI)F']
+        subprocess.run(command, capture_output=True, check=True)
+        assert access(host.data) != before
     # Meanwhile the old version cleaned the backup up, and a recipe was saved.
     shutil.rmtree(host.backups / SNAPSHOT)
     (host.data / 'saved since').write_text('a recipe')
@@ -821,23 +845,52 @@ def test_going_back_again_after_the_restore_does_not_restore_again(host: Host) -
     assert host.schema == 1
     assert (host.data / 'saved since').read_text() == 'a recipe'
     assert '0.1.0 on 2' not in host.starts
+    assert access(host.data) == before
 
 
-def test_going_back_again_after_a_restore_cut_short_between_its_renames(host: Host) -> None:
+@pytest.mark.parametrize('linked', [False, True], ids=['', 'data-folder-is-a-link'])
+def test_going_back_again_after_a_restore_cut_short_between_its_renames(host: Host, linked: bool) -> None:
+    if linked:  # the folder is moved aside beside where the link leads, and that is the one to name
+        real = host.root / 'real data'
+        host.data.rename(real)
+        if WINDOWS:
+            import _winapi
+
+            _winapi.CreateJunction(str(real), str(host.data))
+        else:
+            host.data.symlink_to(real)
     host.update(BROKEN)
     host.extra = {'FAKE_RESTORE_CUT_SHORT': '1'}
     code, said = host.go_back(go_back_command(host))
-    aside = host.root / f'{host.data.name}.before-restore-1'
+    aside = host.root / f'{"real data" if linked else host.data.name}.before-restore-1'
     assert code == 1
     assert 'go-back: STOPPED: the restore' in said
     assert 'The data folder is as it was.' not in said
-    assert f'{host.data.name}.before-restore-1' in said
+    assert f'{aside.name}' in said
     assert not host.data.exists()
     host.extra = {}
     code, said = host.go_back(go_back_command(host))
-    assert f'{host.data.name}.before-restore-1' in said
+    assert 'a restore before was cut short' in said
+    assert f'{aside.name}' in said
     assert_gone_back(host, code, said)
     assert (aside / 'recipeasy.db').read_text() == '2'  # what the newer version left, kept beside it
+
+
+def test_an_old_folder_moved_aside_is_not_taken_for_a_restore_cut_short(host: Host) -> None:
+    (host.root / f'{host.data.name}.before-restore-0').mkdir()  # from a restore long ago
+    host.update(BROKEN)
+    host.data.rename(host.root / 'moved away by hand')
+    code, said = host.go_back(go_back_command(host))
+    assert 'cut short' not in said
+    assert f'{host.data} is not there' in said
+    assert_gone_back(host, code, said)
+
+
+@pytest.mark.skipif(not WINDOWS, reason='Task Scheduler alone may name its user by number')
+def test_a_user_whose_number_names_no_account_is_given_with_a_star(host: Host) -> None:
+    host.extra = {'FAKE_TASK_USER_SID': 'S-1-5-21-1-2-3-4242'}  # invented: no account has it
+    host.update(BROKEN)
+    assert "$user = '*S-1-5-21-1-2-3-4242'" in host.go_back_file.read_text(encoding='utf-8-sig')
 
 
 @pytest.mark.skipif(not WINDOWS, reason='Task Scheduler alone may name its user by number')

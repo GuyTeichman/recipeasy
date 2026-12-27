@@ -113,6 +113,8 @@ main() {
     state='Nothing was changed.' doing='git' finished=no restoring=no
     trap finish EXIT
     trap 'doing="interrupted ($doing)"; exit 130' HUP INT TERM
+    # Before the cd: it may have been started by a path relative to where it was.
+    self="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
     cd "$repo"
     local head installed=no restored='' answer status=0 expected=0 deadline used moved
     # A later update of the old version's may leave this file be: it names a backup that is no longer the one to use.
@@ -140,8 +142,13 @@ main() {
     elif [ -n "$restores" ]; then
         echo "The data in $data is replaced by the backup ${snapshot##*/} (the time is UTC)."
         echo "What was saved after it is not in it. The folder it replaces is kept beside it."
-        if [ ! -e "$data" ] && moved=$(aside); then
-            echo "$data is not there: a restore before was cut short, and the folder it replaced is $moved."
+        if [ ! -e "$data" ]; then
+            # Only a restore this file began says where the folder went: an older one moved aside may be another's.
+            if in_ledger "restoring=$snapshot" && moved=$(aside); then
+                echo "$data is not there: a restore before was cut short, and the folder it replaced is $moved."
+            else
+                echo "$data is not there: the backup is restored in its place."
+            fi
         fi
     fi
     if [ -n "$restores" ] && [ -z "$restored" ] && [ "$installed" = yes ] && systemctl is-enabled --quiet "$RECIPEASY_SERVICE"; then
@@ -171,9 +178,13 @@ main() {
         sudo systemctl disable --quiet --now "$RECIPEASY_SERVICE"
         state="Recipeasy $old is installed but STOPPED, and its service is off. The data folder is as it was."
         if [ -z "$restored" ]; then
+            doing="writing $ledger"
+            printf 'restoring=%s\n' "$snapshot" >>"$ledger"
             doing='the restore' restoring=yes
             backend/.venv/bin/recipeasy-restore "$snapshot" --data-dir "$data" --replace
             restoring=no
+            state="Recipeasy $old is installed but STOPPED, and its service is off. The backup is restored."
+            doing="writing $ledger"
             printf 'restored=%s\n' "$snapshot" >>"$ledger"
         fi
     fi
@@ -192,12 +203,16 @@ main() {
     finished=yes
     echo "Recipeasy $old is running again on port $port."
     # Retired: a later update by the old version's script, which may not replace it, must not leave it to be run again.
-    printf 'used=%s\n' "$snapshot" >>"$ledger" || true
+    local marked=yes
+    printf 'used=%s\n' "$snapshot" 2>/dev/null >>"$ledger" || { marked=no; echo "WARNING: $ledger could not be written."; }
     used="$repo/go-back.used-$(date -u +%Y%m%dT%H%M%SZ).sh"
-    if mv -- "${BASH_SOURCE[0]}" "$used"; then
+    if mv -- "$self" "$used"; then
         echo "This file has done its work: it is now ${used##*/}."
+        if [ "$marked" = no ]; then echo 'It is not marked as used, so delete it: it must not be run again.'; fi
+    elif [ "$marked" = yes ]; then
+        echo "WARNING: $self could not be renamed; it is marked as used, so it will not run again."
     else
-        echo "WARNING: ${BASH_SOURCE[0]} could not be renamed; it will not run again."
+        echo "WARNING: $self could not be renamed nor marked as used: delete it, it must not be run again."
     fi
 }
 

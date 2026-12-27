@@ -428,9 +428,12 @@ It says what it will do and asks first. It installs the previous version, restor
 the database (else your data stays as it is), and starts the server. What was saved after the backup isn't in it; the
 replaced data folder is kept beside the restored one, as `<folder>.before-restore-<time>`. It stops at the first failure
 and says what state the server is in; put the cause right and run it again. A run again goes on from where the last one
-stopped: once the backup is restored it is not restored a second time (it notes that in `go-back.state` beside it), so
-it no longer needs the backup, which the previous version may have cleaned up since; and if a restore was cut short
-after moving the data folder aside, it says where that folder went and restores into its place. It needs the internet
+stopped: once the backup is restored it is not restored a second time, so it no longer needs the backup, which the
+previous version may have cleaned up since; and if a restore was cut short after moving the data folder aside, it says
+where that folder went and restores into its place. What it got done is noted in `go-back.state` in the checkout, a
+few lines naming the backup (`restoring=`, `restored=`, `used=`); a later update's file names another backup, so its
+lines don't count for that one. Delete `go-back.state` halfway and a run again restores the backup again (after asking),
+undoing what was saved since. It needs the internet
 for the previous version's web app: while it can't reach GitHub, it changes nothing.
 
 Once the previous version is running again, the file has done its work: it is renamed `go-back.used-<time>.ps1` (`.sh`)

@@ -230,8 +230,13 @@ try {
     } elseif ($restores) {
         Write-Host "The data in $data is replaced by the backup $(Split-Path -Leaf $snapshot) (the time is UTC)."
         Write-Host 'What was saved after it is not in it. The folder it replaces is kept beside it.'
-        if (-not (Test-Path -LiteralPath $data) -and ($aside = Get-Aside)) {
-            Write-Host "$data is not there: a restore before was cut short, and the folder it replaced is $aside."
+        if (-not (Test-Path -LiteralPath $data)) {
+            # Only a restore this file began says where the folder went: an older one moved aside may be another's.
+            if ((Test-Ledger "restoring=$snapshot") -and ($aside = Get-Aside)) {
+                Write-Host "$data is not there: a restore before was cut short, and the folder it replaced is $aside."
+            } else {
+                Write-Host "$data is not there: the backup is restored in its place."
+            }
         }
     }
     if ($restores -and -not $restored -and $installed -and (Get-ScheduledTask -TaskName $taskName).Settings.Enabled) {
@@ -255,14 +260,17 @@ try {
         Stop-ScheduledTask -TaskName $taskName -ErrorAction Stop
         $state = "Recipeasy $old is installed but STOPPED, and its task is off. The data folder is as it was."
         foreach ($i in 1..15) { if (Test-Answering) { Start-Sleep -Seconds 1 } else { break } }
+        $isRestored = "Recipeasy $old is installed but STOPPED, and its task is off. The backup is restored, but the server may not be able to open it."
         if (-not $restored) {
+            Add-Ledger "restoring=$snapshot"
             $restoring = $true
             & backend\.venv\Scripts\recipeasy-restore.exe $snapshot --data-dir $data --replace
             Assert-Done 'the restore'
             $restoring = $false
+            $state = $isRestored
             Add-Ledger "restored=$snapshot"
         }
-        $state = "Recipeasy $old is installed but STOPPED, and its task is off. The backup is restored, but the server may not be able to open it."
+        $state = $isRestored
         icacls $data /setowner $user /T /C /Q | Out-Null
         Assert-Done "giving $data to $user"
         $folder = Get-Item -LiteralPath $data
@@ -282,13 +290,19 @@ try {
     $done = $true
     Write-Host "Recipeasy $old is running again on port $port."
     # Retired: a later update by the old version's script, which may not replace it, must not leave it to be run again.
-    Add-Ledger "used=$snapshot"
+    $marked = $true
+    try { Add-Ledger "used=$snapshot" } catch { $marked = $false; Write-Host "WARNING: $ledger could not be written ($_)." }
     $used = Join-Path $repo "go-back.used-$((Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ')).ps1"
     try {
         Move-Item -LiteralPath $PSCommandPath -Destination $used
         Write-Host "This file has done its work: it is now $(Split-Path -Leaf $used)."
+        if (-not $marked) { Write-Host 'It is not marked as used, so delete it: it must not be run again.' }
     } catch {
-        Write-Host "WARNING: $PSCommandPath could not be renamed ($_); it will not run again."
+        if ($marked) {
+            Write-Host "WARNING: $PSCommandPath could not be renamed ($_); it is marked as used, so it will not run again."
+        } else {
+            Write-Host "WARNING: $PSCommandPath could not be renamed ($_) nor marked as used: delete it, it must not be run again."
+        }
     }
 } catch {
     $why = "$_"
