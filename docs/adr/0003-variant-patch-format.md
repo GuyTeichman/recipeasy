@@ -141,7 +141,8 @@ function. Some deletes are refused (409, naming what still uses the thing):
   every operation into a reference or a place in the base, so a new operation or format version is caught there.
   A stored patch is read for its references one operation at a time (`patch.parse_leniently`): one this version
   cannot read hides nothing of the rest, and every id in it counts as a use for a delete and as an edge for the cycle
-  check, but asks for no amount the yield checks could test.)*
+  check. A yield, extra yield or measured weight change of a recipe or variant one of its ids names is refused
+  (UnreadableError, as a tag merge is): whether its amount still converts cannot be told.)*
 
 A sub-recipe's yield change that strands a patch's amount line is refused too, naming the variant, and so
 is removing the measured weight such a line's amount relies on. A

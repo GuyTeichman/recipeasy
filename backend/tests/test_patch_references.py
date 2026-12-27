@@ -15,7 +15,7 @@ import pytest
 from helpers import new_id
 
 from recipeasy.domain.catalogue import Ingredient
-from recipeasy.domain.errors import CycleError, InUseError
+from recipeasy.domain.errors import CycleError, InUseError, UnreadableError
 from recipeasy.domain.patch import parse_operations
 from recipeasy.domain.recipe import IngredientLine, Recipe
 from recipeasy.domain.variant import Variant
@@ -331,14 +331,69 @@ def test_a_weight_change_stranding_a_patch_switching_to_the_variant_names_it(con
     assert "variant 'Switched' of 'Bun'" in str(error.value)
 
 
-def test_a_yield_change_does_not_check_an_amount_in_a_patch_this_version_cannot_read(conn):
-    # The one answer #367 changed. The SQL read a newer format's operations as if they were v1's and refused this
-    # change for a v1-shaped line of 200 g. `patch_refs` reads only what this version can: a newer format's layout is
-    # unknown, so its amounts are not checked (the variant cannot be resolved here anyway), while its deletes stay
-    # refused (the tests above).
+def test_a_yield_change_of_a_recipe_a_patch_of_a_newer_format_names_is_refused(conn):
+    # The SQL read a newer format's operations as if they were v1's and refused this change for a v1-shaped line of
+    # 200 g. `patch_refs` reads only what this version can, so it cannot tell whether the amount still converts: any
+    # change to the yields is refused, as a tag merge is (the author's call on #519). The curd's yields are kept.
     curd = grams_curd(conn)
     sponge = create_recipe(conn, 'Sponge')
     future = create_variant(conn, sponge, 'Future')
     from_the_future(conn, future, add_line(quantity_text='200', quantity=200, unit='g', sub_recipe_id=curd.id))
-    saved = recipe_repo.update_recipe(conn, replace(curd, yield_quantity=4, yield_unit='pieces'), minted_ids=()).recipe
-    assert (saved.yield_quantity, saved.yield_unit) == (4, 'pieces')
+    with pytest.raises(UnreadableError) as error:
+        recipe_repo.update_recipe(conn, replace(curd, yield_quantity=1, yield_unit='kg'), minted_ids=())
+    assert str(error.value) == (
+        "recipe 'Lemon curd' may be used by variant 'Future' of 'Sponge', which this version cannot read"
+    )
+    assert (recipe_repo.get_recipe(conn, curd.id).yield_quantity, recipe_repo.get_recipe(conn, curd.id).yield_unit) == (
+        500,
+        'g',
+    )
+
+
+def test_a_yield_change_of_a_recipe_a_corrupt_v1_operation_names_is_refused(conn):
+    # One element misspells `sub_recipe_id`, so it cannot be read; the readable one beside it stays readable.
+    curd = grams_curd(conn)
+    sponge = create_recipe(conn, 'Sponge')
+    junk = create_variant(conn, sponge, 'Junk')
+    corrupt = add_line(quantity_text='200', quantity=200, unit='g', sub_recipe=curd.id)
+    conn.execute(
+        'UPDATE variant SET operations = ? WHERE id = ?',
+        (json.dumps([corrupt, {'op': 'set_meta', 'work_time_s': 60}]), junk.id),
+    )
+    with pytest.raises(UnreadableError) as error:
+        recipe_repo.update_recipe(conn, replace(curd, yield_quantity=4, yield_unit='pieces'), minted_ids=())
+    assert str(error.value) == (
+        "recipe 'Lemon curd' may be used by variant 'Junk' of 'Sponge', which this version cannot read"
+    )
+
+
+def test_a_yield_change_is_saved_when_the_unreadable_patches_name_another_recipe(conn):
+    curd, jam = grams_curd(conn), create_recipe(conn, 'Jam')
+    sponge = create_recipe(conn, 'Sponge')
+    future = create_variant(conn, sponge, 'Future')
+    from_the_future(conn, future, add_line(quantity=1, unit='x', sub_recipe_id=jam.id))
+    saved = recipe_repo.update_recipe(conn, replace(curd, yield_quantity=1, yield_unit='kg'), minted_ids=()).recipe
+    assert (saved.yield_quantity, saved.yield_unit) == (1, 'kg')
+
+
+def test_a_variant_weight_change_a_patch_of_a_newer_format_may_switch_to_is_refused(conn):
+    curd = create_recipe(conn, 'Lemon curd', yield_quantity=4, yield_unit='pieces', measured_weight_g=600)
+    weighed = variant_repo.create_variant(
+        conn,
+        Variant(
+            id=new_id(),
+            base_recipe_id=curd.id,
+            name='Weighed',
+            operations=parse_operations([{'op': 'set_meta', 'measured_weight_g': 400}], 1),
+        ),
+    )
+    line = replace(sub_line(curd.id, quantity=200, unit='g'), quantity_text='200')
+    bun = create_recipe(conn, 'Bun', [line])
+    future = create_variant(conn, bun, 'Future')
+    from_the_future(conn, future, switch(bun.lines[0].id, weighed.id))
+    heavier = parse_operations([{'op': 'set_meta', 'measured_weight_g': 500}], 1)
+    with pytest.raises(UnreadableError) as error:
+        variant_repo.update_variant(conn, replace(weighed, operations=heavier))
+    assert str(error.value) == (
+        "variant 'Weighed' of 'Lemon curd' may be used by variant 'Future' of 'Bun', which this version cannot read"
+    )
