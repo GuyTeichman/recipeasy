@@ -42,6 +42,8 @@ Design choices (see docs/design/design-doc.md, "Import pipeline" and "Units and 
   the more precise one, so it wins over a cup or spoon it contradicts ("1 cup (200 ml) cream"), and over one can, tub
   or other container ("1 can tomatoes (400 g)"); two cans are counted. All three are medium. A bracket saying one
   amount twice, "(14.6 oz / 423 g)", is read as its metric one.
+- How full a measure is (#384): "1 heaped tbsp sugar", "2 scant cups", and in Hebrew after the spoon, "1 כף גדושה סוכר",
+  is read as "1 tbsp sugar" would be, the word ("heaped", "גדושה") put first in the note so nothing written is lost.
 - "1 Recipe Chocolate Cake", "½ batch Ganache": a recipe or batch word is a free-text unit (medium), so the name
   is the other recipe's title, which a draft offers as a sub-recipe and never links.
 """
@@ -71,7 +73,10 @@ from recipeasy.domain.ranges import (
 from recipeasy.domain.units import UNITS, Dimension, Quantity, Unit, UnitError, convert, fold_accents, get_unit
 
 __all__ = [
+    'CONTAINER_WORDS',
+    'HEBREW_MEASURE_WORDS',
     'MAX_LINE_LENGTH',
+    'NOT_UNITS',
     'Confidence',
     'Customary',
     'ParseStatus',
@@ -253,6 +258,10 @@ _MULTIPLE_WORDS = frozenset({'recipe', 'recipes', 'batch', 'batches'})
 # Unit table aliases that are no unit at the start of a line: "1 egg" and "3 egg yolks" are a bare
 # count of the ingredient, and "6 whole cloves" the spice.
 _NOT_UNITS = frozenset({'egg', 'eggs', 'whole', 'item', 'items'})
+CONTAINER_WORDS = _CONTAINER_NAMES
+"""Words that hold or bundle an ingredient ("tins", "מיכל"): after a number, part of the amount."""
+NOT_UNITS = _NOT_UNITS
+"""Unit table aliases that are the ingredient after a number ("3 egg yolks", "6 whole cloves"), no unit."""
 # A one-letter T or t is the cook's shorthand for a tablespoon or a teaspoon, told apart only by case,
 # so it is matched by case (`SHORTHAND_UNITS`) and read at medium confidence: the two differ threefold.
 # Table units a recipe may mean something else by: a bare "oz" before a liquid is often fluid ounces,
@@ -349,6 +358,16 @@ _STEP_ARTICLES = frozenset({'the', 'את', 'ואת'})
 _ONE_LETTER_CUP = re.compile(r'(?<![^\W\d_])c\.?$', re.IGNORECASE)
 # Between two ways of saying one amount in a bracket: "(14.6 oz / 423 g)", "(1 lb or 450 g)".
 _SAME_AGAIN = re.compile(r'\s*(?:[/,=]|(?:or|או)(?![^\W_]))\s*', re.IGNORECASE)
+# How full a measure is (#384): "1 heaped tbsp", and in Hebrew after the spoon, "כף גדושה" (a heaped spoon), "כפיות
+# שטוחות" (level teaspoons). The amount is read past the word, which goes to the note so nothing written is lost. A
+# line still unread without it ("1 heaped tbsp", "1 heaped tbsp, sugar") stays unparsed, as "1 cup, packed sugar" does.
+_MEASURE_WORD = re.compile(r'\s*(heaped|heaping|level|rounded|scant|generous)\s+', re.IGNORECASE)
+HEBREW_MEASURE_WORDS = frozenset(
+    {'גדוש', 'גדושה', 'גדושים', 'גדושות', 'שטוח', 'שטוחה', 'שטוחים', 'שטוחות', 'מחוק', 'מחוקה', 'מחוקים', 'מחוקות'}
+)
+"""Hebrew words after a spoon or cup saying how full it is: heaped (גדוש), level (שטוח, מחוק), in each form."""
+_HEBREW_MEASURE_WORD = re.compile(rf'\s+({"|".join(sorted(HEBREW_MEASURE_WORDS, key=len, reverse=True))})(?=\s|$)')
+
 # Words that mark a line optional, alone in brackets or as a piece of the note: English and Hebrew.
 _OPTIONAL_WORDS = frozenset({'optional', 'לא חובה', 'אופציונלי', 'אופציונאלי', 'רשות'})
 # "X או Y": an alternative to the ingredient (#181), kept in the note.
@@ -400,12 +419,19 @@ class _Lead:
 class _Parser:
     """One parse of one stripped line, left to right: amount, item size, name, note."""
 
-    def __init__(self, line: str, customary: Customary | None) -> None:
+    def __init__(self, line: str, customary: Customary | None, *, measure_word_read: bool = False) -> None:
         self.line = line
         self.customary = customary
+        self.measure_word_read = measure_word_read  # one is read at most: "כף גדושה גדושה" keeps the second
 
     def parse(self) -> dict | None:
         """The parts of the line, or None when it cannot be read without a guess."""
+        if not self.measure_word_read and (measured := self._without_measure_word()) is not None:
+            line, word = measured
+            parts = _Parser(line, self.customary, measure_word_read=True).parse()
+            if parts is not None:
+                parts['prep_note'] = ', '.join(note for note in (word, parts['prep_note']) if note)
+            return parts
         if (container := self._one_container()) is not None:
             return container
         lead = self._lead()
@@ -451,6 +477,24 @@ class _Parser:
             # "מים או חלב": the name is one of two, so a match to it (and its diet tags) is for the cook to confirm.
             parts['confidence']['name'] = Confidence.MEDIUM
         return parts
+
+    def _without_measure_word(self) -> tuple[str, str] | None:
+        """The line without the word saying how full its measure is, and the word ("heaped"); None without one.
+
+        Only between an amount and a table unit ("1 heaped tbsp"), or right after a Hebrew spoon or cup ("כף גדושה").
+        """
+        line = self.line
+        number = leading_amount(line)
+        pos = 0 if number is None else number.end
+        if number is not None and (word := _MEASURE_WORD.match(line, pos)) is not None:
+            unit = self._unit(word.end())
+            if unit is not None and unit.unit is not None:
+                return f'{line[:pos]} {line[word.end() :]}', word.group(1)
+        unit = self._unit(pos)
+        if unit is not None and unit.unit is not None and unit.unit.system == 'il':
+            if (word := _HEBREW_MEASURE_WORD.match(line, unit.end)) is not None:
+                return line[: unit.end] + line[word.end() :], word.group(1)
+        return None
 
     def _lead(self) -> _Lead | None:
         """The amount and item size the line starts with; None when it starts with an amount it can't read."""

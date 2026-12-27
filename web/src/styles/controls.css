@@ -232,6 +232,7 @@
 }
 
 .recipe-form button:disabled,
+.recipe-form .new-ingredient-name button[aria-disabled='true'],
 .photo-editor button:disabled,
 .photo-not-saved button:disabled,
 .conflict-actions button:disabled,

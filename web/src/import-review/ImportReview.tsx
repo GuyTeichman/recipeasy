@@ -198,11 +198,12 @@ export function ImportReview({
   const baseInReview = isVariant && !baseGone && baseJob.data?.status !== 'saved';
   // Saved on the page of a base with its variants, not here.
   const grouped = isBase || baseInReview;
-  const aliases = useAliasOffers(review, known, {
-    importId: job.id,
-    draft: current,
-    kept: grouped,
-  });
+  const aliases = useAliasOffers(
+    review,
+    known,
+    { importId: job.id, draft: current, kept: grouped },
+    units,
+  );
   // A variant's save creates only the new tags asked for (#448), kept as its other choices are.
   const choices = useChoices()[job.id] ?? FRESH;
   const setTags = (change: (was: readonly string[]) => string[]) =>
@@ -451,26 +452,28 @@ export function ImportReview({
   const image = externalLink(job.draft?.image_url);
   return (
     <div ref={page} className="review-page">
-      <p className="back">
-        {back === null ? (
-          <Link to="/imports">All imports</Link>
-        ) : (
-          <Link to={back}>
-            {isBase
-              ? 'The recipe and its variants'
-              : `${isolated(base?.title ?? 'Its recipe')} and its variants`}
-          </Link>
-        )}
-      </p>
-      <div className="review-discard" inert={busy || photoBusy || restarting}>
-        <button
-          type="button"
-          className="link-button"
-          disabled={discarding}
-          onClick={() => void discard()}
-        >
-          {discarding ? 'Discarding…' : 'Discard import'}
-        </button>
+      <div className="review-top">
+        <p className="back">
+          {back === null ? (
+            <Link to="/imports">All imports</Link>
+          ) : (
+            <Link to={back}>
+              {isBase
+                ? 'The recipe and its variants'
+                : `${isolated(base?.title ?? 'Its recipe')} and its variants`}
+            </Link>
+          )}
+        </p>
+        <div className="review-discard" inert={busy || photoBusy || restarting}>
+          <button
+            type="button"
+            className="link-button"
+            disabled={discarding}
+            onClick={() => void discard()}
+          >
+            {discarding ? 'Discarding…' : 'Discard import'}
+          </button>
+        </div>
       </div>
       {discardError && (
         <p role="alert" className="inline-error">
