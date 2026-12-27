@@ -7,7 +7,9 @@ import { DraftsPage } from './drafts/DraftsPage';
 import { ErrorPage } from './ErrorPage';
 import { Layout } from './Layout';
 import { OfflineLock } from './offline/OfflineParts';
-import { CategoriesTagsPage } from './pages/CategoriesTagsPage';
+import { CategoryPage } from './catalogue/CategoryPage';
+import { TagPage } from './catalogue/TagPage';
+import { CategoriesTagsPage, ChooseOne } from './pages/CategoriesTagsPage';
 import { CombinedShoppingListPage } from './pages/CombinedShoppingListPage';
 import { ImportReviewPage } from './pages/ImportReviewPage';
 import { ImportStartPage } from './pages/ImportStartPage';
@@ -87,7 +89,17 @@ export const routes: RouteObject[] = [
           { path: 'ingredients', element: <IngredientListPage /> },
           { path: 'ingredients/new', element: editor(<NewIngredientPage />) },
           { path: 'ingredients/:ingredientId', element: editor(<EditIngredientPage />) },
-          { path: 'categories-and-tags', element: editor(<CategoriesTagsPage />) },
+          {
+            // The outline stays put while the tag or category page beside it changes (#499).
+            path: 'categories-and-tags',
+            element: editor(<CategoriesTagsPage />),
+            children: [
+              { index: true, element: <ChooseOne what="tag" /> },
+              { path: 'tags/:tagId', element: <TagPage /> },
+              { path: 'categories', element: <ChooseOne what="category" /> },
+              { path: 'categories/:categoryId', element: <CategoryPage /> },
+            ],
+          },
           { path: 'suggest-tags', element: editor(<SuggestTagsPage />) },
           { path: 'imports', element: editor(<ImportStartPage />) },
           { path: 'imports/:importId', element: editor(<ImportReviewPage />) },

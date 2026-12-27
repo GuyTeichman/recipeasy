@@ -72,6 +72,9 @@ h1 {
   margin: 0 0 0.5rem;
   font-size: 2rem;
   line-height: 1.2;
+  /* A long word in large text on a narrow screen breaks rather than widening the page. */
+  overflow-wrap: break-word;
+  hyphens: auto;
 }
 
 .muted {

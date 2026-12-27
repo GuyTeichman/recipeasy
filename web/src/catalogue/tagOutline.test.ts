@@ -2,10 +2,16 @@ import { describe, expect, it } from 'vitest';
 import type { TagNodeOut } from '../api/generated/recipeasy.schemas';
 import {
   deleteEffect,
+  firstPath,
   keepParentEdits,
+  keepPlaces,
   mergeEffect,
+  recipesUnder,
+  tagLevel,
   tagOutline,
   type TagPlace,
+  tagsInside,
+  usedTags,
 } from './tagOutline';
 
 const tag = (
@@ -201,5 +207,61 @@ describe('keepParentEdits', () => {
   it('drops an added tag that is gone, whether or not the stored parents changed', () => {
     expect(keepParentEdits([], ['gone'], [], all)).toEqual([]);
     expect(keepParentEdits(['a'], ['a', 'gone'], ['d'], all)).toEqual(['d']);
+  });
+});
+
+describe('the outline’s counts and filters (#499)', () => {
+  it('finds every tag inside a tag, however far down, each once', () => {
+    expect([...tagsInside('frost', TAGS)].sort()).toEqual(['butter', 'ganache', 'mbc', 'smbc']);
+    expect([...tagsInside('mer', TAGS)].sort()).toEqual(['mbc', 'smbc']);
+    expect(tagsInside('french', TAGS).size).toBe(0);
+  });
+
+  it('counts a tag as used when a recipe or variant uses it or a tag inside it', () => {
+    const used = usedTags(TAGS, [
+      { tag_id: 'smbc', recipes: 1, variants: 0 },
+      { tag_id: 'french', recipes: 0, variants: 1 },
+      { tag_id: 'cakes', recipes: 0, variants: 0 },
+    ]);
+    expect([...used].sort()).toEqual(['butter', 'french', 'frost', 'mbc', 'mer', 'smbc']);
+  });
+
+  it('counts each recipe once under every tag it is under', () => {
+    const counts = recipesUnder(
+      [
+        { tags: [{ id: 'smbc' }] },
+        { tags: [{ id: 'smbc' }, { id: 'mbc' }] },
+        { tags: [{ id: 'french' }] },
+      ],
+      TAGS,
+    );
+    expect(Object.fromEntries(counts)).toEqual({
+      smbc: 2,
+      mbc: 2,
+      butter: 2,
+      frost: 2,
+      mer: 2,
+      french: 1,
+    });
+  });
+
+  it('keeps only the places asked for, a tag inside a dropped one dropped with it', () => {
+    const kept = keepPlaces(tagOutline(TAGS), new Set(['cakes', 'frost', 'butter', 'smbc']));
+    expect(lines(kept)).toEqual(['Cakes', 'Frostings', '  Buttercreams']);
+  });
+
+  it('measures a tag’s level by its longest path from a top tag', () => {
+    expect(tagLevel('cakes', TAGS)).toBe(1);
+    expect(tagLevel('ganache', TAGS)).toBe(2);
+    // Frostings › Buttercreams › Meringue buttercreams, though it is also right under Meringues.
+    expect(tagLevel('mbc', TAGS)).toBe(3);
+    expect(tagLevel('smbc', TAGS)).toBe(4);
+  });
+
+  it('gives the tags above a tag where the outline first lists it, top first', () => {
+    expect(firstPath('smbc', TAGS)).toEqual(['mer', 'mbc']);
+    expect(firstPath('ganache', TAGS)).toEqual(['frost']);
+    expect(firstPath('cakes', TAGS)).toEqual([]);
+    expect(firstPath('french', TAGS)).toEqual([]);
   });
 });
