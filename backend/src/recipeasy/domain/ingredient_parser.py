@@ -71,7 +71,9 @@ from recipeasy.domain.ranges import (
 from recipeasy.domain.units import UNITS, Dimension, Quantity, Unit, UnitError, convert, fold_accents, get_unit
 
 __all__ = [
+    'CONTAINER_WORDS',
     'MAX_LINE_LENGTH',
+    'NOT_UNITS',
     'Confidence',
     'Customary',
     'ParseStatus',
@@ -253,6 +255,10 @@ _MULTIPLE_WORDS = frozenset({'recipe', 'recipes', 'batch', 'batches'})
 # Unit table aliases that are no unit at the start of a line: "1 egg" and "3 egg yolks" are a bare
 # count of the ingredient, and "6 whole cloves" the spice.
 _NOT_UNITS = frozenset({'egg', 'eggs', 'whole', 'item', 'items'})
+CONTAINER_WORDS = _CONTAINER_NAMES
+"""Words that hold or bundle an ingredient ("tins", "מיכל"): after a number, part of the amount."""
+NOT_UNITS = _NOT_UNITS
+"""Unit table aliases that are the ingredient after a number ("3 egg yolks", "6 whole cloves"), no unit."""
 # A one-letter T or t is the cook's shorthand for a tablespoon or a teaspoon, told apart only by case,
 # so it is matched by case (`SHORTHAND_UNITS`) and read at medium confidence: the two differ threefold.
 # Table units a recipe may mean something else by: a bare "oz" before a liquid is often fluid ounces,

@@ -20,7 +20,10 @@ decides:
 A tier that finds two or more ingredients matches none of them: they are offered as candidates instead. Below
 the tiers, ingredients whose names are merely similar (trigram Dice score at least 0.4) are offered as
 candidates with their score, best first: a suggestion, never a match. An unmatched name also proposes the name a
-new ingredient would get, for the cook to accept or change; nothing is ever created here.
+new ingredient would get, for the cook to accept or change; nothing is ever created here. The proposal leaves out how
+much the name says (#384): a bracketed amount anywhere, and a leading amount, unit, container or measure word ("heaped
+tbsp", "2 x 400 g tins of"). A unit's word with no amount before it is kept, as it may be the food's own ("gram flour",
+"pound cake"), but for a spoon's.
 
 Pure: the catalogue comes in as entries, and nothing here touches the database.
 """
@@ -33,8 +36,10 @@ from typing import Any
 
 from recipeasy.domain.draft import MAX_CANDIDATES, MAX_NAME
 from recipeasy.domain.inflection import hebrew_singulars, singulars
-from recipeasy.domain.ingredient_parser import Confidence
+from recipeasy.domain.ingredient_parser import CONTAINER_WORDS, NOT_UNITS, Confidence
 from recipeasy.domain.names import fold, name_key
+from recipeasy.domain.ranges import UNLISTED_ALIASES
+from recipeasy.domain.units import Dimension, Unit, UnitError, get_unit
 
 MIN_SCORE = 0.4
 
@@ -235,9 +240,75 @@ class IngredientIndex:
         return tuple(Candidate(i, round(score, 2)) for i, score in ranked[:MAX_CANDIDATES])
 
 
+# How much a name may still say, left by a line the parser could not read whole (#384). A bracket holding a number.
+_BRACKETED_AMOUNT = re.compile(r'\([^()]*\d[^()]*\)|\[[^\[\]]*\d[^\[\]]*\]')
+# A number, a range or a count of a size ("2", "1/2", "1½", "2-3", "2x400"), and a unit written onto it ("400g").
+_NUMBER = r'(?:\d+(?:[.,/\u2044]\d+)?[\u00bc-\u00be\u2150-\u215e]?|[\u00bc-\u00be\u2150-\u215e])'
+_AMOUNT_WORD = re.compile(rf'{_NUMBER}(?:[-\u2013x\u00d7]{_NUMBER})*[x\u00d7]?(?P<unit>[^\W\d_]\S*)?')
+# Words before a unit saying how full it is: an amount's only with a number or unit after them ("level best").
+_MEASURE_WORDS = frozenset('heaped heaping level rounded scant generous'.split())
+# The Hebrew ones come after the spoon ("כף גדושה", a heaped spoon), and are never a food's.
+_HEBREW_MEASURE_WORDS = frozenset({'גדושה', 'גדושות', 'שטוחה', 'שטוחות'})
+_SPOONS = frozenset({'us_tsp', 'us_tbsp', 'il_tsp', 'il_tbsp'})
+_UNIT_WORDS = 3  # the longest unit name ("us fl oz")
+
+
+def _unit_at(words: list[str], start: int) -> tuple[Unit, int] | None:
+    """The unit the words from `start` name, longest first, and how many words it takes."""
+    for count in range(min(_UNIT_WORDS, len(words) - start), 0, -1):
+        typed = ' '.join(words[start : start + count])
+        if typed in NOT_UNITS:
+            continue
+        try:
+            return get_unit(UNLISTED_ALIASES.get(typed, typed)), count
+        except UnitError:
+            continue
+    return None
+
+
+def _without_amount(words: list[str]) -> list[str]:
+    """The words after the amount a name starts with ("2 x 400 g tins of", "a heaped tbsp"), if it starts with one."""
+    plain = [word.lower().strip(',;:') for word in words]
+    cut, position, before = 0, 0, None  # what the last word read was: a number, a measure word, a unit
+    while position < len(plain):
+        word = plain[position]
+        if (amount := _AMOUNT_WORD.fullmatch(word)) is not None:
+            if re.match(r'0\d', word):  # a grade, not an amount: "00 flour"
+                break
+            tail = amount['unit']
+            if tail is not None and (tail in NOT_UNITS or _unit_at([tail], 0) is None):
+                break
+            position, before = position + 1, 'unit' if tail else 'number'
+        elif word in ('a', 'an', 'x', '\u00d7'):
+            position += 1  # an amount's only with one after it
+            continue
+        elif word in _MEASURE_WORDS:
+            position, before = position + 1, 'measure'
+            continue
+        elif word in _HEBREW_MEASURE_WORDS:
+            position += 1
+        elif word in ('of', 'של') and before in ('unit', 'container') and cut == position:
+            position += 1
+        elif word in CONTAINER_WORDS and before in ('number', 'unit'):
+            position, before = position + 1, 'container'
+        elif (found := _unit_at(plain, position)) is not None:
+            unit, count = found
+            after = plain[position + count] if position + count < len(plain) else None
+            measured = unit.dimension is not Dimension.COUNT and (
+                before == 'measure' or after in ('of', 'של') or unit.name in _SPOONS
+            )
+            if before != 'number' and not measured:
+                break
+            position, before = position + count, 'unit'
+        else:
+            break
+        cut = position
+    return words[cut:]
+
+
 def _proposed_name(name: str) -> str | None:
-    """The name a new ingredient would get: the name as written, without harmless modifiers, capitalised."""
-    words = name.split()
+    """The name a new ingredient would get: the name as written, without how much or harmless modifiers, capitalised."""
+    words = _without_amount(_BRACKETED_AMOUNT.sub(' ', name).split()) or name.split()
     kept = [word for word in words if not set(fold(word).split()) <= HARMLESS_MODIFIERS] or words
     proposal = ' '.join(kept).strip(' ,.;:-')
     # A letter can grow when capitalised ("ß" is "SS"): cut back to what a draft's name may hold.

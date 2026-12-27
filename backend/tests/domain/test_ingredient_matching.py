@@ -192,6 +192,58 @@ def test_an_unknown_name_proposes_a_new_ingredient_without_its_modifiers(index):
     assert index.match('chopped') == IngredientMatch(None, LOW, (), 'Chopped')  # nothing but modifiers
 
 
+@pytest.mark.parametrize(
+    ('name', 'proposed'),
+    [
+        # How much, left on the name by a line the parser could not read whole (#384): never part of a new name.
+        ('Heaped tbsp glimmer sugar', 'Glimmer sugar'),
+        ('heaping tablespoons glimmer sugar', 'Glimmer sugar'),
+        ('a heaped tablespoon of glimmer sugar', 'Glimmer sugar'),
+        ('1 rounded tsp zorble powder', 'Zorble powder'),
+        ('scant ½ cup zorble milk', 'Zorble milk'),
+        ('2 x 400 g tins of coconut milk', 'Coconut milk'),
+        ('2x400g tins coconut milk', 'Coconut milk'),
+        ('1 1/2 fl oz zorble syrup', 'Zorble syrup'),
+        ('200g zorble flakes', 'Zorble flakes'),
+        ('3 cloves black garlic', 'Black garlic'),
+        ('tbsp. glimmer sugar', 'Glimmer sugar'),  # a spoon is never a food's first word
+        # A bracketed amount, anywhere.
+        ('(400 g) coconut cream', 'Coconut cream'),
+        ('coconut cream (about 400 ml)', 'Coconut cream'),
+        ('zorble [2 cups] flour', 'Zorble flour'),
+        # Hebrew: "a heaped spoon of sugar", "level spoon", "2 cups of zorble flour".
+        ('כף גדושה זורבל', 'זורבל'),
+        ('גדושה זורבל', 'זורבל'),
+        ('כפית שטוחה זורבל', 'זורבל'),
+        ('2 כוסות של קמח זורבל', 'קמח זורבל'),
+    ],
+)
+def test_a_proposed_name_drops_how_much(index, name, proposed):
+    assert index.match(name).new_ingredient_name == proposed
+
+
+@pytest.mark.parametrize(
+    ('name', 'proposed'),
+    [
+        # A unit's word with no amount before it may be the food's own: gram flour, pound cake, cup cakes.
+        ('gram flour', 'Gram flour'),
+        ('pound cake crumbs', 'Pound cake crumbs'),
+        ('cup cakes', 'Cup cakes'),
+        ('00 flour', '00 flour'),  # a grade of flour, not an amount
+        ('5-spice zorble', '5-spice zorble'),
+        # A count that is the ingredient stays (3 egg yolks), and so does a bracket with no amount in it.
+        ('3 egg yolks', 'Egg yolks'),
+        ('6 whole zorbles', 'Whole zorbles'),
+        ('zorble (optional)', 'Zorble (optional)'),
+        # Nothing left once the amount is dropped: the name as written, as for nothing but modifiers.
+        ('2 tbsp', '2 tbsp'),
+        ('level best zorble sauce', 'Level best zorble sauce'),  # "level" without a measure after it
+    ],
+)
+def test_a_proposed_name_keeps_what_may_be_the_food(index, name, proposed):
+    assert index.match(name).new_ingredient_name == proposed
+
+
 @pytest.mark.parametrize('name', ['', '   ', '​', '!!', '"\'-'])
 def test_a_blank_name_matches_nothing_and_proposes_nothing(index, name):
     assert index.match(name) == IngredientMatch(None, LOW, (), None)
