@@ -1,5 +1,5 @@
-import { type FormEvent, type ReactNode, useId, useState } from 'react';
-import { useLocation } from 'react-router';
+import { type FormEvent, type ReactNode, useEffect, useId, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router';
 import { apiError } from '../api/errors';
 import { useChangePassword } from '../api/generated/recipeasy';
 import { SettingsRow } from '../pages/SettingsParts';
@@ -37,34 +37,70 @@ export function AccountSettings() {
   );
 }
 
-/** What a page passes on to Settings to have the Account row ask about unsent drafts at once. */
-export type ConfirmSignOut = { confirmSignOut: true };
+/**
+ * What the header's Sign out passes on to Settings when it stopped to ask: the Account row asks at
+ * once, about the drafts it found (null: they could not be read).
+ */
+export type ConfirmSignOut = { confirmSignOut: true; unsent: number | null };
 
 /** Who is signed in, and signing out, which first asks while this device holds unsent drafts. */
 function Account({ who }: { who: ReactNode }) {
-  const { signOut, busy, error, unsent } = useSignOutHere();
-  // Sent here by the header's Sign out while drafts wait to be uploaded: the question is asked at once.
-  const { state } = useLocation();
-  const [confirming, setConfirming] = useState(
-    () => (state as ConfirmSignOut | null)?.confirmSignOut === true,
-  );
+  const { signOut, busy, error, unsent, found, forget } = useSignOutHere();
+  const [confirming, setConfirming] = useState(false);
+  // Sent here by the header's Sign out, which found drafts not uploaded: the question is asked at
+  // once, also when the gear is used on Settings itself, each time it is.
+  const { state, key, pathname, search } = useLocation();
+  const navigate = useNavigate();
+  const sent =
+    (state as ConfirmSignOut | null)?.confirmSignOut === true ? (state as ConfirmSignOut) : null;
+  const [askedFor, setAskedFor] = useState<string | null>(null);
+  if (sent !== null && askedFor !== key) {
+    setAskedFor(key);
+    found(sent.unsent);
+    setConfirming(true);
+  }
+  // Asked once: a reload or Back does not ask again.
+  useEffect(() => {
+    if (sent !== null) void navigate(pathname + search, { replace: true, state: null });
+  }, [sent, navigate, pathname, search]);
 
-  // Only while there are drafts to warn about: they are read after the first render.
-  const asking = confirming && unsent > 0;
+  const ask = () =>
+    void signOut().then((outcome) => {
+      if (typeof outcome === 'object') setConfirming(true);
+    });
+  const cancel = () => {
+    setConfirming(false);
+    forget();
+  };
+
+  // Not while the drafts are still being read, nor once there are none after all.
+  const asking = confirming && unsent !== undefined && unsent !== 0;
+  const them = unsent === 1 ? 'it' : 'them';
   // Under the row, full width: the warning about unsent drafts, or why signing out failed.
   const more = asking ? (
     <div role="alert" className="inline-error sign-out-warning">
-      <p>
-        {unsent === 1 ? '1 draft on this device is' : `${unsent} drafts on this device are`} not
-        uploaded. Signing out deletes {unsent === 1 ? 'it' : 'them'} from this device, with the
-        offline copy. Upload {unsent === 1 ? 'it' : 'them'} from the Drafts page first to keep{' '}
-        {unsent === 1 ? 'it' : 'them'}.
-      </p>
+      {unsent === null ? (
+        <p>
+          The drafts on this device could not be read, so some may not be uploaded. Signing out
+          deletes them from this device, with the offline copy. Open the Drafts page first to check.
+        </p>
+      ) : (
+        <p>
+          {unsent === 1 ? '1 draft on this device is' : `${unsent} drafts on this device are`} not
+          uploaded. Signing out deletes {them} from this device, with the offline copy. Upload{' '}
+          {them} from the Drafts page first to keep {them}.
+        </p>
+      )}
       <p className="actions">
-        <button type="button" className="danger" disabled={busy} onClick={() => void signOut()}>
-          Sign out and delete {unsent === 1 ? 'it' : 'them'}
+        <button
+          type="button"
+          className="danger"
+          disabled={busy}
+          onClick={() => void signOut({ deleting: true })}
+        >
+          Sign out and delete {them}
         </button>
-        <button type="button" onClick={() => setConfirming(false)}>
+        <button type="button" onClick={cancel}>
           Cancel
         </button>
       </p>
@@ -88,11 +124,7 @@ function Account({ who }: { who: ReactNode }) {
       }
       control={
         asking ? undefined : (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => (unsent > 0 ? setConfirming(true) : void signOut())}
-          >
+          <button type="button" disabled={busy} onClick={ask}>
             {busy ? 'Signing out…' : 'Sign out'}
           </button>
         )

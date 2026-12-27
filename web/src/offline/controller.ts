@@ -196,15 +196,17 @@ export function offlineCopyKept(): boolean {
 }
 
 /**
- * The header menu's Save for offline (#388): refresh the copy now, whatever its age. True once it is
- * refreshed; false when it could not be (offline, the server gone mid-way, or no copy kept here).
+ * The header menu's Save for offline (#388): refresh the copy now, whatever its age. 'saved' once it
+ * is refreshed; 'full' when storage ran out, so some recipes or photos are missing (refreshed or
+ * not); 'failed' when it could not be (offline, the server gone mid-way, or no copy kept here).
  */
-export async function saveForOfflineNow(): Promise<boolean> {
-  if (active === null) return false;
+export async function saveForOfflineNow(): Promise<'saved' | 'full' | 'failed'> {
+  if (active === null) return 'failed';
   const before = getOfflineState().syncedAt;
   await active.refreshNow();
-  const after = getOfflineState().syncedAt;
-  return after !== null && after !== before;
+  const { syncedAt, storageFull } = getOfflineState();
+  if (storageFull) return 'full';
+  return syncedAt !== null && syncedAt !== before ? 'saved' : 'failed';
 }
 
 /** A change was saved to the server. */

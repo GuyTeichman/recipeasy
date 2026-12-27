@@ -47,8 +47,11 @@ export function SettingsMenu() {
   // A save for offline: on which page it was asked, and how it went (null while it runs).
   // The time the menu was last opened, which the copy's age is told from, without ticking.
   const [openedAt, setOpenedAt] = useState(Date.now);
-  const [save, setSave] = useState<{ on: string; ok: boolean | null } | null>(null);
-  const saving = save !== null && save.ok === null;
+  const [save, setSave] = useState<{
+    on: string;
+    outcome: 'saved' | 'full' | 'failed' | null;
+  } | null>(null);
+  const saving = save !== null && save.outcome === null;
   // Said on the page it was asked on.
   const said = save !== null && save.on === pathname ? save : null;
 
@@ -57,9 +60,8 @@ export function SettingsMenu() {
 
   const saveNow = async () => {
     const on = pathname;
-    setSave({ on, ok: null });
-    const ok = await saveForOfflineNow();
-    setSave({ on, ok });
+    setSave({ on, outcome: null });
+    setSave({ on, outcome: await saveForOfflineNow() });
   };
 
   const items: MenuItem[] = [{ key: 'settings', label: 'Settings', to: '/settings' }];
@@ -86,13 +88,13 @@ export function SettingsMenu() {
       disabled: offline || signOut.busy,
       hint: offline ? NEEDS_CONNECTION : undefined,
       onSelect: () => {
-        if (signOut.unsent > 0) {
-          const state: ConfirmSignOut = { confirmSignOut: true };
+        setSignedOutOn(pathname);
+        void signOut.signOut().then((outcome) => {
+          if (typeof outcome !== 'object') return;
+          // Settings' Account row asks about them, and signs out from there.
+          const state: ConfirmSignOut = { confirmSignOut: true, unsent: outcome.ask };
           void navigate('/settings', { state });
-        } else {
-          setSignedOutOn(pathname);
-          void signOut.signOut();
-        }
+        });
       },
     });
   }
@@ -111,11 +113,13 @@ export function SettingsMenu() {
       {/* Shown from the start of the save, so a screen reader hears its outcome come in. */}
       {said !== null && (
         <p role="status" className="menu-notice">
-          {said.ok === null
+          {said.outcome === null
             ? 'Saving for offline…'
-            : said.ok
+            : said.outcome === 'saved'
               ? 'Saved for offline.'
-              : 'Could not save for offline: check the connection, then try again.'}
+              : said.outcome === 'full'
+                ? 'Storage ran out, so some recipes or photos are not saved for offline.'
+                : 'Could not save for offline: check the connection, then try again.'}
         </p>
       )}
       {signOut.error !== null && signedOutOn === pathname && (

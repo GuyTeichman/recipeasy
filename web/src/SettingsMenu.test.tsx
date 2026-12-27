@@ -1,7 +1,8 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { getSession, resetSession, setSession, SIGNED_OUT } from './auth/session';
-import { freshDraft, putDraft } from './drafts/store';
+import { openDB } from 'idb';
+import { DRAFTS_DB, freshDraft, listDrafts, putDraft } from './drafts/store';
 import { reportReachable, resetConnection } from './offline/connection';
 import { startOffline, stopOffline } from './offline/controller';
 import { getOfflineState, OFFLINE_STATE_KEY, reloadOfflineState } from './offline/store';
@@ -21,6 +22,24 @@ afterEach(() => {
   localStorage.clear();
   reloadOfflineState();
 });
+
+function draft() {
+  return freshDraft({
+    id: 'd1',
+    kind: 'new',
+    recipeId: null,
+    baseRevision: null,
+    base: null,
+    form: emptyDraft(),
+  });
+}
+
+/** Store a draft as another tab does: in the same database, unheard of by this tab's lists. */
+async function writeBehindTheTab(value: ReturnType<typeof draft>) {
+  const db = await openDB(DRAFTS_DB);
+  await db.put('drafts', value);
+  db.close();
+}
 
 function openMenu() {
   const gear = screen.getByRole('button', { name: 'Settings' });
@@ -97,6 +116,37 @@ describe('the header’s gear', () => {
     expect(screen.getByRole('button', { name: 'Sign out and delete it' })).toBeInTheDocument();
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
     expect(getSession().user).toEqual(DANA);
+    // Asked once: a reload or Back does not ask again (#388).
+    expect(app.router.state.location.state).toBeNull();
+  });
+
+  it('reads the drafts afresh: one saved by another tab is warned about, never deleted unasked', async () => {
+    signedIn();
+    const calls = fakeApi({ 'GET /api/recipes': () => [200, []] });
+    const app = renderApp('/');
+    await screen.findByRole('button', { name: 'Settings' });
+    // Written behind this tab's back, as another tab's editor would: nothing here hears of it.
+    await act(() => writeBehindTheTab(draft()));
+    expect(screen.queryByRole('link', { name: /Drafts/ })).toBeNull();
+    openMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }));
+    await waitFor(() => expect(app.router.state.location.pathname).toBe('/settings'));
+    expect(await screen.findByText(/1 draft on this device is not uploaded/)).toBeInTheDocument();
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
+    expect(await listDrafts()).toHaveLength(1);
+  });
+
+  it('asks on Settings too, where the gear is opened over the Account row', async () => {
+    signedIn();
+    await putDraft(draft());
+    const calls = fakeApi({});
+    renderApp('/settings');
+    await screen.findByRole('link', { name: 'Drafts (1)' });
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
+    openMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }));
+    expect(await screen.findByText(/1 draft on this device is not uploaded/)).toBeInTheDocument();
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
   });
 
   it('cannot sign out offline: the line says it needs a connection', async () => {
@@ -144,6 +194,32 @@ describe('the header’s gear', () => {
     expect(await screen.findByText('Saved for offline.')).toBeInTheDocument();
     expect(asked).toContain('/api/recipes');
     expect(getOfflineState().syncedAt).toBe(now);
+  });
+
+  it('says so when storage ran out, rather than blaming the connection', async () => {
+    fakeApi({ 'GET /api/recipes': () => [200, []] });
+    const cache = new FakeCache();
+    startOffline({
+      fetch: async (url) =>
+        url === '/api/recipes' ? Response.json([]) : new Response('{}', { status: 404 }),
+      openCache: async () => cache.asCache(),
+      units: () => 'metric_weight',
+      now: Date.now,
+    });
+    renderApp('/');
+    await screen.findByRole('button', { name: 'Settings' });
+    await waitFor(() => expect(getOfflineState().syncedAt).not.toBeNull());
+    // The browser takes nothing more: the copy was cleared meanwhile, and has no room now.
+    cache.entries.clear();
+    cache.quota = 0;
+    openMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: /Save for offline/ }));
+    expect(
+      await screen.findByText(
+        'Storage ran out, so some recipes or photos are not saved for offline.',
+      ),
+    ).toBeInTheDocument();
+    expect(getOfflineState().storageFull).toBe(true);
   });
 
   it('cannot save for offline while offline', async () => {
