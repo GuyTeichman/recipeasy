@@ -36,8 +36,6 @@ from recipeasy.domain.variant import Variant
 from recipeasy.repositories import resolved, variants
 from recipeasy.starter_tags import BATCHES, StarterBatch
 
-_NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
-
 
 @dataclass(frozen=True, slots=True)
 class TagUsage:
@@ -329,7 +327,7 @@ def _store_operations(conn: sqlite3.Connection, variant: Variant, operations: tu
     if operations == variant.operations:
         return
     conn.execute(
-        f'UPDATE variant SET format_version = ?, operations = ?, updated_at = {_NOW} WHERE id = ?',
+        f'UPDATE variant SET format_version = ?, operations = ?, updated_at = {db.NOW} WHERE id = ?',
         (FORMAT_VERSION, json.dumps(dump_operations(operations)), variant.id),
     )
 

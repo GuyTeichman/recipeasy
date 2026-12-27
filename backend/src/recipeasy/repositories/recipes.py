@@ -79,10 +79,9 @@ _LINE_COLUMNS = (
     'prep_note',
 )
 _STEP_COLUMNS = ('text', 'duration_s', 'temperature', 'temperature_unit')
-_NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
 # What every write to a recipe's own data sets, in the same statement (#106); tags added in bulk (`add_type_tags`)
 # raise only the revision.
-STAMP = f'updated_at = {_NOW}, revision = revision + 1'
+STAMP = f'updated_at = {db.NOW}, revision = revision + 1'
 
 
 def get_recipe(conn: sqlite3.Connection, recipe_id: str) -> Recipe:
