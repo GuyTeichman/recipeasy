@@ -40,7 +40,7 @@ describe('the kitniyot setting (#339)', () => {
     expect(exclude.closest('label')).toHaveTextContent('Ashkenazi custom');
     // Rule 7: an unrecorded fact is never taken for "no kitniyot" (#477).
     expect(exclude.closest('label')).toHaveTextContent(
-      'An ingredient not yet recorded as kitniyot or not leaves the tag unknown, so the Passover filter leaves the recipe out.',
+      'An ingredient not yet recorded as kitniyot or not can leave the tag unknown, so the Passover filter leaves the recipe out.',
     );
     expect(allow.closest('label')).toHaveTextContent('Sephardi custom');
 
@@ -173,6 +173,35 @@ describe('the kitniyot setting (#339)', () => {
     await waitFor(() => expect(found.getByRole('status')).toBeEmptyDOMElement());
     await waitFor(() => expect(allow).toBeChecked());
     expect(found.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('keeps "Could not save" when a change back was dropped and the setting cannot be read (#477)', async () => {
+    // Allow is sent and reaches the server, its answer lost; Exclude, chosen back meanwhile, is never sent.
+    let reads = 0;
+    let sent = false;
+    let answer: (answer: Answer) => void = () => undefined;
+    const calls = fakeApi({
+      [`GET ${PATH}`]: () => (reads++ === 0 ? [200, { on: true }] : [500, { detail: 'boom' }]),
+      [`PUT ${PATH}`]: () => {
+        sent = true;
+        return new Promise<Answer>((resolve) => (answer = resolve));
+      },
+    });
+    renderApp('/settings');
+    const found = within(await section());
+    fireEvent.click(await found.findByRole('radio', { name: ALLOW }));
+    fireEvent.click(found.getByRole('radio', { name: EXCLUDE }));
+    await waitFor(() => expect(sent).toBe(true));
+    answer([502, { detail: 'Bad gateway' }]);
+    expect(await found.findByText(/could not save/i)).toBeVisible();
+    await waitFor(() =>
+      expect(
+        calls.filter((call) => call.method === 'GET' && call.path === PATH).length,
+      ).toBeGreaterThan(1),
+    );
+    await waitFor(() => expect(found.getByRole('status')).toBeEmptyDOMElement());
+    // Nothing read since says what the server holds: the error stays, beside the failed read's own.
+    expect(found.getByText(/could not save/i)).toHaveAttribute('role', 'alert');
   });
 
   it('clears "Could not save" once the setting is read again holding the choice (#477)', async () => {

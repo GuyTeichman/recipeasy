@@ -3,10 +3,12 @@ import { sayLate } from '../lateNotice';
 
 /**
  * What the server holds of a setting, so a failure it did not really have is not reported: the
- * stored value in the hook's own terms (`undefined` while unread), and how to read it again.
+ * stored value in the hook's own terms (`undefined` while unread), when it was last read (the
+ * query's `dataUpdatedAt`), and how to read it again.
  */
 export interface StoredSetting<T> {
   stored: T | undefined;
+  updatedAt: number;
   refetch: () => unknown;
 }
 
@@ -20,8 +22,9 @@ export interface StoredSetting<T> {
  * change (the readers) merges its fields.
  *
  * Given `check`, a failure reads the setting again: a save can reach the server and its answer be
- * lost on the way back. Once the server is seen to hold the cook's last choice, by that read or any
- * later one, the error is cleared, since nothing is left unsaved.
+ * lost on the way back. Once a read made after the failure shows the server holding the cook's last
+ * choice, the error is cleared, since nothing is left unsaved. What was read before cannot say so: a
+ * change back that was dropped would match it while the server holds the change sent.
  */
 export function useQueuedSave<T>(
   what: string,
@@ -33,13 +36,19 @@ export function useQueuedSave<T>(
   const [wanted, setWanted] = useState<{ value: T } | null>(null);
   const [saving, setSaving] = useState(false);
   // With the cook's last choice, which the failure may have left unsaved.
-  const [error, setError] = useState<{ failure: unknown; unsaved: T } | null>(null);
+  // and when the setting had last been read as it failed.
+  const [error, setError] = useState<{ failure: unknown; unsaved: T; readAt: number } | null>(null);
   // Refs, not state: a change made in the same tick as the last must see that a save is running.
   const running = useRef(false);
   const queued = useRef<{ value: T } | null>(null);
   // `wanted`, readable when the save ends.
   const latest = useRef<{ value: T } | null>(null);
   const here = useRef(true);
+  // `check.updatedAt`, readable when the save ends.
+  const readAt = useRef(check?.updatedAt ?? 0);
+  useEffect(() => {
+    readAt.current = check?.updatedAt ?? 0;
+  });
   useEffect(() => {
     here.current = true;
     return () => {
@@ -48,7 +57,12 @@ export function useQueuedSave<T>(
   }, []);
 
   // Set while rendering, as React allows for a component's own state: no render shows it stale.
-  if (error !== null && check?.stored !== undefined && Object.is(check.stored, error.unsaved)) {
+  if (
+    error !== null &&
+    check?.stored !== undefined &&
+    check.updatedAt > error.readAt &&
+    Object.is(check.stored, error.unsaved)
+  ) {
     setError(null);
   }
 
@@ -70,7 +84,7 @@ export function useQueuedSave<T>(
       const unsaved = latest.current === null ? first : latest.current.value;
       latest.current = null;
       setWanted(null);
-      setError({ failure, unsaved });
+      setError({ failure, unsaved, readAt: readAt.current });
       void check?.refetch();
       if (!here.current) {
         sayLate(

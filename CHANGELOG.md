@@ -17,7 +17,7 @@ All notable changes to this project are documented here. The format follows
 - A step's "Uses" list shows what the step uses, then the ingredients no step uses yet, with the rest under "Show the other N ingredients and M steps", each marked with the other steps it is used in (#484), in the recipe form too. A tick never moves a box, and a line with no ingredient picked is named by its own words, not "Line 6".
 
 ### Fixed
-- Settings no longer says "Could not save" beside a choice that was saved (#477): after a failed save it reads the setting again, and the message goes once the server is seen to hold your choice, as when a save reached the server but its answer was lost. A recipe's diet details read the tag guide afresh, so after the kitniyot setting changes on another device an unknown Kosher for Passover names the ingredient again. "Exclude kitniyot" now says that an ingredient not yet recorded as kitniyot or not leaves the tag unknown, so the Passover filter leaves the recipe out.
+- Settings no longer says "Could not save" beside a choice that was saved (#477): after a failed save it reads the setting again, and the message goes once that read shows the server holding your choice, as when a save reached the server but its answer was lost. A recipe's diet details read the tag guide afresh, so after the kitniyot setting changes on another device an unknown Kosher for Passover names the ingredient again. "Exclude kitniyot" now says that an ingredient not yet recorded as kitniyot or not can leave the tag unknown, so the Passover filter leaves the recipe out.
 
 ## [0.9.0] - 2026-12-26
 

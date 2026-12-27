@@ -1,4 +1,4 @@
-"""Change the kitniyot setting → recipe pages, search and its diet filter follow, without a reload (#339, #477).
+"""Change the kitniyot setting, here or on another device → recipe pages, search and its filter follow (#339, #477).
 
 The recipes are made through the API of ingredients from the seeded catalogue, whose recorded facts give, by hand:
 white rice is kitniyot and nothing else that matters at Passover; cake flour is wheat, so chametz; sugar and lemon
@@ -74,7 +74,7 @@ def test_changing_the_kitniyot_setting_reaches_recipe_pages_and_search(page: Pag
     choose('Allow kitniyot')
     open_recipe('Invented rice sweet')
     expect(passover).to_contain_text('Kosher for Passover*: yes')
-    # Read now, with Passover reading no kitniyot: the page and its tag guide are held in memory from here.
+    # Read now, with Passover reading no kitniyot: this app holds that tag guide from here.
     open_recipe('Invented millet porridge')
     expect(passover).to_contain_text('Kosher for Passover*: yes')
     open_passover_search()
@@ -85,10 +85,10 @@ def test_changing_the_kitniyot_setting_reaches_recipe_pages_and_search(page: Pag
         'Invented rice sweet',
     ]
 
-    choose('Exclude kitniyot')
-    # The porridge read before the change, first (the search page reads the tag guide afresh): unknown now, and
-    # the details name the millet's missing fact, never "its ingredients are not all listed" as a tag guide kept
-    # from before the change would say (#477).
+    # Another device excludes kitniyot again. Opened in this app, with no reload, the porridge is unknown, and
+    # its details name the millet's missing fact: the tag guide is read again, not kept from before (#477).
+    response = server.api.put('/api/settings/kitniyot', json={'on': True})
+    assert response.status_code == 200, response.text
     open_recipe('Invented millet porridge')
     expect(passover).to_contain_text('Kosher for Passover*: unknown')
     expect(page.locator('.diet-gaps')).to_have_text('Invented millet: kitniyot')

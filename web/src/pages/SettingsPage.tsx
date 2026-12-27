@@ -247,7 +247,7 @@ function KitchenRegion() {
     (choice: Choice) =>
       mutation.mutateAsync({ data: { region: choice === 'unset' ? null : choice } }),
     undefined,
-    { stored, refetch: query.refetch },
+    { stored, updatedAt: query.dataUpdatedAt, refetch: query.refetch },
   );
   const current = save.wanted !== null ? save.wanted.value : stored;
   return (
@@ -311,7 +311,7 @@ function TranslateImports() {
     'Translating imports',
     (on: boolean) => mutation.mutateAsync({ data: { on } }),
     undefined,
-    { stored: query.data?.on, refetch: query.refetch },
+    { stored: query.data?.on, updatedAt: query.dataUpdatedAt, refetch: query.refetch },
   );
   const on = save.wanted !== null ? save.wanted.value : query.data?.on;
   return (
