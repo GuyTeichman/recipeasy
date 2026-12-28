@@ -119,7 +119,7 @@ uv run pytest -n 8           # the whole suite on 8 parallel workers (pytest-xdi
 uv run pytest -n 8 --cov     # the same, with line coverage (no threshold; CI shows it per package in the job summary, #371)
 uv run pytest tests/integration   # just the golden paths (a few seconds)
 uv run ruff check . && uv run ruff format .
-uv run pyright               # type check: strict on recipeasy.domain, .db and .api, basic on the rest of src (#372, #542)
+uv run pyright               # type check: strict on recipeasy.domain, .db, .api and .repositories, basic on the rest (#372, #542)
 uv run pyright --pythonplatform Windows   # the same, reading the Windows-only branches (CI's `test (windows)`, #531)
 uv run recipeasy             # serve on http://127.0.0.1:8000
 uv tool install pre-commit   # once per machine: a persistent install (a uvx hook breaks on cache clean)
@@ -152,7 +152,8 @@ update scripts, on Linux and Windows) and `test (windows)` (pyright as Windows, 
 ## Style
 
 - Python: ruff, line length 120, single quotes, type hints on public functions, checked by pyright (strict in
-  `recipeasy.domain`, `.db` and `.api`). A `# pyright: ignore[rule]` names its rule and says why beside it.
+  `recipeasy.domain`, `.db`, `.api` and `.repositories`). A `# pyright: ignore[rule]` names its rule and says why
+  beside it.
 - TypeScript: strict, Prettier (single quotes, width 100), oxlint with the React hooks rules and
   jsx-a11y's recommended set as errors (a rule disabled on a line says why).
 - Comment the *why*; give public functions a one-line docstring.
