@@ -58,6 +58,8 @@ export function Original({
             Could not load the original’s text.
           </p>
         ) : readable.trim() !== '' ? (
+          // Focusable, so the keyboard can scroll a long original (WCAG 2.1.1), as the flow chart.
+          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
           <pre className="original-text" dir="auto" tabIndex={0} aria-label="The original’s text">
             {found === null ? (
               readable
@@ -80,7 +82,7 @@ export function Original({
           </a>
         </p>
       ) : (
-        <img className="original-photo" src={job.original_url} alt="The original photo" />
+        <img className="original-photo" src={job.original_url} alt="The original" />
       )}
       {image && (
         <p className="muted small">

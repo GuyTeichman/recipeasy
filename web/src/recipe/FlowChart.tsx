@@ -73,7 +73,8 @@ export function FlowChart({
         Ingredients down the side; each step spans the ingredients it combines, and the steps after
         it sit to its right.
       </p>
-      {/* Focusable, so the keyboard can scroll it sideways on a narrow screen. */}
+      {/* Focusable, so the keyboard can scroll it sideways on a narrow screen (WCAG 2.1.1). */}
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
       <div className="flow-scroll" tabIndex={0} role="group" aria-label="Scrollable chart">
         <table className="flow-chart" aria-labelledby={headingId} aria-describedby={describedId}>
           <thead>

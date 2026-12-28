@@ -43,7 +43,8 @@ export function RecipePhoto({
   if (shown === null) return null;
   return (
     <figure className="recipe-photo">
-      <img src={shown} alt={`Photo of ${title}`} width={800} height={600} onError={fail} />
+      {/* The title alone: a screen reader already says it is an image. */}
+      <img src={shown} alt={title} width={800} height={600} onError={fail} />
       {caption !== undefined && <figcaption className="muted">{caption}</figcaption>}
     </figure>
   );
@@ -66,6 +67,8 @@ export function RecipePhotoButton({
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   if (shown === null) return null;
+  // The dialog and the button say it is a photo; the image itself only whose, as a screen reader
+  // already says it is an image.
   const name = `Photo of ${title}`;
   return (
     <>
@@ -76,13 +79,13 @@ export function RecipePhotoButton({
         aria-label={`Enlarge: ${name}${caption === null ? '' : ` (${caption})`}`}
         onClick={() => setOpen(true)}
       >
-        <img src={shown} alt={name} width={76} height={76} onError={fail} />
+        <img src={shown} alt={title} width={76} height={76} onError={fail} />
       </button>
       {open && (
         <Lightbox
           url={shown}
           label={name}
-          alt={name}
+          alt={title}
           caption={caption}
           opener={button}
           onClose={() => setOpen(false)}

@@ -75,7 +75,14 @@ export function Sheet({
     };
   }, []);
   return createPortal(
-    <div className="sheet-backdrop" onClick={onClose}>
+    // A tap outside the sheet closes it, for a mouse or a finger; the keyboard has Escape and the
+    // close button, so the backdrop needs no keys or role of its own.
+    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
+    <div
+      className="sheet-backdrop"
+      // A tap inside the sheet is not a tap outside.
+      onClick={(event) => event.target === event.currentTarget && onClose()}
+    >
       <div
         ref={sheet}
         role="dialog"
@@ -83,7 +90,6 @@ export function Sheet({
         aria-label={labelledBy === undefined ? label : undefined}
         aria-labelledby={labelledBy}
         className={['sheet', className].filter(Boolean).join(' ')}
-        onClick={(event) => event.stopPropagation()}
       >
         <button ref={closeButton} type="button" className="sheet-close" onClick={onClose}>
           {closeLabel}

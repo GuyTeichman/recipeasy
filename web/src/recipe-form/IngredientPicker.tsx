@@ -308,6 +308,8 @@ export function IngredientPicker({
           onMouseDown={(event) => event.preventDefault()}
         >
           {items.map((item, index) => (
+            // The keys work from the box (aria-activedescendant), where the focus stays: an option is only clicked.
+            // oxlint-disable-next-line jsx-a11y/click-events-have-key-events
             <li
               key={`${item.kind}-${item.id}-${item.variantId ?? ''}`}
               id={optionId(index)}
@@ -343,6 +345,8 @@ export function IngredientPicker({
             </li>
           ))}
           {!exact && (
+            // The keys work from the box (aria-activedescendant), where the focus stays: an option is only clicked.
+            // oxlint-disable-next-line jsx-a11y/click-events-have-key-events
             <li
               id={optionId(items.length)}
               role="option"
