@@ -438,7 +438,11 @@ class ImportSaveStep(StepIn):
 class ImportSaveIn(RecipeIn):
     """A reviewed import to save: a new recipe, its steps naming the import's photos on them."""
 
-    steps: list[ImportSaveStep] = Field(default_factory=list[ImportSaveStep])  # pyright: ignore[reportIncompatibleVariableOverride]
+    # Narrows RecipeIn.steps: an invariant override to pyright (reportIncompatibleVariableOverride), sound for Pydantic,
+    # which validates each model class on its own.
+    steps: list[ImportSaveStep] = Field(  # pyright: ignore[reportIncompatibleVariableOverride]
+        default_factory=list[ImportSaveStep]
+    )
     updated_at: str | None = Field(
         default=None, description="The import's `updated_at` as it was reviewed; a draft stored since is a 409"
     )
