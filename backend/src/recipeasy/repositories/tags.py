@@ -11,8 +11,8 @@ again and put the recipe back on it. Each of them therefore raises the revision 
 tag, so that save is refused; `updated_at` stays, as nothing else of the recipe changed. A patch names a tag by id,
 and one that is gone is refused.
 
-Every change rebuilds the resolved rows in the same transaction (`resolved.rebuild_all`): they hold each row's final
-tag set and its tag names as search text.
+Every change is a library write (`library_writes`) that rebuilds every resolved row in the same transaction: they hold
+each row's final tag set and its tag names as search text.
 
 Type tags form a hierarchy (#272, `domain.tag_hierarchy`): `tag_parent` links a tag to its parents. A save checks the
 hierarchy's rules; a delete puts the tag's children under its parents, a merge moves its links onto the kept tag, and
@@ -33,7 +33,7 @@ from recipeasy.domain.names import name_key
 from recipeasy.domain.patch import FORMAT_VERSION, AddTag, Operation, RemoveTag, dump_operations, patch_refs
 from recipeasy.domain.tag_hierarchy import DroppedLink, check_kind, check_parents, merge_links, reattach_children
 from recipeasy.domain.variant import Variant
-from recipeasy.repositories import resolved, variants
+from recipeasy.repositories import library_writes, variants
 from recipeasy.starter_tags import BATCHES, StarterBatch
 
 
@@ -90,19 +90,25 @@ def check_tags(conn: sqlite3.Connection, tags: tuple[Tag, ...]) -> None:
 def store_tag(conn: sqlite3.Connection, tag: Tag) -> str:
     """The id of the stored tag with this name key, storing `tag` first if there is none."""
     key = name_key(tag.name)
-    row = conn.execute('SELECT id FROM tag WHERE name_key = ?', (key,)).fetchone()
-    if row is not None:
-        return row['id']
-    conn.execute('INSERT INTO tag (id, name, name_key, kind) VALUES (?, ?, ?, ?)', (tag.id, tag.name, key, tag.kind))
-    return tag.id
+    with library_writes.library_write(conn) as write:
+        write.no_rows()  # a new tag is on no recipe yet: the save putting it on one says so
+        row = conn.execute('SELECT id FROM tag WHERE name_key = ?', (key,)).fetchone()
+        if row is not None:
+            return row['id']
+        conn.execute(
+            'INSERT INTO tag (id, name, name_key, kind) VALUES (?, ?, ?, ?)', (tag.id, tag.name, key, tag.kind)
+        )
+        return tag.id
 
 
 def restore_tags(conn: sqlite3.Connection, tags: Iterable[Tag]) -> None:
     """Store manual tags from an export with their ids; the caller checked their name keys are distinct."""
-    conn.executemany(
-        'INSERT INTO tag (id, name, name_key, kind) VALUES (?, ?, ?, ?)',
-        [(tag.id, tag.name, name_key(tag.name), tag.kind) for tag in tags],
-    )
+    with library_writes.library_write(conn) as write:
+        write.everything()
+        conn.executemany(
+            'INSERT INTO tag (id, name, name_key, kind) VALUES (?, ?, ?, ?)',
+            [(tag.id, tag.name, name_key(tag.name), tag.kind) for tag in tags],
+        )
 
 
 def usage(conn: sqlite3.Connection) -> list[TagUsage]:
@@ -153,7 +159,8 @@ def update_tag(conn: sqlite3.Connection, tag: Tag, parents: Sequence[str] | None
     NameTakenError if another tag has the name (merge instead); InvalidFieldError at `parents` or `kind` for a
     hierarchy rule the change would break (`domain.tag_hierarchy`).
     """
-    with db.transaction(conn):
+    with library_writes.library_write(conn) as write:
+        write.everything()
         stored = get_tag(conn, tag.id)
         key = name_key(tag.name)
         if not key:
@@ -173,7 +180,6 @@ def update_tag(conn: sqlite3.Connection, tag: Tag, parents: Sequence[str] | None
         if parents is not None:
             conn.execute('DELETE FROM tag_parent WHERE tag_id = ?', (tag.id,))
             restore_links(conn, {tag.id: parents})
-        resolved.rebuild_all(conn)
     return get_tag(conn, tag.id)
 
 
@@ -184,7 +190,8 @@ def merge_tag(conn: sqlite3.Connection, tag_id: str, into_id: str) -> tuple[Tag,
     `into` if it is the same tag or no tag; UnreadableError if a variant this version cannot read may use the tag;
     LimitReachedError if the links would break a cap of the hierarchy.
     """
-    with db.transaction(conn):
+    with library_writes.library_write(conn) as write:
+        write.everything()
         merged = get_tag(conn, tag_id)
         if into_id == tag_id:
             raise InvalidFieldError(('into',), 'a tag cannot be merged into itself')
@@ -208,7 +215,6 @@ def merge_tag(conn: sqlite3.Connection, tag_id: str, into_id: str) -> tuple[Tag,
         )
         conn.execute('DELETE FROM tag WHERE id = ?', (tag_id,))  # its recipe_tag rows go with it (ON DELETE CASCADE)
         _replace_links(conn, merged_links)
-        resolved.rebuild_all(conn)
     return get_tag(conn, into_id), dropped
 
 
@@ -217,14 +223,14 @@ def delete_tag(conn: sqlite3.Connection, tag_id: str) -> None:
 
     UnreadableError as `merge_tag` says; LimitReachedError if a child would pass the hierarchy's cap on parents.
     """
-    with db.transaction(conn):
+    with library_writes.library_write(conn) as write:
+        write.everything()
         _refuse_unreadable_users(conn, get_tag(conn, tag_id))
         reattached = reattach_children(links(conn), tag_id, _all_tags(conn))
         _drop_from_patches(conn, tag_id)
         _raise_revisions(conn, tag_id)
         conn.execute('DELETE FROM tag WHERE id = ?', (tag_id,))
         _replace_links(conn, reattached)
-        resolved.rebuild_all(conn)
 
 
 def seed_starter_tags(conn: sqlite3.Connection, batch: StarterBatch) -> None:
@@ -236,7 +242,8 @@ def seed_starter_tags(conn: sqlite3.Connection, batch: StarterBatch) -> None:
     allow it, else that tag goes without the parent. Run again, it adds nothing: every starter tag is then there by
     id, or skipped. For the import's seed catch-up.
     """
-    with db.transaction(conn):
+    with library_writes.library_write(conn) as write:
+        write.no_rows()  # new tags, on no recipe
         added: set[str] = set()
         for entry in batch.tags:
             key = name_key(entry.name)

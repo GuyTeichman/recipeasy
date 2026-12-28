@@ -24,6 +24,7 @@ from recipeasy.domain.recipe import IngredientLine, Recipe
 from recipeasy.domain.variant import Variant
 from recipeasy.repositories import catalogue
 from recipeasy.repositories import recipes as recipe_repo
+from recipeasy.repositories import tags as tags_repo
 from recipeasy.repositories import variants as repo
 
 
@@ -52,31 +53,41 @@ def sponge(conn) -> Recipe:
 # ---- create and read ----
 
 
-def test_created_variant_reads_back_with_every_field(conn, sponge):
-    line_id, tag_id = new_id(), new_id()
+def lined_sponge(conn) -> tuple[Recipe, str]:
+    """A sponge with one line, of an invented flour; and that line's id."""
+    flour = catalogue.create_ingredient(conn, Ingredient(new_id(), 'Invented sponge flour'))
+    line = IngredientLine(id=new_id(), position=0, quantity=200, unit='g', ingredient_id=flour.id)
+    return recipe_repo.create_recipe(
+        conn, Recipe(id=new_id(), title='Lined sponge', lines=(line,)), minted_ids={line.id}
+    ), line.id
+
+
+def test_created_variant_reads_back_with_every_field(conn):
+    base, line_id = lined_sponge(conn)
+    tag = tags_repo.ensure_tag(conn, 'Invented chocolate', 'other')
     ops = (
-        RemoveLine(op='remove_line', line_id=line_id),
         RescaleLine(op='rescale_line', line_id=line_id, factor=1.5),
+        RemoveLine(op='remove_line', line_id=line_id),
         SetMeta(op='set_meta', total_time_s=None),
-        AddTag(op='add_tag', tag_id=tag_id),
+        AddTag(op='add_tag', tag_id=tag.id),
     )
-    created = create_variant(conn, sponge, '  Chocolate ', ops)
+    created = create_variant(conn, base, '  Chocolate ', ops)
     assert (created.base_recipe_id, created.name, created.operations, created.status) == (
-        sponge.id,
+        base.id,
         '  Chocolate ',  # stored as given; compared by name key
         ops,
-        'needs_review',  # the sponge has no such line: its operations are stale from the start (#29)
+        'ok',  # every operation applies, in order, to the base (#29); one that does not is refused (#366)
     )
     assert created.created_at is not None
     assert created.updated_at is not None
     assert repo.get_variant(conn, created.id) == created
 
 
-def test_operations_are_stored_as_format_version_1_json_with_only_the_given_fields(conn, sponge):
-    line_id = new_id()
+def test_operations_are_stored_as_format_version_1_json_with_only_the_given_fields(conn):
+    base, line_id = lined_sponge(conn)
     created = create_variant(
         conn,
-        sponge,
+        base,
         operations=(RemoveLine(op='remove_line', line_id=line_id), SetMeta(op='set_meta', total_time_s=None)),
     )
     row = conn.execute('SELECT format_version, operations FROM variant WHERE id = ?', (created.id,)).fetchone()
@@ -175,18 +186,23 @@ def test_a_name_taken_on_the_same_base_is_refused_and_free_on_another(conn, spon
 # ---- update ----
 
 
-def test_update_changes_name_operations_and_status(conn, sponge):
-    created = create_variant(conn, sponge)
+def test_update_changes_name_operations_and_status(conn):
+    base, line_id = lined_sponge(conn)
+    created = create_variant(conn, base, operations=(RemoveLine(op='remove_line', line_id=line_id),))
+    # The base loses the line the patch removes: the variant needs review (#29).
+    recipe_repo.update_recipe(conn, replace(base, lines=()), minted_ids=())
+    assert repo.get_variant(conn, created.id).status == 'needs_review'
+    stale = repo.get_variant(conn, created.id)
     # Backdated, so the bump shows even within one millisecond.
     conn.execute("UPDATE variant SET updated_at = '2000-01-01T00:00:00.000Z' WHERE id = ?", (created.id,))
-    ops = (RemoveLine(op='remove_line', line_id=new_id()),)
-    # The status follows the patch, whose new operation targets a line the sponge lacks (#29).
-    updated = repo.update_variant(conn, replace(created, name='Dark chocolate', operations=ops))
+    ops = (SetMeta(op='set_meta', total_time_s=None),)
+    # The status follows the patch, whose stale operation the cook replaced with one that applies.
+    updated = repo.update_variant(conn, replace(stale, name='Dark chocolate', operations=ops))
     assert (updated.name, updated.operations, updated.status, updated.base_recipe_id) == (
         'Dark chocolate',
         ops,
-        'needs_review',
-        sponge.id,
+        'ok',
+        base.id,
     )
     assert updated.created_at == created.created_at
     assert updated.updated_at > '2000-01-01T00:00:00.000Z'

@@ -6,6 +6,7 @@ variant, edit a base) on a really migrated database, using an invented layer cak
 """
 
 import json
+from collections.abc import Callable
 from dataclasses import replace
 
 import pytest
@@ -267,16 +268,33 @@ def test_rebuilding_twice_gives_the_same_rows(conn, bakery):
     assert conn.execute('SELECT build_version FROM resolved_meta').fetchone()[0] == resolved.BUILD_VERSION
 
 
-@pytest.mark.parametrize('action', ['update', 'delete'])
-def test_every_ingredient_save_rebuilds_the_rows(conn, bakery, action):
-    conn.execute('DELETE FROM resolved_recipe')
-    if action == 'update':
-        catalogue.update_ingredient(conn, replace(bakery.icing, aliases=('Confectioners sugar dust',)))
-    else:
-        quince = catalogue.create_ingredient(conn, Ingredient(new_id(), 'Quince'))
-        conn.execute('DELETE FROM resolved_recipe')
-        catalogue.delete_ingredient(conn, quince.id)
-    assert len(rows(conn)) == 3
+def marked(conn) -> Callable[[], set[str]]:
+    """Mark every stored row by hand; return a function giving the recipes whose base row still has the mark."""
+    conn.execute("UPDATE resolved_recipe SET search_steps = 'not rebuilt'")
+
+    def still() -> set[str]:
+        rows = conn.execute(
+            "SELECT recipe_id FROM resolved_recipe WHERE variant_id IS NULL AND search_steps = 'not rebuilt'"
+        )
+        return {row[0] for row in rows}
+
+    return still
+
+
+def test_an_ingredient_save_rebuilds_the_rows_of_the_recipes_using_it(conn, bakery):
+    not_rebuilt = marked(conn)
+    catalogue.update_ingredient(conn, replace(bakery.icing, aliases=('Confectioners dust',)))
+    # The buttercream has icing sugar, and the layer cake has it through the buttercream; the pound cake has none.
+    assert not_rebuilt() == {bakery.pound.id}
+    found = conn.execute('SELECT search_ingredients FROM resolved_recipe WHERE recipe_id = ?', (bakery.cake.id,))
+    assert 'confectioners dust' in found.fetchone()[0]  # search text is normalised
+
+
+def test_deleting_an_unused_ingredient_rebuilds_no_row(conn, bakery):
+    quince = catalogue.create_ingredient(conn, Ingredient(new_id(), 'Quince'))
+    not_rebuilt = marked(conn)
+    catalogue.delete_ingredient(conn, quince.id)
+    assert not_rebuilt() == {bakery.pound.id, bakery.cream.id, bakery.cake.id}
 
 
 # ---- manual tags (#34) ----
