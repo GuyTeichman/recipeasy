@@ -88,6 +88,41 @@
       "count": 1
     },
     {
+      "name": "a variant's own description, notes and tin size are three details (v2)",
+      "operations": [
+        {
+          "op": "set_meta",
+          "description": null,
+          "notes": "Cool on a rack.",
+          "tin_size": "muffin tin"
+        }
+      ],
+      "stale": [],
+      "tags": [
+        "00000000-0000-4000-8000-000000000041"
+      ],
+      "count": 3
+    },
+    {
+      "name": "the notes set twice, beside a time, are two details (v2)",
+      "operations": [
+        {
+          "op": "set_meta",
+          "notes": "First note."
+        },
+        {
+          "op": "set_meta",
+          "notes": "Second note.",
+          "work_time_s": 600
+        }
+      ],
+      "stale": [],
+      "tags": [
+        "00000000-0000-4000-8000-000000000041"
+      ],
+      "count": 2
+    },
+    {
       "name": "two operations on one line",
       "operations": [
         {

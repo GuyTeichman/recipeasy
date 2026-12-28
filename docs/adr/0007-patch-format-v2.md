@@ -1,0 +1,131 @@
+# ADR-0007: Patch format v2: a variant's own details and yields
+
+- **Status:** accepted (texts built; yields, the editor, the import proposal and the "changed since" warning to come)
+- **Date:** 2026-12-28 (planned and decided on #287; the texts built in its first PR)
+
+## Context
+
+Format v1's `set_meta` overrides only the times, the complexity, the servings and the measured weight
+([ADR-0003](0003-variant-patch-format.md)). A variant always shows its base's description, notes, main yield, extra
+yields and tin size, and nothing can say otherwise. An invented example: the base **Vanilla sponge** makes "2 layers"
+in a "20 cm round" tin, with an extra yield "18 cupcakes (muffin tin)" and the note "Cool in the tin for 10 minutes."
+Its variant **Vanilla cupcakes** bakes the same batter as 24 cupcakes for 18 minutes. Its page still says "Makes 2
+layers (20 cm round)", its notes still say to cool in the round tin, and a recipe line asking for "12 cupcakes" of the
+variant takes 12/18 of a batch, not the 12/24 it really is.
+
+v1 is released, so a new field is a new version (ADR-0003, "v1 grew once before release").
+
+## Decision
+
+**Only `set_meta` changes.** Every other operation, and every v1 `set_meta`, means exactly what it did. Each new field
+is "given" or "not given", as v1's are: an explicit null clears the base's value, a field left out keeps it.
+
+| field(s) | rule |
+| --- | --- |
+| `description`, `notes` | a string, not blank, or null. Replaces the base's whole text. |
+| `tin_size` | a string, not blank, or null. |
+| `yield_quantity`, `yield_unit`, `yield_label` | **a group**: all three given together, as the servings pair is. A quantity and a unit with the label null, or a label with the other two null, or all three null to clear. |
+| `extra_yields` | a list of `{quantity, unit, note?, tin?}` (strict, at most 5), `[]` for none. Replaces the base's list whole. **Given whenever the main yield group is**: a new main yield never silently keeps extra yields that described the base's batch (#257). May be given alone, keeping the base's main yield. |
+
+```json
+{"op": "set_meta", "yield_quantity": 24, "yield_unit": "cupcakes", "yield_label": null,
+ "extra_yields": [], "tin_size": "muffin tin", "notes": "Bake 18 minutes; cool on a rack."}
+```
+
+The format refuses a yield group with only some of its keys, a quantity without a unit, a label beside a quantity, a
+yield group without `extra_yields`, a blank text, and an unknown key in an extra yield. **Lengths are save rules, not
+format rules**: the recipe's caps (#365: the description 5,000 characters, the notes 10,000, the tin size and a yield's
+unit and label 200) are checked on save by `recipe_checks.check_patch_texts`, which leaves alone a text the base has or
+the stored patch already has, as for step text. So a later cap never makes a stored patch unreadable. The recipe's
+other yield rules (extra yields need a main yield, no multiple's word, each in its own measure, none by weight beside a
+measured weight) are checked on save against the variant **as resolved**, its yields with its measured weight, with
+`domain.recipe`'s own functions, errors at `operations.<i>.<field>`.
+
+No new references: every new field is text or a number, and units are free text, not ids, so `patch.REFERENCES` and
+its coverage test are unchanged.
+
+**Versions.**
+
+- `FORMAT_VERSION = 2`. `UPGRADES[1]` (v1 to v2) returns the operations unchanged, and refuses a v1 `set_meta` that
+  carries a v2-only key: v1 never had it, so the data is damaged, and refusing keeps the version number meaningful.
+  Read leniently (`parse_leniently`, for references), only that operation is unread.
+- **A save writes the lowest version that holds its patch** (author's decision Q1): 1 unless an operation uses a v2
+  field (`patch.version_needed`). The stored JSON is the same for both, so a library whose variants use nothing new
+  stays readable by a Recipeasy from before v2: an export restored onto an older install, or a rollback. Every writer
+  does this: a variant's save, a tag merge or delete rewriting a patch, and an export's import of a readable patch.
+- **No migration rewrites stored patches** (Q2). v2 is a superset; a v1 patch is upgraded on read, as ADR-0003 says,
+  and nothing about it changes meaning. No schema change either: `variant.format_version` already exists.
+- **Exports**: the export document format stays 1. Each variant already carries its patch's own `format_version` and
+  raw `operations`, and an import upgrades a readable patch as a save does, so `UPGRADES[1]` *is* the upgrade step an
+  older export goes through. An export with a v2 patch imported into a Recipeasy from before v2 keeps the patch as
+  stored and lists its variant as unreadable, never dropped (the existing rule for a newer patch).
+- **A frozen fixture** (Q5): `backend/tests/fixtures/export/v1-patch-v2.zip`, export format 1 holding a v2 variant and
+  a v1 one from an invented library, so any later patch format must keep importing v2 patches.
+- **v2 may grow in place only until the first release that contains it**, as v1 did. The texts and the yields are
+  built in separate PRs (#287) that must ship in the same release; anything else v2 should hold (see the warning
+  below) must land before that release too, or wait for v3.
+
+**Yields and amounts.** A variant's yields are what any line choosing it, or switched to it, is taken against, by the
+existing order (multiple, measured-weight rule, main yield, extra yields), with the variant's measured weight as today.
+Scaling a variant to a target yield offers its own yields. Changing a variant's yields is checked against those lines
+as a recipe's yield change is; a base's yield change no longer concerns a line whose chosen variant sets its own.
+
+**A variant's own main yield and the base's extra yields** (Q3): the format requires `extra_yields` with the main
+yield group, and the variant editor clears the inherited ones when the cook changes the main yield, with a note
+("These described the original's batch") and Undo.
+
+**A base edit that would break a variant's own yield rules** (the risk on the plan; the author's decision): refused,
+naming the variant, as a yield change that strands a line is refused today. For example, the base gains a measured
+weight while a variant has its own extra yield by weight.
+
+**An import's draft read as a variant** (Q6): a "complete" draft (#320) with no notes or description, while the base
+has them, keeps the base's. Nothing is inferred from absence, as for the existing metadata fields; a field the reader
+marked unsure is not set either.
+
+**When the base changes a detail the variant set for itself** (Q4, the author's decision): the variant page **warns**
+that the base's version changed since. The variant keeps its own value, and nothing changes by itself. The change has
+to be noticed, not just visible. *Not built yet; how to detect it is proposed below and needs the author's approval.*
+
+### Proposed (needs approval): detecting "the base's version changed since"
+
+What must be stored: for each detail a variant sets for itself, the base's value at the moment the variant set it (or
+the cook last confirmed it). Nothing stored today can tell it: the base row keeps only its current values and a
+revision number, with no history, and the variant's `updated_at` moves with every save of the variant.
+
+- **Recommended: a format element in v2, before its first release.** `set_meta` gains an optional `base_was`: an
+  object from each own detail it sets (`description`, `notes`, `tin_size`, and `yield` for the main yield group and
+  `extra_yields` together) to the base's value at that moment, in the field's own JSON shape (null when the base had
+  none). The warning is worked out on read: a detail is flagged when the base's value now differs from its `base_was`.
+  No schema change, no export document change (operations travel as stored), no new references. The server writes it
+  on save, never trusting a client's: a detail newly set or changed gets the base's current value; one sent back
+  unchanged keeps the stored `base_was`, so an unrelated save never silences the warning. The cook clears it with an
+  explicit "keep mine", which saves the current base value as `base_was`. Where two `set_meta`s set the same detail,
+  the last one's `base_was` counts, as its value does. `version_needed` treats `base_was` as a v2 field. Keeping the
+  stored `base_was` on an unchanged send-back relies on the client sending the detail back as it was: the variant
+  editor carries every stored `set_meta` field it does not edit, so a rebuild never drops one (#287 review). The page can then also show what the base
+  said before and says now. The cost is a copy of the base's text in the patch (at most 10,000 characters for notes),
+  exported with it. Because v2 is unreleased it can still go into v2; after the release it would be v3.
+- *Alternative:* a hash of the base's value instead of a copy: smaller, but the page could not show what changed.
+- *Rejected:* comparing the base's `updated_at` or revision with the variant's: any base edit (a step's typo) would
+  warn about the notes, which teaches the cook to ignore it.
+- *Rejected:* a table beside the variant (`variant_id`, field, base value): a schema change and a new export field for
+  the same information the patch can hold.
+
+## Alternatives considered
+
+- **An `append_notes` operation**: rejected by #287, which asks for a variant's own notes to replace the base's.
+- **A separate `set_yield` operation**: more operations and the same checks; a group inside `set_meta` follows the
+  servings pair's precedent.
+- **Scaling inherited extra yields by the ratio of the new main yield to the old**: guessing (#257). The ratio need
+  not hold ("2 layers" to "24 cupcakes" says nothing about cups of frosting).
+- **Always writing version 2**: simpler by one small function, but every saved variant would become unreadable to a
+  Recipeasy from before v2, even one that uses nothing new.
+- **Rewriting stored v1 patches in a migration**: risk and an older reader blocked, for no change in meaning.
+
+## Consequences
+
+A variant's own text and yields no longer follow later base edits: they are a copy, by the cook's choice, and (once
+the warning is built) the cook is told when the base's version moves on. Reading a variant's yields must go through
+the variant everywhere amounts are taken (`sub_recipe_amounts`, stored lines). The resolved rows are rebuilt once
+(`resolved.BUILD_VERSION`), since a variant's search text now holds its own description and notes. The variant
+editor and the import proposal keep these fields locked, or "not expressed", until their own PRs.

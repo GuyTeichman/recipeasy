@@ -1,7 +1,7 @@
 """Variants: named patches on a base recipe, stored as JSON operations with their patch format version.
 
-Operations are written in the current format (`patch.FORMAT_VERSION`) and validated, and upgraded
-from an older format, on read. On save, every line body a patch adds or puts in place passes the
+Operations are validated and written in the lowest format version that holds them (`patch.version_needed`, #287), and
+upgraded from an older format on read. On save, every line body a patch adds or puts in place passes the
 rules a recipe's own line does (`patch.prepare_line_body`, then the recipe repository's database
 checks, cycles included) and is stored normalised. The status is not taken from the caller: every
 save works it out from the patch against the base (`variant_review`, #29), `needs_review` when an
@@ -30,7 +30,6 @@ from recipeasy.domain.errors import (
 )
 from recipeasy.domain.names import name_key
 from recipeasy.domain.patch import (
-    FORMAT_VERSION,
     AddLine,
     Operation,
     ReplaceLine,
@@ -39,6 +38,7 @@ from recipeasy.domain.patch import (
     line_from_body,
     parse_operations,
     prepare_line_body,
+    version_needed,
 )
 from recipeasy.domain.recipe import check_name_length
 from recipeasy.domain.variant import Variant, VariantStatus, clean_source, status_for
@@ -109,7 +109,7 @@ def create_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
                 variant.base_recipe_id,
                 variant.name,
                 key,
-                FORMAT_VERSION,
+                version_needed(operations),
                 json.dumps(dump_operations(operations)),
                 status,
                 clean_source(variant.source),
@@ -124,19 +124,22 @@ def restore_variant(
     conn: sqlite3.Connection,
     variant: Variant,
     *,
-    format_version: int = FORMAT_VERSION,
+    format_version: int | None = None,
     operations: Sequence[object] | None = None,
 ) -> None:
     """Store a variant from an export with its id and timestamps, in the caller's transaction (#49).
 
-    Its photo is the stored path the caller saved the file under. Its operations are written in the current format,
-    unless `operations` gives the stored form to keep (with its
+    Its photo is the stored path the caller saved the file under. Its operations are written in the lowest format
+    version that holds them, as a save writes them, unless `operations` gives the stored form to keep (with its
     `format_version`): a patch this Recipeasy cannot read is kept as it was, for a newer version to read. The
     caller has checked the patch as a save would. Its status is stored as 'ok': the caller works it out once every
     variant is stored (`variant_review.recheck_variant_ids`). Every row is rebuilt at the end of the outermost library
     write.
     """
-    stored = operations if operations is not None else dump_operations(variant.operations)
+    if operations is None or format_version is None:
+        stored, format_version = dump_operations(variant.operations), version_needed(variant.operations)
+    else:
+        stored = operations
     with library_writes.library_write(conn) as write:
         write.everything()
         _insert_restored(conn, variant, format_version, stored)
@@ -187,7 +190,7 @@ def update_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
             (
                 variant.name,
                 key,
-                FORMAT_VERSION,
+                version_needed(operations),
                 json.dumps(dump_operations(operations)),
                 status,
                 clean_source(variant.source),

@@ -30,7 +30,7 @@ from recipeasy import db
 from recipeasy.domain.catalogue import Tag
 from recipeasy.domain.errors import InvalidFieldError, NameTakenError, NotFoundError, UnreadableError
 from recipeasy.domain.names import name_key
-from recipeasy.domain.patch import FORMAT_VERSION, AddTag, Operation, RemoveTag, dump_operations, patch_refs
+from recipeasy.domain.patch import AddTag, Operation, RemoveTag, dump_operations, patch_refs, version_needed
 from recipeasy.domain.tag_hierarchy import DroppedLink, check_kind, check_parents, merge_links, reattach_children
 from recipeasy.domain.variant import Variant
 from recipeasy.repositories import library_writes, variants
@@ -335,7 +335,7 @@ def _store_operations(conn: sqlite3.Connection, variant: Variant, operations: tu
         return
     conn.execute(
         f'UPDATE variant SET format_version = ?, operations = ?, updated_at = {db.NOW} WHERE id = ?',
-        (FORMAT_VERSION, json.dumps(dump_operations(operations)), variant.id),
+        (version_needed(operations), json.dumps(dump_operations(operations)), variant.id),
     )
 
 

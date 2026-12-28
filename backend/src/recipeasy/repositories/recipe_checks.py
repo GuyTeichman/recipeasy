@@ -1,7 +1,7 @@
 """What a recipe must pass before it is written, against what is stored: ids, references, names and cycles.
 
-`check` is the whole of a recipe save's; a variant's patch lines pass `check_line_references`, and its free text
-`check_patch_texts`. Amounts of a sub-recipe are checked in `sub_recipe_amounts`.
+`check` is the whole of a recipe save's; a variant's patch lines pass `check_line_references`, and its free text (its
+lines', steps' and own details', #287) `check_patch_texts`. Amounts of a sub-recipe are checked in `sub_recipe_amounts`.
 """
 
 import json
@@ -12,9 +12,10 @@ from collections.abc import Collection
 from recipeasy.domain.catalogue import Region
 from recipeasy.domain.errors import CycleError, InvalidFieldError
 from recipeasy.domain.limits import MAX_SOURCE
-from recipeasy.domain.patch import AddLine, AddStep, Operation, ReplaceLine, ReplaceStep, line_from_body
+from recipeasy.domain.patch import AddLine, AddStep, Operation, ReplaceLine, ReplaceStep, SetMeta, line_from_body
 from recipeasy.domain.recipe import (
     LINE_TEXT_CAPS,
+    RECIPE_TEXT_CAPS,
     IngredientLine,
     Recipe,
     Step,
@@ -59,7 +60,11 @@ def check_patch_texts(
     kept_source: str | None = None,
 ) -> None:
     """Refuse free text a variant's patch puts in past its cap, as its base's own would be (#365), or a source past
-    `MAX_SOURCE`. Text the base has, or the stored version (`kept`, `kept_source`), is left alone, as a recipe's is."""
+    `MAX_SOURCE`. Text the base has, or the stored version (`kept`, `kept_source`), is left alone, as a recipe's is.
+
+    A `set_meta`'s own texts (a description, notes, a tin size: v2, ADR-0007) have the recipe's caps; the caps are
+    this save rule, not the format's, so a later cap never makes a stored patch unreadable.
+    """
     rows = conn.execute(
         'SELECT group_label, unit, prep_note FROM ingredient_line WHERE recipe_id = ?', (variant.base_recipe_id,)
     ).fetchall()
@@ -71,12 +76,34 @@ def check_patch_texts(
         row['text'] for row in conn.execute('SELECT text FROM step WHERE recipe_id = ?', (variant.base_recipe_id,))
     }
     texts |= {op.step.text for op in kept if isinstance(op, AddStep | ReplaceStep)}
+    own = _kept_meta_texts(conn, variant.base_recipe_id, kept)
     for index, op in enumerate(variant.operations):
         if isinstance(op, AddLine | ReplaceLine):
             check_line_text_lengths(line_from_body(op.line, ''), ('operations', index, 'line'), kept=stored)
         elif isinstance(op, AddStep | ReplaceStep):
             check_step_text_length(op.step.text, ('operations', index, 'step', 'text'), kept=texts)
+        elif isinstance(op, SetMeta):
+            for name, cap, called in _META_TEXT_CAPS:
+                if name in op.model_fields_set:
+                    check_text_length(getattr(op, name), cap, ('operations', index, name), called, kept=own[name])
     check_text_length(variant.source, MAX_SOURCE, ('source',), 'the source', kept=(kept_source,))
+
+
+_META_TEXT_CAPS = tuple(cap for cap in RECIPE_TEXT_CAPS if cap[0] in SetMeta.model_fields)
+"""The recipe's free-text fields a `set_meta` can set, with their caps."""
+
+
+def _kept_meta_texts(
+    conn: sqlite3.Connection, base_recipe_id: str, kept: tuple[Operation, ...]
+) -> dict[str, set[str | None]]:
+    """Each text a `set_meta` sets -> the values a save leaves alone: the base's own, and the stored patch's."""
+    names = [name for name, _, _ in _META_TEXT_CAPS]
+    row = conn.execute(f'SELECT {", ".join(names)} FROM recipe WHERE id = ?', (base_recipe_id,)).fetchone()
+    return {
+        name: {row[name] if row is not None else None}
+        | {getattr(op, name) for op in kept if isinstance(op, SetMeta) and name in op.model_fields_set}
+        for name in names
+    }
 
 
 def _check_names(conn: sqlite3.Connection, recipe: Recipe) -> None:

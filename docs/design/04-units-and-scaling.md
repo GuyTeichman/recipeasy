@@ -285,12 +285,13 @@ from the normalised value.
   (#342). An extra yield needs a main yield, and is never in a multiple's word (`batch`, `x`, `recipe`): a line in that
   word is a multiple or a share of the main yield, so the extra yield could never be used. Servings stay apart: "Serves
   8" is never an extra yield. A `PUT` of a recipe that leaves `extra_yields` out keeps the stored ones, so a client from
-  before them cannot erase them; `[]` removes them. *Variants:* a patch cannot change the main yield (set_meta overrides
-  times, complexity, servings and the measured weight only), so a variant has exactly its base's yields, extra ones
-  included, and they describe its batch as much as the main yield does; nothing is scaled or guessed for it. Should a
-  later patch format let a variant override its main yield, the inherited extra yields would describe the base's batch,
-  not the variant's: the variant would then show none of them (and a line could take no amount from them) until it
-  states its own, rather than scale them by a ratio its new yield may not hold to.
+  before them cannot erase them; `[]` removes them. *Variants:* a patch cannot change the main yield yet (set_meta
+  overrides times, complexity, servings, the measured weight and, since patch format v2, the description, notes and
+  tin size), so a variant has exactly its base's yields, extra ones included, and they describe its batch as much as
+  the main yield does; nothing is scaled or guessed for it. v2's yields are decided, not built
+  ([ADR-0007](../adr/0007-patch-format-v2.md)): a variant that sets its own main yield must give its own extra yields
+  too (`[]` for none), since the inherited ones described the base's batch, and they are never scaled by a ratio its
+  new yield may not hold to.
 - Servings ("Serves 8", or "8–10") and the measured weight scale with the factor. Servings show as whole numbers, each
   end rounded *down*, so a scaled recipe never claims more servings than it makes: 8–10 at ×1.5 is "Serves 12–15", 8.33
   at ×1.5 is "Serves 12". A low end under one shows only the high end ("up to 1"), and both under one is "less than 1".

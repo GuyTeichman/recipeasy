@@ -53,6 +53,7 @@ __all__ = [
     'StepPhoto',
     'asks_for_multiple',
     'LINE_TEXT_CAPS',
+    'RECIPE_TEXT_CAPS',
     'check_line_text_lengths',
     'check_name_length',
     'check_step_text_length',
@@ -486,7 +487,7 @@ def check_name_length(name: str, loc: tuple[str | int, ...]) -> None:
 
 
 # Each free-text field of a recipe, a line and a step: its cap, and what an error calls it (#365).
-_RECIPE_TEXT_CAPS = (
+RECIPE_TEXT_CAPS = (
     ('description', MAX_DESCRIPTION, 'the description'),
     ('yield_unit', MAX_SHORT_TEXT, 'the yield unit'),
     ('yield_label', MAX_SHORT_TEXT, 'the yield label'),
@@ -494,6 +495,7 @@ _RECIPE_TEXT_CAPS = (
     ('source', MAX_SOURCE, 'the source'),
     ('notes', MAX_NOTES, 'the notes'),
 )
+"""A recipe's own free-text fields with their caps and names in an error; a variant's `set_meta` obeys them too."""
 LINE_TEXT_CAPS = (
     ('group_label', MAX_SHORT_TEXT, "a group's name"),
     ('unit', MAX_SHORT_TEXT, "a line's unit"),
@@ -528,7 +530,7 @@ def check_line_text_lengths(
 def _check_text_lengths(recipe: Recipe, before: Recipe | None) -> None:
     """The recipe's free text within its caps, but for a value as `before` has it: a recipe's field as it was, or any
     of its lines' or steps' (so a line or step moved, or given a new id, keeps its text)."""
-    for name, cap, called in _RECIPE_TEXT_CAPS:
+    for name, cap, called in RECIPE_TEXT_CAPS:
         check_text_length(
             getattr(recipe, name), cap, (name,), called, kept=() if before is None else (getattr(before, name),)
         )

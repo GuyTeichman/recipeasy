@@ -1,10 +1,12 @@
-"""Patch format v1: a variant's operations, validated, upgraded by format version, and applied to its base.
+"""Patch format v2: a variant's operations, validated, upgraded by format version, and applied to its base.
 
 A variant is stored as a patch, never a copy: an ordered list of operations, each targeting a line,
 step or tag of the base by its stable id, never by position. The stored form is a JSON array of
 objects, each with an ``op`` naming its kind. That form is a compatibility contract (ADR-0003):
 exports carry it, so an operation's meaning never changes within a format version, and a stored
-patch of an older version is upgraded on read, one version step at a time.
+patch of an older version is upgraded on read, one version step at a time. v2 (ADR-0007) lets `set_meta` set a
+variant's own description, notes and tin size; every v1 operation means what it did, and a save writes the lowest
+version that holds its patch (`version_needed`), so a patch using nothing new stays readable by a Recipeasy before v2.
 
 Validation is strict: an unknown op or field, or a value of the wrong JSON type, is refused, never
 ignored or coerced, so a misspelt target cannot silently become a no-op.
@@ -89,16 +91,39 @@ __all__ = [
     'patch_refs',
     'prepare_line_body',
     'upgrade',
+    'version_needed',
 ]
 
-FORMAT_VERSION = 1
-"""The patch format this code writes. A stored patch records the version it was written in."""
+FORMAT_VERSION = 2
+"""The newest patch format this code reads and writes. A stored patch records the version it was written in."""
 
-UPGRADES: Mapping[int, Callable[[list[Any]], list[Any]]] = {}
+V2_META_FIELDS = frozenset({'description', 'notes', 'tin_size'})
+"""The `set_meta` fields v2 added (ADR-0007). v2 may still grow in place until the first release that contains it."""
+
+
+def _v1_to_v2(operations: list[Any]) -> list[Any]:
+    """v1 to v2: every v1 operation means the same in v2, so it comes through unchanged.
+
+    A v1 `set_meta` carrying a v2 field is refused: v1 never had it, so the data is damaged, and reading it as v2
+    would make the version number mean nothing.
+    """
+    for index, element in enumerate(operations):
+        if not isinstance(element, dict):
+            continue  # not an operation at all: validation refuses it
+        operation = cast(dict[str, Any], element)
+        if operation.get('op') == 'set_meta':
+            if newer := sorted(V2_META_FIELDS & operation.keys()):
+                raise InvalidFieldError(
+                    ('operations', index, newer[0]), f'a format version 1 set_meta has no {newer[0]}'
+                )
+    return operations
+
+
+UPGRADES: Mapping[int, Callable[[list[Any]], list[Any]]] = {1: _v1_to_v2}
 """Version n -> a pure function taking version n's stored operations to version n + 1's.
 
-Empty while v1 is the only version. A format change adds one entry (and its tests) and bumps
-FORMAT_VERSION; a stored patch is upgraded on read and so never needs rewriting in the database.
+A format change adds one entry (and its tests) and bumps FORMAT_VERSION; a stored patch is upgraded on read and so
+never needs rewriting in the database. A step may refuse an element no version n holds (InvalidFieldError naming it).
 """
 
 
@@ -306,6 +331,9 @@ class SetMeta(_Model):
     Servings are set as a pair: `servings_low` and `servings_high` both given (high null for one
     number, both null to clear), so a variant's range is never half its own and half its base's.
     No photo: a variant's own photo is a column of its row, outside the patch (#176, ADR-0003).
+    The description, notes and tin size (v2, ADR-0007) replace the base's whole text; none is blank. Their
+    length caps are save rules (`recipe_checks.check_patch_texts`), not the format's, so a later cap never makes a
+    stored patch unreadable.
     """
 
     op: Literal['set_meta']
@@ -315,6 +343,9 @@ class SetMeta(_Model):
     servings_low: Servings | None = None
     servings_high: Servings | None = None
     measured_weight_g: Amount | None = None
+    description: Text | None = None
+    notes: Text | None = None
+    tin_size: Text | None = None
 
     @model_validator(mode='after')
     def _sets_something(self) -> 'SetMeta':
@@ -322,7 +353,7 @@ class SetMeta(_Model):
         if not given:
             raise ValueError(
                 'set_meta must set at least one of work_time_s, total_time_s, complexity, servings_low and '
-                'servings_high, measured_weight_g'
+                'servings_high, measured_weight_g, description, notes, tin_size'
             )
         if ('servings_low' in given) != ('servings_high' in given):
             raise ValueError('set_meta sets servings_low and servings_high together (high null for one number)')
@@ -392,6 +423,17 @@ def parse_operations(operations: Any, format_version: int) -> tuple[Operation, .
 def dump_operations(operations: Sequence[Operation]) -> list[dict[str, Any]]:
     """The stored, current-version form of `operations`: only the fields each was given, explicit nulls kept."""
     return [operation.model_dump(mode='json', exclude_unset=True) for operation in operations]
+
+
+def version_needed(operations: Sequence[Operation]) -> int:
+    """The lowest format version that holds `operations`, which a save writes (#287, Q1): 2 only if one uses a v2 field.
+
+    `dump_operations` writes every version's operations alike, so a patch using nothing new is a v1 patch, and a
+    Recipeasy from before v2 (an older install an export is restored onto) can still read it.
+    """
+    if any(isinstance(op, SetMeta) and op.model_fields_set & V2_META_FIELDS for op in operations):
+        return 2
+    return 1
 
 
 RefKind = Literal['ingredient', 'sub_recipe', 'variant', 'tag']
@@ -465,8 +507,10 @@ def parse_leniently(
     elements = cast(list[Any], operations)  # a list of decoded JSON, read element by element below
     try:
         upgraded = upgrade(elements, format_version, to_version=to_version, steps=steps)
-    except InvalidFieldError:  # a version this one does not know: no element can be read
-        return LenientPatch((), _ids_in(elements))
+    except InvalidFieldError as error:
+        if error.loc == ('format_version',):  # a version this one does not know: no element can be read
+            return LenientPatch((), _ids_in(elements))
+        upgraded = None  # a step refused one element: upgrade the elements one at a time
     except Exception:  # noqa: BLE001 - a step choking on a junk element: upgrade the elements one at a time
         upgraded = None
     if upgraded is not None:

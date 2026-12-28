@@ -407,3 +407,26 @@ def test_a_sub_recipes_variant_is_found_by_its_name_and_a_recipe_by_another_name
     page.wait_for_url(re.compile(rf'/recipes/{ID}(\?.*)?$'))
     lines = server.api.get(f'/api/recipes/{cake["id"]}').json()['lines']
     assert [line['sub_recipe_variant_id'] for line in lines] == [None, None, None]
+
+
+def test_a_variants_own_notes_survive_an_edit_of_its_time_in_the_editor(page: Page, server):
+    """A variant's own notes (patch format v2, #287), which the editor cannot edit yet, are kept when its time is."""
+    created = server.api.post(
+        '/api/recipes',
+        json={'title': 'Invented rye loaf', 'work_time_s': 1200, 'notes': 'Cool on the tray.'},
+    )
+    assert created.status_code == 201, created.text
+    base = created.json()
+    own = {'op': 'set_meta', 'notes': 'Cool on a wire rack.'}
+    created = server.api.post(f'/api/recipes/{base["id"]}/variants', json={'name': 'Racked', 'operations': [own]})
+    assert created.status_code == 201, created.text
+    variant = f'/recipes/{base["id"]}/variants/{created.json()["id"]}'
+
+    page.goto(f'{server.url}{variant}/edit')
+    page.get_by_label('Work time (min)').fill('25')
+    page.get_by_role('button', name=re.compile(r'^Save variant')).click()
+    page.wait_for_url(VARIANT_PAGE)
+    # 25 min: 1500 s, beside the notes as they were.
+    assert server.api.get(f'/api{variant}').json()['operations'] == [own | {'work_time_s': 1500}]
+    expect(page.get_by_text('Cool on a wire rack.')).to_be_visible()
+    expect(page.get_by_text('Cool on the tray.')).to_have_count(0)

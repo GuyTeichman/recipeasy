@@ -802,7 +802,7 @@ def test_an_unreadable_variant_is_listed_as_unreadable_beside_the_others(client,
             'Future',
             'unreadable',
             None,
-            "variant 'Future' cannot be read: patch format version 99 is newer than this Recipeasy knows (1); "
+            "variant 'Future' cannot be read: patch format version 99 is newer than this Recipeasy knows (2); "
             'upgrade Recipeasy to read it',
         ),
     ]
@@ -814,7 +814,7 @@ def test_reading_viewing_or_updating_an_unreadable_variant_is_a_409_saying_why(c
     store_future_patch(database, future['id'])
     path = f'{variants_path(cake)}/{future["id"]}'
     message = (
-        "variant 'Future' cannot be read: patch format version 99 is newer than this Recipeasy knows (1); "
+        "variant 'Future' cannot be read: patch format version 99 is newer than this Recipeasy knows (2); "
         'upgrade Recipeasy to read it'
     )
     assert error_of(client.get(path), 409) == message

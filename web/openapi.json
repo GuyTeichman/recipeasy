@@ -16859,6 +16859,39 @@
               }
             ],
             "title": "Measured Weight G"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "tin_size": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tin Size"
           }
         },
         "additionalProperties": false,
@@ -16867,7 +16900,7 @@
           "op"
         ],
         "title": "SetMeta",
-        "description": "Override the given metadata fields; one given as null clears it. Fields left out keep the base's value.\n\nServings are set as a pair: `servings_low` and `servings_high` both given (high null for one\nnumber, both null to clear), so a variant's range is never half its own and half its base's.\nNo photo: a variant's own photo is a column of its row, outside the patch (#176, ADR-0003)."
+        "description": "Override the given metadata fields; one given as null clears it. Fields left out keep the base's value.\n\nServings are set as a pair: `servings_low` and `servings_high` both given (high null for one\nnumber, both null to clear), so a variant's range is never half its own and half its base's.\nNo photo: a variant's own photo is a column of its row, outside the patch (#176, ADR-0003).\nThe description, notes and tin size (v2, ADR-0007) replace the base's whole text; none is blank. Their\nlength caps are save rules (`recipe_checks.check_patch_texts`), not the format's, so a later cap never makes a\nstored patch unreadable."
       },
       "ShareView": {
         "properties": {

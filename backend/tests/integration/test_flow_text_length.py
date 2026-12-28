@@ -266,3 +266,25 @@ def test_free_text_stored_before_its_cap_imports_whole_and_must_be_shortened_onl
     body['steps'][0]['text'] = words(5000)
     assert get(client, path)['steps'][0]['text'] != words(5000)
     assert put(client, path, body)['steps'][0]['text'] == words(5000)
+
+
+def test_a_variants_own_description_may_be_its_bases_longer_one_or_its_own_stored_one(frozen):
+    # Patch format v2 (#287): a set_meta's texts have the recipe's caps as a save rule, and leave alone a text the base
+    # has (its 5,001-character description from before the cap) or the stored patch has.
+    client = frozen
+    path = f'/api/recipes/{BUTTERCREAM}'
+    variant_path = f'{path}/variants/{HAZELNUT}'
+    operations = get(client, variant_path)['operations']
+    operations[0]['line']['prep_note'] = operations[0]['line']['prep_note'].strip()
+    own = {'op': 'set_meta', 'description': words(5001)}  # the base's, as stored
+    kept = put(client, variant_path, {'name': 'Hazelnut', 'operations': [*operations, own]})
+    assert kept['operations'][-1] == own
+    index = len(operations)
+    longer = {'name': 'Hazelnut', 'operations': [*operations, {'op': 'set_meta', 'description': words(5002)}]}
+    too_long(client, put, variant_path, longer, ['operations', index, 'description'], 5000, 5002, 'the description')
+
+    # The base shortens its own: the variant's copy, stored now, still saves as it is; changed, it must be shortened.
+    put(client, path, replace_body(get(client, path), description='A short invented description.'))
+    assert put(client, variant_path, {'name': 'Hazelnut', 'operations': [*operations, own]})['operations'][-1] == own
+    assert get(client, f'{variant_path}/resolved')['description'] == words(5001)
+    too_long(client, put, variant_path, longer, ['operations', index, 'description'], 5000, 5002, 'the description')

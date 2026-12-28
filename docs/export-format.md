@@ -192,7 +192,7 @@ no type tag), none listed twice in a list:
 | `id` | uuid | |
 | `base_recipe_id` | uuid | The recipe it patches. |
 | `name` | string | No two variants of one base share a name key. |
-| `format_version` | integer | The **patch** format's version (ADR-0003), not this document's. |
+| `format_version` | integer | The **patch** format's version (ADR-0003, ADR-0007), not this document's: 1 or 2, the lowest that holds the patch, as stored. |
 | `operations` | list | The patch as stored, in that patch format version. An import reads and upgrades it as a variant save does; a patch it cannot read (from a newer Recipeasy) is kept as it was, its variant marked as needing review. |
 | `status` | `"ok"` \| `"needs_review"` | As the exporting app had it. An import works it out again. |
 | `photo` | photo name \| null | The variant's own photo, an entry of `files` (#176). Left out when it has none (so an export with no variant photo still imports into 0.1.0), and by every export from before it; null or left out: it shows its base's. |
