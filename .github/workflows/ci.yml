@@ -151,8 +151,11 @@ jobs:
   test-windows:
     name: test (windows)
     runs-on: windows-latest
-    # The suite takes about 12 minutes here, against 3 on Ubuntu.
-    timeout-minutes: 40
+    # The job takes 5 to 9 minutes here, against 4 on Ubuntu; most of the spread is the runner. It took about 13 until
+    # the tests' databases stopped flushing every commit to disk (#553, tests/template_database.py; on Ubuntu too, where
+    # it changes little). Defender's
+    # real-time scanning is already off on GitHub's Windows image, so excluding folders from it saves nothing.
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: backend

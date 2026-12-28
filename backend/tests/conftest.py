@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from library_write_guard import library_write_guard  # noqa: F401 (an autouse fixture for every test, #366)
 from settings_isolation import isolate_settings
-from template_database import copy_a_template, migrate_from_scratch
+from template_database import copy_a_template, migrate_from_scratch, no_commit_flush
 
 from recipeasy import db
 
@@ -20,7 +20,16 @@ def _isolated_session(tmp_path_factory):
 
 
 @pytest.fixture(scope='session', autouse=True)
-def _template_database(_isolated_session, tmp_path_factory):
+def _no_commit_flush(_isolated_session):
+    """Every connection the app opens commits without waiting for the disk (`PRAGMA synchronous = OFF`), see
+    template_database.py; nothing a test checks depends on a commit surviving a power cut."""
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        no_commit_flush(monkeypatch)
+        yield
+
+
+@pytest.fixture(scope='session', autouse=True)
+def _template_database(_no_commit_flush, tmp_path_factory):
     """A database a test creates starts as a copy of one migrated once per process (see template_database.py)."""
     with pytest.MonkeyPatch.context() as monkeypatch:
         copy_a_template(monkeypatch, tmp_path_factory.mktemp('template'))
