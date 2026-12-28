@@ -1,0 +1,1 @@
+- On the shopping list, choosing another variant for a recipe keeps the keyboard on its Variant select instead of dropping it to the top of the page (#530).

@@ -67,7 +67,12 @@ function listFor(body: CombinedShoppingListIn) {
   };
 }
 
-function api(answer: (body: CombinedShoppingListIn) => Answer = (body) => [200, listFor(body)]) {
+function api(
+  answer: (body: CombinedShoppingListIn) => Answer | Promise<Answer> = (body) => [
+    200,
+    listFor(body),
+  ],
+) {
   return fakeApi({
     'GET /api/recipes': () => [200, RECIPES],
     [`GET /api/recipes/${CAKE}/variants`]: () => [200, []],
@@ -469,6 +474,47 @@ describe('shopping list across several recipes', () => {
     expect(await screen.findByRole('status')).toHaveTextContent(
       'One recipe in this address was left out',
     );
+  });
+
+  it('leaves the keyboard where the cook put it while the list loads (#530)', async () => {
+    // Held open, as on a slow connection, until the cook has the keyboard somewhere.
+    let release = () => {};
+    api(
+      (body) => new Promise<Answer>((resolve) => (release = () => resolve([200, listFor(body)]))),
+    );
+    renderApp(`/shopping-list?r=${CAKE}&r=${COOKIES}`);
+    expect(await screen.findByText('Loading shopping list…')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Recipes, scales and units'));
+    const select = await screen.findByRole('combobox', { name: 'Variant of Sample cookies' });
+    select.focus();
+
+    await act(async () => release());
+    expect(await screen.findByText(/left to buy/)).toBeInTheDocument();
+    expect(document.activeElement).toBe(select);
+  });
+
+  it('keeps the keyboard on the variant chosen, and leaves it alone when nothing has it (#530)', async () => {
+    const calls = api();
+    renderApp(`/shopping-list?r=${CAKE}&r=${COOKIES}`);
+    expect(await screen.findByText(/left to buy/)).toBeInTheDocument();
+    // Nobody has put the keyboard anywhere on a page opened first: it stays where the browser has it.
+    expect(document.activeElement).toBe(document.body);
+
+    fireEvent.click(screen.getByText('Recipes, scales and units'));
+    const select = await screen.findByRole('combobox', { name: 'Variant of Sample cookies' });
+    select.focus();
+    fireEvent.change(select, { target: { value: VEGAN } });
+    await waitFor(() =>
+      expect(asked(calls).at(-1)!.recipes).toEqual([
+        { recipe_id: CAKE, variant_id: null },
+        { recipe_id: COOKIES, variant_id: VEGAN },
+      ]),
+    );
+    await waitFor(() => expect(screen.getAllByText('Scale: 1×')).toHaveLength(2));
+    // The same control, not one drawn in its place: the cook's next Tab carries on from it.
+    expect(select).toBeInTheDocument();
+    expect(document.activeElement).toBe(select);
+    expect(select).toHaveValue(VEGAN);
   });
 });
 

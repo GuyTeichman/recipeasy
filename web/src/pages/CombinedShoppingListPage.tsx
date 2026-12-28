@@ -40,7 +40,6 @@ import {
   type Chosen,
   chosenFromParams,
   chosenToParams,
-  encodeChosen,
   MAX_CHOSEN,
   toRequest,
 } from '../shopping/selection';
@@ -160,8 +159,9 @@ export function CombinedShoppingListPage() {
             <ul className="chosen-list">
               {chosen.map((one, index) => (
                 <ChosenRow
-                  // A new state for its scale control when the recipe or variant changes, or rows move.
-                  key={`${index}-${encodeChosen({ ...one, scale: null })}`}
+                  // Drawn anew when the recipe changes or rows move, but not for another variant: the
+                  // cook's keyboard is on its select then (#530). Its scale control is drawn anew for that.
+                  key={`${index}-${one.recipeId}`}
                   chosen={one}
                   label={labels?.[index] ?? titles.get(one.recipeId) ?? null}
                   recipeTitle={titles.get(one.recipeId) ?? null}
@@ -331,6 +331,7 @@ function ChosenRow({
               <p className="muted">{failed ? 'Not loaded.' : 'Loading…'}</p>
             ) : (
               <ScaleControl
+                key={chosen.variantId ?? ''}
                 factor={source.factor}
                 yieldQuantity={source.yield_quantity}
                 yieldUnit={source.yield_unit}

@@ -172,6 +172,41 @@ def test_tabbing_down_a_long_list_keeps_the_focus_above_the_tab_bar(page: Page, 
     assert seen > 20  # well past the first screen
 
 
+def test_the_keyboard_keeps_its_place_while_the_shopping_list_loads_and_changes(page: Page, server):
+    """A cook who tabs before the list has come keeps their place when it comes, and again when they choose a variant
+    and the list is asked for anew (#530): the variant's select used to be drawn anew, and the focus fell to the
+    page."""
+    recipe = long_recipe(server.api)
+    variant = server.api.post(f'/api/recipes/{recipe}/variants', json={'name': 'Invented seeded loaf'}).json()['id']
+    held = []
+    # The service worker may send it, so the context's route, not the page's.
+    page.context.route('**/api/shopping-list', held.append)
+    page.goto(f'{server.url}/shopping-list?r={recipe}')
+    expect(page.get_by_text('Loading shopping list…')).to_be_visible()
+    page.get_by_role('link', name='All recipes').focus()
+    page.keyboard.press('Tab')
+    expect(page.get_by_text('Recipes, scales and units')).to_be_focused()
+    page.keyboard.press('Enter')  # the settings open
+    select = page.get_by_label('Variant of Invented pantry loaf')
+    expect(select).to_be_visible()
+    select.focus()
+    # The very element: one drawn in its place would be focusable too, but the cook's place would be lost.
+    focused = select.element_handle()
+    has_the_focus = 'e => e.isConnected && document.activeElement === e'
+
+    held[0].continue_()
+    page.context.unroute('**/api/shopping-list')
+    wait_for_the_whole_list(page)
+    assert page.evaluate(has_the_focus, focused)
+
+    select.select_option(variant)
+    page.wait_for_load_state('networkidle')
+    expect(page.locator('.chosen-recipe').get_by_role('link')).to_contain_text('Invented seeded loaf')
+    assert page.evaluate(has_the_focus, focused)
+    page.keyboard.press('Tab')  # on from the select, not from the top of the page
+    expect(page.get_by_text(re.compile(r'^Scale: '))).to_be_focused()
+
+
 def test_large_text_on_a_small_phone(page: Page, server):
     """At 320 px with the text at twice its size: nothing off the screen, no labels over each other, and the end of a
     page still scrolls clear of the bar, however tall the bar grows."""
