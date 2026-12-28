@@ -11,7 +11,7 @@ from recipeasy.domain.errors import CycleError, InUseError, InvalidFieldError, N
 from recipeasy.domain.ingredient_matching import CatalogueEntry
 from recipeasy.domain.limits import MAX_PLURAL
 from recipeasy.domain.names import name_key
-from recipeasy.repositories import patch_uses, resolved, variant_review
+from recipeasy.repositories import library_writes, patch_uses, variant_review
 from recipeasy.repositories.lines import renormalise_lines
 
 _INGREDIENT_COLUMNS = (
@@ -67,14 +67,14 @@ def create_ingredient(conn: sqlite3.Connection, ingredient: Ingredient) -> Ingre
     An animal flag recorded yes fills in an unknown `animal_derived` as yes, and refuses it recorded no.
     """
     ingredient = replace(ingredient, flags=with_animal_derived(ingredient.flags))
-    with db.transaction(conn):
+    with library_writes.library_write(conn) as write:
+        write.no_rows()  # a new ingredient's id is freshly minted, so no line or patch can use it yet
         _check_ingredient(conn, ingredient)
         conn.execute(
             f'INSERT INTO ingredient ({_INGREDIENT_COLUMNS}, name_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             (*_ingredient_values(ingredient), name_key(ingredient.name)),
         )
         _insert_owned_rows(conn, ingredient)
-        # No rebuild: a new ingredient's id is freshly minted, so no line or patch can use it yet.
     return get_ingredient(conn, ingredient.id)
 
 
@@ -84,8 +84,10 @@ def update_ingredient(conn: sqlite3.Connection, ingredient: Ingredient) -> Ingre
     Flags follow the same `animal_derived` rule as `create_ingredient`.
     """
     ingredient = replace(ingredient, flags=with_animal_derived(ingredient.flags))
-    with db.transaction(conn):
+    with library_writes.library_write(conn) as write:
         _require(conn, 'ingredient', ingredient.id)
+        # Its name, aliases, flags and weights reach the rows of the recipes using it, and theirs through them.
+        write.recipes(*_recipes_using(conn, ingredient.id))
         _check_ingredient(conn, ingredient)
         # Owned rows are replaced wholesale: a flag dropped from the update goes back to unknown
         # (no row), never to 'no'. Aliases go first so a name and an alias can swap places.
@@ -103,13 +105,24 @@ def update_ingredient(conn: sqlite3.Connection, ingredient: Ingredient) -> Ingre
         renormalise_lines(conn, stored)
         # Larger grams can make a variant's rescale overflow: re-mark the variants that read them.
         variant_review.recheck_ingredient_users(conn, stored.id)
-        resolved.rebuild_all(conn)
     return stored
+
+
+def _recipes_using(conn: sqlite3.Connection, ingredient_id: str) -> set[str]:
+    """The recipes with a line of this ingredient, or a variant whose patch may use it."""
+    in_patches = patch_uses.variant_ids_using(conn, 'ingredient', ingredient_id)
+    rows = conn.execute(
+        'SELECT recipe_id FROM ingredient_line WHERE ingredient_id = ? '
+        'UNION SELECT base_recipe_id FROM variant WHERE id IN (SELECT value FROM json_each(?))',
+        (ingredient_id, json.dumps(in_patches)),
+    )
+    return {row[0] for row in rows}
 
 
 def delete_ingredient(conn: sqlite3.Connection, ingredient_id: str) -> None:
     """Delete an ingredient and what it owns; refused with InUseError while a recipe line or a patch uses it."""
-    with db.transaction(conn):
+    with library_writes.library_write(conn) as write:
+        write.no_rows()  # refused while a line or patch uses it, so no row reads it
         name = get_ingredient(conn, ingredient_id).name
         if users := patch_uses.variants_using(conn, 'ingredient', ingredient_id):
             raise InUseError(patch_uses.in_use_message(f'ingredient {name!r}', users))
@@ -122,7 +135,6 @@ def delete_ingredient(conn: sqlite3.Connection, ingredient_id: str) -> None:
             raise InUseError(
                 f'ingredient {name!r} is used by {lines.fetchone()[0]} recipe line(s); remove it from them first'
             ) from exc
-        resolved.rebuild_all(conn)
 
 
 def replace_catalogue(
@@ -134,9 +146,10 @@ def replace_catalogue(
 
     Only for a library with no recipes, variants or import jobs, which is all that can refer to an ingredient; the
     caller checks that, and the names, references and category cycles across the export. Ids are kept. Flags follow
-    the `animal_derived` rule a save applies. Resolved rows are not rebuilt.
+    the `animal_derived` rule a save applies. Every row is rebuilt at the end of the outermost library write.
     """
-    with db.transaction(conn):
+    with library_writes.library_write(conn) as write:
+        write.everything()
         # Aliases, weights and flags go with their ingredient (ON DELETE CASCADE). One statement for the categories,
         # so a parent and its children go together (NO ACTION is checked at the end of the statement).
         conn.execute('DELETE FROM ingredient')

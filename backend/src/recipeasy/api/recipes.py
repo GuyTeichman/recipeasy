@@ -20,7 +20,7 @@ from recipeasy.api.recipe_responses import (
     RecipeSummaryOut,
     ScaledRecipeOut,
 )
-from recipeasy.domain.catalogue import RegionKey
+from recipeasy.domain.catalogue import Region
 from recipeasy.domain.limits import MAX_SCALE_FACTOR, MIN_SCALE_FACTOR
 from recipeasy.repositories import recipes as repo
 from recipeasy.repositories import resolution as resolution_repo
@@ -102,7 +102,7 @@ class RegionIn(BaseModel):
 
     model_config = ConfigDict(extra='forbid')
 
-    region: RegionKey = Field(description="'us', or 'eu' (EU and UK)")
+    region: Region = Field(description="'us', or 'eu' (EU and UK)")
 
 
 @router.put('/recipes/{recipe_id}/region', dependencies=[Owner], responses=NOT_FOUND | REVISION_CONFLICT)

@@ -599,7 +599,7 @@ def _count_total(
     """Counted parts of one unit, size (and region); `reason` (the whole list's, for a share) says why it has no
     grams."""
     unit, size, _ = key
-    regions = {part.region for part in parts}
+    regions: set[Region | None] = {part.region for part in parts}
     reasons = {
         ingredient.unknown_weight_reason(size, part.region) if ingredient is not None else None
         for part in parts

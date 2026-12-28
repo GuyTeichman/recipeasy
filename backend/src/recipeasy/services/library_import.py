@@ -51,7 +51,7 @@ from recipeasy.domain.recipe import (
 )
 from recipeasy.domain.shelves import ShelfLayout
 from recipeasy.domain.variant import Variant
-from recipeasy.repositories import catalogue, recipes, resolved, settings, variant_review, variants
+from recipeasy.repositories import catalogue, library_writes, recipes, settings, variant_review, variants
 from recipeasy.repositories import tags as tags_repo
 from recipeasy.services import curated_seed
 
@@ -398,46 +398,47 @@ class _Plan:
         return cls(document, built, variant_values)
 
     def write(self, conn: sqlite3.Connection, photo_names: dict[str, str]) -> None:
-        """Write everything in the caller's transaction, photos under their new names, then rebuild what is derived."""
-        doc = self.document
-        catalogue.replace_catalogue(
-            conn,
-            [IngredientCategory(c.id, c.name, c.parent_id) for c in doc.categories],
-            [(_ingredient(i), i.created_at, i.updated_at) for i in doc.ingredients],
-        )
-        shelves = doc.settings.shelves
-        settings.restore_settings(
-            conn,
-            kitniyot=doc.settings.kitniyot == 'on',
-            kitchen_region=doc.settings.kitchen_region,
-            shelf_layout=None if shelves is None else ShelfLayout(tuple(shelves.order), tuple(shelves.hidden)),
-            translate_imports=doc.settings.translate_imports == 'on',
-        )
-        # The export's tags replace the target's: only starter tags as seeded, unused (`require_empty`).
-        conn.execute('DELETE FROM tag')
-        tags_repo.restore_tags(conn, (Tag(t.id, t.name, t.kind) for t in doc.tags))
-        tags_repo.restore_links(conn, {t.id: t.parents for t in doc.tags if t.parents})
-        for version, catch_up in SEED_CATCH_UP:
-            if doc.schema_version < version:
-                catch_up(conn)
-        renamed = tuple(_renamed(recipe, photo_names) for recipe in self.recipes)
-        photo_times = {
-            photo.id: photo.created_at
-            for recipe in doc.recipes
-            for step in recipe.steps
-            for photo in step.photos
-            if photo.created_at is not None
-        }
-        recipes.restore_recipes(conn, renamed, step_photo_created=photo_times)
-        for variant, format_version, kept in self.variants:
-            photo = photo_names[variant.photo] if variant.photo is not None else None
-            variants.restore_variant(
-                conn, replace(variant, photo=photo), format_version=format_version, operations=kept
+        """Write everything as one library write, photos under their new names: every resolved row is rebuilt once."""
+        with library_writes.library_write(conn) as write:
+            write.everything()
+            doc = self.document
+            catalogue.replace_catalogue(
+                conn,
+                [IngredientCategory(c.id, c.name, c.parent_id) for c in doc.categories],
+                [(_ingredient(i), i.created_at, i.updated_at) for i in doc.ingredients],
             )
-        recipes.restore_line_variants(conn, renamed)
-        # The status is worked out from each patch against its base, as every save does, never read from the file.
-        variant_review.recheck_variant_ids(conn, [variant.id for variant, _, _ in self.variants])
-        resolved.rebuild_all(conn)
+            shelves = doc.settings.shelves
+            settings.restore_settings(
+                conn,
+                kitniyot=doc.settings.kitniyot == 'on',
+                kitchen_region=doc.settings.kitchen_region,
+                shelf_layout=None if shelves is None else ShelfLayout(tuple(shelves.order), tuple(shelves.hidden)),
+                translate_imports=doc.settings.translate_imports == 'on',
+            )
+            # The export's tags replace the target's: only starter tags as seeded, unused (`require_empty`).
+            conn.execute('DELETE FROM tag')
+            tags_repo.restore_tags(conn, (Tag(t.id, t.name, t.kind) for t in doc.tags))
+            tags_repo.restore_links(conn, {t.id: t.parents for t in doc.tags if t.parents})
+            for version, catch_up in SEED_CATCH_UP:
+                if doc.schema_version < version:
+                    catch_up(conn)
+            renamed = tuple(_renamed(recipe, photo_names) for recipe in self.recipes)
+            photo_times = {
+                photo.id: photo.created_at
+                for recipe in doc.recipes
+                for step in recipe.steps
+                for photo in step.photos
+                if photo.created_at is not None
+            }
+            recipes.restore_recipes(conn, renamed, step_photo_created=photo_times)
+            for variant, format_version, kept in self.variants:
+                photo = photo_names[variant.photo] if variant.photo is not None else None
+                variants.restore_variant(
+                    conn, replace(variant, photo=photo), format_version=format_version, operations=kept
+                )
+            recipes.restore_line_variants(conn, renamed)
+            # The status is worked out from each patch against its base, as every save does, never read from the file.
+            variant_review.recheck_variant_ids(conn, [variant.id for variant, _, _ in self.variants])
 
 
 def _with_prefix(loc: tuple[str | int, ...], error: InvalidFieldError) -> InvalidFieldError:
