@@ -8,7 +8,7 @@ itself.
 """
 
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from typing import Annotated, Literal
 
@@ -464,7 +464,7 @@ def build_view(
 
 
 @contextmanager
-def scale_errors_answered(where: Literal['query', 'body']) -> Iterator[None]:
+def scale_errors_answered(where: Literal['query', 'body']) -> Generator[None]:
     """Answer 422 at the parameter, in `where`, for a scale that cannot be used. A tree or an amount that cannot be
     resolved, scaled or added up is a 409, as every route answers a ScalingError (`api.errors`)."""
     try:
