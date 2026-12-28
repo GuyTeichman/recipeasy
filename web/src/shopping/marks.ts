@@ -193,6 +193,13 @@ export function withHome(marks: Marks, list: string, item: Markable, atHome: boo
   };
 }
 
+/**
+ * The marks with a list's ticks from before brought back, beside those made since, which win where both
+ * tick an item. What the recipes then on the list did not need goes once it is shown (`carried`).
+ */
+export const withTicksBack = (marks: Marks, list: string, before: Ticks | undefined): Marks =>
+  withTicks(marks, list, { ...before, ...marks.lists[list] });
+
 function withTicks(marks: Marks, list: string, ticks: Ticks): Marks {
   const { [list]: _before, ...others } = marks.lists;
   if (Object.keys(ticks).length === 0) return { ...marks, lists: others };
