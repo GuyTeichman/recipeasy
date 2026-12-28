@@ -47,9 +47,11 @@ from recipeasy.repositories import (
 )
 from recipeasy.repositories.lines import normalised_columns
 from recipeasy.repositories.sub_recipe_amounts import (
+    Yields,
     check_yield_still_serves_users,
     extra_yields_of,
-    variant_measured_weight,
+    variant_meta,
+    variant_yields,
 )
 
 if TYPE_CHECKING:  # for its type only: repositories.imports imports this module
@@ -185,6 +187,7 @@ def update_recipe(
                 raise InvalidFieldError(('title',), message) from exc
             raise
         check_yield_still_serves_users(conn, recipe)
+        recipe_checks.check_variants_keep_their_yields(conn, recipe)
         assignments = ', '.join(f'{column} = ?' for column in _WRITABLE)
         conn.execute(f'UPDATE recipe SET {assignments}, {STAMP} WHERE id = ?', (*_recipe_values(recipe), recipe.id))
         # Read before the steps go: deleting a step deletes its photo rows with it (ON DELETE CASCADE).
@@ -366,15 +369,20 @@ def check_revision(conn: sqlite3.Connection, recipe_id: str, expected: int | Non
         raise RevisionChangedError(get_recipe(conn, recipe_id))
 
 
-def _with_multiples_normalised(conn: sqlite3.Connection, recipe: Recipe) -> Recipe:
-    """The recipe with every sub-recipe multiple's unit stored as 'x', so display and scaling read one form."""
+def _with_multiples_normalised(conn: sqlite3.Connection, recipe: Recipe, *, skip_variants: bool = False) -> Recipe:
+    """The recipe with every sub-recipe multiple's unit stored as 'x', so display and scaling read one form.
+
+    `skip_variants`: lines choosing a variant are left as they are (an export's, read against variants not stored yet).
+    """
 
     def normalised(line: IngredientLine) -> IngredientLine:
-        if line.sub_recipe_id is None:
+        if line.sub_recipe_id is None or (skip_variants and line.sub_recipe_variant_id is not None):
             return line
-        # Its sub-recipe's yield unit decides whether "1 batch" is a multiple or a share of that yield.
+        # Its sub-recipe's yield unit decides whether "1 batch" is a multiple or a share of that yield: the unit of the
+        # variant it chooses, when that sets its own yield (patch v2).
         row = conn.execute('SELECT yield_unit FROM recipe WHERE id = ?', (line.sub_recipe_id,)).fetchone()
-        return normalise_multiple(replace(line, sub_recipe_yield_unit=row['yield_unit'] if row else None))
+        unit = variant_meta(conn, line.sub_recipe_variant_id).get('yield_unit', row['yield_unit'] if row else None)
+        return normalise_multiple(replace(line, sub_recipe_yield_unit=unit))
 
     return replace(recipe, lines=tuple(normalised(line) for line in recipe.lines))
 
@@ -409,8 +417,11 @@ def restore_recipes(
             ],
         )
         for recipe in recipes:
-            lines = tuple(replace(line, sub_recipe_variant_id=None) for line in recipe.lines)
-            _write_contents(conn, _with_multiples_normalised(conn, replace(recipe, lines=lines)))
+            # A line choosing a variant keeps the unit the caller read against that variant's yield (#287): the
+            # variant is not stored yet, so its own yield unit cannot be read here.
+            normalised = _with_multiples_normalised(conn, recipe, skip_variants=True)
+            lines = tuple(replace(line, sub_recipe_variant_id=None) for line in normalised.lines)
+            _write_contents(conn, replace(recipe, lines=lines))
             conn.executemany(
                 'INSERT INTO step_photo (id, step_id, position, path, caption, created_at) '
                 f'VALUES (?, ?, ?, ?, ?, coalesce(?, {db.NOW}))',
@@ -650,8 +661,14 @@ def _group(rows: Iterable[sqlite3.Row]) -> dict[str, list[sqlite3.Row]]:
 
 
 def _line(conn: sqlite3.Connection, row: sqlite3.Row, extras: Mapping[str, tuple[ExtraYield, ...]]) -> IngredientLine:
-    # A line choosing a variant takes that variant's measured weight, as scaling the resolved tree does.
-    weight = variant_measured_weight(conn, row['sub_recipe_variant_id'], row['sub_recipe_measured_weight_g'])
+    # A line choosing a variant takes that variant's yields and measured weight, as scaling the resolved tree does.
+    base = Yields(
+        row['sub_recipe_yield_quantity'],
+        row['sub_recipe_yield_unit'],
+        row['sub_recipe_measured_weight_g'],
+        tuple((extra.quantity, extra.unit) for extra in extras.get(row['sub_recipe_id'], ()) if row['sub_recipe_id']),
+    )
+    yields = variant_yields(conn, row['sub_recipe_variant_id'], base)
     return IngredientLine(
         id=row['id'],
         position=row['position'],
@@ -666,12 +683,10 @@ def _line(conn: sqlite3.Connection, row: sqlite3.Row, extras: Mapping[str, tuple
         ingredient_name=row['ingredient_name'],
         sub_recipe_id=row['sub_recipe_id'],
         sub_recipe_variant_id=row['sub_recipe_variant_id'],
-        sub_recipe_yield_quantity=row['sub_recipe_yield_quantity'],
-        sub_recipe_yield_unit=row['sub_recipe_yield_unit'],
-        sub_recipe_measured_weight_g=weight,
-        sub_recipe_extra_yields=tuple(
-            (extra.quantity, extra.unit) for extra in extras.get(row['sub_recipe_id'], ()) if row['sub_recipe_id']
-        ),
+        sub_recipe_yield_quantity=yields.quantity,
+        sub_recipe_yield_unit=yields.unit,
+        sub_recipe_measured_weight_g=yields.measured_weight_g,
+        sub_recipe_extra_yields=yields.extras,
         optional=bool(row['optional']),
         prep_note=row['prep_note'],
     )

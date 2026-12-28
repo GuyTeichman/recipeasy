@@ -1,18 +1,26 @@
 """Amounts asked of a sub-recipe: whether its yields convert them, and which lines a yield change would strand
 or make mean something else.
 
-What they are taken against is read here too: the stored extra yields, and the measured weight a variant gives.
+What they are taken against is read here too: the stored extra yields, and the yields a variant gives
+(`variant_yields`: its own main and extra yields, patch format v2, and its measured weight).
 """
 
 import json
 import math
 import sqlite3
 from collections.abc import Callable, Collection, Sequence
-from dataclasses import dataclass
-from typing import TypedDict
+from dataclasses import dataclass, replace
+from typing import Any, TypedDict
 
 from recipeasy.domain.errors import InUseError, InvalidFieldError, UnreadableError
-from recipeasy.domain.patch import AddLine, Operation, ReplaceLine, SwitchSubVariant, meta_overrides, parse_operations
+from recipeasy.domain.patch import (
+    AddLine,
+    Operation,
+    ReplaceLine,
+    SwitchSubVariant,
+    meta_overrides,
+    parse_operations,
+)
 from recipeasy.domain.ranges import plain_number
 from recipeasy.domain.recipe import ExtraYield, IngredientLine, Recipe, takes_multiple
 from recipeasy.domain.scaling import (
@@ -33,6 +41,16 @@ say one weight: 1%. A cook who makes 1 lb (453.6 g) reads 454 g on the scale, or
 from one to the other takes as much as before."""
 
 
+@dataclass(frozen=True)
+class Yields:
+    """What an amount of a recipe is taken against: its main yield, its measured weight and its extra yields."""
+
+    quantity: float | None
+    unit: str | None
+    measured_weight_g: float | None
+    extras: ExtraPairs = ()
+
+
 def check_sub_recipe_amounts(conn: sqlite3.Connection, recipe: Recipe) -> None:
     """Check the amount of each of the recipe's sub-recipe lines."""
     for index, line in enumerate(recipe.lines):
@@ -47,44 +65,60 @@ def check_sub_recipe_amount(conn: sqlite3.Connection, line: IngredientLine, loc:
     sub = conn.execute(
         'SELECT title, yield_quantity, yield_unit, measured_weight_g FROM recipe WHERE id = ?', (line.sub_recipe_id,)
     ).fetchone()
-    weight = variant_measured_weight(conn, line.sub_recipe_variant_id, sub['measured_weight_g'])
-    problem = _amount_problem(
-        line.quantity,
-        line.unit,
-        sub['title'],
-        sub['yield_quantity'],
-        sub['yield_unit'],
-        weight,
-        extra_yield_pairs(conn, line.sub_recipe_id),
-    )
+    yields = variant_yields(conn, line.sub_recipe_variant_id, _stored_yields(conn, line.sub_recipe_id, sub))
+    problem = _amount_problem(line.quantity, line.unit, sub['title'], yields)
     if problem is not None:
         field, message = problem
         raise InvalidFieldError((*loc, field), message)
 
 
-def variant_measured_weight(
+def variant_yields(
     conn: sqlite3.Connection,
     variant_id: str | None,
-    base_weight: float | None,
+    base: Yields,
     operations: Sequence[Operation] | None = None,
-) -> float | None:
-    """The measured weight of a sub-recipe as its variant `variant_id` resolves it (None: the sub-recipe itself).
+) -> Yields:
+    """The yields of a sub-recipe as its variant `variant_id` resolves them (None: the sub-recipe itself, `base`).
 
-    The base's `base_weight`, unless the variant's set_meta overrides it, folded as resolution folds it
-    (``patch.meta_overrides``). `operations` are the variant's, read from the database when not given; a
-    variant that is gone, or whose stored patch cannot be read, is taken as its base.
+    The base's, but for what the variant's set_meta sets for itself (its main yield and extra yields, v2, and its
+    measured weight), folded as resolution folds them (``patch.meta_overrides``). `operations` are the variant's,
+    read from the database when not given; a variant that is gone, or whose stored patch cannot be read, is taken as
+    its base.
     """
     if variant_id is None:
-        return base_weight
-    if operations is None:
-        row = conn.execute('SELECT format_version, operations FROM variant WHERE id = ?', (variant_id,)).fetchone()
-        if row is None:
-            return base_weight
-        try:
-            operations = parse_operations(json.loads(row['operations']), row['format_version'])
-        except ValueError:  # InvalidFieldError, or JSON that is no patch: never block a check on corrupt data
-            return base_weight
-    return meta_overrides(operations).get('measured_weight_g', base_weight)
+        return base
+    return overlaid(base, variant_meta(conn, variant_id) if operations is None else meta_overrides(operations))
+
+
+def variant_meta(conn: sqlite3.Connection, variant_id: str | None) -> dict[str, Any]:
+    """What the stored variant's set_meta operations set (``patch.meta_overrides``); {} for none, or a patch that is
+    gone or cannot be read."""
+    if variant_id is None:
+        return {}
+    row = conn.execute('SELECT format_version, operations FROM variant WHERE id = ?', (variant_id,)).fetchone()
+    if row is None:
+        return {}
+    try:
+        return meta_overrides(parse_operations(json.loads(row['operations']), row['format_version']))
+    except ValueError:  # InvalidFieldError, or JSON that is no patch: never block a check on corrupt data
+        return {}
+
+
+def overlaid(base: Yields, meta: dict[str, Any]) -> Yields:
+    """`base` with what a variant's set_meta overrides (`meta`, as ``patch.meta_overrides`` gives it) in its place."""
+    extras = meta.get('extra_yields')
+    return Yields(
+        meta.get('yield_quantity', base.quantity),
+        meta.get('yield_unit', base.unit),
+        meta.get('measured_weight_g', base.measured_weight_g),
+        base.extras if extras is None else tuple((extra.quantity, extra.unit) for extra in extras),
+    )
+
+
+def _stored_yields(conn: sqlite3.Connection, recipe_id: str, row: sqlite3.Row) -> Yields:
+    """The stored recipe's yields: its `row`'s yield quantity, unit and measured weight, and its extra yields."""
+    extras = extra_yield_pairs(conn, recipe_id)
+    return Yields(row['yield_quantity'], row['yield_unit'], row['measured_weight_g'], extras)
 
 
 @dataclass(frozen=True)
@@ -176,15 +210,16 @@ def _in_variant(patch: patch_uses.StoredPatch) -> str:
 
 
 @dataclass(frozen=True)
-class _Weight:
-    """The measured weight a line takes the recipe at, and whose it is, in a cook's words."""
+class _Taken:
+    """The yields a line takes the recipe at (through the variant it chooses), and whose measured weight that is, in a
+    cook's words."""
 
-    grams: float | None
+    yields: Yields
     whose: str
 
 
-Yield = tuple[float | None, str | None, Callable[[_AmountUser], _Weight], ExtraPairs]
-"""A yield quantity and unit, the measured weight a given user's line takes the recipe at, and its extra yields."""
+Yield = Callable[[_AmountUser], _Taken]
+"""The yields each user's line takes the recipe at, before or after an edit."""
 
 
 class _YieldArgs(TypedDict):
@@ -196,6 +231,15 @@ class _YieldArgs(TypedDict):
     extra_yields: ExtraPairs
 
 
+def _args(yields: Yields) -> _YieldArgs:
+    return _YieldArgs(
+        yield_quantity=yields.quantity,
+        yield_unit=yields.unit,
+        measured_weight_g=yields.measured_weight_g,
+        extra_yields=yields.extras,
+    )
+
+
 _BY_YIELD = 'its yield'
 
 
@@ -203,8 +247,7 @@ def _stranded(users: list[_AmountUser], title: str, old: Yield, new: Yield) -> l
     """The users whose amount converted under `old` and no longer does under `new`."""
 
     def problem(user: _AmountUser, yield_: Yield) -> tuple[str, str] | None:
-        quantity, unit = user.quantity, user.unit
-        return _amount_problem(quantity, unit, title, yield_[0], yield_[1], yield_[2](user).grams, yield_[3])
+        return _amount_problem(user.quantity, user.unit, title, yield_(user).yields)
 
     return [user for user in users if problem(user, old) is None and problem(user, new) is not None]
 
@@ -246,22 +289,15 @@ def _reread(users: list[_AmountUser], old: Yield, new: Yield, *, weight_set_or_c
 
     def reread(user: _AmountUser, quantity: float) -> _Reread | None:
         unit = user.unit
-        yields_before, yields_after = (
-            _YieldArgs(
-                yield_quantity=amount,
-                yield_unit=yield_unit,
-                measured_weight_g=weight(user).grams,
-                extra_yields=extras,
-            )
-            for amount, yield_unit, weight, extras in (old, new)
-        )
-        same_kind = takes_multiple(unit, old[1]) == takes_multiple(unit, new[1])
+        taken_before, taken_after = old(user), new(user)
+        yields_before, yields_after = _args(taken_before.yields), _args(taken_after.yields)
+        same_kind = takes_multiple(unit, taken_before.yields.unit) == takes_multiple(unit, taken_after.yields.unit)
         sources = (
-            old[2](user).whose if _measured(unit, yields_before) else _BY_YIELD,
-            new[2](user).whose if _measured(unit, yields_after) else _BY_YIELD,
+            taken_before.whose if _measured(unit, yields_before) else _BY_YIELD,
+            taken_after.whose if _measured(unit, yields_after) else _BY_YIELD,
         )
         crosses = sources[0] != sources[1]
-        moved = crosses and old[2](user).grams is not None
+        moved = crosses and taken_before.yields.measured_weight_g is not None
         if not weight_set_or_cleared and same_kind and not moved and not fits_two_yields(unit, **yields_before):
             return None
         try:
@@ -353,64 +389,79 @@ def check_yield_still_serves_users(conn: sqlite3.Connection, recipe: Recipe) -> 
 
     The line may be another recipe's, or in a variant's patch (named "variant 'name' of 'base title'"), as a
     line body or a line it switches to one of this recipe's variants. A weight amount of a recipe whose
-    yield is not a weight relies on its measured weight, so removing that is refused the same way; a line
-    whose chosen variant sets its own weight does not rely on the base's.
+    yield is not a weight relies on its measured weight, so removing that is refused the same way. A line whose
+    chosen variant sets its own yields or weight (`variant_yields`) does not rely on the base's for those.
     """
     old = conn.execute(
         'SELECT yield_quantity, yield_unit, measured_weight_g FROM recipe WHERE id = ?', (recipe.id,)
     ).fetchone()
-    old_weight, new_weight = old['measured_weight_g'], recipe.measured_weight_g
-    old_yield = (old['yield_quantity'], old['yield_unit'])
-    new_yield = (recipe.yield_quantity, recipe.yield_unit)
-    old_extras = extra_yield_pairs(conn, recipe.id)
-    new_extras = tuple((extra.quantity, extra.unit) for extra in recipe.extra_yields)
-    if (*old_yield, old_weight, old_extras) == (*new_yield, new_weight, new_extras):
+    old_yields = _stored_yields(conn, recipe.id, old)
+    new_yields = Yields(
+        recipe.yield_quantity,
+        recipe.yield_unit,
+        recipe.measured_weight_g,
+        tuple((extra.quantity, extra.unit) for extra in recipe.extra_yields),
+    )
+    if old_yields == new_yields:
         return  # an edit that keeps the yields never blocks on a line stranded before this rule
+    metas: dict[str | None, dict[str, Any]] = {}
 
-    def weight(base_weight: float | None) -> Callable[[_AmountUser], _Weight]:
-        def of(user: _AmountUser) -> _Weight:
-            own = variant_measured_weight(conn, user.variant_id, None)
-            if own is not None:
-                return _Weight(own, "the variant's measured weight")
-            return _Weight(variant_measured_weight(conn, user.variant_id, base_weight), 'its measured weight')
+    def taken(base: Yields) -> Yield:
+        def of(user: _AmountUser) -> _Taken:
+            if user.variant_id not in metas:
+                metas[user.variant_id] = variant_meta(conn, user.variant_id)
+            meta = metas[user.variant_id]
+            own = meta.get('measured_weight_g') is not None
+            return _Taken(overlaid(base, meta), "the variant's measured weight" if own else 'its measured weight')
 
         return of
 
-    def with_weight(grams: float) -> tuple[str, Yield]:
-        if is_weight_unit(recipe.yield_unit):
-            return 'yield', (grams, 'g', weight(new_weight), new_extras)
-        if any(is_weight_unit(unit) for _, unit in new_extras):  # which a measured weight is refused beside
-            extras = tuple((grams, 'g') if is_weight_unit(unit) else (count, unit) for count, unit in new_extras)
-            return 'yield', (*new_yield, weight(new_weight), extras)
-        return 'measured weight', (*new_yield, weight(grams), new_extras)
-
     changed = (
-        ('yield', old_yield != new_yield),
-        ('extra yields', old_extras != new_extras),
-        ('measured weight', old_weight != new_weight),
+        ('yield', (old_yields.quantity, old_yields.unit) != (new_yields.quantity, new_yields.unit)),
+        ('extra yields', old_yields.extras != new_yields.extras),
+        ('measured weight', old_yields.measured_weight_g != new_yields.measured_weight_g),
     )
     what = ' and '.join(name for name, differs in changed if differs)
-    weigh = repr(recipe.title) if new_weight is None else None
+    weigh = repr(recipe.title) if new_yields.measured_weight_g is None else None
     users = _amount_users(conn, recipe.id, f'recipe {recipe.title!r}')
-    old_yields = (*old_yield, weight(old_weight), old_extras)
+    before = taken(old_yields)
+
+    def with_weight(grams: float) -> tuple[str, Yield]:
+        name, yields = _weighed(new_yields, grams)
+        return name, taken(yields)
+
     _refuse_changes(
         users,
         recipe.title,
-        old_yields,
-        (*new_yield, weight(new_weight), new_extras),
+        before,
+        taken(new_yields),
         what=repr(recipe.title),
         changed=what,
         weigh=weigh,
         with_weight=with_weight,
-        reread_under=lambda new_yields: _reread(users, old_yields, new_yields),
+        reread_under=lambda new: _reread(users, before, new),
     )
 
 
-def check_variant_weight_still_serves_users(
+def _weighed(yields: Yields, grams: float) -> tuple[str, Yields]:
+    """`yields` with `grams` in place of the weight a line by weight is taken against, and what that weight is called:
+    the yield's, if it is a weight or has an extra yield by weight (which a measured weight is refused beside), else
+    the measured weight."""
+    if is_weight_unit(yields.unit):
+        return 'yield', replace(yields, quantity=grams, unit='g')
+    if any(is_weight_unit(unit) for _, unit in yields.extras):
+        extras = tuple((grams, 'g') if is_weight_unit(unit) else (count, unit) for count, unit in yields.extras)
+        return 'yield', replace(yields, extras=extras)
+    return 'measured weight', replace(yields, measured_weight_g=grams)
+
+
+def check_variant_yields_still_serve_users(
     conn: sqlite3.Connection, variant_id: str, name: str, old: Sequence[Operation], new: Sequence[Operation]
 ) -> None:
-    """Refuse a variant edit whose new measured weight strands an amount line that takes that variant, or, being set
-    beside an extra yield by weight, or cleared, changes how much of the variant the line takes (#407).
+    """Refuse a variant edit whose new yields (its own main or extra yields, v2, or its measured weight) strand an
+    amount line that takes that variant, or change how much of the variant the line takes, as a recipe's own yield
+    change is refused (`check_yield_still_serves_users`). A measured weight set beside an extra yield by weight, or
+    cleared, counts as such a change too (#407).
 
     The line may choose the variant itself, or be switched to it by another variant's patch. InUseError names them.
     """
@@ -419,42 +470,53 @@ def check_variant_weight_still_serves_users(
         'JOIN recipe r ON r.id = v.base_recipe_id WHERE v.id = ?',
         (variant_id,),
     ).fetchone()
-    old_weight = variant_measured_weight(conn, variant_id, base['measured_weight_g'], old)
-    new_weight = variant_measured_weight(conn, variant_id, base['measured_weight_g'], new)
-    if old_weight == new_weight:
+    stored = _stored_yields(conn, base['id'], base)
+    old_meta, new_meta = meta_overrides(old), meta_overrides(new)
+    old_yields, new_yields = overlaid(stored, old_meta), overlaid(stored, new_meta)
+    if old_yields == new_yields:
         return
-    yield_ = (base['yield_quantity'], base['yield_unit'])
-    extras = extra_yield_pairs(conn, base['id'])
     title = f'variant {name!r} of {base["title"]!r}'
 
-    def weighed(operations: Sequence[Operation], grams: float | None) -> Yield:
-        own = meta_overrides(operations).get('measured_weight_g') is not None
-        weight = _Weight(grams, "the variant's measured weight" if own else "the original recipe's measured weight")
-        return (yield_[0], yield_[1], lambda _: weight, extras)
+    def taken(meta: dict[str, Any], yields: Yields) -> Yield:
+        own = meta.get('measured_weight_g') is not None
+        found = _Taken(yields, "the variant's measured weight" if own else "the original recipe's measured weight")
+        return lambda _: found
 
     def with_weight(grams: float) -> tuple[str, Yield]:
-        return 'measured weight', (
-            yield_[0],
-            yield_[1],
-            lambda _: _Weight(grams, "the variant's measured weight"),
-            extras,
-        )
+        if weight_only:
+            called, yields = 'measured weight', replace(new_yields, measured_weight_g=grams)
+        else:
+            called, yields = _weighed(new_yields, grams)
+        meta = new_meta | {'measured_weight_g': grams} if called == 'measured weight' else new_meta
+        return called, taken(meta, yields)
 
     users = _variant_users(conn, variant_id, title)
-    old_yields = weighed(old, old_weight)
+    before = taken(old_meta, old_yields)
+    weight_only = (old_yields.quantity, old_yields.unit, old_yields.extras) == (
+        new_yields.quantity,
+        new_yields.unit,
+        new_yields.extras,
+    )
     # Another number typed is the cook's own; the base's, once the variant's is cleared, is not.
-    typed = old_weight is not None and meta_overrides(new).get('measured_weight_g') is not None
+    typed = old_yields.measured_weight_g is not None and new_meta.get('measured_weight_g') is not None
 
-    def reread_under(new_yields: Yield) -> list[_Reread]:
-        return [] if typed else _reread(users, old_yields, new_yields, weight_set_or_cleared=True)
+    def reread_under(after: Yield) -> list[_Reread]:
+        if not weight_only:
+            return _reread(users, before, after)
+        return [] if typed else _reread(users, before, after, weight_set_or_cleared=True)
 
+    changed = (
+        ('yield', (old_yields.quantity, old_yields.unit) != (new_yields.quantity, new_yields.unit)),
+        ('extra yields', old_yields.extras != new_yields.extras),
+        ('measured weight', old_yields.measured_weight_g != new_yields.measured_weight_g),
+    )
     _refuse_changes(
         users,
         base['title'],
-        old_yields,
-        weighed(new, new_weight),
+        before,
+        taken(new_meta, new_yields),
         what=title,
-        changed='measured weight',
+        changed=' and '.join(what for what, differs in changed if differs),
         with_weight=with_weight,
         reread_under=reread_under,
     )
@@ -478,53 +540,31 @@ def check_switch_amount(
         target = conn.execute('SELECT base_recipe_id FROM variant WHERE id = ?', (switch_to,)).fetchone()
         if target is None or target['base_recipe_id'] != line['sub_recipe_id']:
             return
-    weight = variant_measured_weight(conn, switch_to, line['measured_weight_g'])
-    problem = _amount_problem(
-        line['quantity'],
-        line['unit'],
-        line['title'],
-        line['yield_quantity'],
-        line['yield_unit'],
-        weight,
-        extra_yield_pairs(conn, line['sub_recipe_id']),
-    )
+    yields = variant_yields(conn, switch_to, _stored_yields(conn, line['sub_recipe_id'], line))
+    problem = _amount_problem(line['quantity'], line['unit'], line['title'], yields)
     if problem is not None:
         raise InvalidFieldError(loc, problem[1])
 
 
-def _amount_problem(
-    quantity: float | None,
-    unit: str | None,
-    title: str,
-    yield_quantity: float | None,
-    yield_unit: str | None,
-    measured_weight_g: float | None,
-    extra_yields: ExtraPairs = (),
-) -> tuple[str, str] | None:
-    """The field at fault and why `quantity` `unit` of the sub-recipe `title` has no factor; None if it has one."""
+def _amount_problem(quantity: float | None, unit: str | None, title: str, yields: Yields) -> tuple[str, str] | None:
+    """The field at fault and why `quantity` `unit` of the sub-recipe `title`, taken against `yields`, has no factor;
+    None if it has one."""
     if quantity is None:
         return None  # "as needed": no amount, so no factor to lose
     amount = f'{quantity:g} {unit}' if unit is not None and unit.strip() else f'{quantity:g}'
     # A weight would convert through a measured weight, which the sub-recipe does not have (yet).
     weigh = f', or give {title!r} a measured weight' if is_weight_unit(unit) else ''
     try:
-        factor = sub_recipe_factor(
-            quantity,
-            unit,
-            yield_quantity=yield_quantity,
-            yield_unit=yield_unit,
-            measured_weight_g=measured_weight_g,
-            extra_yields=extra_yields,
-        )
+        factor = sub_recipe_factor(quantity, unit, **_args(yields))
     except NoYieldError:
         return 'unit', (
             f'{title!r} has no yield quantity to take {amount} from; ask for a multiple (unit "x") instead{weigh}'
         )
     except IncompatibleYieldError:
-        yields = [(yield_quantity, yield_unit)] if yield_quantity is not None and yield_unit is not None else []
-        yields += list(extra_yields)
-        said = ' or '.join(f'{q:g} {u}' for q, u in yields)
-        units = ' or '.join(dict.fromkeys(u for _, u in yields))
+        listed = [(yields.quantity, yields.unit)] if yields.quantity is not None and yields.unit is not None else []
+        listed += list(yields.extras)
+        said = ' or '.join(f'{q:g} {u}' for q, u in listed)
+        units = ' or '.join(dict.fromkeys(u for _, u in listed))
         return 'unit', (
             f'{title!r} yields {said}, which {amount} cannot be converted to without '
             f'guessing; ask for a multiple (unit "x") or an amount in {units}{weigh}'

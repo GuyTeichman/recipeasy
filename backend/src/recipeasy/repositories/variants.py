@@ -100,6 +100,7 @@ def create_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
         key = _checked_name_key(conn, variant, base_title)
         recipe_checks.check_patch_texts(conn, variant)
         operations = _prepared(conn, variant, base_title)
+        recipe_checks.check_variant_yields(conn, variant, operations)
         status = _status(conn, variant, operations)
         conn.execute(
             'INSERT INTO variant (id, base_recipe_id, name, name_key, format_version, operations, status, source) '
@@ -180,7 +181,8 @@ def update_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
         key = _checked_name_key(conn, variant, base_title, before=stored.name)
         recipe_checks.check_patch_texts(conn, variant, kept=stored.operations, kept_source=stored.source)
         operations = _prepared(conn, variant, base_title, kept=stored.operations)
-        sub_recipe_amounts.check_variant_weight_still_serves_users(
+        recipe_checks.check_variant_yields(conn, variant, operations, kept=stored.operations)
+        sub_recipe_amounts.check_variant_yields_still_serve_users(
             conn, variant.id, variant.name, stored.operations, operations
         )
         status = _status(conn, variant, operations)

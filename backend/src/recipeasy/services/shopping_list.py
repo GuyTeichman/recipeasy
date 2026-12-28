@@ -96,11 +96,16 @@ def _listed(
         if wanted.variant_id is None
         else variants.get_variant(conn, wanted.variant_id, base_recipe_id=wanted.recipe_id)
     )
-    # A patch cannot change the yield, so the base's yield gives the factor for a variant too (as on the page).
-    factor = scale_factor(
-        recipe, wanted.factor, wanted.yield_amount, wanted.yield_unit, leavening_ingredient_ids=leaveners, at=at
-    )
     resolved = resolve(recipe, variant, library)
+    # A target yield is taken against the variant's own yields where it sets them (#287), as on the page.
+    factor = scale_factor(
+        resolved.recipe,
+        wanted.factor,
+        wanted.yield_amount,
+        wanted.yield_unit,
+        leavening_ingredient_ids=leaveners,
+        at=at,
+    )
     tree = scale_resolved(resolved, factor, leavening_ingredient_ids=leaveners)
     return Listed(recipe, variant, factor, resolved, tree)
 
