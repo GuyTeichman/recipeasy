@@ -116,7 +116,8 @@ of any failure.
 
 ## Restoring
 
-1. **Stop Recipeasy.**
+1. **Stop Recipeasy.** While a server runs on the data dir, `recipeasy-restore` waits a few seconds, then refuses
+   with `Recipeasy is running on <dir>; stop it first.` and changes nothing (#368).
 2. Pick the snapshot to restore, normally the one `latest.txt` names.
 3. Restore it into a **new or empty** folder:
 
