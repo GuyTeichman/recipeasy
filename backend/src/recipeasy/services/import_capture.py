@@ -187,7 +187,7 @@ def _step_photo_urls(document: str, url: str, article: Article, steps: list[str]
     if len(own) != len(steps):  # the draft was read from the page's text
         own = [None] * len(steps)
     in_article = match_step_photos(article, steps)
-    wanted = []
+    wanted: list[tuple[int, str]] = []
     for step, (image, shown) in enumerate(zip(own, in_article, strict=True)):
         urls = [image] if image else [photo.url for photo in shown if photo.url not in own and photo.url not in dish]
         wanted += [(step, url) for url in urls]
@@ -357,7 +357,7 @@ def attach_draft(conn: sqlite3.Connection, job_id: str, draft: dict[str, Any]) -
     imports_repo.attach_extraction(conn, job_id, prepare_draft(conn, job_id, draft))
 
 
-def _match_ingredients(job_id: str, draft: dict, catalogue: list[CatalogueEntry]) -> dict:
+def _match_ingredients(job_id: str, draft: dict[str, Any], catalogue: list[CatalogueEntry]) -> dict[str, Any]:
     """The draft with its lines matched to the catalogue as it is now (#43); unmatched if matching fails.
 
     The matched draft must still pass validation (matching adds to every line, and a draft near 1 MiB could go
@@ -372,7 +372,7 @@ def _match_ingredients(job_id: str, draft: dict, catalogue: list[CatalogueEntry]
     return matched
 
 
-def _suggest_step_inputs(job_id: str, draft: dict, catalogue: list[CatalogueEntry]) -> dict:
+def _suggest_step_inputs(job_id: str, draft: dict[str, Any], catalogue: list[CatalogueEntry]) -> dict[str, Any]:
     """The draft with each step's suggested inputs (#46); without any if suggesting fails or overfills it.
 
     Like matching, suggesting may never cost the cook the draft: the steps are then left as plain text.
