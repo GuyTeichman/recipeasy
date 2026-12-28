@@ -5,10 +5,11 @@ repository, per the [agents.md](https://agents.md) convention. Read it first. It
 guide: there is no separate one per tool.
 
 Claude Code reads this file as its project instructions from v2.1.277, as long as no `CLAUDE.md` is
-found ([docs](https://code.claude.com/docs/en/memory)) — which is why the repo has none; don't add
-one, a tracked `CLAUDE.md` would stop this file being read. In a session that can't read it directly
-(an older version, Amazon Bedrock, telemetry off before v2.1.281), create a `CLAUDE.local.md` (or a
-local `CLAUDE.md`) in the repo root holding the one line `@AGENTS.md`; both are gitignored.
+found ([docs](https://code.claude.com/docs/en/memory)) — which is why the repo has none. Any `CLAUDE.md`,
+`.claude/CLAUDE.md` or `CLAUDE.local.md` here or in a folder above, tracked or not, replaces this file;
+if you keep one, give it the line `@AGENTS.md`. That is also the way in for a session that can't read
+this file directly (an older version, Amazon Bedrock, telemetry off before v2.1.281). All three are
+gitignored here.
 
 ## What Recipeasy is
 

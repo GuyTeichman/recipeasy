@@ -146,3 +146,4 @@ Thumbs.db
 # since a tracked CLAUDE.md would stop AGENTS.md being read
 CLAUDE.local.md
 /CLAUDE.md
+/.claude/CLAUDE.md
