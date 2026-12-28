@@ -125,6 +125,9 @@ class ExtractionSlot:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self.job_id: str | None = None
+        # Held for a background reading (#360) that has claimed its import: that reading's state, its end stored a
+        # moment before its thread gives the slot back, then says whether the model is still at it (#565).
+        self.reading = False
 
     @contextmanager
     def hold(self, job_id: str) -> Generator[None]:
@@ -141,13 +144,23 @@ class ExtractionSlot:
         request and gives it back from its own thread, so it is a plain lock, which any thread may release."""
         if not self._lock.acquire(blocking=False):
             return False
+        self.reading = False
         self.job_id = job_id
         return True
 
     def give_back(self) -> None:
         """Free the slot `take` took."""
         self.job_id = None
+        self.reading = False
         self._lock.release()
+
+    def busy_with(self, job_id: str) -> bool:
+        """Whether the slot alone says the model is at `job_id`: held for it, and not by a claimed reading."""
+        # Without the lock, a look that may be a moment old either way: `reading` first, as `give_back` clears `job_id`
+        # before it. A reading marked interrupted at shutdown (`ReadingJobs.stop`) while its thread still holds the
+        # slot is shown ended, as it is.
+        reading = self.reading
+        return not reading and self.job_id == job_id
 
 
 LOCK_FILENAME = '.recipeasy-extraction.lock'

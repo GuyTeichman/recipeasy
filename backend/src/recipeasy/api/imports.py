@@ -363,7 +363,7 @@ def _extraction(request: Request, conn: Connection, job_id: str) -> ExtractionOu
     default = request.app.state.readers.describe(conn)
     if default is None:
         return ExtractionOut(state='off', provider=None, model=None, local=None, translate=None)
-    running = request.app.state.extraction.job_id == job_id or imports_repo.get_reading(conn, job_id).going_on
+    running = request.app.state.extraction.busy_with(job_id) or imports_repo.get_reading(conn, job_id).going_on
     return ExtractionOut(
         state='running' if running else 'available',
         provider=default.provider,
@@ -378,8 +378,9 @@ def _job_out(request: Request, conn: Connection, job_id: str) -> ImportJobOut:
     reading = _reading_out(request, conn, job_id)
     extraction = _extraction(request, conn, job_id)
     job = imports_repo.get_job(conn, job_id)
-    if job.reading.state != reading.state:  # it ended between the two: as it is now
+    if job.reading.state != reading.state:  # it ended between the two: as it is now, the model with it (#565)
         reading = _reading_out(request, conn, job_id)
+        extraction = _extraction(request, conn, job_id)
     if job.draft is None or job.status != 'review':
         return ImportJobOut.from_domain(job, extraction, reading=reading)
     # Offers are worked out now, not kept from extraction: an import read later in a batch, or one saved since,
