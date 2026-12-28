@@ -89,7 +89,9 @@ class ProposalResult:
     proposal: Proposal
     draft_updated_at: str  # the import's draft as compared: a save with these operations names it
     base_recipe: Recipe  # the base as compared (a stand-in for an import), to show its lines and steps by id
-    sub_recipe_names: Mapping[str, str] = field(default_factory=dict)  # what each line naming one uses, by line id
+    sub_recipe_names: Mapping[str, str] = field(
+        default_factory=dict[str, str]
+    )  # what each line naming one uses, by line id
 
 
 def propose_variant(
@@ -130,7 +132,7 @@ def propose_variant(
         library = resolution_repo.library(conn)
         # By name alone, so that a variant whose patch cannot be read is named too.
         variant_names = {row['id']: row['name'] for row in conn.execute('SELECT id, name FROM variant')}
-        used = {}
+        used: dict[str, str] = {}
         for line in base.lines:
             if line.sub_recipe_id is not None and (sub := library.recipe(line.sub_recipe_id)) is not None:
                 used[line.id] = sub_recipe_name(sub.title, variant_names.get(line.sub_recipe_variant_id or ''))
@@ -426,6 +428,8 @@ def _base_problems(conn: sqlite3.Connection, base_job: ImportJob, reading: Draft
                 return (Problem('line', reading.line_index[index], ProblemReason.REFUSED, error.message),)
             case ('steps', int(index), *_):
                 return (Problem('step', reading.step_index[index], ProblemReason.REFUSED, error.message),)
+            case _:
+                pass  # a field of the recipe itself: answered below
         return (Problem('recipe', None, ProblemReason.REFUSED, error.message, field=str(error.loc[0])),)
     return ()
 
