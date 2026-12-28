@@ -8,7 +8,7 @@ flags recorded *yes* anywhere in the recipe. Its value is:
   ingredients, it is *no* with ``optional_only`` ("contains optional tree nuts").
 - **yes** only when every ingredient records every flag the tag reads, nothing fails, and the
   recipe's contents are fully known (``complete``: a sub-recipe with no lines has unknown contents).
-- **unknown** otherwise, including a recipe with no ingredients. Never a guess (CLAUDE.md rule 7).
+- **unknown** otherwise, including a recipe with no ingredients. Never a guess (AGENTS.md rule 7).
 
 Pure: no database, no web framework. The caller flattens the resolved tree into ingredients
 (``domain.resolved``) and passes the kitniyot setting.

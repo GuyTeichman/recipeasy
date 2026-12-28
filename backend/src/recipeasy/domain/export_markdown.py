@@ -8,7 +8,7 @@ linking to that recipe's (or variant's) file; numbered steps, with their photos 
 `photos/`; then the description and notes.
 
 Derived diet and allergen tags are left out: a file that outlives the app cannot be updated when an ingredient's
-flags change, and a tag read later as a claim must not go stale (CLAUDE.md rule 7). A variant whose patch has stale
+flags change, and a tag read later as a claim must not go stale (AGENTS.md rule 7). A variant whose patch has stale
 operations starts by saying how many could not be applied, and why. A variant whose patch cannot be read has no file;
 the index lists it as unreadable.
 

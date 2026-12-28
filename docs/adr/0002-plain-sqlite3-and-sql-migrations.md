@@ -8,7 +8,7 @@
 The backend needs a database layer (#13) before the recipe schema (#14). The interesting parts of
 the app — patch resolution, the resolved table, FTS5 search, JSON columns — lean on SQLite-specific
 features, and there is one user and one database file. Schema changes must be migrations that keep
-existing data loading (CLAUDE.md rule 6).
+existing data loading (AGENTS.md rule 6).
 
 ## Decision
 

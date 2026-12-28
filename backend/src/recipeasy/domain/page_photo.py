@@ -7,7 +7,7 @@ Tried in this order, the first address that can be used wins:
 2. What its schema.org Article or WebPage data names (`schema_org.article_images`).
 3. The first photo its article shows before the method (`article.py`), unless it shows a step.
 
-The page is untrusted data (CLAUDE.md, rule 8): nothing is fetched here, only http(s) addresses are kept, and what is
+The page is untrusted data (AGENTS.md, rule 8): nothing is fetched here, only http(s) addresses are kept, and what is
 read has a limit.
 """
 

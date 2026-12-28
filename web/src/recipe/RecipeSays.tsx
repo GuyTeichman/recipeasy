@@ -16,7 +16,7 @@ export function asWritten(line: LineView): string {
  * says, for under the line once the button is pressed. Hover shows it too, and a screen reader
  * reads it as the button's description; a tap, Enter or Space shows it in the line, since a phone
  * has no hover. It is the line before translation: the recipe's amount at the scale and in the units
- * shown, in the recipe's own sizes and region, nothing estimated (CLAUDE.md rule 7). Null for a line
+ * shown, in the recipe's own sizes and region, nothing estimated (AGENTS.md rule 7). Null for a line
  * that is not translated.
  */
 export function useRecipeSays(line: LineView): { amount: ReactNode; note: ReactNode } | null {

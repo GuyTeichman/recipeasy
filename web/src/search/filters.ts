@@ -31,7 +31,7 @@ export interface FilterKind {
 }
 
 /**
- * The caveat in one line (CLAUDE.md rule 7), on screen whenever a diet filter is in force or a result
+ * The caveat in one line (AGENTS.md rule 7), on screen whenever a diet filter is in force or a result
  * says what it contains.
  */
 export const BEST_CASE = 'Best case, with suitable products: check brands and traces.';
@@ -48,7 +48,7 @@ export const FILTER_KINDS: readonly FilterKind[] = [
     name: 'Diet',
     menu: 'Diet: vegan, gluten free…',
     reads: 'Can be',
-    // CLAUDE.md rule 7: the best case, and unknown is never a yes.
+    // AGENTS.md rule 7: the best case, and unknown is never a yes.
     hint: 'What a recipe can be with suitable products. One not known to be is left out.',
   },
   { id: 'tags', source: 'tags', name: 'Tagged', reads: 'Tagged' },

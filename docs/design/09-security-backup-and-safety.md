@@ -1,9 +1,9 @@
 # Security, backup, and safety
 
 The app is private by default, treats everything it imports as untrusted ([hard rule
-8](../../CLAUDE.md#hard-rules-do-not-violate-without-the-authors-explicit-sign-off)), and never makes a diet or allergen
+8](../../AGENTS.md#hard-rules-do-not-violate-without-the-authors-explicit-sign-off)), and never makes a diet or allergen
 claim it cannot support ([hard rule
-7](../../CLAUDE.md#hard-rules-do-not-violate-without-the-authors-explicit-sign-off)).
+7](../../AGENTS.md#hard-rules-do-not-violate-without-the-authors-explicit-sign-off)).
 
 **The Settings page (#389)** has four groups, each a card with a row per setting (its name, a line saying what it does
 or how it stands, and its control where it can be changed there): *Kitchen* (the eggs you buy, which is the kitchen
@@ -174,7 +174,7 @@ error from an older version that names a setting is not shown while backups are 
 **Food safety**
 
 - Diet and allergen tags follow [hard rule
-  7](../../CLAUDE.md#hard-rules-do-not-violate-without-the-authors-explicit-sign-off), and are hidden on variants that
+  7](../../AGENTS.md#hard-rules-do-not-violate-without-the-authors-explicit-sign-off), and are hidden on variants that
   need review.
 - Imports are reviewed against the original before saving.
 - The app states that derived tags depend on how ingredients are classified, report what a recipe can be with suitable

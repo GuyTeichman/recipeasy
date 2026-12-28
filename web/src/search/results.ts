@@ -24,7 +24,7 @@ const VALUES = new Set<string>(['yes', 'no', 'unknown']);
 
 /**
  * A result's derived tags as badges, or null when they are hidden. Each says exactly what the API
- * says (CLAUDE.md rule 7): a value this app does not recognise reads unknown, never yes. A tag the
+ * says (AGENTS.md rule 7): a value this app does not recognise reads unknown, never yes. A tag the
  * API says a stricter one implies (vegetarian, beside vegan) is left out, unless
  * `every` tag is asked for.
  */

@@ -53,7 +53,7 @@ repos:
       - id: forbid-private-data
         name: Block private data (exports, backups, databases, data/, PDFs, photos, env files)
         language: fail
-        entry: 'Private data must stay out of the repo (see CLAUDE.md rule 1; allow-list in .pre-commit-config.yaml):'
+        entry: 'Private data must stay out of the repo (see AGENTS.md rule 1; allow-list in .pre-commit-config.yaml):'
         files: |
           (?xi)
             (^|/)(data|imports)/

@@ -16,7 +16,7 @@ travel as JSON through ``json_each``), so nothing a client sends becomes SQL tex
   tag below it in the type tag hierarchy (#272), walked when searching (`tag_parent`), so a link change needs no
   rebuild: Frostings finds a recipe tagged Swiss meringue buttercream, and excluding Frostings drops it.
 - Derived tags: each must read *yes*. Unknown and no (optional only included) never match, and a row
-  whose derived tags are hidden stores none, so it never matches (CLAUDE.md rule 7).
+  whose derived tags are hidden stores none, so it never matches (AGENTS.md rule 7).
 - Ingredients and categories: through every sub-recipe, optional lines included, so a recipe that only
   offers hazelnuts as optional is found by "hazelnuts" and dropped by "without hazelnuts". A category
   takes in every category under it, walked when searching, so moving a category needs no rebuild. An

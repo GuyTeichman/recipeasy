@@ -1,4 +1,4 @@
-"""Exports from older versions still import (#49, CLAUDE.md rule 6).
+"""Exports from older versions still import (#49, AGENTS.md rule 6).
 
 `tests/fixtures/export/` holds one frozen export per format version, made from invented recipes only and never
 edited afterwards. v1.zip is `export_library`'s library as Recipeasy 0.1.0 (schema 14) exported it. Every build

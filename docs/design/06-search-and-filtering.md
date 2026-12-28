@@ -17,7 +17,7 @@ Search reads only the resolved recipe table, so a base and each of its variants 
 *no*; no record means unknown.
 
 **Flags record the best case** (the author's decision on #233), as [hard rule
-7](../../CLAUDE.md#hard-rules-do-not-violate-without-the-authors-explicit-sign-off) states it:
+7](../../AGENTS.md#hard-rules-do-not-violate-without-the-authors-explicit-sign-off) states it:
 
 > Diet/allergen tags are derived from ingredient flags and report the *best case*: what the recipe can be with
 > suitable products (dark chocolate can be dairy free, so its `dairy` is *no*). Checking that a particular brand is
@@ -167,7 +167,7 @@ Each filter that takes several values repeats its parameter (`tag=…&tag=…`),
 | Parameter | A hit must |
 |---|---|
 | `tag`, `exclude_tag` | Be under every included manual tag, and under none of the excluded: carry it or a tag below it in the type tag hierarchy (its final set, after a variant's add or remove). The hierarchy is walked when searching, so a link change needs no rebuild |
-| `derived` | Read *yes* for each derived tag named. Unknown never matches, nor does *no*, optional only included; a row whose derived tags are hidden has none, so never matches ([hard rule 7](../../CLAUDE.md#hard-rules-do-not-violate-without-the-authors-explicit-sign-off)) |
+| `derived` | Read *yes* for each derived tag named. Unknown never matches, nor does *no*, optional only included; a row whose derived tags are hidden has none, so never matches ([hard rule 7](../../AGENTS.md#hard-rules-do-not-violate-without-the-authors-explicit-sign-off)) |
 | `ingredient`, `exclude_ingredient` | Use every included ingredient, and none of the excluded, anywhere in its resolved tree (through every sub-recipe) |
 | `category`, `exclude_category` | For each included category, use an ingredient in it or in a category under it; use none in or under an excluded one. The hierarchy is walked when searching, so moving a category needs no rebuild |
 | `max_work_time_s`, `max_total_time_s`, `max_complexity` | Have that value recorded and at most the limit (inclusive); a row without the value never passes |
