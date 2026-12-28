@@ -37,6 +37,7 @@ from recipeasy.domain.extractor import (
     DocumentRefusedError,
     ExtractionFailedError,
     Extractor,
+    LocalExtractor,
     ModelDocument,
     ModelReply,
     PaidExtractor,
@@ -218,7 +219,7 @@ def likely_usd(
     NotFoundError if there is no such import, or its original is gone."""
     if extractor.local:
         return None
-    paid: PaidExtractor = extractor  # type: ignore[assignment]
+    paid: PaidExtractor = extractor  # pyright: ignore[reportAssignmentType]  # not local, so paid: the one other kind
     document = document_for(imports_repo.get_job(conn, job_id), data_dir)
     parts = 1
     if document.kind == 'text':
@@ -608,10 +609,11 @@ def _parts(
     if extractor.local or budget is None:
         if document.kind != 'pdf':
             return [Part(document)]
-        part = local_part(document, data_dir, max_scans=extractor.max_scan_pages)  # type: ignore[attr-defined]
+        local: LocalExtractor = extractor  # pyright: ignore[reportAssignmentType]  # local: `read_held` refuses a paid one with no budget
+        part = local_part(document, data_dir, max_scans=local.max_scan_pages)
         extractor.check(part.document)
         return [part]
-    paid: PaidExtractor = extractor  # type: ignore[assignment]
+    paid: PaidExtractor = extractor  # pyright: ignore[reportAssignmentType]  # not local, so paid: the one other kind
     pricing = model_budget.CallPricing(paid.price, paid.fallback_price)
     whole: int | None = None
     refused: ExtractionFailedError | None = None
@@ -818,7 +820,7 @@ def charged_call[Read](
     if not extractor.local:
         if budget is None or tokens is None:
             raise ValueError('a paid call needs a budget and its counted input')
-        paid: PaidExtractor = extractor  # type: ignore[assignment]
+        paid: PaidExtractor = extractor  # pyright: ignore[reportAssignmentType]  # not local, so paid: the one other kind
         pricing = model_budget.CallPricing(paid.price, paid.fallback_price)
         usage_id = model_budget.reserve(conn, budget, pricing, paid.provider, paid.model, tokens, job_id, document.task)
     try:
@@ -844,7 +846,7 @@ def charged_call[Read](
     found, outcome = read(reply)
     if usage_id is not None:
         model_budget.settle(
-            conn, usage_id, cost_microusd=model_budget.reply_cost(extractor, reply),  # type: ignore[arg-type]
+            conn, usage_id, cost_microusd=model_budget.reply_cost(extractor, reply),  # pyright: ignore[reportArgumentType]  # reserved: paid
             input_tokens=reply.input_tokens, output_tokens=reply.output_tokens, outcome=outcome,
         )  # fmt: skip
     return reply, found, outcome
@@ -883,7 +885,7 @@ def _with_step_inputs(
         known = kept is not None and kept.get(extractor, document) is not None  # read again: nothing is counted
         tokens: int | None = None
         if not (extractor.local or known):
-            paid: PaidExtractor = extractor  # type: ignore[assignment]
+            paid: PaidExtractor = extractor  # pyright: ignore[reportAssignmentType]  # not local, so paid: the one other kind
             tokens = paid.count_input_tokens(document)
         reply, uses, outcome = charged_call(
             conn, extractor, document, tokens=tokens, job_id=job_id, budget=budget, read=on_reply, kept=kept

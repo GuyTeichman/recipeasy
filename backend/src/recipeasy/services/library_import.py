@@ -388,9 +388,8 @@ class _Plan:
 
     document: ExportDocument
     recipes: tuple[Recipe, ...]
-    variants: tuple[
-        tuple[Variant, int, list[object] | None], ...
-    ]  # (variant, format version stored, operations kept as is)
+    # (variant, format version stored, operations kept as is)
+    variants: tuple[tuple[Variant, int, list[object] | None], ...]
 
     @classmethod
     def of(cls, document: ExportDocument) -> '_Plan':

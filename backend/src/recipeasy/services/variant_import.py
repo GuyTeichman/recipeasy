@@ -89,9 +89,8 @@ class ProposalResult:
     proposal: Proposal
     draft_updated_at: str  # the import's draft as compared: a save with these operations names it
     base_recipe: Recipe  # the base as compared (a stand-in for an import), to show its lines and steps by id
-    sub_recipe_names: Mapping[str, str] = field(
-        default_factory=dict[str, str]
-    )  # what each line naming one uses, by line id
+    # What each line naming one uses, by line id.
+    sub_recipe_names: Mapping[str, str] = field(default_factory=dict[str, str])
 
 
 def propose_variant(
