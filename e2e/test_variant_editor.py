@@ -8,6 +8,7 @@ and the stored patch no longer have it. Undoing leaves nothing behind: the line 
 import re
 
 from playwright.sync_api import Locator, Page, expect
+from recipeasy.api.recipe_requests import RecipeReplace
 
 from recipe_page import choose, set_units
 
@@ -421,12 +422,23 @@ def test_a_variants_own_notes_survive_an_edit_of_its_time_in_the_editor(page: Pa
     created = server.api.post(f'/api/recipes/{base["id"]}/variants', json={'name': 'Racked', 'operations': [own]})
     assert created.status_code == 201, created.text
     variant = f'/recipes/{base["id"]}/variants/{created.json()["id"]}'
+    # The base's notes change after the variant set its own: the server's record of what they were (#287 Q4) must
+    # survive the editor's save too, so the variant's warning is not silenced by an unrelated edit.
+    body = {name: value for name, value in base.items() if name in RecipeReplace.model_fields}
+    edited = server.api.put(f'/api/recipes/{base["id"]}', json=body | {'notes': 'Cool on the tray for an hour.'})
+    assert edited.status_code == 200, edited.text
 
     page.goto(f'{server.url}{variant}/edit')
     page.get_by_label('Work time (min)').fill('25')
     page.get_by_role('button', name=re.compile(r'^Save variant')).click()
     page.wait_for_url(VARIANT_PAGE)
-    # 25 min: 1500 s, beside the notes as they were.
-    assert server.api.get(f'/api{variant}').json()['operations'] == [own | {'work_time_s': 1500}]
+    # 25 min: 1500 s, beside the notes as they were, and what the base said when they were set.
+    assert server.api.get(f'/api{variant}').json()['operations'] == [
+        own | {'work_time_s': 1500, 'base_was': {'notes': 'Cool on the tray.'}}
+    ]
+    changes = server.api.get(f'/api{variant}/view').json()['base_changes']
+    assert changes == [
+        {'field': 'notes', 'base_then': 'Cool on the tray.', 'base_now': 'Cool on the tray for an hour.'}
+    ]
     expect(page.get_by_text('Cool on a wire rack.')).to_be_visible()
     expect(page.get_by_text('Cool on the tray.')).to_have_count(0)
