@@ -1,3 +1,4 @@
+/* stylelint-disable color-no-hex -- the tokens are the one place a colour is named (#370) */
 :root {
   --accent: #a84129;
   --paper: #fff4e6;
@@ -37,6 +38,7 @@
   --left-out-bg: #f1e4d6;
   --sub-recipe-bg: #fbf1e5; /* a sub-recipe's box in the flow chart */
   --quadrant-bg: #f6e7d5; /* the matrix's shaded quadrant: 5.3:1 for --muted text on it */
+  /* stylelint-enable color-no-hex */
   /* How much of the screen's bottom the phone's tab bar covers (#382), none elsewhere: bars and
      notices kept at the bottom of the screen sit this far up, above it. */
   --tab-bar-space: 0px;
