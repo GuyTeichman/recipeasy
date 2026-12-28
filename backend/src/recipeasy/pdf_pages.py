@@ -220,10 +220,11 @@ def _run(args: list[str], timeout_s: float) -> dict:
 
 
 def _limit() -> None:
-    try:
-        import resource  # noqa: PLC0415 (POSIX only)
-    except ImportError:  # Windows: the time limit alone
+    # A platform check rather than catching the ImportError, so pyright's Windows run (#531) knows the rest is POSIX.
+    if sys.platform == 'win32':  # Windows: the time limit alone
         return
+    import resource  # noqa: PLC0415 (POSIX only)
+
     resource.setrlimit(resource.RLIMIT_AS, (_MEMORY_BYTES, _MEMORY_BYTES))
     resource.setrlimit(resource.RLIMIT_CPU, (_CPU_S, _CPU_S))
     resource.setrlimit(resource.RLIMIT_FSIZE, (MAX_OUTPUT_BYTES, MAX_OUTPUT_BYTES))

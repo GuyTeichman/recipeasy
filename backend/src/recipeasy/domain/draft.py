@@ -37,7 +37,7 @@ from pydantic import (
     model_validator,
 )
 
-from recipeasy.domain.catalogue import ItemSize, RegionKey
+from recipeasy.domain.catalogue import ItemSize, Region
 from recipeasy.domain.ingredient_parser import MAX_LINE_LENGTH
 from recipeasy.domain.limits import MAX_URL
 from recipeasy.domain.recipe import (
@@ -404,7 +404,7 @@ class Draft(_Part):
     tin_size: _Name = None
     source: _Text = None
     notes: _Text = None
-    region: RegionKey | None = None
+    region: Region | None = None
     image_url: _HttpUrl | None = Field(
         default=None, description="The source's picture, an http(s) address kept as text; never fetched"
     )

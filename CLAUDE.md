@@ -120,6 +120,7 @@ uv run pytest -n 8 --cov     # the same, with line coverage (no threshold; CI sh
 uv run pytest tests/integration   # just the golden paths (a few seconds)
 uv run ruff check . && uv run ruff format .
 uv run pyright               # type check: strict on recipeasy.domain, basic on the rest of src (#372)
+uv run pyright --pythonplatform Windows   # the same, reading the Windows-only branches (CI's `test (windows)`, #531)
 uv run recipeasy             # serve on http://127.0.0.1:8000
 uv tool install pre-commit   # once per machine: a persistent install (a uvx hook breaks on cache clean)
 pre-commit install           # once per clone, from the repo root: blocks commits that fail the hooks
@@ -146,7 +147,7 @@ commits, plus the `forbid-private-data` check over every tracked file), `web` (f
 typecheck, Vitest, build, and a check that the generated API client matches the backend) and `e2e` (builds the web
 app, installs Chromium, runs `e2e/`) on every PR, and on `main` only when dependencies change. The ruleset on `main` requires
 all four, so GitHub blocks a merge until they pass. Two more run beside them, not required yet: `update-scripts` (both
-update scripts, on Linux and Windows) and `test (windows)` (the backend suite on `windows-latest`, #372). `.env` and the data dir are resolved from the repo root, whatever the cwd.
+update scripts, on Linux and Windows) and `test (windows)` (pyright as Windows, then the backend suite on `windows-latest`, #372, #531). `.env` and the data dir are resolved from the repo root, whatever the cwd.
 
 ## Style
 

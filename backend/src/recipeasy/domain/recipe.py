@@ -9,7 +9,7 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Literal, cast
 
-from recipeasy.domain.catalogue import REGIONS, Ingredient, ItemSize, Region, Tag
+from recipeasy.domain.catalogue import REGIONS, Ingredient, ItemSize, Region, Tag, is_region
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.inflection import fold_unit
 from recipeasy.domain.limits import (
@@ -279,7 +279,8 @@ class Recipe:
             missing = 'yield_unit' if self.yield_unit is None else 'yield_quantity'
             raise InvalidFieldError((missing,), 'yield_quantity and yield_unit must be given together or not at all')
         # 'EU' or 'uk' would find no weights and read as a missing weight, never as a wrong region.
-        if self.region is not None and self.region not in REGIONS:
+        # A row read from the database is typed by nothing: this is the check that makes its region a `Region`.
+        if self.region is not None and not is_region(self.region):
             raise InvalidFieldError(
                 ('region',), f'unknown region {self.region!r}: use one of {sorted(REGIONS)}, or None when unknown'
             )

@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Literal, cast, get_args
+from typing import Literal, TypeIs, cast, get_args
 
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.names import name_key
@@ -22,11 +22,16 @@ class ItemSize(StrEnum):
 
 # Where a recipe's text comes from ('us', 'eu'), which says what its sizes mean: a US large egg is
 # 50 g, an EU large one 60 g. None is unknown for a recipe, and "the same everywhere" for a weight.
-Region = str
-# The known regions: the rows of the `region` table (migration 0013), which tests/test_region_schema.py
-# checks this against. Adding a region is a migration inserting its row, plus a key here.
-RegionKey = Literal['us', 'eu']
-REGIONS: frozenset[Region] = frozenset(get_args(RegionKey))
+# The known regions are the rows of the `region` table (migration 0013), which tests/test_region_schema.py
+# checks this against. Adding a region is a migration inserting its row, plus a key here. The API's
+# fields use this type too, so a request or response can only carry a known region.
+Region = Literal['us', 'eu']
+REGIONS: frozenset[Region] = frozenset(get_args(Region))
+
+
+def is_region(value: object) -> TypeIs[Region]:
+    """Whether `value` is a known region key: the check a region read from storage passes before it is a `Region`."""
+    return isinstance(value, str) and value in REGIONS
 
 
 class UnknownWeight(StrEnum):
@@ -191,11 +196,10 @@ class Ingredient:
 def _weight_key(key: object) -> tuple[ItemSize, Region | None]:
     """An item-weight key as (size, region): a bare size is region-free; ValueError for a bad size or region."""
     size, region = cast(tuple[object, object], key) if isinstance(key, tuple) else (key, None)
-    if region is not None and region not in REGIONS:
+    if region is not None and not is_region(region):
         raise ValueError(f'unknown region {region!r} for an item weight: use one of {sorted(REGIONS)}, or None for all')
     # ItemSize(...) raises ValueError on an unknown size, so 'medium' cannot slip through.
-    # None or one of REGIONS, checked above.
-    return ItemSize(size), cast(Region | None, region)
+    return ItemSize(size), region
 
 
 @dataclass(frozen=True)
