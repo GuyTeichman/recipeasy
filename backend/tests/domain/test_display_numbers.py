@@ -142,3 +142,27 @@ def test_a_count_the_name_follows_is_its_number_alone(found, name, expected):
 @pytest.mark.parametrize(('amount', 'expected'), [(3, '3×'), (0.75, '0.75×'), (0.004, '<0.01×')])
 def test_a_multiple_is_its_number_and_the_times_sign(amount, expected):
     assert display_multiple(amount).text == expected
+
+
+@pytest.mark.parametrize(
+    ('found', 'expected'),
+    [
+        (line(0.05, 'tsp', '1/20'), ('<⅛ tsp', '<⅛')),  # "less than" is part of the number
+        (line(1.5, 'cup', '1 1/2'), ('1½ cups', '1½')),
+        (line(3, 'egg', '1-2', 1.5), ('1½–3 eggs', '1½–3')),  # a range: both numbers
+        (line(1, 'egg', '1-1'), ('1 egg', '1')),  # one amount: one number
+        (line(1000, 'g', '1-1000'), ('1 g–1 kg', '1 g–1')),  # ends in two units: only the high end's label dropped
+        (line(4.5, None, '2-3', 1.5), ('3–4½', '3–4½')),  # a bare count is its number already
+        (line(1.125, 'lb', '1 lb 2 oz'), ('1 lb 2 oz', '1 lb 2 oz')),  # in two units: all of it
+        (line(2.25, 'lb', '1 lb 2 oz', 2), ('2 lb 4 oz', '2 lb 4 oz')),  # 1.125 lb x 2 = 2 lb 4 oz
+    ],
+)
+def test_the_number_is_the_text_without_its_label(found, expected):
+    shown = display_line(found, AS_ENTERED)
+    assert shown is not None
+    assert (shown.text, shown.number) == expected
+
+
+def test_a_multiple_and_a_free_text_amount_carry_their_number():
+    assert display_multiple(2.5).number == '2.5×'  # the times sign is no label
+    assert display_free_text(0.2, 'קורט').number == '<½'

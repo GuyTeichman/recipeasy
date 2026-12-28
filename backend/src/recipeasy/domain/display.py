@@ -103,7 +103,7 @@ must be the typed form of `quantity` and `unit` (see `ranges`): its numbers are 
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 from fractions import Fraction
@@ -177,6 +177,10 @@ class DisplayQuantity:
     amount: float  # the value shown; the smallest step when `less_than` is set
     unit: Unit
     text: str
+    # `text` without its unit's label: "<⅛", "1½", "0.9", "3×"; all of it for an amount in two units ("1 lb 2 oz").
+    # A range joins it to its other end and a count the name follows shows it alone, so neither reads it back out
+    # of `text`. Not compared: `text` says it already.
+    number: str = field(compare=False)
     less_than: bool = False  # a nonzero amount below the smallest step, shown as "<step"
     note: DisplayNote | None = None  # set when the preference could not be honoured
 
@@ -188,6 +192,7 @@ class DisplayRange:
     low: DisplayQuantity
     high: DisplayQuantity
     text: str  # "4–6 eggs"; one amount when both ends round the same
+    number: str = field(compare=False)  # `text` without the high end's label: "4–6"
     note: DisplayNote | None = None  # set when the preference could not be honoured (for both ends)
 
 
@@ -386,13 +391,13 @@ def display_line(
     if bare:
         low, high = _unlabelled(low), _unlabelled(high)
     if low.unit != high.unit:  # a low end too small for the high end's kg or l keeps its own unit
-        return DisplayRange(low=low, high=high, text=f'{low.text}\u2013{high.text}', note=high.note)
-    # Numbers never contain a space, so the first word of a text is its number ("<⅛", "0.9", "1½").
-    low_number, high_number = low.text.split(' ', 1)[0], high.text.split(' ', 1)[0]
+        text, number = f'{low.text}\u2013{high.text}', f'{low.text}\u2013{high.number}'
+        return DisplayRange(low=low, high=high, text=text, number=number, note=high.note)
     # "<⅛–⅛ tsp" says no more than "⅛ tsp".
-    same = low_number == high_number or (low.less_than and low.amount == high.amount)
-    text = high.text if same else f'{low_number}\u2013{high.text}'
-    return DisplayRange(low=low, high=high, text=text, note=high.note)
+    if low.number == high.number or (low.less_than and low.amount == high.amount):
+        return DisplayRange(low=low, high=high, text=high.text, number=high.number, note=high.note)
+    text, number = f'{low.number}\u2013{high.text}', f'{low.number}\u2013{high.number}'
+    return DisplayRange(low=low, high=high, text=text, number=number, note=high.note)
 
 
 def _in_parts(line: IngredientLine, unit: Unit, note: DisplayNote | None) -> DisplayQuantity | None:
@@ -411,7 +416,7 @@ def _in_parts(line: IngredientLine, unit: Unit, note: DisplayNote | None) -> Dis
         return None
     if math.isclose(line.scaled_by, 1):
         text = line.quantity_text[: parts.end].strip()
-        return DisplayQuantity(amount=line.quantity, unit=unit, text=text, note=note)
+        return DisplayQuantity(amount=line.quantity, unit=unit, text=text, number=text, note=note)
     ratio = unit.factor / parts.smaller.factor
     whole = math.floor(line.quantity)
     left = (line.quantity - whole) * ratio
@@ -425,7 +430,10 @@ def _in_parts(line: IngredientLine, unit: Unit, note: DisplayNote | None) -> Dis
     if whole == 0:
         return replace(rest, note=note)
     larger = _make(float(whole), unit, number_text, note)
-    return larger if rest.amount == 0 or rest.less_than else replace(larger, text=f'{larger.text} {rest.text}')
+    if rest.amount == 0 or rest.less_than:
+        return larger
+    text = f'{larger.text} {rest.text}'
+    return replace(larger, text=text, number=text)
 
 
 def display_measured(
@@ -574,13 +582,15 @@ def _each_end(
     if low is None:
         return None
     if low.text == high.text or (low.less_than and low.amount == high.amount):  # "<0.1–0.1 oz" says "0.1 oz"
-        return DisplayRange(low=low, high=high, text=high.text)
+        return DisplayRange(low=low, high=high, text=high.text, number=high.number)
     low_number, low_label = low.text.split(' ', 1)
     _, high_label = high.text.split(' ', 1)
     # "1–1¼ cups", "4.4–8.8 oz"; a label holding a number ("1 lb 2 oz") or a different unit keeps each end whole.
     shared = low_label.rstrip('s') == high_label.rstrip('s') and not any(c.isdigit() for c in high_label)
-    text = f'{low_number}\u2013{high.text}' if shared else f'{low.text}\u2013{high.text}'
-    return DisplayRange(low=low, high=high, text=text)
+    low_part = low_number if shared else low.text
+    return DisplayRange(
+        low=low, high=high, text=f'{low_part}\u2013{high.text}', number=f'{low_part}\u2013{high.number}'
+    )
 
 
 def _spoon(millilitres: float | None) -> DisplayQuantity | None:
@@ -612,14 +622,18 @@ def _ounces(grams: float | None) -> DisplayQuantity | None:
     _require_amount(grams)
     ounces = _round_half_up(grams / _OUNCE.factor, '0.1')
     if ounces == 0 and grams > 0:
-        return DisplayQuantity(amount=0.1, unit=_OUNCE, text='<0.1 oz', less_than=True)
+        return DisplayQuantity(amount=0.1, unit=_OUNCE, text='<0.1 oz', number='<0.1', less_than=True)
     if ounces >= _EXPONENT_FROM:
-        return DisplayQuantity(amount=float(ounces), unit=_OUNCE, text=f'{number_text(float(ounces) / 16)} lb')
+        number = number_text(float(ounces) / 16)
+        return DisplayQuantity(amount=float(ounces), unit=_OUNCE, text=f'{number} lb', number=number)
     if ounces < 16:
-        return DisplayQuantity(amount=float(ounces), unit=_OUNCE, text=f'{number_text(float(ounces))} oz')
+        number = number_text(float(ounces))
+        return DisplayQuantity(amount=float(ounces), unit=_OUNCE, text=f'{number} oz', number=number)
     pounds, rest = divmod(ounces, 16)
-    text = f'{pounds:f} lb' + ('' if rest == 0 else f' {number_text(float(rest))} oz')
-    return DisplayQuantity(amount=float(ounces), unit=_OUNCE, text=text)
+    if rest == 0:
+        return DisplayQuantity(amount=float(ounces), unit=_OUNCE, text=f'{pounds:f} lb', number=f'{pounds:f}')
+    text = f'{pounds:f} lb {number_text(float(rest))} oz'
+    return DisplayQuantity(amount=float(ounces), unit=_OUNCE, text=text, number=text)
 
 
 def _poured(millilitres: float | None) -> DisplayQuantity | None:
@@ -640,8 +654,9 @@ def _poured(millilitres: float | None) -> DisplayQuantity | None:
     fluid = millilitres / _FL_OZ.factor
     rounded = _round_half_up(fluid, '1' if fluid >= 10 else '0.5' if fluid >= 1 else '0.1')
     if rounded == 0 and fluid > 0:
-        return DisplayQuantity(amount=0.1, unit=_FL_OZ, text='<0.1 fl oz', less_than=True)
-    return DisplayQuantity(amount=float(rounded), unit=_FL_OZ, text=f'{number_text(float(rounded))} fl oz')
+        return DisplayQuantity(amount=0.1, unit=_FL_OZ, text='<0.1 fl oz', number='<0.1', less_than=True)
+    number = number_text(float(rounded))
+    return DisplayQuantity(amount=float(rounded), unit=_FL_OZ, text=f'{number} fl oz', number=number)
 
 
 def display_count_first(
@@ -694,16 +709,15 @@ def name_follows_count(
         return None
     if unit != _PIECE and name.rpartition(' ')[2].casefold() not in {label.casefold() for label in _LABELS[unit.name]}:
         return None
-    number = shown.text.split(' ', 1)[0]  # numbers never contain a space: "2", "1–2", "<½"
     if isinstance(shown, DisplayRange):
-        bare = replace(shown, low=_number_only(shown.low), high=_number_only(shown.high), text=number)
+        bare = replace(shown, low=_number_only(shown.low), high=_number_only(shown.high), text=shown.number)
     else:
         bare = _number_only(shown)
     return bare, high.amount
 
 
 def _number_only(shown: DisplayQuantity) -> DisplayQuantity:
-    return replace(shown, text=shown.text.split(' ', 1)[0])
+    return replace(shown, text=shown.number)
 
 
 def display_servings(low: float | None, high: float | None) -> str | None:
@@ -757,8 +771,10 @@ def _format_multiple(amount: float) -> DisplayQuantity:
     _require_amount(amount)
     rounded = _round_half_up(amount, '0.01')
     if rounded == 0 and amount > 0:
-        return DisplayQuantity(amount=0.01, unit=_MULTIPLE, text='<0.01\u00d7', less_than=True)
-    return DisplayQuantity(amount=float(rounded), unit=_MULTIPLE, text=f'{number_text(float(rounded))}\u00d7')
+        return DisplayQuantity(amount=0.01, unit=_MULTIPLE, text='<0.01\u00d7', number='<0.01\u00d7', less_than=True)
+    # The times sign is no unit label: it stays with the number.
+    number = f'{number_text(float(rounded))}\u00d7'
+    return DisplayQuantity(amount=float(rounded), unit=_MULTIPLE, text=number, number=number)
 
 
 def _free_text_range(line: IngredientLine) -> DisplayRange | None:
@@ -769,9 +785,10 @@ def _free_text_range(line: IngredientLine) -> DisplayRange | None:
         return None
     unit_text = line.unit.strip()
     low, high = display_free_text(low_end, unit_text), display_free_text(line.quantity, unit_text)
-    low_number = low.text.split(' ', 1)[0]
-    text = high.text if low_number == high.text.split(' ', 1)[0] else f'{low_number}\u2013{high.text}'
-    return DisplayRange(low=low, high=high, text=text, note=None)
+    if low.number == high.number:
+        return DisplayRange(low=low, high=high, text=high.text, number=high.number, note=None)
+    text, number = f'{low.number}\u2013{high.text}', f'{low.number}\u2013{high.number}'
+    return DisplayRange(low=low, high=high, text=text, number=number, note=None)
 
 
 def display_free_text(amount: float, unit_text: str) -> DisplayQuantity:
@@ -780,7 +797,7 @@ def display_free_text(amount: float, unit_text: str) -> DisplayQuantity:
     unit = Unit(unit_text, Dimension.COUNT, 1.0)
     shown = _format_fraction(Quantity(amount, unit), _HALVES, None)
     # Rebuilt from the number so a typed unit is never swapped for a table label.
-    return replace(shown, text=f'{shown.text.split(" ", 1)[0]} {unit_text}')
+    return replace(shown, text=f'{shown.number} {unit_text}')
 
 
 def typed_amount(typed: str, unit: str | None, quantity: float | None = None) -> str:
@@ -869,7 +886,7 @@ def _unlabelled(shown: DisplayQuantity) -> DisplayQuantity:
     """A bare count without the placeholder 'piece' label; converted amounts keep their unit."""
     if shown.unit != _PIECE:
         return shown
-    return replace(shown, text=shown.text.split(' ', 1)[0])
+    return replace(shown, text=shown.number)
 
 
 def _convert(
@@ -977,11 +994,12 @@ def _make(
     value: Fraction | None = None,
 ) -> DisplayQuantity:
     # `value` is the exact fraction when there is one, so ⅓ is not formatted from 0.333...
-    number = to_text(amount if value is None else value)
+    number = f'{"<" if less_than else ""}{to_text(amount if value is None else value)}'
     singular, plural = _LABELS.get(unit.name, (unit.name, unit.name))
     label = plural if amount > 1 or amount == 0 else singular
-    text = f'{"<" if less_than else ""}{number} {label}'
-    return DisplayQuantity(amount=amount, unit=unit, text=text, less_than=less_than, note=note)
+    return DisplayQuantity(
+        amount=amount, unit=unit, text=f'{number} {label}', number=number, less_than=less_than, note=note
+    )
 
 
 def number_text(amount: float | Fraction) -> str:

@@ -373,7 +373,7 @@ def _to_buy(
     line = _count_line(total, ingredient) if isinstance(total, CountTotal) else _total_line(total, None)
     counted = display_line(line, DisplayPreference.AS_ENTERED)
     assert isinstance(counted, DisplayQuantity)  # a total is never a range: it has no typed text
-    number = counted.text.split(' ', 1)[0]
+    number = counted.number
     # Not a count, or one shown as what it weighs.
     if counted.unit.dimension is not Dimension.COUNT or shown.text not in (counted.text, number):
         return shown
