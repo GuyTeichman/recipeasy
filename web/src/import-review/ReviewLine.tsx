@@ -594,7 +594,7 @@ function PickIngredient({
           )}
           <div className="answers">
             {candidates.length > 0 && (
-              <ul className="candidates" aria-label={`Ingredients for “${name}”`}>
+              <ul className="candidates" aria-label={`Ingredients for “${isolated(name)}”`}>
                 {candidates.map((candidate) => (
                   <li key={candidate.id}>
                     <button
@@ -667,7 +667,10 @@ function PickIngredient({
                 disabled={creating}
                 onClick={() => openName(newIngredientName)}
               >
-                {`Create “${isolated(newIngredientName)}”…`}
+                {/* One child: the button is a flex box, which drops the spaces between its children. */}
+                <span>
+                  Create “<bdi>{newIngredientName}</bdi>”…
+                </span>
               </button>
             ) : (
               candidates.length === 0 && (

@@ -118,6 +118,10 @@ describe('Hebrew in the review’s English blocks (#546)', () => {
     const named = within(note).getByText('100 גרם זורבלים');
     // An element with a dir of its own is isolated from its sentence, as <bdi> is.
     expect(named).toHaveAttribute('dir', 'auto');
+    // The name it proposes, between its quote marks: those stay in the button's English order.
+    const create = within(line(3)).getByRole('button', { name: 'Create “זורבלים”…' });
+    expect(create.querySelector('bdi')).toHaveTextContent(/^זורבלים$/);
+    expect(create).toHaveTextContent(/^Create “זורבלים”…$/);
   });
 
   it('keeps the words a step’s choice is about apart from the question', async () => {
@@ -132,5 +136,7 @@ describe('Hebrew in the review’s English blocks (#546)', () => {
       '50 גרם חמאה',
       '80 גרם סוכר',
     ]);
+    // Its label too keeps the words apart from the English around them.
+    expect(use[0]).toHaveAccessibleName('Use 50 גרם חמאה for “\u2068השאר\u2069” in step 1');
   });
 });

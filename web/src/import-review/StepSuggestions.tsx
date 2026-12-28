@@ -122,7 +122,7 @@ export function StepSuggestions({
                       key={inputKey}
                       type="button"
                       className="chip-use"
-                      aria-label={`Use ${nameOf(suggestion, inputKey)} for “${mention}” in step ${stepNumber}`}
+                      aria-label={`Use ${nameOf(suggestion, inputKey)} for “${isolated(mention)}” in step ${stepNumber}`}
                       onClick={act(() => accept([pick(suggestion, inputKey)], [key]))}
                     >
                       {/* One child: the button may be a flex box, which drops the spaces between its children. */}
@@ -134,7 +134,7 @@ export function StepSuggestions({
                   <button
                     type="button"
                     className="chip-remove"
-                    aria-label={`Drop the choice “${mention}” from step ${stepNumber}`}
+                    aria-label={`Drop the choice “${isolated(mention)}” from step ${stepNumber}`}
                     onClick={act(() => drop([key]))}
                   >
                     ×
