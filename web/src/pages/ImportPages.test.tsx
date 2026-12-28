@@ -13,6 +13,7 @@ import { type Call, fakeApi, type Routes } from '../test/fakeApi';
 import { editLine, openMore } from '../test/lines';
 import { renderApp, stubFetch } from '../test/render';
 import { settled } from '../test/settled';
+import { summary } from '../test/importVariants';
 import { UNITS } from '../test/units';
 import { REPLACE_QUESTION, REPLACE_TYPED_QUESTION } from '../import-review/extract';
 import { REMOVE_IMPORT_PHOTO_QUESTION } from '../import-review/ImportPhoto';
@@ -2397,6 +2398,40 @@ describe('reading the original with a model (#45)', () => {
     });
     expect(changes(calls)).toHaveLength(1);
   }, 10_000);
+
+  it('goes on to the variants a reading found, also when the import shows its end first', async () => {
+    // The import's own reload, asked for as the reading starts, can come back after a quick reading has
+    // ended, before the reading itself is polled: the review starts afresh from the new draft there.
+    const reading = reads(
+      photoJob(),
+      photoJob({ draft: honeyCake(), model_read_at: AT_READ, reading: DONE }),
+    );
+    fakeApi(
+      reviewRoutes(
+        {
+          'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE],
+          ...reading.routes,
+          // The reading found a variant beside it: listed from then on.
+          'GET /api/imports': () => [
+            200,
+            reading.asked.length > 0
+              ? [
+                  summary('j1', 'Invented honey cake', null),
+                  summary('j2', 'Invented spiced honey cake', 'j1'),
+                ]
+              : [],
+          ],
+        },
+        photoJob(),
+      ),
+    );
+    renderApp('/imports/j1');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Read with Claude' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Variants found with it (1)' }),
+    ).toBeVisible();
+  });
 
   it("says why a reading failed, in the server's words, and keeps the form", async () => {
     fakeApi(
