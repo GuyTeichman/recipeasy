@@ -147,7 +147,7 @@ export function ShoppingRows<T extends RowItem>({
       {done.length + more.size > 0 && (
         <button
           type="button"
-          className="button-link shopping-clear no-print"
+          className="button shopping-clear no-print"
           onClick={() => {
             focusNext.current = { on: null }; // the button goes with them
             marks.clear();
@@ -311,7 +311,7 @@ function Row({
           </ul>
         )}
         {originals.length > 0 && <p>Added up as the recipes have it: {originals.join(' + ')}</p>}
-        <button type="button" className="button-link no-print" onClick={onHome}>
+        <button type="button" className="button no-print" onClick={onHome}>
           I have this at home
         </button>
       </div>
@@ -338,7 +338,7 @@ function AtHome<T extends RowItem>({
         </div>
         <button
           type="button"
-          className="link-button at-home-toggle no-print"
+          className="at-home-toggle no-print"
           aria-expanded={open}
           aria-controls={id}
           aria-describedby={`${id}-name`}
@@ -361,7 +361,7 @@ function AtHome<T extends RowItem>({
               </span>
               <button
                 type="button"
-                className="button-link no-print"
+                className="button no-print"
                 aria-label={`Put ${item.name} on the list`}
                 onClick={() => onBuy(item)}
               >

@@ -53,6 +53,7 @@ export function StepPhotosNote({ stepPhotos, steps, disabled }: Shared) {
         <div className="photo-suggestion">
           <p>{offered.length} photos were found for the steps. None is kept unless you use it.</p>
           <button
+            className="button"
             type="button"
             disabled={disabled}
             onClick={() => void stepPhotos.acceptAll(offered.map((photo) => photo.id))}
@@ -120,6 +121,7 @@ function PhotoGroup({
                 <div className="photo-actions">
                   {!photo.accepted && place !== NO_STEP && (
                     <button
+                      className="button"
                       type="button"
                       aria-label={`Use ${which}`}
                       disabled={disabled}
@@ -129,6 +131,7 @@ function PhotoGroup({
                     </button>
                   )}
                   <button
+                    className="button"
                     type="button"
                     aria-label={`${photo.accepted ? 'Remove' : 'No thanks to'} ${which}`}
                     disabled={disabled}
@@ -200,6 +203,7 @@ function MovePhoto({
           ))}
       </select>
       <button
+        className="button"
         type="button"
         aria-label={`Move ${which}`}
         disabled={disabled || (!asMain && target === undefined)}

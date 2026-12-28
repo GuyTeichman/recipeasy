@@ -267,7 +267,12 @@ function RetryRow({
   );
   return (
     <p>
-      <button type="button" disabled={reader === null || reader.problem !== null} onClick={onRetry}>
+      <button
+        className="button"
+        type="button"
+        disabled={reader === null || reader.problem !== null}
+        onClick={onRetry}
+      >
         Try again
       </button>{' '}
       <span className="muted">
@@ -322,7 +327,7 @@ function ReaderRow({
             )}
           </p>
           {reader.note !== null && <p className="muted">{reader.note}.</p>}
-          <button type="button" disabled={disabled} onClick={onRead}>
+          <button className="button" type="button" disabled={disabled} onClick={onRead}>
             {extractLabel(reader, again)}
           </button>
         </>

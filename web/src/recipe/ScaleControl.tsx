@@ -10,7 +10,7 @@ export function ScaleControl(props: ScaleControlProps) {
   const id = useId();
   const weightNoteId = `${id}-weight-note`;
   return (
-    <fieldset className="scale-control">
+    <fieldset>
       <legend>Scale</legend>
       <div className="segmented" role="radiogroup" aria-label="Scale by">
         <label>

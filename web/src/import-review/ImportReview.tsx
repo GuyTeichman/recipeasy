@@ -413,7 +413,7 @@ export function ImportReview({
           {grouped && (
             <>
               {' '}
-              <button type="button" className="link-button" onClick={() => void progress.save()}>
+              <button type="button" className="button quiet" onClick={() => void progress.save()}>
                 Try again
               </button>
             </>
@@ -470,7 +470,7 @@ export function ImportReview({
         <div className="review-discard" inert={busy || photoBusy || restarting}>
           <button
             type="button"
-            className="link-button"
+            className="button quiet"
             disabled={discarding}
             onClick={() => void discard()}
           >
@@ -736,7 +736,7 @@ export function ImportReview({
               beforeSubmit={
                 // Where the bar is short (#485), it is in "More actions".
                 grouped && (
-                  <button type="button" className="show-original" onClick={showOriginal}>
+                  <button type="button" className="button show-original" onClick={showOriginal}>
                     Show source
                   </button>
                 )
@@ -746,6 +746,7 @@ export function ImportReview({
                   <>
                     <button
                       type="button"
+                      className="button"
                       disabled={progress.saving || discarding || restarting}
                       onClick={() => void progress.save()}
                     >

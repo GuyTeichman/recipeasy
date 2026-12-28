@@ -40,10 +40,10 @@ export function IngredientListPage() {
       <div className="page-heading">
         <h1>Ingredients</h1>
         <span className="page-heading-actions">
-          <EditLink to="/categories-and-tags/categories" className="button-link">
+          <EditLink to="/categories-and-tags/categories" className="button">
             Categories and tags
           </EditLink>
-          <EditLink to="/ingredients/new" className="button-link primary">
+          <EditLink to="/ingredients/new" className="button primary">
             New ingredient
           </EditLink>
         </span>

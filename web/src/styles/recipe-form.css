@@ -549,15 +549,6 @@
   color: var(--error-ink);
 }
 
-.recipe-form .link-button {
-  min-height: 2.75rem;
-  padding: 0 0.25rem;
-  border: none;
-  color: var(--accent);
-  text-decoration: underline;
-  background: none;
-}
-
 /* What is picked, in a box as the search's: a tap on it searches again. */
 .picked {
   display: flex;

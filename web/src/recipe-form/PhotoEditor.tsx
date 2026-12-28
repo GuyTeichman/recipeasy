@@ -40,7 +40,7 @@ export function PhotoPicker({
         disabled={disabled}
         onChange={pick}
       />
-      <label htmlFor={inputId} className="button-link">
+      <label htmlFor={inputId} className="button">
         {label}
       </label>
     </>
@@ -119,7 +119,7 @@ export function SavedPhotoEditor({
           onPick={upload}
         />
         {url !== null && (
-          <button type="button" onClick={remove} disabled={disabled}>
+          <button className="button" type="button" onClick={remove} disabled={disabled}>
             Remove photo
           </button>
         )}

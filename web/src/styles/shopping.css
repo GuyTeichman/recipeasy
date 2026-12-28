@@ -309,7 +309,7 @@
   border-bottom: none;
 }
 
-.at-home-item .button-link {
+.at-home-item .button {
   flex: none;
 }
 
@@ -357,7 +357,7 @@
   font-weight: 600;
 }
 
-.chosen-head .button-link {
+.chosen-head .button {
   min-height: 2.75rem; /* a comfortable touch target, apart from the title link */
   font-weight: normal;
 }

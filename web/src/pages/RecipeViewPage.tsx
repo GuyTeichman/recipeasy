@@ -378,7 +378,7 @@ export function RecipeViewPage() {
         </div>
       )}
       {changes && (
-        <p className="muted variant-legend">
+        <p className="muted">
           Marked lines and steps differ from <bdi>{recipe.title}</bdi>: changed, added or removed.
           {(removed(changes.lines).size > 0 || removed(changes.steps).size > 0) &&
             ' To bring back a removed one, edit the variant and restore it.'}
@@ -624,7 +624,7 @@ function SubRecipe({ id, sub }: { id: string; sub: SubRecipeView }) {
     <div id={id} className="sub-recipe">
       <p className="muted">{made}</p>
       {sub.extra_yields.length > 0 && (
-        <div className="muted sub-recipe-yields">
+        <div className="muted">
           {sub.extra_yields.map((extra, index) => (
             <div key={index}>
               or {isolated(yieldWithAside(extra.text, extra.note, extra.tin))}

@@ -74,6 +74,7 @@ export function LineMatch({
               {imported.candidates.map((candidate) => (
                 <li key={candidate.id}>
                   <button
+                    className="button"
                     type="button"
                     onClick={() =>
                       pick({ kind: 'ingredient', id: candidate.id, name: candidate.name })
@@ -188,6 +189,7 @@ export function RecipeOffers({
           offer.kind === 'recipe' ? (
             <li key={`r-${offer.id}`}>
               <button
+                className="button"
                 type="button"
                 disabled={disabled}
                 onClick={() => pick({ kind: 'recipe', id: offer.id, name: offer.title })}
@@ -264,7 +266,12 @@ function NewIngredient({
           onChange={(event) => setName(event.target.value)}
           onKeyDown={onKeyDown}
         />
-        <button type="button" disabled={busy || name.trim() === ''} onClick={() => void create()}>
+        <button
+          className="button"
+          type="button"
+          disabled={busy || name.trim() === ''}
+          onClick={() => void create()}
+        >
           {busy ? 'Creating…' : 'Create'}
         </button>
       </span>

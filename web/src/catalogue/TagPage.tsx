@@ -121,7 +121,7 @@ function TagDetail({ tag, all }: { tag: TagNodeOut; all: TagNodeOut[] }) {
   const button = (which: Mode, label: string) => (
     <button
       type="button"
-      className="button-link small"
+      className="button small"
       aria-expanded={mode === which}
       ref={(element) => void buttons.current.set(which, element)}
       onClick={() => open(which)}
@@ -174,7 +174,7 @@ function TagDetail({ tag, all }: { tag: TagNodeOut; all: TagNodeOut[] }) {
         {button('kind', 'Change kind')}
         {tag.kind === 'type' && button('move', 'Move…')}
         {all.length > 1 && button('merge', 'Merge…')}
-        <button type="button" className="button-link small" onClick={() => void remove()}>
+        <button type="button" className="button small" onClick={() => void remove()}>
           Delete
         </button>
       </div>
@@ -336,10 +336,10 @@ function ActionForm({
     >
       {children}
       <div className="manage-actions">
-        <button type="submit" className="button-link small primary" disabled={busy || disabled}>
+        <button type="submit" className="button small primary" disabled={busy || disabled}>
           {submit}
         </button>
-        <button type="button" className="button-link small" onClick={onCancel}>
+        <button type="button" className="button small" onClick={onCancel}>
           Cancel
         </button>
       </div>

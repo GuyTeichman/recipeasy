@@ -37,11 +37,11 @@ export function ChangedElsewhere({
       </p>
       {failed && <p>{checkServer('That did not work')}</p>}
       <div className="bundle-buttons">
-        <button type="button" className="button-link" onClick={() => void run(onReload)}>
+        <button type="button" className="button" onClick={() => void run(onReload)}>
           Reload
         </button>
         {typed && (
-          <button type="button" className="button-link" onClick={() => void run(onKeep)}>
+          <button type="button" className="button" onClick={() => void run(onKeep)}>
             Keep what is here
           </button>
         )}

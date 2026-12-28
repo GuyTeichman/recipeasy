@@ -81,7 +81,7 @@ export function BackupSettings() {
         status && !off ? (
           <button
             type="button"
-            className="button-link primary"
+            className="button primary"
             disabled={status.running || mutation.isPending}
             onClick={() => mutation.mutate()}
           >

@@ -47,5 +47,5 @@ export function CategoriesTagsPage() {
 
 /** The right-hand pane before a row is chosen: on a phone, where the outline fills the page, not shown. */
 export function ChooseOne({ what }: { what: string }) {
-  return <p className="muted catalogue-choose">Choose a {what} to see it and change it.</p>;
+  return <p className="muted">Choose a {what} to see it and change it.</p>;
 }

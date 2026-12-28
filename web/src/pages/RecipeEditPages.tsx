@@ -578,7 +578,7 @@ function RecipeEditor({
           </p>
           <button
             type="button"
-            className="button-link primary"
+            className="button primary"
             onClick={async () => {
               if (keeping.current) return;
               keeping.current = true;
@@ -618,7 +618,7 @@ function RecipeEditor({
         )}
         subRecipeSize={showSubRecipeSize}
         cancel={
-          <Link to={cancelTo} className="button-link">
+          <Link to={cancelTo} className="button">
             Cancel
           </Link>
         }

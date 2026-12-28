@@ -67,7 +67,7 @@ export function AddToList({
         {offered && (
           <button
             type="button"
-            className="button-link add-to-list"
+            className="button add-to-list"
             ref={button}
             aria-disabled={done || undefined}
             onClick={add}

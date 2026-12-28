@@ -597,29 +597,6 @@
   margin-top: 0.25rem;
 }
 
-.region-actions button {
-  min-height: 2.75rem; /* a comfortable touch target */
-  padding: 0.25rem 1rem;
-  border: 1px solid var(--muted);
-  border-radius: 0.5rem;
-  font: inherit;
-  color: var(--ink);
-  background: var(--surface);
-  cursor: pointer;
-}
-
-.region-actions button.primary {
-  border-color: var(--accent);
-  font-weight: 600;
-  color: var(--on-accent);
-  background: var(--accent);
-}
-
-.region-actions button:disabled {
-  cursor: default;
-  opacity: 0.45;
-}
-
 /* A line shown as the kitchen's own eggs ("≈ 3 medium"): dotted, as an abbreviation is, so it reads
    as something to tap for the recipe's own amount. A button, so touch and keyboard reach it. */
 .translation {

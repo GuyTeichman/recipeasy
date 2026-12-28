@@ -41,7 +41,7 @@ export function StepsSection({
       <button
         type="button"
         id="add-steps"
-        className="add"
+        className="button"
         onClick={() => parts.onInsert(draft.steps.length)}
       >
         Add step
@@ -89,7 +89,7 @@ export function InsertStep({
   return (
     <button
       type="button"
-      className="insert-step"
+      className="button insert-step"
       aria-label={`Insert step before step ${index + 1}`}
       onClick={() => onInsert(index)}
     >

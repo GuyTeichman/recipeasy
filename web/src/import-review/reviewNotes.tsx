@@ -23,7 +23,7 @@ export function questionNotes(
       action: (
         <button
           type="button"
-          className="link-button"
+          className="button quiet"
           aria-label={`Keep ${markLabel(path, current)} as it is`}
           onClick={() => {
             keep([path]);
@@ -80,7 +80,7 @@ export function reviewNotes(
         action: (
           <button
             type="button"
-            className="link-button"
+            className="button quiet"
             aria-label={`Mark ${markLabel(path, current)} as checked`}
             onClick={() => {
               markChecked([path]);

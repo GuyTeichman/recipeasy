@@ -140,7 +140,7 @@ function NewCategory({ all, onError }: { all: CategoryOut[]; onError: (message: 
           </select>
         </div>
       </div>
-      <button type="submit" className="button-link primary" disabled={busy}>
+      <button type="submit" className="button primary" disabled={busy}>
         Add category
       </button>
     </form>

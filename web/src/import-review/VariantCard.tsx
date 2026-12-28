@@ -164,7 +164,7 @@ export function VariantCard({
         {!editing && count > 0 && (
           <button
             type="button"
-            className="link-button"
+            className="button quiet"
             aria-expanded={open}
             aria-controls={`${id}-changes`}
             onClick={() => setOpen(!open)}
@@ -183,7 +183,7 @@ export function VariantCard({
               {' '}
               <button
                 type="button"
-                className="link-button"
+                className="button quiet"
                 onClick={() => {
                   updateChoices(item.id, { base: null, pairs: [], accepted: null });
                   document.getElementById(variantCardId(item.id))?.focus();
@@ -294,7 +294,7 @@ export function VariantCard({
         shown !== null && (
           <button
             type="button"
-            className="link-button"
+            className="button quiet"
             ref={editButton}
             onClick={() => void onEdit(true)}
           >
@@ -342,7 +342,7 @@ function Question({
       <div className="bundle-buttons">
         <button
           type="button"
-          className="button-link"
+          className="button"
           aria-pressed={answer === 'instead'}
           onClick={() => onAnswer(true)}
         >
@@ -350,7 +350,7 @@ function Question({
         </button>
         <button
           type="button"
-          className="button-link"
+          className="button"
           aria-pressed={answer === 'as-well'}
           onClick={() => onAnswer(false)}
         >

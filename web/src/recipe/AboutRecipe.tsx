@@ -289,7 +289,7 @@ function RegionUnknown({ recipe }: { recipe: RecipeView }) {
           <button
             key={region}
             type="button"
-            className={region === suggested ? 'primary' : undefined}
+            className={region === suggested ? 'button primary' : 'button'}
             disabled={pending}
             onClick={() => set(region)}
           >
@@ -334,11 +334,11 @@ function RegionLine({ recipe, region }: { recipe: RecipeView; region: Region }) 
       {changing && writable && (
         <span id={optionsId} className="region-actions">
           {recipe.region_inferred && (
-            <button type="button" disabled={pending} onClick={() => set(region)}>
+            <button className="button" type="button" disabled={pending} onClick={() => set(region)}>
               Confirm {REGION_LABELS[region]}
             </button>
           )}
-          <button type="button" disabled={pending} onClick={() => set(other)}>
+          <button className="button" type="button" disabled={pending} onClick={() => set(other)}>
             Change to {REGION_LABELS[other]}
           </button>
         </span>

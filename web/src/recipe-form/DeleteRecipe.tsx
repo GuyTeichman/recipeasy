@@ -176,7 +176,7 @@ export function DeleteRecipe({
     <section className="delete-variant" aria-label="Delete recipe">
       <button
         type="button"
-        className="danger"
+        className="button danger"
         onClick={() => void onDelete()}
         disabled={offline || refusal !== null}
         aria-disabled={busy !== null || undefined}

@@ -258,55 +258,6 @@
   opacity: 0.6;
 }
 
-.button-link,
-.recipe-form button,
-.photo-editor button,
-.photo-not-saved button,
-.conflict-actions button,
-.draft-actions button,
-.account-form button,
-.model-reading button,
-.original-pager button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 2.75rem; /* a comfortable touch target */
-  padding: 0.25rem 1rem;
-  border: 1px solid var(--muted);
-  border-radius: 0.5rem;
-  font: inherit;
-  color: var(--ink);
-  text-decoration: none;
-  background: var(--surface);
-  cursor: pointer;
-}
-
-.button-link.primary,
-.recipe-form button.primary,
-.conflict-actions button.primary,
-.draft-actions button.primary,
-.account-form button.primary {
-  border-color: var(--accent);
-  font-weight: 600;
-  color: var(--on-accent);
-  background: var(--accent);
-}
-
-.recipe-form button:disabled,
-.recipe-form .new-ingredient-name button[aria-disabled='true'],
-.photo-editor button:disabled,
-.photo-not-saved button:disabled,
-.conflict-actions button:disabled,
-.draft-actions button:disabled,
-.account-form button:disabled,
-.model-reading button:disabled,
-.original-pager button:disabled,
-.button-link:disabled,
-.file-input:disabled + label {
-  cursor: default;
-  opacity: 0.45;
-}
-
 /* Mounted even when idle (a live region must exist before its text); empty, it takes no room. */
 .live-status:empty {
   margin: 0;
@@ -345,6 +296,52 @@
   cursor: pointer;
 }
 
+/* A button (#370): one look for every bordered button, and for a link that does a button's job. A
+   screen's own class adds only what differs. .primary is the screen's main action, .danger one that
+   deletes, .quiet one that reads as a link. */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem; /* a comfortable touch target */
+  padding: 0.25rem 1rem;
+  border: 1px solid var(--muted);
+  border-radius: 0.5rem;
+  font: inherit;
+  color: var(--ink);
+  text-decoration: none;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.button.primary {
+  border-color: var(--accent);
+  font-weight: 600;
+  color: var(--on-accent);
+  background: var(--accent);
+}
+
+.button.danger {
+  border-color: var(--error-ink);
+  color: var(--error-ink);
+}
+
+.button.quiet {
+  padding: 0 0.25rem;
+  border: none;
+  color: var(--accent);
+  text-decoration: underline;
+  background: none;
+}
+
+.button:disabled,
+.recipe-form .new-ingredient-name .button[aria-disabled='true'],
+.file-input:disabled + label {
+  cursor: default;
+  opacity: 0.45;
+}
+
+/* After .button: a small button keeps its small text. */
 .small {
   font-size: 0.875rem;
 }

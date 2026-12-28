@@ -59,7 +59,7 @@ export function NewIngredientPage() {
         onDirtyChange={setDirty}
         showRecipeEffects={false}
         cancel={
-          <Link to="/ingredients" className="button-link">
+          <Link to="/ingredients" className="button">
             Cancel
           </Link>
         }
@@ -161,7 +161,7 @@ function IngredientEditor({ stored }: { stored: IngredientOut }) {
         onDirtyChange={setDirty}
         showRecipeEffects
         cancel={
-          <Link to="/ingredients" className="button-link">
+          <Link to="/ingredients" className="button">
             Back
           </Link>
         }
@@ -176,7 +176,7 @@ function IngredientEditor({ stored }: { stored: IngredientOut }) {
             {deleteError}
           </p>
         )}
-        <button type="button" className="button-link" onClick={() => void remove()}>
+        <button type="button" className="button" onClick={() => void remove()}>
           Delete ingredient
         </button>
       </section>

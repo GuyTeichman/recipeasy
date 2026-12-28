@@ -94,13 +94,13 @@ function Account({ who }: { who: ReactNode }) {
       <p className="actions">
         <button
           type="button"
-          className="danger"
+          className="button danger"
           disabled={busy}
           onClick={() => void signOut({ deleting: true })}
         >
           Sign out and delete {them}
         </button>
-        <button type="button" onClick={cancel}>
+        <button className="button" type="button" onClick={cancel}>
           Cancel
         </button>
       </p>
@@ -124,7 +124,7 @@ function Account({ who }: { who: ReactNode }) {
       }
       control={
         asking ? undefined : (
-          <button type="button" disabled={busy} onClick={ask}>
+          <button className="button" type="button" disabled={busy} onClick={ask}>
             {busy ? 'Signing out…' : 'Sign out'}
           </button>
         )
@@ -214,7 +214,7 @@ function ChangePassword({ username }: { username: string }) {
           Could not change the password. Try again.
         </p>
       )}
-      <button type="submit" disabled={change.isPending}>
+      <button className="button" type="submit" disabled={change.isPending}>
         Change password
       </button>
     </form>

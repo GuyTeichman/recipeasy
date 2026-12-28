@@ -224,7 +224,7 @@ export function StepUses({
           <>
             <button
               type="button"
-              className="link-button show-all-inputs"
+              className="button quiet show-all-inputs"
               aria-expanded={showAll}
               onClick={() => setShowAll(!showAll)}
             >

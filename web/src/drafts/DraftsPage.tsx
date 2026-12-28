@@ -206,7 +206,7 @@ function DraftItem({
           · changed {when(draft.updatedAt)}
         </p>
       )}
-      <p className="draft-state">
+      <p>
         {readable
           ? stateText(draft)
           : 'Kept by a newer version of the app: update the app to open or upload it.'}
@@ -214,13 +214,13 @@ function DraftItem({
       {readable && (
         <div className="draft-actions">
           {draft.state === 'conflict' ? (
-            <Link to={`/drafts/${draft.id}/conflict`} className="button-link primary">
+            <Link to={`/drafts/${draft.id}/conflict`} className="button primary">
               Compare
             </Link>
           ) : gone ? (
             <button
               type="button"
-              className="primary"
+              className="button primary"
               onClick={() => void putDraft(asNewRecipe(draft))}
             >
               Keep it as a new recipe
@@ -228,7 +228,7 @@ function DraftItem({
           ) : (
             <button
               type="button"
-              className="primary"
+              className="button primary"
               disabled={offline || isUploading(draft.id)}
               onClick={onUpload}
               aria-label={`Upload ${title}`}
@@ -236,10 +236,15 @@ function DraftItem({
               {isUploading(draft.id) ? 'Uploading…' : 'Upload'}
             </button>
           )}
-          <Link to={`/drafts/${draft.id}`} className="button-link" aria-label={`Open ${title}`}>
+          <Link to={`/drafts/${draft.id}`} className="button" aria-label={`Open ${title}`}>
             Open
           </Link>
-          <button type="button" onClick={onDiscard} aria-label={`Discard ${title}`}>
+          <button
+            className="button"
+            type="button"
+            onClick={onDiscard}
+            aria-label={`Discard ${title}`}
+          >
             Discard
           </button>
         </div>
@@ -274,13 +279,13 @@ function PhotosItem({
       ? 'The recipe photo'
       : `A photo of step ${stepNumber.get(photo.target.stepKey) ?? '?'}`;
   return (
-    <li className="draft-item draft-photos_pending">
+    <li className="draft-item">
       <h2>
         <Link to={`/recipes/${saved.recipeId}`} dir="auto">
           {saved.title}
         </Link>
       </h2>
-      <p className="draft-state">
+      <p>
         Saved to the server.{' '}
         {waiting > 0 &&
           `${waiting === 1 ? 'A photo is' : `${waiting} photos are`} not uploaded yet. `}
@@ -300,7 +305,7 @@ function PhotosItem({
         {waiting > 0 && (
           <button
             type="button"
-            className="primary"
+            className="button primary"
             disabled={offline || isUploading(draft.id)}
             onClick={onUpload}
             aria-label={`Upload the photos of ${saved.title}`}
@@ -310,6 +315,7 @@ function PhotosItem({
         )}
         {refused.length > 0 && (
           <button
+            className="button"
             type="button"
             disabled={offline || isUploading(draft.id)}
             onClick={() => void retryPhotos(draft.id).then(onUpload)}
@@ -319,6 +325,7 @@ function PhotosItem({
           </button>
         )}
         <button
+          className="button"
           type="button"
           onClick={onDiscard}
           aria-label={`Forget the photos of ${saved.title}`}

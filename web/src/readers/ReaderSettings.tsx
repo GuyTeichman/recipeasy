@@ -155,12 +155,7 @@ function Choices({ found }: { found: ReadersOut }) {
           ' Its size is the least memory it needs; past the graphics card’s, it runs slower.'}
       </p>
       <p>
-        <button
-          type="button"
-          className="button-link"
-          disabled={checking}
-          onClick={() => void check()}
-        >
+        <button type="button" className="button" disabled={checking} onClick={() => void check()}>
           {checking ? 'Checking…' : 'Check again'}
         </button>
       </p>

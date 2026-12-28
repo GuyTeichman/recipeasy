@@ -37,7 +37,7 @@ export function NeedsReview({
         ))}
       </ul>
       <p>
-        <EditLink to={editPath} className="button-link">
+        <EditLink to={editPath} className="button">
           Fix in the editor
         </EditLink>
       </p>
@@ -82,7 +82,12 @@ export function DeleteVariant({
 
   return (
     <section className="delete-variant" aria-label="Delete variant">
-      <button type="button" className="danger" onClick={remove} disabled={deleting || offline}>
+      <button
+        type="button"
+        className="button danger"
+        onClick={remove}
+        disabled={deleting || offline}
+      >
         {deleting ? 'Deleting…' : 'Delete variant'}
       </button>
       {error && (

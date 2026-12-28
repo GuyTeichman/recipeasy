@@ -121,7 +121,7 @@ export function StepSuggestions({
                     <button
                       key={inputKey}
                       type="button"
-                      className="chip-use"
+                      className="button chip-use"
                       aria-label={`Use ${nameOf(suggestion, inputKey)} for “${isolated(mention)}” in step ${stepNumber}`}
                       onClick={act(() => accept([pick(suggestion, inputKey)], [key]))}
                     >
@@ -133,7 +133,7 @@ export function StepSuggestions({
                   ))}
                   <button
                     type="button"
-                    className="chip-remove"
+                    className="button chip-remove"
                     aria-label={`Drop the choice “${isolated(mention)}” from step ${stepNumber}`}
                     onClick={act(() => drop([key]))}
                   >
@@ -148,7 +148,7 @@ export function StepSuggestions({
           {single.length > 0 && (
             <button
               type="button"
-              className="primary"
+              className="button primary"
               aria-label={`Accept ${plural(single.length, 'suggestion')} for step ${stepNumber}`}
               onClick={act(() =>
                 accept(
@@ -161,6 +161,7 @@ export function StepSuggestions({
             </button>
           )}
           <button
+            className="button"
             type="button"
             aria-label={`Clear the suggestions for step ${stepNumber}`}
             onClick={act(() =>
@@ -204,7 +205,7 @@ export function SuggestionsNote({ skipped, skip }: { skipped: boolean; skip: () 
     <p className="suggestions-note">
       Each step suggests the ingredients and earlier steps it seems to use, ticked but not used
       until you press Accept: untick any that are wrong to drop them first.{' '}
-      <button type="button" className="link-button" onClick={skip}>
+      <button type="button" className="button quiet" onClick={skip}>
         Skip all suggestions
       </button>
     </p>

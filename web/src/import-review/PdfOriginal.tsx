@@ -78,6 +78,7 @@ export function PdfOriginal({
             // name holds the words it shows (WCAG 2.5.3), the arrow sign aside.
             <nav className="original-pager" aria-label="Pages of the original">
               <button
+                className="button"
                 type="button"
                 aria-label={index > 0 ? `Page ${index}, previous page` : 'Previous page'}
                 disabled={index === 0}
@@ -90,6 +91,7 @@ export function PdfOriginal({
                 Page {shown.number} of {pages.length}
               </span>
               <button
+                className="button"
                 type="button"
                 aria-label={index < pages.length - 1 ? `Page ${index + 2}, next page` : 'Next page'}
                 disabled={index === pages.length - 1}

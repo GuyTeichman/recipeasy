@@ -92,7 +92,11 @@ export function DraftRecipePhoto({
           onPick={pick}
         />
         {current && (
-          <button type="button" onClick={() => void deleteDraftPhoto(current.id)}>
+          <button
+            className="button"
+            type="button"
+            onClick={() => void deleteDraftPhoto(current.id)}
+          >
             Remove photo
           </button>
         )}
@@ -149,7 +153,7 @@ export function DraftStepPhotos({
               <DraftThumbnail photo={photo} alt={`Photo ${index + 1} of step ${stepNumber}`} />
               <button
                 type="button"
-                className="icon-button remove"
+                className="button icon-button remove"
                 aria-label={`Remove photo ${index + 1} of step ${stepNumber}`}
                 onClick={() => void deleteDraftPhoto(photo.id)}
               >

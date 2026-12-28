@@ -64,7 +64,7 @@ export function SettingsPage() {
           name="Ingredients"
           line={<p className="muted">Their weights, diet and allergen facts, and other names.</p>}
           control={
-            <Link to="/ingredients" className="button-link">
+            <Link to="/ingredients" className="button">
               Open the ingredients
             </Link>
           }
@@ -80,7 +80,7 @@ export function SettingsPage() {
                 </p>
               }
               control={
-                <EditLink to="/categories-and-tags" className="button-link">
+                <EditLink to="/categories-and-tags" className="button">
                   Manage categories and tags
                 </EditLink>
               }
@@ -120,7 +120,7 @@ function You({ owner }: { owner: boolean }) {
           name="Accounts"
           line={<p className="muted">Add accounts, reset passwords, sign people out.</p>}
           control={
-            <EditLink to="/users" className="button-link">
+            <EditLink to="/users" className="button">
               Manage accounts
             </EditLink>
           }
@@ -207,7 +207,7 @@ function ExportImport() {
       name="Export and import"
       line={<p className="muted">Recipes, photos and settings in one zip. Keep it private.</p>}
       control={
-        <a href={getExportLibraryUrl()} download className="button-link" onClick={startExport}>
+        <a href={getExportLibraryUrl()} download className="button" onClick={startExport}>
           Export everything
         </a>
       }
@@ -226,7 +226,7 @@ function ExportImport() {
             disabled={busy}
             onChange={pick}
           />
-          <label htmlFor={inputId} className="button-link">
+          <label htmlFor={inputId} className="button">
             Import an export…
           </label>
         </>

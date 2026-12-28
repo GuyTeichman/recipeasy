@@ -162,8 +162,8 @@
   margin-left: auto;
 }
 
-.manage-actions .button-link.small,
-.detail-actions .button-link.small {
+.manage-actions .button.small,
+.detail-actions .button.small {
   min-height: 2.75rem;
   padding: 0.125rem 0.75rem;
 }

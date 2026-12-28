@@ -114,7 +114,7 @@ function CategoryDetail({ category, all }: { category: CategoryOut; all: Categor
   const button = (which: Mode, label: string) => (
     <button
       type="button"
-      className="button-link small"
+      className="button small"
       aria-expanded={mode === which}
       ref={(element) => void buttons.current.set(which, element)}
       onClick={() => {
@@ -141,7 +141,7 @@ function CategoryDetail({ category, all }: { category: CategoryOut; all: Categor
       <div className="detail-actions">
         {button('rename', 'Rename')}
         {button('move', 'Move…')}
-        <button type="button" className="button-link small" onClick={() => void startDelete()}>
+        <button type="button" className="button small" onClick={() => void startDelete()}>
           Delete
         </button>
       </div>
@@ -299,10 +299,10 @@ function CategoryForm({
         </div>
       )}
       <div className="manage-actions">
-        <button type="submit" className="button-link small primary" disabled={busy}>
+        <button type="submit" className="button small primary" disabled={busy}>
           Save
         </button>
-        <button type="button" className="button-link small" onClick={onDone}>
+        <button type="button" className="button small" onClick={onDone}>
           Cancel
         </button>
       </div>
@@ -380,13 +380,13 @@ function MoveContents({
       <div className="manage-actions">
         <button
           type="button"
-          className="button-link small primary"
+          className="button small primary"
           disabled={busy}
           onClick={() => void confirm()}
         >
           Move and delete
         </button>
-        <button type="button" className="button-link small" onClick={onCancel}>
+        <button type="button" className="button small" onClick={onCancel}>
           Cancel
         </button>
       </div>

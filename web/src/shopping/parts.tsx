@@ -11,10 +11,10 @@ import type { CopyState } from './useCopy';
 export function CopyAndPrint({ onCopy }: { onCopy: () => void }) {
   return (
     <span className="shopping-actions">
-      <button type="button" className="button-link" onClick={onCopy}>
+      <button type="button" className="button" onClick={onCopy}>
         Copy as text
       </button>
-      <button type="button" className="button-link" onClick={() => window.print()}>
+      <button type="button" className="button" onClick={() => window.print()}>
         Print
       </button>
     </span>
@@ -25,7 +25,10 @@ export function CopyAndPrint({ onCopy }: { onCopy: () => void }) {
 export function CopyStatus({ copy }: { copy: CopyState }) {
   if (copy === 'idle') return null;
   return (
-    <p role="status" className={copy === 'failed' ? 'notice notice-error no-print' : 'muted no-print'}>
+    <p
+      role="status"
+      className={copy === 'failed' ? 'notice notice-error no-print' : 'muted no-print'}
+    >
       {copy === 'copied' ? 'Copied.' : 'Could not copy: select the list and copy it instead.'}
     </p>
   );
@@ -75,7 +78,7 @@ export function UnitsControl({
   onChange: (units: DisplayPreference) => void;
 }) {
   return (
-    <fieldset className="units-control">
+    <fieldset>
       <legend>Units</legend>
       <div className="segmented">
         {Object.values(DisplayPreference).map((preference) => (

@@ -43,7 +43,7 @@ export function FlowChart({
   if (!chart.charted) {
     return (
       <>
-        <p className="muted flow-none">
+        <p className="muted">
           The steps don&apos;t record which ingredients they use, so there is no chart: here is the
           written recipe.
         </p>
@@ -67,7 +67,7 @@ export function FlowChart({
     ),
   );
   return (
-    <section className="flow" aria-labelledby={headingId}>
+    <section aria-labelledby={headingId}>
       <h2 id={headingId}>Flow chart</h2>
       <p id={describedId} className="sr-only">
         Ingredients down the side; each step spans the ingredients it combines, and the steps after
@@ -254,9 +254,7 @@ function StepCell({ cell, headers }: { cell: FlowCell; headers: string }) {
             ? `Step ${cell.number}`
             : `${isolated(cell.recipe)}, step ${cell.number}`}
         </span>
-        <span className="flow-step-text" dir="auto">
-          {step.text}
-        </span>
+        <span dir="auto">{step.text}</span>
         <Oven step={step} />
         {/* Part of an earlier step's output ("½ of step 2"); a line's part shows on its own row. */}
         {cell.parts.map(({ stepNumber, portion, alsoIn }) => (

@@ -246,10 +246,6 @@
   gap: 0.5rem;
   margin: 0.75rem 0 0;
 }
-.account-form button.danger {
-  border-color: #9b2c1f;
-  color: #9b2c1f;
-}
 /* Delete stands apart from Reset password and the rest, so it is not pressed by a slip (#389). */
 .account-delete {
   margin: 0.75rem 0 0;

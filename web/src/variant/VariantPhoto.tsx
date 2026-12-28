@@ -132,7 +132,7 @@ export function NewVariantPhoto({
           onPick={pick}
         />
         {file !== null && (
-          <button type="button" onClick={remove} disabled={offline}>
+          <button className="button" type="button" onClick={remove} disabled={offline}>
             Remove photo
           </button>
         )}
@@ -189,16 +189,21 @@ export function VariantPhotoNotSaved({
     }
   };
   return (
-    <div role="alert" className="photo-not-saved notice notice-error">
+    <div role="alert" className="notice notice-error">
       <p>
         The variant was created, but its photo was not saved. {reason} Until it has one, it shows
         the original recipe’s.
       </p>
       <p className="photo-actions">
-        <button type="button" onClick={() => void retry()} disabled={busy || offline}>
+        <button
+          className="button"
+          type="button"
+          onClick={() => void retry()}
+          disabled={busy || offline}
+        >
           Try again
         </button>
-        <button type="button" onClick={onDone} disabled={busy}>
+        <button className="button" type="button" onClick={onDone} disabled={busy}>
           Dismiss
         </button>
       </p>

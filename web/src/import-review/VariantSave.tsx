@@ -125,13 +125,13 @@ function ProposalList({
                   <span className="sr-only">Was: </span>
                   <bdi>{row.before}</bdi>
                 </span>
-                <span className="now">
+                <span>
                   <span className="sr-only">Now: </span>
                   <bdi>{row.after}</bdi>
                 </span>
               </>
             ) : (
-              <span className={row.status === 'removed' ? 'was' : 'now'}>
+              <span className={row.status === 'removed' ? 'was' : undefined}>
                 <bdi>{row.after ?? row.before}</bdi>
               </span>
             )}
@@ -387,7 +387,7 @@ export function SaveAsVariant({
               {' '}
               <button
                 type="button"
-                className="link-button"
+                className="button quiet"
                 onClick={() => {
                   update({ pairs: [], accepted: null });
                   document.getElementById(VARIANT_SAVE_ID)?.querySelector('summary')?.focus();
@@ -449,7 +449,12 @@ export function SaveAsVariant({
               Press “Save draft” first: the variant is made from this draft as last saved.
             </p>
           )}
-          <button type="button" disabled={blocked || saving} onClick={() => void save()}>
+          <button
+            className="button primary"
+            type="button"
+            disabled={blocked || saving}
+            onClick={() => void save()}
+          >
             {saving ? 'Saving…' : 'Save as a variant'}
           </button>
           {failure && (

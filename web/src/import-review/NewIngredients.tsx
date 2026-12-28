@@ -179,10 +179,15 @@ export function NewIngredients({
         ))}
       </ul>
       <div className="form-actions">
-        <button type="button" className="primary" disabled={saving} onClick={() => void save()}>
+        <button
+          type="button"
+          className="button primary"
+          disabled={saving}
+          onClick={() => void save()}
+        >
           {saving ? 'Saving…' : 'Save details'}
         </button>
-        <button type="button" disabled={saving} onClick={openRecipe}>
+        <button className="button" type="button" disabled={saving} onClick={openRecipe}>
           Skip, open the recipe
         </button>
       </div>
@@ -286,7 +291,7 @@ function NewIngredientCard({
           )}
         </div>
         {prefilled.length > 0 && (
-          <p role="status" className="field-hint prefill-note">
+          <p role="status" className="field-hint">
             Filled in from the category: check and change if needed.
           </p>
         )}
