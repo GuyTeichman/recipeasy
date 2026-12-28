@@ -108,6 +108,29 @@ def update_ingredient(conn: sqlite3.Connection, ingredient: Ingredient) -> Ingre
     return stored
 
 
+def ingredients_needing_details(conn: sqlite3.Connection, recipe_id: str) -> list[Ingredient]:
+    """The ingredients a recipe's lines, then its variants' patches, use that have no category and no recorded
+    flag, each once, in the order they are first used (#532); NotFoundError for no such recipe."""
+    _require(conn, 'recipe', recipe_id)
+    lines = conn.execute(
+        'SELECT ingredient_id FROM ingredient_line WHERE recipe_id = ? AND ingredient_id IS NOT NULL ORDER BY position',
+        (recipe_id,),
+    )
+    used = [row[0] for row in lines]
+    variants = {row[0] for row in conn.execute('SELECT id FROM variant WHERE base_recipe_id = ?', (recipe_id,))}
+    for patch in patch_uses.stored_patches(conn):
+        if patch.variant_id in variants:
+            used += [ref.target_id for ref in patch.refs if ref.kind == 'ingredient']
+    order = list(dict.fromkeys(used))
+    bare = _load_ingredients(
+        conn,
+        'WHERE id IN (SELECT value FROM json_each(?)) AND category_id IS NULL '
+        'AND NOT EXISTS (SELECT 1 FROM ingredient_flag f WHERE f.ingredient_id = ingredient.id)',
+        (json.dumps(order),),
+    )
+    return sorted(bare, key=lambda ingredient: order.index(ingredient.id))
+
+
 def _recipes_using(conn: sqlite3.Connection, ingredient_id: str) -> set[str]:
     """The recipes with a line of this ingredient, or a variant whose patch may use it."""
     in_patches = patch_uses.variant_ids_using(conn, 'ingredient', ingredient_id)
