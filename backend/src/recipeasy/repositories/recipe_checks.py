@@ -1,18 +1,33 @@
 """What a recipe must pass before it is written, against what is stored: ids, references, names and cycles.
 
 `check` is the whole of a recipe save's; a variant's patch lines pass `check_line_references`, and its free text (its
-lines', steps' and own details', #287) `check_patch_texts`. Amounts of a sub-recipe are checked in `sub_recipe_amounts`.
+lines', steps' and own details', #287) `check_patch_texts`, and its own yields the recipe's yield rules once resolved
+(`check_variant_yields`; a base edit, `check_variants_keep_their_yields`). Amounts of a sub-recipe are checked in
+`sub_recipe_amounts`.
 """
 
 import json
 import math
 import sqlite3
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
+from dataclasses import replace
 
 from recipeasy.domain.catalogue import Region
-from recipeasy.domain.errors import CycleError, InvalidFieldError
+from recipeasy.domain.errors import CycleError, InUseError, InvalidFieldError
 from recipeasy.domain.limits import MAX_SOURCE
-from recipeasy.domain.patch import AddLine, AddStep, Operation, ReplaceLine, ReplaceStep, SetMeta, line_from_body
+from recipeasy.domain.patch import (
+    AddLine,
+    AddStep,
+    Operation,
+    ReplaceLine,
+    ReplaceStep,
+    SetMeta,
+    check_own_yields,
+    line_from_body,
+    own_yields,
+    parse_operations,
+    sets_own_yields,
+)
 from recipeasy.domain.recipe import (
     LINE_TEXT_CAPS,
     RECIPE_TEXT_CAPS,
@@ -25,10 +40,12 @@ from recipeasy.domain.recipe import (
     normalise_line,
     recipe_name_key,
     validate_recipe,
+    validate_yields,
 )
+from recipeasy.domain.scaling import is_weight_unit
 from recipeasy.domain.variant import Variant
 from recipeasy.repositories import catalogue, patch_uses, tags
-from recipeasy.repositories.sub_recipe_amounts import check_sub_recipe_amount, check_sub_recipe_amounts
+from recipeasy.repositories.sub_recipe_amounts import check_sub_recipe_amount, check_sub_recipe_amounts, extra_yields_of
 
 
 def check(
@@ -104,6 +121,89 @@ def _kept_meta_texts(
         | {getattr(op, name) for op in kept if isinstance(op, SetMeta) and name in op.model_fields_set}
         for name in names
     }
+
+
+def check_variant_yields(
+    conn: sqlite3.Connection, variant: Variant, operations: Sequence[Operation], *, kept: Sequence[Operation] = ()
+) -> None:
+    """Refuse a variant whose yields, as it resolves, break the recipe's yield rules (`recipe.validate_yields`): extra
+    yields with no main yield, in batches, two in one measure, or one by weight beside a measured weight (#287).
+
+    Its yields are its base's but for what its set_meta sets itself. The error is at the set_meta that sets the field
+    at fault (`operations.<i>.<field>`), or, when the base's is at fault, the one that sets what it clashes with. As
+    for a recipe, two yields in one measure that the stored version (`kept`) already resolved to are left alone.
+    """
+    if sets_own_yields(operations):  # else its yields are its base's, which passed these rules when it was saved
+        check_own_yields(_base_yields(conn, variant.base_recipe_id), operations, kept=kept)
+
+
+def check_variants_keep_their_yields(conn: sqlite3.Connection, recipe: Recipe) -> None:
+    """Refuse a base edit that would break a variant's own yields under the recipe's yield rules, naming the variant
+    (#287, the author's decision): a measured weight beside its own extra yield by weight, say, or no main yield
+    beside its own extra yields. InUseError, as a yield change stranding a line is; the variant is the cook's to change.
+
+    A variant whose patch this Recipeasy cannot read is left out: nothing can tell what it sets.
+    """
+    before = _base_yields(conn, recipe.id)
+    fields = ('yield_quantity', 'yield_unit', 'yield_label', 'measured_weight_g', 'extra_yields')
+    if all(getattr(before, name) == getattr(recipe, name) for name in fields):
+        return  # an edit that keeps the yields never blocks on a variant broken before this rule
+    rows = conn.execute(
+        'SELECT name, format_version, operations FROM variant WHERE base_recipe_id = ? ORDER BY name_key, id',
+        (recipe.id,),
+    ).fetchall()
+    for row in rows:
+        try:
+            operations = parse_operations(json.loads(row['operations']), row['format_version'])
+        except ValueError:
+            continue
+        if not sets_own_yields(operations):
+            continue
+        resolved = replace(recipe, **own_yields(operations))
+        try:
+            validate_yields(resolved, before=replace(before, **own_yields(operations)))
+        except InvalidFieldError as error:
+            raise InUseError(_breaks_variant(f'variant {row["name"]!r} of {recipe.title!r}', resolved, error)) from None
+
+
+def _breaks_variant(variant: str, resolved: Recipe, error: InvalidFieldError) -> str:
+    """Why a base edit would break a variant's own yields, said of the variant: `resolved` is it on the edited base."""
+    change = 'Change the variant first, or leave this recipe as it was'
+    if error.loc == ('extra_yields',):
+        return (
+            f'{variant} gives extra yields of its own beside the main yield it keeps from this recipe, which this edit '
+            f'takes away. {change}'
+        )
+    if len(error.loc) == 3 and error.loc[0] == 'extra_yields' and isinstance(error.loc[1], int):
+        extra = resolved.extra_yields[error.loc[1]]
+        said = f'{extra.quantity:g} {extra.unit}'
+        if resolved.measured_weight_g is not None and is_weight_unit(extra.unit):
+            return (
+                f'{variant} has its own extra yield of {said}, a weight, and an amount by weight would be taken from '
+                f'the measured weight this edit gives it instead. {change}'
+            )
+        return (
+            f"{variant} has its own extra yield of {said}, which this edit's yield measures too, so an amount in "
+            f'it could be taken from either. {change}'
+        )
+    return f'{variant} has yields of its own that this edit would break ({error.message}). {change}'
+
+
+def _base_yields(conn: sqlite3.Connection, recipe_id: str) -> Recipe:
+    """The stored recipe with its yields and measured weight, and nothing else the yield rules do not read."""
+    row = conn.execute(
+        'SELECT title, yield_quantity, yield_unit, yield_label, measured_weight_g FROM recipe WHERE id = ?',
+        (recipe_id,),
+    ).fetchone()
+    return Recipe(
+        id=recipe_id,
+        title=row['title'],
+        yield_quantity=row['yield_quantity'],
+        yield_unit=row['yield_unit'],
+        yield_label=row['yield_label'],
+        measured_weight_g=row['measured_weight_g'],
+        extra_yields=extra_yields_of(conn, [recipe_id]).get(recipe_id, ()),
+    )
 
 
 def _check_names(conn: sqlite3.Connection, recipe: Recipe) -> None:

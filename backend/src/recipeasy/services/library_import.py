@@ -37,7 +37,16 @@ from recipeasy.domain.catalogue import Ingredient, IngredientCategory, ItemSize,
 from recipeasy.domain.errors import ConflictError, InvalidFieldError
 from recipeasy.domain.export_format import ExportDocument, LineDoc, RecipeDoc, VariantDoc, invalid
 from recipeasy.domain.names import name_key
-from recipeasy.domain.patch import AddLine, Operation, ReplaceLine, parse_operations, prepare_line_body, version_needed
+from recipeasy.domain.patch import (
+    AddLine,
+    Operation,
+    ReplaceLine,
+    check_own_yields,
+    own_yields,
+    parse_operations,
+    prepare_line_body,
+    version_needed,
+)
 from recipeasy.domain.recipe import (
     ExtraYield,
     IngredientLine,
@@ -393,10 +402,23 @@ class _Plan:
     @classmethod
     def of(cls, document: ExportDocument) -> '_Plan':
         """Build the domain values, checking each recipe and patch as a save checks it; InvalidFieldError if not."""
-        yield_units = {recipe.id: recipe.yield_unit for recipe in document.recipes}
+        yield_units: dict[str, str | None] = {recipe.id: recipe.yield_unit for recipe in document.recipes}
         tags = {tag.id: Tag(tag.id, tag.name, tag.kind) for tag in document.tags}
-        built = tuple(_recipe(recipe, ('recipes', r), yield_units, tags) for r, recipe in enumerate(document.recipes))
         variant_values = tuple(_variant(v, ('variants', i), yield_units) for i, v in enumerate(document.variants))
+        # A line choosing a variant with its own yield (patch v2) reads "1 batch" against that yield's unit. Ids are
+        # uuids, so a variant's never clashes with a recipe's.
+        for variant, _, kept in variant_values:
+            if kept is None and 'yield_unit' in (own := own_yields(variant.operations)):
+                yield_units[variant.id] = own['yield_unit']
+        built = tuple(_recipe(recipe, ('recipes', r), yield_units, tags) for r, recipe in enumerate(document.recipes))
+        bases = {recipe.id: recipe for recipe in built}
+        for index, (variant, _, kept) in enumerate(variant_values):
+            # As a save checks them, but as stored: rules tightened since the export was written are left out.
+            if kept is None and variant.base_recipe_id in bases:
+                try:
+                    check_own_yields(bases[variant.base_recipe_id], variant.operations, stored=True)
+                except InvalidFieldError as error:
+                    raise _with_prefix(('variants', index), error) from None
         return cls(document, built, variant_values)
 
     def write(self, conn: sqlite3.Connection, photo_names: dict[str, str]) -> None:
@@ -516,11 +538,20 @@ def _line(doc: LineDoc, yield_units: dict[str, str | None]) -> IngredientLine:
         ingredient_id=doc.ingredient_id,
         sub_recipe_id=doc.sub_recipe_id,
         sub_recipe_variant_id=doc.sub_recipe_variant_id,
-        sub_recipe_yield_unit=yield_units.get(doc.sub_recipe_id) if doc.sub_recipe_id is not None else None,
+        sub_recipe_yield_unit=_yield_unit(doc, yield_units),
         optional=doc.optional,
         prep_note=doc.prep_note,
     )
     return normalise_multiple(line)
+
+
+def _yield_unit(doc: LineDoc, yield_units: dict[str, str | None]) -> str | None:
+    """The yield unit a sub-recipe line is read against: its chosen variant's own, or its sub-recipe's."""
+    if doc.sub_recipe_id is None:
+        return None
+    if doc.sub_recipe_variant_id is not None and doc.sub_recipe_variant_id in yield_units:
+        return yield_units[doc.sub_recipe_variant_id]
+    return yield_units.get(doc.sub_recipe_id)
 
 
 def _variant(

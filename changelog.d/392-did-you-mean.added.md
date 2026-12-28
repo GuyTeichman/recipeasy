@@ -1,1 +1,0 @@
-- Search offers "Did you mean …?" when a search finds nothing (#392): words close to what was typed, from the library's own titles, other names, tags and ingredients, in Hebrew or English, that find something; one tap searches them.

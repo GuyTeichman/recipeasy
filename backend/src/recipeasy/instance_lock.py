@@ -80,8 +80,16 @@ def hold(data_dir: Path | str, *, warn: Callable[[str], None] | None = None) -> 
             return
         os.close(descriptor)
         problem = failure
+    # Where the folder is the cause (#562), say what puts it right; a share without locks has no such way out.
+    fix = (
+        f' Make {path.parent} yours to write to, and {path.name} in it yours to read if it is there, or keep the data '
+        'dir in a folder of its own that you own (docs/deploy.md).'
+        if isinstance(problem, PermissionError)
+        else ''
+    )
     (warn or log.warning)(
         f'The lock file {path} cannot be used ({problem}): {resolved} is not guarded against another Recipeasy on it.'
+        + fix
     )
     yield
 

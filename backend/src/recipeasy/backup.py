@@ -49,6 +49,7 @@ import json
 import logging
 import os
 import re
+import shlex
 import shutil
 import sqlite3
 import sys
@@ -715,6 +716,36 @@ def restore(snapshot_dir: Path, data_dir: Path, *, replace: bool = False, now: C
     return RestoreResult(counts, moved_aside, absent)
 
 
+def check_room_beside(data_dir: Path) -> None:
+    """Refuse, saying how to fix it, a data dir whose folder will not take the restore's staging folder (#562).
+
+    A restore stages its copy beside the data dir, so that putting it in place is a rename on one drive. A data dir in
+    a folder that is not the cook's (a root-owned mount point) would else fail on a bare PermissionError. A folder is
+    made there and taken away again, which answers for Windows' permissions as well as for a mode; the nearest folder
+    there is stands in for one a restore would make.
+    """
+    resolved = Path(data_dir).resolve()
+    folder = resolved.parent
+    while not folder.exists() and folder.parent != folder:
+        folder = folder.parent
+    probe = None
+    try:
+        probe = tempfile.mkdtemp(dir=folder, prefix=f'.{resolved.name}.restoring-')
+    except PermissionError:
+        if os.name == 'nt':
+            fix = f'Give your account the right to make folders in {folder}'
+        else:
+            fix = f'Make it yours (sudo chown $USER {shlex.quote(str(folder))})'
+        raise BackupError(
+            f'{folder} is not yours to write to, and a restore puts its copy there, beside {resolved.name}, before '
+            f'moving it into place. Nothing was changed. {fix}, or keep the data dir in a folder of its own that you '
+            'own (docs/deploy.md).'
+        ) from None
+    finally:
+        if probe is not None:
+            os.rmdir(probe)
+
+
 def check_snapshot(snapshot_dir: Path, scratch: Path) -> tuple[str, ...]:
     """Make a restore's checks on a snapshot without restoring it; return the files in use it lacks, as restore would.
 
@@ -1170,6 +1201,8 @@ def restore_main(argv: list[str] | None = None, *, now: Clock = utc_now) -> int:
     )
     args = parser.parse_args(argv)
     try:
+        # First, so that a folder that is not the cook's is not first reported as an unguarded lock (#562).
+        check_room_beside(args.data_dir)
         # A server on the data dir would go on with its library changed or moved aside under it (#368).
         with instance_lock.hold(args.data_dir, warn=instance_lock.to_stderr('recipeasy-restore')):
             result = restore(args.snapshot, args.data_dir, replace=args.replace, now=now)

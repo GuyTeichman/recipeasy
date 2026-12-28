@@ -143,7 +143,10 @@ error from an older version that names a setting is not shown while backups are 
   would check it (file hashes, integrity, migrations, counts) before it counts. The photos and originals are hashed
   where they lie in the snapshot, against the manifest's hashes, and only the database is copied to a temp folder to be
   opened (#358): copying the whole library out again doubled a backup's time and disk as the photos grew.
-  `recipeasy-restore` restores only into a new or empty folder, or moves the current one aside.
+  `recipeasy-restore` restores only into a new or empty folder, or moves the current one aside. It stages its copy
+  beside the data dir, so that putting it in place is a rename on one drive, and so it first checks that the folder
+  holding the data dir takes a new folder, refusing with that folder's name and the fix before anything changes
+  (#562). The deploy steps give the data dir a folder of its own that the cook owns (`/mnt/ssd/recipeasy/data`).
 - <a id="data-dir-lock"></a>**One Recipeasy per data dir (#368).** The server, `recipeasy-restore` and
   `recipeasy-import` each hold an OS lock (`msvcrt.locking` / `fcntl.flock`) on `<data dir>.lock` while they run, and
   refuse while another holds it; the server first waits a few seconds, since the update scripts start it right after
@@ -151,9 +154,9 @@ error from an older version that names a setting is not shown while backups are 
   move aside a folder holding an open file. The OS lets go on a crash, so a stale file never blocks. The other tools
   take no lock (SQLite's own locking covers them, and `recipeasy-user add` beside a running server is the first-run
   step), and `create_app` takes none, so tests and the e2e servers, each on its own temp data dir, are unaffected. A
-  lock file that cannot be opened (the data dir's parent not writable) is logged and the server starts unguarded,
-  rather than stop a library that ran before the lock; so is one whose filesystem cannot lock (any error but "held"),
-  and the command-line tools print that warning on stderr.
+  lock file that cannot be opened (the data dir's parent not writable; the warning then says how to fix it) is logged
+  and the server starts unguarded, rather than stop a library that ran before the lock; so is one whose filesystem
+  cannot lock (any error but "held"), and the command-line tools print that warning on stderr.
 - A photo or original deleted while a backup copies the files is deleted only once the copy is done (the delete itself
   returns at once), so a snapshot never refers to a file deleted under it.
 - One-click export of all recipes to JSON, plus readable Markdown, so the data outlives the app. Import drafts and

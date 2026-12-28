@@ -1,2 +1,0 @@
-- A "Skip to content" link, the first thing Tab reaches on every page, jumps past the header to the page itself (#391).
-- The page-not-found page links to Search as well as to all the recipes (#391).

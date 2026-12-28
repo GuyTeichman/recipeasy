@@ -1346,6 +1346,20 @@ export interface ExportCheckOut {
 }
 
 /**
+ * One of a variant's own extra yields (v2), as `domain.recipe.ExtraYield` holds it: the same batch in other terms.
+ *
+ * Its unit, note and tin are text, not blank; their lengths and the recipe's other yield rules are checked on save
+ * against the variant as resolved.
+ */
+export interface ExtraYieldBody {
+  /** @exclusiveMinimum 0 */
+  quantity: number;
+  unit: string;
+  note?: string | null;
+  tin?: string | null;
+}
+
+/**
  * One extra yield: the same batch in other terms.
  */
 export interface ExtraYieldIn {
@@ -3347,6 +3361,12 @@ export interface SwitchSubVariant {
  * The description, notes and tin size (v2, ADR-0007) replace the base's whole text; none is blank. Their
  * length caps are save rules (`recipe_checks.check_patch_texts`), not the format's, so a later cap never makes a
  * stored patch unreadable.
+ *
+ * The main yield (v2) is a group, as the servings are: `yield_quantity`, `yield_unit` and `yield_label` all given,
+ * a quantity and unit with the label null, a label with the other two null, or all three null. `extra_yields`
+ * replaces the base's whole list ([] for none) and is given whenever the main yield is, so a new batch never keeps
+ * extra yields that described the base's (#257); given alone, it keeps the base's main yield. The recipe's other
+ * yield rules are checked on save against the variant as resolved (`recipe.validate_yields`).
  */
 export interface SetMeta {
   op: 'set_meta';
@@ -3359,6 +3379,11 @@ export interface SetMeta {
   description?: string | null;
   notes?: string | null;
   tin_size?: string | null;
+  yield_quantity?: number | null;
+  yield_unit?: string | null;
+  yield_label?: string | null;
+  /** @maxItems 5 */
+  extra_yields?: ExtraYieldBody[];
 }
 
 /**
