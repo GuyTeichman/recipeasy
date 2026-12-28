@@ -6,7 +6,7 @@ import { useDrafts } from './drafts/start';
 import { LateNoticeLine } from './LateNoticeLine';
 import { DraftsIcon, ImportIcon, RecipesIcon, SearchIcon, ShoppingIcon } from './NavIcons';
 import { OfflineBanner } from './offline/OfflineParts';
-import { currentChosen, useLists } from './shopping/lists';
+import { useMyList } from './shopping/lists';
 import { SettingsMenu } from './SettingsMenu';
 import { plural } from './text';
 import { usePageHeading } from './usePageHeading';
@@ -62,7 +62,7 @@ function skipToMain(event: MouseEvent<HTMLAnchorElement>) {
  */
 export function Layout() {
   const drafts = useDrafts();
-  const onList = currentChosen(useLists()).length;
+  const onList = useMyList().chosen.length;
   // A reader (#47) changes nothing: no importing, no drafts, no backups to worry about.
   const owner = useCanWrite();
   const main = useRef<HTMLElement>(null);

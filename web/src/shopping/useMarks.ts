@@ -11,9 +11,18 @@ import {
   MARKS_KEY,
   saveMarks,
   sortOut,
+  type Ticks,
   toggled,
   withHome,
+  withListTicks,
 } from './marks';
+
+/** Put a list's ticks back as they were, as Undo does with the list (#472); every tab hears of it. */
+export function restoreTicks(list: string, ticks: Ticks | undefined): void {
+  if (!saveMarks(withListTicks(loadMarks() ?? EMPTY, list, ticks))) return;
+  // Another tab is told by the browser; this one is told here.
+  window.dispatchEvent(new StorageEvent('storage', { key: MARKS_KEY }));
+}
 
 /** One list's marks, and what the cook can do to them. */
 export interface ListMarks {

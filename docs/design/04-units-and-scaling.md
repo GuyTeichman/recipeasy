@@ -397,7 +397,8 @@ from the normalised value.
     recipe's needs is dropped. More to buy, or a new kind of amount, brings the row back with "more than when you ticked
     it"; less leaves it ticked. So the flour ticked for a cake is not ticked for the tart (or the cake's own variant)
     that replaces it, and a recipe added to a ticked list brings back what it needs more of. Each recipe's own list has
-    its ticks, and so has the list across recipes. The 20 lists ticked last are kept. What is at home is for every list.
+    its ticks, and so has my list across recipes: one set, whatever recipes are on it (#472). The 20 lists ticked last
+    are kept. What is at home is for every list.
     Signing out, or in as another account, forgets the ticks and what is at home, as it does the chosen recipes. Syncing
     them between devices would need a table and is not built.
   - **When the list cannot be read again** (it is not in the offline copy), it stays as last loaded, to tick, copy and
@@ -421,14 +422,21 @@ from the normalised value.
   parameters would carry only as parallel lists.
 - **Nothing is stored on the server** (no schema): the selection lives in the page URL
   (`?r=<recipe>[_<variant>][_x<factor>|_y<yield>[_u<unit>]|_w<weight><unit>]`, repeated; bookmarkable; `_u` names the
-  extra yield a target is in, none for the main yield), and in the browser (localStorage), which remembers the last 20
-  lists. The one opened or changed last is the current one: the header link opens and counts it. A recipe or variant
-  page's *Add to list* adds it, at the scale shown, to the current list and stays on the page (#390): it says so there,
-  with *Undo*, including when the recipe was already on it (it is then on it twice, both added up), or that the list is
-  full. Pressed again at the same scale it adds nothing. *Undo* takes off only the copy that press added, and is not
-  offered once that copy was removed or rescaled in another tab. An address opens a list once, as a list of its own
-  beside the others (unless it is just what the current one holds). From then on its history entry's state names that
-  list, and what the browser remembers of it wins over the address: Back, a reload and a tab left open all show what was
-  added since, and a list opened in another tab takes nobody else's place. Only Back and Forward among the changes just
-  made on the list page itself undo and redo them. So the address is for opening a list, from a bookmark or on another
-  device; it is not where the list is kept. A saved, named menu would need a table and is not built.
+  extra yield a target is in, none for the main yield), and in the browser (localStorage), which remembers one list,
+  *my list* (#472): the header link opens and counts it. A recipe or variant page's *Add to list* adds it, at the
+  scale shown, to my list, whatever list another tab shows, and stays on the page (#390): it says so there ("Added to
+  your list, which now has 4 recipes"), with *Open your list* and *Undo*, including when the recipe was already on it
+  (it is then on it twice, both added up), or that the list is full. Pressed again at the same scale it adds nothing.
+  *Undo* takes off only the copy that press added, and is not offered once that copy was removed or rescaled in
+  another tab. An address that holds what my list does opens my list: from then on its history entry's state marks
+  it, and what the browser remembers wins over the address: Back, a reload and a tab left open all show what was added
+  since. Only Back and Forward among the changes just made on the list page itself undo and redo them. Any other
+  address is a *list from a link*: it is shown, with Copy and Print, beside my list, which it never changes or
+  replaces by itself. It says so ("This is a list from a link. Your own list (3 recipes) is kept as it is."), its
+  ticks are off ("Make it your list to tick things off"), and it offers *Make it my list*, which replaces my list at
+  once, *Add to my list*, which adds its recipes after mine (a recipe on both is then on it twice, added up; a full
+  list takes what there is room for and says how many it did not) and opens my list, each with *Undo* while my list
+  is as it left it (it brings back my list and its ticks, and the list from the link), and *Open my list*. Changed on
+  the page, it stays a list from a link until it holds what my list does. So the address is for opening a list, from
+  a bookmark or on another device; it is not where the list is kept. A saved, named menu would need a table and is not
+  built.

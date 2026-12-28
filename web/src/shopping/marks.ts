@@ -193,6 +193,10 @@ export function withHome(marks: Marks, list: string, item: Markable, atHome: boo
   };
 }
 
+/** The marks with a list's ticks as they were: none, if it had none. */
+export const withListTicks = (marks: Marks, list: string, ticks: Ticks | undefined): Marks =>
+  withTicks(marks, list, ticks ?? {});
+
 function withTicks(marks: Marks, list: string, ticks: Ticks): Marks {
   const { [list]: _before, ...others } = marks.lists;
   if (Object.keys(ticks).length === 0) return { ...marks, lists: others };
