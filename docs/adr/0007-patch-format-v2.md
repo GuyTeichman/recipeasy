@@ -1,7 +1,7 @@
 # ADR-0007: Patch format v2: a variant's own details and yields
 
-- **Status:** accepted (texts built; yields, the editor, the import proposal and the "changed since" warning to come)
-- **Date:** 2026-12-28 (planned and decided on #287; the texts built in its first PR)
+- **Status:** accepted (texts and yields built; the editor, the import proposal and the "changed since" warning to come)
+- **Date:** 2026-12-28 (planned and decided on #287; the texts built in its first PR, the yields in its second)
 
 ## Context
 

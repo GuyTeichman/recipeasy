@@ -66,6 +66,16 @@ that line names.
   or the stored patch already has. A save stores the patch in the lowest format version that holds it, so a variant
   using none of these is still format 1, readable by a Recipeasy from before v2. The variant editor and an import's
   variant proposal do not set them yet (*Decided, not built yet*).
+- <a id="variant-yields"></a>**A variant's own yields** (v2 too). Its `set_meta` may set its main yield as a group
+  (`yield_quantity`, `yield_unit` and `yield_label` given together: a quantity and unit, or a label, or all null) and
+  then must give `extra_yields` as well (`[]` for none), so a new batch never keeps extra yields that described the
+  base's (#257); extra yields may be given alone, keeping the base's main yield. On save the variant as resolved, its
+  yields with its measured weight, obeys the recipe's yield rules (extra yields need a main yield, none in a
+  multiple's word, each in its own measure, none by weight beside a measured weight), the error at the operation that
+  sets the field; the unit and label have the recipe's caps. Every amount of the variant is taken against those
+  yields: a line choosing it, a patch switching a line to it, its page scaled to a target yield, a shopping list
+  ([Units and scaling](04-units-and-scaling.md)). Changing them is refused while it would strand such a line or change
+  what it takes, naming it; a base edit that would break them is refused, naming the variant.
 
 **Stale patches**
 
