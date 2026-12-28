@@ -129,6 +129,8 @@ export function MenuButton({
   };
 
   return (
+    // The arrow keys of the button and its items, caught as they bubble up: the div only listens.
+    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions
     <div className="menu" ref={root} onKeyDown={onKeyDown}>
       <button
         ref={button}

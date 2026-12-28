@@ -136,6 +136,29 @@ h1 {
   outline-offset: 2px;
 }
 
+/* Out of sight until the keyboard reaches it, then over the header's top corner (#391). */
+.skip-link {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 20; /* over the header and the page */
+  padding: 0.75rem 1rem;
+  background: var(--paper);
+  color: var(--accent);
+  font-weight: 600;
+  transform: translateY(-120%);
+}
+
+.skip-link:focus {
+  transform: none;
+  margin: max(0.25rem, env(safe-area-inset-top)) 0 0 max(0.25rem, env(safe-area-inset-left));
+}
+
+/* Only where the skip link puts the focus, for the next Tab to start from: no ring round the page. */
+main:focus {
+  outline: none;
+}
+
 h2 {
   margin: 1rem 0 0.5rem;
   font-size: 1.375rem;

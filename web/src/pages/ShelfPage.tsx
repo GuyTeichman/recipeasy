@@ -1,5 +1,6 @@
 import { Link, useParams, useSearchParams } from 'react-router';
 import { LoadError } from '../api/LoadError';
+import { isolated, listed } from '../text';
 import { useListAllVariants, useListRecipes, useListTags } from '../api/generated/recipeasy';
 import type { TagNodeOut } from '../api/generated/recipeasy.schemas';
 import { LuckyPick, ShelfRow, TagFilterBar } from '../shelves/ShelfParts';
@@ -13,6 +14,17 @@ import {
 } from '../shelves/shelves';
 
 const NO_TAGS: TagNodeOut[] = [];
+const NAMED = 3;
+
+/** "All recipes", "Recipes tagged Vegan and Quick", "Recipes tagged A, B, C and 2 more". */
+function recipesTagged(names: string[]): string {
+  if (names.length === 0) return 'All recipes';
+  const shown = names.map(isolated);
+  const more = names.length - NAMED;
+  return `Recipes tagged ${
+    more > 0 ? `${shown.slice(0, NAMED).join(', ')} and ${more} more` : listed(shown)
+  }`;
+}
 
 /**
  * A tag's page, opened from its shelf's title (#285): a sub-shelf for each tag directly under it
@@ -38,6 +50,10 @@ export function ShelfPage() {
     return { name: shelf?.name ?? 'this shelf', pool: shelf?.entries ?? [] };
   });
   const back = `/${filterQuery(searchParams.getAll('tag'))}`;
+  // Named for where it goes (#391): the Recipes page, with the tags chosen here, as it reads them.
+  const backName = recipesTagged(
+    filter.chosen.flatMap((id) => allTags.find((t) => t.id === id)?.name ?? []),
+  );
 
   if (recipes.isPending || tagList.isPending) return <p role="status">Loading recipes…</p>;
   if (recipes.isError || tagList.isError) {
@@ -48,7 +64,7 @@ export function ShelfPage() {
       <>
         <h1>No such shelf</h1>
         <p>
-          The tag may have been deleted. <Link to={back}>All recipes</Link>
+          The tag may have been deleted. <Link to={back}>{backName}</Link>
         </p>
       </>
     );
@@ -56,7 +72,7 @@ export function ShelfPage() {
   return (
     <>
       <p className="breadcrumb">
-        <Link to={back}>All recipes</Link>
+        <Link to={back}>{backName}</Link>
       </p>
       <div className="page-heading">
         <h1 dir="auto">{tag.name}</h1>

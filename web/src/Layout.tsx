@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useRef } from 'react';
+import { type MouseEvent, type RefObject, useEffect, useRef } from 'react';
 import { Link, NavLink, Outlet } from 'react-router';
 import { useCanWrite } from './auth/session';
 import { BackupBanner } from './backup/BackupBanner';
@@ -40,6 +40,20 @@ function useTabBarSpace(nav: RefObject<HTMLElement | null>) {
 }
 
 /**
+ * The skip link's jump: the focus into the page, for the next Tab to go on from its start. By hand,
+ * so the address keeps no #main for a reload to jump to; and focusable only for as long as it holds
+ * the focus, so a click on the page's plain text still leaves the focus where it was.
+ */
+function skipToMain(event: MouseEvent<HTMLAnchorElement>) {
+  const main = document.getElementById('main');
+  if (main === null) return;
+  event.preventDefault();
+  main.tabIndex = -1;
+  main.addEventListener('blur', () => main.removeAttribute('tabindex'), { once: true });
+  main.focus();
+}
+
+/**
  * The frame around every page: the app name, the main sections (how many recipes are on the shopping
  * list, and the drafts on this device, if any) and the settings menu (#388), a warning while backups are
  * not working, then the page, which also names the browser tab and takes the keyboard focus when it
@@ -57,6 +71,10 @@ export function Layout() {
   useTabBarSpace(nav);
   return (
     <>
+      {/* The first stop for Tab (#391): past the header and its links, straight to the page. */}
+      <a href="#main" className="skip-link" onClick={skipToMain}>
+        Skip to content
+      </a>
       <header className="app-header">
         <Link to="/" className="app-name">
           Recipeasy
@@ -98,7 +116,7 @@ export function Layout() {
         <SettingsMenu />
       </header>
       <OfflineBanner />
-      <main className="page" ref={main}>
+      <main id="main" className="page" ref={main}>
         {owner && <BackupBanner />}
         <LateNoticeLine />
         <Outlet />

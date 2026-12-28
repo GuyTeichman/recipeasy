@@ -153,7 +153,8 @@ update scripts, on Linux and Windows) and `test (windows)` (pyright as Windows, 
 
 - Python: ruff, line length 120, single quotes, type hints on public functions, checked by pyright (strict in
   `recipeasy.domain`). A `# pyright: ignore[rule]` names its rule and says why beside it.
-- TypeScript: strict, Prettier (single quotes, width 100), oxlint with the React hooks rules as errors.
+- TypeScript: strict, Prettier (single quotes, width 100), oxlint with the React hooks rules and
+  jsx-a11y's recommended set as errors (a rule disabled on a line says why).
 - Comment the *why*; give public functions a one-line docstring.
 - Prefer plain SQL/SQLite features (FTS5, JSON) over adding infrastructure.
 - Commit messages: imperative summary line; body says why. Commits and PR bodies end with the

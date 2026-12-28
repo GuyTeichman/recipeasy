@@ -354,6 +354,8 @@ export function RecipeScatter({
               .sort((a, b) => a.complexity - b.complexity || a.seconds - b.seconds)
               .map((p) => (
                 <tr key={p.recipe.id}>
+                  {/* A cell holding a named link, no control: the rule takes a table cell for one. */}
+                  {/* oxlint-disable-next-line jsx-a11y/control-has-associated-label */}
                   <td>
                     <a
                       href={`/recipes/${p.recipe.id}`}
