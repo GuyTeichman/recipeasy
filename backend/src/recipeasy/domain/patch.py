@@ -46,6 +46,8 @@ from recipeasy.domain.limits import (
 from recipeasy.domain.names import name_key
 from recipeasy.domain.portions import amount_in_line_unit, amounts_in_range, move_amounts, rescale_amounts
 from recipeasy.domain.recipe import (
+    MAX_EXTRA_YIELDS,
+    ExtraYield,
     IngredientLine,
     Portion,
     Recipe,
@@ -53,15 +55,19 @@ from recipeasy.domain.recipe import (
     normalise_multiple,
     quantity_given_by_text,
     validate_line,
+    validate_yields,
 )
 
 __all__ = [
     'FORMAT_VERSION',
     'REFERENCES',
     'UPGRADES',
+    'YIELD_FIELDS',
+    'YIELD_GROUP',
     'AddLine',
     'AddStep',
     'AddTag',
+    'ExtraYieldBody',
     'LenientPatch',
     'LineBody',
     'NewLine',
@@ -83,12 +89,15 @@ __all__ = [
     'StepBody',
     'SwitchSubVariant',
     'apply',
+    'check_own_yields',
     'dump_operations',
     'line_from_body',
     'meta_overrides',
+    'own_yields',
     'parse_leniently',
     'parse_operations',
     'patch_refs',
+    'sets_own_yields',
     'prepare_line_body',
     'upgrade',
     'version_needed',
@@ -97,7 +106,15 @@ __all__ = [
 FORMAT_VERSION = 2
 """The newest patch format this code reads and writes. A stored patch records the version it was written in."""
 
-V2_META_FIELDS = frozenset({'description', 'notes', 'tin_size'})
+YIELD_GROUP = ('yield_quantity', 'yield_unit', 'yield_label')
+"""`set_meta`'s main yield fields (v2): given all together, as the servings pair is."""
+
+YIELD_FIELDS = frozenset({*YIELD_GROUP, 'extra_yields'})
+"""Every `set_meta` field that gives a variant its own yields (v2), the measured weight aside."""
+
+_YIELD_RULE_FIELDS = YIELD_FIELDS | {'measured_weight_g'}
+
+V2_META_FIELDS = frozenset({'description', 'notes', 'tin_size', *YIELD_FIELDS})
 """The `set_meta` fields v2 added (ADR-0007). v2 may still grow in place until the first release that contains it."""
 
 
@@ -325,6 +342,19 @@ class RemoveTag(_Model):
     tag_id: Id
 
 
+class ExtraYieldBody(_Model):
+    """One of a variant's own extra yields (v2), as `domain.recipe.ExtraYield` holds it: the same batch in other terms.
+
+    Its unit, note and tin are text, not blank; their lengths and the recipe's other yield rules are checked on save
+    against the variant as resolved.
+    """
+
+    quantity: Amount
+    unit: Text
+    note: Text | None = None
+    tin: Text | None = None
+
+
 class SetMeta(_Model):
     """Override the given metadata fields; one given as null clears it. Fields left out keep the base's value.
 
@@ -334,6 +364,12 @@ class SetMeta(_Model):
     The description, notes and tin size (v2, ADR-0007) replace the base's whole text; none is blank. Their
     length caps are save rules (`recipe_checks.check_patch_texts`), not the format's, so a later cap never makes a
     stored patch unreadable.
+
+    The main yield (v2) is a group, as the servings are: `yield_quantity`, `yield_unit` and `yield_label` all given,
+    a quantity and unit with the label null, a label with the other two null, or all three null. `extra_yields`
+    replaces the base's whole list ([] for none) and is given whenever the main yield is, so a new batch never keeps
+    extra yields that described the base's (#257); given alone, it keeps the base's main yield. The recipe's other
+    yield rules are checked on save against the variant as resolved (`recipe.validate_yields`).
     """
 
     op: Literal['set_meta']
@@ -346,6 +382,11 @@ class SetMeta(_Model):
     description: Text | None = None
     notes: Text | None = None
     tin_size: Text | None = None
+    yield_quantity: Amount | None = None
+    yield_unit: Text | None = None
+    yield_label: Text | None = None
+    # A JSON list, read as a tuple so the operation stays hashable; never null.
+    extra_yields: Annotated[tuple[ExtraYieldBody, ...], Field(max_length=MAX_EXTRA_YIELDS, strict=False)] = ()
 
     @model_validator(mode='after')
     def _sets_something(self) -> 'SetMeta':
@@ -353,8 +394,19 @@ class SetMeta(_Model):
         if not given:
             raise ValueError(
                 'set_meta must set at least one of work_time_s, total_time_s, complexity, servings_low and '
-                'servings_high, measured_weight_g, description, notes, tin_size'
+                'servings_high, measured_weight_g, description, notes, tin_size, the yield (yield_quantity, '
+                'yield_unit and yield_label) and extra_yields'
             )
+        if given & set(YIELD_GROUP) and not given >= set(YIELD_GROUP):
+            raise ValueError('set_meta sets yield_quantity, yield_unit and yield_label together (null where unused)')
+        if given & set(YIELD_GROUP) and 'extra_yields' not in given:
+            raise ValueError(
+                "set_meta gives extra_yields with its own yield ([] for none): the base's described another batch"
+            )
+        if (self.yield_quantity is None) != (self.yield_unit is None):
+            raise ValueError('yield_quantity and yield_unit are given together or both null')
+        if self.yield_quantity is not None and self.yield_label is not None:
+            raise ValueError('a yield is a quantity and unit or a label, not both: the other null')
         if ('servings_low' in given) != ('servings_high' in given):
             raise ValueError('set_meta sets servings_low and servings_high together (high null for one number)')
         if self.servings_high is not None and (self.servings_low is None or self.servings_high < self.servings_low):
@@ -631,6 +683,53 @@ def meta_overrides(operations: Sequence[Operation]) -> dict[str, Any]:
     return meta
 
 
+def own_yields(operations: Sequence[Operation]) -> dict[str, Any]:
+    """What the operations' set_metas set that the recipe's yield rules read, folded in order: the variant's own main
+    and extra yields (v2) and its measured weight. Empty when its yields are all its base's."""
+    return {name: value for name, value in meta_overrides(operations).items() if name in _YIELD_RULE_FIELDS}
+
+
+def sets_own_yields(operations: Sequence[Operation]) -> bool:
+    """Whether a set_meta of the operations gives the variant a main yield or extra yields of its own (v2)."""
+    return any(isinstance(op, SetMeta) and op.model_fields_set & YIELD_FIELDS for op in operations)
+
+
+def check_own_yields(
+    base: Recipe, operations: Sequence[Operation], *, stored: bool = False, kept: Sequence[Operation] = ()
+) -> None:
+    """Refuse a patch whose own yields, on `base`, break the recipe's yield rules (`recipe.validate_yields`, #287):
+    extra yields with no main yield, in batches, two in one measure, or one by weight beside a measured weight.
+
+    Only a patch that sets yields of its own (`sets_own_yields`) is checked: one that sets only a measured weight (v1)
+    keeps its base's yields, beside which its weight is taken first, as it always was (#407).
+
+    The resolved yields are `base`'s but for what the set_metas set. InvalidFieldError at the set_meta that sets the
+    field at fault (`operations.<i>.<field>`), or, when the base's is at fault, at the one setting what it clashes with.
+    `stored` as for `validate_recipe`; as for a recipe, two yields in one measure that the stored version of the patch
+    (`kept`) already resolved to are left alone.
+    """
+    if not sets_own_yields(operations):
+        return
+    try:
+        validate_yields(
+            replace(base, **own_yields(operations)), stored=stored, before=replace(base, **own_yields(kept))
+        )
+    except InvalidFieldError as error:
+        raise InvalidFieldError(_at_set_meta(error.loc, operations), error.message) from None
+
+
+def _at_set_meta(loc: tuple[str | int, ...], operations: Sequence[Operation]) -> tuple[str | int, ...]:
+    """Where a yield rule's error at the resolved recipe's `loc` is in the patch: the last set_meta setting that field,
+    else the last setting what it clashes with (the measured weight, then the main yield, then the extra yields)."""
+    field = loc[0]
+    for name in dict.fromkeys((field, 'measured_weight_g', *YIELD_GROUP, 'extra_yields')):
+        for index in reversed(range(len(operations))):
+            op = operations[index]
+            if isinstance(op, SetMeta) and name in op.model_fields_set:
+                return ('operations', index, *loc) if name == field else ('operations', index, name)
+    return ('operations',)  # the base's own yields at fault, which no set_meta touches
+
+
 def count_changes(operations: Sequence[Operation], base_tag_ids: Collection[str]) -> int:
     """How many things these operations change, counted as the variant editor does (`countChanges` in rows.ts).
 
@@ -648,7 +747,7 @@ def count_changes(operations: Sequence[Operation], base_tag_ids: Collection[str]
             case RemoveTag():
                 tags.discard(operation.tag_id)
             case SetMeta():
-                details |= {'servings' if name.startswith('servings_') else name for name in _set_fields(operation)}
+                details |= {_detail(name) for name in _set_fields(operation)}
             case AddLine():
                 targets.add(operation.line.id)
             case AddStep():
@@ -660,9 +759,19 @@ def count_changes(operations: Sequence[Operation], base_tag_ids: Collection[str]
     return len(targets) + len(tags ^ set(base_tag_ids)) + len(details)
 
 
+def _detail(field: str) -> str:
+    """The detail a set_meta field is part of: the servings pair is one, and so are the main and extra yields."""
+    if field.startswith('servings_'):
+        return 'servings'
+    return 'yields' if field in YIELD_FIELDS else field
+
+
 def _set_fields(op: 'SetMeta') -> dict[str, Any]:
-    """The fields one set_meta sets: only those it was given, an explicit null kept."""
-    return {name: getattr(op, name) for name in op.model_fields_set - {'op'}}
+    """The fields one set_meta sets, as a `Recipe` holds them: only those it was given, an explicit null kept."""
+    fields = {name: getattr(op, name) for name in op.model_fields_set - {'op'}}
+    if 'extra_yields' in fields:
+        fields['extra_yields'] = tuple(ExtraYield(**extra.model_dump()) for extra in op.extra_yields)
+    return fields
 
 
 def _find(items: Sequence[IngredientLine] | Sequence[Step], item_id: str) -> int | None:
