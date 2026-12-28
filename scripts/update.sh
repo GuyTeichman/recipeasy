@@ -444,17 +444,18 @@ main() {
         return 1
     fi
 
-    # Going back with that backup restores it, and a restore puts its copy beside the data dir first (#562): an older Pi
-    # setup left that folder root's. Said now, while it is only a warning, not once a way back is needed.
+    # A restore puts its copy beside the data dir first (#562), and an older Pi setup left that folder root's. go-back.sh
+    # restores only after an update that brought a migration, but a restore by hand needs the folder just the same. Said
+    # now, while it is only a warning, not once a way back is needed.
     if [ -n "$snapshot" ] && [ -n "$data_dir" ]; then
         local holder
         holder=$(dirname -- "$data_dir")
         if [ -d "$holder" ] && [ ! -w "$holder" ]; then
             {
-                echo "WARNING: $holder, which holds the data dir, is not yours to write to, so going back with the backup"
-                echo "WARNING: would fail: a restore puts its copy there first. Put it right before you need it:"
+                echo "WARNING: $holder, which holds the data dir, is not yours to write to. A restore puts its copy there"
+                echo "WARNING: first, so restoring the backup (by go-back.sh or by hand) would fail. Put it right before you need it:"
                 printf 'WARNING:   sudo chown %q %q\n' "$(id -un)" "$holder"
-                echo "WARNING: or move the data dir to a folder of its own (\"Setting up the Raspberry Pi\" in docs/deploy.md)."
+                echo "WARNING: or move the data dir (\"The data dir of an older Pi setup\" in docs/deploy.md)."
             } >&2
         fi
     fi

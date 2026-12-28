@@ -9,6 +9,7 @@ worked out by hand.
 import hashlib
 import json
 import os
+import shlex
 import shutil
 import sqlite3
 from datetime import UTC, datetime, timedelta
@@ -395,7 +396,7 @@ def test_a_restore_into_a_folder_that_is_not_yours_is_refused_saying_how_to_fix_
 
     err = capsys.readouterr().err
     assert_refused_for_the_folder(code, err, ssd, target)
-    assert f'sudo chown $USER {ssd.resolve()}' in err
+    assert f'sudo chown $USER {shlex.quote(str(ssd.resolve()))}' in err
 
 
 def test_a_folder_that_refuses_the_restores_copy_is_found_before_anything_changes(

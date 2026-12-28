@@ -49,6 +49,7 @@ import json
 import logging
 import os
 import re
+import shlex
 import shutil
 import sqlite3
 import sys
@@ -727,19 +728,22 @@ def check_room_beside(data_dir: Path) -> None:
     folder = resolved.parent
     while not folder.exists() and folder.parent != folder:
         folder = folder.parent
+    probe = None
     try:
         probe = tempfile.mkdtemp(dir=folder, prefix=f'.{resolved.name}.restoring-')
     except PermissionError:
         if os.name == 'nt':
             fix = f'Give your account the right to make folders in {folder}'
         else:
-            fix = f'Make it yours (sudo chown $USER {folder})'
+            fix = f'Make it yours (sudo chown $USER {shlex.quote(str(folder))})'
         raise BackupError(
             f'{folder} is not yours to write to, and a restore puts its copy there, beside {resolved.name}, before '
             f'moving it into place. Nothing was changed. {fix}, or keep the data dir in a folder of its own that you '
             'own (docs/deploy.md).'
         ) from None
-    os.rmdir(probe)
+    finally:
+        if probe is not None:
+            os.rmdir(probe)
 
 
 def check_snapshot(snapshot_dir: Path, scratch: Path) -> tuple[str, ...]:

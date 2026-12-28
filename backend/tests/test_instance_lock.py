@@ -153,7 +153,7 @@ def test_a_folder_that_is_not_yours_is_named_with_the_way_out(tmp_path, monkeypa
     with instance_lock.hold(tmp_path / 'data'):
         pass
     assert 'is not guarded against another Recipeasy on it' in caplog.text
-    assert f'Make {tmp_path.resolve()} yours to write to' in caplog.text
+    assert f'Make {tmp_path.resolve()} yours to write to, and data.lock in it yours to read' in caplog.text
 
 
 def test_a_filesystem_that_cannot_lock_is_warned_of_not_taken_for_a_running_server(tmp_path, monkeypatch, caplog):

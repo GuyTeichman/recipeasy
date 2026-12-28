@@ -223,27 +223,37 @@ drive ([backup.md](backup.md#setting-it-up)).
 Before #562 these steps put the data dir at `/mnt/ssd/recipeasy-data`, straight in the root-owned mount point. There
 `recipeasy-restore`, and so `go-back.sh`, cannot run, and the data dir has no lock (the server's log warns of it at
 each start; `update.sh` warns before an update it backs up). Put it right once, before you need a restore. Either
-make the mount point yours, which is all it takes on an SSD that holds nothing else of root's:
+make the mount point yours, which is all it takes on an SSD that holds nothing else of root's. Do it with the SSD
+mounted (`findmnt /mnt/ssd` shows it), or you change the empty folder on the SD card beneath it instead:
 
 ```bash
-sudo chown $USER /mnt/ssd
+findmnt /mnt/ssd && sudo chown $USER /mnt/ssd
 ```
 
-Or move to the layout above. The move is a rename on the same drive, so it takes no time and copies nothing. With
-the server stopped, in the checkout:
+Or move to the layout above. The move is a rename on the same drive, so it takes no time and copies nothing. Paste
+this as it is: it is one command, so a step that fails stops it there, and the server is started again only once the
+database is found in its new place and `.env` names it.
 
 ```bash
-cd ~/recipeasy
-sudo systemctl disable --now recipeasy
-sudo mkdir /mnt/ssd/recipeasy && sudo chown $USER /mnt/ssd/recipeasy
-mv /mnt/ssd/recipeasy-data /mnt/ssd/recipeasy/data
-sudo rm -f /mnt/ssd/recipeasy-data.lock       # the old lock file, if you made one; nothing holds it now
-sed -i 's|^RECIPEASY_DATA_DIR=.*|RECIPEASY_DATA_DIR=/mnt/ssd/recipeasy/data|' .env
-sudo sed -i 's|/mnt/ssd/recipeasy-data|/mnt/ssd/recipeasy/data|g' /etc/systemd/system/recipeasy.service
-sudo systemctl daemon-reload
-sudo systemctl enable --now recipeasy
-curl http://127.0.0.1:8321/api/health        # {"status":"ok"}
+cd ~/recipeasy && findmnt /mnt/ssd &&
+  sudo systemctl disable --now recipeasy &&
+  sudo mkdir -p /mnt/ssd/recipeasy && sudo chown $USER /mnt/ssd/recipeasy &&
+  sudo mv -T /mnt/ssd/recipeasy-data /mnt/ssd/recipeasy/data &&
+  sudo rm -f /mnt/ssd/recipeasy-data.lock &&
+  sed -i 's|^RECIPEASY_DATA_DIR=.*|RECIPEASY_DATA_DIR=/mnt/ssd/recipeasy/data|' .env &&
+  grep -qx 'RECIPEASY_DATA_DIR=/mnt/ssd/recipeasy/data' .env &&
+  sudo sed -i 's|/mnt/ssd/recipeasy-data|/mnt/ssd/recipeasy/data|g' /etc/systemd/system/recipeasy.service &&
+  sudo systemctl daemon-reload &&
+  test -f /mnt/ssd/recipeasy/data/recipeasy.db &&
+  sudo systemctl enable --now recipeasy &&
+  echo 'Moved, and Recipeasy is started again.'
 ```
+
+`sudo mv` is needed because the old folder is in root's `/mnt/ssd`; a rename keeps the data dir yours. The old lock
+file goes (nothing holds it while the server is stopped). Without the closing `Moved` line it stopped at a failed
+step, and the server stays stopped: the step's message says which (`findmnt`, `grep` and `test` fail silently; check
+those three by hand), put it right and do the remaining steps by hand. Once started,
+`curl http://127.0.0.1:8321/api/health` answers `{"status":"ok"}`.
 
 The unit names the data dir only in `RequiresMountsFor`; the server reads it from `.env`. Backups don't depend on
 where the data dir is. A `go-back.sh` written by an update before the move still names the old folder: should you
@@ -534,8 +544,11 @@ Enable-ScheduledTask -TaskName Recipeasy; Start-ScheduledTask -TaskName Recipeas
 ```bash
 # Pi
 sudo systemctl disable --now recipeasy
-~/recipeasy/backend/.venv/bin/recipeasy-restore /mnt/backup/recipeasy/2026-12-18T030000Z --data-dir ~/recipeasy/data --replace && sudo systemctl enable --now recipeasy
+~/recipeasy/backend/.venv/bin/recipeasy-restore /mnt/backup/recipeasy/2026-12-18T030000Z --data-dir /mnt/ssd/recipeasy/data --replace && sudo systemctl enable --now recipeasy
 ```
+
+`--data-dir` is the service's data dir, the one `RECIPEASY_DATA_DIR` in `~/recipeasy/.env` names: on a Pi set up
+before #562, `/mnt/ssd/recipeasy-data` (see [the data dir of an older Pi setup](#the-data-dir-of-an-older-pi-setup)).
 
 ## If Tailscale goes away
 
