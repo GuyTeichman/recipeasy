@@ -1,7 +1,7 @@
 """Reading the values of a page's schema.org data: its limits, the Recipe found, and its values as text (#368).
 
 Shared by `schema_org`, which finds the Recipe on a page, and `schema_org_draft`, which builds a draft from it. The
-page is untrusted data (CLAUDE.md, rule 8): every reader here stops at a limit, so a hostile page costs little.
+page is untrusted data (AGENTS.md, rule 8): every reader here stops at a limit, so a hostile page costs little.
 """
 
 import math

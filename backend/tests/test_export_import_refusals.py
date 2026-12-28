@@ -1,7 +1,7 @@
 """Import refusals (#49): an export that is invalid, unsafe or aimed at a library with recipes changes nothing.
 
 Each refused file is a real export of the invented library (`export_library`), changed in one way. Every test
-checks the target's database and photo folder are exactly as before. The zip is untrusted (CLAUDE.md rule 8).
+checks the target's database and photo folder are exactly as before. The zip is untrusted (AGENTS.md rule 8).
 """
 
 import copy

@@ -8,7 +8,7 @@ description: >-
 
 # UI screenshots for PRs
 
-Rule 4 in `CLAUDE.md`: visible UI changes ship with 1–3 screenshots. The engine is
+Rule 4 in `AGENTS.md`: visible UI changes ship with 1–3 screenshots. The engine is
 `tools/capture_ui.py` (Playwright, headless); this skill adds the when and the publish flow.
 
 ## 1. Is it visible?

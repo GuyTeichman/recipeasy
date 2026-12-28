@@ -8,7 +8,7 @@
 A variant (vegan sponge, chocolate sponge) is a named change to a base recipe (#27). It must follow
 later edits to its base, so it cannot be a copy. Search and the cooking view read the *resolved*
 recipe, so the stored form only has to be exact and stable, not queryable. Exports and backups
-carry variants, and an export from an older version must still import (CLAUDE.md rule 6), so the
+carry variants, and an export from an older version must still import (AGENTS.md rule 6), so the
 stored form is a compatibility contract that is hard to change once real variants exist.
 
 ## Decision

@@ -5,7 +5,7 @@ seeded catalogue and untouched starter tags are fine), and the export's catalogu
 target's. Ids and timestamps
 are kept.
 
-The file is untrusted (CLAUDE.md rule 8), so nothing in it is taken on trust:
+The file is untrusted (AGENTS.md rule 8), so nothing in it is taken on trust:
 
 - **Read safely.** Only `recipeasy.json` and the photos its `files` lists are read; any other entry is ignored.
   Entry names are never used as paths: a photo is stored under a new name the server picks. Each entry is read

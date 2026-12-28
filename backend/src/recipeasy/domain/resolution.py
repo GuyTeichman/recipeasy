@@ -84,7 +84,7 @@ class ResolvedTree:
         True when any patch resolved anywhere in the tree, the top variant's or a sub-recipe
         variant's, has a stale operation (each such variant needs review). Derived tags read the whole
         tree, and a tree resolved without its broken operations is not the recipe the cook meant, so
-        tags derived from it could claim what the data does not support (CLAUDE.md rule 7). Whatever
+        tags derived from it could claim what the data does not support (AGENTS.md rule 7). Whatever
         shows or indexes derived tags (#33's resolved-recipe rows, search, the recipe view) checks
         this and shows none, not the base's, until every patch in the tree is fixed.
         """

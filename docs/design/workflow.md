@@ -39,7 +39,7 @@ Only the author merges.
 3. **Build it TDD.** Failing test → implementation → refactor. Run `uv run pytest` (in `backend/`), ruff, `uv run pyright`,
    the `web/` checks if the front end or an endpoint changed (`npm test`, `npm run lint`, `npm run
    typecheck`, `npm run format:check`, `npm run build`, `npm run api`), the browser tests if a flow through the
-   screen may have changed (`e2e/`, see *Commands* in [`CLAUDE.md`](../../CLAUDE.md)), and
+   screen may have changed (`e2e/`, see *Commands* in [`AGENTS.md`](../../AGENTS.md)), and
    `uvx pre-commit run --all-files` before pushing (CI fails on formatting diffs).
 4. **Changelog.** For any user-visible change add a fragment, `changelog.d/<N>-<slug>.<section>.md`
    (section `added` / `changed` / `fixed` / `removed` / …), holding the entry line as it will read in

@@ -25,7 +25,7 @@ How (`translate_count`), from the line's grams (scaled, if the view is):
    candidate with the smallest error, a tie going to the default size, then to the smaller size.
 
 With no candidate there is no translation: the line is shown as entered. A count the app cannot stand
-behind is never shown (CLAUDE.md rule 7).
+behind is never shown (AGENTS.md rule 7).
 
 A shopping-list total (#66) sums the eggs of several recipes and regions, and may land between whole
 eggs; forcing it to one would hide up to half an egg. So a total (`translate_total`) is a whole count by

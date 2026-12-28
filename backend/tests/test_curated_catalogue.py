@@ -1,7 +1,7 @@
 """The curated catalogue (#233): internally consistent, agreeing with the earlier seed, and best-case as reviewed.
 
 Expected values are worked out by hand from the design doc's flag definitions and the author's best-case rule
-(CLAUDE.md rule 7), not read back from the module.
+(AGENTS.md rule 7), not read back from the module.
 """
 
 import re
