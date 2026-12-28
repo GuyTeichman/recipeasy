@@ -498,7 +498,7 @@ export function diffToOperations(input: DiffInput): Diff {
     if (!baseTags.includes(id)) add({ op: 'add_tag', tag_id: id }, 'tags');
   }
 
-  // ---- times, complexity, servings, measured weight ----
+  // ---- times, complexity, servings, measured weight (and the details the form does not edit yet) ----
   const metaFields = RECIPE_PATHS.filter((path) => RECIPE_FIELDS[path].inVariant);
   const storedMeta = live.filter((op) => op.op === 'set_meta');
   const metaUntouched = metaFields.every(
@@ -513,10 +513,19 @@ export function diffToOperations(input: DiffInput): Diff {
     const changed = metaFields.filter((f) =>
       f === 'servings_low' || f === 'servings_high' ? servingsChanged : differsFromBase(f),
     );
-    if (changed.length > 0) {
+    // What the stored set_metas set that the form does not edit (a variant's own description, notes or
+    // tin size, patch format v2) is carried as it is, the later one winning, so a rebuild never drops it.
+    const editable = new Set<string>(metaFields);
+    const carried = Object.fromEntries(
+      storedMeta.flatMap((op) =>
+        Object.entries(op).filter(([field]) => field !== 'op' && !editable.has(field)),
+      ),
+    );
+    if (changed.length > 0 || Object.keys(carried).length > 0) {
       add(
         {
           op: 'set_meta',
+          ...carried,
           ...Object.fromEntries(changed.map((f) => [f, draftRequest[f]])),
         } as Operation,
         'meta',

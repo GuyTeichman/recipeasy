@@ -1786,3 +1786,45 @@ describe('restoring a removed line under an edited step (review of #281)', () =>
     ]);
   });
 });
+
+describe("a variant's own details the editor cannot edit yet (patch format v2, #287)", () => {
+  // The base's notes are "Base notes." and its work time 20 min (1200 s); the variant sets complexity 2 and its own
+  // notes, which the editor does not edit yet. Its own notes must survive any rebuild of the set_meta.
+  const base = { ...shortbread(), notes: 'Base notes.' };
+  const ops: Operation[] = [{ op: 'set_meta', complexity: 2, notes: 'Own notes.' }];
+  const opened = () =>
+    draftFromResolved({ ...base, complexity: 2, notes: 'Own notes.' }, titles, {
+      base,
+      operations: ops,
+      stale: new Set(),
+    });
+  const run = (draft: RecipeDraft, previous: Operation[] = ops) =>
+    diff(draft, { base, initial: opened(), previous }).operations;
+
+  it('sends the stored set_meta back as it is when nothing is edited', () => {
+    expect(run(opened())).toEqual(ops);
+  });
+
+  it('keeps the own notes when a time is edited', () => {
+    // 25 min of work: 1500 s; complexity 2 still differs from the base's 3.
+    expect(run({ ...opened(), workTime: '25' })).toEqual([
+      { op: 'set_meta', complexity: 2, notes: 'Own notes.', work_time_s: 1500 },
+    ]);
+  });
+
+  it('keeps the own notes alone when every editable detail is put back to the base’s', () => {
+    expect(run({ ...opened(), complexity: '3' })).toEqual([
+      { op: 'set_meta', notes: 'Own notes.' },
+    ]);
+  });
+
+  it('carries the later of two stored set_metas, and a cleared description as null', () => {
+    const two: Operation[] = [
+      { op: 'set_meta', notes: 'First notes.', description: null },
+      { op: 'set_meta', notes: 'Own notes.', complexity: 2 },
+    ];
+    expect(run({ ...opened(), workTime: '25' }, two)).toEqual([
+      { op: 'set_meta', notes: 'Own notes.', description: null, complexity: 2, work_time_s: 1500 },
+    ]);
+  });
+});
