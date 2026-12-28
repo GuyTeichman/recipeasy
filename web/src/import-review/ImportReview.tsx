@@ -62,6 +62,7 @@ import { useDiscardImport } from './useDiscardImport';
 import { useQuantityChecks } from './useQuantityChecks';
 import { IMPORT_CHANGED, useSaveProgress } from './useSaveProgress';
 import { useStepPhotos } from './useStepPhotos';
+import { afterSaving } from './needingDetails';
 import { SaveAsVariant, VARIANT_SAVE_ID } from './VariantSave';
 import { isolated } from '../text';
 import { MenuButton } from '../recipe/Menu';
@@ -385,8 +386,9 @@ export function ImportReview({
       recipeId: saved.id,
       overused: saved.warnings.filter((flag) => flag.reason === 'portion_overused'),
     };
-    // Leave first: refreshed now, this import would read as saved and replace the page mid-way.
-    navigate(`/recipes/${saved.id}`, { state });
+    // On to its new ingredients, if any need details (#532), else the recipe. Leave first: refreshed
+    // now, this import would read as saved and replace the page mid-way.
+    navigate(await afterSaving(queryClient, job.id, saved.id), { state });
     forgetChoices([job.id]);
     void queryClient.invalidateQueries();
   };

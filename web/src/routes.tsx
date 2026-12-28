@@ -11,6 +11,7 @@ import { CategoryPage } from './catalogue/CategoryPage';
 import { TagPage } from './catalogue/TagPage';
 import { CategoriesTagsPage, ChooseOne } from './pages/CategoriesTagsPage';
 import { CombinedShoppingListPage } from './pages/CombinedShoppingListPage';
+import { ImportNewIngredientsPage } from './pages/ImportNewIngredientsPage';
 import { ImportReviewPage } from './pages/ImportReviewPage';
 import { ImportStartPage } from './pages/ImportStartPage';
 import { EditIngredientPage, NewIngredientPage } from './pages/IngredientEditPages';
@@ -104,6 +105,10 @@ export const routes: RouteObject[] = [
           { path: 'imports', element: editor(<ImportStartPage />) },
           { path: 'imports/:importId', element: editor(<ImportReviewPage />) },
           { path: 'imports/:importId/recipe', element: editor(<ImportReviewPage recipeOnly />) },
+          {
+            path: 'imports/:importId/new-ingredients',
+            element: editor(<ImportNewIngredientsPage />),
+          },
           { path: 'users', element: editor(<UsersPage />) },
           { path: 'drafts', element: owners(<DraftsPage />) },
           { path: 'drafts/:draftId', element: owners(<DraftEditPage />) },
