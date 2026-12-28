@@ -138,11 +138,25 @@ export function CombinedShoppingListPage() {
   });
 
   const at = place.at;
+  // Counts the changes made here, and how many there were when what is on screen was drawn: an effect
+  // that runs late, after a newer change has gone to its own address, must not mark this address over
+  // it (#550). Set as it is drawn, before any effect that waits for a paint.
+  const changes = useRef(0);
+  const drawnAfter = useRef(0);
+  useLayoutEffect(() => {
+    drawnAfter.current = changes.current;
+  });
   useEffect(() => {
     if (at !== 'mine' && at !== 'change') return;
     // Its history entry is marked with my list as it shows it; the address stays as it is.
+    // Known limit: a first visit drawn as a transition, with a change made before this runs, leaves
+    // that first entry unmarked, so Back to it reads as a link or as elsewhere. Accepted: marking it
+    // would lose the newer change, and nothing draws a first visit that way today.
     const marked =
       at === 'mine' ? myMark() : changeList(chosenFromParams(new URLSearchParams(key)));
+    // The list is still remembered on purpose, so Back steps through this change as through any
+    // other; only marking the address, which would replace the newer change's, is skipped.
+    if (changes.current !== drawnAfter.current) return;
     void navigate({ search }, { replace: true, state: marked });
   }, [at, key, search, navigate]);
   const [took, setTook] = useState<Took | 'undone' | null>(null);
@@ -171,6 +185,7 @@ export function CombinedShoppingListPage() {
     // A list from a link stays one, at its address alone; my list's entry is marked one change ahead.
     const now = fromLink ? null : myMark();
     const state = now === null ? null : { ...now, revision: now.revision + 1 };
+    changes.current += 1;
     setSearchParams(chosenToParams(next, new URLSearchParams()), {
       replace,
       state,
