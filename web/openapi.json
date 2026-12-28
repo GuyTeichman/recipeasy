@@ -10005,6 +10005,49 @@
         "title": "ExportCheckOut",
         "description": "Whether an export can be made now."
       },
+      "ExtraYieldBody": {
+        "properties": {
+          "quantity": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Quantity"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "tin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tin"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "quantity",
+          "unit"
+        ],
+        "title": "ExtraYieldBody",
+        "description": "One of a variant's own extra yields (v2), as `domain.recipe.ExtraYield` holds it: the same batch in other terms.\n\nIts unit, note and tin are text, not blank; their lengths and the recipe's other yield rules are checked on save\nagainst the variant as resolved."
+      },
       "ExtraYieldIn": {
         "properties": {
           "quantity": {
@@ -16804,6 +16847,49 @@
               }
             ],
             "title": "Tin Size"
+          },
+          "yield_quantity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yield Quantity"
+          },
+          "yield_unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yield Unit"
+          },
+          "yield_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yield Label"
+          },
+          "extra_yields": {
+            "items": {
+              "$ref": "#/components/schemas/ExtraYieldBody"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "title": "Extra Yields",
+            "default": []
           }
         },
         "additionalProperties": false,
@@ -16812,7 +16898,7 @@
           "op"
         ],
         "title": "SetMeta",
-        "description": "Override the given metadata fields; one given as null clears it. Fields left out keep the base's value.\n\nServings are set as a pair: `servings_low` and `servings_high` both given (high null for one\nnumber, both null to clear), so a variant's range is never half its own and half its base's.\nNo photo: a variant's own photo is a column of its row, outside the patch (#176, ADR-0003).\nThe description, notes and tin size (v2, ADR-0007) replace the base's whole text; none is blank. Their\nlength caps are save rules (`recipe_checks.check_patch_texts`), not the format's, so a later cap never makes a\nstored patch unreadable."
+        "description": "Override the given metadata fields; one given as null clears it. Fields left out keep the base's value.\n\nServings are set as a pair: `servings_low` and `servings_high` both given (high null for one\nnumber, both null to clear), so a variant's range is never half its own and half its base's.\nNo photo: a variant's own photo is a column of its row, outside the patch (#176, ADR-0003).\nThe description, notes and tin size (v2, ADR-0007) replace the base's whole text; none is blank. Their\nlength caps are save rules (`recipe_checks.check_patch_texts`), not the format's, so a later cap never makes a\nstored patch unreadable.\n\nThe main yield (v2) is a group, as the servings are: `yield_quantity`, `yield_unit` and `yield_label` all given,\na quantity and unit with the label null, a label with the other two null, or all three null. `extra_yields`\nreplaces the base's whole list ([] for none) and is given whenever the main yield is, so a new batch never keeps\nextra yields that described the base's (#257); given alone, it keeps the base's main yield. The recipe's other\nyield rules are checked on save against the variant as resolved (`recipe.validate_yields`)."
       },
       "ShareView": {
         "properties": {
