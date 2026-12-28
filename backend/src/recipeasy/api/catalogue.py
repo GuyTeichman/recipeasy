@@ -11,6 +11,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validat
 from recipeasy.api.auth import Owner, Reader
 from recipeasy.api.deps import Connection
 from recipeasy.api.errors import CONFLICT, NOT_FOUND
+from recipeasy.api.recipe_fields import region_key
 from recipeasy.curated_catalogue import implied_flags
 from recipeasy.domain.catalogue import (
     Ingredient,
@@ -113,6 +114,15 @@ class IngredientIn(BaseModel):
 
     def to_domain(self, ingredient_id: str) -> Ingredient:
         """Build the domain ingredient this body describes."""
+        # Typed, so the two kinds of key (no region, and a region) read as one: by size, and region or None.
+        weights: dict[tuple[ItemSize, Region | None], ItemWeight] = {
+            (size, None): ItemWeight(w.weight_g, w.source) for size, w in self.item_weights.items()
+        }
+        weights |= {
+            (size, region): ItemWeight(w.weight_g, w.source)
+            for region, sizes in self.regional_item_weights.items()
+            for size, w in sizes.items()
+        }
         return Ingredient(
             id=ingredient_id,
             name=self.name,
@@ -121,12 +131,7 @@ class IngredientIn(BaseModel):
             density_g_per_ml=self.density_g_per_ml,
             density_source=self.density_source,
             default_item_size=self.default_item_size,
-            item_weights={(size, None): ItemWeight(w.weight_g, w.source) for size, w in self.item_weights.items()}
-            | {
-                (size, region): ItemWeight(w.weight_g, w.source)
-                for region, sizes in self.regional_item_weights.items()
-                for size, w in sizes.items()
-            },
+            item_weights=weights,
             flags=self.flags,
             leavening=self.leavening,
             measured_as=self.measured(),
@@ -141,15 +146,17 @@ class IngredientReplace(IngredientIn):
     (its density, aliases, weights...). Requiring each field makes clearing one explicit: [], {} or null.
     """
 
-    aliases: list[Name]
-    category_id: Id | None
+    # A field that drops its parent's default is required here. Pydantic's fields are keyword-only, so that is sound;
+    # pyright applies the dataclass rule for positional fields to it (reportGeneralTypeIssues), hence the ignores.
+    aliases: list[Name]  # pyright: ignore[reportGeneralTypeIssues]
+    category_id: Id | None  # pyright: ignore[reportGeneralTypeIssues]
     density_g_per_ml: float | None = Field(gt=0, allow_inf_nan=False)
-    density_source: str | None
-    default_item_size: ItemSize | None
+    density_source: str | None  # pyright: ignore[reportGeneralTypeIssues]
+    default_item_size: ItemSize | None  # pyright: ignore[reportGeneralTypeIssues]
     item_weights: dict[ItemSize, ItemWeightModel] = Field(description=ITEM_WEIGHTS)
     regional_item_weights: dict[RegionKey, dict[ItemSize, ItemWeightModel]] = Field(description=REGIONAL_ITEM_WEIGHTS)
-    flags: dict[str, bool]
-    leavening: bool
+    flags: dict[str, bool]  # pyright: ignore[reportGeneralTypeIssues]
+    leavening: bool  # pyright: ignore[reportGeneralTypeIssues]
     plural_name: str | None = Field(max_length=MAX_PLURAL, description=PLURAL_NAME)
 
     @model_validator(mode='after')
@@ -180,7 +187,7 @@ class IngredientOut(IngredientReplace):
             default_item_size=ingredient.default_item_size,
             item_weights=_weights_of(ingredient, None),
             regional_item_weights={
-                region: weights
+                region_key(region): weights
                 for region in sorted({region for _, region in ingredient.item_weights if region is not None})
                 if (weights := _weights_of(ingredient, region))
             },
@@ -217,7 +224,9 @@ class CategoryIn(BaseModel):
 class CategoryReplace(CategoryIn):
     """The full replacement for a stored category (PUT): `parent_id` is required, null for a top-level category."""
 
-    parent_id: Id | None
+    # A field that drops its parent's default is required here. Pydantic's fields are keyword-only, so that is sound;
+    # pyright applies the dataclass rule for positional fields to it (reportGeneralTypeIssues), hence the ignores.
+    parent_id: Id | None  # pyright: ignore[reportGeneralTypeIssues]
 
 
 class CategoryOut(CategoryReplace):

@@ -32,7 +32,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from recipeasy.api.deps import Connection
-from recipeasy.api.errors import ErrorMessage
+from recipeasy.api.errors import ErrorMessage, Responses
 from recipeasy.auth import passwords
 from recipeasy.domain.errors import ConflictError, InvalidFieldError
 from recipeasy.domain.names import name_key
@@ -180,7 +180,7 @@ Owner = Depends(require_owner)
 Reader = Depends(require_reader)
 Public = Depends(public)
 
-DENIED = {
+DENIED: Responses = {
     401: {'model': DeniedOut, 'description': '`signed_out`: no live session'},
     403: {'model': DeniedOut, 'description': '`role`: owners only; `csrf` or `cross_origin`: refused as a CSRF risk'},
 }

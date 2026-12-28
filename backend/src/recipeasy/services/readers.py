@@ -156,7 +156,8 @@ class Readers:
             extractor = self.get(conn, provider)
             assert extractor is not None  # noqa: S101 - `all` returned already when off
             if provider == 'anthropic':
-                extractor.ready()
+                # The Anthropic reader's own check, which the Extractor protocol does not declare.
+                extractor.ready()  # pyright: ignore[reportAttributeAccessIssue]
                 return reader
             installed = extractor.installed()  # type: ignore[attr-defined]
         except ExtractionFailedError as exc:

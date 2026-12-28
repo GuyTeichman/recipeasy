@@ -26,6 +26,8 @@ from recipeasy.domain.extractor import (
     ModelDocument,
     ModelReply,
     Price,
+    Provider,
+    Stop,
 )
 
 # The SDK is slow to load, and the settings read PRICES from here whatever the provider: each function that calls
@@ -86,7 +88,7 @@ FALLBACKS: dict[str, str] = {
 class AnthropicExtractor:
     """Claude reading one document per call; `http_client` is injected (a mock transport in tests)."""
 
-    provider = 'anthropic'
+    provider: Provider = 'anthropic'
     local = False
 
     def __init__(
@@ -187,7 +189,12 @@ class AnthropicExtractor:
         import anthropic
 
         try:
-            counted = self._client().messages.count_tokens(messages=self._messages(document), **self._request(document))
+            # The messages are built as the plain JSON the SDK sends; its TypedDicts would ask each media type as a
+            # Literal the document already holds (reportArgumentType), so they are not checked against them.
+            counted = self._client().messages.count_tokens(
+                messages=self._messages(document),  # pyright: ignore[reportArgumentType]
+                **self._request(document),
+            )
         except anthropic.CredentialsError as exc:  # a sign-in that ran out mid-way
             raise ExtractionFailedError('auth', NO_CREDENTIALS, for_server=NO_CREDENTIALS_FOR_SERVER) from exc
         except anthropic.APIError as exc:
@@ -211,8 +218,11 @@ class AnthropicExtractor:
             message = (
                 self._client()
                 .with_options(max_retries=0)
-                .beta.messages.create(
-                    max_tokens=max_tokens, messages=self._messages(document), **self._request(document), **fallback
+                .beta.messages.create(  # pyright: ignore[reportCallIssue] - the messages, as in count_input_tokens
+                    max_tokens=max_tokens,
+                    messages=self._messages(document),  # pyright: ignore[reportArgumentType]
+                    **self._request(document),
+                    **fallback,
                 )
             )
         except anthropic.CredentialsError as exc:  # a sign-in that ran out mid-way
@@ -225,7 +235,8 @@ class AnthropicExtractor:
             message.model != self.model
         )
         cached = (usage.cache_creation_input_tokens or 0) + (usage.cache_read_input_tokens or 0)
-        stop = {'refusal': 'refusal', 'max_tokens': 'max_tokens'}.get(message.stop_reason or '', 'end')
+        stops: dict[str, Stop] = {'refusal': 'refusal', 'max_tokens': 'max_tokens'}
+        stop = stops.get(message.stop_reason or '', 'end')
         # After a refusal mid-reply, the declined model's partial text stays before a `fallback` block: only what
         # follows the last one is the answer.
         blocks = list(message.content)

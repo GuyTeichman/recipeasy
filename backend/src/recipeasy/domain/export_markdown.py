@@ -218,7 +218,7 @@ def recipe_markdown(
 
 
 def _facts(recipe: Recipe) -> list[str]:
-    facts = []
+    facts: list[str] = []
     if recipe.yield_label:
         facts.append(f'Makes: {_inline(recipe.yield_label)}')
     elif recipe.yield_quantity is not None and recipe.yield_unit is not None:
@@ -366,7 +366,7 @@ def _line_grams(line: IngredientLine, densities: Mapping[str, float | None]) -> 
 
 
 def _step(number: int, step: Step) -> str:
-    extras = []
+    extras: list[str] = []
     if step.duration_s is not None:
         extras.append(_duration(step.duration_s))
     if step.temperature is not None and step.temperature_unit is not None:
@@ -464,7 +464,7 @@ def _start(text: str) -> str:
 
 def _block(text: str) -> str:
     """Paragraphs of text: each line escaped inline and at its start, blank lines kept as paragraph breaks."""
-    lines = []
+    lines: list[str] = []
     for raw in text.strip().splitlines():
         line = _INLINE.sub(r'\\\1', raw.rstrip())
         lines.append(_start(line))

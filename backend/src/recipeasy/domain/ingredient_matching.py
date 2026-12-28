@@ -125,7 +125,7 @@ def hebrew_unprefixed(word: str) -> list[tuple[str, str]]:
 
 def _trigrams(folded: str) -> frozenset[str]:
     """Each word padded as `"  word "`, cut into three-letter windows (a word of n letters gives n + 1)."""
-    grams = set()
+    grams: set[str] = set()
     for word in folded.split():
         padded = f'  {word} '
         grams.update(padded[i : i + 3] for i in range(len(padded) - 2))
@@ -190,12 +190,12 @@ class IngredientIndex:
             (' '.join(w for w in words if w not in PREPARATION_WORDS), Confidence.MEDIUM, self._folded),
             (' '.join(w for w in words if w not in HARMLESS_MODIFIERS), Confidence.MEDIUM, self._folded),
         ]
-        tried = set()
+        tried: set[tuple[str, Confidence]] = set()
         for attempt, confidence, forms in tries:
             if not attempt or (attempt, confidence) in tried:
                 continue
             tried.add((attempt, confidence))
-            found = set().union(*(forms.get(form, ()) for form in name_forms(attempt)))
+            found = set[str]().union(*(forms.get(form, ()) for form in name_forms(attempt)))
             if forms is self._spelled and (links := self._hebrew_links(attempt) - found):
                 # Joined by a Hebrew fold: medium alone, and no match beside another the spelling finds.
                 if found or len(links) > 1:
@@ -212,7 +212,7 @@ class IngredientIndex:
     def _hebrew_links(self, spelled: str) -> set[str]:
         """The ingredients a Hebrew plural fold joins a spelled name to, either way round (#179)."""
         mine = hebrew_forms(spelled)
-        theirs = set().union(*(self._hebrew.get(form, ()) for form in mine | name_forms(spelled)))
+        theirs = set[str]().union(*(self._hebrew.get(form, ()) for form in mine | name_forms(spelled)))
         return theirs.union(*(self._spelled.get(form, ()) for form in mine))
 
     def _tie(self, found: set[str]) -> IngredientMatch:
@@ -226,7 +226,7 @@ class IngredientIndex:
     def _similar(self, folded: str) -> tuple[Candidate, ...]:
         """The ingredients whose name or an alias scores at least MIN_SCORE against `folded`, best first."""
         query = _trigrams(folded)
-        shared = Counter()
+        shared = Counter[int]()
         for gram in query:
             shared.update(self._postings.get(gram, ()))
         best: dict[str, float] = {}

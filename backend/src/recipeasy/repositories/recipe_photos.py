@@ -6,6 +6,7 @@ deleted takes its photos with it.
 
 import sqlite3
 from collections.abc import Sequence
+from typing import cast
 
 from recipeasy import db
 from recipeasy.domain.errors import InvalidFieldError, LimitReachedError, NotFoundError
@@ -119,7 +120,9 @@ def update_step_photo(
         get_step_photo(conn, recipe_id, step_id, photo_id)
         recipes.check_revision(conn, recipe_id, expected_revision)
         if caption is not _KEEP:
-            conn.execute('UPDATE step_photo SET caption = ? WHERE id = ?', (stored_caption(caption), photo_id))
+            # Anything but the sentinel is the caption itself.
+            text = cast(str | None, caption)
+            conn.execute('UPDATE step_photo SET caption = ? WHERE id = ?', (stored_caption(text), photo_id))
         if position is not None:
             order = [row[0] for row in conn.execute(_PHOTO_ORDER, (step_id,))]
             if not 0 <= position < len(order):

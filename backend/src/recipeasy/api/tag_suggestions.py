@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from recipeasy.api.auth import Owner
 from recipeasy.api.deps import Connection, DataDir
-from recipeasy.api.errors import CodedError, CodedMessage
+from recipeasy.api.errors import CodedError, CodedMessage, Responses
 from recipeasy.api.model_errors import ReaderChoice, model_call_errors, reader_for
 from recipeasy.api.recipe_fields import Id, Revision
 from recipeasy.domain.extractor import Provider, text_model
@@ -100,7 +100,7 @@ class TagSuggestionsOut(BaseModel):
     skipped: list[Id] = Field(description='Not sent: they have a type tag by now, or were deleted')
 
 
-_SUGGEST_ERRORS = {
+_SUGGEST_ERRORS: Responses = {
     402: {'model': CodedMessage, 'description': "`over_budget`: it could pass this month's cap; nothing was sent"},
     409: {
         'model': CodedMessage,

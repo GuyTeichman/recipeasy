@@ -103,18 +103,20 @@ class LineReplace(LineIn):
     """An ingredient line in a full replacement (PUT): every field is required except `id` and `quantity`."""
 
     id: Id | None = Field(default=None, description="The line's stored id to keep it; leave out for a new line")
-    group_label: str | None
-    quantity_text: QuantityText | None
+    # A field that drops its parent's default is required here. Pydantic's fields are keyword-only, so that is sound;
+    # pyright applies the dataclass rule for positional fields to it (reportGeneralTypeIssues), hence the ignores.
+    group_label: str | None  # pyright: ignore[reportGeneralTypeIssues]
+    quantity_text: QuantityText | None  # pyright: ignore[reportGeneralTypeIssues]
     # Optional even in a PUT: left out, it is read from `quantity_text`, so a client sends the text alone.
     quantity: Amount | None = Field(default=None, description=QUANTITY_DESCRIPTION)
-    unit: str | None
-    item_size: ItemSize | None
-    ingredient_id: Id | None
-    sub_recipe_id: Id | None
+    unit: str | None  # pyright: ignore[reportGeneralTypeIssues]
+    item_size: ItemSize | None  # pyright: ignore[reportGeneralTypeIssues]
+    ingredient_id: Id | None  # pyright: ignore[reportGeneralTypeIssues]
+    sub_recipe_id: Id | None  # pyright: ignore[reportGeneralTypeIssues]
     # Required like the rest: left out, a PUT would silently switch the line back to the sub-recipe itself.
     sub_recipe_variant_id: Id | None = Field(description=SUB_RECIPE_VARIANT_DESCRIPTION)
-    optional: bool
-    prep_note: str | None
+    optional: bool  # pyright: ignore[reportGeneralTypeIssues]
+    prep_note: str | None  # pyright: ignore[reportGeneralTypeIssues]
 
 
 class PortionIn(BaseModel):
@@ -161,9 +163,11 @@ class StepReplace(StepIn):
     """A method step in a full replacement (PUT): every field is required except `id`."""
 
     id: Id | None = Field(default=None, description="The step's stored id to keep it; leave out for a new step")
-    duration_s: Seconds | None
-    temperature: Temperature | None
-    temperature_unit: Literal['C', 'F'] | None
+    # A field that drops its parent's default is required here. Pydantic's fields are keyword-only, so that is sound;
+    # pyright applies the dataclass rule for positional fields to it (reportGeneralTypeIssues), hence the ignores.
+    duration_s: Seconds | None  # pyright: ignore[reportGeneralTypeIssues]
+    temperature: Temperature | None  # pyright: ignore[reportGeneralTypeIssues]
+    temperature_unit: Literal['C', 'F'] | None  # pyright: ignore[reportGeneralTypeIssues]
     input_lines: list[Index] = Field(description='Indexes into `lines` of this body')
     input_steps: list[Index] = Field(description='Indexes of earlier steps in `steps`')
     portions: list[PortionIn] = Field(description='How much of an input it uses; [] for the whole of each')
@@ -219,7 +223,7 @@ class RecipeIn(BaseModel):
                 quantity_text=line.quantity_text,
                 quantity=_line_quantity(position, line),
                 unit=line.unit,
-                item_size=line.item_size.value if line.item_size is not None else None,
+                item_size=line.item_size,
                 ingredient_id=line.ingredient_id,
                 sub_recipe_id=line.sub_recipe_id,
                 sub_recipe_variant_id=line.sub_recipe_variant_id,
@@ -334,10 +338,12 @@ class RecipeReplace(RecipeIn):
     it (edited and reordered freely); ones without an id are new; stored ones left out are deleted.
     """
 
-    description: str | None
-    yield_quantity: Amount | None
-    yield_unit: str | None
-    yield_label: str | None
+    # A field that drops its parent's default is required here. Pydantic's fields are keyword-only, so that is sound;
+    # pyright applies the dataclass rule for positional fields to it (reportGeneralTypeIssues), hence the ignores.
+    description: str | None  # pyright: ignore[reportGeneralTypeIssues]
+    yield_quantity: Amount | None  # pyright: ignore[reportGeneralTypeIssues]
+    yield_unit: str | None  # pyright: ignore[reportGeneralTypeIssues]
+    yield_label: str | None  # pyright: ignore[reportGeneralTypeIssues]
     # Optional even in a PUT: a client from before extra yields knows of none, and must not erase them.
     extra_yields: list[ExtraYieldIn] = Field(
         default_factory=list,
@@ -350,18 +356,18 @@ class RecipeReplace(RecipeIn):
         max_length=MAX_ALIASES,
         description=f'{ALIASES}. Left out, the stored ones are kept; [] removes them',
     )
-    work_time_s: Seconds | None
-    total_time_s: Seconds | None
-    complexity: Complexity | None
-    tin_size: str | None
-    servings_low: Servings | None
-    servings_high: Servings | None
-    measured_weight_g: Amount | None
-    source: str | None
-    notes: str | None
+    work_time_s: Seconds | None  # pyright: ignore[reportGeneralTypeIssues]
+    total_time_s: Seconds | None  # pyright: ignore[reportGeneralTypeIssues]
+    complexity: Complexity | None  # pyright: ignore[reportGeneralTypeIssues]
+    tin_size: str | None  # pyright: ignore[reportGeneralTypeIssues]
+    servings_low: Servings | None  # pyright: ignore[reportGeneralTypeIssues]
+    servings_high: Servings | None  # pyright: ignore[reportGeneralTypeIssues]
+    measured_weight_g: Amount | None  # pyright: ignore[reportGeneralTypeIssues]
+    source: str | None  # pyright: ignore[reportGeneralTypeIssues]
+    notes: str | None  # pyright: ignore[reportGeneralTypeIssues]
     region: RegionKey | None = Field(description=REGION)
     region_inferred: bool = Field(description=REGION_INFERRED)
-    lines: list[LineReplace]
-    steps: list[StepReplace]
-    tags: list[TagIn]
+    lines: list[LineReplace]  # pyright: ignore[reportGeneralTypeIssues]
+    steps: list[StepReplace]  # pyright: ignore[reportGeneralTypeIssues]
+    tags: list[TagIn]  # pyright: ignore[reportGeneralTypeIssues]
     expected_revision: Revision | None = Field(default=None, description=EXPECTED_REVISION)

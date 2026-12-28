@@ -29,9 +29,9 @@ ReaderChoice = Annotated[
 ReaderNamed = Annotated[Provider, Query(description='The reader to use (`GET /api/readers`), as the cook was told')]
 
 
-def reader_for(request: Request, conn: sqlite3.Connection, provider: Provider) -> Extractor:
-    """The reader asked for (#442); 503 `extraction_off` when there is none, 502 `model_failed`
-    when it is not set up. Never another than the one asked for."""
+def reader_for(request: Request, conn: sqlite3.Connection, provider: Provider | None) -> Extractor:
+    """The reader asked for (#442), or the default one for None; 503 `extraction_off` when there is none, 502
+    `model_failed` when it is not set up. Never another than the one asked for."""
     with model_call_errors():
         extractor = request.app.state.readers.get(conn, provider)
     if extractor is None:

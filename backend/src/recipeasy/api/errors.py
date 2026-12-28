@@ -38,9 +38,13 @@ class ErrorMessage(BaseModel):
     detail: str
 
 
+# A route's `responses=`, typed as FastAPI takes it: a bare dict literal would be read as dict[int, ...], which is
+# not assignable to a parameter keyed by `int | str` (dict is invariant in its keys).
+type Responses = dict[int | str, dict[str, Any]]
+
 # Merge into a route's `responses=` so OpenAPI documents the statuses it can return.
-NOT_FOUND = {404: {'model': ErrorMessage, 'description': 'No entity with that id'}}
-CONFLICT = {
+NOT_FOUND: Responses = {404: {'model': ErrorMessage, 'description': 'No entity with that id'}}
+CONFLICT: Responses = {
     409: {
         'model': ErrorMessage,
         'description': 'Name taken, entity in use, a cycle, or a stored row this version cannot read',
@@ -56,7 +60,7 @@ class CodedMessage(BaseModel):
 
 
 # What a write to an import answers while a model reads it (#360).
-IMPORT_READING = {
+IMPORT_READING: Responses = {
     409: {
         'model': CodedMessage | ErrorMessage,
         'description': '`import_reading`: a model is reading this import, or the one it was found in; it can be '
@@ -80,9 +84,9 @@ class IdTakenOut(BaseModel):
     code: Literal['id_taken']
 
 
-ID_TAKEN = {409: {'model': IdTakenOut, 'description': '`id_taken`: a recipe already has the proposed id'}}
-TOO_LARGE = {413: {'model': ErrorMessage, 'description': 'More bytes or pixels than the limit'}}
-UNSUPPORTED = {415: {'model': ErrorMessage, 'description': 'Not a readable JPEG, PNG or WebP image'}}
+ID_TAKEN: Responses = {409: {'model': IdTakenOut, 'description': '`id_taken`: a recipe already has the proposed id'}}
+TOO_LARGE: Responses = {413: {'model': ErrorMessage, 'description': 'More bytes or pixels than the limit'}}
+UNSUPPORTED: Responses = {415: {'model': ErrorMessage, 'description': 'Not a readable JPEG, PNG or WebP image'}}
 
 
 # Pydantic's own message for a string it cannot read as Unicode (it says this of a dict key holding a lone surrogate).

@@ -355,10 +355,11 @@ def display_line(
         return _format_multiple(line.quantity)
     bare = line.unit is None or not line.unit.strip()
     try:
-        unit = _PIECE if bare else get_unit(line.unit)
+        unit = _PIECE if line.unit is None or bare else get_unit(line.unit)
     except UnknownUnitError:
         if line.scaled_by == 1:
             raise
+        assert line.unit is not None  # a line with no unit is a piece: get_unit was never asked
         if (shown := _free_text_range(line)) is not None:
             return shown
         shown = display_free_text(line.quantity, line.unit.strip())
@@ -367,11 +368,11 @@ def display_line(
         return replace(shown, note=DisplayNote.UNREADABLE_RANGE) if low_end is not None else shown
     converted, note = _convert(Quantity(line.quantity, unit), preference, density, weight_per_item, weight_unknown)
     low_end = scaled_low_end(line.quantity_text, line.quantity, line.scaled_by)
-    ranged = low_end is not None and not math.isnan(low_end)
     if converted.unit == unit and _preferred_unit(unit.dimension, preference) != unit:  # as entered
         if (in_parts := _in_parts(line, unit, note)) is not None:
             return in_parts
-    if ranged and converted.unit == _POUND and converted.amount < 1:  # both ends in ounces, unless both suit pounds
+    # Both ends in ounces, unless both suit pounds.
+    if low_end is not None and not math.isnan(low_end) and converted.unit == _POUND and converted.amount < 1:
         ends = (_in_ounces(converted), _in_ounces(Quantity(low_end, _POUND)))
         if any(end.unit == _OUNCE for end in ends):
             unit, low_end, converted = _OUNCE, low_end * 16, Quantity(converted.amount * 16, _OUNCE)
@@ -401,7 +402,10 @@ def _in_parts(line: IngredientLine, unit: Unit, note: DisplayNote | None) -> Dis
     number is not the text's sum: saved before the two were summed, it is what its number says.
     """
     parts = None if line.quantity_text is None else compound_amount(line.quantity_text, line.unit)
-    if parts is None or parts.unit != unit or line.quantity is None or line.quantity >= _EXPONENT_FROM:
+    # (A line with no text has no parts: the text is checked again only for the type checker.)
+    if parts is None or line.quantity_text is None or parts.unit != unit:
+        return None
+    if line.quantity is None or line.quantity >= _EXPONENT_FROM:
         return None
     if not math.isclose(parts.quantity * line.scaled_by, line.quantity, rel_tol=1e-6):
         return None
@@ -572,7 +576,7 @@ def _each_end(
     if low.text == high.text or (low.less_than and low.amount == high.amount):  # "<0.1–0.1 oz" says "0.1 oz"
         return DisplayRange(low=low, high=high, text=high.text)
     low_number, low_label = low.text.split(' ', 1)
-    high_number, high_label = high.text.split(' ', 1)
+    _, high_label = high.text.split(' ', 1)
     # "1–1¼ cups", "4.4–8.8 oz"; a label holding a number ("1 lb 2 oz") or a different unit keeps each end whole.
     shared = low_label.rstrip('s') == high_label.rstrip('s') and not any(c.isdigit() for c in high_label)
     text = f'{low_number}\u2013{high.text}' if shared else f'{low.text}\u2013{high.text}'
@@ -656,7 +660,7 @@ def display_count_first(
         return None
     bare = line.unit is None or not line.unit.strip()
     try:
-        unit = _PIECE if bare else get_unit(line.unit)
+        unit = _PIECE if line.unit is None or bare else get_unit(line.unit)
     except UnknownUnitError:
         return None
     if unit.dimension is not Dimension.COUNT:
@@ -759,6 +763,7 @@ def _format_multiple(amount: float) -> DisplayQuantity:
 
 def _free_text_range(line: IngredientLine) -> DisplayRange | None:
     """A scaled range in a free-text unit, both ends kept: "1–2 sprigs"; None if the line is no readable range."""
+    assert line.quantity is not None and line.unit is not None  # display_line asks only for a measured line in a unit
     low_end = scaled_low_end(line.quantity_text, line.quantity, line.scaled_by)
     if low_end is None or math.isnan(low_end):
         return None

@@ -7,9 +7,9 @@ so patches and step inputs survive reordering.
 import math
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field, replace
-from typing import Literal
+from typing import Literal, cast
 
-from recipeasy.domain.catalogue import REGIONS, Ingredient, Region, Tag
+from recipeasy.domain.catalogue import REGIONS, Ingredient, ItemSize, Region, Tag
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.inflection import fold_unit
 from recipeasy.domain.limits import (
@@ -103,10 +103,6 @@ def recipe_name_key(name: str) -> str:
     return fold(name)
 
 
-ItemSize = Literal['each', 's', 'm', 'l', 'xl']
-"""Size of a counted item; the ingredient has a weight per size, and a missing one is unknown."""
-
-
 @dataclass(frozen=True, kw_only=True)
 class IngredientLine:
     """One line of a recipe: the quantity as entered, and the ingredient it measures."""
@@ -148,6 +144,12 @@ class IngredientLine:
     optional: bool = False
     prep_note: str | None = None
     group_label: str | None = None
+
+    def __post_init__(self) -> None:
+        # A stored or sent size is its text ('m'); the line holds the member, as the ingredient's sizes do (#372).
+        # ItemSize(...) raises ValueError on an unknown size.
+        if self.item_size is not None:
+            object.__setattr__(self, 'item_size', ItemSize(self.item_size))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -381,7 +383,7 @@ def normalised_amount(
     normalised = normalise_line(line, ingredient, region=region)
     if normalised is None or not math.isfinite(normalised.amount):
         return (None, None)
-    return (normalised.amount, normalised.unit.name)  # a base unit: 'g' or 'ml'
+    return (normalised.amount, cast(Literal['g', 'ml'], normalised.unit.name))  # a base unit: 'g' or 'ml'
 
 
 def derive_line(
@@ -533,7 +535,7 @@ def _check_text_lengths(recipe: Recipe, before: Recipe | None) -> None:
     kept = {name: {getattr(line, name) for line in stored_lines} for name, _, _ in LINE_TEXT_CAPS}
     for index, line in enumerate(recipe.lines):
         check_line_text_lengths(line, ('lines', index), kept=kept)
-    texts = {step.text for step in before.steps} if before is not None else set()
+    texts: set[str] = {step.text for step in before.steps} if before is not None else set()
     for index, step in enumerate(recipe.steps):
         check_step_text_length(step.text, ('steps', index, 'text'), kept=texts)
 
@@ -621,7 +623,9 @@ def _check_yields_distinct(recipe: Recipe, before: Recipe | None) -> None:
 
     # The extra yields that already stood beside this same measured weight.
     same_weight = before is not None and before.measured_weight_g == recipe.measured_weight_g
-    weighed = [(extra.quantity, extra.unit) for extra in before.extra_yields] if same_weight else []
+    weighed = (
+        [(extra.quantity, extra.unit) for extra in before.extra_yields] if before is not None and same_weight else []
+    )
     taken = _yields(replace(recipe, extra_yields=()))
     for index, extra in enumerate(recipe.extra_yields):
         loc = ('extra_yields', index, 'unit')

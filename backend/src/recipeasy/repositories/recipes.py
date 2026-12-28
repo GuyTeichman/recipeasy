@@ -12,7 +12,7 @@ import json
 import sqlite3
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
-from typing import Literal, NamedTuple
+from typing import TYPE_CHECKING, Literal, NamedTuple
 from urllib.parse import urlsplit
 
 from recipeasy import db
@@ -43,6 +43,9 @@ from recipeasy.repositories.sub_recipe_amounts import (
     extra_yields_of,
     variant_measured_weight,
 )
+
+if TYPE_CHECKING:  # for its type only: repositories.imports imports this module
+    from recipeasy.repositories.imports import SourceKind
 
 # Everything a client writes in a recipe body. `photo` is not among them: `set_photo` sets it, and an update keeps it.
 _WRITABLE = (
@@ -246,7 +249,7 @@ def add_type_tags(conn: sqlite3.Connection, additions: Sequence[TagAddition]) ->
 class DeletedImport(NamedTuple):
     """An import job deleted with a recipe: 'url', 'file' or 'text', and its file's name or its page's host."""
 
-    source_kind: str
+    source_kind: 'SourceKind'
     name: str | None  # none for typed text or an unnamed file
 
 

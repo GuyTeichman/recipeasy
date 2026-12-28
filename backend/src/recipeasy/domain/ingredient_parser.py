@@ -52,7 +52,7 @@ import math
 import re
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
-from typing import Literal
+from typing import Literal, NotRequired, TypedDict
 
 from recipeasy.domain.catalogue import ItemSize
 from recipeasy.domain.limits import CONVERSION_TOLERANCE
@@ -152,7 +152,7 @@ class ParsedLine:
     # The amount was read only from a bracket ("cream (200 ml)"), so it says less of whether this is an ingredient line.
     only_in_bracket: bool = False
     # One entry per part in _PARTS; empty for an unparsed line, where nothing was read.
-    confidence: dict[str, Confidence] = field(default_factory=dict)
+    confidence: dict[str, Confidence] = field(default_factory=dict[str, Confidence])
 
 
 def parse_ingredient_line(text: str, *, customary: Customary | None = None) -> ParsedLine:
@@ -196,9 +196,11 @@ def starts_with_measure(text: str) -> bool:
     if len(line) > MAX_LINE_LENGTH:
         return False
     parser = _Parser(line, None)
-    if (read := parser._amount_at(0)) is not None:
+    # The parser's own steps, read from outside the class: this module's helper, not another module's.
+    if (read := parser._amount_at(0)) is not None:  # pyright: ignore[reportPrivateUsage]
         return _has_name(line, read[1])
-    unit = parser._unit(0)  # "כוס וכף סוכר": one of a Hebrew unit in the singular
+    # "כוס וכף סוכר": one of a Hebrew unit in the singular.
+    unit = parser._unit(0)  # pyright: ignore[reportPrivateUsage]
     return unit is not None and line[: unit.end].strip() in _HEBREW_SINGULAR_UNITS and _has_name(line, unit.end)
 
 
@@ -416,15 +418,32 @@ class _Lead:
     end: int = 0
 
 
+class _Parts(TypedDict):
+    """A read line's fields as `_Parser` gives them: a ParsedLine's, but for its text and status."""
+
+    quantity_text: str | None
+    quantity: float | None
+    range_low: float | None
+    unit: str | None
+    item_size: ItemSize | None
+    name: str
+    prep_note: str | None
+    optional: bool
+    alternate: ParsedAmount | None
+    package_size: ParsedAmount | None
+    confidence: dict[str, Confidence]
+    only_in_bracket: NotRequired[bool]  # set only by the readings that take the amount from a bracket
+
+
 class _Parser:
     """One parse of one stripped line, left to right: amount, item size, name, note."""
 
     def __init__(self, line: str, customary: Customary | None, *, measure_word_read: bool = False) -> None:
         self.line = line
-        self.customary = customary
+        self.customary: Customary | None = customary
         self.measure_word_read = measure_word_read  # one is read at most: "כף גדושה גדושה" keeps the second
 
-    def parse(self) -> dict | None:
+    def parse(self) -> _Parts | None:
         """The parts of the line, or None when it cannot be read without a guess."""
         if not self.measure_word_read and (measured := self._without_measure_word()) is not None:
             line, word = measured
@@ -551,7 +570,7 @@ class _Parser:
         lead.end = pos
         return lead
 
-    def _name_first(self) -> dict | None:
+    def _name_first(self) -> _Parts | None:
         """A line written name first, "Heavy Cream 2 cups (475ml)": read as "2 cups (475ml) Heavy Cream" would be.
 
         Only when everything after the name is one amount with a unit or an item size, then brackets of notes; a
@@ -585,7 +604,7 @@ class _Parser:
         _assume(confidence, 'quantity', 'unit', 'name', *(('item_size',) if parts['item_size'] is not None else ()))
         return parts
 
-    def _read_name_first(self, name: str, tail: str, *, glued: bool = False, sized: bool = False) -> dict | None:
+    def _read_name_first(self, name: str, tail: str, *, glued: bool = False, sized: bool = False) -> _Parts | None:
         """The parts of `tail` read as the amount of `name`, when it is wholly one amount, then bracketed notes.
 
         `glued`: the tail was glued to the name, so only a table unit after its number says the number is not the
@@ -617,7 +636,7 @@ class _Parser:
         reordered = ', '.join([f'{tail[: lead.end].strip()} {name}', *(note for note in notes if note)])
         return _Parser(reordered, self.customary).parse()
 
-    def _size_before_count(self, name: str, tail: str) -> dict | None:
+    def _size_before_count(self, name: str, tail: str) -> _Parts | None:
         """A size word closing the name before a count, "Egg Yolks Large 4 (72g)", read as "Egg Yolks 4 Large (72g)"."""
         size = _NAME_ENDING_IN_SIZE.search(name)
         number = leading_amount(tail)
@@ -629,7 +648,7 @@ class _Parser:
         moved = f'{tail[: number.end]} {size.group(1)}{tail[number.end :]}'
         return self._read_name_first(short, moved, sized=True)
 
-    def _metric_bracket(self, name: str, tail: str) -> dict | None:
+    def _metric_bracket(self, name: str, tail: str) -> _Parts | None:
         """A name-first line closed by one bracketed metric weight or volume: that figure is the amount.
 
         "Granulated Sugar ½ cup +2 Tablespoons (125g)" is 125 g of Granulated Sugar, whatever the amount before the
@@ -657,7 +676,7 @@ class _Parser:
             return None
         return _Parser(f'{amount.text} {name}, {before}', self.customary).parse()
 
-    def _one_container(self) -> dict | None:
+    def _one_container(self) -> _Parts | None:
         """One can, tub or other container with its metric amount: "1 can tomatoes (400 g)" is 400 g of tomatoes.
 
         Wherever the bracket stands ("1 (400 g) can tomatoes"), or with none, after the count ("1 x 400 g can") or at
@@ -731,7 +750,7 @@ class _Parser:
             return None
         return amount, f'{name} {after}'.strip()
 
-    def _amount_then_name(self, amount: _Amount, rest: str) -> dict | None:
+    def _amount_then_name(self, amount: _Amount, rest: str) -> _Parts | None:
         """The parts of a bracket's amount put before the rest of its line, the amount and unit at most medium."""
         # "yeast (2 gr)": in a bracket a small "gr" is no "green" of the name's.
         text = re.sub(r'gr\.?$', 'g', amount.text, flags=re.IGNORECASE) if amount.unit.few_is_green else amount.text
@@ -741,7 +760,7 @@ class _Parser:
             _assume(parts['confidence'], 'quantity', 'unit')
         return parts
 
-    def _only_in_bracket(self) -> dict | None:
+    def _only_in_bracket(self) -> _Parts | None:
         """A line whose only amount fills a bracket, "cream (200 ml)": read as "200 ml cream" would be.
 
         Wherever the bracket stands; None when it holds anything else, or the rest of the line says how much too, in
@@ -810,12 +829,13 @@ class _Parser:
         size = _SIZE.match(self.line, pos)
         return size if size is not None and self._unit(size.end()) is None else None
 
-    def _parts(self, lead: _Lead, name: str, notes: list[str], optional: bool) -> dict:
+    def _parts(self, lead: _Lead, name: str, notes: list[str], optional: bool) -> _Parts:
         """The parsed line's fields, with each part's confidence."""
-        confidence = dict.fromkeys(_PARTS, Confidence.HIGH)
+        confidence: dict[str, Confidence] = dict.fromkeys(_PARTS, Confidence.HIGH)
         chosen, alternate, agree = _choose(lead.first, lead.dual, lead.dual_in_brackets)
         bracket_wins = not agree and _bracket_outranks(lead)
         if bracket_wins:
+            assert lead.first is not None  # `_bracket_outranks` holds only when there is a first amount
             chosen, agree = lead.dual, True
             alternate = ParsedAmount(lead.first.text, lead.first.quantity, lead.first.unit.stored)
         unit: str | None = None
@@ -1277,7 +1297,7 @@ def _closing_bracket(text: str, open_at: int) -> int | None:
 
 def _top_level_brackets(text: str) -> list[tuple[int, int]]:
     """Each (start, end) of a bracket pair outside any other, `end` past its ")"; unbalanced ones left out."""
-    pairs = []
+    pairs: list[tuple[int, int]] = []
     depth = start = 0
     for index, char in enumerate(text):
         if char == '(':

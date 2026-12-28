@@ -349,7 +349,7 @@ def _read_all(pages, folder: Path, max_scans: int) -> list[dict]:  # noqa: ANN00
             text, odd, dropped = '', False, False
         text = text[:room]
         room -= len(text)
-        if is_scan and scans < max_scans:
+        if is_scan and drawn is not None and scans < max_scans:  # a scan has its drawings read
             try:
                 (folder / f'page-{index}').write_bytes(_image_bytes(drawn[on_page[0]][0]))
                 scans += 1
@@ -721,7 +721,7 @@ def _keep_drawn_images(page) -> None:  # noqa: ANN001 (a pypdf PageObject; pypdf
             return
         content = _content(page)
         names = _DRAWS.findall(content or b'')
-        if not names or len(names) != len(_DO.findall(content)):
+        if not names or len(names) != len(_DO.findall(content or b'')):
             return  # nothing drawn (or nothing read), or a Do this reading cannot pair with its name: leave it whole
         drawn = {name.decode('ascii') for name in names}
         if any(name not in listed or listed[name].get_object().get('/Subtype') != '/Image' for name in drawn):
@@ -751,7 +751,9 @@ def _others_can_draw(page, resources) -> bool:  # noqa: ANN001
         for entry in _resolved(annot.get_object().get('/AP'), {}).values():
             entry = entry.get_object()
             streams = [entry] if isinstance(entry, StreamObject) else entry.values()  # one, or one per state
-            if any('/Resources' not in stream.get_object() for stream in streams):
+            # pypdf types a resolved object as possibly none; an appearance stream is a dictionary, and anything else
+            # raises here as it did before (reportOperatorIssue).
+            if any('/Resources' not in stream.get_object() for stream in streams):  # pyright: ignore[reportOperatorIssue]
                 return True  # an appearance with no resources of its own may use the page's
     return False
 

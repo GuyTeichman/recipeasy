@@ -11,7 +11,7 @@ yield), which repeated query parameters could only carry as parallel lists that 
 is left out. Nothing is stored; the web app keeps the selection in its own URL.
 """
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, TypedDict
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 from recipeasy.api.auth import Reader
 from recipeasy.api.deps import Connection
 from recipeasy.api.errors import CONFLICT, NOT_FOUND
-from recipeasy.api.recipe_fields import Id
+from recipeasy.api.recipe_fields import Id, region_key
 from recipeasy.api.recipe_view import (
     TARGETS_MEASURED_WEIGHT,
     Factor,
@@ -110,11 +110,11 @@ class ShoppingTotalView(BaseModel):
             weight_text=total.weight_text,
             item_size=None if total.item_size is None else total.item_size.value,
             note=total.note,
-            region_tag=total.region_tag,
+            region_tag=region_key(total.region_tag),
             translation=TranslationView.from_domain(total.translation),
             assumed=None
             if assumed is None
-            else AssumedView(count=assumed.count, text=assumed.text, region=assumed.region),
+            else AssumedView(count=assumed.count, text=assumed.text, region=region_key(assumed.region)),
             has_range=total.has_range,
             not_scaled=total.not_scaled,
             buy_text=total.buy_text,
@@ -564,14 +564,26 @@ def get_combined_shopping_list(conn: Connection, body: CombinedShoppingListIn) -
     return CombinedShoppingListView.from_domain(page)
 
 
-def _part_fields(shown: ShownPart) -> dict[str, object]:
+class _PartFields(TypedDict):
+    """The fields `_part_fields` gives, typed so each is checked against the view's."""
+
+    text: str | None
+    weight_text: str | None
+    quantity_text: str | None
+    item_size: ItemSizeKey | None
+    note: DisplayNote | None
+    excluded: Excluded
+    recipe_title: str
+
+
+def _part_fields(shown: ShownPart) -> _PartFields:
     """The fields of a `ShoppingPartView`, which a list across several recipes adds to."""
     line = shown.part.line
     return {
         'text': shown.text,
         'weight_text': shown.weight_text,
         'quantity_text': line.quantity_text,
-        'item_size': line.item_size,
+        'item_size': None if line.item_size is None else line.item_size.value,
         'note': shown.note,
         'excluded': shown.excluded,
         'recipe_title': shown.part.place,

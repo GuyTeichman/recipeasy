@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from recipeasy.api.auth import Owner, Reader
 from recipeasy.api.deps import Connection
+from recipeasy.api.recipe_fields import region_key
 from recipeasy.domain.catalogue import RegionKey
 from recipeasy.domain.shelves import MAX_SHELVES, SHELF_ID, ShelfLayout
 from recipeasy.repositories import settings
@@ -31,14 +32,14 @@ class KitchenRegionSetting(BaseModel):
 @router.get('/settings/kitchen-region', dependencies=[Reader])
 def get_kitchen_region_setting(conn: Connection) -> KitchenRegionSetting:
     """Read the kitchen region."""
-    return KitchenRegionSetting(region=settings.kitchen_region(conn))
+    return KitchenRegionSetting(region=region_key(settings.kitchen_region(conn)))
 
 
 @router.put('/settings/kitchen-region', dependencies=[Owner])
 def put_kitchen_region_setting(conn: Connection, body: KitchenRegionSetting) -> KitchenRegionSetting:
     """Set or clear the kitchen region; it changes only how recipes are shown, never what is stored."""
     settings.set_kitchen_region(conn, body.region)
-    return KitchenRegionSetting(region=settings.kitchen_region(conn))
+    return KitchenRegionSetting(region=region_key(settings.kitchen_region(conn)))
 
 
 ShelfId = Annotated[

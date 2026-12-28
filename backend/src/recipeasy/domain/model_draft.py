@@ -32,7 +32,7 @@ import re
 import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import Any, TypeGuard, cast
 
 from recipeasy.domain import draft as draft_schema
 from recipeasy.domain.ingredient_matching import fold, name_forms
@@ -378,6 +378,7 @@ def parse_reply(text: str, *, translated: bool = False) -> Reply:
         raise ModelReplyError(f'the reply is not valid JSON ({exc.__class__.__name__})') from exc
     if not isinstance(document, dict):
         raise ModelReplyError('the reply must be a JSON object')
+    document = cast(dict[str, Any], document)  # decoded JSON: an object's keys are strings
     _fields(document, ['recipes'], '', optional=('source_language',))
     recipes = _keep_bases(_list(document, 'recipes', MAX_RECIPES, _recipe))
     return Reply(
@@ -415,6 +416,7 @@ def language_name(value: Any) -> str | None:
 def _recipe(value: Any, where: str) -> Transcription:
     if not isinstance(value, dict):
         raise ModelReplyError(f'{where}: must be an object')
+    value = cast(dict[str, Any], value)  # decoded JSON: an object's keys are strings
     # `step_uses` (#230) is no longer asked for (#484): a reply from before that has it is read with it ignored.
     _fields(
         value,
@@ -474,7 +476,10 @@ def without_method_heading(recipe: dict[str, Any]) -> dict[str, Any]:
     """A recipe of a reply without a first step that is only the heading over them all ("Method:"), and with what names
     a step by its place moved along. A heading of a part ("For the dough:") says something, and stays."""
     steps = recipe.get('steps')
-    if not isinstance(steps, list) or len(steps) < 2 or not isinstance(steps[0], str):
+    if not isinstance(steps, list):
+        return recipe
+    steps = cast(list[Any], steps)
+    if len(steps) < 2 or not isinstance(steps[0], str):
         return recipe
     if _METHOD_HEADING.fullmatch(steps[0]) is None:
         return recipe
@@ -482,14 +487,21 @@ def without_method_heading(recipe: dict[str, Any]) -> dict[str, Any]:
     if isinstance(unsure := recipe.get('unsure'), list):
         moved = {f'steps.{at}': f'steps.{at - 1}' for at in range(1, len(steps))}
         recipe['unsure'] = [
-            moved.get(path, path) if isinstance(path, str) else path for path in unsure if path != 'steps.0'
+            moved.get(path, path) if isinstance(path, str) else path
+            for path in cast(list[Any], unsure)
+            if path != 'steps.0'
         ]
     if isinstance(entries := recipe.get('step_photos'), list):  # one of the heading itself gets -1, no step: dropped
-        recipe['step_photos'] = [
-            entry | {'step': entry['step'] - 1} if isinstance(entry, dict) and _index(entry.get('step')) else entry
-            for entry in entries
-        ]
+        recipe['step_photos'] = [_step_moved_back(entry) for entry in cast(list[Any], entries)]
     return recipe
+
+
+def _step_moved_back(entry: Any) -> Any:
+    """A step photo entry naming the step before the one it named, if it names one; any other entry as it was."""
+    if not isinstance(entry, dict):
+        return entry
+    entry = cast(dict[str, Any], entry)  # decoded JSON: an object's keys are strings
+    return entry | {'step': entry['step'] - 1} if _index(entry.get('step')) else entry
 
 
 _STEP_NUMBER = re.compile(r'\s*(\d{1,2})\s*[.)]\s+(?=\S)')
@@ -499,8 +511,8 @@ def without_numbers(steps: tuple[str, ...], *, cut: bool = False) -> tuple[str, 
     """The steps without the numbers the document gives them, where every one has its own, in order: the app numbers
     them itself. From 1, or from any number in a recipe `cut` off at the start; a gap keeps them all, since it may be
     a step the model missed."""
-    numbers = [_STEP_NUMBER.match(step) for step in steps]
-    if not steps or None in numbers:
+    numbers = [number for step in steps if (number := _STEP_NUMBER.match(step)) is not None]
+    if not steps or len(numbers) < len(steps):
         return steps
     given = [int(number[1]) for number in numbers]
     first = given[0] if cut else 1
@@ -518,8 +530,13 @@ def _step_photos(value: Any, steps: int) -> tuple[tuple[StepPhotoBox, ...], tupl
     """
     kept: list[StepPhotoBox] = []
     problems: list[str] = []
-    for entry in value[: draft_schema.MAX_IMPORT_STEP_PHOTOS] if isinstance(value, list) else ():
-        if not isinstance(entry, dict) or not isinstance(entry.get('best_guess'), bool):
+    entries = cast(list[Any], value)[: draft_schema.MAX_IMPORT_STEP_PHOTOS] if isinstance(value, list) else []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            problems.append('not an object with a step, a best_guess and a box')
+            continue
+        entry = cast(dict[str, Any], entry)  # decoded JSON: an object's keys are strings
+        if not isinstance(entry.get('best_guess'), bool):
             problems.append('not an object with a step, a best_guess and a box')
             continue
         step = entry.get('step')
@@ -527,10 +544,14 @@ def _step_photos(value: Any, steps: int) -> tuple[tuple[StepPhotoBox, ...], tupl
             problems.append('its step is not one of the recipe')
             continue
         numbers = entry.get('box')
-        if set(entry) != {'step', 'best_guess', 'page', 'box'} or not isinstance(numbers, list) or len(numbers) != 6:
+        if set(entry) != {'step', 'best_guess', 'page', 'box'} or not isinstance(numbers, list):
             problems.append('not a step, a best_guess, a page and a box of six numbers')
             continue
-        given = {'page': entry['page'], **dict(zip(_BOX_NUMBERS, numbers, strict=True))}
+        numbers = cast(list[Any], numbers)
+        if len(numbers) != 6:
+            problems.append('not a step, a best_guess, a page and a box of six numbers')
+            continue
+        given: dict[str, Any] = {'page': entry['page'], **dict(zip(_BOX_NUMBERS, numbers, strict=True))}
         box = read_photo_box(given)
         if box is None:
             problems.append(photo_box_problem(given) or 'it gives no box')
@@ -541,7 +562,7 @@ def _step_photos(value: Any, steps: int) -> tuple[tuple[StepPhotoBox, ...], tupl
     return tuple(kept), tuple(problems)
 
 
-def _index(value: Any) -> bool:
+def _index(value: Any) -> TypeGuard[int]:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
@@ -620,6 +641,7 @@ def _list(
     value = document[key]
     if not isinstance(value, list):
         raise ModelReplyError(f'{path}: must be a list')
+    value = cast(list[Any], value)
     if len(value) > limit:
         raise ModelReplyError(f'{path}: must hold at most {limit} items')
     return [item(element, f'{path}.{index}') for index, element in enumerate(value)]
@@ -628,10 +650,12 @@ def _list(
 def _group(value: Any, where: str) -> Group:
     if not isinstance(value, dict):
         raise ModelReplyError(f'{where}: must be an object')
+    value = cast(dict[str, Any], value)  # decoded JSON: an object's keys are strings
     _fields(value, ['label', 'lines'], f'{where}.')
     lines = value['lines']
     if not isinstance(lines, list):
         raise ModelReplyError(f'{where}.lines: must be a list')
+    lines = cast(list[Any], lines)
     if len(lines) > draft_schema.MAX_LINES:
         raise ModelReplyError(f'{where}.lines: must hold at most {draft_schema.MAX_LINES} lines')
     return Group(
@@ -669,7 +693,7 @@ def review_note(reply: Reply, index: int) -> str | None:
     """What the cook must know beside the `index`th draft: that a variant's draft is partial or complete, or that text
     was cut."""
     recipe = reply.recipes[index]
-    notes = []
+    notes: list[str] = []
     base = variant_base(reply, index)
     if base is not None:
         note = COMPLETE_VARIANT_NOTE if recipe.complete else VARIANT_NOTE
@@ -711,7 +735,7 @@ def draft_from_recipe(reply: Transcription) -> dict[str, Any]:
     put('total_time_s', _seconds(reply.total_time_min), path='total_time_min')
     _yield(draft, reply)
 
-    lines = []
+    lines: list[dict[str, Any]] = []
     for g, group in enumerate(reply.groups):
         label = group.label[: draft_schema.MAX_NAME].rstrip() if group.label is not None else None
         for i, text in enumerate(group.lines):
@@ -777,6 +801,7 @@ def _yield(draft: dict[str, Any], reply: Transcription) -> None:
     unread = as_label and 'yield_quantity' not in fields and fields.get('yield_label') != yield_text
     if (trimmed or unread) and not from_notes:
         # Text the reading left out, or a yield beside servings that could not be read: kept, never dropped.
+        assert written is not None  # both need a yield read as a label, so a yield text
         if len(written) > draft_schema.MAX_TEXT:
             written = ' '.join(written.split())  # so a run of spaces does not push its words past the notes' limit
         _add_note(draft, written, low=low)
@@ -790,7 +815,7 @@ def _main_yield(yield_text: str | None, servings_text: str | None) -> tuple[dict
     trimmed = False
     # Only a yield the reader kept as a label: one it read as servings ("8 servings") is not a yield too.
     as_label = yield_text is not None and 'yield_label' in read_yield([yield_text], split=False)[0]
-    if 'yield_quantity' not in fields and as_label and (stated := _stated_yield(yield_text)):
+    if 'yield_quantity' not in fields and yield_text is not None and as_label and (stated := _stated_yield(yield_text)):
         quantity, unit, trimmed = stated
         fields.pop('yield_label', None)  # it was this text, now read
         read.pop('yield_label', None)
@@ -962,7 +987,7 @@ def offer_recipes(draft: dict[str, Any], recipes: list[RecipeName]) -> dict[str,
         found: list[int] = []
         forms_of_name = _forms(line['name'])
         for index, forms in ((exact, forms_of_name), (alias, forms_of_name), (loose, _loose_forms(line['name']))):
-            tier = set().union(*(index.get(form, set()) for form in forms))
+            tier = set[int]().union(*(index.get(form, set()) for form in forms))
             found += sorted(tier.difference(found))
         line['recipe_offers'] = [
             {'recipe_id': recipes[at].recipe_id, 'import_id': recipes[at].import_id}

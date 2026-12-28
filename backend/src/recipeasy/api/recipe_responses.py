@@ -2,11 +2,11 @@
 
 import math
 from dataclasses import replace
-from typing import Literal
+from typing import Literal, overload
 
 from pydantic import BaseModel, Field
 
-from recipeasy.api.errors import ErrorMessage
+from recipeasy.api.errors import ErrorMessage, Responses
 from recipeasy.api.recipe_fields import (
     ALIASES,
     EXTRA_YIELDS,
@@ -84,6 +84,10 @@ class LineOut(BaseModel):
     )
 
 
+@overload
+def _significant(value: float) -> float: ...
+@overload
+def _significant(value: float | None) -> float | None: ...
 def _significant(value: float | None) -> float | None:
     """`value` to 10 significant digits, so float noise (0.37499999999999994) reads as meant (0.375).
 
@@ -203,7 +207,7 @@ class RecipeSummaryOut(BaseModel):
             extra_yields=[ExtraYieldOut.from_domain(extra) for extra in recipe.extra_yields],
             aliases=list(recipe.aliases),
             photo_url=photo_url_of(recipe),
-            tags=[TagOut(id=t.id, name=t.name, kind=t.kind) for t in recipe.tags],
+            tags=[TagOut.from_domain(t) for t in recipe.tags],
         )
 
 
@@ -306,7 +310,7 @@ class RevisionChangedOut(BaseModel):
 
 
 # A route that takes `expected_revision`: its 409 is that, or (the full PUT) one of the usual conflicts.
-REVISION_CONFLICT = {
+REVISION_CONFLICT: Responses = {
     409: {
         'model': RevisionChangedOut | ErrorMessage,
         'description': '`revision_changed` (the recipe was saved since `expected_revision`), or another conflict',

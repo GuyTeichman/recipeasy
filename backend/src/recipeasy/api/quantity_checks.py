@@ -89,7 +89,9 @@ class QuantityCheckOut(BaseModel):
 @router.post('/quantity-checks', dependencies=[Owner])
 def check_quantities(conn: Connection, body: QuantityCheckIn) -> QuantityCheckOut:
     """Check leavening, salt and yeast against the flour weight; reads the catalogue and changes nothing."""
-    relevant = {line.ingredient_id for line in body.lines} & (FLOUR_IDS | RANGES.keys())
+    relevant = {line.ingredient_id for line in body.lines if line.ingredient_id is not None} & (
+        FLOUR_IDS | RANGES.keys()
+    )
     ingredients = {i: found for i in relevant if (found := _ingredient(conn, i)) is not None}
     weighed = []
     for line in body.lines:

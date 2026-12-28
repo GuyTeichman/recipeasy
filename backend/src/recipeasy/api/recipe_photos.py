@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from recipeasy import photos
 from recipeasy.api.auth import Owner, Reader
 from recipeasy.api.deps import Connection, DataDir
-from recipeasy.api.errors import NOT_FOUND, TOO_LARGE, UNSUPPORTED
+from recipeasy.api.errors import NOT_FOUND, TOO_LARGE, UNSUPPORTED, Responses
 from recipeasy.api.recipe_fields import ExpectedRevision
 from recipeasy.api.recipe_responses import REVISION_CONFLICT, RecipeOut, photo_version
 from recipeasy.domain.errors import NotFoundError
@@ -29,7 +29,7 @@ _PHOTO_CONTENT = {
     media_type: {'schema': {'type': 'string', 'format': 'binary'}} for media_type in photos.MEDIA_TYPES.values()
 }
 _PHOTO_FILE_DESCRIPTION = 'A JPEG, PNG or WebP image: at most 10 MiB, and 120 megapixels (JPEG) or 40 (PNG, WebP)'
-SERVED_PHOTO = {200: {'description': 'The photo', 'content': _PHOTO_CONTENT}}
+SERVED_PHOTO: Responses = {200: {'description': 'The photo', 'content': _PHOTO_CONTENT}}
 PhotoFile = Annotated[UploadFile, File(description=_PHOTO_FILE_DESCRIPTION)]
 
 
@@ -60,7 +60,7 @@ def serve_photo(data_dir: Path, stored: str | None, missing: str, version: str |
     """The stored photo as a response; NotFoundError(`missing`) if there is none or its file is gone."""
     # locate() accepts only a path the app itself wrote, so no other file in the data dir is ever served.
     path = photos.locate(data_dir, stored) if stored is not None else None
-    if path is None:
+    if stored is None or path is None:
         raise NotFoundError(missing)
     current = version is not None and version == photo_version(stored)
     return FileResponse(

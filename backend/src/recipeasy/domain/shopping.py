@@ -372,7 +372,7 @@ def _item(
     # ("7.5 lemons: Cake 3, Tart 4.5"), not one in grams beside another in lemons.
     regional = weighed_by_region(ingredient)
     counted = (_counted(required, regional), _counted(optional, regional))
-    shares = []
+    shares: list[Share] = []
     for source in dict.fromkeys(f.part.source for f in found):  # in selection order, each once
         of_source = [f for f in found if f.part.source == source]
         shares.append(Share(source, *_split(of_source, ingredient, kitchen, counted)))
@@ -705,7 +705,9 @@ def _entered(parts: list[ShoppingPart], ingredient: Ingredient | None) -> Entere
 
 def _typed_in_two_units(parts: list[ShoppingPart], amount: float) -> tuple[str, float] | None:
     for line in (part.line for part in parts):
-        compound = None if line.quantity_text is None else compound_amount(line.quantity_text, line.unit)
+        if line.quantity_text is None:
+            continue
+        compound = compound_amount(line.quantity_text, line.unit)
         # A line stored when only its first number was read is what its number says, not its text.
         if compound is not None and math.isclose(compound.quantity * line.scaled_by, line.quantity or 0, rel_tol=1e-6):
             return line.quantity_text, amount / compound.quantity

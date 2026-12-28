@@ -351,7 +351,7 @@ class _Section:
 
     heading: str = ''
     is_method: bool = False
-    blocks: list[_Block] = field(default_factory=list)
+    blocks: list[_Block] = field(default_factory=list[_Block])
 
 
 def _photos(blocks: list[_Block]) -> list[ArticlePhoto]:
@@ -560,6 +560,10 @@ def _without_dish(
     return {i: step for i, step in pairs.items() if i not in dropped}
 
 
+# A pairing as a linked list, last pair first: (photo index, step index, the pairs before it).
+type _Pairs = tuple[int, int, _Pairs | None]
+
+
 def _pair(
     texts: list[str | None], alts: list[frozenset[str]], steps: list[frozenset[str]]
 ) -> tuple[float, dict[int, int]]:
@@ -574,11 +578,11 @@ def _pair(
 
     step_weights = [weigh(step) for step in steps]
     # best[s]: the highest total whose last photo is at step s or earlier, and its pairs as a linked list.
-    best: list[tuple[float, tuple | None]] = [(0.0, None)] * len(steps)
+    best: list[tuple[float, _Pairs | None]] = [(0.0, None)] * len(steps)
     for i, alt in enumerate(alts):
         text = _words(texts[i] or '')
         text_weight, alt_weight = weigh(text), weigh(alt)
-        scores = []
+        scores: list[float] = []
         for step, step_weight in zip(steps, step_weights, strict=True):
             shared = text & step
             score = weigh(shared) / min(text_weight, step_weight) if len(shared) >= _MIN_SHARED else 0.0
@@ -591,13 +595,13 @@ def _pair(
         for step in reversed(range(len(steps))):  # last first, so that no photo is paired twice
             if not scores[step] or scores[step] < clear:
                 continue
-            total = (best[step][0] + scores[step], (i, step, best[step][1]))
+            total: tuple[float, _Pairs | None] = (best[step][0] + scores[step], (i, step, best[step][1]))
             for later in range(step, len(steps)):
                 if best[later][0] >= total[0]:
                     break
                 best[later] = total
     link = best[-1][1] if best else None
-    pairs = {}
+    pairs: dict[int, int] = {}
     while link is not None:
         i, step, link = link
         pairs[i] = step

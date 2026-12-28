@@ -38,6 +38,7 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "httpx>=0.29.0",
+    "pyright[nodejs]==1.1.414",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
     "pytest-xdist>=3.9.0",
@@ -69,3 +70,16 @@ quote-style = "single"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+
+# Type checking (#372): pyright, pinned in the dev group so the hook, CI and `uv run pyright` run the same version.
+# Strict on the pure domain package, basic on the rest of the app; the checks widen package by package. The tests are
+# left out for now: fixtures, monkeypatching and hand-built payloads are where basic mode reports the least real bugs
+# for the most churn, and the app code is what the hints describe.
+[tool.pyright]
+include = ["src"]
+pythonVersion = "3.13"
+# As CI runs it, whatever the machine: a Windows run would otherwise read the POSIX-only branches as errors, and the
+# same code would pass on one machine and fail on another.
+pythonPlatform = "Linux"
+typeCheckingMode = "basic"
+strict = ["src/recipeasy/domain"]

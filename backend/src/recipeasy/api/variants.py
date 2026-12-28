@@ -22,7 +22,7 @@ Its own source (#286) is a column too: who or where the variant comes from, besi
 
 import uuid
 from collections.abc import Sequence
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal, TypedDict, overload
 
 from fastapi import APIRouter, Query, Response
 from fastapi.responses import FileResponse
@@ -116,6 +116,7 @@ class VariantOut(BaseModel):
     @classmethod
     def from_domain(cls, variant: Variant) -> 'VariantOut':
         """Describe a domain variant."""
+        assert variant.created_at is not None and variant.updated_at is not None  # a stored one: the database sets both
         return cls(
             id=variant.id,
             base_recipe_id=variant.base_recipe_id,
@@ -162,6 +163,10 @@ class VariantPhotoOut(BaseModel):
     photo_url: str = Field(description=PHOTO_URL_DESCRIPTION)
 
 
+@overload
+def variant_photo_url(recipe_id: str, variant_id: str, stored: str) -> str: ...
+@overload
+def variant_photo_url(recipe_id: str, variant_id: str, stored: str | None) -> str | None: ...
 def variant_photo_url(recipe_id: str, variant_id: str, stored: str | None) -> str | None:
     """Where to GET a variant's own photo, versioned by its stored name; None without one."""
     if stored is None:
@@ -205,7 +210,7 @@ def list_all_variants(conn: Connection) -> list[VariantListEntryOut]:
             problem=entry.problem,
             photo_url=variant_photo_url(entry.recipe_id, entry.variant_id, entry.photo)
             or recipe_photo_url(entry.recipe_id, entry.base_photo),
-            tags=[TagOut(id=tag.id, name=tag.name, kind=tag.kind) for tag in entry.tags],
+            tags=[TagOut.from_domain(tag) for tag in entry.tags],
             created_at=entry.created_at,
             updated_at=entry.updated_at,
         )
@@ -248,8 +253,14 @@ class VariantView(RecipeView):
     )
 
 
+class _AsStored(TypedDict):
+    """The route options spread into each variant route (typed, so each one is checked against FastAPI's)."""
+
+    response_model_exclude_unset: bool
+
+
 # Each response holds only the fields an operation was given, so an explicit null stays distinct from "not given".
-_AS_STORED = {'response_model_exclude_unset': True}
+_AS_STORED: _AsStored = {'response_model_exclude_unset': True}
 
 
 @router.get('', dependencies=[Reader], responses=NOT_FOUND)
@@ -435,8 +446,9 @@ def view_variant(
         # Resolved again for the variant's own level only: the scaled tree does not carry stale operations.
         stale = variant_review.broken_operations(conn, variant)
     own = variant_photo_url(recipe_id, variant.id, variant.photo)
+    fields: dict[str, Any] = dict(view) | {'photo_url': own or view.photo_url}  # the view's, with the variant's photo
     return VariantView(
-        **(dict(view) | {'photo_url': own or view.photo_url}),
+        **fields,
         photo_is_base=own is None and view.photo_url is not None,
         variant=VariantRef(id=variant.id, name=variant.name, status=variant.status, source=variant.source),
         stale_operations=[

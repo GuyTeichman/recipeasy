@@ -1,6 +1,6 @@
 """REST endpoints for manual tags, and the tag bodies a recipe carries."""
 
-from typing import Literal
+from typing import Literal, cast
 
 from fastapi import APIRouter, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -34,6 +34,16 @@ class TagOut(TagIn):
 
     id: Id
 
+    @classmethod
+    def from_domain(cls, tag: Tag) -> 'TagOut':
+        """Describe a stored tag."""
+        return cls(id=tag.id, name=tag.name, kind=_kind(tag))
+
+
+def _kind(tag: Tag) -> TagKind:
+    """A stored tag's kind: one of the `tag_kind` table's rows, which the `tag.kind` column references."""
+    return cast(TagKind, tag.kind)
+
 
 class TagNodeOut(TagOut):
     """A stored manual tag with its place in the type tag hierarchy."""
@@ -46,7 +56,7 @@ class TagNodeOut(TagOut):
 
 def tag_node_out(tag: Tag, parents: tuple[str, ...] = ()) -> TagNodeOut:
     """A tag as the tag endpoints give it."""
-    return TagNodeOut(id=tag.id, name=tag.name, kind=tag.kind, parents=list(parents))
+    return TagNodeOut(id=tag.id, name=tag.name, kind=_kind(tag), parents=list(parents))
 
 
 class TagUpdateIn(TagIn):
@@ -78,7 +88,7 @@ def ensure_tag(conn: Connection, body: TagIn) -> TagOut:
     422 at `kind` if the name is stored with another kind.
     """
     tag = tags_repo.ensure_tag(conn, body.name.strip(), body.kind)
-    return TagOut(id=tag.id, name=tag.name, kind=tag.kind)
+    return TagOut.from_domain(tag)
 
 
 class TagMergeIn(BaseModel):

@@ -231,7 +231,7 @@ def show_step(text: str, value: float | None, unit: Scale | None, scale: Scale |
             # The text says it in the other scale: one number for both, if it is plainly one temperature.
             said = {found.values for found in close}
             exact = _SUGAR.search(text) is not None and not _is_oven(*_sentence(text, close[0].numbers[0].start))
-            if paired or len(said) > 1 or len(close[0].values) > 1 or not _is_same(close[0].celsius[0], field, exact):
+            if paired or len(said) > 1 or len(close[0].values) != 1 or not _is_same(close[0].celsius[0], field, exact):
                 return written
             if unit == scale:
                 shown |= {found.numbers[0].start: value for found in close}
@@ -244,9 +244,12 @@ def show_step(text: str, value: float | None, unit: Scale | None, scale: Scale |
                 return written  # the text says it in `scale` too, but not plainly as the same one
             twin = shown.get(twins[0].numbers[twins[0].values.index(value)].start) if twins else None
             alone = _rounded([value], unit, 5 if _is_oven(text) else 1)
-            if twin is None and alone is None:
+            if twin is not None:
+                temperature = twin
+            elif alone is not None:
+                temperature = alone[0]
+            else:
                 return written
-            temperature = twin if twin is not None else alone and alone[0]
     return ShownTemperatures(
         _rewritten(text, reading.temperatures, shown, scale), temperature, unit if unit is None else scale
     )

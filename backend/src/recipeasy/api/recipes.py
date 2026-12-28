@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from recipeasy import db, imports, photos
 from recipeasy.api.auth import Owner, Reader
 from recipeasy.api.deps import Connection, DataDir
-from recipeasy.api.errors import CONFLICT, ID_TAKEN, NOT_FOUND, CodedMessage, ErrorMessage
+from recipeasy.api.errors import CONFLICT, ID_TAKEN, NOT_FOUND, CodedMessage, ErrorMessage, Responses
 from recipeasy.api.recipe_fields import ExpectedRevision
 from recipeasy.api.recipe_requests import RecipeCreate, RecipeReplace
 from recipeasy.api.recipe_responses import (
@@ -122,7 +122,7 @@ def set_recipe_region(
 
 
 # A delete that names what it was asked about: its 409 is that, or a recipe still in use.
-DELETION_CONFLICT = {
+DELETION_CONFLICT: Responses = {
     409: {
         'model': CodedMessage | ErrorMessage,
         'description': '`deletion_changed` (it would not delete what `expected_fingerprint` was read for), or in use',

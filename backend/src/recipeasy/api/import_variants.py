@@ -9,7 +9,7 @@ saves a base import and several of its variations at once, all or none (#290). O
 """
 
 from collections.abc import Callable, Mapping, Sequence
-from typing import Literal
+from typing import Literal, TypedDict
 
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
@@ -41,8 +41,15 @@ CREATE_TAGS = (
     'variant, stored with it if no tag has that name. 422 for a name the draft has no tag of'
 )
 
+
+class _AsStored(TypedDict):
+    """The route options spread into each variant route (typed, so each one is checked against FastAPI's)."""
+
+    response_model_exclude_unset: bool
+
+
 # Each response holds only the fields an operation was given, so an explicit null stays distinct from "not given".
-_AS_STORED = {'response_model_exclude_unset': True}
+_AS_STORED: _AsStored = {'response_model_exclude_unset': True}
 
 
 class LinePairIn(BaseModel):

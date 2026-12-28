@@ -36,7 +36,7 @@ paths), beside the Ubuntu `test` job; it is not required until it has run green 
 2. **Branch.** `issue-<N>-<slug>` off an up-to-date `main` (e.g. `issue-12-unit-conversion`) —
    or off the parent PR's branch when stacking. No issue → a short descriptive name
    (`chore-bump-deps`).
-3. **Build it TDD.** Failing test → implementation → refactor. Run `uv run pytest` (in `backend/`), ruff,
+3. **Build it TDD.** Failing test → implementation → refactor. Run `uv run pytest` (in `backend/`), ruff, `uv run pyright`,
    the `web/` checks if the front end or an endpoint changed (`npm test`, `npm run lint`, `npm run
    typecheck`, `npm run format:check`, `npm run build`, `npm run api`), the browser tests if a flow through the
    screen may have changed (`e2e/`, see *Commands* in [`CLAUDE.md`](../../CLAUDE.md)), and

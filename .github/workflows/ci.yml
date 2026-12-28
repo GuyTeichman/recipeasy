@@ -35,12 +35,16 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv sync --locked
       # Every pre-commit hook (ruff check + format, whitespace, large files) over all files, so a
-      # commit made without the local hook still fails here. The two data/secret hooks run in `secrets`.
+      # commit made without the local hook still fails here. The two data/secret hooks run in `secrets`, and pyright
+      # in its own step below, so its errors and its time show apart.
       - name: pre-commit hooks
         working-directory: .
         run: uvx pre-commit@4.7.0 run --all-files --show-diff-on-failure
         env:
-          SKIP: gitleaks,forbid-private-data
+          SKIP: gitleaks,forbid-private-data,pyright
+      # The type checker (#372): strict on recipeasy.domain, basic on the rest of src (backend/pyproject.toml).
+      - name: Type check (pyright)
+        run: uv run pyright
       # One worker per core: each worker migrates one database, and every test works on its own copy of it. Coverage is
       # measured for the job summary only (#371): no threshold, so it never fails the job.
       - run: uv run pytest -q -n auto --cov --cov-report=json:coverage.json

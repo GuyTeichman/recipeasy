@@ -13,7 +13,7 @@ from starlette.background import BackgroundTask
 from recipeasy import db
 from recipeasy.api.auth import Owner
 from recipeasy.api.deps import Connection, DataDir
-from recipeasy.api.errors import CONFLICT, ErrorMessage
+from recipeasy.api.errors import CONFLICT, ErrorMessage, Responses
 from recipeasy.services import export, library_import
 
 router = APIRouter(prefix='/api/export', tags=['export'])
@@ -21,9 +21,13 @@ router = APIRouter(prefix='/api/export', tags=['export'])
 # Room for the multipart boundaries and part headers around the file itself.
 _MULTIPART_OVERHEAD = 64 * 1024
 _BINARY = {'schema': {'type': 'string', 'format': 'binary'}}
-_ZIP = {200: {'description': 'The export zip', 'content': {'application/zip': _BINARY}}}
-_MISSING_PHOTO = {500: {'model': ErrorMessage, 'description': 'A photo a recipe refers to has no file in the data dir'}}
-_TOO_LARGE = {413: {'model': ErrorMessage, 'description': 'The file, or its recipeasy.json, is over the limit'}}
+_ZIP: Responses = {200: {'description': 'The export zip', 'content': {'application/zip': _BINARY}}}
+_MISSING_PHOTO: Responses = {
+    500: {'model': ErrorMessage, 'description': 'A photo a recipe refers to has no file in the data dir'}
+}
+_TOO_LARGE: Responses = {
+    413: {'model': ErrorMessage, 'description': 'The file, or its recipeasy.json, is over the limit'}
+}
 
 ExportFile = Annotated[
     UploadFile,

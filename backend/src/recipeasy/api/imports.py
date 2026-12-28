@@ -27,6 +27,7 @@ from recipeasy.api.errors import (
     CodedError,
     CodedMessage,
     ErrorMessage,
+    Responses,
 )
 from recipeasy.api.model_errors import ReaderChoice, ReaderNamed, model_call_errors, reader_for
 from recipeasy.api.recipe_fields import Id
@@ -52,7 +53,7 @@ from recipeasy.domain.ranges import amount_in_brackets, range_low_end
 from recipeasy.domain.recipe import MAX_STEP_PHOTOS
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories import settings as settings_repo
-from recipeasy.repositories.imports import ImportJob, ImportStepPhoto
+from recipeasy.repositories.imports import ImportJob, ImportStepPhoto, ModelOutcome, SourceKind
 from recipeasy.services import import_capture, model_budget, model_extraction, reading_jobs
 from recipeasy.services.import_capture import (  # noqa: F401 - re-exported: the reasons tests and the web read
     NO_RECIPE_DATA,
@@ -74,11 +75,13 @@ _MAX_TEXT_BODY = 6 * imports.MAX_TEXT_CHARS + _MULTIPART_OVERHEAD
 # A stored draft is at most 1 MiB of JSON; escapes and whitespace in the request may make it a few times that.
 _MAX_DRAFT_BODY = 4 * draft_schema.MAX_DRAFT_CHARS
 
-_TOO_MANY = {429: {'model': ErrorMessage, 'description': f'{MAX_URL_IMPORTS} URL imports are already running'}}
-_TOO_LARGE = {413: {'model': ErrorMessage, 'description': 'More bytes than the limit for its kind'}}
-_UNSUPPORTED = {415: {'model': ErrorMessage, 'description': 'Not a PDF, JPEG, PNG or WebP file'}}
+_TOO_MANY: Responses = {
+    429: {'model': ErrorMessage, 'description': f'{MAX_URL_IMPORTS} URL imports are already running'}
+}
+_TOO_LARGE: Responses = {413: {'model': ErrorMessage, 'description': 'More bytes than the limit for its kind'}}
+_UNSUPPORTED: Responses = {415: {'model': ErrorMessage, 'description': 'Not a PDF, JPEG, PNG or WebP file'}}
 _BINARY = {'schema': {'type': 'string', 'format': 'binary'}}
-_SERVED = {
+_SERVED: Responses = {
     200: {
         'description': 'The original: a page or typed text as plain text, a PDF or an image as its own type',
         'content': {
@@ -90,8 +93,6 @@ _SERVED = {
         },
     }
 }
-
-SourceKind = Literal['url', 'file', 'text']
 
 # ---- responses ----
 
@@ -271,7 +272,7 @@ class ImportJobOut(BaseModel):
     extracted_from: str | None = Field(
         description='The import this one was extracted from, when a model found several recipes in one original'
     )
-    model_outcome: Literal['ok', 'invalid_output', 'no_recipe', 'refused', 'truncated'] | None = Field(
+    model_outcome: ModelOutcome | None = Field(
         description='What the last model extraction left; null if a model has not read it'
     )
     model_read_at: str | None = Field(description='When that reading ended; null if a model has not read it')
@@ -451,7 +452,7 @@ class ImportStepPhotosAcceptIn(BaseModel):
 
 
 # A write that names the version of the draft it began from: its 409 is that, or one of the usual conflicts.
-IMPORT_CONFLICT = {
+IMPORT_CONFLICT: Responses = {
     409: {
         'model': CodedMessage | ErrorMessage,
         'description': '`import_changed` (its draft was stored since `updated_at`); `import_reading`: a model is '
@@ -537,7 +538,7 @@ def create_import_from_text(request: Request, conn: Connection, data_dir: DataDi
 
 # ---- model extraction (#45) ----
 
-_EXTRACT_ERRORS = {
+_EXTRACT_ERRORS: Responses = {
     404: {'model': ErrorMessage, 'description': 'No such import'},
     409: {
         'model': CodedMessage | ErrorMessage,
@@ -548,7 +549,7 @@ _EXTRACT_ERRORS = {
     502: {'model': CodedMessage, 'description': '`model_failed`: the reader is not set up; nothing was sent'},
     503: {'model': CodedMessage, 'description': '`extraction_off`'},
 }
-_RETRY_ERRORS = _EXTRACT_ERRORS | {
+_RETRY_ERRORS: Responses = _EXTRACT_ERRORS | {
     409: {
         'model': CodedMessage | ErrorMessage,
         'description': '`not_failed`: the last reading did not fail; else as `POST .../extract`',

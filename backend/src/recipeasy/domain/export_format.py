@@ -23,7 +23,7 @@ import copy
 import re
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, cast
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, model_validator
 
@@ -162,7 +162,7 @@ class IngredientDoc(_Model):
     plural_name: Annotated[Name, Field(max_length=MAX_PLURAL)] | None = None
     aliases: list[Name] = Field(default_factory=list)
     flags: dict[str, Literal['yes', 'no']] = Field(default_factory=dict)  # no entry = unknown
-    item_weights: list[ItemWeightDoc] = Field(default_factory=list)
+    item_weights: list[ItemWeightDoc] = Field(default_factory=list[ItemWeightDoc])
     created_at: Timestamp
     updated_at: Timestamp
 
@@ -237,8 +237,8 @@ class StepDoc(_Model):
     duration_s: Seconds | None = None
     temperature: Finite | None = None
     temperature_unit: Literal['C', 'F'] | None = None
-    inputs: list[StepInputDoc] = Field(default_factory=list)
-    photos: list[StepPhotoDoc] = Field(default_factory=list)
+    inputs: list[StepInputDoc] = Field(default_factory=list[StepInputDoc])
+    photos: list[StepPhotoDoc] = Field(default_factory=list[StepPhotoDoc])
 
 
 class ExtraYieldDoc(_Model):
@@ -257,7 +257,7 @@ class RecipeDoc(_Model):
     yield_label: str | None = None
     # The same batch in other terms (#257), in order. Left out by an export from before them, and by one of a recipe
     # with none: none.
-    extra_yields: list[ExtraYieldDoc] = Field(default_factory=list)
+    extra_yields: list[ExtraYieldDoc] = Field(default_factory=list[ExtraYieldDoc])
     # Other names it is known by (#268), in order. Left out by an export from before them, and by one of a recipe with
     # none: none. Each is checked as a save checks it (`validate_recipe`), and across the library below.
     aliases: list[str] = Field(default_factory=list)
@@ -279,8 +279,8 @@ class RecipeDoc(_Model):
     # At most 2**53, so a client's number still counts it exactly; 2**53 saves are out of reach anyway.
     revision: Annotated[int, Field(ge=1, le=MAX_REVISION)] = 1
     tag_ids: list[Id] = Field(default_factory=list)
-    lines: list[LineDoc] = Field(default_factory=list)
-    steps: list[StepDoc] = Field(default_factory=list)
+    lines: list[LineDoc] = Field(default_factory=list[LineDoc])
+    steps: list[StepDoc] = Field(default_factory=list[StepDoc])
 
 
 class VariantDoc(_Model):
@@ -314,11 +314,11 @@ class ExportDocument(_Model):
     app_version: str
     exported_at: str
     settings: SettingsDoc = Field(default_factory=SettingsDoc)
-    categories: list[CategoryDoc] = Field(default_factory=list)
-    ingredients: list[IngredientDoc] = Field(default_factory=list)
-    tags: list[TagDoc] = Field(default_factory=list)
-    recipes: list[RecipeDoc] = Field(default_factory=list)
-    variants: list[VariantDoc] = Field(default_factory=list)
+    categories: list[CategoryDoc] = Field(default_factory=list[CategoryDoc])
+    ingredients: list[IngredientDoc] = Field(default_factory=list[IngredientDoc])
+    tags: list[TagDoc] = Field(default_factory=list[TagDoc])
+    recipes: list[RecipeDoc] = Field(default_factory=list[RecipeDoc])
+    variants: list[VariantDoc] = Field(default_factory=list[VariantDoc])
     # Every photo a recipe, variant or step refers to, by its name in the archive.
     files: dict[str, FileDoc] = Field(default_factory=dict)
 
@@ -339,6 +339,7 @@ def upgrade(document: Any, *, steps: Mapping[int, Callable[[dict[str, Any]], dic
     """
     if not isinstance(document, dict):
         raise invalid((), 'is not a JSON object, so not a Recipeasy export')
+    document = cast(dict[str, Any], document)  # decoded JSON: an object's keys are strings
     if document.get('format') != FORMAT:
         raise invalid(('format',), f'is not {FORMAT!r}, so this is not a Recipeasy export')
     version = document.get('format_version')
@@ -386,11 +387,12 @@ def _check_text(document: Any) -> None:
             if not _is_text(value):
                 break
         elif isinstance(value, dict):
-            if not all(_is_text(key) for key in value):
+            mapping = cast(dict[str, Any], value)  # decoded JSON: an object's keys are strings
+            if not all(_is_text(key) for key in mapping):
                 break
-            values.extend(value.values())
+            values.extend(mapping.values())
         elif isinstance(value, list):
-            values.extend(value)
+            values.extend(cast(list[Any], value))
     else:
         return
     stack: list[tuple[Any, Loc]] = [(document, ())]
@@ -399,11 +401,11 @@ def _check_text(document: Any) -> None:
         if isinstance(value, str):
             _encodable(value, loc)
         elif isinstance(value, dict):
-            for key, item in value.items():
+            for key, item in cast(dict[str, Any], value).items():
                 _encodable(key, (*loc, key) if _is_text(key) else loc)
                 stack.append((item, (*loc, key)))
         elif isinstance(value, list):
-            stack.extend((item, (*loc, index)) for index, item in enumerate(value))
+            stack.extend((item, (*loc, index)) for index, item in enumerate(cast(list[Any], value)))
 
 
 def _is_text(text: str) -> bool:
@@ -505,7 +507,7 @@ class _Checks:
 
     def _ingredients(self) -> None:
         # Names and aliases share one namespace, as in the catalogue: a lookup must find one ingredient.
-        names = []
+        names: list[tuple[Loc, str]] = []
         for index, ingredient in enumerate(self.doc.ingredients):
             names.append((('ingredients', index, 'name'), ingredient.name))
             names += [(('ingredients', index, 'aliases', a), alias) for a, alias in enumerate(ingredient.aliases)]
@@ -602,7 +604,7 @@ class _Checks:
                 raise invalid((*loc, 'sub_recipe_variant_id'), "is not a variant of the line's sub-recipe")
 
     def _variants(self) -> None:
-        names = Counter()
+        names: Counter[tuple[str, str]] = Counter()
         for index, variant in enumerate(self.doc.variants):
             loc = ('variants', index)
             if variant.base_recipe_id not in self.recipes:
@@ -614,9 +616,10 @@ class _Checks:
             # Line bodies name ingredients and sub-recipes by id, as recipe lines do; a patch cannot keep one that
             # is gone (deleting it is refused while a patch uses it), so the export must hold it.
             for o, op in enumerate(variant.operations):
-                body = op.get('line') if isinstance(op, dict) else None
+                body = cast(dict[str, Any], op).get('line') if isinstance(op, dict) else None
                 if not isinstance(body, dict):
                     continue
+                body = cast(dict[str, Any], body)
                 for field, known, what in (
                     ('ingredient_id', self.ingredients, 'ingredient'),
                     ('sub_recipe_id', self.recipes, 'recipe'),
@@ -671,10 +674,12 @@ class _Checks:
             for op in variant.operations:
                 if not isinstance(op, dict):
                     continue
+                op = cast(dict[str, Any], op)
                 body = op.get('line')
                 # Only ids can be edges; anything else in a patch is for parsing it to refuse.
                 if op.get('op') in ('add_line', 'replace_line') and isinstance(body, dict):
-                    edges[variant.id] += [x for x in (body.get('sub_recipe_id'),) if isinstance(x, str)]
+                    sub_recipe_id = cast(dict[str, Any], body).get('sub_recipe_id')
+                    edges[variant.id] += [x for x in (sub_recipe_id,) if isinstance(x, str)]
                 if op.get('op') == 'switch_sub_variant' and isinstance(op.get('variant_id'), str):
                     edges[variant.id].append(op['variant_id'])
         # Depth-first, iteratively; grey nodes are on the current path, so meeting one again closes a cycle.

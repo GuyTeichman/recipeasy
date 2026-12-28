@@ -244,10 +244,10 @@ def _part_of(
     label, else the part it carries on, else the one a "For the syrup, …" starts."""
     named = [s['steps'][0] for s in links if s['reason'] == NAMED]
     if named:
-        return set().union(*(part.get(j, set()) for j in named))
+        return set[str]().union(*(part.get(j, set()) for j in named))
     for index in mine:
-        if labels[index]:
-            return _names(labels[index])
+        if label := labels[index]:
+            return _names(label)
     carried = [s['steps'][0] for s in links if not s['reason'].startswith('set up')]
     if len(carried) == 1 and part.get(carried[0]):
         return part[carried[0]]
@@ -276,17 +276,17 @@ def _settle_lines(
     """A step's line suggestions settled by order: each choice to the first line unused, a line used whole lowered."""
     suggestions = [s for s in suggestions if s.get('lines')]
     singles = [s['lines'][0] for s in suggestions if len(s['lines']) == 1]
-    groups_here = {labels[index] for index in singles}
+    groups_here: set[str | None] = {labels[index] for index in singles}
     here = set(singles)  # a line this step takes already: a choice settles on another
     kept: list[dict[str, Any]] = []
     for s in suggestions:
         s = dict(s, reason=NAMED if s.get('confidence') == HIGH else LOOSELY)
         if len(s['lines']) > 1:
-            options = [index for index in s['lines'] if index not in used and index not in here]
+            options: list[int] = [index for index in s['lines'] if index not in used and index not in here]
             if not options:
                 kept.append(s | {'confidence': LOW, 'reason': ALL_USED})
                 continue
-            named = [index for index in options if labels[index] and _names(labels[index]) & words]
+            named = [index for index in options for label in (labels[index],) if label and _names(label) & words]
             near = [index for index in options if labels[index] in groups_here]
             picks = named or near or options
             at_name = text.find(s['mention'])

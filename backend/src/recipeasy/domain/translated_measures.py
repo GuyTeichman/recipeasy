@@ -274,7 +274,7 @@ class _Reader:
                     at = single[1]
                 continue
             value, after, may_drop = number
-            unless = _SECOND if after == at + 1 and self._text(at).endswith('שני') else frozenset()
+            unless = _SECOND if after == at + 1 and self._text(at).endswith('שני') else frozenset[str]()
             unit, end = self._unit(after)
             if unit is not None:
                 more, end = self._and_a_part(end)
@@ -299,7 +299,7 @@ class _Reader:
     def _text(self, at: int) -> str:
         return self._tokens[at].text if at < len(self._tokens) else ''
 
-    def _look(self, table: Mapping[str, object], at: int) -> object | None:
+    def _look[T](self, table: Mapping[str, T], at: int) -> T | None:
         """A word in a table, without the letters Hebrew writes on to it: "כשעתיים" is about two hours."""
         word = self._text(at)
         if word in table or self._english:
@@ -322,23 +322,23 @@ class _Reader:
             # "Third" and "שלישי" are the third one, "a third of" an amount, as שליש, "half" and "quarter" are.
             ordinal = token.text in ('שלישי', 'השלישי') or (token.text == 'third' and self._text(at + 1) != 'of')
             if part is not None and whole is None and not ordinal:
-                return part, at + 1, False  # type: ignore[return-value]
+                return part, at + 1, False
             if whole is None:
                 return None
-            value, end = whole, at + 1  # type: ignore[assignment]
+            value, end = whole, at + 1
             may_drop = value == 1 or self._is_both_and(at)
             if 20 <= value < 100:  # twenty-five, עשרים וחמש
                 step = end + (self._text(end) == '-')
                 more = self._look(self._numbers, step)
-                if more is not None and more < 10:  # type: ignore[operator]
-                    value, end = value + more, step + 1  # type: ignore[operator]
+                if more is not None and more < 10:
+                    value, end = value + more, step + 1
             elif 2 < value < 10 and self._text(end) in ('עשר', 'עשרה'):
                 value, end = value + 10, end + 1
         if value.denominator == 1 and token.value is None:
             step = end + (self._text(end) == '-')
             part = self._look(self._parts, step)  # "two thirds", "שלושת רבעי"
             if part is not None and not self._text(step).startswith('ו'):
-                return value * part, step + 1, False  # type: ignore[operator]
+                return value * part, step + 1, False
             if self._text(end) == 'hundred':
                 value, end = value * 100, end + 1
         more, end = self._and_a_part(end)
@@ -416,7 +416,7 @@ class _Reader:
                     return _Measure(Fraction(2), self._units[str(name)]), at + 3  # "a minute or two"
                 more, end = self._and_a_part(at + 1)  # "שעה וחצי"
                 unit_name = self._units.get(str(name)) or _ingredient_unit(str(name))
-                unless = _FINE if name == 'דקה' and not more else frozenset()
+                unless = _FINE if name == 'דקה' and not more else frozenset[str]()
                 return _Measure(1 + more, unit_name, may_drop and not more, unless), end
         return None
 

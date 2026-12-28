@@ -53,12 +53,18 @@ from recipeasy.repositories import variants as variants_repo
 MAX_PROBLEM_CHARS = 1000
 
 
+# What the `import_job` table's CHECK constraints allow (migrations 0014 and 0021), so a row read back is one of these.
+JobStatus = Literal['review', 'saved']
+SourceKind = Literal['url', 'file', 'text']
+ModelOutcome = Literal['ok', 'invalid_output', 'no_recipe', 'refused', 'truncated']
+
+
 @dataclass(frozen=True)
 class Duplicate:
     """Another job with the same original bytes or the same final URL."""
 
     id: str
-    status: str
+    status: JobStatus
     recipe_id: str | None
 
 
@@ -108,8 +114,8 @@ class ImportJob:
     """One import job as stored, its draft read and checked, with the other jobs it duplicates."""
 
     id: str
-    status: str
-    source_kind: str
+    status: JobStatus
+    source_kind: SourceKind
     source_url: str | None
     final_url: str | None
     original_name: str | None
@@ -129,7 +135,7 @@ class ImportJob:
     # The job this one was extracted from, when a model found several recipes in one original (#45): both share it.
     extracted_from: str | None = None
     # What the last model extraction left (#45): ok, invalid_output, no_recipe, refused or truncated; None if none ran.
-    model_outcome: str | None = None
+    model_outcome: ModelOutcome | None = None
     model_extracted_at: str | None = None  # when that was
     # Who read the draft (#462); None if no model did, or one did before this was stored.
     read_by: ReadBy | None = None
@@ -147,7 +153,7 @@ class JobSummary:
     """A job in review as the list shows it: a title from its draft, else its file name, else its site."""
 
     id: str
-    source_kind: str
+    source_kind: SourceKind
     title: str | None
     created_at: str
     duplicates: int  # other jobs with the same original bytes or the same final URL, saved ones too
@@ -157,7 +163,7 @@ class JobSummary:
 def create_job(
     conn: sqlite3.Connection,
     *,
-    source_kind: str,
+    source_kind: SourceKind,
     original_path: str,
     media_type: str,
     size_bytes: int,
