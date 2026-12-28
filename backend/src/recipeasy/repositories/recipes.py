@@ -48,6 +48,7 @@ from recipeasy.repositories import (
 from recipeasy.repositories.lines import normalised_columns
 from recipeasy.repositories.sub_recipe_amounts import (
     Yields,
+    check_switched_lines_read_the_same,
     check_yield_still_serves_users,
     extra_yields_of,
     variant_meta,
@@ -187,6 +188,7 @@ def update_recipe(
                 raise InvalidFieldError(('title',), message) from exc
             raise
         check_yield_still_serves_users(conn, recipe)
+        check_switched_lines_read_the_same(conn, recipe)
         recipe_checks.check_variants_keep_their_yields(conn, recipe)
         assignments = ', '.join(f'{column} = ?' for column in _WRITABLE)
         conn.execute(f'UPDATE recipe SET {assignments}, {STAMP} WHERE id = ?', (*_recipe_values(recipe), recipe.id))

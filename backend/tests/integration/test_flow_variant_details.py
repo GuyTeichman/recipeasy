@@ -372,3 +372,11 @@ def test_one_batch_switched_to_a_variant_making_two_batches_is_half_saved_and_im
     )
     assert refused['detail'].startswith("variant 'Big' of 'Invented batch trifle' takes an amount of variant 'Double'")
     assert factors(client) == [0.5, 0.5]
+
+    # Nor may the trifle's own line be retyped "1 x": stored the same, but Big's switched line would take a whole one.
+    trifle_path = f'/api/recipes/{trifle["id"]}'
+    current = get(client, trifle_path)
+    current['lines'][0]['quantity_text'] = '1 x'
+    refused = put(client, trifle_path, replace_body(current), status=409)
+    assert refused['detail'].startswith("variant 'Big' of 'Invented batch trifle' switches the line '1 batch'")
+    assert factors(client) == [0.5, 0.5]

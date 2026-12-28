@@ -375,6 +375,8 @@ class _Reread:
 
     user: _AmountUser
     wholes: tuple[_Whole, _Whole] | None = None
+    # Read another way because a patch's typed multiple is read by its word at one side only (`_unit_of`).
+    by_word: bool = False
 
 
 def _reread(users: list[_AmountUser], old: Yield, new: Yield, *, weight_set_or_cleared: bool = False) -> list[_Reread]:
@@ -425,7 +427,7 @@ def _reread(users: list[_AmountUser], old: Yield, new: Yield, *, weight_set_or_c
         if math.isclose(before, after, rel_tol=SAME_WEIGHT if crosses else 1e-9):
             return None
         if sources == (_BY_YIELD, _BY_YIELD):
-            return _Reread(user)
+            return _Reread(user, by_word=unit_before != unit_after)
         whole_before, whole_after = (1 / sub_recipe_factor(1, 'g', **y) for y in (yields_before, yields_after))
         return _Reread(user, (_Whole(whole_before, sources[0]), _Whole(whole_after, sources[1])))
 
@@ -492,10 +494,15 @@ def _refuse_changes(
         name, kept = with_weight(float(before))
         if not _stranded(users, title, old, kept) and not reread_under(kept):
             change = f'. A {name} of {before} g keeps the amounts; or change {which} first'
-    raise InUseError(
-        f'{", ".join(names)} {takes} an amount of {what} {why}{change} (a multiple, unit "x", works with any yield)'
-        f'{hint}'
-    )
+    # A multiple works with any yield, but "1 batch" is a multiple only until it is read by its word: then the amount
+    # must be typed so that it reads the same either way.
+    tip = '(a multiple, unit "x", works with any yield)'
+    if (word := next((one.user.word for one in reread if one.by_word), None)) is not None:
+        tip = (
+            f'(a typed "{word}" is read against a variant\'s own yield unit: give the amount in the patch as a '
+            f'multiple, such as "1 x", or as a share, such as "½ {word}")'
+        )
+    raise InUseError(f'{", ".join(names)} {takes} an amount of {what} {why}{change} {tip}{hint}')
 
 
 def check_yield_still_serves_users(conn: sqlite3.Connection, recipe: Recipe) -> None:
@@ -644,6 +651,74 @@ def check_variant_yields_still_serve_users(
         with_weight=with_weight,
         reread_under=reread_under,
     )
+
+
+def check_switched_lines_read_the_same(conn: sqlite3.Connection, recipe: Recipe) -> None:
+    """Refuse an edit of a recipe's line text that changes what a patch switching that line takes, though its amount
+    as stored does not change (#287 review).
+
+    A recipe's line is settled when saved, but a patch switching it to a variant with its own yield unit reads a
+    multiple's typed word against that unit (`_unit_of`): retyping "1 x" as "1 batch" (still a multiple of a recipe
+    making cakes) would make the switched line half of a variant making 2 batches. Refused where the reading there,
+    a multiple or a share, changes while the stored unit stays; InUseError names the patch. A changed unit, or another
+    sub-recipe, is a new amount the patch takes as it is, as any change of the line's number is.
+    """
+    stored = {
+        row['id']: row
+        for row in conn.execute(
+            'SELECT id, quantity_text, unit, sub_recipe_id FROM ingredient_line '
+            'WHERE recipe_id = ? AND sub_recipe_id IS NOT NULL',
+            (recipe.id,),
+        )
+    }
+    retyped = {
+        line.id: (stored[line.id], line)
+        for line in recipe.lines
+        if line.id in stored
+        and stored[line.id]['sub_recipe_id'] == line.sub_recipe_id
+        and stored[line.id]['unit'] == line.unit
+        and stored[line.id]['quantity_text'] != line.quantity_text
+    }
+    if not retyped:
+        return
+    refused: list[str] = []
+    word = None  # the typed word read as a share, on one side or the other
+    for patch in patch_uses.stored_patches(conn, retyped):
+        _refuse_unread(patch, retyped, f'recipe {recipe.title!r}')
+        for line_id, switch in patch_lines(conn, patch.operations).switched.items():
+            if line_id not in retyped or switch.variant_id is None:
+                continue
+            row, line = retyped[line_id]
+            target = conn.execute(
+                'SELECT v.name, v.base_recipe_id, r.title FROM variant v JOIN recipe r ON r.id = v.base_recipe_id '
+                'WHERE v.id = ?',
+                (switch.variant_id,),
+            ).fetchone()
+            meta = variant_meta(conn, switch.variant_id)
+            if target is None or target['base_recipe_id'] != line.sub_recipe_id or 'yield_unit' not in meta:
+                continue  # a stale switch, or a variant whose yield unit is the base's: read as stored
+            unit = meta['yield_unit']
+            before = share_unit(row['unit'], row['quantity_text'], unit)
+            after = share_unit(line.unit, line.quantity_text, unit)
+            if (before == row['unit']) == (after == line.unit):
+                continue  # a multiple, or a share of the yield, either way ("1 batch" and "1 batches")
+            word = after if before == row['unit'] else before
+            made = f'{meta["yield_quantity"]:g} {unit}' if meta.get('yield_quantity') is not None else unit
+            refused.append(
+                f'{_in_variant(patch)} switches the line {row["quantity_text"]!r} to variant {target["name"]!r} of '
+                f'{target["title"]!r}, making {made}: there {_reading(row["quantity_text"], before, row["unit"])}, '
+                f'and {_reading(line.quantity_text, after, row["unit"])}'
+            )
+    if refused:
+        raise InUseError(
+            f'{"; ".join(refused)}. Keep the text, or have the patch replace the line with its own amount (a '
+            f'multiple, such as "1 x", or a share, such as "½ {word}")'
+        )
+
+
+def _reading(text: str | None, read: str | None, stored_unit: str | None) -> str:
+    """What `text` is when read as `read`: the stored multiple, or a share of the variant's yield."""
+    return f'{text!r} is {"a multiple of it" if read == stored_unit else "a share of its yield"}'
 
 
 def check_switch_amount(

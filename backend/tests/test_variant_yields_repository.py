@@ -454,8 +454,15 @@ def test_a_variant_taking_the_base_yield_as_its_own_is_refused_where_a_switched_
     # Tagged taking 2 batches as its own yield makes the same yields, but a patch's "1 batch" switched to a variant
     # with its own yield unit is read by its word: half of Tagged. Refused, naming Plain, as a yield change is.
     own = CUPCAKES | {'yield_quantity': 2, 'yield_unit': 'batches'}
-    with pytest.raises(InUseError, match="variant 'Plain' of 'Trifle' takes an amount of variant 'Tagged'.*new yield"):
+    with pytest.raises(
+        InUseError, match="variant 'Plain' of 'Trifle' takes an amount of variant 'Tagged'.*new yield"
+    ) as refused:
         repo.update_variant(conn, replace(tagged, operations=ops({'op': 'set_meta', 'complexity': 2}, own)))
+    # The word, not the yield, makes the difference: the hint says how to type the amount instead.
+    assert str(refused.value).endswith(
+        '(a typed "batch" is read against a variant\'s own yield unit: give the amount in the patch as a multiple, '
+        'such as "1 x", or as a share, such as "½ batch")'
+    )
     assert node_factor(conn, trifle.id, plain.id) == 1
     # The stored line choosing Tagged is no reason to refuse: it was saved as a multiple, and reads so whatever the
     # variant's yields. Once Plain no longer switches the line, the edit is taken and Direct still takes one sponge.
@@ -542,3 +549,64 @@ def test_a_line_the_patch_adds_switches_and_removes_asks_for_nothing(conn):
         conn, replace(cupcakes, operations=ops(CUPCAKES | {'yield_quantity': 2, 'yield_unit': 'layers'}))
     )
     assert node_factor(conn, tower.id, switched.id) == 1  # the tower's own 1 x sponge
+
+
+def retyped(conn, recipe_id, text):
+    """The recipe saved with its one line's text retyped, its number and unit as the cook sent them."""
+    recipe = recipe_repo.get_recipe(conn, recipe_id)
+    (line,) = recipe.lines
+    return recipe_repo.update_recipe(conn, replace(recipe, lines=(replace(line, quantity_text=text),)), minted_ids=())
+
+
+def switched_trifle(conn, text, target):
+    """Trifle with one line of `text` of the 1-cake sponge (stored as a multiple), and Big switching it to `target`."""
+    base_id = conn.execute('SELECT base_recipe_id FROM variant WHERE id = ?', (target.id,)).fetchone()[0]
+    line = replace(line_of(base_id, 1, 'x'), quantity_text=text)
+    trifle = create_with_line(conn, 'Trifle', line)
+    assert stored_line(conn, trifle.id).unit == 'x'
+    big = variant(conn, trifle, 'Big', {'op': 'switch_sub_variant', 'line_id': line.id, 'variant_id': target.id})
+    return trifle, big
+
+
+def test_retyping_a_switched_line_as_one_batch_is_refused_where_the_patch_would_take_half(conn):
+    # Of the 1-cake sponge, "1 x" and "1 batch" are both one whole sponge, stored the same. Big switches the line to
+    # Double (2 batches of its own), where "1 batch" would be a share: half. Refused, naming Big; nothing changes.
+    doubled = double(conn, one_cake_sponge(conn))
+    trifle, big = switched_trifle(conn, '1 x', doubled)
+    assert node_factor(conn, trifle.id, big.id) == 1
+    with pytest.raises(InUseError) as refused:
+        retyped(conn, trifle.id, '1 batch')
+    assert str(refused.value) == (
+        "variant 'Big' of 'Trifle' switches the line '1 x' to variant 'Double' of 'Vanilla sponge', making 2 batches: "
+        "there '1 x' is a multiple of it, and '1 batch' is a share of its yield. Keep the text, or have the patch "
+        'replace the line with its own amount (a multiple, such as "1 x", or a share, such as "½ batch")'
+    )
+    assert stored_line(conn, trifle.id).quantity_text == '1 x'
+    assert node_factor(conn, trifle.id, big.id) == 1
+
+
+def test_retyping_a_switched_one_batch_as_one_x_is_refused_where_the_patch_would_take_twice_as_much(conn):
+    doubled = double(conn, one_cake_sponge(conn))
+    trifle, big = switched_trifle(conn, '1 batch', doubled)
+    assert node_factor(conn, trifle.id, big.id) == pytest.approx(1 / 2)
+    with pytest.raises(InUseError, match="variant 'Big' of 'Trifle' switches the line '1 batch'.*'1 x' is a multiple"):
+        retyped(conn, trifle.id, '1 x')
+    assert node_factor(conn, trifle.id, big.id) == pytest.approx(1 / 2)
+
+
+def test_retyping_a_switched_line_that_reads_the_same_is_taken(conn):
+    # "1 batch" to "1 batches" is still Double's yield unit (half), "1 x" to "1" still a multiple (one whole); and a
+    # variant setting no yield unit of its own reads the line as stored, whatever its text.
+    base = one_cake_sponge(conn)
+    doubled = double(conn, base)
+    trifle, big = switched_trifle(conn, '1 batch', doubled)
+    retyped(conn, trifle.id, '1 batches')
+    assert node_factor(conn, trifle.id, big.id) == pytest.approx(1 / 2)
+    tower, tall = switched_trifle(conn, '1 x', doubled)
+    retyped(conn, tower.id, '1')
+    assert node_factor(conn, tower.id, tall.id) == 1
+    tagged = variant(conn, base, 'Tagged', {'op': 'set_meta', 'complexity': 2})
+    plain, kept = switched_trifle(conn, '1 x', tagged)
+    retyped(conn, plain.id, '1 batch')
+    assert stored_line(conn, plain.id).quantity_text == '1 batch'
+    assert node_factor(conn, plain.id, kept.id) == 1
