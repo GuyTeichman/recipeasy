@@ -47,6 +47,10 @@
 }
 
 .description-offer .button {
+  /* A long label wraps within the column at large text (#496), breaking a word if it must, never widening it. */
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   border-style: dashed;
 }
 
