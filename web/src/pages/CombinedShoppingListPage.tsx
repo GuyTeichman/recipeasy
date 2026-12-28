@@ -149,8 +149,13 @@ export function CombinedShoppingListPage() {
   useEffect(() => {
     if (at !== 'mine' && at !== 'change') return;
     // Its history entry is marked with my list as it shows it; the address stays as it is.
+    // Known limit: a first visit drawn as a transition, with a change made before this runs, leaves
+    // that first entry unmarked, so Back to it reads as a link or as elsewhere. Accepted: marking it
+    // would lose the newer change, and nothing draws a first visit that way today.
     const marked =
       at === 'mine' ? myMark() : changeList(chosenFromParams(new URLSearchParams(key)));
+    // The list is still remembered on purpose, so Back steps through this change as through any
+    // other; only marking the address, which would replace the newer change's, is skipped.
     if (changes.current !== drawnAfter.current) return;
     void navigate({ search }, { replace: true, state: marked });
   }, [at, key, search, navigate]);

@@ -18,6 +18,8 @@ import { justAfter } from '../test/justAfter';
 import { renderApp } from '../test/render';
 
 // While set, the page's changes are drawn as ordinary transitions, as when `flushSync` is not honoured (#550).
+// Dropping `flushSync` from `useSearchParams`' setter is what reaches the race in the #550 test: if the page
+// moves its changes to `navigate()`, move this with it, or that test stops testing anything.
 let changesAsTransitions = false;
 vi.mock('react-router', async (original) => {
   const router = await original<typeof import('react-router')>();
