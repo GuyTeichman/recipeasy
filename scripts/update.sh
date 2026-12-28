@@ -444,6 +444,21 @@ main() {
         return 1
     fi
 
+    # Going back with that backup restores it, and a restore puts its copy beside the data dir first (#562): an older Pi
+    # setup left that folder root's. Said now, while it is only a warning, not once a way back is needed.
+    if [ -n "$snapshot" ] && [ -n "$data_dir" ]; then
+        local holder
+        holder=$(dirname -- "$data_dir")
+        if [ -d "$holder" ] && [ ! -w "$holder" ]; then
+            {
+                echo "WARNING: $holder, which holds the data dir, is not yours to write to, so going back with the backup"
+                echo "WARNING: would fail: a restore puts its copy there first. Put it right before you need it:"
+                printf 'WARNING:   sudo chown %q %q\n' "$(id -un)" "$holder"
+                echo "WARNING: or move the data dir to a folder of its own (\"Setting up the Raspberry Pi\" in docs/deploy.md)."
+            } >&2
+        fi
+    fi
+
     doing="stopping the $service service"
     stage=stopping
     # Off while updating, so a restart of the host halfway does not start a mix of two versions.
