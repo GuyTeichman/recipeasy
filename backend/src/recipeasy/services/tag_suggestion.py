@@ -107,7 +107,7 @@ def estimate(conn: sqlite3.Connection, extractor: Extractor | None, budget: mode
     for recipes in tagging.batches(untagged, titles):
         likely = None
         if extractor is not None and not extractor.local:
-            paid: PaidExtractor = extractor  # type: ignore[assignment]
+            paid: PaidExtractor = extractor  # pyright: ignore[reportAssignmentType]  # not local, so paid: the one other kind
             tokens = _likely_input_tokens(tagging.document_for(recipes, vocabulary, titles))
             likely = cost_microusd(paid.price, tokens, tagging.typical_output_tokens(len(recipes)))
             if not batches:
@@ -145,7 +145,10 @@ def suggest(
             raise NoTypeTagsError('there are no type tags to suggest from; add some first')
         document = tagging.document_for(recipes, vocabulary, titles)
         extractor.check(document)
-        tokens = None if extractor.local else extractor.count_input_tokens(document)  # type: ignore[attr-defined]
+        tokens: int | None = None
+        if not extractor.local:
+            paid: PaidExtractor = extractor  # pyright: ignore[reportAssignmentType]  # not local, so paid: the one other kind
+            tokens = paid.count_input_tokens(document)
 
         def read(reply: ModelReply) -> tuple[list[tuple[str, ...]], Outcome]:
             if reply.stop == 'refusal':

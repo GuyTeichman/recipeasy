@@ -10,7 +10,7 @@ import {
 } from './draft';
 import { ExtraYieldRows } from './ExtraYieldRows';
 import { type FormTools, inputId } from './formTools';
-import type { RecipeFormProps } from './RecipeForm';
+import type { DescriptionOffer, RecipeFormProps } from './RecipeForm';
 import { RECIPE_FIELDS, type RecipePath } from './fields';
 import { RegionPicker } from './RegionPicker';
 import { TextField } from './TextField';
@@ -59,6 +59,59 @@ function MoreDetails({
   );
 }
 
+/**
+ * The article's introduction an import read (#311), offered beside the description, never put in by
+ * itself. While it is the description, the recipe data's own is offered back, and so is what the
+ * description was just before, if that was something else (the cook's own words).
+ */
+function DescriptionChoices({
+  description,
+  offer,
+  onUse,
+}: {
+  description: string;
+  offer: DescriptionOffer | null | undefined;
+  onUse: (description: string) => void;
+}) {
+  // What the description was when the introduction replaced it; null until then.
+  const [before, setBefore] = useState<string | null>(null);
+  const introduction = offer?.introduction?.trim() ?? '';
+  if (introduction === '') return null;
+  if (description.trim() !== introduction) {
+    return (
+      <div className="description-offer">
+        <button
+          type="button"
+          className="button"
+          onClick={() => {
+            setBefore(description);
+            onUse(introduction);
+          }}
+        >
+          Use the article’s introduction
+        </button>
+      </div>
+    );
+  }
+  const data = offer?.description?.trim() ?? '';
+  const had = before?.trim() ?? '';
+  const choices: [string, string][] = [];
+  if (data !== '' && data !== introduction)
+    choices.push(['Use the recipe data’s description', data]);
+  if (had !== '' && had !== introduction && had !== data)
+    choices.push(['Use the description you had', before ?? '']);
+  if (choices.length === 0) return null;
+  return (
+    <div className="description-offer">
+      {choices.map(([label, text]) => (
+        <button key={label} type="button" className="button" onClick={() => onUse(text)}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** The recipe itself: its names, what it makes, how long it takes, whom it serves and its region. */
 export function DetailsSection({
   form,
@@ -67,12 +120,13 @@ export function DetailsSection({
   note,
   takenNames,
   aliasSuggestions,
+  descriptionOffer,
 }: {
   form: FormTools;
   /** The draft the form started from, whose region picking it again brings back. */
   initial: RecipeDraft;
   note: ReactNode;
-} & Pick<RecipeFormProps, 'units' | 'takenNames' | 'aliasSuggestions'>) {
+} & Pick<RecipeFormProps, 'units' | 'takenNames' | 'aliasSuggestions' | 'descriptionOffer'>) {
   const { draft, errors, update, focusNext, field, describedBy, noteFor, noted, errorFor } = form;
   const filled = FOLDED.some((path) => draft[RECIPE_FIELDS[path].prop].trim() !== '');
   const weighNudge = wantsMeasuredWeight(draft, units);
@@ -121,6 +175,11 @@ export function DetailsSection({
           onChange={(event) => update({ ...draft, description: event.target.value }, 'description')}
         />
         {errorFor('description')}
+        <DescriptionChoices
+          description={draft.description}
+          offer={descriptionOffer}
+          onUse={(description) => update({ ...draft, description }, 'description')}
+        />
       </div>
       <div className="field-row">
         <TextField

@@ -76,6 +76,8 @@ def failure_of(exc: BaseException) -> tuple[str, str]:
             return 'not_found', message
         case ConflictError():
             return 'conflict', message
+        case _:
+            pass  # one no request answers in its own words: logged and answered below
     log.error('a reading failed', exc_info=exc)
     return 'failed', FAILED_TEXT
 

@@ -87,8 +87,8 @@ MAX_IMAGES_KEPT = 4
 class PdfReads:
     """What the PDF worker has read of one import, so several boxes on a page or image cost one run."""
 
-    pages: dict[int, pdf_pages.PageImages | None] = field(default_factory=dict)
-    images: dict[tuple[int, int], bytes | None] = field(default_factory=dict)
+    pages: dict[int, pdf_pages.PageImages | None] = field(default_factory=dict[int, pdf_pages.PageImages | None])
+    images: dict[tuple[int, int], bytes | None] = field(default_factory=dict[tuple[int, int], bytes | None])
 
 
 def from_pdf(original: bytes, box: PhotoBox, work_dir: Path, read: PdfReads | None = None) -> photos.PreparedPhoto:
@@ -173,7 +173,7 @@ def step_photos_from_page(
         wait(fetches, timeout=STEP_PHOTOS_S)
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
-    found = []
+    found: list[tuple[int, photos.PreparedPhoto, bool]] = []
     for (step, _), fetching in zip(wanted, fetches, strict=True):
         if fetching.cancelled() or not fetching.done():
             log.info('a photo of step %d was not fetched in time', step + 1)

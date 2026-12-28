@@ -189,7 +189,7 @@ def sweep(data_dir: Path, *, grace_s: float = SWEEP_GRACE_S) -> list[str]:
     if not folder.is_dir():
         return []
     cutoff = time.time() - grace_s
-    removed = []
+    removed: list[str] = []
     for path in folder.iterdir():
         if not (_EXPORT_NAME.fullmatch(path.name) or _TEMP_NAME.fullmatch(path.name)):
             continue
