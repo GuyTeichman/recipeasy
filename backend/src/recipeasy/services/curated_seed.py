@@ -18,7 +18,7 @@ from types import MappingProxyType
 from recipeasy import db
 from recipeasy.curated_catalogue import CATEGORIES, INGREDIENTS, SEEDED_EARLIER, CuratedIngredient
 from recipeasy.domain.names import name_key
-from recipeasy.repositories import resolved
+from recipeasy.repositories import library_writes
 
 __all__ = ['MIGRATION', 'Ambiguous', 'Fill', 'Plan', 'apply_fills', 'fillable', 'plan_fills', 'seed_curated']
 
@@ -85,7 +85,9 @@ def seed_curated(conn: sqlite3.Connection) -> None:
     - A missing one is added only if 0026 adds it (not an earlier seed the cook deleted) and none of its names is
       taken; otherwise it is skipped whole, never merged into the cook's entry.
     """
-    with db.transaction(conn):  # one transaction (a savepoint inside the import's): all of it, or none
+    # One library write (a savepoint inside the import's): all of it, or none. It fills flags of stored ingredients.
+    with library_writes.library_write(conn) as write:
+        write.everything()
         _seed(conn)
 
 
@@ -187,9 +189,10 @@ def plan_fills(conn: sqlite3.Connection) -> Plan:
 
 
 def apply_fills(conn: sqlite3.Connection, fills: Sequence[Fill] | Iterable[Fill]) -> int:
-    """Record the planned flags where still unknown, in one transaction, and rebuild the derived tags; rows written."""
+    """Record the planned flags where still unknown, in one library write, rebuilding the derived tags; rows written."""
     written = 0
-    with db.transaction(conn):
+    with library_writes.library_write(conn) as write:
+        write.everything()
         for fill in fills:
             # Checked again against what is recorded now: the cook may have saved the ingredient since the plan.
             still = fillable(_recorded(conn, fill.ingredient_id), fill.flags)
@@ -200,5 +203,4 @@ def apply_fills(conn: sqlite3.Connection, fills: Sequence[Fill] | Iterable[Fill]
                     (fill.ingredient_id,),
                 )
             written += count
-        resolved.rebuild_all(conn)
     return written

@@ -13,7 +13,7 @@ from helpers import new_id
 
 from recipeasy import db
 from recipeasy.domain.catalogue import Ingredient, ItemSize, ItemWeight
-from recipeasy.domain.errors import InUseError, NotFoundError
+from recipeasy.domain.errors import InUseError, InvalidFieldError, NotFoundError
 from recipeasy.domain.patch import (
     AddLine,
     RemoveStep,
@@ -142,11 +142,13 @@ def test_removing_a_targeted_line_and_step_marks_the_variant_needs_review_with_t
 
 
 def test_a_variant_whose_targets_survive_the_base_edit_stays_ok(conn, sponge):
-    other_base = Recipe(id=new_id(), title='Shortbread', lines=(grams(100, sponge.oil),))
-    other_base = recipe_repo.create_recipe(conn, other_base, minted_ids={other_base.lines[0].id})
-    elsewhere = create_variant(
-        conn, other_base, 'Gone', (RemoveStep(op='remove_step', step_id=new_id()),)
-    )  # stale from the start; another recipe's edit must not touch it
+    bake = Step(id=new_id(), position=0, text='Bake until pale.')
+    other_base = Recipe(id=new_id(), title='Shortbread', lines=(grams(100, sponge.oil),), steps=(bake,))
+    other_base = recipe_repo.create_recipe(conn, other_base, minted_ids={other_base.lines[0].id, bake.id})
+    elsewhere = create_variant(conn, other_base, 'Gone', (RemoveStep(op='remove_step', step_id=bake.id),))
+    # Its own base loses the step it removes: stale, and another recipe's edit must not touch it.
+    recipe_repo.update_recipe(conn, replace(other_base, steps=()), minted_ids=())
+    assert variant_repo.get_variant(conn, elsewhere.id).status == 'needs_review'
     backdate(conn, sponge.less_sugar)
     before = variant_repo.get_variant(conn, sponge.less_sugar.id)
     drop_butter_and_creaming(conn, sponge)
@@ -201,15 +203,25 @@ def test_a_saved_status_comes_from_the_patch_not_the_caller(conn, sponge):
     assert variant_repo.update_variant(conn, replace(clean, status='needs_review')).status == 'ok'
 
 
-def test_a_new_variant_targeting_what_the_base_lacks_needs_review_at_once(conn, sponge):
-    gone = new_id()
-    remove = RemoveStep(op='remove_step', step_id=gone)
-    created = variant_repo.create_variant(
-        conn,
-        Variant(id=new_id(), base_recipe_id=sponge.recipe.id, name='Odd', operations=(remove,), status='ok'),
-    )
-    assert created.status == 'needs_review'
-    assert variant_review.get_review(conn, created.id).broken == (StaleOperation(0, remove, gone, StaleReason.MISSING),)
+def test_a_new_variant_targeting_what_the_base_lacks_is_refused_by_the_save_itself(conn, sponge):
+    # The repository's own save refuses it (#366), not only the routes calling it: nothing is stored.
+    remove = RemoveStep(op='remove_step', step_id=new_id())
+    with pytest.raises(InvalidFieldError) as error:
+        variant_repo.create_variant(
+            conn,
+            Variant(id=new_id(), base_recipe_id=sponge.recipe.id, name='Odd', operations=(remove,), status='ok'),
+        )
+    assert error.value.loc == ('operations', 0, 'step_id')
+    assert [v.name for v in variant_repo.list_variants(conn, sponge.recipe.id)] == ['Less sugar', 'Oil']
+
+
+def test_an_update_newly_breaking_an_operation_is_refused_by_the_save_itself(conn, sponge):
+    before = variant_repo.get_variant(conn, sponge.less_sugar.id)
+    remove = RemoveStep(op='remove_step', step_id=new_id())
+    with pytest.raises(InvalidFieldError) as error:
+        variant_repo.update_variant(conn, replace(before, operations=(*before.operations, remove)))
+    assert error.value.loc == ('operations', 1, 'step_id')
+    assert variant_repo.get_variant(conn, sponge.less_sugar.id) == before
 
 
 def test_the_review_of_an_unknown_variant_is_not_found(conn):

@@ -15,10 +15,7 @@ describe('RecipePhotoButton', () => {
 
     fireEvent.click(thumbnail());
     const dialog = screen.getByRole('dialog', { name: 'Photo of Rye crackers' });
-    expect(within(dialog).getByRole('img', { name: 'Photo of Rye crackers' })).toHaveAttribute(
-      'src',
-      URL,
-    );
+    expect(within(dialog).getByRole('img', { name: 'Rye crackers' })).toHaveAttribute('src', URL);
     const close = within(dialog).getByRole('button', { name: 'Close' });
     expect(close).toHaveFocus();
     // Focus stays inside.

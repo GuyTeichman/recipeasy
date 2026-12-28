@@ -102,6 +102,8 @@ export function ScalePicker({ scale, ...props }: ScaleControlProps & { scale: Sc
         <span className="picker-value">{label}</span>
       </MenuButton>
       {open && (
+        // The keys of the fields inside, caught as they bubble up: the group only listens.
+        // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
         <div
           className="scale-panel"
           role="group"

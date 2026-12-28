@@ -172,6 +172,54 @@ def test_tabbing_down_a_long_list_keeps_the_focus_above_the_tab_bar(page: Page, 
     assert seen > 20  # well past the first screen
 
 
+def test_the_keyboard_keeps_its_place_while_the_shopping_list_loads_and_changes(page: Page, server):
+    """A cook who tabs before the list has come keeps their place when it comes, again when they choose a variant and
+    the list is asked for anew, and when they remove a recipe (#530): the variant's select, and the rows after a
+    removed one, used to be drawn anew, and the focus fell to the page."""
+    recipe = long_recipe(server.api)
+    other = server.api.post('/api/recipes', json={'title': 'Invented oat bars'})
+    assert other.status_code == 201, other.text
+    variant = server.api.post(f'/api/recipes/{recipe}/variants', json={'name': 'Invented seeded loaf'}).json()['id']
+    held = []
+    # The service worker may send it, so the context's route, not the page's.
+    page.context.route('**/api/shopping-list', held.append)
+    page.goto(f'{server.url}/shopping-list?r={recipe}&r={other.json()["id"]}')
+    expect(page.get_by_text('Loading shopping list…')).to_be_visible()
+    page.get_by_role('link', name='All recipes').focus()
+    page.keyboard.press('Tab')
+    expect(page.get_by_text('Recipes, scales and units')).to_be_focused()
+    page.keyboard.press('Enter')  # the settings open
+    select = page.get_by_label('Variant of Invented pantry loaf')
+    expect(select).to_be_visible()
+    select.focus()
+    # The very element: one drawn in its place would be focusable too, but the cook's place would be lost.
+    focused = select.element_handle()
+    has_the_focus = 'e => e.isConnected && document.activeElement === e'
+
+    held[0].continue_()
+    page.context.unroute('**/api/shopping-list')
+    wait_for_the_whole_list(page)
+    assert page.evaluate(has_the_focus, focused)
+
+    select.select_option(variant)
+    page.wait_for_load_state('networkidle')
+    expect(page.locator('.chosen-recipe').first.get_by_role('link')).to_contain_text('Invented seeded loaf')
+    assert page.evaluate(has_the_focus, focused)
+    page.keyboard.press('Tab')  # on from the select, not from the top of the page
+    expect(page.get_by_text(re.compile(r'^Scale: ')).first).to_be_focused()
+
+    # Removing the loaf leaves the keyboard on the bars' Remove, in the bars' own row; removing them, on adding one.
+    bars = page.locator('.chosen-recipe').nth(1).element_handle()
+    page.locator('.chosen-recipe').first.get_by_role('button', name=re.compile(r'^Remove ')).focus()
+    page.keyboard.press('Enter')
+    expect(page.locator('.chosen-recipe')).to_have_count(1)
+    assert page.evaluate('e => e.isConnected', bars)
+    expect(page.get_by_role('button', name='Remove Invented oat bars')).to_be_focused()
+    page.keyboard.press('Enter')
+    expect(page.locator('.chosen-recipe')).to_have_count(0)
+    expect(page.get_by_label('Add a recipe')).to_be_focused()
+
+
 def test_large_text_on_a_small_phone(page: Page, server):
     """At 320 px with the text at twice its size: nothing off the screen, no labels over each other, and the end of a
     page still scrolls clear of the bar, however tall the bar grows."""
@@ -339,3 +387,29 @@ def test_a_line_with_a_question_opened_to_edit_fits_with_large_text(page: Page, 
         expect(berries.get_by_label('Amount')).to_be_visible()
         too_wide += misfits(page, width, 'zorbleberries, asked and open')
     assert not too_wide, '\n'.join(map(str, too_wide))
+
+
+def test_the_skip_link_is_the_first_tab_and_jumps_into_the_page(page: Page, server):
+    """Tab once from a page just opened reaches "Skip to content", shown on the screen; Enter puts the focus in the
+    page, so the next Tab is the page's first link and not the header's (#391). On a phone and at desktop width."""
+    for width, height in ((390, 844), (1280, 800)):
+        page.set_viewport_size({'width': width, 'height': height})
+        page.goto(f'{server.url}/no/such/page')
+        expect(page.get_by_role('heading', level=1)).to_have_text('Page not found')
+        skip = page.get_by_role('link', name='Skip to content')
+        expect(skip).not_to_be_in_viewport()
+
+        page.keyboard.press('Tab')
+        expect(skip).to_be_focused()
+        expect(skip).to_be_in_viewport(ratio=1)
+
+        page.keyboard.press('Enter')
+        expect(page.get_by_role('main')).to_be_focused()
+        assert page.url == f'{server.url}/no/such/page'  # no #main left in the address
+        expect(skip).not_to_be_in_viewport()
+        page.keyboard.press('Tab')
+        expect(page.get_by_role('main').get_by_role('link', name='All recipes')).to_be_focused()
+
+        # The not-found page's other way on (#391).
+        page.get_by_role('main').get_by_role('link', name='Search').click()
+        expect(page.get_by_role('heading', level=1)).to_have_text('Search')

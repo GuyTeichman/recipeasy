@@ -31,7 +31,7 @@ from recipeasy.api.recipe_fields import (
     Title,
 )
 from recipeasy.api.tags import TagIn
-from recipeasy.domain.catalogue import ItemSize, RegionKey, Tag
+from recipeasy.domain.catalogue import ItemSize, Region, Tag
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.portions import read_portion
 from recipeasy.domain.recipe import (
@@ -196,7 +196,7 @@ class RecipeIn(BaseModel):
     measured_weight_g: Amount | None = Field(default=None, description=MEASURED_WEIGHT)
     source: str | None = None
     notes: str | None = None
-    region: RegionKey | None = Field(default=None, description=REGION)
+    region: Region | None = Field(default=None, description=REGION)
     region_inferred: bool = Field(default=False, description=REGION_INFERRED)
     lines: list[LineIn] = Field(default_factory=list)
     steps: list[StepIn] = Field(default_factory=list)
@@ -365,7 +365,7 @@ class RecipeReplace(RecipeIn):
     measured_weight_g: Amount | None  # pyright: ignore[reportGeneralTypeIssues]
     source: str | None  # pyright: ignore[reportGeneralTypeIssues]
     notes: str | None  # pyright: ignore[reportGeneralTypeIssues]
-    region: RegionKey | None = Field(description=REGION)
+    region: Region | None = Field(description=REGION)
     region_inferred: bool = Field(description=REGION_INFERRED)
     lines: list[LineReplace]  # pyright: ignore[reportGeneralTypeIssues]
     steps: list[StepReplace]  # pyright: ignore[reportGeneralTypeIssues]

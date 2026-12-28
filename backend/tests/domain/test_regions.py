@@ -13,7 +13,7 @@ from dataclasses import replace
 
 import pytest
 
-from recipeasy.domain.catalogue import REGIONS, Ingredient, ItemSize, ItemWeight, UnknownWeight
+from recipeasy.domain.catalogue import REGIONS, Ingredient, ItemSize, ItemWeight, UnknownWeight, is_region
 from recipeasy.domain.display import DisplayNote, DisplayPreference, display_line
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.patch import AddLine
@@ -93,6 +93,15 @@ def test_a_region_in_a_key_that_is_not_a_known_region_is_rejected(region):
 
 def test_the_known_regions_are_us_and_eu():
     assert REGIONS == {'us', 'eu'}
+
+
+@pytest.mark.parametrize(
+    ('value', 'known'),
+    [('us', True), ('eu', True), ('EU', False), ('uk', False), ('', False), (None, False), (7, False)],
+)
+def test_only_a_known_region_key_is_a_region(value, known):
+    # The check every boundary (a stored setting, a stored weight, a recipe) runs before a value is typed `Region`.
+    assert is_region(value) is known
 
 
 def test_a_region_free_weight_named_twice_is_rejected():

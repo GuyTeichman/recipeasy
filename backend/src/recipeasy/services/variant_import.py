@@ -8,7 +8,7 @@ gives other ids to other lines, so a save with the cook's operations names the b
 proposed against, and is refused (409) when the draft has moved on.
 
 Nothing here invents an operation: the patch is format v1 as stored (ADR-0003), checked and saved by the variant
-path every variant takes (`variants.create_variant`, `variant_review.check_save`).
+path every variant takes (`variants.create_variant`, which runs `variant_review.check_save`).
 """
 
 import hashlib
@@ -37,7 +37,7 @@ from recipeasy.domain.variant_proposal import (
     read_draft,
     unread_lines,
 )
-from recipeasy.repositories import catalogue, variant_review
+from recipeasy.repositories import catalogue, library_writes
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories import recipes as recipes_repo
 from recipeasy.repositories import resolution as resolution_repo
@@ -252,7 +252,9 @@ def save_with_variations(
     for index, job_id in enumerate(job_ids):
         if job_id in job_ids[:index]:
             raise InvalidFieldError((*where, index, 'import_id'), 'this import is in the list already')
-    with db.transaction(conn):
+    # One library write: the base and every variant are saved, and their resolved rows rebuilt once, at its end.
+    with library_writes.library_write(conn) as write:
+        write.no_rows()  # its own writes are to the import jobs; the saves inside say what they change
         drafts = [
             _own_draft(conn, v) if where == () else _variation_draft(conn, v, where, i)
             for i, v in enumerate(variations)
@@ -600,6 +602,4 @@ def _create_variant(
         operations=tuple(operations),
         source=source,
     )
-    stored = variants_repo.create_variant(conn, variant)
-    variant_review.check_save(conn, stored, previous=None)
-    return stored
+    return variants_repo.create_variant(conn, variant)  # refused there if it would break an operation

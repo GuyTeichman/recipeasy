@@ -155,6 +155,8 @@ export function Combobox({
       >
         {shown &&
           matches.map((option, index) => (
+            // The keys work from the box (aria-activedescendant), where the focus stays: an option is only clicked.
+            // oxlint-disable-next-line jsx-a11y/click-events-have-key-events
             <li
               key={option.id}
               id={optionId(index)}

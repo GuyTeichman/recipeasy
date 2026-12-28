@@ -55,6 +55,24 @@ environment.
 In `web/src/`, `pages/` holds the routes and each other folder one feature: its components and, in plain `.ts` files, the
 logic they are tested through. `recipe-form/` is shared by the recipe, variant, draft and import review pages.
 
+### Library writes and the resolved rows
+
+Search reads only the stored resolved rows (`repositories/resolved.py`), built from the recipes, their variants, the
+catalogue, the tags and the kitniyot setting. Every write to any of those goes through one context manager,
+`library_writes.library_write` (#366): a transaction (a savepoint inside one already open) whose end rebuilds the rows
+it can have changed, before it commits, so a refused write takes its rebuild with it. Writes nest, and only the
+outermost rebuilds: an export import, a base saved with its variants or a seeded library rebuilds once. Each write says
+what it changed. `recipes(id, …)` for a recipe or one of its variants: those rows and the rows of every recipe using it
+at any depth (a line, or a patch adding a line of it or switching to one of its variants) are rebuilt. An ingredient
+save names the recipes with a line of it or a patch using it. `everything()` for a tag's rename, merge or delete, the
+kitniyot setting, the curated flag fill and a restore: every row. `no_rows()` for what no row reads yet (a new
+ingredient or tag). A write that says nothing but changed rows rebuilds everything, so forgetting costs time, never
+freshness. A variant's save also refuses there an operation it would newly break (`variant_review.check_save`), whoever
+calls it. The tests hold every module to it: an authorizer on each connection (`tests/library_write_guard.py`) fails a
+test in which app code writes those tables outside a library write, and every golden-path flow ends by comparing the
+stored rows with a full rebuild (`tests/resolved_freshness.py`). A new writer goes inside `library_write` and says what
+it changed; a new table a row reads goes into the guard's list.
+
 ### Migrations
 
 `db/migrations/NNNN_name.sql`, numbered one past the highest, each run once at start-up in its own transaction with its

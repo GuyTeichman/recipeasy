@@ -13,6 +13,7 @@ import { type Call, fakeApi, type Routes } from '../test/fakeApi';
 import { editLine, openMore } from '../test/lines';
 import { renderApp, stubFetch } from '../test/render';
 import { settled } from '../test/settled';
+import { summary } from '../test/importVariants';
 import { UNITS } from '../test/units';
 import { REPLACE_QUESTION, REPLACE_TYPED_QUESTION } from '../import-review/extract';
 import { REMOVE_IMPORT_PHOTO_QUESTION } from '../import-review/ImportPhoto';
@@ -424,7 +425,7 @@ describe('import review page', () => {
     fakeApi(reviewRoutes());
     const { container } = renderApp('/imports/j1');
 
-    const original = await screen.findByLabelText('The original’s text');
+    const original = await screen.findByRole('region', { name: 'The original’s text' });
     expect(original).toHaveTextContent('<script>alert(1)</script> Bake until golden.');
     expect(container.querySelector('script')).toBeNull();
     expect(screen.getByDisplayValue('Bake <b>until</b> golden.')).toBeInTheDocument();
@@ -467,7 +468,7 @@ describe('import review page', () => {
       ),
     );
     const first = renderApp('/imports/j1');
-    expect(await screen.findByRole('img', { name: 'The original photo' })).toHaveAttribute(
+    expect(await screen.findByRole('img', { name: 'The original' })).toHaveAttribute(
       'src',
       '/api/imports/j1/original',
     );
@@ -1173,9 +1174,10 @@ describe('a photo added in the review (#220)', () => {
 
     fireEvent.change(screen.getByLabelText('Add a photo'), { target: { files: [jpeg()] } });
 
-    expect(
-      await screen.findByRole('img', { name: 'Photo of Test oat bars, chewy' }),
-    ).toHaveAttribute('src', PHOTO);
+    expect(await screen.findByRole('img', { name: 'Test oat bars, chewy' })).toHaveAttribute(
+      'src',
+      PHOTO,
+    );
     expect(calls.filter((c) => c.method === 'PUT').map((c) => c.path)).toEqual([
       '/api/imports/j1/photo',
     ]);
@@ -1194,10 +1196,7 @@ describe('a photo added in the review (#220)', () => {
     );
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     renderApp('/imports/j1');
-    expect(await screen.findByRole('img', { name: 'Photo of Test oat bars' })).toHaveAttribute(
-      'src',
-      PHOTO,
-    );
+    expect(await screen.findByRole('img', { name: 'Test oat bars' })).toHaveAttribute('src', PHOTO);
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove photo' }));
 
@@ -1226,7 +1225,7 @@ describe('a photo added in the review (#220)', () => {
       expect(screen.getByRole('button', { name: 'Save recipe' }).closest('[inert]')).not.toBeNull(),
     );
     finish();
-    await screen.findByRole('img', { name: 'Photo of Test oat bars' });
+    await screen.findByRole('img', { name: 'Test oat bars' });
     expect(screen.getByRole('button', { name: 'Save recipe' }).closest('[inert]')).toBeNull();
   });
 
@@ -1254,10 +1253,7 @@ describe('a photo the import suggests (#220)', () => {
     renderApp('/imports/j1');
 
     expect(await screen.findByText('Use this photo?')).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: 'Photo of Test oat bars' })).toHaveAttribute(
-      'src',
-      SUGGESTED,
-    );
+    expect(screen.getByRole('img', { name: 'Test oat bars' })).toHaveAttribute('src', SUGGESTED);
     expect(screen.getByText('No photo yet.')).toBeInTheDocument();
     expect(calls.some((c) => c.path.includes('suggested-photo'))).toBe(false);
     expect(changes(calls)).toEqual([]);
@@ -1282,10 +1278,7 @@ describe('a photo the import suggests (#220)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Use this photo' }));
 
     await waitFor(() => expect(screen.queryByText('Use this photo?')).toBeNull());
-    expect(screen.getByRole('img', { name: 'Photo of Test oat bars, chewy' })).toHaveAttribute(
-      'src',
-      TAKEN,
-    );
+    expect(screen.getByRole('img', { name: 'Test oat bars, chewy' })).toHaveAttribute('src', TAKEN);
     expect(screen.getByLabelText('Title')).toHaveValue('Test oat bars, chewy');
     expect(changes(calls).map((c) => `${c.method} ${c.path}`)).toEqual([
       'POST /api/imports/j1/suggested-photo/accept',
@@ -2397,6 +2390,40 @@ describe('reading the original with a model (#45)', () => {
     });
     expect(changes(calls)).toHaveLength(1);
   }, 10_000);
+
+  it('goes on to the variants a reading found, also when the import shows its end first', async () => {
+    // The import's own reload, asked for as the reading starts, can come back after a quick reading has
+    // ended, before the reading itself is polled: the review starts afresh from the new draft there.
+    const reading = reads(
+      photoJob(),
+      photoJob({ draft: honeyCake(), model_read_at: AT_READ, reading: DONE }),
+    );
+    fakeApi(
+      reviewRoutes(
+        {
+          'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE],
+          ...reading.routes,
+          // The reading found a variant beside it: listed from then on.
+          'GET /api/imports': () => [
+            200,
+            reading.asked.length > 0
+              ? [
+                  summary('j1', 'Invented honey cake', null),
+                  summary('j2', 'Invented spiced honey cake', 'j1'),
+                ]
+              : [],
+          ],
+        },
+        photoJob(),
+      ),
+    );
+    renderApp('/imports/j1');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Read with Claude' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Variants found with it (1)' }),
+    ).toBeVisible();
+  });
 
   it("says why a reading failed, in the server's words, and keeps the form", async () => {
     fakeApi(
