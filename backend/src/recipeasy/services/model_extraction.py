@@ -156,7 +156,10 @@ class ExtractionSlot:
 
     def busy_with(self, job_id: str) -> bool:
         """Whether the slot alone says the model is at `job_id`: held for it, and not by a claimed reading."""
-        reading = self.reading  # first: if the slot is given back meanwhile, `job_id` is cleared before it
+        # Without the lock, a look that may be a moment old either way: `reading` first, as `give_back` clears `job_id`
+        # before it. A reading marked interrupted at shutdown (`ReadingJobs.stop`) while its thread still holds the
+        # slot is shown ended, as it is.
+        reading = self.reading
         return not reading and self.job_id == job_id
 
 
