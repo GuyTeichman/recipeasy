@@ -20,7 +20,7 @@ from helpers import post
 from images import encode
 from PIL import Image
 
-from recipeasy import backup, db
+from recipeasy import backup, db, instance_lock
 from recipeasy.backup import BackupError, BackupService
 from recipeasy.config import Settings
 from recipeasy.main import create_app
@@ -343,7 +343,22 @@ def test_a_restore_into_a_dir_that_is_not_empty_is_refused(library, data_dir, ba
     assert code == 1
     assert 'is not empty' in capsys.readouterr().err
     assert sorted(path.name for path in target.iterdir()) == ['keep.txt']
-    assert sorted(path.name for path in tmp_path.iterdir()) == ['backups', 'data', 'occupied']
+    assert sorted(path.name for path in tmp_path.iterdir()) == ['backups', 'data', 'occupied', 'occupied.lock']
+
+
+def test_a_restore_into_a_data_dir_a_server_holds_is_refused(library, data_dir, backup_dir, monkeypatch, capsys):
+    # #368: the server would go on with the library changed (or moved aside) under it.
+    monkeypatch.setattr(instance_lock, 'WAIT_S', 0)
+    assert service(data_dir, backup_dir).run() is True
+    before = sorted(path.name for path in data_dir.iterdir())
+
+    with instance_lock.hold(data_dir):  # as a running server does
+        code = backup.restore_main([str(backup_dir / latest(backup_dir)), '--data-dir', str(data_dir), '--replace'])
+
+    assert code == 1
+    assert f'Recipeasy is running on {data_dir.resolve()}' in capsys.readouterr().err
+    assert sorted(path.name for path in data_dir.iterdir()) == before
+    assert not list(data_dir.parent.glob('*.before-restore-*'))
 
 
 def test_a_restore_into_an_empty_dir_fills_it(library, data_dir, backup_dir, tmp_path):
@@ -415,7 +430,8 @@ def test_a_corrupted_byte_in_a_snapshot_photo_is_refused_naming_the_file(
     assert code == 1
     assert f'photos/{photo.name}' in capsys.readouterr().err
     assert not target.exists()
-    assert sorted(path.name for path in tmp_path.iterdir()) == ['backups', 'data']  # no staging dir left
+    # No staging dir left; the lock file beside the target (#368) stays, holding nothing.
+    assert sorted(path.name for path in tmp_path.iterdir()) == ['backups', 'data', 'restored.lock']
 
 
 def test_a_snapshot_from_a_newer_recipeasy_is_refused(library, data_dir, backup_dir, tmp_path):
