@@ -16,7 +16,7 @@ import hashlib
 import logging
 import re
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -96,7 +96,7 @@ def connect(path: Path, *, check_same_thread: bool = True) -> sqlite3.Connection
 
 
 @contextmanager
-def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+def transaction(conn: sqlite3.Connection) -> Generator[sqlite3.Connection]:
     """Run the block in one write transaction: commit if it finishes, roll back if it raises.
 
     Inside a transaction that is already open, the block becomes a savepoint instead: it rolls back
@@ -133,7 +133,7 @@ def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
 
 
 @contextmanager
-def read_snapshot(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+def read_snapshot(conn: sqlite3.Connection) -> Generator[sqlite3.Connection]:
     """Run the block's reads against one state of the database, unchanged by other connections' commits.
 
     A deferred transaction: under WAL its first read fixes the snapshot, and writers elsewhere carry on.
@@ -153,7 +153,7 @@ def read_snapshot(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
         conn.execute('COMMIT')  # ends the read and releases the snapshot
 
 
-def _savepoint(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+def _savepoint(conn: sqlite3.Connection) -> Generator[sqlite3.Connection]:
     """The nested form of `transaction`: a savepoint inside the transaction already open."""
     # Savepoint names may repeat; ROLLBACK TO and RELEASE act on the innermost one of that name,
     # so a fixed name nests correctly to any depth.
@@ -187,7 +187,7 @@ def _savepoint(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
 
 def load_migrations(directory: Path = MIGRATIONS_DIR) -> list[Migration]:
     """Read the `NNNN_name.sql` files in `directory`, checked to be numbered 1, 2, 3, … without gaps."""
-    migrations = []
+    migrations: list[Migration] = []
     for path in Path(directory).iterdir():
         if path.suffix != '.sql':
             continue
@@ -234,7 +234,7 @@ def migrate(conn: sqlite3.Connection, directory: Path = MIGRATIONS_DIR) -> list[
 
 def _apply_pending(conn: sqlite3.Connection, pending: list[Migration]) -> list[int]:
     """Apply `pending` in order with foreign-key enforcement off; return the versions applied."""
-    applied = []
+    applied: list[int] = []
     # SQLite's documented procedure for schema changes: enforcement off *outside* the transaction
     # (the pragma is a no-op inside one), so DROP TABLE in a rebuild does not cascade into child
     # rows; then foreign_key_check before commit, so a migration cannot leave dangling references.
@@ -341,7 +341,8 @@ def open_database(data_dir: Path) -> sqlite3.Connection:
 
 def _statements(migration: Migration) -> list[str]:
     """Split a migration into single statements, refusing any that would control the transaction."""
-    statements, buffer = [], ''
+    statements: list[str] = []
+    buffer = ''
     # sqlite3.complete_statement understands string literals and CREATE TRIGGER … BEGIN … END, so a
     # ';' inside either does not end the statement early.
     for piece in migration.sql.split(';'):
@@ -351,7 +352,7 @@ def _statements(migration: Migration) -> list[str]:
             buffer = ''
     if _LEADING_COMMENTS.sub('', buffer).rstrip(';').strip():
         raise MigrationError(f'migration {migration.name} ends with an incomplete statement')
-    result = []
+    result: list[str] = []
     for statement in statements:
         body = _LEADING_COMMENTS.sub('', statement)
         if not body.rstrip(';').strip():
