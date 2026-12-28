@@ -87,13 +87,15 @@ class VariantProposalIn(BaseModel):
         '`variant_changes` alone) and not as a complete one (`variant_complete`)',
     )
     line_pairs: list[LinePairIn] = Field(
-        default_factory=list,
+        default_factory=list[LinePairIn],
         max_length=MAX_LINES,
         description="The cook's pairings of draft lines, made before the rest (basis 'cook'); 422 at one naming a line "
         'the draft could not read, a base line there is not, or a line twice',
     )
     step_pairs: list[StepPairIn] = Field(
-        default_factory=list, max_length=MAX_STEPS, description="The cook's pairings of draft steps, as `line_pairs`"
+        default_factory=list[StepPairIn],
+        max_length=MAX_STEPS,
+        description="The cook's pairings of draft steps, as `line_pairs`",
     )
     create_tags: list[Name] = Field(
         default_factory=list,

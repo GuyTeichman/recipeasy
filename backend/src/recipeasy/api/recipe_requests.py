@@ -152,10 +152,11 @@ class StepIn(BaseModel):
     duration_s: Seconds | None = None
     temperature: Temperature | None = None
     temperature_unit: Literal['C', 'F'] | None = None
-    input_lines: list[Index] = Field(default_factory=list, description='Indexes into `lines` of this body')
-    input_steps: list[Index] = Field(default_factory=list, description='Indexes of earlier steps in `steps`')
+    input_lines: list[Index] = Field(default_factory=list[Index], description='Indexes into `lines` of this body')
+    input_steps: list[Index] = Field(default_factory=list[Index], description='Indexes of earlier steps in `steps`')
     portions: list[PortionIn] = Field(
-        default_factory=list, description='How much of an input it uses, for inputs that take less than the whole'
+        default_factory=list[PortionIn],
+        description='How much of an input it uses, for inputs that take less than the whole',
     )
 
 
@@ -184,7 +185,7 @@ class RecipeIn(BaseModel):
     yield_unit: str | None = Field(default=None, description='Free text: g, kg, cookies, slices…')
     yield_label: str | None = None
     extra_yields: list[ExtraYieldIn] = Field(
-        default_factory=list, max_length=MAX_EXTRA_YIELDS, description=EXTRA_YIELDS
+        default_factory=list[ExtraYieldIn], max_length=MAX_EXTRA_YIELDS, description=EXTRA_YIELDS
     )
     aliases: list[Alias] = Field(default_factory=list, max_length=MAX_ALIASES, description=ALIASES)
     work_time_s: Seconds | None = None
@@ -198,9 +199,9 @@ class RecipeIn(BaseModel):
     notes: str | None = None
     region: Region | None = Field(default=None, description=REGION)
     region_inferred: bool = Field(default=False, description=REGION_INFERRED)
-    lines: list[LineIn] = Field(default_factory=list)
-    steps: list[StepIn] = Field(default_factory=list)
-    tags: list[TagIn] = Field(default_factory=list)
+    lines: list[LineIn] = Field(default_factory=list[LineIn])
+    steps: list[StepIn] = Field(default_factory=list[StepIn])
+    tags: list[TagIn] = Field(default_factory=list[TagIn])
 
     def to_domain(self, recipe_id: str) -> tuple[Recipe, set[str]]:
         """Build the domain recipe, minting ids for new lines and steps; also return the minted ids."""
@@ -304,7 +305,7 @@ def _portions(
 
     Each must name one of the step's inputs; the domain checks the rest (one each, a fraction at most 1, ...).
     """
-    portions = []
+    portions: list[tuple[str, Portion]] = []
     for k, portion in enumerate(step.portions):
         loc = ('steps', position, 'portions', k)
         if portion.line is not None:
@@ -346,7 +347,7 @@ class RecipeReplace(RecipeIn):
     yield_label: str | None  # pyright: ignore[reportGeneralTypeIssues]
     # Optional even in a PUT: a client from before extra yields knows of none, and must not erase them.
     extra_yields: list[ExtraYieldIn] = Field(
-        default_factory=list,
+        default_factory=list[ExtraYieldIn],
         max_length=MAX_EXTRA_YIELDS,
         description=f'{EXTRA_YIELDS}. Left out, the stored ones are kept; [] removes them',
     )
@@ -367,7 +368,9 @@ class RecipeReplace(RecipeIn):
     notes: str | None  # pyright: ignore[reportGeneralTypeIssues]
     region: Region | None = Field(description=REGION)
     region_inferred: bool = Field(description=REGION_INFERRED)
-    lines: list[LineReplace]  # pyright: ignore[reportGeneralTypeIssues]
-    steps: list[StepReplace]  # pyright: ignore[reportGeneralTypeIssues]
+    # The two below also narrow RecipeIn's lists: an invariant override to pyright (reportIncompatibleVariableOverride),
+    # sound for Pydantic, which validates each model class on its own.
+    lines: list[LineReplace]  # pyright: ignore[reportGeneralTypeIssues, reportIncompatibleVariableOverride]
+    steps: list[StepReplace]  # pyright: ignore[reportGeneralTypeIssues, reportIncompatibleVariableOverride]
     tags: list[TagIn]  # pyright: ignore[reportGeneralTypeIssues]
     expected_revision: Revision | None = Field(default=None, description=EXPECTED_REVISION)

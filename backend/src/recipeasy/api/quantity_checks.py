@@ -93,7 +93,7 @@ def check_quantities(conn: Connection, body: QuantityCheckIn) -> QuantityCheckOu
         FLOUR_IDS | RANGES.keys()
     )
     ingredients = {i: found for i in relevant if (found := _ingredient(conn, i)) is not None}
-    weighed = []
+    weighed: list[WeighedLine] = []
     for line in body.lines:
         ingredient = ingredients.get(line.ingredient_id or '')
         if ingredient is None:

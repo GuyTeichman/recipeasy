@@ -80,9 +80,11 @@ class IngredientIn(BaseModel):
     density_g_per_ml: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     density_source: str | None = None
     default_item_size: ItemSize | None = Field(default=None, description='Size a line with no size means')
-    item_weights: dict[ItemSize, ItemWeightModel] = Field(default_factory=dict, description=ITEM_WEIGHTS)
+    item_weights: dict[ItemSize, ItemWeightModel] = Field(
+        default_factory=dict[ItemSize, ItemWeightModel], description=ITEM_WEIGHTS
+    )
     regional_item_weights: dict[Region, dict[ItemSize, ItemWeightModel]] = Field(
-        default_factory=dict, description=REGIONAL_ITEM_WEIGHTS
+        default_factory=dict[Region, dict[ItemSize, ItemWeightModel]], description=REGIONAL_ITEM_WEIGHTS
     )
     flags: dict[str, bool] = Field(
         default_factory=dict, description='Diet/allergen flags recorded as yes (true) or no (false); absent = unknown'
@@ -169,8 +171,12 @@ class IngredientOut(IngredientReplace):
     """A stored ingredient."""
 
     id: Id
-    measured_as: MeasuredAs = Field(description=MEASURED_AS)
-    display_as_count: bool = Field(description=DISPLAY_AS_COUNT, json_schema_extra={'deprecated': True})
+    # Pydantic validates each model class on its own, so a subclass may narrow a field it inherits; pyright reads the
+    # mutable field as invariant (reportIncompatibleVariableOverride), hence the ignore.
+    measured_as: MeasuredAs = Field(description=MEASURED_AS)  # pyright: ignore[reportIncompatibleVariableOverride]
+    display_as_count: bool = Field(  # pyright: ignore[reportIncompatibleVariableOverride]
+        description=DISPLAY_AS_COUNT, json_schema_extra={'deprecated': True}
+    )
 
     @classmethod
     def from_domain(cls, ingredient: Ingredient) -> 'IngredientOut':

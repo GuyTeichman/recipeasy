@@ -69,8 +69,10 @@ PortionSent = Annotated[
 class StepBodyIn(StepBody):
     """A step body as sent: each portion stored as `{kind, value, unit}`, or typed as `{text}`."""
 
-    portions: dict[Id, PortionSent] = Field(
-        default_factory=dict,
+    # Pydantic validates each model class on its own, so a subclass may narrow a field it inherits; pyright reads the
+    # mutable field as invariant (reportIncompatibleVariableOverride), hence the ignore.
+    portions: dict[Id, PortionSent] = Field(  # pyright: ignore[reportIncompatibleVariableOverride]
+        default_factory=dict[Id, PortionSent],
         description='By input id: how much of it the step uses, as stored or as typed text. An input not in it uses '
         'the whole',
     )
@@ -95,13 +97,13 @@ class NewStepIn(StepBodyIn):
 class ReplaceStepIn(ReplaceStep):
     """Replace a step's fields whole; it keeps its id and position."""
 
-    step: StepBodyIn
+    step: StepBodyIn  # pyright: ignore[reportIncompatibleVariableOverride] - narrowed as StepBodyIn.portions is
 
 
 class AddStepIn(AddStep):
     """Add a step after another one, or first when `after_step_id` is null."""
 
-    step: NewStepIn
+    step: NewStepIn  # pyright: ignore[reportIncompatibleVariableOverride] - narrowed as StepBodyIn.portions is
 
 
 OperationIn = Annotated[

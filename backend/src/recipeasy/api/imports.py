@@ -55,12 +55,12 @@ from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories import settings as settings_repo
 from recipeasy.repositories.imports import ImportJob, ImportStepPhoto, ModelOutcome, SourceKind
 from recipeasy.services import import_capture, model_budget, model_extraction, reading_jobs
-from recipeasy.services.import_capture import (  # noqa: F401 - re-exported: the reasons tests and the web read
-    NO_RECIPE_DATA,
-    NO_RECIPE_DATA_READ,
-    NO_RECIPE_TEXT,
-    NO_RECIPE_TEXT_READ,
-)
+
+# Re-exported (`X as X`): the reasons tests and the web read.
+from recipeasy.services.import_capture import NO_RECIPE_DATA as NO_RECIPE_DATA
+from recipeasy.services.import_capture import NO_RECIPE_DATA_READ as NO_RECIPE_DATA_READ
+from recipeasy.services.import_capture import NO_RECIPE_TEXT as NO_RECIPE_TEXT
+from recipeasy.services.import_capture import NO_RECIPE_TEXT_READ as NO_RECIPE_TEXT_READ
 
 router = APIRouter(prefix='/api/imports', tags=['imports'])
 log = logging.getLogger(__name__)
@@ -284,7 +284,8 @@ class ImportJobOut(BaseModel):
     extraction: ExtractionOut
     reading: ReadingOut = Field(description='The last reading run as a background job (#360)')
     offered_recipes: list[OfferedRecipeOut] = Field(
-        default_factory=list, description="The title of each recipe or import the draft's lines are offered"
+        default_factory=list[OfferedRecipeOut],
+        description="The title of each recipe or import the draft's lines are offered",
     )
     photo_url: str | None = Field(
         default=None,
@@ -300,7 +301,7 @@ class ImportJobOut(BaseModel):
         default=None, description="Why the page's photo could not be offered, in a line; null if nothing to say"
     )
     step_photos: list[ImportStepPhotoOut] = Field(
-        default_factory=list,
+        default_factory=list[ImportStepPhotoOut],
         description="Photos suggested for the recipe's steps (#310), each on the draft step whose `photos` names it; "
         'one on no step (its step was removed, or the draft read again) is to be moved to a step, made the '
         "import's photo or dismissed. Never applied: the cook accepts or dismisses each. Saving "
@@ -437,7 +438,7 @@ class ImportSaveStep(StepIn):
 class ImportSaveIn(RecipeIn):
     """A reviewed import to save: a new recipe, its steps naming the import's photos on them."""
 
-    steps: list[ImportSaveStep] = Field(default_factory=list)
+    steps: list[ImportSaveStep] = Field(default_factory=list[ImportSaveStep])  # pyright: ignore[reportIncompatibleVariableOverride]
     updated_at: str | None = Field(
         default=None, description="The import's `updated_at` as it was reviewed; a draft stored since is a 409"
     )
