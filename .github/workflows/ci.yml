@@ -169,7 +169,7 @@ jobs:
         run: uv run pyright --pythonplatform Windows
       # A type error still fails the job, but the tests run anyway so the run shows both.
       - if: success() || steps.pyright-windows.outcome == 'failure'
-        run: uv run pytest -q -n auto --durations=60
+        run: uv run pytest -q -n auto --dist worksteal --durations=60
 
 
   # TEMPORARY (#553): timing experiments, removed before review.
@@ -181,8 +181,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { label: worksteal, args: '-n auto --dist worksteal' }
-          - { label: n6, args: '-n 6' }
+          - { label: load-a, args: '-n auto' }
+          - { label: load-b, args: '-n auto' }
+          - { label: worksteal-a, args: '-n auto --dist worksteal' }
+          - { label: worksteal-b, args: '-n auto --dist worksteal' }
     defaults:
       run:
         working-directory: backend
