@@ -1,0 +1,1 @@
+- After an import is saved, the review offers an optional "New ingredients" step for the ingredients it created that have no category or diet flags yet (#532): pick a category, check the flags it fills in, then "Save details" or "Skip, open the recipe". Left empty, the recipe's diet tags read "unknown".

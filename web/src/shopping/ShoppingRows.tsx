@@ -39,6 +39,7 @@ export interface RowSources {
 export function ShoppingRows<T extends RowItem>({
   items,
   marks,
+  locked = null,
   lead,
   about,
   sourcesOf,
@@ -46,6 +47,8 @@ export function ShoppingRows<T extends RowItem>({
 }: {
   items: readonly T[];
   marks: ListMarks;
+  /** Why nothing can be ticked here, said under the count; null where it can (#472). */
+  locked?: string | null;
   lead: string;
   about: string;
   sourcesOf: (item: T) => RowSources;
@@ -55,6 +58,7 @@ export function ShoppingRows<T extends RowItem>({
   const [view, setView] = useListView();
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const body = useRef<HTMLDivElement>(null);
+  const lockedId = useId();
   // Where focus goes once a row or button that had it is drawn elsewhere, or not at all: the element
   // found by a selector, else the list itself.
   const focusNext = useRef<{ on: string | null } | null>(null);
@@ -79,6 +83,7 @@ export function ShoppingRows<T extends RowItem>({
       key={item.ingredient_id}
       item={item}
       ticked={ticked}
+      lockedBy={locked === null ? null : lockedId}
       more={more.has(item.ingredient_id)}
       sources={sourcesOf(item)}
       onTick={() => {
@@ -101,6 +106,11 @@ export function ShoppingRows<T extends RowItem>({
       <p className="muted shopping-left" aria-live="polite">
         {lead} · {todo.length} left to buy
       </p>
+      {locked !== null && (
+        <p className="field-hint shopping-locked no-print" id={lockedId}>
+          {locked}
+        </p>
+      )}
       <ViewSwitch view={view} onChange={setView} />
       {view === 'list' ? (
         <>
@@ -230,6 +240,7 @@ function Aisle({
 function Row({
   item,
   ticked,
+  lockedBy,
   more,
   sources,
   onTick,
@@ -237,6 +248,8 @@ function Row({
 }: {
   item: RowItem;
   ticked: boolean;
+  /** The id of what says why it cannot be ticked; null where it can. */
+  lockedBy: string | null;
   more: boolean;
   sources: RowSources;
   onTick: () => void;
@@ -257,6 +270,8 @@ function Row({
             type="checkbox"
             id={tickId(item)}
             checked={ticked}
+            disabled={lockedBy !== null}
+            aria-describedby={lockedBy ?? undefined}
             onChange={() => {
               setOpen(false);
               onTick();

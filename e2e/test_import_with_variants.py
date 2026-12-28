@@ -318,6 +318,10 @@ def test_a_base_ingredient_not_matched_to_the_catalogue_is_shown_then_resolved_a
     plain.get_by_label(WORDS_CHECKED).check()
     save.click()
 
+    # Saved with its variant, the recipe uses the puree created here: its details are offered, and skipped (#532).
+    page.wait_for_url(f'{base_url}/new-ingredients')
+    expect(page.get_by_role('listitem', name=re.compile('^Invented plum puree'))).to_be_visible()
+    page.get_by_role('button', name='Skip, open the recipe').click()
     page.wait_for_url(re.compile(rf'/recipes/{ID}(\?.*)?$'))
     [recipe] = server.api.get('/api/recipes').json()
     [variant] = server.api.get(f'/api/recipes/{recipe["id"]}/variants').json()

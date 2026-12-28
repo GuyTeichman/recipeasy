@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 from playwright.sync_api import Page, expect
 
 from import_review import edit_line
+from recipe_page import add_to_list, open_list
 from test_import_questions import SLUMP, TEXT
 
 PHONE_HEIGHT = 844
@@ -180,10 +181,14 @@ def test_the_keyboard_keeps_its_place_while_the_shopping_list_loads_and_changes(
     other = server.api.post('/api/recipes', json={'title': 'Invented oat bars'})
     assert other.status_code == 201, other.text
     variant = server.api.post(f'/api/recipes/{recipe}/variants', json={'name': 'Invented seeded loaf'}).json()['id']
+    # Put on my list from their pages: a list from a link would have its banner's buttons first (#472).
+    for path in (recipe, other.json()['id']):
+        page.goto(f'{server.url}/recipes/{path}')
+        add_to_list(page)
     held = []
     # The service worker may send it, so the context's route, not the page's.
     page.context.route('**/api/shopping-list', held.append)
-    page.goto(f'{server.url}/shopping-list?r={recipe}&r={other.json()["id"]}')
+    open_list(page)
     expect(page.get_by_text('Loading shopping list…')).to_be_visible()
     page.get_by_role('link', name='All recipes').focus()
     page.keyboard.press('Tab')

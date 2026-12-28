@@ -80,6 +80,82 @@ def test_classifying_one_ingredient_is_not_enough_and_both_is(client, bars):
     assert get(client, f'/api/recipes/{bars["recipe"]["id"]}')['revision'] == bars['recipe']['revision']
 
 
+def test_the_reviews_new_ingredients_step_lists_them_and_its_save_reaches_the_recipe(client, bars):
+    """#532: after the save, the review asks which of the recipe's ingredients have no details, and saves them."""
+    recipe_id = bars['recipe']['id']
+    listed = get(client, f'/api/recipes/{recipe_id}/ingredients-needing-details')
+    # Both were created by name only: listed in the recipe's order, as the ingredient page reads them.
+    assert [i['id'] for i in listed] == [bars['puffs']['id'], bars['syrup']['id']]
+    assert listed[0] == get(client, f'/api/ingredients/{bars["puffs"]["id"]}')
+
+    # The step saves the puffs as the ingredient page does: the listed ingredient, the category picked and the
+    # flags it filled in, by the same PUT. Seeds imply every animal flag no and gluten no (curated_catalogue).
+    seeds = next(c for c in get(client, '/api/ingredient-categories') if c['name'] == 'Seeds')
+    assert seeds['implied_flags']['gluten'] is False and seeds['implied_flags']['dairy'] is False
+    puffs = {k: v for k, v in listed[0].items() if k != 'id'} | {
+        'category_id': seeds['id'],
+        'flags': dict(seeds['implied_flags']),
+    }
+    put(client, f'/api/ingredients/{bars["puffs"]["id"]}', puffs)
+    # The syrup is left for later: still listed, and still unknown for what the recipe's tags need.
+    assert [i['id'] for i in get(client, f'/api/recipes/{recipe_id}/ingredients-needing-details')] == [
+        bars['syrup']['id']
+    ]
+    assert tags_of(view_tags(client, recipe_id))['gluten_free'] == 'unknown'
+
+    # Done for the syrup too, by hand (no category): no gluten, no dairy. Nothing is listed, and the recipe's
+    # gluten free and dairy free read yes with no save of the recipe; vegan still waits on the syrup's other flags.
+    syrup = get(client, f'/api/ingredients/{bars["syrup"]["id"]}')
+    body = {k: v for k, v in syrup.items() if k != 'id'} | {'flags': {'gluten': False, 'dairy': False}}
+    put(client, f'/api/ingredients/{bars["syrup"]["id"]}', body)
+    assert get(client, f'/api/recipes/{recipe_id}/ingredients-needing-details') == []
+    tags = tags_of(view_tags(client, recipe_id))
+    assert (tags['gluten_free'], tags['dairy_free'], tags['vegan']) == ('yes', 'yes', 'unknown')
+    assert get(client, f'/api/recipes/{recipe_id}')['revision'] == bars['recipe']['revision']
+
+
+def test_the_steps_save_keeps_what_was_changed_elsewhere_since_it_opened(client, bars):
+    """#545 review: the step saves its category and flags onto the ingredient as it is now, never its old copy."""
+    recipe_id = bars['recipe']['id']
+    listed = get(client, f'/api/recipes/{recipe_id}/ingredients-needing-details')
+    puffs_id = bars['puffs']['id']
+    # While the step is open, the ingredient page gives the puffs another name, a density and a plural.
+    opened = next(i for i in listed if i['id'] == puffs_id)
+    elsewhere = {k: v for k, v in opened.items() if k != 'id'} | {
+        'aliases': ['Test puffed amaranth'],
+        'density_g_per_ml': 0.2,
+        'plural_name': 'testamaranth puffs',
+    }
+    put(client, f'/api/ingredients/{puffs_id}', elsewhere)
+    # Still listed: a name and a density are no details the diet tags read.
+    assert puffs_id in [i['id'] for i in get(client, f'/api/recipes/{recipe_id}/ingredients-needing-details')]
+
+    # The step's save, as the web does it: the ingredient asked for again, its category and flags put onto it.
+    now = get(client, f'/api/ingredients/{puffs_id}')
+    assert now['category_id'] is None and now['flags'] == {}  # not filled in elsewhere, so it is saved
+    put(client, f'/api/ingredients/{puffs_id}', {k: v for k, v in now.items() if k != 'id'} | {'flags': all_no()})
+    stored = get(client, f'/api/ingredients/{puffs_id}')
+    assert (stored['aliases'], stored['density_g_per_ml'], stored['plural_name']) == (
+        ['Test puffed amaranth'],
+        0.2,
+        'testamaranth puffs',
+    )
+    assert stored['flags'] == all_no()
+    # And it is no longer listed: filled in, it is left alone by a step opened before.
+    assert [i['id'] for i in get(client, f'/api/recipes/{recipe_id}/ingredients-needing-details')] == [
+        bars['syrup']['id']
+    ]
+
+
+def test_a_recipe_saved_from_reused_ingredients_with_details_lists_none(client):
+    """#532: an import whose lines all reuse ingredients the catalogue knows has no step."""
+    oats = ingredient(client, 'Test puffed oats', flags=all_no())
+    job = post(client, '/api/imports/text', {'text': TEXT.replace('testamaranth puffs', 'test puffed oats')})
+    lines = [form_line(line, ingredient_id=oats['id']) for line in job['draft']['lines']]
+    recipe = post(client, f'/api/imports/{job["id"]}/save', review_body(job['draft'], lines))
+    assert get(client, f'/api/recipes/{recipe["id"]}/ingredients-needing-details') == []
+
+
 def test_a_partly_recorded_ingredient_claims_only_what_it_records(client, bars):
     reclassify(client, bars['puffs']['id'], all_no())
     # The syrup records only that it has no gluten and no sesame; the rest of its flags stay unknown.

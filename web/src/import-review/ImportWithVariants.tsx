@@ -22,6 +22,7 @@ import { RECIPE_CARD_ID, recipeReviewPath, variantCardId } from './paths';
 import { reviewFromImport, savingErrors } from './review';
 import { importSaveBody } from './stepPhotos';
 import { type KnownNames, rememberAliases } from './useAliasOffers';
+import { afterSaving } from './needingDetails';
 import { useProposals } from './useProposals';
 import { IMPORT_CHANGED } from './useSaveProgress';
 import { VariantCard } from './VariantCard';
@@ -221,8 +222,8 @@ export function ImportWithVariants({
   const [announced, setAnnounced] = useState('');
   if (!reasons.some((reason) => reason.passing) && summary !== announced) setAnnounced(summary);
 
-  /** Saved, here or by a request whose answer was lost: on to the recipe. */
-  const leave = (
+  /** Saved, here or by a request whose answer was lost: on to its new ingredients (#532), or the recipe. */
+  const leave = async (
     recipeId: string,
     warnings: readonly ScalingFlagOut[],
     saved: readonly string[],
@@ -233,7 +234,7 @@ export function ImportWithVariants({
       overused: warnings.filter((flag) => flag.reason === 'portion_overused'),
     };
     // Leave first: refreshed now, this import would read as saved and replace the page mid-way.
-    void navigate(`/recipes/${recipeId}`, { state });
+    void navigate(await afterSaving(queryClient, job.id, recipeId), { state });
     forgetChoices(saved);
     void queryClient.invalidateQueries();
   };
@@ -267,7 +268,7 @@ export function ImportWithVariants({
         ticked.length > 0
           ? (await saveImportWithVariations(job.id, batchBody(items))).recipe
           : await saveImport(job.id, { ...baseBody(), updated_at: job.updated_at });
-      leave(recipe.id, recipe.warnings, saved);
+      await leave(recipe.id, recipe.warnings, saved);
     } catch (error) {
       const { status, code } = apiError(error);
       if (status !== undefined) {
@@ -283,7 +284,8 @@ export function ImportWithVariants({
         setSaving(true);
         try {
           const now = await getImport(job.id);
-          if (now.status === 'saved' && now.recipe_id !== null) leave(now.recipe_id, [], saved);
+          if (now.status === 'saved' && now.recipe_id !== null)
+            await leave(now.recipe_id, [], saved);
           else {
             setUnknown(null);
             await nothingSaved(checkServer('There was no answer'));

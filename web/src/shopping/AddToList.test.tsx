@@ -6,7 +6,7 @@ import { recipeView } from '../test/builders';
 import { type Answer, fakeApi } from '../test/fakeApi';
 import { pick } from '../test/menus';
 import { renderApp } from '../test/render';
-import { asInAnotherTab, tellOfAnotherTab } from './fixtures';
+import { asInAnotherTab, combinedList, tellOfAnotherTab } from './fixtures';
 import { loadChosen, saveChosen } from './lists';
 import { encodeChosen, MAX_CHOSEN } from './selection';
 
@@ -22,6 +22,7 @@ function api(view: (query: URLSearchParams) => Answer = () => [200, scones()]) {
     'GET /api/recipes': () => [200, [{ id: SCONES, title: 'Invented scones' }]],
     [`GET /api/recipes/${SCONES}/view`]: (_, query) => view(query),
     [`GET /api/recipes/${SCONES}/variants`]: () => [200, []],
+    'POST /api/shopping-list': () => [200, combinedList()],
     [`GET /api/recipes/${SCONES}/variants/${NUTTY}/view`]: () => [
       200,
       {
@@ -53,6 +54,22 @@ beforeEach(() => {
 });
 
 describe('"Add to list" on a recipe’s page (#390)', () => {
+  it('adds to my list, never to a list from a link opened before, and leads to it (#472)', async () => {
+    saveChosen([{ recipeId: OTHER, variantId: null, scale: null }]);
+    api();
+    const { router } = renderApp(`/shopping-list?r=${SCONES}_x3`);
+    await screen.findByRole('region', { name: 'A list from a link' });
+    await act(() => router.navigate(`/recipes/${SCONES}`));
+    fireEvent.click(await add());
+    expect(onList()).toEqual([OTHER, SCONES]);
+    expect(screen.getByText('Added to your list, which now has 2 recipes.')).toHaveAttribute(
+      'role',
+      'status',
+    );
+    fireEvent.click(screen.getByRole('link', { name: 'Open your list' }));
+    await waitFor(() => expect(router.state.location.search).toBe(`?r=${OTHER}&r=${SCONES}`));
+  });
+
   it('adds it and stays there, and the header counts it, until it is undone', async () => {
     saveChosen([{ recipeId: OTHER, variantId: null, scale: null }]);
     api();
@@ -61,7 +78,10 @@ describe('"Add to list" on a recipe’s page (#390)', () => {
     expect(header()).toHaveAccessibleName('Shopping, 1 recipe on the list');
 
     fireEvent.click(button);
-    expect(screen.getByText('Added to the shopping list.')).toHaveAttribute('role', 'status');
+    expect(screen.getByText('Added to your list, which now has 2 recipes.')).toHaveAttribute(
+      'role',
+      'status',
+    );
     expect(button).toHaveTextContent('Added');
     expect(router.state.location.pathname).toBe(`/recipes/${SCONES}`);
     expect(onList()).toEqual([OTHER, SCONES]);
@@ -70,7 +90,7 @@ describe('"Add to list" on a recipe’s page (#390)', () => {
 
     fireEvent.click(undo());
     expect(onList()).toEqual([OTHER]);
-    expect(screen.getByText('Taken off the shopping list again.')).toBeInTheDocument();
+    expect(screen.getByText('Taken off your list again.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
     expect(await add()).toHaveFocus(); // Undo, which had the focus, is gone
     expect(header()).toHaveAccessibleName('Shopping, 1 recipe on the list');
@@ -97,13 +117,15 @@ describe('"Add to list" on a recipe’s page (#390)', () => {
     api((query) => [200, scones({ factor: Number(query.get('factor') ?? 1) })]);
     renderApp(`/recipes/${SCONES}?factor=2`);
     fireEvent.click(await add());
-    expect(screen.getByText('Added to the shopping list, scaled 2×.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Added to your list, scaled 2×, which now has 1 recipe.'),
+    ).toBeInTheDocument();
 
     await pick('Scale', '3×');
     fireEvent.click(await add());
     expect(
       screen.getByText(
-        'Added to the shopping list, scaled 3×. It was on the list already, and both are added up.',
+        'Added to your list, scaled 3×, which now has 2 recipes. It was on the list already, and both are added up.',
       ),
     ).toBeInTheDocument();
     expect(onList()).toEqual([`${SCONES}_x2`, `${SCONES}_x3`]);
@@ -116,7 +138,9 @@ describe('"Add to list" on a recipe’s page (#390)', () => {
     renderApp(`/recipes/${SCONES}?yield=36&yield_unit=minis`);
     fireEvent.click(await add());
     expect(onList()).toEqual([`${SCONES}_y36_uminis`]);
-    expect(screen.getByText('Added to the shopping list, scaled to 36 minis.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Added to your list, scaled to 36 minis, which now has 1 recipe.'),
+    ).toBeInTheDocument();
   });
 
   it('is not offered at a scale the server refused, as the list would refuse it too', async () => {
@@ -135,7 +159,7 @@ describe('"Add to list" on a recipe’s page (#390)', () => {
     const { router } = renderApp(`/recipes/${SCONES}/variants/${NUTTY}`);
     fireEvent.click(await add());
     expect(onList()).toEqual([SCONES, `${SCONES}_${NUTTY}`]);
-    expect(screen.getByText('Added to the shopping list.')).toBeInTheDocument();
+    expect(screen.getByText('Added to your list, which now has 2 recipes.')).toBeInTheDocument();
 
     // The original's page, reached without leaving the component, has its own button and no notice.
     await act(() => router.navigate(`/recipes/${SCONES}`));
@@ -150,7 +174,7 @@ describe('"Add to list" on a recipe’s page (#390)', () => {
     fireEvent.click(await add());
     expect(
       screen.getByText(
-        'Not added: a shopping list holds at most 30 recipes. Remove one from it to make room.',
+        'Not added: your list holds at most 30 recipes. Remove one from it to make room.',
       ),
     ).toBeInTheDocument();
     expect(loadChosen()).toHaveLength(30);

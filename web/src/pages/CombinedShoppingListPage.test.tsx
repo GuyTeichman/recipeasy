@@ -10,7 +10,7 @@ import {
   total,
 } from '../shopping/fixtures';
 import { addToList, loadChosen, saveChosen } from '../shopping/lists';
-import { encodeChosen } from '../shopping/selection';
+import { chosenFromParams, encodeChosen, MAX_CHOSEN } from '../shopping/selection';
 import { MARKS_KEY } from '../shopping/marks';
 import { VIEW_KEY } from '../shopping/useListView';
 import { type Answer, fakeApi } from '../test/fakeApi';
@@ -93,6 +93,20 @@ function asked(calls: ReturnType<typeof fakeApi>) {
 
 const THREE = `/shopping-list?r=${CAKE}_x1.5&r=${COOKIES}_${VEGAN}_x2&r=${TART}`;
 
+const chosenAt = (path: string) => chosenFromParams(new URL(path, 'http://localhost').searchParams);
+
+/** Open my list at its address: what the address holds is what my list holds. */
+function openMine(path: string, client?: QueryClient) {
+  saveChosen(chosenAt(path));
+  return renderApp(path, client);
+}
+
+/** Go to my list once it holds what this address does, as after a change made to it elsewhere. */
+function goMine(router: ReturnType<typeof renderApp>['router'], path: string) {
+  saveChosen(chosenAt(path));
+  return router.navigate(path);
+}
+
 const tick = (name: string) => screen.getByRole('checkbox', { name: new RegExp(`^${name}`) });
 const row = (name: string) => tick(name).closest('label')!;
 const settings = () => screen.getByText('Recipes, scales and units').closest('details')!;
@@ -141,7 +155,7 @@ afterEach(() => {
 describe('shopping list across several recipes', () => {
   it('asks for every chosen recipe at its own scale, and shows where each total comes from', async () => {
     const calls = api(() => [200, list()]);
-    renderApp(THREE);
+    openMine(THREE);
 
     await screen.findByText('475 g');
     expect(screen.getByText(/left to buy/)).toHaveTextContent('For 3 recipes · 5 left to buy');
@@ -202,7 +216,7 @@ describe('shopping list across several recipes', () => {
     const rest = shown.items.filter((i) => i.name !== 'Sample lemon');
     api(() => [200, { ...shown, items: [lemon, ...rest] }]);
     localStorage.setItem(VIEW_KEY, 'aisles');
-    renderApp(THREE);
+    openMine(THREE);
 
     const group = await screen.findByRole('region', { name: 'Fruit' });
     expect(within(group).getAllByRole('checkbox')).toHaveLength(1);
@@ -241,7 +255,7 @@ describe('shopping list across several recipes', () => {
     /** The list of the cake alone, left for a page from which the tart is added. */
     async function addedSince() {
       const calls = api();
-      const app = renderApp(`/shopping-list?r=${CAKE}`);
+      const app = openMine(`/shopping-list?r=${CAKE}`);
       await screen.findByText(/left to buy/);
       await act(() => app.router.navigate('/search'));
       act(() => void addToList({ recipeId: TART, variantId: null, scale: null }));
@@ -266,18 +280,9 @@ describe('shopping list across several recipes', () => {
       expect(loadChosen()).toHaveLength(2);
     });
 
-    it('opens a list from its address all the same', async () => {
-      saveChosen([{ recipeId: TART, variantId: null, scale: null }]);
-      api();
-      const { router } = renderApp(`/shopping-list?r=${CAKE}`);
-      await screen.findByText(/left to buy/);
-      expect(router.state.location.search).toBe(`?r=${CAKE}`);
-      expect(loadChosen()).toEqual([{ recipeId: CAKE, variantId: null, scale: null }]);
-    });
-
     it('follows one added in another tab while the list is open', async () => {
       const calls = api();
-      const { router } = renderApp(`/shopping-list?r=${CAKE}`);
+      const { router } = openMine(`/shopping-list?r=${CAKE}`);
       await screen.findByText(/left to buy/);
       asInAnotherTab([CAKE, TART]);
       act(tellOfAnotherTab);
@@ -286,9 +291,245 @@ describe('shopping list across several recipes', () => {
     });
   });
 
+  describe('a list from a link (#472)', () => {
+    const one = (recipeId: string) => ({ recipeId, variantId: null, scale: null });
+    const LINK = `/shopping-list?r=${CAKE}&r=${COOKIES}`;
+    const banner = () => screen.getByRole('region', { name: 'A list from a link' });
+    // What taking the link's list did, with its Undo.
+    const status = () => document.querySelector<HTMLElement>('.taken-notice')!;
+    const header = () =>
+      within(screen.getByRole('navigation', { name: 'Main' })).getByRole('link', {
+        name: /^Shopping/,
+      });
+
+    it('is shown beside my list, which it leaves as it is, with its ticks off', async () => {
+      saveChosen([one(TART)]);
+      const calls = api();
+      const { router } = renderApp(LINK);
+      await screen.findByText(/left to buy/);
+
+      expect(banner()).toHaveTextContent(
+        'This is a list from a link. Your own list (1 recipe) is kept as it is.',
+      );
+      expect(
+        asked(calls)
+          .at(-1)!
+          .recipes.map((r) => r.recipe_id),
+      ).toEqual([CAKE, COOKIES]);
+      expect(router.state.location.search).toBe(`?r=${CAKE}&r=${COOKIES}`);
+      expect(loadChosen()).toEqual([one(TART)]);
+      expect(header()).toHaveAccessibleName('Shopping, 1 recipe on the list');
+      expect(tick('Sample butter')).toBeDisabled();
+      expect(tick('Sample butter')).toHaveAccessibleDescription(
+        'Make it your list to tick things off.',
+      );
+      // Copy and Print are for any list.
+      expect(screen.getByRole('button', { name: 'Copy as text' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('link', { name: 'Open my list' }));
+      await waitFor(() => expect(router.state.location.search).toBe(`?r=${TART}`));
+      expect(screen.queryByRole('region', { name: 'A list from a link' })).not.toBeInTheDocument();
+    });
+
+    it('says so when my list is empty, and is then all of it either way', async () => {
+      api();
+      renderApp(LINK);
+      await screen.findByText(/left to buy/);
+      expect(banner()).toHaveTextContent('This is a list from a link. Your own list is empty.');
+      fireEvent.click(within(banner()).getByRole('button', { name: 'Add to my list' }));
+      expect(loadChosen()).toEqual([one(CAKE), one(COOKIES)]);
+      expect(await screen.findByText('Added 2 recipes. Your list has 2.')).toBeInTheDocument();
+    });
+
+    it('is made my list at once, with ticks on, and Undo brings mine back', async () => {
+      saveChosen([one(TART)]);
+      api();
+      const { router } = renderApp(LINK);
+      await screen.findByText(/left to buy/);
+
+      fireEvent.click(within(banner()).getByRole('button', { name: 'Make it my list' }));
+      expect(loadChosen()).toEqual([one(CAKE), one(COOKIES)]);
+      expect(status()).toHaveTextContent('This is your list now.');
+      expect(screen.queryByRole('region', { name: 'A list from a link' })).not.toBeInTheDocument();
+      expect(header()).toHaveAccessibleName('Shopping, 2 recipes on the list');
+      expect(router.state.location.search).toBe(`?r=${CAKE}&r=${COOKIES}`);
+      fireEvent.click(tick('Sample butter'));
+      expect(tick('Sample butter')).toBeChecked();
+
+      fireEvent.click(within(status()).getByRole('button', { name: 'Undo' }));
+      expect(loadChosen()).toEqual([one(TART)]);
+      expect(status()).toHaveTextContent('Your list is back as it was.');
+      expect(await screen.findByRole('region', { name: 'A list from a link' })).toBeInTheDocument();
+      expect(within(banner()).getByRole('button', { name: 'Make it my list' })).toHaveFocus();
+      expect(tick('Sample butter')).toBeDisabled();
+    });
+
+    it('is added after my list, which then opens, and Undo goes back to the link', async () => {
+      saveChosen([one(TART), one(CAKE)]);
+      const calls = api();
+      const { router } = renderApp(LINK);
+      await screen.findByText(/left to buy/);
+
+      fireEvent.click(within(banner()).getByRole('button', { name: 'Add to my list' }));
+      // The cake is on both, so on mine twice, both added up.
+      expect(loadChosen()).toEqual([one(TART), one(CAKE), one(CAKE), one(COOKIES)]);
+      await waitFor(() =>
+        expect(router.state.location.search).toBe(`?r=${TART}&r=${CAKE}&r=${CAKE}&r=${COOKIES}`),
+      );
+      expect(status()).toHaveTextContent('Added 2 recipes. Your list has 4.');
+      await waitFor(() => expect(asked(calls).at(-1)!.recipes).toHaveLength(4));
+      expect(header()).toHaveAccessibleName('Shopping, 4 recipes on the list');
+
+      fireEvent.click(within(status()).getByRole('button', { name: 'Undo' }));
+      expect(loadChosen()).toEqual([one(TART), one(CAKE)]);
+      await waitFor(() => expect(router.state.location.search).toBe(`?r=${CAKE}&r=${COOKIES}`));
+      expect(banner()).toHaveTextContent('Your own list (2 recipes)');
+    });
+
+    it('adds what there is room for to a list nearly full, and says how many were not', async () => {
+      saveChosen(Array(MAX_CHOSEN - 1).fill(one(TART)));
+      api();
+      renderApp(LINK);
+      await screen.findByText(/left to buy/);
+      fireEvent.click(within(banner()).getByRole('button', { name: 'Add to my list' }));
+      expect(loadChosen().at(-1)).toEqual(one(CAKE));
+      expect(status()).toHaveTextContent(
+        'Added 1 recipe. Your list has 30. 1 was not added: a list holds at most 30 recipes.',
+      );
+    });
+
+    it('adds nothing to a full list, and offers nothing to undo', async () => {
+      saveChosen(Array(MAX_CHOSEN).fill(one(TART)));
+      api();
+      const { router } = renderApp(LINK);
+      await screen.findByText(/left to buy/);
+      fireEvent.click(within(banner()).getByRole('button', { name: 'Add to my list' }));
+      expect(loadChosen()).toHaveLength(MAX_CHOSEN);
+      expect(status()).toHaveTextContent(
+        'Not added: your list holds at most 30 recipes. Remove some from it to make room.',
+      );
+      expect(within(status()).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+      expect(router.state.location.search).toBe(`?r=${CAKE}&r=${COOKIES}`);
+    });
+
+    it('gives my ticks back with my list on Undo', async () => {
+      const calls = api();
+      const { router } = openMine(`/shopping-list?r=${CAKE}`);
+      await screen.findByText(/left to buy/);
+      fireEvent.click(tick('Sample butter'));
+      await act(() => router.navigate(`/shopping-list?r=${TART}`));
+      fireEvent.click(within(banner()).getByRole('button', { name: 'Make it my list' }));
+      // Ticks for the cake go once the tart's list is shown as mine.
+      await waitFor(() =>
+        expect(asked(calls).at(-1)!.recipes).toEqual([{ recipe_id: TART, variant_id: null }]),
+      );
+      await waitFor(() => expect(tick('Sample butter')).not.toBeChecked());
+
+      fireEvent.click(within(status()).getByRole('button', { name: 'Undo' }));
+      fireEvent.click(await screen.findByRole('link', { name: 'Open my list' }));
+      await waitFor(() => expect(router.state.location.search).toBe(`?r=${CAKE}`));
+      await waitFor(() => expect(tick('Sample butter')).toBeChecked());
+    });
+
+    it('offers no Undo once my list changed since, in another tab', async () => {
+      saveChosen([one(TART)]);
+      api();
+      renderApp(LINK);
+      await screen.findByText(/left to buy/);
+      fireEvent.click(within(banner()).getByRole('button', { name: 'Make it my list' }));
+      asInAnotherTab([CAKE, COOKIES, TART]);
+      act(tellOfAnotherTab);
+      await waitFor(() =>
+        expect(within(status()).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument(),
+      );
+      expect(loadChosen()).toHaveLength(3);
+    });
+
+    it('says when a link holds nothing it can read, and offers only my list', async () => {
+      saveChosen([one(TART)]);
+      api();
+      const { router } = renderApp('/shopping-list?r=garbage');
+      const region = await screen.findByRole('region', { name: 'A list from a link' });
+      expect(region).toHaveTextContent('This link holds no recipes this app can read.');
+      expect(within(region).queryByRole('button')).not.toBeInTheDocument();
+      expect(loadChosen()).toEqual([one(TART)]);
+      fireEvent.click(within(region).getByRole('link', { name: 'Open my list' }));
+      await waitFor(() => expect(router.state.location.search).toBe(`?r=${TART}`));
+      expect(loadChosen()).toEqual([one(TART)]);
+    });
+
+    it('leaves the keyboard on Undo once the banner has gone', async () => {
+      saveChosen([one(TART)]);
+      api();
+      renderApp(LINK);
+      await screen.findByText(/left to buy/);
+      fireEvent.click(within(banner()).getByRole('button', { name: 'Make it my list' }));
+      await waitFor(() =>
+        expect(within(status()).getByRole('button', { name: 'Undo' })).toHaveFocus(),
+      );
+      fireEvent.click(within(status()).getByRole('button', { name: 'Undo' }));
+      fireEvent.click(await within(banner()).findByRole('button', { name: 'Add to my list' }));
+      await waitFor(() =>
+        expect(within(status()).getByRole('button', { name: 'Undo' })).toHaveFocus(),
+      );
+    });
+
+    it('is my list when it holds the same recipes in another order', async () => {
+      saveChosen([one(TART), one(CAKE)]);
+      api();
+      renderApp(`/shopping-list?r=${CAKE}&r=${TART}`);
+      await screen.findByText(/left to buy/);
+      expect(screen.queryByRole('region', { name: 'A list from a link' })).not.toBeInTheDocument();
+      expect(tick('Sample butter')).toBeEnabled();
+    });
+
+    it('adds its recipes with their own variant and scale', async () => {
+      saveChosen([one(TART)]);
+      api();
+      renderApp(`/shopping-list?r=${CAKE}_x1.5&r=${COOKIES}_${VEGAN}_x2`);
+      await screen.findByText(/left to buy/);
+      fireEvent.click(within(banner()).getByRole('button', { name: 'Add to my list' }));
+      expect(loadChosen()).toEqual([
+        one(TART),
+        { recipeId: CAKE, variantId: null, scale: { kind: 'factor', value: 1.5 } },
+        { recipeId: COOKIES, variantId: VEGAN, scale: { kind: 'factor', value: 2 } },
+      ]);
+    });
+
+    it('keeps on Undo what was ticked since, and brings back what my list had ticked', async () => {
+      const calls = api();
+      const { router } = openMine(`/shopping-list?r=${CAKE}`);
+      await screen.findByText(/left to buy/);
+      fireEvent.click(tick('Sample butter'));
+      await act(() => router.navigate(`/shopping-list?r=${CAKE}&r=${TART}`));
+      fireEvent.click(within(banner()).getByRole('button', { name: 'Make it my list' }));
+      await waitFor(() => expect(asked(calls).at(-1)!.recipes).toHaveLength(2));
+      // Ticked on the list made mine, for the cake, which my list had too.
+      fireEvent.click(tick('Sample lemon'));
+      fireEvent.click(within(status()).getByRole('button', { name: 'Undo' }));
+      fireEvent.click(await screen.findByRole('link', { name: 'Open my list' }));
+      await waitFor(() => expect(router.state.location.search).toBe(`?r=${CAKE}`));
+      await waitFor(() => expect(tick('Sample butter')).toBeChecked());
+      expect(tick('Sample lemon')).toBeChecked();
+    });
+
+    it('stays one from a link while it is changed, until it holds what mine does', async () => {
+      saveChosen([one(CAKE)]);
+      api();
+      const { router } = renderApp(LINK);
+      const rows = within(await screen.findByRole('region', { name: 'Recipes on the list' }));
+      fireEvent.click(await rows.findByRole('button', { name: 'Remove Sample cookies' }));
+      await waitFor(() => expect(router.state.location.search).toBe(`?r=${CAKE}`));
+      expect(screen.queryByRole('region', { name: 'A list from a link' })).not.toBeInTheDocument();
+      expect(loadChosen()).toEqual([one(CAKE)]);
+      // Now mine: a change here is a change to my list.
+      fireEvent.click(await rows.findByRole('button', { name: 'Remove Sample cake' }));
+      await waitFor(() => expect(loadChosen()).toEqual([]));
+    });
+  });
+
   it('removes a recipe, and switches one to a variant', async () => {
     const calls = api();
-    renderApp(`/shopping-list?r=${CAKE}&r=${COOKIES}`);
+    openMine(`/shopping-list?r=${CAKE}&r=${COOKIES}`);
 
     const rows = within(await screen.findByRole('region', { name: 'Recipes on the list' }));
     fireEvent.change(await rows.findByRole('combobox', { name: 'Variant of Sample cookies' }), {
@@ -310,7 +551,7 @@ describe('shopping list across several recipes', () => {
 
   it('scales one recipe without touching the others', async () => {
     const calls = api();
-    renderApp(`/shopping-list?r=${CAKE}&r=${TART}`);
+    openMine(`/shopping-list?r=${CAKE}&r=${TART}`);
 
     const rows = within(await screen.findByRole('region', { name: 'Recipes on the list' }));
     const [cakeSummary] = await rows.findAllByText('Scale: 1×');
@@ -329,7 +570,7 @@ describe('shopping list across several recipes', () => {
   // 1.5 kg of a cake weighed at 1.2 kg is 1.5 / 1.2 = 1.25 cakes (#175).
   it('scales one recipe to a target weight, kept in the URL', async () => {
     const calls = api();
-    const { router } = renderApp(`/shopping-list?r=${CAKE}&r=${TART}`);
+    const { router } = openMine(`/shopping-list?r=${CAKE}&r=${TART}`);
 
     const rows = within(await screen.findByRole('region', { name: 'Recipes on the list' }));
     const [cakeSummary] = await rows.findAllByText('Scale: 1×');
@@ -368,7 +609,7 @@ describe('shopping list across several recipes', () => {
       };
       return [200, shown];
     });
-    const { router, unmount } = renderApp(`/shopping-list?r=${CAKE}&r=${TART}`);
+    const { router, unmount } = openMine(`/shopping-list?r=${CAKE}&r=${TART}`);
 
     const rows = within(await screen.findByRole('region', { name: 'Recipes on the list' }));
     fireEvent.click(await rows.findByText('Scale: 1×, makes 2 layers'));
@@ -402,11 +643,11 @@ describe('shopping list across several recipes', () => {
     const writeText = vi.fn<(text: string) => Promise<void>>(async () => {});
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
     const print = vi.spyOn(window, 'print').mockImplementation(() => {});
-    renderApp(THREE);
+    openMine(THREE);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Copy as text' }));
 
-    expect(await screen.findByRole('status')).toHaveTextContent('Copied.');
+    expect(await screen.findByText('Copied.')).toHaveAttribute('role', 'status');
     const [text] = writeText.mock.calls[0]!;
     expect(text.split('\n').slice(0, 3)).toEqual([
       'Shopping list: Sample cake 1.5×, Vegan sample cookies 2×, Sample tart',
@@ -420,7 +661,7 @@ describe('shopping list across several recipes', () => {
   it('keeps the rows when a recipe on the list is gone, so it can be removed', async () => {
     const gone = '00000000-0000-4000-8000-000000000099';
     api(() => [404, { detail: 'not found' }]);
-    renderApp(`/shopping-list?r=${CAKE}&r=${gone}`);
+    openMine(`/shopping-list?r=${CAKE}&r=${gone}`);
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'A recipe or variant on the list was not found',
@@ -433,7 +674,7 @@ describe('shopping list across several recipes', () => {
 
   it('ignores an entry in the URL it cannot read', async () => {
     const calls = api();
-    renderApp(`/shopping-list?r=${CAKE}&r=nonsense`);
+    openMine(`/shopping-list?r=${CAKE}&r=nonsense`);
     await waitFor(() => expect(asked(calls)).toHaveLength(1));
     expect(asked(calls)[0]!.recipes).toEqual([{ recipe_id: CAKE, variant_id: null }]);
     expect(encodeChosen(loadChosen()[0]!)).toBe(CAKE);
@@ -441,7 +682,7 @@ describe('shopping list across several recipes', () => {
 
   it('offers the recipe itself, by name, beside its variants', async () => {
     api();
-    renderApp(`/shopping-list?r=${COOKIES}`);
+    openMine(`/shopping-list?r=${COOKIES}`);
     const select = await screen.findByRole('combobox', { name: 'Variant of Sample cookies' });
     await waitFor(() =>
       expect(
@@ -458,7 +699,7 @@ describe('shopping list across several recipes', () => {
         ? [409, { detail: 'a scaled amount is out of range' }]
         : [200, listFor(body)],
     );
-    renderApp(`/shopping-list?r=${CAKE}_x900`);
+    openMine(`/shopping-list?r=${CAKE}_x900`);
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Could not make the list at these scales: a scaled amount is out of range. Try a smaller scale.',
@@ -473,9 +714,10 @@ describe('shopping list across several recipes', () => {
 
   it('says so when an entry in the address cannot be read', async () => {
     api();
-    renderApp(`/shopping-list?r=${CAKE}&r=nonsense`);
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      'One recipe in this address was left out',
+    openMine(`/shopping-list?r=${CAKE}&r=nonsense`);
+    expect(await screen.findByText(/^One recipe in this address was left out/)).toHaveAttribute(
+      'role',
+      'status',
     );
   });
 
@@ -485,7 +727,7 @@ describe('shopping list across several recipes', () => {
     api(
       (body) => new Promise<Answer>((resolve) => (release = () => resolve([200, listFor(body)]))),
     );
-    renderApp(`/shopping-list?r=${CAKE}&r=${COOKIES}`);
+    openMine(`/shopping-list?r=${CAKE}&r=${COOKIES}`);
     expect(await screen.findByText('Loading shopping list…')).toBeInTheDocument();
     fireEvent.click(screen.getByText('Recipes, scales and units'));
     const select = await screen.findByRole('combobox', { name: 'Variant of Sample cookies' });
@@ -498,7 +740,7 @@ describe('shopping list across several recipes', () => {
 
   it('leaves the keyboard on the next Remove, else the one before, else Add, as rows go (#530)', async () => {
     api();
-    renderApp(`/shopping-list?r=${CAKE}&r=${COOKIES}&r=${TART}`);
+    openMine(`/shopping-list?r=${CAKE}&r=${COOKIES}&r=${TART}`);
     expect(await screen.findByText(/left to buy/)).toBeInTheDocument();
     fireEvent.click(screen.getByText('Recipes, scales and units'));
     const rows = within(screen.getByRole('region', { name: 'Recipes on the list' }));
@@ -527,7 +769,7 @@ describe('shopping list across several recipes', () => {
 
   it('keeps the other copy of a recipe as it was when one copy is removed (#530)', async () => {
     const calls = api();
-    renderApp(`/shopping-list?r=${CAKE}_x2&r=${CAKE}&r=${TART}`);
+    openMine(`/shopping-list?r=${CAKE}_x2&r=${CAKE}&r=${TART}`);
     expect(await screen.findByText(/left to buy/)).toBeInTheDocument();
     fireEvent.click(screen.getByText('Recipes, scales and units'));
     const rows = within(screen.getByRole('region', { name: 'Recipes on the list' }));
@@ -550,7 +792,7 @@ describe('shopping list across several recipes', () => {
 
     it('keeps the rows that stayed, and the keyboard on the one it was on', async () => {
       api();
-      const { router } = renderApp(`/shopping-list?r=${CAKE}_x2&r=${CAKE}&r=${TART}&r=${CAKE}`);
+      const { router } = openMine(`/shopping-list?r=${CAKE}_x2&r=${CAKE}&r=${TART}&r=${CAKE}`);
       expect(await screen.findByText(/left to buy/)).toBeInTheDocument();
       fireEvent.click(screen.getByText('Recipes, scales and units'));
       const rows = within(screen.getByRole('region', { name: 'Recipes on the list' }));
@@ -571,7 +813,7 @@ describe('shopping list across several recipes', () => {
 
     it("gives the copy that comes back its own scale, not the other copy's", async () => {
       api();
-      const { router } = renderApp(`/shopping-list?r=${CAKE}_x2&r=${CAKE}`);
+      const { router } = openMine(`/shopping-list?r=${CAKE}_x2&r=${CAKE}`);
       expect(await screen.findByText(/left to buy/)).toBeInTheDocument();
       fireEvent.click(screen.getByText('Recipes, scales and units'));
       const rows = within(screen.getByRole('region', { name: 'Recipes on the list' }));
@@ -594,7 +836,7 @@ describe('shopping list across several recipes', () => {
 
   it('keeps the keyboard on the variant chosen, and leaves it alone when nothing has it (#530)', async () => {
     const calls = api();
-    renderApp(`/shopping-list?r=${CAKE}&r=${COOKIES}`);
+    openMine(`/shopping-list?r=${CAKE}&r=${COOKIES}`);
     expect(await screen.findByText(/left to buy/)).toBeInTheDocument();
     // Nobody has put the keyboard anywhere on a page opened first: it stays where the browser has it.
     expect(document.activeElement).toBe(document.body);
@@ -645,7 +887,7 @@ describe('shopping with the list (#380)', () => {
       },
     };
     api(() => [200, shown]);
-    renderApp(THREE);
+    openMine(THREE);
     await screen.findByText('≈ 5 large');
 
     // Not a hover title: a button, so a tap and the keyboard reach it, and its details say it.
@@ -661,7 +903,7 @@ describe('shopping with the list (#380)', () => {
 
   it('moves a ticked row to the basket, counts what is left, and remembers it', async () => {
     api(() => [200, list()]);
-    const { unmount } = renderApp(THREE);
+    const { unmount } = openMine(THREE);
     await screen.findByText('475 g');
     expect(screen.queryByRole('region', { name: 'In the basket' })).toBeNull();
 
@@ -675,7 +917,7 @@ describe('shopping with the list (#380)', () => {
     expect(basket.getAllByRole('checkbox', { checked: true })).toHaveLength(2);
 
     unmount();
-    renderApp(THREE);
+    openMine(THREE);
     await screen.findByText('475 g');
     expect(tick('Sample butter')).toBeChecked();
     expect(left()).toBe('For 3 recipes · 3 left to buy');
@@ -686,7 +928,7 @@ describe('shopping with the list (#380)', () => {
 
   it('leaves the keyboard on the next row when the ticked one moves away', async () => {
     api(() => [200, list()]);
-    renderApp(THREE);
+    openMine(THREE);
     await screen.findByText('475 g');
     tick('Sample butter').focus();
     fireEvent.click(tick('Sample butter'));
@@ -697,7 +939,7 @@ describe('shopping with the list (#380)', () => {
     const shown = list();
     shown.items = [shown.items[0]!, { ...shown.items[1]!, staple: true }];
     api(() => [200, shown]);
-    renderApp(THREE);
+    openMine(THREE);
     await screen.findByText('475 g');
     fireEvent.click(tick('Sample butter'));
     const ticked = localStorage.getItem(MARKS_KEY)!;
@@ -719,43 +961,43 @@ describe('shopping with the list (#380)', () => {
 
   it('brings a ticked row back when a change needs more of it, and not when it needs less', async () => {
     api((body) => [200, butterAt(body.recipes[0]!.factor ?? 1)]);
-    const { router } = renderApp(`/shopping-list?r=${CAKE}&r=${TART}`);
+    const { router } = openMine(`/shopping-list?r=${CAKE}&r=${TART}`);
     await screen.findByText('475 g');
     fireEvent.click(tick('Sample butter'));
 
-    await act(() => router.navigate(`/shopping-list?r=${CAKE}_x2&r=${TART}`));
+    await act(() => goMine(router, `/shopping-list?r=${CAKE}_x2&r=${TART}`));
     await waitFor(() => expect(tick('Sample butter')).not.toBeChecked());
     expect(row('Sample butter')).toHaveTextContent('more than when you ticked it');
     expect(left()).toContain('5 left to buy');
 
-    await act(() => router.navigate(`/shopping-list?r=${CAKE}_x0.5&r=${TART}`));
+    await act(() => goMine(router, `/shopping-list?r=${CAKE}_x0.5&r=${TART}`));
     await waitFor(() => expect(tick('Sample butter')).toBeChecked());
     expect(row('Sample butter')).not.toHaveTextContent('more than when you ticked it');
   });
 
   it('unticks what was ticked for a recipe that has left the list, though another needs it', async () => {
     api((body) => [200, butterFor(body)]);
-    const { router } = renderApp(`/shopping-list?r=${CAKE}`);
+    const { router } = openMine(`/shopping-list?r=${CAKE}`);
     await screen.findByText('475 g');
     fireEvent.click(tick('Sample butter'));
     // Next week: the tart is added, then the cake removed. The tart's butter was never bought.
-    await act(() => router.navigate(`/shopping-list?r=${CAKE}&r=${TART}`));
+    await act(() => goMine(router, `/shopping-list?r=${CAKE}&r=${TART}`));
     await waitFor(() => expect(left()).toBe('For 2 recipes · 0 left to buy'));
-    await act(() => router.navigate(`/shopping-list?r=${TART}`));
+    await act(() => goMine(router, `/shopping-list?r=${TART}`));
     await waitFor(() => expect(left()).toBe('For 1 recipe · 1 left to buy'));
     expect(tick('Sample butter')).not.toBeChecked();
     expect(row('Sample butter')).not.toHaveTextContent('when you ticked it');
-    await act(() => router.navigate(`/shopping-list?r=${CAKE}`));
+    await act(() => goMine(router, `/shopping-list?r=${CAKE}`));
     await waitFor(() => expect(left()).toBe('For 1 recipe · 1 left to buy'));
   });
 
   it('unticks what was ticked for a recipe when its variant takes its place', async () => {
     api((body) => [200, butterFor(body)]);
-    const { router } = renderApp(`/shopping-list?r=${COOKIES}`);
+    const { router } = openMine(`/shopping-list?r=${COOKIES}`);
     await screen.findByText('475 g');
     fireEvent.click(tick('Sample butter'));
     expect(left()).toBe('For 1 recipe · 0 left to buy');
-    await act(() => router.navigate(`/shopping-list?r=${COOKIES}_${VEGAN}`));
+    await act(() => goMine(router, `/shopping-list?r=${COOKIES}_${VEGAN}`));
     await waitFor(() => expect(left()).toBe('For 1 recipe · 1 left to buy'));
     expect(tick('Sample butter')).not.toBeChecked();
   });
@@ -764,7 +1006,7 @@ describe('shopping with the list (#380)', () => {
     let down = false;
     api((body) => (down ? [502, null] : [200, listFor(body)]));
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    renderApp(THREE, client);
+    openMine(THREE, client);
     await screen.findByText('475 g');
     down = true;
     await act(() => client.invalidateQueries());
@@ -788,7 +1030,7 @@ describe('shopping with the list (#380)', () => {
     const fruit = { id: 'f', name: 'Fruit' };
     shown.items = [shown.items[0]!, { ...shown.items[3]!, category: fruit }];
     api(() => [200, shown]);
-    renderApp(THREE);
+    openMine(THREE);
     await screen.findByText('475 g');
     fireEvent.click(screen.getByRole('radio', { name: 'By aisle' }));
     fireEvent.click(screen.getByRole('button', { name: /^Fruit/ }));
@@ -802,7 +1044,7 @@ describe('shopping with the list (#380)', () => {
 
   it('keeps ticked rows in their aisle, folds aisles, and clears the ticks', async () => {
     api(() => [200, list()]);
-    renderApp(THREE);
+    openMine(THREE);
     await screen.findByText('475 g');
     fireEvent.click(screen.getByRole('radio', { name: 'By aisle' }));
     fireEvent.click(tick('Sample butter'));
@@ -827,7 +1069,7 @@ describe('shopping with the list (#380)', () => {
     const shown = list();
     shown.items = shown.items.map((i) => (i.name === 'Sample salt' ? { ...i, staple: true } : i));
     api(() => [200, shown]);
-    renderApp(THREE);
+    openMine(THREE);
     await screen.findByText('475 g');
     expect(left()).toContain('4 left to buy');
     const home = within(screen.getByRole('region', { name: 'Probably at home' }));
@@ -850,7 +1092,7 @@ describe('shopping with the list (#380)', () => {
     api(() => [200, { ...shown, flagged: [] }]);
     const writeText = vi.fn<(text: string) => Promise<void>>(async () => {});
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
-    renderApp(THREE);
+    openMine(THREE);
     await screen.findByText('475 g');
     fireEvent.click(tick('Sample butter'));
     fireEvent.click(screen.getByRole('button', { name: 'Copy as text' }));
@@ -870,7 +1112,7 @@ describe('shopping with the list (#380)', () => {
   it('works for the visit with stored marks it cannot read, or no storage at all', async () => {
     localStorage.setItem(MARKS_KEY, '{"lists":');
     api(() => [200, list()]);
-    const { unmount } = renderApp(THREE);
+    const { unmount } = openMine(THREE);
     await screen.findByText('475 g');
     fireEvent.click(tick('Sample butter'));
     expect(tick('Sample butter')).toBeChecked();
@@ -880,7 +1122,7 @@ describe('shopping with the list (#380)', () => {
       throw new Error('denied');
     };
     vi.stubGlobal('localStorage', { getItem: off, setItem: off, removeItem: off });
-    renderApp(THREE);
+    openMine(THREE);
     await screen.findByText('475 g');
     fireEvent.click(tick('Sample butter'));
     fireEvent.click(tick('Sample lemon'));
@@ -889,7 +1131,7 @@ describe('shopping with the list (#380)', () => {
 
   it('follows a tick made in another tab', async () => {
     api(() => [200, list()]);
-    renderApp(THREE);
+    openMine(THREE);
     await screen.findByText('475 g');
     const butter = list().items[0]!;
     const needs = Object.fromEntries(butter.needs.map((need) => [need.what, need.amount]));
@@ -905,15 +1147,15 @@ describe('shopping with the list (#380)', () => {
 
   it('puts the list first, its recipes and scales folded above it until they are needed', async () => {
     api((body) => (body.recipes.length > 1 ? [404, { detail: 'gone' }] : [200, listFor(body)]));
-    const { router } = renderApp(`/shopping-list?r=${CAKE}`);
+    const { router } = openMine(`/shopping-list?r=${CAKE}`);
     await screen.findByText('475 g');
     expect(settings()).not.toHaveAttribute('open');
-    await act(() => router.navigate(`/shopping-list?r=${CAKE}&r=${TART}`));
+    await act(() => goMine(router, `/shopping-list?r=${CAKE}&r=${TART}`));
     await screen.findByRole('alert');
     expect(settings()).toHaveAttribute('open'); // what is missing is taken off there
     // Opened by the page, not the cook: the browser says so all the same, and it folds again once put right.
     fireEvent(settings(), new Event('toggle'));
-    await act(() => router.navigate(`/shopping-list?r=${CAKE}`));
+    await act(() => goMine(router, `/shopping-list?r=${CAKE}`));
     await waitFor(() => expect(settings()).not.toHaveAttribute('open'));
   });
 });

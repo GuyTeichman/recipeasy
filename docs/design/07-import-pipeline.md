@@ -216,6 +216,20 @@ Every source is turned into the same draft format and nothing is saved until it 
   the server's, or the one this page last had from it while offline or when the server does not answer; the review is
   held meanwhile. It deletes nothing; "Discard import", apart at the top, deletes the import. ("Save draft" was named
   "Keep for later" before #485.)
+- **New ingredients (#532).** Once "Save recipe" (or a save with its variants) has saved the recipe, the review asks
+  the server which ingredients the recipe's lines and its variants' patches use that have no category and no recorded
+  flag (`GET /api/recipes/{id}/ingredients-needing-details`, in the order they are first used). The page cannot tell
+  by itself: a line's "Create" makes the ingredient at once. If any, the review goes on to an optional last step at
+  `/imports/{id}/new-ingredients`, a short card for each, category first: picking one fills in its flags as the
+  ingredient form does (#233), the commonest allergens (gluten, dairy, egg) and every flag filled in yes shown, the
+  rest folded with a count of how many are filled in. Each card is saved by the ingredient page's own full `PUT` and
+  form rules (animal-derived filled in or refused alike), which works the recipe's diet tags out again (#366): the
+  ingredient is asked for again first and only the card's category and flags put onto it, so a change made elsewhere
+  meanwhile is kept, and one given a category or a flag elsewhere meanwhile is left as it is ("Already filled in
+  elsewhere"). A card refused keeps its error and the others stay saved. The list is always the server's answer of
+  the moment, never a cached one, and the save waits at most 5 seconds for it before opening the recipe. "Skip, open the recipe" loses nothing, and the step says that
+  left empty, the recipe's diet tags read "unknown" (rule 7). With none to list, or no answer, the save opens the
+  recipe as before; the saved import's page offers the step again while any still needs details.
 - **A photo while reviewing (#220).** The cook can add, replace or remove the recipe's photo on the review screen,
   before the recipe exists (`PUT`/`GET`/`DELETE /api/imports/{id}/photo`). It goes through the recipe photo pipeline
   unchanged (`photos.prepare` and `photos.save`: the size and pixel limits, upright, at most 2048 px, sRGB, metadata
