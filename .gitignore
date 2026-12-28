@@ -72,6 +72,8 @@ recipeasy.json
 # v1.zip to v99.zip and no other name: `v[0-9]*` would let v1-mine.zip through
 !/backend/tests/fixtures/export/v[0-9].zip
 !/backend/tests/fixtures/export/v[0-9][0-9].zip
+# An export format's fixture holding a newer patch format (#287): v1-patch-v2.zip
+!/backend/tests/fixtures/export/v[0-9]-patch-v[0-9].zip
 # Import originals and photos
 *.pdf
 *.doc

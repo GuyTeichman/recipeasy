@@ -106,6 +106,8 @@ PRIVATE = [
     'web/src/card.png',
     'backend/tests/fixtures/export/library.zip',
     'backend/tests/fixtures/export/v1-mine.zip',
+    'backend/tests/fixtures/export/v1-patch-mine.zip',
+    'backend/tests/fixtures/export/v1-patch-v2-mine.zip',
     'backend/tests/fixtures/export/v1.pdf',
     'backend/tests/fixtures/v1.zip',
     'backend/tests/fixtures/photo.png',
@@ -122,6 +124,7 @@ ALLOWED = [
     'backend/tests/fixtures/export/v1.zip',
     'backend/tests/fixtures/export/v2.zip',
     'backend/tests/fixtures/export/v10.zip',
+    'backend/tests/fixtures/export/v1-patch-v2.zip',
     'backend/src/recipeasy/db/migrations/0099_invented.sql',
     # Names that only look alike.
     'backend/src/recipeasy/backup.py',

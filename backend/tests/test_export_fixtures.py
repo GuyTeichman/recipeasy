@@ -5,14 +5,19 @@ edited afterwards. v1.zip is `export_library`'s library as Recipeasy 0.1.0 (sche
 imports each of them and checks explicit values, worked out by hand from that library, so a migration that changes
 what stored data means without an upgrade step for the format fails here. A new format version adds its fixture
 and its entry in EXPECTED.
+
+A new *patch* format version adds one too (#287, Q5): v1-patch-v2.zip is export format 1 holding a patch format v2
+variant, its own small library (below), so a later patch format must keep importing v2 patches.
 """
 
 import hashlib
+import sqlite3
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from recipeasy import db
 from recipeasy.main import create_app
 
 FIXTURES = Path(__file__).parent / 'fixtures' / 'export'
@@ -36,7 +41,7 @@ EXPECTED = {
 
 
 def test_every_fixture_has_expectations():
-    assert sorted(path.name for path in FIXTURES.glob('*.zip')) == sorted(EXPECTED)
+    assert sorted(path.name for path in FIXTURES.glob('*.zip')) == sorted([*EXPECTED, *PATCH_FIXTURES])
 
 
 @pytest.fixture(params=sorted(EXPECTED))
@@ -104,10 +109,13 @@ def test_fixtures_are_never_edited():
     """A fixture is frozen: its bytes are pinned, so editing one (rather than adding a new one) fails."""
     for name, sha256 in PINNED.items():
         assert hashlib.sha256((FIXTURES / name).read_bytes()).hexdigest() == sha256
-    assert sorted(PINNED) == sorted(EXPECTED)
+    assert sorted(PINNED) == sorted([*EXPECTED, *PATCH_FIXTURES])
 
 
-PINNED = {'v1.zip': '8dd5b30706af3f7a40e6f15391a76b299e72b7fcb49280b9aa0e5139dac8a70a'}
+PINNED = {
+    'v1.zip': '8dd5b30706af3f7a40e6f15391a76b299e72b7fcb49280b9aa0e5139dac8a70a',
+    'v1-patch-v2.zip': '1cb8b0ee575f077c0dbf91f171e23e639054121aa6a9496e5915e7596066b2ca',
+}
 
 
 def test_a_fixture_from_before_plurals_imports_every_plural_as_null(imported):
@@ -182,3 +190,73 @@ def test_a_fixture_from_before_the_starter_taxonomy_gets_both_batches_beside_its
     assert parents('Custards & pastry creams') == ['Fillings', 'Puddings & spoon desserts']
     assert parents('Crumbles & cobblers') == ['Fruit desserts']
     assert parents('Soups') == parents('Breakfast') == parents('Crêpes & pancakes') == []
+
+
+# ---- patch format v2 (#287) ----
+
+# v1-patch-v2.zip, exported by Recipeasy 0.9.0 (schema 35) from an invented library: "Lemon drizzle loaf" (1 loaf, a
+# 900 g loaf tin, complexity 3, 225 g flour and 120 g lemon curd), with two variants. "Muffins" is patch format v2: its
+# set_meta clears the description and sets its own tin, notes and complexity. "Less curd" halves the curd and uses no
+# v2 field, so it was stored, and exported, as v1.
+PATCH_FIXTURES = ('v1-patch-v2.zip',)
+LOAF = 'baebddc8-abd0-437d-9658-195a3a8b3944'
+MUFFINS = '32539569-9eee-49bd-b612-7b44a14f8f04'
+LESS_CURD = 'a8c51e18-5339-4fa3-a15e-0a9e001861e6'
+CURD_LINE = 'de234cdc-0de7-45ac-8348-cfe18d431840'
+
+
+def test_a_fixture_with_a_v2_patch_imports_it_whole(tmp_path):
+    data_dir = tmp_path / 'data'
+    with TestClient(create_app(data_dir=data_dir)) as client:
+        data = (FIXTURES / 'v1-patch-v2.zip').read_bytes()
+        response = client.post('/api/export/import', files={'file': ('v1-patch-v2.zip', data, 'application/zip')})
+        assert response.status_code == 201, response.text
+        assert {key: response.json()[key] for key in ('recipes', 'variants', 'photos')} == {
+            'recipes': 1,
+            'variants': 2,
+            'photos': 0,
+        }
+        variants = f'/api/recipes/{LOAF}/variants'
+        muffins = get(client, f'{variants}/{MUFFINS}')
+        assert (muffins['name'], muffins['status']) == ('Muffins', 'ok')
+        assert muffins['operations'] == [
+            {
+                'op': 'set_meta',
+                'complexity': 2,
+                'description': None,
+                'notes': 'Bake 20 minutes; drizzle each muffin.',
+                'tin_size': '12-hole muffin tin',
+            }
+        ]
+        view = get(client, f'{variants}/{MUFFINS}/view')
+        assert (view['description'], view['tin_size'], view['notes'], view['complexity'], view['yield_text']) == (
+            None,
+            '12-hole muffin tin',
+            'Bake 20 minutes; drizzle each muffin.',
+            2,
+            '1 loaf',  # v2's own yields are not in this fixture: the base's
+        )
+        base = get(client, f'/api/recipes/{LOAF}/view')
+        assert (base['description'], base['tin_size'], base['notes'], base['complexity']) == (
+            'An invented loaf soaked in lemon syrup.',
+            '900 g loaf tin',
+            'Drizzle while warm; slice when cold.',
+            3,
+        )
+        # Half of the 120 g curd.
+        less = get(client, f'{variants}/{LESS_CURD}')
+        assert (less['status'], less['operations']) == (
+            'ok',
+            [{'op': 'rescale_line', 'line_id': CURD_LINE, 'factor': 0.5}],
+        )
+        assert get(client, f'{variants}/{LESS_CURD}/resolved')['lines'][1]['quantity'] == 60
+        # A word only in the Muffins' own notes finds them alone.
+        assert [(hit['title'], hit['variant_name']) for hit in get(client, '/api/search', q='each')] == [
+            ('Lemon drizzle loaf', 'Muffins')
+        ]
+    conn = sqlite3.connect(data_dir / db.DATABASE_FILENAME)
+    try:
+        stored = dict(conn.execute('SELECT name, format_version FROM variant').fetchall())
+    finally:
+        conn.close()
+    assert stored == {'Muffins': 2, 'Less curd': 1}  # each in the lowest version that holds it, as a save writes it
