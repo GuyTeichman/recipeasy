@@ -1,0 +1,1 @@
+- A model reading that found variants now always goes on to them (#360): when the reading ended before the review had looked at it, the review showed the new draft alone and the variants page never came, until the page was reloaded. The month's spending and the cost of another reading are updated then too.

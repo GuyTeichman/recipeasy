@@ -13,6 +13,7 @@ import {
 import type { ImportJobOut, RecipeSummaryOut, UnitOut } from '../api/generated/recipeasy.schemas';
 import { ImportReview } from '../import-review/ImportReview';
 import { ImportWithVariants } from '../import-review/ImportWithVariants';
+import { afterReading } from '../import-review/extract';
 import { useWaitingImports } from '../import-review/useWaitingImports';
 import { variantsOf } from '../import-review/variantProposal';
 import { takenNames } from '../recipe-form/names';
@@ -64,6 +65,16 @@ export function ImportReviewPage({ recipeOnly = false }: { recipeOnly?: boolean 
     setSeen({ id: importId, at: readAt });
     if (seen?.id === importId && holding !== review) setReadings((n) => n + 1);
   }
+  // Whoever saw it end, the lists a reading changes are asked for again: the variants it found among them.
+  // This page may see the end first, even of a reading asked for here (its reload as the reading starts
+  // can come back after a quick one ended), and the review it starts afresh follows that reading no more.
+  const readSeen = useRef<{ id: string; at: string | null } | null>(null);
+  useEffect(() => {
+    if (readAt === undefined) return;
+    const was = readSeen.current;
+    readSeen.current = { id: importId, at: readAt };
+    if (was?.id === importId && was.at !== readAt) void afterReading(queryClient, importId);
+  }, [importId, readAt, queryClient]);
   const ingredients = useListIngredients();
   const units = useListUnits({ query: { staleTime: Infinity } });
   // Names a sub-recipe the cook picked before saving progress (#220); without the list, "Recipe".

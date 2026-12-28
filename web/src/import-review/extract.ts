@@ -3,7 +3,13 @@
  * original goes, and what it is likely to cost. Money is shown in cents, rounded up, so the app
  * never shows less than it spends.
  */
+import type { QueryClient } from '@tanstack/react-query';
 import { apiError } from '../api/errors';
+import {
+  getEstimateExtractionQueryKey,
+  getGetModelUsageQueryKey,
+  getListImportsQueryKey,
+} from '../api/generated/recipeasy';
 import type {
   ExtractionEstimate,
   ImportJobOut,
@@ -125,4 +131,16 @@ export function extractFailure(error: unknown): string {
   const refusal = code !== null ? REFUSALS[code] : undefined;
   if (refusal !== undefined) return refusal;
   return detail !== null ? sentence(detail) : UNREACHABLE;
+}
+
+/**
+ * What a reading that ended changes beyond its import: the imports in review (it may have found
+ * variants), the likely cost of another, and what was spent this month.
+ */
+export function afterReading(queryClient: QueryClient, importId: string) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: getListImportsQueryKey() }),
+    queryClient.invalidateQueries({ queryKey: getEstimateExtractionQueryKey(importId) }),
+    queryClient.invalidateQueries({ queryKey: getGetModelUsageQueryKey() }),
+  ]);
 }
