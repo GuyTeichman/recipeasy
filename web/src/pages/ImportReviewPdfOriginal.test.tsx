@@ -208,6 +208,14 @@ describe('a PDF original, page by page (#344)', () => {
     expect(within(original).getByRole('link', { name: 'Download the PDF' })).toBeVisible();
   });
 
+  it('shows the file’s name with its direction kept apart from the page around it', async () => {
+    open();
+    const original = await beside();
+    // A <bdi>: a Hebrew name ("עוגיות.pdf") reads right to left by itself, and moves nothing around it.
+    const name = within(original).getByText('shortbread-booklet.pdf');
+    expect(name.tagName).toBe('BDI');
+  });
+
   it('shows a one-page PDF with no page arrows', async () => {
     open({ problem: null, pages: [page(1, { text: PAGE_1 })] });
     const original = await beside();
