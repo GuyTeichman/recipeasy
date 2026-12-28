@@ -47,7 +47,7 @@ jobs:
         run: uv run pyright
       # One worker per core: each worker migrates one database, and every test works on its own copy of it. Coverage is
       # measured for the job summary only (#371): no threshold, so it never fails the job.
-      - run: uv run pytest -q -n auto --cov --cov-report=json:coverage.json
+      - run: uv run pytest -q -n auto --cov --cov-report=json:coverage.json --durations=60
       - name: Coverage summary
         continue-on-error: true
         run: uv run --no-sync python ../tools/coverage_summary.py coverage.json --root src/recipeasy --title 'Backend coverage' >> "$GITHUB_STEP_SUMMARY"
@@ -169,7 +169,55 @@ jobs:
         run: uv run pyright --pythonplatform Windows
       # A type error still fails the job, but the tests run anyway so the run shows both.
       - if: success() || steps.pyright-windows.outcome == 'failure'
-        run: uv run pytest -q -n auto
+        run: uv run pytest -q -n auto --durations=60
+
+
+  # TEMPORARY (#553): timing experiments, removed before review.
+  win-exp:
+    name: win-exp (${{ matrix.label }})
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: excl-auto, defender: paths, workers: auto }
+          - { label: rtoff-auto, defender: off, workers: auto }
+          - { label: excl-n8, defender: paths, workers: '8' }
+          - { label: none-n6, defender: none, workers: '6' }
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Defender state
+        shell: pwsh
+        run: |
+          Get-MpComputerStatus | Select-Object RealTimeProtectionEnabled,AntivirusEnabled,AMRunningMode | Format-List
+          (Get-MpPreference).ExclusionPath
+          (Get-MpPreference).ExclusionProcess
+          "cores: $env:NUMBER_OF_PROCESSORS"
+          "temp: $env:TEMP / $env:RUNNER_TEMP / $env:RUNNER_TOOL_CACHE / $env:GITHUB_WORKSPACE / $env:LOCALAPPDATA"
+        working-directory: .
+      - name: Defender exclusions
+        if: matrix.defender == 'paths'
+        shell: pwsh
+        working-directory: .
+        run: |
+          Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:TEMP, $env:RUNNER_TOOL_CACHE, "$env:LOCALAPPDATA\uv", "$env:APPDATA\uv"
+          (Get-MpPreference).ExclusionPath
+      - name: Defender off
+        if: matrix.defender == 'off'
+        shell: pwsh
+        working-directory: .
+        run: |
+          Set-MpPreference -DisableRealtimeMonitoring $true
+          Get-MpComputerStatus | Select-Object RealTimeProtectionEnabled
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync --locked
+      - run: uv run pytest -q -n ${{ matrix.workers }} --durations=60
 
   web:
     name: web
