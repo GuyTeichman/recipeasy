@@ -14,6 +14,16 @@ PC (the host) ──────────────────────
 - **One process.** `recipeasy` serves the API and the built web app (`web/dist`) together. Any path that
   isn't a file or under `/api` gets the app's page, so `/recipes/12` opens directly; an unknown `/api/...`
   path is a JSON 404, never the page.
+- **One server per data dir.** While it runs, `recipeasy` holds a lock on `<data dir>.lock`, an empty file beside
+  the data dir (e.g. `D:\recipeasy-data.lock`). A second `recipeasy` on the same data dir waits a few seconds for it
+  to let go, then logs `another Recipeasy is running on <dir>` and exits 1; `recipeasy-restore` and
+  `recipeasy-import` refuse the same way. The other tools (`recipeasy-user`, `-rebuild`, `-ingredients`, …) work
+  beside a running server. The OS lets go when the process stops, a crash included, so the file left behind never
+  blocks anything; leave it there. If the lock file can't be made or locked (the folder holding the data dir is not
+  yours to write to, as `/mnt/ssd` on the Pi, or a network share without locks), the server warns that the data dir
+  is not guarded and starts anyway. On a Pi set up before this, make the file once and give it to your user:
+  `sudo touch /mnt/ssd/recipeasy-data.lock && sudo chown $USER /mnt/ssd/recipeasy-data.lock` (the root-owned
+  `/mnt/ssd` is a problem for a restore too: #562).
 - **Only the host can connect to it by default.** It listens on `127.0.0.1` over plain HTTP, so the host
   can always open it, with or without Tailscale.
 - **Tailscale gives the phone HTTPS.** The phone needs HTTPS for its offline copy, because browsers only
@@ -153,6 +163,8 @@ drive ([backup.md](backup.md#setting-it-up)).
    ```
 
    Then `sudo mkdir -p /mnt/ssd && sudo mount -a && sudo mkdir /mnt/ssd/recipeasy-data && sudo chown $USER /mnt/ssd/recipeasy-data`.
+   Make the data dir's [lock file](#how-it-fits-together) beside it too, since `/mnt/ssd` is root's:
+   `sudo touch /mnt/ssd/recipeasy-data.lock && sudo chown $USER /mnt/ssd/recipeasy-data.lock`.
 2. Install uv (`curl -LsSf https://astral.sh/uv/install.sh | sh`), clone, and check out the latest release:
 
    ```bash

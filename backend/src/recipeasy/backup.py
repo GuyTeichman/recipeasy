@@ -61,7 +61,7 @@ from importlib import metadata
 from pathlib import Path
 from typing import Any
 
-from recipeasy import cli, db, imports, locks, logs, photos
+from recipeasy import cli, db, imports, instance_lock, locks, logs, photos
 from recipeasy.config import REPO_ROOT, Settings
 from recipeasy.missing_files import MissingFile, name_files, used_by
 from recipeasy.offsite import Offsite, OffsiteError, check_due
@@ -1170,7 +1170,12 @@ def restore_main(argv: list[str] | None = None, *, now: Clock = utc_now) -> int:
     )
     args = parser.parse_args(argv)
     try:
-        result = restore(args.snapshot, args.data_dir, replace=args.replace, now=now)
+        # A server on the data dir would go on with its library changed or moved aside under it (#368).
+        with instance_lock.hold(args.data_dir, warn=instance_lock.to_stderr('recipeasy-restore')):
+            result = restore(args.snapshot, args.data_dir, replace=args.replace, now=now)
+    except instance_lock.DataDirInUse as exc:
+        print(f'recipeasy-restore: Recipeasy is running on {exc.data_dir}; stop it first.', file=sys.stderr)
+        return 1
     except (BackupError, OSError) as exc:
         print(f'recipeasy-restore: {exc}', file=sys.stderr)
         return 1

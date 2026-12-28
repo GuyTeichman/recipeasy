@@ -11,7 +11,7 @@ from fastapi import Depends, FastAPI
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from recipeasy import backup, db, fetcher, imports, logs, photos, web
+from recipeasy import backup, db, fetcher, imports, instance_lock, logs, photos, web
 from recipeasy.api import (
     auth,
     catalogue,
@@ -256,7 +256,13 @@ def run() -> None:
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     with logs.logging_to(settings.data_dir):
         try:
-            _serve(settings)
+            # Held while it serves, from before the database is opened (#368): a second server on the same data dir
+            # would run its own backups and start-up sweeps over this one's files.
+            with instance_lock.hold(settings.data_dir):
+                _serve(settings)
+        except instance_lock.DataDirInUse as exc:
+            log.error('Recipeasy did not start: another Recipeasy is running on %s.', exc.data_dir)
+            sys.exit(1)
         except Exception:
             # Re-raised for the console and the exit code; under the Windows task only the log file is ever seen.
             log.exception('Recipeasy could not start')

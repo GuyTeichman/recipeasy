@@ -10,7 +10,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from recipeasy import cli, db
+from recipeasy import cli, db, instance_lock
 from recipeasy.domain.errors import ConflictError, InvalidFieldError
 from recipeasy.services import export, library_import
 
@@ -54,13 +54,20 @@ def import_main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     data_dir = cli.data_dir_of(args.data_dir)
     try:
-        with args.file.open('rb') as file:
+        # Beside a running server it would fill the library under it (#368); the app's own import runs in the server.
+        with (
+            args.file.open('rb') as file,
+            instance_lock.hold(data_dir, warn=instance_lock.to_stderr('recipeasy-import')),
+        ):
             data_dir.mkdir(parents=True, exist_ok=True)
             conn = db.open_database(data_dir)
             try:
                 counts = library_import.import_library(conn, data_dir, file)
             finally:
                 conn.close()
+    except instance_lock.DataDirInUse as exc:
+        print(f'recipeasy-import: Recipeasy is running on {exc.data_dir}; stop it first.', file=sys.stderr)
+        return 1
     except InvalidFieldError as exc:
         print(f'recipeasy-import: the export is invalid: {exc.message}', file=sys.stderr)
         return 1
