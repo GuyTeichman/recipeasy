@@ -145,7 +145,10 @@ def suggest(
             raise NoTypeTagsError('there are no type tags to suggest from; add some first')
         document = tagging.document_for(recipes, vocabulary, titles)
         extractor.check(document)
-        tokens = None if extractor.local else extractor.count_input_tokens(document)  # type: ignore[attr-defined]
+        tokens: int | None = None
+        if not extractor.local:
+            paid: PaidExtractor = extractor  # type: ignore[assignment]
+            tokens = paid.count_input_tokens(document)
 
         def read(reply: ModelReply) -> tuple[list[tuple[str, ...]], Outcome]:
             if reply.stop == 'refusal':

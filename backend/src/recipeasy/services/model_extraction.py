@@ -22,11 +22,11 @@ import threading
 import time
 import traceback
 import unicodedata
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from recipeasy import batch_import, db, imports, locks, pdf_pages, photos
 from recipeasy.config import Settings
@@ -126,7 +126,7 @@ class ExtractionSlot:
         self.job_id: str | None = None
 
     @contextmanager
-    def hold(self, job_id: str) -> Iterator[None]:
+    def hold(self, job_id: str) -> Generator[None]:
         """Run the block as the one extraction; ExtractionRunningError at once if another is running."""
         if not self.take(job_id):
             raise ExtractionRunningError('another extraction is running; try again when it finishes')
@@ -153,7 +153,7 @@ LOCK_FILENAME = '.recipeasy-extraction.lock'
 
 
 @contextmanager
-def across_processes(data_dir: Path) -> Iterator[None]:
+def across_processes(data_dir: Path) -> Generator[None]:
     """One extraction at a time on this data dir, whatever process runs it (the server, a batch run): an OS lock
     on a file in the data dir, let go if the process dies. ExtractionRunningError at once if another holds it."""
     try:
@@ -164,7 +164,7 @@ def across_processes(data_dir: Path) -> Iterator[None]:
 
 
 @contextmanager
-def one_at_a_time(slot: ExtractionSlot, data_dir: Path, what: str) -> Iterator[None]:
+def one_at_a_time(slot: ExtractionSlot, data_dir: Path, what: str) -> Generator[None]:
     """Run the block as the one use of the model, on this server and across processes on this data dir; `what` is the
     import being read, or a name for a call about none. ExtractionRunningError at once if another runs."""
     with slot.hold(what), across_processes(data_dir):
@@ -277,7 +277,7 @@ def read_reply(reply: ModelReply, *, translated: bool = False) -> ReadReply:
     bases = tuple(model_draft.variant_base(parsed, index) for index in range(len(drafts)))
     notes = tuple(model_draft.review_note(parsed, index) for index in range(len(drafts)))
     boxes = tuple(recipe.photo for recipe in parsed.recipes)
-    refused = []
+    refused: list[tuple[int, str, str]] = []
     for n, recipe in enumerate(parsed.recipes, 1):
         refused += [(n, 'dish', recipe.photo_problem)] if recipe.photo_problem else []
         refused += [(n, 'step', why) for why in recipe.step_photo_problems]
@@ -343,7 +343,8 @@ class KeptReplies:
         if not isinstance(found, dict):
             return None
         try:
-            return ModelReply(**{**found, 'translated_by': tuple(found.get('translated_by', ()))})
+            fields: dict[str, Any] = {**found, 'translated_by': tuple(found.get('translated_by', ()))}
+            return ModelReply(**fields)
         except TypeError:  # kept by another version, of another shape: sent again
             return None
 
@@ -397,10 +398,15 @@ class KeptReplies:
         """What trying a failed reading again sends now (#360): `nothing` when every reply it needs is kept, for the
         same reader, models and prompt; `steps` when only the step-inputs question is left; `original` otherwise."""
         plan = replies.get(PLAN)
-        if not isinstance(plan, dict) or plan.get('said') != cls.said(extractor, translate):
+        if not isinstance(plan, dict):
+            return 'original'
+        plan = cast(dict[str, Any], plan)  # decoded JSON: an object's keys are strings
+        if plan.get('said') != cls.said(extractor, translate):
             return 'original'
         parts = plan.get('parts')
-        if not isinstance(parts, list) or not parts or not all(isinstance(replies.get(key), dict) for key in parts):
+        if not isinstance(parts, list) or not parts:
+            return 'original'
+        if not all(isinstance(replies.get(key), dict) for key in cast(list[Any], parts)):  # decoded JSON, as the plan
             return 'original'
         return 'nothing' if plan.get('steps') is True else 'steps'
 
@@ -875,7 +881,10 @@ def _with_step_inputs(
     try:
         extractor.check(document)
         known = kept is not None and kept.get(extractor, document) is not None  # read again: nothing is counted
-        tokens = None if extractor.local or known else extractor.count_input_tokens(document)  # type: ignore[attr-defined]
+        tokens: int | None = None
+        if not (extractor.local or known):
+            paid: PaidExtractor = extractor  # type: ignore[assignment]
+            tokens = paid.count_input_tokens(document)
         reply, uses, outcome = charged_call(
             conn, extractor, document, tokens=tokens, job_id=job_id, budget=budget, read=on_reply, kept=kept
         )
@@ -1001,7 +1010,7 @@ def _join(reads: list[tuple[Part, ReadReply]], stopped: str | None) -> ReadReply
     found = [read for _, read in reads if read.outcome == 'ok']
     if not found:
         # Prefer a part whose paid reply is kept as raw text for the cook; its pages are named.
-        part, read = next(((p, r) for p, r in reads if r.raw is not None), reads[0])
+        _, read = next(((p, r) for p, r in reads if r.raw is not None), reads[0])
         return ReadReply(read.outcome, raw=read.raw, problem=said)
     entries: list[
         tuple[dict[str, Any], int | None, str | None, PhotoBox | None, tuple[StepPhotoBox, ...], ReadBy | None]
