@@ -22,7 +22,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 import httpx
 
@@ -266,7 +266,8 @@ class OllamaExtractor:
             if not isinstance(listed, list):
                 raise ValueError('not a list of models')
             # One that runs on Ollama's own servers is listed too, under any name if it was copied.
-            here = [model for model in listed if not (model.get('remote_host') or model.get('remote_model'))]
+            models = cast(list[Any], listed)  # decoded JSON: what each entry is, the reads below check
+            here = [model for model in models if not (model.get('remote_host') or model.get('remote_model'))]
             return {
                 model['name']: size if type(size := model.get('size')) is int and size > 0 else None
                 for model in here
@@ -343,11 +344,13 @@ class OllamaExtractor:
                 chunk = None
             if not isinstance(chunk, dict):  # a piece lost could be a digit of an amount
                 raise broken
+            chunk = cast(dict[str, Any], chunk)  # decoded JSON: an object's keys are strings
             if chunk.get('error'):  # after a 200, an error comes as a line of its own; never shown
                 raise ExtractionFailedError('failed', 'The local model stopped with an error; try again')
             message = chunk.get('message')
-            content = message.get('content') if isinstance(message, dict) else None
-            thought = thought or (isinstance(message, dict) and bool(message.get('thinking')))
+            said = cast(dict[str, Any], message) if isinstance(message, dict) else {}  # decoded JSON, as the chunk
+            content = said.get('content')
+            thought = thought or bool(said.get('thinking'))
             if isinstance(content, str):
                 parts.append(content)
                 length += len(content)
@@ -452,5 +455,5 @@ def _error_of(response: httpx.Response) -> str:
         body = response.json()
     except ValueError:
         return ''
-    error = body.get('error') if isinstance(body, dict) else None
+    error = cast(dict[str, Any], body).get('error') if isinstance(body, dict) else None  # decoded JSON: keys are str
     return error.lower() if isinstance(error, str) else ''

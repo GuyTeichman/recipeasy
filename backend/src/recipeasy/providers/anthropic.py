@@ -15,7 +15,7 @@ cost caps stay exact. `stop_reason` is read before the content.
 import base64
 import math
 from fractions import Fraction
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import httpx2
 
@@ -34,6 +34,7 @@ from recipeasy.domain.extractor import (
 # Claude imports it itself, so an app with no model, or a local one, never loads it (#368).
 if TYPE_CHECKING:
     import anthropic
+    from anthropic.types.beta import BetaMessage
 
 DEFAULT_MODEL = 'claude-opus-5-5'
 # Plain words for Settings and an import (#389); the exact steps, for whoever runs the server, go to a command and log.
@@ -215,7 +216,11 @@ class AnthropicExtractor:
         try:
             # Never retried by the SDK: a retried call could be charged twice under one reservation. Pressing Extract
             # again, or re-running a batch, is a new call, reserved anew.
-            message = (
+            # The rest of the request is a plain dict too, so pyright can't tell which overload the call takes (one
+            # without `stream` returns a BetaMessage, one with it a stream) and leaves the reply unknown. Without
+            # `stream` it is always a BetaMessage, and the cast says so, so the reading below is checked.
+            message = cast(
+                'BetaMessage',
                 self._client()
                 .with_options(max_retries=0)
                 .beta.messages.create(  # pyright: ignore[reportCallIssue] - the messages, as in count_input_tokens
@@ -223,14 +228,14 @@ class AnthropicExtractor:
                     messages=self._messages(document),  # pyright: ignore[reportArgumentType]
                     **self._request(document),
                     **fallback,
-                )
+                ),
             )
         except anthropic.CredentialsError as exc:  # a sign-in that ran out mid-way
             raise ExtractionFailedError('auth', NO_CREDENTIALS, for_server=NO_CREDENTIALS_FOR_SERVER) from exc
         except anthropic.APIError as exc:
             raise _failure(exc) from exc
         usage = message.usage
-        iterations = getattr(usage, 'iterations', None) or []
+        iterations = usage.iterations or []
         fell_back = any(getattr(entry, 'type', None) == 'fallback_message' for entry in iterations) or (
             message.model != self.model
         )
