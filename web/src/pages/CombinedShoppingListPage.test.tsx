@@ -17,6 +17,21 @@ import { type Answer, fakeApi } from '../test/fakeApi';
 import { justAfter } from '../test/justAfter';
 import { renderApp } from '../test/render';
 
+// While set, the page's changes are drawn as ordinary transitions, as when `flushSync` is not honoured (#550).
+let changesAsTransitions = false;
+vi.mock('react-router', async (original) => {
+  const router = await original<typeof import('react-router')>();
+  return {
+    ...router,
+    useSearchParams: (...args: Parameters<typeof router.useSearchParams>) => {
+      const [params, setParams] = router.useSearchParams(...args);
+      const set: typeof setParams = (next, options) =>
+        setParams(next, changesAsTransitions ? { ...options, flushSync: false } : options);
+      return [params, set] as const;
+    },
+  };
+});
+
 const CAKE = '00000000-0000-4000-8000-000000000001';
 const COOKIES = '00000000-0000-4000-8000-000000000002';
 const TART = '00000000-0000-4000-8000-000000000003';
@@ -150,6 +165,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  changesAsTransitions = false;
 });
 
 describe('shopping list across several recipes', () => {
@@ -832,6 +848,39 @@ describe('shopping list across several recipes', () => {
       );
       expect(within(again!).getByRole('textbox', { name: 'Factor' })).toHaveValue('1');
     });
+  });
+
+  it('keeps a change made before the one ahead of it was remembered (#550)', async () => {
+    api();
+    const { router } = openMine(`/shopping-list?r=${CAKE}&r=${COOKIES}&r=${TART}`);
+    expect(await screen.findByText(/left to buy/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Recipes, scales and units'));
+    const rows = within(screen.getByRole('region', { name: 'Recipes on the list' }));
+    await waitFor(() => expect(rows.getAllByRole('listitem')).toHaveLength(3));
+
+    // Each change drawn as an ordinary transition, so the effect that remembers it waits for a paint;
+    // the cookies are removed before the cake's removal is remembered, as on a busy machine.
+    changesAsTransitions = true;
+    rows.getByRole('button', { name: 'Remove Sample cake' }).click();
+    await justAfter(
+      () => rows.queryAllByRole('listitem').length === 2,
+      () => rows.getByRole('button', { name: 'Remove Sample cookies' }).click(),
+    );
+    changesAsTransitions = false;
+
+    await waitFor(() => expect(loadChosen()).toHaveLength(1));
+    expect(loadChosen()).toEqual([{ recipeId: TART, variantId: null, scale: null }]);
+    await waitFor(() => expect(router.state.location.search).toBe(`?r=${TART}`));
+    expect(rows.getAllByRole('listitem')).toHaveLength(1);
+    // Back steps through both changes: the cookies, then the cake, come back.
+    await act(() => router.navigate(-1));
+    await waitFor(() => expect(router.state.location.search).toBe(`?r=${COOKIES}&r=${TART}`));
+    expect(loadChosen()).toHaveLength(2);
+    await act(() => router.navigate(-1));
+    await waitFor(() =>
+      expect(router.state.location.search).toBe(`?r=${CAKE}&r=${COOKIES}&r=${TART}`),
+    );
+    expect(loadChosen()).toHaveLength(3);
   });
 
   it('keeps the keyboard on the variant chosen, and leaves it alone when nothing has it (#530)', async () => {
