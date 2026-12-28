@@ -165,8 +165,11 @@ jobs:
       # The config fixes pythonPlatform to Linux, which leaves the `os.name == 'nt'` and win32 branches unchecked; this
       # second run reads the code as Windows sees it (#531). The Linux run in `test` stays the one the hook matches.
       - name: Type check as Windows (pyright)
+        id: pyright-windows
         run: uv run pyright --pythonplatform Windows
-      - run: uv run pytest -q -n auto
+      # A type error still fails the job, but the tests run anyway so the run shows both.
+      - if: success() || steps.pyright-windows.outcome == 'failure'
+        run: uv run pytest -q -n auto
 
   web:
     name: web
