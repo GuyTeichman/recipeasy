@@ -279,7 +279,7 @@ function PhotosItem({
       ? 'The recipe photo'
       : `A photo of step ${stepNumber.get(photo.target.stepKey) ?? '?'}`;
   return (
-    <li className="draft-item">
+    <li className="draft-item draft-photos_pending">
       <h2>
         <Link to={`/recipes/${saved.recipeId}`} dir="auto">
           {saved.title}
