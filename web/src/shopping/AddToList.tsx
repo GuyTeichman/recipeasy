@@ -67,7 +67,7 @@ export function AddToList({
         {offered && (
           <button
             type="button"
-            className="button-link add-to-list"
+            className="button add-to-list"
             ref={button}
             aria-disabled={done || undefined}
             onClick={add}
@@ -77,7 +77,7 @@ export function AddToList({
         )}
         {children}
       </div>
-      <div className={text === '' ? 'add-notice' : 'add-notice save-notice'}>
+      <div className={text === '' ? 'add-notice' : 'add-notice notice notice-warning'}>
         {/* Always there, so that a screen reader hears it change. */}
         <p role="status">{text}</p>
         {added !== null && (

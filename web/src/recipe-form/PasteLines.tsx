@@ -129,7 +129,7 @@ export function PasteLines({
     <div className="paste-lines">
       {stage === 'closed' && (
         <>
-          <button type="button" onClick={open}>
+          <button className="button" type="button" onClick={open}>
             Paste lines
           </button>
           <p role="status" className="field-hint">
@@ -156,15 +156,15 @@ export function PasteLines({
             />
           </div>
           {problem !== null && (
-            <p role="alert" className="inline-error">
+            <p role="alert" className="notice notice-error">
               {problem}
             </p>
           )}
           <div className="add-buttons">
-            <button type="button" className="primary" disabled={reading} onClick={read}>
+            <button type="button" className="button primary" disabled={reading} onClick={read}>
               {reading ? 'Reading…' : 'Read lines'}
             </button>
-            <button type="button" aria-label="Cancel pasting" onClick={close}>
+            <button className="button" type="button" aria-label="Cancel pasting" onClick={close}>
               Cancel
             </button>
           </div>
@@ -192,7 +192,7 @@ export function PasteLines({
             ))}
           </ul>
           <div className="add-buttons">
-            <button type="button" className="primary" disabled={count === 0} onClick={add}>
+            <button type="button" className="button primary" disabled={count === 0} onClick={add}>
               {count === 1
                 ? 'Add this line'
                 : count === 0
@@ -200,6 +200,7 @@ export function PasteLines({
                   : `Add these ${count} lines`}
             </button>
             <button
+              className="button"
               type="button"
               onClick={() => {
                 setStage('text');

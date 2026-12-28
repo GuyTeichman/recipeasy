@@ -164,7 +164,7 @@ export function VariantCard({
         {!editing && count > 0 && (
           <button
             type="button"
-            className="link-button"
+            className="button quiet"
             aria-expanded={open}
             aria-controls={`${id}-changes`}
             onClick={() => setOpen(!open)}
@@ -176,14 +176,14 @@ export function VariantCard({
       </div>
       {!item.ticked && <p className="muted small">Not saved now: it stays in review.</p>}
       {item.failed !== null && need && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {need[0]!.toUpperCase() + need.slice(1)}.
           {pairsRefused && (
             <>
               {' '}
               <button
                 type="button"
-                className="link-button"
+                className="button quiet"
                 onClick={() => {
                   updateChoices(item.id, { base: null, pairs: [], accepted: null });
                   document.getElementById(variantCardId(item.id))?.focus();
@@ -195,13 +195,13 @@ export function VariantCard({
           )}
         </p>
       )}
-      {!editing && tooLong !== null && <p className="inline-error">Its name: {tooLong}</p>}
+      {!editing && tooLong !== null && <p className="notice notice-error">Its name: {tooLong}</p>}
       {shown === null && item.failed === null && <p role="status">Working out its changes…</p>}
       {shown !== null && !editing && count === 0 && (
         <p className="muted">It changes nothing in the recipe yet.</p>
       )}
       {unread > 0 && (
-        <p className="review-note">
+        <p className="review-note notice notice-warning">
           {counted(unread, 'ingredient')} of the recipe can’t be compared yet: review the recipe
           first, as this variant may replace {unread === 1 ? 'it' : 'one of them'}.
         </p>
@@ -294,7 +294,7 @@ export function VariantCard({
         shown !== null && (
           <button
             type="button"
-            className="link-button"
+            className="button quiet"
             ref={editButton}
             onClick={() => void onEdit(true)}
           >
@@ -342,7 +342,7 @@ function Question({
       <div className="bundle-buttons">
         <button
           type="button"
-          className="button-link"
+          className="button"
           aria-pressed={answer === 'instead'}
           onClick={() => onAnswer(true)}
         >
@@ -350,7 +350,7 @@ function Question({
         </button>
         <button
           type="button"
-          className="button-link"
+          className="button"
           aria-pressed={answer === 'as-well'}
           onClick={() => onAnswer(false)}
         >

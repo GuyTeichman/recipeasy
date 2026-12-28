@@ -232,7 +232,7 @@ export function ReviewLine({
           </div>
           <button
             type="button"
-            className="link-button line-edit"
+            className="button quiet line-edit"
             aria-label={editing ? `Close ${label}` : `Edit ${label}: ${name}`}
             onClick={
               editing ? close : () => edit(questions[0]?.kind === 'ingredient' ? 'item' : undefined)
@@ -270,7 +270,7 @@ export function ReviewLine({
           </span>
           <button
             type="button"
-            className="link-button line-edit"
+            className="button quiet line-edit"
             aria-label={`Edit ${label}: ${name}`}
             onClick={() => edit()}
           >
@@ -279,7 +279,7 @@ export function ReviewLine({
         </div>
       )}
       {editing && (
-        <div className="line-editor" key="editor">
+        <div key="editor">
           {imported && <LineContext texts={neighbours(review, line.key)} />}
           {editor}
           {amounts.unweighed.includes(line.key) && <p className="field-hint">{UNWEIGHED_TEXT}</p>}
@@ -291,14 +291,14 @@ export function ReviewLine({
         <div className="line-editor-actions" key="actions">
           <button
             type="button"
-            className="primary"
+            className="button primary"
             aria-label={`Done with ${label}`}
             onClick={close}
           >
             Done
           </button>
           {changed && read !== undefined && (
-            <button type="button" onClick={() => goBack(read)}>
+            <button className="button" type="button" onClick={() => goBack(read)}>
               {changedBefore ? 'Back to how you left it' : 'Back to what was read'}
             </button>
           )}
@@ -376,7 +376,7 @@ function Question({
   const written = <strong dir="auto">{imported?.text}</strong>;
   const answers = (children: ReactNode) => showAnswers && <div className="answers">{children}</div>;
   const button = (text: string, act: () => void) => (
-    <button type="button" onClick={act}>
+    <button className="button" type="button" onClick={act}>
       {text}
     </button>
   );
@@ -598,6 +598,7 @@ function PickIngredient({
                 {candidates.map((candidate) => (
                   <li key={candidate.id}>
                     <button
+                      className="button"
                       type="button"
                       disabled={creating}
                       onClick={() =>
@@ -641,6 +642,7 @@ function PickIngredient({
                 />
                 {/* Not disabled while creating, only marked so: a disabled button would drop the focus on it. */}
                 <button
+                  className="button"
                   type="button"
                   disabled={naming.trim() === ''}
                   aria-disabled={creating || undefined}
@@ -651,6 +653,7 @@ function PickIngredient({
                   {creating ? 'Creating…' : 'Create'}
                 </button>
                 <button
+                  className="button"
                   type="button"
                   aria-disabled={creating || undefined}
                   onClick={() => {
@@ -662,6 +665,7 @@ function PickIngredient({
               </span>
             ) : newIngredientName !== null ? (
               <button
+                className="button"
                 ref={opener}
                 type="button"
                 disabled={creating}
@@ -674,7 +678,7 @@ function PickIngredient({
               </button>
             ) : (
               candidates.length === 0 && (
-                <button type="button" onClick={edit}>
+                <button className="button" type="button" onClick={edit}>
                   Pick the ingredient
                 </button>
               )

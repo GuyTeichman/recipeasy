@@ -50,7 +50,7 @@ export function ExtraYieldRows({
                   {input('tin', 'Tin (optional)', { placeholder: 'muffin tin' })}
                   <button
                     type="button"
-                    className="icon-button"
+                    className="button icon-button"
                     aria-label={`Remove other yield ${index + 1}`}
                     onClick={() => onRemove(extra.key)}
                   >
@@ -64,7 +64,7 @@ export function ExtraYieldRows({
         </ol>
       )}
       {extraYields.length < MAX_EXTRA_YIELDS && (
-        <button type="button" id="add-extra-yield" className="add" onClick={onAdd}>
+        <button type="button" id="add-extra-yield" className="button" onClick={onAdd}>
           + another yield
         </button>
       )}

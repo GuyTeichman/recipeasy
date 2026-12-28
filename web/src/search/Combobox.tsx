@@ -134,7 +134,7 @@ export function Combobox({
           onKeyDown={onKeyDown}
         />
         {onCancel !== undefined && (
-          <button type="button" className="button-link" onClick={onCancel}>
+          <button type="button" className="button" onClick={onCancel}>
             Cancel
           </button>
         )}

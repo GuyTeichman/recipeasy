@@ -51,7 +51,7 @@ export function UsersPage() {
         </p>
       </ServerDetails>
       {accounts.data !== undefined && accounts.isError && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           Could not reload the accounts: showing them as last loaded.
         </p>
       )}
@@ -126,6 +126,7 @@ function AccountRow({ account }: { account: UserAccountOut }) {
       </div>
       <p className="account-actions">
         <button
+          className="button"
           type="button"
           disabled={busy}
           onClick={() => {
@@ -144,6 +145,7 @@ function AccountRow({ account }: { account: UserAccountOut }) {
           {account.role === 'owner' ? 'Make reader' : 'Make owner'}
         </button>
         <button
+          className="button"
           type="button"
           disabled={busy}
           onClick={() => {
@@ -159,7 +161,12 @@ function AccountRow({ account }: { account: UserAccountOut }) {
         >
           {account.disabled ? 'Enable' : 'Disable'}
         </button>
-        <button type="button" disabled={busy} onClick={() => setResetting(!resetting)}>
+        <button
+          className="button"
+          type="button"
+          disabled={busy}
+          onClick={() => setResetting(!resetting)}
+        >
           Reset password
         </button>
       </p>
@@ -177,13 +184,13 @@ function AccountRow({ account }: { account: UserAccountOut }) {
               onChange={(event) => setPassword(event.target.value)}
             />
           </div>
-          <button type="submit" disabled={busy}>
+          <button className="button" type="submit" disabled={busy}>
             Set it and sign {name} out everywhere
           </button>
         </form>
       )}
       {error != null && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {accountErrorText(error)}
         </p>
       )}
@@ -191,7 +198,7 @@ function AccountRow({ account }: { account: UserAccountOut }) {
       <p className="account-delete">
         <button
           type="button"
-          className="danger"
+          className="button danger"
           disabled={busy}
           onClick={() => {
             if (window.confirm(`Delete ${name}'s account? They are signed out everywhere.`))
@@ -270,14 +277,14 @@ function NewAccount() {
         </select>
       </div>
       {create.isError && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {accountErrorText(create.error)}
         </p>
       )}
       <p role="status" className="live-status">
         {create.isSuccess ? `Created ${create.data.username}.` : ''}
       </p>
-      <button type="submit" className="primary" disabled={create.isPending}>
+      <button type="submit" className="button primary" disabled={create.isPending}>
         Create account
       </button>
     </form>

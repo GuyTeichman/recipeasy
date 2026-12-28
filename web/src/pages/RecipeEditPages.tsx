@@ -306,7 +306,7 @@ function OnlineEditRecipe({ recipeId }: { recipeId: string }) {
           <>
             {notDeleted && <NotDeleted />}
             {localDraft && (
-              <p className="draft-note" role="note">
+              <p className="draft-note notice notice-warning" role="note">
                 This device also has a{' '}
                 <Link to={`/drafts/${localDraft.id}`}>draft of this recipe</Link>, not uploaded yet.
                 Saving here leaves it as it is; its upload will then show a conflict.
@@ -376,7 +376,7 @@ function NotDeleted() {
   const notice = useRef<HTMLParagraphElement>(null);
   useLayoutEffect(() => notice.current?.focus(), []);
   return (
-    <p className="save-notice" role="status" tabIndex={-1} ref={notice}>
+    <p className="notice notice-warning" role="status" tabIndex={-1} ref={notice}>
       Not deleted: this recipe has changed since you opened it. Look at it as it is now before
       deleting it.
     </p>
@@ -566,19 +566,19 @@ function RecipeEditor({
       </p>
       <h1>{heading}</h1>
       {units.isError && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           Could not load the list of units: type units by hand, or reload to try again.
         </p>
       )}
       {offline && (
-        <div className="offline-lock-note" role="status">
+        <div className="offline-lock-note notice notice-info" role="status">
           <p>
             Offline: this cannot be saved to the server now. Keep it as a draft on this device, and
             upload it when the server answers.
           </p>
           <button
             type="button"
-            className="button-link primary"
+            className="button primary"
             onClick={async () => {
               if (keeping.current) return;
               keeping.current = true;
@@ -618,7 +618,7 @@ function RecipeEditor({
         )}
         subRecipeSize={showSubRecipeSize}
         cancel={
-          <Link to={cancelTo} className="button-link">
+          <Link to={cancelTo} className="button">
             Cancel
           </Link>
         }

@@ -239,7 +239,7 @@ export function IngredientPicker({
           ref={changeRef}
           id={id}
           type="button"
-          className="picked-name"
+          className="button picked-name"
           aria-label={`Change the ingredient of ${lineLabel}: ${value.name}`}
           onClick={() => {
             setEditing(true);
@@ -284,7 +284,7 @@ export function IngredientPicker({
         onKeyDown={onKeyDown}
       />
       {value !== null && (
-        <button type="button" className="link-button" onClick={stopEditing}>
+        <button type="button" className="button quiet" onClick={stopEditing}>
           {/* One child, as for the matches below: a flex box drops the space between two. */}
           <span>
             Keep <bdi>{value.name}</bdi>
@@ -295,7 +295,7 @@ export function IngredientPicker({
         {trimmed === '' ? '' : settled ? `${items.length} found` : 'Searching…'}
       </span>
       {showList && results.state === 'failed' && (
-        <span className="picker-failed error">Could not search the catalogue.</span>
+        <span className="error">Could not search the catalogue.</span>
       )}
       {showList && optionCount > 0 && (
         <ul

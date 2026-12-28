@@ -81,7 +81,7 @@ export function BackupSettings() {
         status && !off ? (
           <button
             type="button"
-            className="button-link primary"
+            className="button primary"
             disabled={status.running || mutation.isPending}
             onClick={() => mutation.mutate()}
           >
@@ -148,7 +148,7 @@ export function BackupSettings() {
         </>
       )}
       {mutation.isError && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {checkServer('Could not start a backup')}
         </p>
       )}

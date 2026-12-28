@@ -26,7 +26,7 @@ export function ChangedElsewhere({
     if (!(await action())) setFailed(true);
   };
   return (
-    <div role="alert" className="changed-elsewhere">
+    <div role="alert" className="changed-elsewhere notice notice-warning">
       <p>
         {read
           ? 'A model has read this import since you opened it, and left a new draft.'
@@ -37,11 +37,11 @@ export function ChangedElsewhere({
       </p>
       {failed && <p>{checkServer('That did not work')}</p>}
       <div className="bundle-buttons">
-        <button type="button" className="button-link" onClick={() => void run(onReload)}>
+        <button type="button" className="button" onClick={() => void run(onReload)}>
           Reload
         </button>
         {typed && (
-          <button type="button" className="button-link" onClick={() => void run(onKeep)}>
+          <button type="button" className="button" onClick={() => void run(onKeep)}>
             Keep what is here
           </button>
         )}

@@ -92,7 +92,11 @@ export function DraftRecipePhoto({
           onPick={pick}
         />
         {current && (
-          <button type="button" onClick={() => void deleteDraftPhoto(current.id)}>
+          <button
+            className="button"
+            type="button"
+            onClick={() => void deleteDraftPhoto(current.id)}
+          >
             Remove photo
           </button>
         )}
@@ -101,7 +105,7 @@ export function DraftRecipePhoto({
         JPEG, PNG or WebP, up to 10 MiB. Kept on this device, and uploaded after the recipe.
       </p>
       {error !== null && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {error}
         </p>
       )}
@@ -149,7 +153,7 @@ export function DraftStepPhotos({
               <DraftThumbnail photo={photo} alt={`Photo ${index + 1} of step ${stepNumber}`} />
               <button
                 type="button"
-                className="icon-button remove"
+                className="button icon-button remove"
                 aria-label={`Remove photo ${index + 1} of step ${stepNumber}`}
                 onClick={() => void deleteDraftPhoto(photo.id)}
               >
@@ -168,7 +172,7 @@ export function DraftStepPhotos({
         <PhotoPicker label={`Add a photo to step ${stepNumber}`} disabled={false} onPick={pick} />
       )}
       {error !== null && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {error}
         </p>
       )}

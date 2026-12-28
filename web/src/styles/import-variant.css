@@ -25,27 +25,9 @@
   margin: 0.75rem 0 0.25rem;
 }
 
-.variant-save > button,
-.variant-save details > button,
-.variant-save > details > button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 2.75rem; /* a comfortable touch target */
+.variant-save > .button,
+.variant-save details > .button {
   margin: 0.5rem 0;
-  padding: 0.25rem 1rem;
-  border: 1px solid var(--accent);
-  border-radius: 0.5rem;
-  font: inherit;
-  font-weight: 600;
-  color: #fff;
-  background: var(--accent);
-  cursor: pointer;
-}
-
-.variant-save button:disabled {
-  cursor: default;
-  opacity: 0.45;
 }
 
 .variant-save select,
@@ -101,11 +83,11 @@
 }
 
 .proposal-row.change-added {
-  border-left-color: #3d7a3a;
+  border-left-color: var(--added-rule);
 }
 
 .proposal-row.change-removed {
-  border-left-color: #8a1c12;
+  border-left-color: var(--error-ink);
 }
 
 .proposal-row.change-changed,
@@ -151,14 +133,10 @@
   cursor: pointer;
 }
 
+/* A notice-warning. */
 .left-out {
   margin: 0.5rem 0;
-  padding: 0.5rem 0.75rem;
-  border-left: 4px solid var(--flag-border);
-  border-radius: 0.25rem;
   font-size: 0.9375rem;
-  color: var(--flag-ink);
-  background: var(--flag-bg);
 }
 
 .left-out p,
@@ -219,19 +197,12 @@
   height: 1.25rem;
 }
 
-.import-bundle .link-button {
-  min-height: 2.75rem;
+.import-bundle .quiet {
   padding: 0;
-  border: none;
-  font: inherit;
   text-align: start;
-  text-decoration: underline;
-  color: var(--accent);
-  background: none;
-  cursor: pointer;
 }
 
-.bundle-card-head .link-button {
+.bundle-card-head .quiet {
   flex: none;
 }
 
@@ -265,10 +236,10 @@
   gap: 0.5rem;
 }
 
-.bundle-buttons .button-link[aria-pressed='true'] {
+.bundle-buttons .button[aria-pressed='true'] {
   border-color: var(--accent);
   font-weight: 600;
-  color: #fff;
+  color: var(--on-accent);
   background: var(--accent);
 }
 
@@ -280,16 +251,11 @@
   flex: none; /* a field's basis is a width, and the form is a column */
 }
 
+/* A notice-warning, kept in sight. */
 .changed-elsewhere {
   position: sticky;
   top: 0;
   z-index: 2;
-  margin: 0 0 1rem;
-  padding: 0.5rem 0.75rem;
-  border-left: 4px solid var(--flag-border);
-  border-radius: 0.25rem;
-  color: var(--flag-ink);
-  background: var(--flag-bg);
 }
 
 .changed-elsewhere p {

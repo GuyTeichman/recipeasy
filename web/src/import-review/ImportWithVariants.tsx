@@ -340,7 +340,7 @@ export function ImportWithVariants({
           <Link
             id={RECIPE_CARD_ID}
             to={recipeReviewPath(job.id)}
-            className="button-link"
+            className="button"
             onClick={() => {
               leftAt = { importId: job.id, card: RECIPE_CARD_ID };
             }}
@@ -395,7 +395,7 @@ export function ImportWithVariants({
         <p role="status" className="sr-only">
           {announced}
         </p>
-        <div className="bundle-reasons">
+        <div>
           {reasons[0] !== undefined && (
             <p>
               {reasons.length > 1 && `${reasons.length} things to do first. `}
@@ -404,7 +404,7 @@ export function ImportWithVariants({
               ) : (
                 <button
                   type="button"
-                  className="link-button"
+                  className="button quiet"
                   onClick={() => goTo(reasons[0]!.card!)}
                 >
                   {reasons[0].text}
@@ -414,22 +414,22 @@ export function ImportWithVariants({
           )}
         </div>
         {unknown && (
-          <p role="alert" className="inline-error">
+          <p role="alert" className="notice notice-error">
             The server did not answer, so it is not known whether this was saved.{' '}
-            <button type="button" className="link-button" onClick={() => void unknown()}>
+            <button type="button" className="button quiet" onClick={() => void unknown()}>
               Check again
             </button>
           </p>
         )}
         {failure && (
-          <p role="alert" className="inline-error">
+          <p role="alert" className="notice notice-error">
             {failure}
           </p>
         )}
         <div className="bundle-buttons">
           <button
             type="button"
-            className="button-link primary"
+            className="button primary"
             disabled={reasons.length > 0 || saving}
             onClick={() => void save()}
           >
@@ -439,7 +439,7 @@ export function ImportWithVariants({
                 ? 'Save recipe'
                 : `Save recipe and ${counted(ticked.length, 'variant')}`}
           </button>
-          <Link to="/imports" className="button-link">
+          <Link to="/imports" className="button">
             Later
           </Link>
         </div>

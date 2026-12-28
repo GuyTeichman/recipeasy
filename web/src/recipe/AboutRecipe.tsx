@@ -225,7 +225,7 @@ function useSetRegion(recipeId: string) {
     mutation: { onSuccess: () => queryClient.invalidateQueries() },
   });
   const error = mutation.isError ? (
-    <p role="alert" className="inline-error">
+    <p role="alert" className="notice notice-error">
       {checkServer('Could not set the region')}
     </p>
   ) : null;
@@ -276,7 +276,7 @@ function RegionUnknown({ recipe }: { recipe: RecipeView }) {
   const order =
     suggested === null ? REGIONS : [suggested, ...REGIONS.filter((r) => r !== suggested)];
   return (
-    <section className="region-flag" aria-labelledby="region-flag-heading">
+    <section className="region-flag notice notice-warning" aria-labelledby="region-flag-heading">
       <h3 id="region-flag-heading" tabIndex={-1}>
         Region unknown
       </h3>
@@ -289,7 +289,7 @@ function RegionUnknown({ recipe }: { recipe: RecipeView }) {
           <button
             key={region}
             type="button"
-            className={region === suggested ? 'primary' : undefined}
+            className={region === suggested ? 'button primary' : 'button'}
             disabled={pending}
             onClick={() => set(region)}
           >
@@ -334,11 +334,11 @@ function RegionLine({ recipe, region }: { recipe: RecipeView; region: Region }) 
       {changing && writable && (
         <span id={optionsId} className="region-actions">
           {recipe.region_inferred && (
-            <button type="button" disabled={pending} onClick={() => set(region)}>
+            <button className="button" type="button" disabled={pending} onClick={() => set(region)}>
               Confirm {REGION_LABELS[region]}
             </button>
           )}
-          <button type="button" disabled={pending} onClick={() => set(other)}>
+          <button className="button" type="button" disabled={pending} onClick={() => set(other)}>
             Change to {REGION_LABELS[other]}
           </button>
         </span>

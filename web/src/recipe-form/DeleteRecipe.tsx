@@ -176,7 +176,7 @@ export function DeleteRecipe({
     <section className="delete-variant" aria-label="Delete recipe">
       <button
         type="button"
-        className="danger"
+        className="button danger"
         onClick={() => void onDelete()}
         disabled={offline || refusal !== null}
         aria-disabled={busy !== null || undefined}
@@ -188,7 +188,7 @@ export function DeleteRecipe({
         {why}
       </p>
       {error && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {error}
         </p>
       )}

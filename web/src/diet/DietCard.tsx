@@ -122,7 +122,7 @@ function Known({
           {gaps.length > 0 && <Gaps gaps={gaps} />}
           {/* As a sub-recipe with no lines leaves it: no ingredient to name. */}
           {gaps.length === 0 && derived.tags.some((tag) => tag.value === 'unknown') && (
-            <p className="derived-label">Unknown because its ingredients are not all listed.</p>
+            <p>Unknown because its ingredients are not all listed.</p>
           )}
           <p className="muted derived-note">{guide.disclaimer}</p>
         </div>
@@ -136,7 +136,7 @@ function Gaps({ gaps }: { gaps: ReturnType<typeof unrecordedFacts> }) {
   const writable = useCanWrite();
   return (
     <>
-      <p className="derived-label">Unknown because of what is not recorded:</p>
+      <p>Unknown because of what is not recorded:</p>
       <ul className="diet-gaps">
         {gaps.map((gap) => (
           <li key={gap.ingredientId}>

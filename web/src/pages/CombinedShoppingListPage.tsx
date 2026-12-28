@@ -138,11 +138,25 @@ export function CombinedShoppingListPage() {
   });
 
   const at = place.at;
+  // Counts the changes made here, and how many there were when what is on screen was drawn: an effect
+  // that runs late, after a newer change has gone to its own address, must not mark this address over
+  // it (#550). Set as it is drawn, before any effect that waits for a paint.
+  const changes = useRef(0);
+  const drawnAfter = useRef(0);
+  useLayoutEffect(() => {
+    drawnAfter.current = changes.current;
+  });
   useEffect(() => {
     if (at !== 'mine' && at !== 'change') return;
     // Its history entry is marked with my list as it shows it; the address stays as it is.
+    // Known limit: a first visit drawn as a transition, with a change made before this runs, leaves
+    // that first entry unmarked, so Back to it reads as a link or as elsewhere. Accepted: marking it
+    // would lose the newer change, and nothing draws a first visit that way today.
     const marked =
       at === 'mine' ? myMark() : changeList(chosenFromParams(new URLSearchParams(key)));
+    // The list is still remembered on purpose, so Back steps through this change as through any
+    // other; only marking the address, which would replace the newer change's, is skipped.
+    if (changes.current !== drawnAfter.current) return;
     void navigate({ search }, { replace: true, state: marked });
   }, [at, key, search, navigate]);
   const [took, setTook] = useState<Took | 'undone' | null>(null);
@@ -171,6 +185,7 @@ export function CombinedShoppingListPage() {
     // A list from a link stays one, at its address alone; my list's entry is marked one change ahead.
     const now = fromLink ? null : myMark();
     const state = now === null ? null : { ...now, revision: now.revision + 1 };
+    changes.current += 1;
     setSearchParams(chosenToParams(next, new URLSearchParams()), {
       replace,
       state,
@@ -202,7 +217,7 @@ export function CombinedShoppingListPage() {
   const unread = searchParams.getAll('r').length - chosen.length;
 
   return (
-    <article className="shopping-list combined">
+    <article className="shopping-list">
       <p className="back recipe-nav">
         <Link to="/">All recipes</Link>
         {/* Not while the list shown is the one before a refused change: it may not match the rows. */}
@@ -210,7 +225,7 @@ export function CombinedShoppingListPage() {
       </p>
       <h1>Shopping list</h1>
       {unread > 0 && (
-        <p role="status" className="inline-error no-print">
+        <p role="status" className="notice notice-error no-print">
           {unread === 1 ? 'One recipe' : `${unread} recipes`} in this address{' '}
           {unread === 1 ? 'was' : 'were'} left out: unreadable, or past the {MAX_CHOSEN} a list
           holds.
@@ -227,11 +242,7 @@ export function CombinedShoppingListPage() {
         needed={chosen.length === 0 || refused || (query.isError && list === undefined)}
         onToggle={setSettingsOpen}
       >
-        <section
-          className="controls chosen-recipes"
-          aria-label="Recipes on the list"
-          ref={chosenRecipes}
-        >
+        <section className="controls" aria-label="Recipes on the list" ref={chosenRecipes}>
           {chosen.length === 0 ? (
             <p className="muted">
               No recipes on the list yet. Add one here, or with &ldquo;Add to list&rdquo; on a
@@ -277,7 +288,7 @@ export function CombinedShoppingListPage() {
         </section>
       </ListSettings>
       {query.isError && (
-        <p role="alert" className="inline-error no-print">
+        <p role="alert" className="notice notice-error no-print">
           {failureText(
             query.error,
             labels ?? chosen.map((c) => titles.get(c.recipeId) ?? ''),
@@ -334,13 +345,13 @@ function LinkBanner({
       <div className="link-list-actions">
         <button
           type="button"
-          className="button-link primary"
+          className="button primary"
           ref={makeMine}
           onClick={() => onTake(false)}
         >
           Make it my list
         </button>
-        <button type="button" className="button-link" onClick={() => onTake(true)}>
+        <button type="button" className="button" onClick={() => onTake(true)}>
           Add to my list
         </button>
       </div>
@@ -381,7 +392,11 @@ function TakenNotice({
     if (added > 0 || !took.adding) undoable = isUndoable(took.taken, mine) ? took : null;
   }
   return (
-    <div className={text === '' ? 'taken-notice no-print' : 'taken-notice save-notice no-print'}>
+    <div
+      className={
+        text === '' ? 'taken-notice no-print' : 'taken-notice notice notice-warning no-print'
+      }
+    >
       {/* Always there, so that a screen reader hears it change. */}
       <p role="status">{text}</p>
       {undoable !== null && (
@@ -592,7 +607,7 @@ function ChosenRow({
         )}
         <button
           type="button"
-          className="button-link chosen-remove"
+          className="button chosen-remove"
           aria-label={`Remove ${name}`}
           onClick={onRemove}
         >
@@ -614,7 +629,7 @@ function ChosenRow({
                 Not loaded.{' '}
                 <button
                   type="button"
-                  className="button-link"
+                  className="button"
                   onClick={() => onChange({ ...chosen, scale: null })}
                 >
                   Reset to 1×

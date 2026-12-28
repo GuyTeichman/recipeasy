@@ -57,7 +57,7 @@ export function TagsSection({
       <button
         type="button"
         id="add-tags"
-        className="add"
+        className="button"
         onClick={() => update({ ...draft, tags: [...draft.tags, emptyTag()] })}
       >
         Add tag
@@ -223,7 +223,7 @@ export function TagRow({
         )}
         <button
           type="button"
-          className="icon-button"
+          className="button icon-button"
           aria-label={`Remove tag ${index + 1}`}
           onClick={() => {
             newTags?.forget(tag.name);
@@ -253,7 +253,7 @@ export function TagRow({
       {notAsked && (
         <button
           type="button"
-          className="link-button"
+          className="button quiet"
           onClick={() => {
             newTags.ask(tag.name);
             input.current?.focus(); // this button goes
@@ -277,7 +277,7 @@ export function TagRow({
         >
           {choices.map(({ tag: choice, place }) => (
             <li key={choice.id}>
-              <button type="button" onClick={() => pick(choice)}>
+              <button className="button" type="button" onClick={() => pick(choice)}>
                 <bdi>{choice.name}</bdi> <span className="muted">{place}</span>
               </button>
             </li>
@@ -286,7 +286,7 @@ export function TagRow({
             <li className="tag-create">
               <button
                 type="button"
-                className="create"
+                className="button create"
                 onClick={() => {
                   pick({ name: typed.trim(), kind: tag.kind });
                   if (complete) newTags?.ask(typed.trim());

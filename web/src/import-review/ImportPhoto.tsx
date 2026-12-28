@@ -150,10 +150,20 @@ export function ImportPhoto({
           </p>
           <RecipePhoto url={suggested} title={title} caption="Suggested photo" />
           <div className="photo-actions">
-            <button type="button" onClick={() => void accept()} disabled={disabled}>
+            <button
+              className="button"
+              type="button"
+              onClick={() => void accept()}
+              disabled={disabled}
+            >
               Use this photo
             </button>
-            <button type="button" onClick={() => void dismiss()} disabled={disabled}>
+            <button
+              className="button"
+              type="button"
+              onClick={() => void dismiss()}
+              disabled={disabled}
+            >
               No thanks
             </button>
           </div>
@@ -167,7 +177,12 @@ export function ImportPhoto({
           onPick={upload}
         />
         {url !== null && (
-          <button type="button" onClick={() => void remove()} disabled={disabled}>
+          <button
+            className="button"
+            type="button"
+            onClick={() => void remove()}
+            disabled={disabled}
+          >
             Remove photo
           </button>
         )}
@@ -181,7 +196,7 @@ export function ImportPhoto({
         deletes it.
       </p>
       {error !== null && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {error}
         </p>
       )}

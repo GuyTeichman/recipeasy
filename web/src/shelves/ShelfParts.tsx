@@ -49,7 +49,7 @@ export function TagFilterBar({
       <button
         ref={button}
         type="button"
-        className="toolbar-button filter-button"
+        className="button toolbar-button"
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={count === 0 ? undefined : `Filter, ${plural(count, 'tag')} chosen`}
@@ -244,11 +244,11 @@ export function LuckyPick({
       )}
       <div className="lucky-actions">
         {drawn.pick !== null && (
-          <button type="button" onClick={onAnother}>
+          <button type="button" className="button primary" onClick={onAnother}>
             Try another
           </button>
         )}
-        <button type="button" className="button-link" onClick={onClose}>
+        <button type="button" className="button" onClick={onClose}>
           Close
         </button>
       </div>
@@ -267,12 +267,12 @@ export function ArrangeNotes({ arranging }: { arranging: ShelfArranging }) {
         Move a shelf up or down, or untick it to hide it here and from the 🎲 draw.
       </p>
       {arranging.changed && (
-        <button type="button" className="button-link" onClick={arranging.reset}>
+        <button type="button" className="button" onClick={arranging.reset}>
           Back to the default order, every shelf shown
         </button>
       )}
       {arranging.failed && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {checkServer('Could not save the shelves')}
         </p>
       )}

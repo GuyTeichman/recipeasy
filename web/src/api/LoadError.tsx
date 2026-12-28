@@ -6,7 +6,7 @@ import { checkServer } from './errors';
  */
 export function LoadError({ what, inline = false }: { what: string; inline?: boolean }) {
   return (
-    <p role="alert" className={inline ? 'inline-error' : 'error'}>
+    <p role="alert" className={inline ? 'notice notice-error' : 'error'}>
       {checkServer(`Could not load ${what}`, 'reload')}
     </p>
   );

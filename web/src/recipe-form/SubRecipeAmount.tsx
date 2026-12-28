@@ -71,6 +71,7 @@ export function SubRecipeAmount({
           <div className="amount-switch" role="group" aria-label={`Count ${name} on ${label} in`}>
             {choices.map(([value, text]) => (
               <button
+                className="button"
                 key={value}
                 type="button"
                 aria-pressed={mode === value}

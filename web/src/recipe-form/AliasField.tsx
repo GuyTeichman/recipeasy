@@ -76,7 +76,7 @@ export function AliasField({
                 </span>
                 <button
                   type="button"
-                  className="chip-remove"
+                  className="button chip-remove"
                   aria-label={`Remove ${alias.name}`}
                   onClick={() => onRemove(alias.key)}
                 >
@@ -116,7 +116,7 @@ export function AliasField({
             }}
             onKeyDown={onKeyDown}
           />
-          <button type="button" id="add-alias" onClick={add}>
+          <button className="button" type="button" id="add-alias" onClick={add}>
             Add name
           </button>
         </div>
@@ -124,13 +124,18 @@ export function AliasField({
       {offered.length > 0 && (
         <ul className="chips alias-suggestions" aria-label="Suggested by the import">
           {offered.map(({ name, problem: why }, index) => (
-            <li key={`${index}-${name}`} className={why ? 'refused' : undefined}>
+            <li key={`${index}-${name}`}>
               {why ? (
                 <span className="field-hint">
                   {isolated(name)}: {why}
                 </span>
               ) : (
-                <button type="button" aria-label={`Add ${name}`} onClick={() => onAdd(name)}>
+                <button
+                  className="button"
+                  type="button"
+                  aria-label={`Add ${name}`}
+                  onClick={() => onAdd(name)}
+                >
                   + <bdi>{name}</bdi>
                 </button>
               )}

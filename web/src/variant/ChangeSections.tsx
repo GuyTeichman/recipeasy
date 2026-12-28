@@ -224,7 +224,7 @@ export function VariantLines({
     (draftLines.get(key)?.line ?? baseLines.get(key)!).groupLabel.trim(),
   );
   return (
-    <section className="change-section" aria-labelledby="ingredients-heading">
+    <section aria-labelledby="ingredients-heading">
       <h2 id="ingredients-heading">Ingredients</h2>
       {rows.order.length === 0 && <p className="muted">No ingredients yet.</p>}
       <ol className="change-rows">
@@ -320,7 +320,7 @@ export function VariantLines({
       <button
         type="button"
         id="add-lines"
-        className="add"
+        className="button"
         onClick={() => {
           const line = emptyLine();
           rows.opened(line.key);
@@ -381,7 +381,7 @@ export function VariantSteps({
   };
 
   return (
-    <section className="change-section" aria-labelledby="method-heading">
+    <section aria-labelledby="method-heading">
       <h2 id="method-heading">Method</h2>
       {rows.order.length === 0 && <p className="muted">No steps yet.</p>}
       <ol className="change-rows change-steps">
@@ -467,7 +467,7 @@ export function VariantSteps({
       <button
         type="button"
         id="add-steps"
-        className="add"
+        className="button"
         onClick={() => insert(draft.steps.length)}
       >
         Add a step
@@ -499,7 +499,7 @@ function DetailField({
   children: ReactNode;
 }) {
   return (
-    <div className="change-detail" role="group" aria-label={RECIPE_FIELDS[path].name}>
+    <div role="group" aria-label={RECIPE_FIELDS[path].name}>
       {children}
       {changed && (
         <div className="change-detail-mark">
@@ -507,7 +507,7 @@ function DetailField({
           <WasLine>{was}</WasLine>
           <button
             type="button"
-            className="link-button"
+            className="button quiet"
             aria-label={`Undo the change to the ${RECIPE_FIELDS[path].name}`}
             onClick={onUndo}
           >
@@ -570,7 +570,7 @@ export function VariantDetails({
       : base.yield_label;
 
   return (
-    <section className="change-section" aria-labelledby="details-heading">
+    <section aria-labelledby="details-heading">
       <h2 id="details-heading">Details</h2>
       <div className="change-details">
         {detail(
@@ -656,7 +656,7 @@ export function VariantTags({
   const added = draft.tags.filter((tag) => !inBase.has(tag.key));
   const id = (key: string) => `row-tags-${key}`;
   return (
-    <section className="change-section" aria-labelledby="tags-heading">
+    <section aria-labelledby="tags-heading">
       <h2 id="tags-heading">Tags</h2>
       {knownTags.failed && <p className="error">Could not load the tags.</p>}
       <ul className="change-rows">
@@ -721,7 +721,7 @@ export function VariantTags({
       <button
         type="button"
         id="add-tags"
-        className="add"
+        className="button"
         onClick={() => {
           const tag = emptyTag();
           setTyped(new Set([...typed, tag.key]));

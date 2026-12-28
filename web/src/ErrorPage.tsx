@@ -10,7 +10,7 @@ export function ErrorPage() {
       <h1>Something went wrong on this page</h1>
       <p>Reload to try again. Anything typed here and not saved may be lost.</p>
       <p>
-        <button type="button" className="button-link" onClick={() => window.location.reload()}>
+        <button type="button" className="button" onClick={() => window.location.reload()}>
           Reload
         </button>{' '}
         <Link to="/">Back to the start</Link>

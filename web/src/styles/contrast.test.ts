@@ -20,13 +20,13 @@ function contrast(a: string, b: string): number {
 
 // Everywhere the accent is a link's or button's text, and white on the accent itself (#391).
 it.each([
-  ['an error', '#f7dcd6'],
-  ['the offline note', '#dde7ee'],
-  ['a chip', '#f3e3d1'],
+  ['an error', token('error-bg')],
+  ['the offline note', token('info-bg')],
+  ['a chip', token('tint')],
   ['the page', token('paper')],
   ['a card', token('card')],
   ['a flag', token('flag-bg')],
-  ['white text', '#ffffff'],
+  ['white text', token('on-accent')],
 ])('the accent reads against %s', (_name, other) => {
   expect(contrast(token('accent'), other)).toBeGreaterThanOrEqual(4.5);
 });
@@ -34,8 +34,8 @@ it.each([
 /** A badge's text and background, as its class sets them. */
 const badge = (mark: string) => {
   const rule = new RegExp(`\\.mark-badge-${mark} \\{([^}]*)\\}`).exec(variants)?.[1] ?? '';
-  return [/\bcolor: (#[0-9a-f]{6})/, /background: (#[0-9a-f]{6})/].map(
-    (property) => property.exec(rule)?.[1] ?? '',
+  return [/\bcolor: var\(--([a-z-]+)\)/, /background: var\(--([a-z-]+)\)/].map((property) =>
+    token(property.exec(rule)?.[1] ?? ''),
   );
 };
 
@@ -54,7 +54,7 @@ it.each(['paper', 'card'])('muted text (a left-out row, “Was: …”) reads on
 it.each([
   ['the page', token('paper')],
   ['a card', token('card')],
-  ['an aisle heading', '#f3e3d1'],
+  ['an aisle heading', token('tint')],
 ])('muted text reads against %s', (_name, other) => {
   expect(contrast(token('muted'), other)).toBeGreaterThanOrEqual(4.5);
 });

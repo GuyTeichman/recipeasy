@@ -254,12 +254,12 @@ export function RecipeViewPage() {
         <p className="muted offline-note">{offlineScales(scales[page], recipe.yield_unit)}</p>
       )}
       {view.isError && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {failureText(view.error, offline)} Showing the recipe as last loaded.
         </p>
       )}
       {recipe.factor !== 1 && (
-        <div className="scaled-banner" role="status">
+        <div className="scaled-banner notice notice-warning" role="status">
           Scaled to {formatFactor(recipe.factor)}
           {recipe.steps.length > 0
             ? ': times, amounts and tin sizes written in the steps are not scaled.'
@@ -378,7 +378,7 @@ export function RecipeViewPage() {
         </div>
       )}
       {changes && (
-        <p className="muted variant-legend">
+        <p className="muted">
           Marked lines and steps differ from <bdi>{recipe.title}</bdi>: changed, added or removed.
           {(removed(changes.lines).size > 0 || removed(changes.steps).size > 0) &&
             ' To bring back a removed one, edit the variant and restore it.'}
@@ -624,7 +624,7 @@ function SubRecipe({ id, sub }: { id: string; sub: SubRecipeView }) {
     <div id={id} className="sub-recipe">
       <p className="muted">{made}</p>
       {sub.extra_yields.length > 0 && (
-        <div className="muted sub-recipe-yields">
+        <div className="muted">
           {sub.extra_yields.map((extra, index) => (
             <div key={index}>
               or {isolated(yieldWithAside(extra.text, extra.note, extra.tin))}
@@ -840,7 +840,7 @@ function SaveNotice({ names }: { names: string[] }) {
   // In the step that shows it: after a paint, the page's heading would have taken focus first.
   useLayoutEffect(() => notice.current?.focus(), []);
   return (
-    <p className="save-notice" role="status" tabIndex={-1} ref={notice}>
+    <p className="notice notice-warning" role="status" tabIndex={-1} ref={notice}>
       Saved, but the method uses more than all of {listed(names)}. Check the portions of its steps.
     </p>
   );

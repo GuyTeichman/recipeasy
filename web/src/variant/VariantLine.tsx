@@ -61,7 +61,7 @@ export function VariantLine({
         )}
       </div>
       {variants.isError && (
-        <p className="inline-error">Could not load the variants. Reload to try again.</p>
+        <p className="notice notice-error">Could not load the variants. Reload to try again.</p>
       )}
       {open && (
         <VariantRows

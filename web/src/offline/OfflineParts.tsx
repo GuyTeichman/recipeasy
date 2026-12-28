@@ -39,7 +39,7 @@ export function OfflineLock({ children }: { children: ReactNode }) {
   return (
     <>
       {offline && (
-        <p className="offline-lock-note" role="status">
+        <p className="offline-lock-note notice notice-info" role="status">
           Editing is off while offline: nothing can be saved until the connection is back.
         </p>
       )}

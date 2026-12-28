@@ -44,7 +44,7 @@ export function TagFilter({
         </>
       )}
       {chosen.length > 0 && (
-        <button type="button" className="button-link" onClick={onClear}>
+        <button type="button" className="button" onClick={onClear}>
           Clear tags
         </button>
       )}

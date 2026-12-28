@@ -4,6 +4,10 @@
  * (tokens, bare elements, header) or controls.css (buttons, chips, notices). A new feature gets a new
  * file and a line here.
  *
+ * Every colour is a token in base.css. A button is a .button (with .primary, .danger or .quiet) and a
+ * notice a .notice with .notice-warning, .notice-error or .notice-info: a screen's own class adds only
+ * what differs, rather than styling the buttons of a container or writing the box out again.
+ *
  * The order matters: between rules of equal specificity the later file wins. So don't sort these.
  */
 @import './styles/base.css';
