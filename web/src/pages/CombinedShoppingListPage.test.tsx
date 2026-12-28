@@ -545,6 +545,53 @@ describe('shopping list across several recipes', () => {
     expect(document.activeElement).toBe(within(once!).getByRole('button', { name: /^Remove / }));
   });
 
+  describe('going Back after removing a copy of a recipe listed more than once (#530)', () => {
+    const removeIn = (row: HTMLElement) => within(row).getByRole('button', { name: /^Remove / });
+
+    it('keeps the rows that stayed, and the keyboard on the one it was on', async () => {
+      api();
+      const { router } = renderApp(`/shopping-list?r=${CAKE}_x2&r=${CAKE}&r=${TART}&r=${CAKE}`);
+      expect(await screen.findByText(/left to buy/)).toBeInTheDocument();
+      fireEvent.click(screen.getByText('Recipes, scales and units'));
+      const rows = within(screen.getByRole('region', { name: 'Recipes on the list' }));
+      await waitFor(() => expect(rows.getAllByRole('listitem')).toHaveLength(4));
+      const [doubled, , tart, last] = rows.getAllByRole('listitem');
+
+      fireEvent.click(removeIn(rows.getAllByRole('listitem')[1]!));
+      await waitFor(() => expect(rows.getAllByRole('listitem')).toHaveLength(3));
+      expect(document.activeElement).toBe(removeIn(tart!));
+
+      await act(() => router.navigate(-1));
+      await waitFor(() => expect(rows.getAllByRole('listitem')).toHaveLength(4));
+      const back = rows.getAllByRole('listitem');
+      // The plain cake comes back as a row of its own, between rows that never moved.
+      expect(theSame([back[0]!, back[2]!, back[3]!], [doubled, tart, last])).toBe(true);
+      expect(document.activeElement).toBe(removeIn(tart!));
+    });
+
+    it("gives the copy that comes back its own scale, not the other copy's", async () => {
+      api();
+      const { router } = renderApp(`/shopping-list?r=${CAKE}_x2&r=${CAKE}`);
+      expect(await screen.findByText(/left to buy/)).toBeInTheDocument();
+      fireEvent.click(screen.getByText('Recipes, scales and units'));
+      const rows = within(screen.getByRole('region', { name: 'Recipes on the list' }));
+      await waitFor(() => expect(rows.getAllByRole('listitem')).toHaveLength(2));
+      const [, plain] = rows.getAllByRole('listitem');
+
+      fireEvent.click(removeIn(rows.getAllByRole('listitem')[0]!));
+      await waitFor(() => expect(rows.getAllByRole('listitem')).toHaveLength(1));
+      await act(() => router.navigate(-1));
+      await waitFor(() => expect(rows.getAllByRole('listitem')).toHaveLength(2));
+      const [doubled, again] = rows.getAllByRole('listitem');
+      expect(again).toBe(plain);
+      for (const summary of rows.getAllByText(/^Scale: /)) fireEvent.click(summary);
+      await waitFor(() =>
+        expect(within(doubled!).getByRole('textbox', { name: 'Factor' })).toHaveValue('2'),
+      );
+      expect(within(again!).getByRole('textbox', { name: 'Factor' })).toHaveValue('1');
+    });
+  });
+
   it('keeps the keyboard on the variant chosen, and leaves it alone when nothing has it (#530)', async () => {
     const calls = api();
     renderApp(`/shopping-list?r=${CAKE}&r=${COOKIES}`);

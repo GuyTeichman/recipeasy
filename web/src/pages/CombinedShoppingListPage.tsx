@@ -40,6 +40,7 @@ import {
   type Chosen,
   chosenFromParams,
   chosenToParams,
+  encodeChosen,
   MAX_CHOSEN,
   toRequest,
 } from '../shopping/selection';
@@ -236,62 +237,98 @@ let lastRowKey = 0;
 /**
  * A key for each row that stays with it while rows before it are removed, even among copies of
  * one recipe, so the rows that stay are not drawn anew. A removal is told of first; any other
- * change keeps the keys of the rows in the same order of recipes, and gives the rest new ones.
+ * change (Back, Forward, another variant or scale) keeps the keys of the rows that stay in order,
+ * the same choice before the same recipe, and gives the rest new ones.
  */
 function useRowKeys(chosen: Chosen[]) {
-  const recipesNow = chosen.map((one) => one.recipeId);
-  const [rows, setRows] = useState(() => rowKeysFor([], recipesNow, null));
+  const now = chosen.map(rowChoice);
+  const [rows, setRows] = useState(() => rowKeysFor([], now, null));
   const [removed, setRemoved] = useState<Removed | null>(null);
   if (
-    !sameRecipes(
-      rows.map((row) => row.recipeId),
-      recipesNow,
+    !sameChoices(
+      rows.map((row) => row.choice),
+      now.map((row) => row.choice),
     )
   ) {
-    setRows(rowKeysFor(rows, recipesNow, removed));
+    setRows(rowKeysFor(rows, now, removed));
     setRemoved(null);
   }
   return {
     keyOf: (index: number) =>
-      rows[index]?.recipeId === recipesNow[index] ? String(rows[index]!.key) : `new-${index}`,
-    removing: (index: number) => setRemoved({ index, from: recipesNow }),
+      rows[index]?.choice === now[index]?.choice ? String(rows[index]!.key) : `new-${index}`,
+    removing: (index: number) => setRemoved({ index, from: now.map((row) => row.choice) }),
   };
 }
 
-interface RowKey {
+/** What a row is matched by: its recipe, and the whole choice (variant and scale too). */
+interface RowChoice {
   recipeId: string;
+  choice: string;
+}
+
+interface RowKey extends RowChoice {
   key: number;
 }
 
-/** The row at `index` taken off a list of these recipes. */
+/** The row at `index` taken off a list of these choices. */
 interface Removed {
   index: number;
   from: string[];
 }
 
-const sameRecipes = (a: string[], b: string[]) =>
-  a.length === b.length && a.every((recipe, i) => recipe === b[i]);
+const rowChoice = (one: Chosen): RowChoice => ({
+  recipeId: one.recipeId,
+  choice: encodeChosen(one),
+});
 
-/** The keys for rows of these recipes, kept from those before where they are the same rows. */
-function rowKeysFor(before: RowKey[], recipes: string[], removed: Removed | null): RowKey[] {
-  const held = before.map((row) => row.recipeId);
+const sameChoices = (a: string[], b: string[]) =>
+  a.length === b.length && a.every((choice, i) => choice === b[i]);
+
+/** How well a row before fits a row now: the same choice, else the same recipe, else not at all. */
+const fit = (before: RowChoice, now: RowChoice) =>
+  before.choice === now.choice ? 2 : before.recipeId === now.recipeId ? 1 : 0;
+
+/**
+ * The keys for rows of these choices, kept from those before where they are the same rows: the
+ * removal told of, else the best match that keeps the rows in order, so none of them is moved.
+ */
+function rowKeysFor(before: RowKey[], now: RowChoice[], removed: Removed | null): RowKey[] {
+  const held = before.map((row) => row.choice);
+  const choices = now.map((row) => row.choice);
   if (
     removed !== null &&
-    sameRecipes(held, removed.from) &&
-    sameRecipes(recipes, held.toSpliced(removed.index, 1))
+    sameChoices(held, removed.from) &&
+    sameChoices(choices, held.toSpliced(removed.index, 1))
   ) {
     return before.toSpliced(removed.index, 1);
   }
-  // In order: each recipe takes the first key of that recipe still unused after the last taken.
+  // best[i][j]: the most fit between the rows before from i on and the rows now from j on.
+  const best = Array.from({ length: before.length + 1 }, () =>
+    Array<number>(now.length + 1).fill(0),
+  );
+  for (let i = before.length - 1; i >= 0; i--) {
+    for (let j = now.length - 1; j >= 0; j--) {
+      const here = fit(before[i]!, now[j]!);
+      best[i]![j] = Math.max(
+        best[i + 1]![j]!,
+        best[i]![j + 1]!,
+        here > 0 ? here + best[i + 1]![j + 1]! : 0,
+      );
+    }
+  }
   const next: RowKey[] = [];
-  let from = 0;
-  for (const recipeId of recipes) {
-    const found = before.findIndex((row, i) => i >= from && row.recipeId === recipeId);
-    if (found === -1) {
-      next.push({ recipeId, key: ++lastRowKey });
+  let i = 0;
+  for (let j = 0; j < now.length;) {
+    const here = i < before.length ? fit(before[i]!, now[j]!) : 0;
+    if (here > 0 && best[i]![j] === here + best[i + 1]![j + 1]!) {
+      next.push({ ...now[j]!, key: before[i]!.key });
+      i++;
+      j++;
+    } else if (i < before.length && best[i]![j] === best[i + 1]![j]) {
+      i++;
     } else {
-      next.push(before[found]!);
-      from = found + 1;
+      next.push({ ...now[j]!, key: ++lastRowKey });
+      j++;
     }
   }
   return next;
