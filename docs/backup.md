@@ -133,6 +133,11 @@ of any failure.
    uv run recipeasy-restore E:\recipeasy-backups\2026-12-18T030000Z --data-dir D:\recipeasy-data --replace
    ```
 
+   Either way the folder that holds the data dir must be yours to write to: the restore makes its copy there, beside
+   the data dir, and then renames it into place. Where it isn't (the bare `/mnt/ssd` of an older Pi setup), it
+   refuses with `<folder> is not yours to write to`, says how to fix it, and changes nothing (#562; see
+   [the data dir of an older Pi setup](deploy.md#the-data-dir-of-an-older-pi-setup)).
+
 4. The command checks every file against `MANIFEST.json`, checks the database, upgrades a snapshot
    made by an older Recipeasy (one made by a newer Recipeasy is refused), and rebuilds the search
    rows. Then it prints the counts, e.g. `recipes: 42, variants: 7, photos: 63, originals: 12`.
