@@ -428,7 +428,7 @@ from the normalised value.
   your list, which now has 4 recipes"), with *Open your list* and *Undo*, including when the recipe was already on it
   (it is then on it twice, both added up), or that the list is full. Pressed again at the same scale it adds nothing.
   *Undo* takes off only the copy that press added, and is not offered once that copy was removed or rescaled in
-  another tab. An address that holds what my list does opens my list: from then on its history entry's state marks
+  another tab. An address that holds what my list does, in any order, opens my list: from then on its history entry's state marks
   it, and what the browser remembers wins over the address: Back, a reload and a tab left open all show what was added
   since. Only Back and Forward among the changes just made on the list page itself undo and redo them. Any other
   address is a *list from a link*: it is shown, with Copy and Print, beside my list, which it never changes or
@@ -436,7 +436,8 @@ from the normalised value.
   ticks are off ("Make it your list to tick things off"), and it offers *Make it my list*, which replaces my list at
   once, *Add to my list*, which adds its recipes after mine (a recipe on both is then on it twice, added up; a full
   list takes what there is room for and says how many it did not) and opens my list, each with *Undo* while my list
-  is as it left it (it brings back my list and its ticks, and the list from the link), and *Open my list*. Changed on
+  is as it left it (it brings back my list and its ticks, keeping those made since, and the list from the link),
+  and *Open my list*. An address with no recipe it can read says so and offers only *Open my list*. Changed on
   the page, it stays a list from a link until it holds what my list does. So the address is for opening a list, from
   a bookmark or on another device; it is not where the list is kept. A saved, named menu would need a table and is not
   built.

@@ -156,9 +156,16 @@ def test_a_list_from_a_link_is_kept_apart_until_it_is_added_to_mine_or_made_mine
     expect(tick).to_be_disabled()
     expect(other.get_by_text('Make it your list to tick things off.')).to_be_visible()
     expect(shopping(other)).to_have_accessible_name('Shopping, 1 recipe on the list')
+    banner.get_by_role('link', name='Open my list').click()
+    expect(flour).to_contain_text('200 g')
+    expect(banner).not_to_be_visible()
+    other.go_back()  # the link's list again, still not mine
+    expect(banner).to_be_visible()
+    expect(flour).to_contain_text('240 g')
 
     banner.get_by_role('button', name='Add to my list').click()
     expect(other.get_by_text('Added 2 recipes. Your list has 3.')).to_be_visible()
+    expect(other.get_by_role('button', name='Undo')).to_be_focused()
     expect(flour).to_contain_text('440 g')
     expect(banner).not_to_be_visible()
     expect(shopping(page)).to_have_accessible_name('Shopping, 3 recipes on the list')  # the first tab has heard of it
@@ -170,6 +177,7 @@ def test_a_list_from_a_link_is_kept_apart_until_it_is_added_to_mine_or_made_mine
 
     banner.get_by_role('button', name='Make it my list').click()
     expect(other.get_by_text('This is your list now.')).to_be_visible()
+    expect(other.get_by_role('button', name='Undo')).to_be_focused()
     expect(banner).not_to_be_visible()
     expect(shopping(other)).to_have_accessible_name('Shopping, 2 recipes on the list')
     tick.click()

@@ -164,9 +164,16 @@ export type Place =
   /** At a list other than mine: one from a link. */
   | { at: 'link' };
 
+/** The same recipes, each at its variant and scale, as often, in any order. */
+const sameRecipes = (a: Chosen[], b: Chosen[]) => {
+  const key = (chosen: Chosen[]) => JSON.stringify(chosen.map(encodeChosen).sort());
+  return key(a) === key(b);
+};
+
 export function placeOf(mine: MyList, mark: Mark | null, address: Chosen[], named: boolean): Place {
   const to = listPath(mine.chosen);
-  const same = to === listPath(address);
+  // In another order it is still my list: added to it, everything would be on it twice.
+  const same = sameRecipes(mine.chosen, address);
   // Unmarked, or marked as a list another account had: mine only if it holds the same, or if it is
   // the plain address, as the header's link has it.
   if (mine.id === null || mark?.list !== mine.id) {

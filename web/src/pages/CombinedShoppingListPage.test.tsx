@@ -444,6 +444,74 @@ describe('shopping list across several recipes', () => {
       expect(loadChosen()).toHaveLength(3);
     });
 
+    it('says when a link holds nothing it can read, and offers only my list', async () => {
+      saveChosen([one(TART)]);
+      api();
+      const { router } = renderApp('/shopping-list?r=garbage');
+      const region = await screen.findByRole('region', { name: 'A list from a link' });
+      expect(region).toHaveTextContent('This link holds no recipes this app can read.');
+      expect(within(region).queryByRole('button')).not.toBeInTheDocument();
+      expect(loadChosen()).toEqual([one(TART)]);
+      fireEvent.click(within(region).getByRole('link', { name: 'Open my list' }));
+      await waitFor(() => expect(router.state.location.search).toBe(`?r=${TART}`));
+      expect(loadChosen()).toEqual([one(TART)]);
+    });
+
+    it('leaves the keyboard on Undo once the banner has gone', async () => {
+      saveChosen([one(TART)]);
+      api();
+      renderApp(LINK);
+      await screen.findByText(/left to buy/);
+      fireEvent.click(within(banner()).getByRole('button', { name: 'Make it my list' }));
+      await waitFor(() =>
+        expect(within(status()).getByRole('button', { name: 'Undo' })).toHaveFocus(),
+      );
+      fireEvent.click(within(status()).getByRole('button', { name: 'Undo' }));
+      fireEvent.click(await within(banner()).findByRole('button', { name: 'Add to my list' }));
+      await waitFor(() =>
+        expect(within(status()).getByRole('button', { name: 'Undo' })).toHaveFocus(),
+      );
+    });
+
+    it('is my list when it holds the same recipes in another order', async () => {
+      saveChosen([one(TART), one(CAKE)]);
+      api();
+      renderApp(`/shopping-list?r=${CAKE}&r=${TART}`);
+      await screen.findByText(/left to buy/);
+      expect(screen.queryByRole('region', { name: 'A list from a link' })).not.toBeInTheDocument();
+      expect(tick('Sample butter')).toBeEnabled();
+    });
+
+    it('adds its recipes with their own variant and scale', async () => {
+      saveChosen([one(TART)]);
+      api();
+      renderApp(`/shopping-list?r=${CAKE}_x1.5&r=${COOKIES}_${VEGAN}_x2`);
+      await screen.findByText(/left to buy/);
+      fireEvent.click(within(banner()).getByRole('button', { name: 'Add to my list' }));
+      expect(loadChosen()).toEqual([
+        one(TART),
+        { recipeId: CAKE, variantId: null, scale: { kind: 'factor', value: 1.5 } },
+        { recipeId: COOKIES, variantId: VEGAN, scale: { kind: 'factor', value: 2 } },
+      ]);
+    });
+
+    it('keeps on Undo what was ticked since, and brings back what my list had ticked', async () => {
+      const calls = api();
+      const { router } = openMine(`/shopping-list?r=${CAKE}`);
+      await screen.findByText(/left to buy/);
+      fireEvent.click(tick('Sample butter'));
+      await act(() => router.navigate(`/shopping-list?r=${CAKE}&r=${TART}`));
+      fireEvent.click(within(banner()).getByRole('button', { name: 'Make it my list' }));
+      await waitFor(() => expect(asked(calls).at(-1)!.recipes).toHaveLength(2));
+      // Ticked on the list made mine, for the cake, which my list had too.
+      fireEvent.click(tick('Sample lemon'));
+      fireEvent.click(within(status()).getByRole('button', { name: 'Undo' }));
+      fireEvent.click(await screen.findByRole('link', { name: 'Open my list' }));
+      await waitFor(() => expect(router.state.location.search).toBe(`?r=${CAKE}`));
+      await waitFor(() => expect(tick('Sample butter')).toBeChecked());
+      expect(tick('Sample lemon')).toBeChecked();
+    });
+
     it('stays one from a link while it is changed, until it holds what mine does', async () => {
       saveChosen([one(CAKE)]);
       api();

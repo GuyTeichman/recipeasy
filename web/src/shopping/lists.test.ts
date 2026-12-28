@@ -153,6 +153,15 @@ describe('where the list page stands', () => {
     expect(at(null, [], false)).toBe('mine');
   });
 
+  it('shows my list at an address that holds the same recipes in another order', () => {
+    saveChosen([tart, cake, dip]);
+    expect(at(null, [dip, cake, tart])).toBe('mine');
+    expect(at(myMark(), [cake, dip, tart])).toBe('here');
+    expect(at(null, [tart, cake])).toBe('link');
+    expect(at(null, [tart, cake, dip, cake])).toBe('link');
+    expect(at(null, [tart, cake, { ...dip, scale: null }])).toBe('link');
+  });
+
   it('shows any other address as a list from a link, my list empty or not', () => {
     expect(at(null, [tart])).toBe('link');
     saveChosen([cake]);

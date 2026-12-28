@@ -152,13 +152,15 @@ export function CombinedShoppingListPage() {
   const here = `/shopping-list${search}`;
   const returned = returning === here && mark === null;
   if (returned) setReturning(null);
-  // Where the keyboard goes once Undo, which had it, is gone: back to the banner.
+  // Where the keyboard goes once the button that had it is gone: Undo after the banner, and back.
   const makeMine = useRef<HTMLButtonElement>(null);
-  const focusBanner = useRef(false);
+  const undoButton = useRef<HTMLButtonElement>(null);
+  const focusNext = useRef<RefObject<HTMLButtonElement | null> | null>(null);
   useLayoutEffect(() => {
-    if (!focusBanner.current || makeMine.current === null) return;
-    focusBanner.current = false;
-    makeMine.current.focus();
+    const next = focusNext.current?.current;
+    if (next === null || next === undefined) return;
+    focusNext.current = null;
+    next.focus();
   });
 
   if (returning !== null && !returned) return <Navigate replace to={returning} />;
@@ -181,6 +183,7 @@ export function CombinedShoppingListPage() {
     const taken = takeLink(chosen, adding);
     setTook({ taken, adding, link: here, ticks });
     if (taken.added > 0 || !adding) {
+      focusNext.current = undoButton;
       void navigate(listPath(taken.chosen), { replace: true, state: taken.mark });
     }
   };
@@ -190,7 +193,7 @@ export function CombinedShoppingListPage() {
     restoreTicks(LIST, ticks);
     setTook('undone');
     setReturning(link);
-    focusBanner.current = true;
+    focusNext.current = makeMine;
   };
   const titles = new Map((recipes.data ?? []).map((recipe) => [recipe.id, recipe.title]));
   const sources = list === undefined ? null : matched(list.sources, chosen);
@@ -214,9 +217,9 @@ export function CombinedShoppingListPage() {
         </p>
       )}
       <CopyStatus copy={copy} />
-      <TakenNotice took={took} mine={mine} onUndo={undo} />
+      <TakenNotice took={took} mine={mine} undoButton={undoButton} onUndo={undo} />
       {fromLink && (
-        <LinkBanner mine={mine} adding={chosen.length > 0} makeMine={makeMine} onTake={take} />
+        <LinkBanner mine={mine} empty={chosen.length === 0} makeMine={makeMine} onTake={take} />
       )}
       <ListSettings
         summary="Recipes, scales and units"
@@ -298,17 +301,28 @@ export function CombinedShoppingListPage() {
  */
 function LinkBanner({
   mine,
-  adding,
+  empty,
   makeMine,
   onTake,
 }: {
   mine: MyList;
-  /** Whether there is anything to add: none of an address it could not read. */
-  adding: boolean;
+  /** Nothing in the address could be read: nothing to take, so my list is only to be opened. */
+  empty: boolean;
   makeMine: RefObject<HTMLButtonElement | null>;
   onTake: (adding: boolean) => void;
 }) {
   const count = mine.chosen.length;
+  if (empty) {
+    return (
+      <section className="link-list no-print" aria-label="A list from a link">
+        <p>
+          <strong>This link holds no recipes this app can read.</strong> Your own list is kept as it
+          is.
+        </p>
+        <Link to="/shopping-list">Open my list</Link>
+      </section>
+    );
+  }
   return (
     <section className="link-list no-print" aria-label="A list from a link">
       <p>
@@ -326,11 +340,9 @@ function LinkBanner({
         >
           Make it my list
         </button>
-        {adding && (
-          <button type="button" className="button-link" onClick={() => onTake(true)}>
-            Add to my list
-          </button>
-        )}
+        <button type="button" className="button-link" onClick={() => onTake(true)}>
+          Add to my list
+        </button>
       </div>
       <Link to="/shopping-list">Open my list</Link>
     </section>
@@ -341,10 +353,12 @@ function LinkBanner({
 function TakenNotice({
   took,
   mine,
+  undoButton,
   onUndo,
 }: {
   took: Took | 'undone' | null;
   mine: MyList;
+  undoButton: RefObject<HTMLButtonElement | null>;
   onUndo: (took: Took) => void;
 }) {
   let text = '';
@@ -371,7 +385,12 @@ function TakenNotice({
       {/* Always there, so that a screen reader hears it change. */}
       <p role="status">{text}</p>
       {undoable !== null && (
-        <button type="button" className="text-button" onClick={() => onUndo(undoable)}>
+        <button
+          type="button"
+          className="text-button"
+          ref={undoButton}
+          onClick={() => onUndo(undoable)}
+        >
           Undo
         </button>
       )}
