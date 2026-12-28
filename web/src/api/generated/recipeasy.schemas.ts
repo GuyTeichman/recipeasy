@@ -1689,6 +1689,43 @@ export interface ImportJobOut {
 }
 
 /**
+ * `text`: shown as its text; `scan`: shown as its picture; `blank`: draws nothing; `unread`: neither (pictures and drawings only, or text that cannot be trusted): only the PDF itself shows it
+ */
+export type ImportPageOutKind = (typeof ImportPageOutKind)[keyof typeof ImportPageOutKind];
+
+export const ImportPageOutKind = {
+  text: 'text',
+  scan: 'scan',
+  blank: 'blank',
+  unread: 'unread',
+} as const;
+
+/**
+ * One page of a PDF original, as the review shows it.
+ */
+export interface ImportPageOut {
+  /** Counted from 1 */
+  number: number;
+  /** `text`: shown as its text; `scan`: shown as its picture; `blank`: draws nothing; `unread`: neither (pictures and drawings only, or text that cannot be trusted): only the PDF itself shows it */
+  kind: ImportPageOutKind;
+  /** The page's visible text, cleaned like a draft's; empty unless `kind` is `text` */
+  text: string;
+  /** Where to GET the picture a scanned page is; null for any other */
+  picture_url: string | null;
+  /** Its text is right to left (Hebrew, Arabic), by the test that keeps such a PDF from the local model: a PDF does not say where the numbers in it belong, so as read they may be out of place */
+  right_to_left: boolean;
+}
+
+/**
+ * A PDF original's pages, or why they could not be read.
+ */
+export interface ImportPagesOut {
+  pages: ImportPageOut[];
+  /** Why the PDF could not be read (then no pages): plain words, safe to show */
+  problem: string | null;
+}
+
+/**
  * Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams
  */
 export type ImportSaveInRegion =

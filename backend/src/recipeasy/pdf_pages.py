@@ -1,6 +1,7 @@
 """Counting a PDF's pages and splitting it into page ranges (#45), so a long one can go to the model in parts; and
 listing the images a page draws and where, and reading one of them (#220, #246), to cut the dish photo from it. For a
-model on this PC, which takes no PDF, each page's text and the picture a scanned page is (#442). Nothing is rendered.
+model on this PC, which takes no PDF, each page's text and the picture a scanned page is (#442), which the review shows
+as the Original too (#344). Nothing is rendered.
 
 The PDF is untrusted, and this is the one place Recipeasy opens one. So pypdf runs in a separate, isolated
 Python process (`-I`): it gets the file and a time limit, and on Linux and macOS a memory and CPU limit too. A
@@ -147,6 +148,7 @@ class ReadPage:
     blank: bool  # draws nothing at all
     pictures: bool  # draws any image: even a tiny one may be a fraction
     dropped: bool  # a character without a meaning was left out: an icon, or the ½ of "½ onion"
+    scanned: bool = False  # it is a scan, whether or not its picture was read out (#344)
 
 
 def read_pages(
@@ -168,12 +170,27 @@ def read_pages(
 
 
 def _read_page(entry: dict, image: Path) -> ReadPage:
-    text, flags = entry['text'], [entry[name] for name in ('odd', 'blank', 'pictures', 'dropped')]
+    text, flags = entry['text'], [entry[name] for name in ('odd', 'blank', 'pictures', 'dropped', 'scanned')]
     if not isinstance(text, str) or not all(isinstance(flag, bool) for flag in flags):
         raise ValueError('not a page')
     scan = image.read_bytes() if image.is_file() and image.stat().st_size <= MAX_IMAGE_BYTES else None
-    odd, blank, pictures, dropped = flags
-    return ReadPage(text, odd, scan, blank, pictures, dropped)
+    odd, blank, pictures, dropped, scanned = flags
+    return ReadPage(text, odd, scan, blank, pictures, dropped, scanned)
+
+
+def page_scan(data: bytes, page: int, work_dir: Path, *, timeout_s: float = TIMEOUT_S) -> bytes | None:
+    """The picture scanned page `page` (from 1) is, as `read_pages` reads it out (#344); None if the page is no scan,
+    is outside the PDF, its picture cannot be read plainly or is over the limits, or the PDF is unreadable."""
+    with tempfile.TemporaryDirectory(dir=work_dir, prefix=_PREFIX) as tmp:
+        source, picture = Path(tmp) / 'in.pdf', Path(tmp) / 'page-0'
+        source.write_bytes(data)
+        try:
+            answer = _run(['scan', str(source), str(MAX_PAGES), str(page), tmp], timeout_s)
+        except (PdfPagesError, ValueError):
+            return None
+        if answer.get('scan') is not True or not picture.is_file() or picture.stat().st_size > MAX_IMAGE_BYTES:
+            return None
+        return picture.read_bytes()
 
 
 def _rect(value: object) -> tuple[float, float, float, float] | None:
@@ -268,6 +285,15 @@ def _work(args: list[str]) -> dict:
             (Path(args[3]) / 'pages.json').write_text(json.dumps(listed), encoding='utf-8')
         except Exception:  # noqa: BLE001
             return {'error': 'unreadable'}
+    if command == 'scan':  # one page read as `read` reads each, so it is a scan exactly when `read` says so
+        number = int(args[3])
+        if not 1 <= number <= pages:
+            return {'error': 'range'}
+        try:
+            _read_all(reader.pages[number - 1 : number], Path(args[4]), 1)
+        except Exception:  # noqa: BLE001
+            return {'pages': pages, 'scan': False}
+        return {'pages': pages, 'scan': (Path(args[4]) / 'page-0').is_file()}
     if command in ('images', 'image'):
         number = int(args[3])
         if not 1 <= number <= pages:
@@ -364,6 +390,7 @@ def _read_all(pages, folder: Path, max_scans: int) -> list[dict]:  # noqa: ANN00
                 # Annotations draw too.
                 'blank': not text and not odd and drawn is not None and not (on_page or ink or page.get('/Annots')),
                 'pictures': drawn is None or bool(on_page) or inline,
+                'scanned': bool(is_scan),
             }
         )
     return listed

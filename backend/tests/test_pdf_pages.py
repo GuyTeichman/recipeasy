@@ -990,3 +990,30 @@ def test_reading_the_pages_refuses_what_splitting_refuses(tmp_path):
             read(data, tmp_path)
     with pytest.raises(pdf_pages.PdfPagesError):
         pdf_pages.read_pages(pdf(3), tmp_path, max_pages=2, max_scans=1)
+
+
+# ---- a PDF's Original, page by page (#344): which pages are scans, and the picture of one ----
+
+
+def test_a_scan_is_said_to_be_one_even_when_its_picture_is_not_read_out(tmp_path):
+    pages = read(joined(photo_pdf(), with_font(drawing(WORDS)), pdf(1)), tmp_path, max_scans=0)
+    assert [(page.scanned, page.scan) for page in pages] == [(True, None), (False, None), (False, None)]
+
+
+def test_only_a_page_that_is_a_scan_is_said_to_be_one(tmp_path):
+    pages = read(joined(photo_pdf(), turned(photo_pdf()), with_font(drawing(WHOLE + WORDS))), tmp_path)
+    assert [page.scanned for page in pages] == [True, False, False]
+
+
+def test_the_picture_of_one_scanned_page_is_read_out(tmp_path):
+    data = joined(with_font(drawing(WORDS)), photo_pdf(size=(200, 260)))
+    assert image_size(pdf_pages.page_scan(data, 2, tmp_path)) == (200, 260)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_page_that_is_no_scan_outside_the_pdf_or_unreadable_has_no_picture(tmp_path):
+    data = joined(with_font(drawing(WORDS)), photo_pdf(), pdf(1), turned(photo_pdf()))
+    assert [pdf_pages.page_scan(data, number, tmp_path) for number in (1, 3, 4, 5, 0)] == [None] * 5
+    assert pdf_pages.page_scan(b'%PDF-1.7 broken', 1, tmp_path) is None
+    assert pdf_pages.page_scan(pdf(1, password='x'), 1, tmp_path) is None
+    assert list(tmp_path.iterdir()) == []
