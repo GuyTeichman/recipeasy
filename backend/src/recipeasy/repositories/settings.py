@@ -12,7 +12,7 @@ from recipeasy.domain.shelves import ShelfLayout
 
 # A cycle, as with `catalogue`: `resolved` reads the setting, and changing it rebuilds `resolved`. Both use
 # the other's functions only at call time, so either may be imported first.
-from recipeasy.repositories import resolved
+from recipeasy.repositories import library_writes
 
 __all__ = [
     'kitchen_region',
@@ -50,13 +50,13 @@ def kitniyot(conn: sqlite3.Connection) -> bool:
 
 
 def set_kitniyot(conn: sqlite3.Connection, on: bool) -> None:
-    """Store the kitniyot setting and rebuild every resolved recipe with it, in one transaction."""
-    with db.transaction(conn):
+    """Store the kitniyot setting and rebuild every resolved recipe with it, in one library write."""
+    with library_writes.library_write(conn) as write:
+        write.everything()  # every row's Kosher for Passover reads it
         conn.execute(
             'INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value',
             (_KITNIYOT, 'on' if on else 'off'),
         )
-        resolved.rebuild_all(conn)
 
 
 def kitchen_region(conn: sqlite3.Connection) -> Region | None:
@@ -175,7 +175,7 @@ def restore_settings(
     shelf_layout: ShelfLayout | None = None,
     translate_imports: bool = True,
 ) -> None:
-    """Store every setting from an export (#49), in the caller's transaction; resolved rows are not rebuilt.
+    """Store every setting from an export (#49), as one library write: every row is rebuilt at the end of the outermost.
 
     The shelf layout names the export's tags, which the caller checked, so it is stored as given.
     """
@@ -183,7 +183,8 @@ def restore_settings(
         raise ValueError(f'unknown region {kitchen_region!r}: use one of {sorted(REGIONS)}, or None')
     if shelf_layout is not None:
         shelves.check_layout(shelf_layout)
-    with db.transaction(conn):
+    with library_writes.library_write(conn) as write:
+        write.everything()  # the kitniyot setting may change
         conn.execute(
             'DELETE FROM setting WHERE key IN (?, ?, ?, ?)', (_KITNIYOT, _KITCHEN_REGION, _SHELVES, _TRANSLATE_IMPORTS)
         )

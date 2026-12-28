@@ -200,7 +200,8 @@ def test_a_base_edit_that_removes_a_targeted_line_makes_the_operation_stale(conn
 def test_a_patch_naming_a_deleted_ingredient_reports_it_stale(conn, bakery):
     margarine = add_ingredient(conn, 'Invented margarine')
     swap = replace_with(bakery.cream_butter, 250, 'g', margarine)
-    variant = create_variant(conn, bakery.cream, 'Margarine', [swap, RemoveLine(op='remove_line', line_id=new_id())])
+    # A second operation stale from the start: only a database written past the save's checks holds one.
+    variant = insert_unchecked(conn, bakery.cream, 'Margarine', [swap, RemoveLine(op='remove_line', line_id=new_id())])
     # Deleting it is refused now that a patch uses it; a database from before that check can still lack it.
     conn.execute('DELETE FROM ingredient WHERE id = ?', (margarine.id,))
     tree = repo.resolve_recipe(conn, bakery.cream.id, variant.id)

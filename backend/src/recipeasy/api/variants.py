@@ -318,8 +318,7 @@ def create_variant(conn: Connection, recipe_id: str, body: VariantIn) -> Variant
             operations=operations,
             source=body.source,
         )
-        stored = repo.create_variant(conn, variant)
-        variant_review.check_save(conn, stored, previous=None)
+        stored = repo.create_variant(conn, variant)  # refused there if it would break an operation
     return VariantOut.from_domain(stored)
 
 
@@ -356,8 +355,7 @@ def update_variant(conn: Connection, recipe_id: str, variant_id: str, body: Vari
             operations=operations,
             source=body.source if 'source' in body.model_fields_set else stored.source,
         )
-        updated = repo.update_variant(conn, variant)
-        variant_review.check_save(conn, updated, previous=stored)
+        updated = repo.update_variant(conn, variant)  # refused there if it would newly break an operation
     return VariantOut.from_domain(updated)
 
 

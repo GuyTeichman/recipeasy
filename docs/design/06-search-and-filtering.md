@@ -137,7 +137,7 @@ Built in #36, on SQLite FTS5 (`resolved_fts`, an external-content index over fiv
 **Freshness**
 
 - A resolved row is rebuilt when its base, its patch, any sub-recipe it uses, or an ingredient's classification changes.
-- At personal scale, rebuilding every row on each save is acceptable and simplest. Each row holds its recipe's own times and complexity (after a variant's overrides), never summed from sub-recipes.
+- Every write that can change a row goes through one library write (#366, see [architecture](architecture.md#library-writes-and-the-resolved-rows)), which rebuilds once at its end, in its own transaction: a recipe's or variant's save rebuilds that recipe's rows and those of every recipe using it, at any depth; an ingredient's, those of the recipes using it; a tag, a setting or a restore, every row. Each row holds its recipe's own times and complexity (after a variant's overrides), never summed from sub-recipes.
 - A variant whose patch this version cannot read, or a tree too deep or too large to resolve, keeps a row holding only its names, with derived tags hidden, so it stays findable by title and is never guessed at.
 
 ## From the glossary
