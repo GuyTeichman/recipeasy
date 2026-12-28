@@ -38,13 +38,11 @@ import math
 import re
 from collections import Counter
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass, field
 from html.parser import HTMLParser
-from typing import Any, TypeIs
+from typing import Any
 
 from recipeasy.domain import draft as draft_schema
 from recipeasy.domain.derived_tags import tag_definitions
-from recipeasy.domain.html_text import strip_html
 from recipeasy.domain.ingredient_parser import (
     MAX_LINE_LENGTH,
     Confidence,
@@ -52,38 +50,46 @@ from recipeasy.domain.ingredient_parser import (
     ParseStatus,
     parse_ingredient_line,
 )
-from recipeasy.domain.limits import MAX_DURATION_S, MAX_URL
+from recipeasy.domain.limits import MAX_URL
 from recipeasy.domain.names import name_key
 from recipeasy.domain.ranges import QuantityTextError, leading_amount, quantity_from_text, range_low_end
 from recipeasy.domain.recipe import MAX_EXTRA_YIELDS, IngredientLine, Step, is_multiple_unit, same_measure
 from recipeasy.domain.regions import infer_region
+from recipeasy.domain.schema_org_values import (
+    MAX_COLLECTED_CHARS,
+    MAX_COLLECTING,
+    MAX_DEPTH,
+    MAX_ELEMENTS_OPEN,
+    MAX_FIELD_INPUT,
+    MAX_ITEMS,
+    MAX_LD_BLOCKS,
+    MAX_LD_CHARS,
+    MAX_LIST,
+    MAX_NODES,
+    MAX_TAGS_PER_KIND,
+    MAX_VALUES,
+    FoundRecipe,
+    alternate_name,
+    clean,
+    deref,
+    is_array,
+    is_object,
+    list_entries,
+    node_types,
+    parse_duration,
+    plain,
+)
 
 __all__ = [
-    'FoundRecipe',
     'article_images',
     'decode_page',
     'draft_line',
     'find_recipe',
     'infer_draft_region',
     'page_draft',
-    'parse_duration',
     'recipe_draft',
 ]
 
-# ---- limits: far past any real recipe page, small enough that a hostile one costs little ----
-
-MAX_LD_BLOCKS = 50  # JSON-LD scripts read on one page
-MAX_LD_CHARS = 2 * 1024 * 1024  # characters of all JSON-LD on one page
-MAX_DEPTH = 32  # nesting followed in JSON-LD (a Recipe sits at depth 1-4) and in instructions
-MAX_NODES = 20_000  # JSON values visited looking for a Recipe
-MAX_ELEMENTS_OPEN = 256  # nested elements tracked inside a microdata item
-MAX_COLLECTING = 32  # text-valued microdata properties open inside one another
-MAX_ITEMS = 1_000  # microdata items read on one page
-MAX_VALUES = 2_000  # values one microdata item keeps
-MAX_COLLECTED_CHARS = 500_000  # characters of text microdata properties collect on one page
-MAX_FIELD_INPUT = 100_000  # characters of one string read before its markup is removed
-MAX_LIST = 1_000  # entries read from any one list (ingredients, instructions, names, ...)
-MAX_TAGS_PER_KIND = 10
 
 _LD_TYPES = frozenset({'application/ld+json'})
 _VOID = frozenset({'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source',
@@ -118,12 +124,6 @@ _VALUE_ATTRIBUTE = {
     'time': 'datetime',
 }
 _META_CHARSET = re.compile(rb'<meta[^>]{0,200}?charset\s*=\s*["\']?\s*([A-Za-z0-9._:-]{1,40})', re.IGNORECASE)
-_DURATION = re.compile(
-    r'P(?:(?P<w>\d{1,6}(?:[.,]\d{1,6})?)W)?(?:(?P<d>\d{1,6}(?:[.,]\d{1,6})?)D)?'
-    r'(?:T(?:(?P<h>\d{1,6}(?:[.,]\d{1,6})?)H)?(?:(?P<m>\d{1,6}(?:[.,]\d{1,6})?)M)?(?:(?P<s>\d{1,6}(?:[.,]\d{1,6})?)S)?)?',
-    re.IGNORECASE,
-)
-_DURATION_SECONDS = {'w': 7 * 24 * 3600, 'd': 24 * 3600, 'h': 3600, 'm': 60, 's': 1}
 # A yield read as servings: "8", "Serves 4-6", "Servings: 6", "6 to 8 servings", "4 portions".
 _SERVINGS = re.compile(
     r'(?:serves\s+|servings?:?\s*)?(?P<low>\d{1,4})(?:\s*(?:-|–|—|to)\s*(?P<high>\d{1,4}))?'
@@ -260,17 +260,6 @@ def step_images(document: str, url: str) -> tuple[list[str | None], set[str]]:
     return [image if image not in dish and named[image] == 1 else None for image in read.step_images], dish
 
 
-@dataclass(frozen=True)
-class FoundRecipe:
-    """A page's schema.org Recipe, as JSON-LD-shaped data (microdata too), and the page's nodes by `@id`.
-
-    The index lets a reference (`"author": {"@id": "#cook"}`) be read as the node it names.
-    """
-
-    node: dict[str, Any]
-    index: dict[str, Any] = field(default_factory=dict[str, Any])
-
-
 def find_recipe(document: str) -> FoundRecipe | None:
     """The page's schema.org Recipe, from JSON-LD first, then microdata; None if it has none."""
     scanner = _scan(document)
@@ -287,9 +276,9 @@ def article_images(document: str) -> Iterator[str]:
     articles, index = _walk(_ld_roots(_scan(document).ld_blocks), _ARTICLE_TYPES)
     for name in ('image', 'primaryImageOfPage', 'thumbnailUrl'):
         for article in articles:
-            for entry in _entries(article.get(name)):
-                entry = _deref(entry, index)
-                address = entry.get('url') or entry.get('contentUrl') if _is_object(entry) else entry
+            for entry in list_entries(article.get(name)):
+                entry = deref(entry, index)
+                address = entry.get('url') or entry.get('contentUrl') if is_object(entry) else entry
                 if isinstance(address, str):
                     yield address
 
@@ -467,7 +456,7 @@ def _add_value(item: dict[str, Any], prop: str, value: Any) -> None:
     if prop not in item and len(item) > MAX_VALUES:
         return
     values = item.setdefault(prop, [])
-    if _is_array(values) and len(values) < MAX_VALUES:
+    if is_array(values) and len(values) < MAX_VALUES:
         values.append(value)
 
 
@@ -476,16 +465,6 @@ def _add_value(item: dict[str, Any], prop: str, value: Any) -> None:
 
 _RECIPE_TYPES = frozenset({'Recipe'})
 _ARTICLE_TYPES = frozenset({'Article', 'BlogPosting', 'NewsArticle', 'WebPage'})
-
-
-def _is_object(value: Any) -> TypeIs[dict[str, Any]]:
-    """Whether a value read from the page is an object: a JSON object's keys, and a microdata item's, are strings."""
-    return isinstance(value, dict)
-
-
-def _is_array(value: Any) -> TypeIs[list[Any]]:
-    """Whether a value read from the page is a list of values."""
-    return isinstance(value, list)
 
 
 def _ld_roots(blocks: Iterable[str]) -> list[Any]:
@@ -514,101 +493,23 @@ def _walk(roots: list[Any], types: frozenset[str] = _RECIPE_TYPES) -> tuple[list
     while stack and visited < MAX_NODES:
         node, depth = stack.pop()
         visited += 1
-        if _is_object(node):
+        if is_object(node):
             node_id = node.get('@id')
             if isinstance(node_id, str) and len(node) > 1:
                 index.setdefault(node_id, node)
-            named = _types(node)
+            named = node_types(node)
             if not types.isdisjoint(named):
                 found.append(node)
             if 'Recipe' in named:
                 continue
             children = list(node.values())
-        elif _is_array(node):
+        elif is_array(node):
             children = node
         else:
             continue
         if depth < MAX_DEPTH:
             stack.extend((child, depth + 1) for child in reversed(children[:MAX_LIST]))
     return found, index
-
-
-def _types(node: dict[str, Any]) -> list[str]:
-    """The node's types without their vocabulary: 'Recipe' for 'Recipe', 'schema:Recipe', 'https://schema.org/Recipe'."""
-    raw = node.get('@type')
-    values: list[Any] = raw if _is_array(raw) else [raw]
-    return [value.strip().rsplit('/', 1)[-1].rsplit(':', 1)[-1] for value in values[:16] if isinstance(value, str)]
-
-
-# ---- reading values ----
-
-
-def _deref(value: Any, index: dict[str, Any]) -> Any:
-    """A `{"@id": ...}` reference replaced by the node it names, if the page has it."""
-    if _is_object(value) and len(value) == 1 and isinstance(value.get('@id'), str):
-        return index.get(value['@id'], value)
-    return value
-
-
-def _entries(value: Any) -> list[Any]:
-    """A value as a list of its entries, a JSON-LD value being one or many."""
-    if value is None:
-        return []
-    return value[:MAX_LIST] if _is_array(value) else [value]
-
-
-def _plain(value: Any, depth: int = 0) -> str | None:
-    """A value as one raw string (markup and all): a string, a number as written, the first of a list, or an
-    object's value, text or name (a microdata item's are lists); None otherwise."""
-    if isinstance(value, str):
-        return value[:MAX_FIELD_INPUT]
-    if isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value):
-        return f'{value:g}' if isinstance(value, float) else str(value)
-    if depth >= 3:
-        return None
-    if _is_array(value):
-        return next((text for entry in value[:MAX_LIST] if (text := _plain(entry, depth + 1)) is not None), None)
-    if _is_object(value):
-        for key in ('@value', 'text', 'name'):
-            text = _plain(value.get(key), depth + 1)
-            if text is not None:
-                return text
-    return None
-
-
-def _clean(raw: str | None, *, single_line: bool = True) -> str | None:
-    """Raw text as a draft holds it: markup and entities gone, cleaned, whitespace collapsed; None if empty."""
-    if raw is None:
-        return None
-    text = draft_schema.clean_text(strip_html(raw))
-    if single_line:
-        text = ' '.join(text.split())
-    else:
-        text = '\n'.join(line for line in (' '.join(line.split()) for line in text.split('\n')) if line)
-    return text or None
-
-
-def _alternate_name(value: Any) -> str | None:
-    """An `alternateName` entry as raw text: a string, or an object's `name` or `@value` that is one; else None."""
-    if _is_object(value):
-        value = next((value[key] for key in ('name', '@value') if isinstance(value.get(key), str)), None)
-    return value[:MAX_FIELD_INPUT] if isinstance(value, str) else None
-
-
-def parse_duration(value: Any) -> int | None:
-    """An ISO 8601 duration ("PT1H30M", "P1DT2H", "PT0.5H") in whole seconds; None if it is not one.
-
-    Years and months are refused (their length depends on the date), and so is anything past a year.
-    """
-    if not isinstance(value, str) or len(value) > 64:
-        return None
-    match = _DURATION.fullmatch(value.strip())
-    if match is None or not any(match.groupdict().values()) or value.strip().upper().endswith('T'):
-        return None
-    seconds = sum(float(part.replace(',', '.')) * _DURATION_SECONDS[key] for key, part in match.groupdict().items()
-                  if part is not None)  # fmt: skip
-    seconds = round(seconds)
-    return seconds if seconds <= MAX_DURATION_S else None
 
 
 # ---- the draft ----
@@ -644,17 +545,17 @@ class _Draft:
 
     def _text(self, value: Any, *, single_line: bool = True) -> str | None:
         """The clean text of a value, or of the node it refers to."""
-        value = _deref(value, self.index)
+        value = deref(value, self.index)
         key = (id(value), single_line)
         if key not in self._cleaned:
-            self._cleaned[key] = _clean(_plain(value), single_line=single_line)
+            self._cleaned[key] = clean(plain(value), single_line=single_line)
         return self._cleaned[key]
 
     def _first_text(self, value: Any, *, single_line: bool = True) -> str | None:
         """The first entry of a value that has text, as clean text."""
         key = (id(value), single_line)
         if key not in self._first_texts:
-            texts = (self._text(entry, single_line=single_line) for entry in _entries(value))
+            texts = (self._text(entry, single_line=single_line) for entry in list_entries(value))
             self._first_texts[key] = next((text for text in texts if text is not None), None)
         return self._first_texts[key]
 
@@ -664,9 +565,9 @@ class _Draft:
         d['title'] = self._fit('title', title, draft_schema.MAX_NAME)
         # Other names the page gives it (#270), each as plain text: only ever suggested to the cook. Only text, or an
         # object whose name is text, is a name ("alternateName": 4 is none), and only the first entries are read.
-        entries = _entries(self.get('alternateName'))[: draft_schema.ALIAS_ENTRIES_READ]
-        named = {id(node): node for node in (_deref(entry, self.index) for entry in entries)}  # each one cleaned once
-        names = [_clean(_alternate_name(node)) for node in named.values()]
+        entries = list_entries(self.get('alternateName'))[: draft_schema.ALIAS_ENTRIES_READ]
+        named = {id(node): node for node in (deref(entry, self.index) for entry in entries)}  # each one cleaned once
+        names = [clean(alternate_name(node)) for node in named.values()]
         d['alias_suggestions'] = draft_schema.suggested_aliases(names, d['title'])
         description = self._first_text(self.get('description'), single_line=False)
         d['description'] = self._fit('description', description, draft_schema.MAX_TEXT)
@@ -684,7 +585,7 @@ class _Draft:
 
     def _yield(self) -> None:
         """Servings and a yield amount from `recipeYield`, one value or several ("4", "4 servings", "1 loaf")."""
-        texts = [_clean(_plain(entry)) for entry in _entries(self.get('recipeYield') or self.get('yield'))]
+        texts = [clean(plain(entry)) for entry in list_entries(self.get('recipeYield') or self.get('yield'))]
         fields, confidence = read_yield([text for text in texts if text])
         self.draft.update(fields)
         self.confidence.update(confidence)
@@ -719,10 +620,10 @@ class _Draft:
         tags: list[dict[str, str]] = []
         for key, kind in (('recipeCategory', 'type'), ('recipeCuisine', 'cuisine')):
             names: dict[str, str] = {}  # by its casefold, so a repeat costs nothing
-            for entry in _entries(self.get(key)):
+            for entry in list_entries(self.get(key)):
                 if len(names) >= MAX_TAGS_PER_KIND:
                     break
-                for name in (_clean(_plain(entry)) or '').split(','):
+                for name in (clean(plain(entry)) or '').split(','):
                     name = name.strip()
                     if (
                         name
@@ -745,9 +646,9 @@ class _Draft:
 
     def image_urls(self, value: Any) -> Iterator[str]:
         """The addresses an `image` value names, in order."""
-        for entry in _entries(value):
-            entry = _deref(entry, self.index)
-            raw = entry.get('url') or entry.get('contentUrl') if _is_object(entry) else entry
+        for entry in list_entries(value):
+            entry = deref(entry, self.index)
+            raw = entry.get('url') or entry.get('contentUrl') if is_object(entry) else entry
             url = raw.strip() if isinstance(raw, str) and len(raw) <= 2 * MAX_URL else None
             # Kept as text only: never fetched here. Only an http(s) address, so it is never a script or data URL.
             if url and len(url) <= MAX_URL and _HTTP_URL.fullmatch(url):
@@ -760,8 +661,8 @@ class _Draft:
         if raw is None:
             raw = self.get('ingredients')  # the older name, still on some pages
         texts: list[str] = []
-        for entry in _entries(raw):
-            text = _clean(_plain(entry), single_line=False)
+        for entry in list_entries(raw):
+            text = clean(plain(entry), single_line=False)
             if text is not None:
                 texts.extend(text.split('\n'))  # one string holding every line, as some pages give
         lines: list[dict[str, Any]] = []
@@ -791,12 +692,12 @@ class _Draft:
         # that repeats: a node already on the current path is skipped, and the whole walk has one budget.
         if depth > MAX_DEPTH:
             return
-        for entry in _entries(value):
+        for entry in list_entries(value):
             self._visits += 1
             if len(steps) >= draft_schema.MAX_STEPS or self._visits > MAX_NODES:
                 return
-            entry = _deref(entry, self.index)
-            if _is_array(entry) or _is_object(entry):
+            entry = deref(entry, self.index)
+            if is_array(entry) or is_object(entry):
                 if id(entry) in self._path:
                     continue
                 self._path.add(id(entry))
@@ -818,7 +719,7 @@ class _Draft:
             before = len(steps)
             self._read_instructions(entry, steps, section, depth + 1)
             return section if len(steps) == before else None
-        types = _types(entry)
+        types = node_types(entry)
         if 'HowToTip' in types:
             if self._notes_length > draft_schema.MAX_TEXT:
                 return section  # the notes are full, and will be cut and marked low
@@ -866,7 +767,7 @@ class _Draft:
             confidence['text'] = _LOW
         if duration is not None:
             if id(duration) not in self._durations:  # looked through once, as texts are
-                self._durations[id(duration)] = parse_duration(_plain(duration))
+                self._durations[id(duration)] = parse_duration(plain(duration))
             seconds = self._durations[id(duration)]
             if seconds:
                 step['duration_s'] = seconds
@@ -881,7 +782,7 @@ class _Draft:
 
     def _author_and_notes(self) -> None:
         names: list[str] = []
-        for entry in _entries(self.get('author')):
+        for entry in list_entries(self.get('author')):
             name = self._text(entry)
             if name and name not in names:
                 names.append(name)
