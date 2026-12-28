@@ -361,6 +361,73 @@ def test_a_restore_into_a_data_dir_a_server_holds_is_refused(library, data_dir, 
     assert not list(data_dir.parent.glob('*.before-restore-*'))
 
 
+def where_the_pi_keeps_it(tmp_path: Path) -> tuple[Path, Path]:
+    """The Pi as deploy.md set it up before #562: the cook's data dir, in a mount point that is not theirs."""
+    ssd = tmp_path / 'ssd'
+    target = ssd / 'recipeasy-data'
+    target.mkdir(parents=True)
+    return ssd, target
+
+
+def assert_refused_for_the_folder(code: int, err: str, ssd: Path, target: Path) -> None:
+    """Refused before anything changed, naming the folder and what to do about it; no lock warning first."""
+    assert code == 1
+    assert f'{ssd.resolve()} is not yours to write to' in err
+    assert 'Nothing was changed' in err
+    assert 'lock file' not in err
+    assert list(target.iterdir()) == []
+    assert [path.name for path in ssd.iterdir()] == ['recipeasy-data']
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='a read-only flag does not stop making folders in one on Windows')
+@pytest.mark.skipif(os.name != 'nt' and os.geteuid() == 0, reason='root writes in any folder')
+def test_a_restore_into_a_folder_that_is_not_yours_is_refused_saying_how_to_fix_it(
+    library, data_dir, backup_dir, tmp_path, capsys
+):
+    # #562: a restore stages its copy beside the data dir, which a root-owned /mnt/ssd does not allow.
+    assert service(data_dir, backup_dir).run() is True
+    ssd, target = where_the_pi_keeps_it(tmp_path)
+    ssd.chmod(0o555)
+    try:
+        code = backup.restore_main([str(backup_dir / latest(backup_dir)), '--data-dir', str(target), '--replace'])
+    finally:
+        ssd.chmod(0o755)
+
+    err = capsys.readouterr().err
+    assert_refused_for_the_folder(code, err, ssd, target)
+    assert f'sudo chown $USER {ssd.resolve()}' in err
+
+
+def test_a_folder_that_refuses_the_restores_copy_is_found_before_anything_changes(
+    library, data_dir, backup_dir, tmp_path, monkeypatch, capsys
+):
+    # The same as above on any OS: the folder refuses the staging folder as a root-owned one would.
+    assert service(data_dir, backup_dir).run() is True
+    ssd, target = where_the_pi_keeps_it(tmp_path)
+    real_mkdtemp = backup.tempfile.mkdtemp
+
+    def refusing(*args, dir=None, **kwargs):
+        if dir is not None and Path(dir).resolve() == ssd.resolve():
+            raise PermissionError(13, 'Permission denied', str(dir))
+        return real_mkdtemp(*args, dir=dir, **kwargs)
+
+    monkeypatch.setattr(backup.tempfile, 'mkdtemp', refusing)
+    code = backup.restore_main([str(backup_dir / latest(backup_dir)), '--data-dir', str(target), '--replace'])
+
+    assert_refused_for_the_folder(code, capsys.readouterr().err, ssd, target)
+
+
+def test_a_restore_into_a_folder_not_made_yet_makes_it(library, data_dir, backup_dir, tmp_path):
+    # The check looks at the nearest folder there is: one to be made is no reason to refuse.
+    assert service(data_dir, backup_dir).run() is True
+    target = tmp_path / 'new' / 'deeper' / 'data'
+
+    assert backup.restore_main([str(backup_dir / latest(backup_dir)), '--data-dir', str(target)]) == 0
+
+    assert (target / 'recipeasy.db').is_file()
+    assert sorted(path.name for path in (tmp_path / 'new' / 'deeper').iterdir()) == ['data', 'data.lock']
+
+
 def test_a_restore_into_an_empty_dir_fills_it(library, data_dir, backup_dir, tmp_path):
     assert service(data_dir, backup_dir).run() is True
     target = tmp_path / 'empty'
