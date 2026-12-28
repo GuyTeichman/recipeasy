@@ -40,6 +40,9 @@
 
 /* The article's introduction an import read (#311): offered, dashed as a suggestion is. */
 .description-offer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
   margin-top: 0.5rem;
 }
 

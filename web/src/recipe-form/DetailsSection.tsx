@@ -10,7 +10,7 @@ import {
 } from './draft';
 import { ExtraYieldRows } from './ExtraYieldRows';
 import { type FormTools, inputId } from './formTools';
-import type { RecipeFormProps } from './RecipeForm';
+import type { DescriptionOffer, RecipeFormProps } from './RecipeForm';
 import { RECIPE_FIELDS, type RecipePath } from './fields';
 import { RegionPicker } from './RegionPicker';
 import { TextField } from './TextField';
@@ -60,30 +60,54 @@ function MoreDetails({
 }
 
 /**
- * The article's introduction an import read (#311), offered beside the recipe data's description,
- * never put in by itself; once it is used, the description it replaced is offered back.
+ * The article's introduction an import read (#311), offered beside the description, never put in by
+ * itself. While it is the description, the recipe data's own is offered back, and so is what the
+ * description was just before, if that was something else (the cook's own words).
  */
-function DescriptionOffer({
+function DescriptionChoices({
   description,
-  initial,
   offer,
   onUse,
 }: {
   description: string;
-  initial: string;
-  offer: string | null | undefined;
+  offer: DescriptionOffer | null | undefined;
   onUse: (description: string) => void;
 }) {
-  const offered = offer?.trim() ?? '';
-  if (offered === '') return null;
-  const used = description.trim() === offered;
-  const back = initial.trim();
-  if (used && (back === '' || back === offered)) return null;
+  // What the description was when the introduction replaced it; null until then.
+  const [before, setBefore] = useState<string | null>(null);
+  const introduction = offer?.introduction?.trim() ?? '';
+  if (introduction === '') return null;
+  if (description.trim() !== introduction) {
+    return (
+      <div className="description-offer">
+        <button
+          type="button"
+          className="button"
+          onClick={() => {
+            setBefore(description);
+            onUse(introduction);
+          }}
+        >
+          Use the article’s introduction
+        </button>
+      </div>
+    );
+  }
+  const data = offer?.description?.trim() ?? '';
+  const had = before?.trim() ?? '';
+  const choices: [string, string][] = [];
+  if (data !== '' && data !== introduction)
+    choices.push(['Use the recipe data’s description', data]);
+  if (had !== '' && had !== introduction && had !== data)
+    choices.push(['Use the description you had', before ?? '']);
+  if (choices.length === 0) return null;
   return (
     <div className="description-offer">
-      <button type="button" className="button" onClick={() => onUse(used ? initial : offered)}>
-        {used ? 'Use the recipe data’s description' : 'Use the article’s introduction'}
-      </button>
+      {choices.map(([label, text]) => (
+        <button key={label} type="button" className="button" onClick={() => onUse(text)}>
+          {label}
+        </button>
+      ))}
     </div>
   );
 }
@@ -151,9 +175,8 @@ export function DetailsSection({
           onChange={(event) => update({ ...draft, description: event.target.value }, 'description')}
         />
         {errorFor('description')}
-        <DescriptionOffer
+        <DescriptionChoices
           description={draft.description}
-          initial={initial.description}
           offer={descriptionOffer}
           onUse={(description) => update({ ...draft, description }, 'description')}
         />

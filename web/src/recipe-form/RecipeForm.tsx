@@ -128,12 +128,18 @@ export interface RecipeFormProps {
   takenNames?: TakenNames;
   /** Other names an import read, offered under "Also known as" for the cook to add (#270). */
   aliasSuggestions?: readonly string[];
-  /** The introduction of an imported page's article, offered as the description (#311). */
-  descriptionOffer?: string | null;
+  /** What an imported page offers as the description (#311), and the recipe data's to go back to. */
+  descriptionOffer?: DescriptionOffer | null;
   /** The stored tags, suggested as one is typed (#316); omitted, tags are plainly typed. */
   knownTags?: KnownTags;
   /** Told which new tags the cook asks to create, where the save needs to know (#448). */
   newTags?: NewTags;
+}
+
+/** An imported page's article introduction, and its recipe data's own description; null where none. */
+export interface DescriptionOffer {
+  introduction: string | null;
+  description: string | null;
 }
 
 /**

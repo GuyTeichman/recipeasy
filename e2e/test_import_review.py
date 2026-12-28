@@ -75,6 +75,9 @@ def test_an_amount_edited_in_review_is_the_amount_the_recipe_page_shows(page: Pa
     page.keyboard.press('Escape')
     page.reload()
     expect(edit_line(page, 1).get_by_label('Amount')).to_have_value('240 g')
+    # The draft now holds the introduction; the recipe data's description is still offered back (#311).
+    expect(description).to_have_value(f'{INTRO_FIRST}\n\n{INTRO_SECOND}')
+    expect(page.get_by_role('button', name='Use the recipe data’s description')).to_be_visible()
 
     # A slip after it, discarded once confirmed: the form is the draft as saved again.
     line(page, 1).get_by_label('Amount').fill('2400 g')

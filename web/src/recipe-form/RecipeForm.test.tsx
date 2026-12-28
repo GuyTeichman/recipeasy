@@ -493,20 +493,16 @@ describe('RecipeForm', () => {
   it("offers an article's introduction beside the description, and the description back (#311)", async () => {
     const intro = 'We baked these on a wet Sunday.\n\nThey keep for a week in a tin.';
     const onSubmit = renderForm({ ...flapjack(), description: 'Chewy oat bars.' }, undefined, {
-      descriptionOffer: intro,
+      descriptionOffer: { introduction: intro, description: 'Chewy oat bars.' },
     });
     const description = screen.getByLabelText('Description');
     expect(description).toHaveValue('Chewy oat bars.');
-    expect(
-      screen.queryByRole('button', { name: 'Use the recipe data’s description' }),
-    ).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /^Use the/ })).toHaveLength(1);
 
     fireEvent.click(screen.getByRole('button', { name: 'Use the article’s introduction' }));
     expect(description).toHaveValue(intro);
-    expect(
-      screen.queryByRole('button', { name: 'Use the article’s introduction' }),
-    ).not.toBeInTheDocument();
-    // Taken back, the recipe data's own words return, and the introduction is offered again.
+    // The description it replaced was the recipe data's: offered once, under that name.
+    expect(screen.getAllByRole('button', { name: /^Use the/ })).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Use the recipe data’s description' }));
     expect(description).toHaveValue('Chewy oat bars.');
     fireEvent.click(screen.getByRole('button', { name: 'Use the article’s introduction' }));
@@ -516,11 +512,41 @@ describe('RecipeForm', () => {
     expect(saved(onSubmit).description).toBe(intro);
   });
 
-  it('offers no introduction the description already is, nor a way back to the same words', () => {
+  it("keeps the cook's own description reachable after using the introduction (#311)", () => {
     const intro = 'We baked these on a wet Sunday, and they keep for a week.';
-    renderForm({ ...flapjack(), description: intro }, undefined, { descriptionOffer: intro });
+    renderForm({ ...flapjack(), description: 'Chewy oat bars.' }, undefined, {
+      descriptionOffer: { introduction: intro, description: 'Chewy oat bars.' },
+    });
+    const description = screen.getByLabelText('Description');
+    fireEvent.change(description, { target: { value: 'Our Friday bars.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Use the article’s introduction' }));
+    expect(description).toHaveValue(intro);
+    // Both ways back: the recipe data's description, and what was there before.
+    fireEvent.click(screen.getByRole('button', { name: 'Use the description you had' }));
+    expect(description).toHaveValue('Our Friday bars.');
+    fireEvent.click(screen.getByRole('button', { name: 'Use the article’s introduction' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Use the recipe data’s description' }));
+    expect(description).toHaveValue('Chewy oat bars.');
+  });
+
+  it("offers the recipe data's description back when the form starts from the introduction (#311)", () => {
+    // A draft saved with the introduction in it, opened again: the data's own words come from the server.
+    const intro = 'We baked these on a wet Sunday, and they keep for a week.';
+    renderForm({ ...flapjack(), description: intro }, undefined, {
+      descriptionOffer: { introduction: intro, description: 'Chewy oat bars.' },
+    });
+    expect(screen.getAllByRole('button', { name: /^Use the/ })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Use the recipe data’s description' }));
+    expect(screen.getByLabelText('Description')).toHaveValue('Chewy oat bars.');
+  });
+
+  it('offers no introduction the description already is, nor a way back to nothing', () => {
+    const intro = 'We baked these on a wet Sunday, and they keep for a week.';
+    renderForm({ ...flapjack(), description: intro }, undefined, {
+      descriptionOffer: { introduction: intro, description: null },
+    });
     expect(screen.queryByRole('button', { name: /^Use the/ })).not.toBeInTheDocument();
-    // Cleared by the cook, the introduction is offered; the empty description never is.
+    // Cleared by the cook, the introduction is offered; the empty description is never offered back.
     fireEvent.change(screen.getByLabelText('Description'), { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: 'Use the article’s introduction' }));
     expect(screen.queryByRole('button', { name: /^Use the/ })).not.toBeInTheDocument();

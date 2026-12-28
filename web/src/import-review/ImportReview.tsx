@@ -627,7 +627,7 @@ export function ImportReview({
               fieldNotes={unplaced === null ? notes : { ...notes, step_photos: { text: unplaced } }}
               takenNames={taken}
               aliasSuggestions={review.imported?.alias_suggestions}
-              descriptionOffer={isVariant ? null : introduction.data?.introduction}
+              descriptionOffer={isVariant ? null : introduction.data}
               validate={(draft) => ({
                 ...titleErrors(draft.title),
                 ...textLengthProblems(draft),
