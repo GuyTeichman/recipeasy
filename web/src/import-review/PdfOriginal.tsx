@@ -61,7 +61,7 @@ export function PdfOriginal({ job, line }: { job: ImportJobOut; line: WrittenLin
             <nav className="original-pager" aria-label="Pages of the original">
               {index > 0 ? (
                 <button type="button" onClick={() => setChosen(index - 1)}>
-                  <span aria-hidden="true">‹ </span>Page {index}
+                  <span aria-hidden="true">‹</span>Page {index}
                 </button>
               ) : (
                 <span />
@@ -72,7 +72,7 @@ export function PdfOriginal({ job, line }: { job: ImportJobOut; line: WrittenLin
               {index < pages.length - 1 ? (
                 <button type="button" onClick={() => setChosen(index + 1)}>
                   Page {index + 2}
-                  <span aria-hidden="true"> ›</span>
+                  <span aria-hidden="true">›</span>
                 </button>
               ) : (
                 <span />
