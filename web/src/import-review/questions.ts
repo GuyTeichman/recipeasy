@@ -17,6 +17,7 @@ import { lineParts, recipeWithVariant, SIZE_LABELS } from '../recipe-form/lineLa
 import { findUnit, isMultiple } from '../recipe-form/units';
 import { sameName } from './alias';
 import { activeMarks, type ImportedLine, markLabel, type Review } from './review';
+import { isolated } from '../text';
 
 /** What the questions are worked out from, beside the line itself. */
 export interface Facts {
@@ -205,7 +206,7 @@ export function lineGuesses(line: LineDraft, facts: Facts): Guess[] {
   // Every word is the amount or the ingredient's own name: nothing was left to guess about the name.
   const plain = answers && restates(imported, source?.quantity_text);
   if (marks.get('item') === 'medium' && name !== null) {
-    if (!answers) add('item', `Matched to “${name}” in the original.`);
+    if (!answers) add('item', `Matched to “${isolated(name)}” in the original.`);
     else if (assumes(review, line.key, 'name') && !plain)
       add('item', 'The original’s words may say more than this name.');
   }

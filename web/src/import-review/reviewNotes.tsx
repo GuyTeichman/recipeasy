@@ -3,6 +3,7 @@ import type { FieldNote } from '../recipe-form/formTools';
 import { focusInput } from './focusInput';
 import { type Facts, fieldQuestions, guessedFields, lineGuesses, lineQuestions } from './questions';
 import { activeMarks, markLabel, unreadText, type Review } from './review';
+import { isolated } from '../text';
 
 /**
  * The notes of the review that asks only what it must (#376): a box on each field written and not read,
@@ -54,7 +55,7 @@ export function questionNotes(
     current.regionInferred &&
     review.regionClues.length > 0
   ) {
-    const clues = review.regionClues.join(', ');
+    const clues = review.regionClues.map(isolated).join(', ');
     notes.region = { text: `Inferred by the import from: ${clues}.`, guess: true };
   }
   return notes;

@@ -308,7 +308,10 @@ export function ReviewLine({
   );
 }
 
-/** The line as the original writes it, marked, between its neighbours: right above the inputs. */
+/**
+ * The line as the original writes it, marked, between its neighbours: right above the inputs. Each is
+ * a block of its own direction (#546), so a Hebrew line sits on the right, as in the Original sheet.
+ */
 function LineContext({ texts: [before, text, after] }: { texts: ReturnType<typeof neighbours> }) {
   return (
     <div className="line-original" role="group" aria-label="The original">
@@ -320,7 +323,9 @@ function LineContext({ texts: [before, text, after] }: { texts: ReturnType<typeo
           {before}
         </span>
       )}
-      <mark dir="auto">{text}</mark>
+      <span dir="auto">
+        <mark>{text}</mark>
+      </span>
       {after !== null && (
         <span className="neighbour" dir="auto">
           {after}
