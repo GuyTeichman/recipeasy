@@ -59,6 +59,35 @@ function MoreDetails({
   );
 }
 
+/**
+ * The article's introduction an import read (#311), offered beside the recipe data's description,
+ * never put in by itself; once it is used, the description it replaced is offered back.
+ */
+function DescriptionOffer({
+  description,
+  initial,
+  offer,
+  onUse,
+}: {
+  description: string;
+  initial: string;
+  offer: string | null | undefined;
+  onUse: (description: string) => void;
+}) {
+  const offered = offer?.trim() ?? '';
+  if (offered === '') return null;
+  const used = description.trim() === offered;
+  const back = initial.trim();
+  if (used && (back === '' || back === offered)) return null;
+  return (
+    <div className="description-offer">
+      <button type="button" className="button" onClick={() => onUse(used ? initial : offered)}>
+        {used ? 'Use the recipe data’s description' : 'Use the article’s introduction'}
+      </button>
+    </div>
+  );
+}
+
 /** The recipe itself: its names, what it makes, how long it takes, whom it serves and its region. */
 export function DetailsSection({
   form,
@@ -67,12 +96,13 @@ export function DetailsSection({
   note,
   takenNames,
   aliasSuggestions,
+  descriptionOffer,
 }: {
   form: FormTools;
   /** The draft the form started from, whose region picking it again brings back. */
   initial: RecipeDraft;
   note: ReactNode;
-} & Pick<RecipeFormProps, 'units' | 'takenNames' | 'aliasSuggestions'>) {
+} & Pick<RecipeFormProps, 'units' | 'takenNames' | 'aliasSuggestions' | 'descriptionOffer'>) {
   const { draft, errors, update, focusNext, field, describedBy, noteFor, noted, errorFor } = form;
   const filled = FOLDED.some((path) => draft[RECIPE_FIELDS[path].prop].trim() !== '');
   const weighNudge = wantsMeasuredWeight(draft, units);
@@ -121,6 +151,12 @@ export function DetailsSection({
           onChange={(event) => update({ ...draft, description: event.target.value }, 'description')}
         />
         {errorFor('description')}
+        <DescriptionOffer
+          description={draft.description}
+          initial={initial.description}
+          offer={descriptionOffer}
+          onUse={(description) => update({ ...draft, description }, 'description')}
+        />
       </div>
       <div className="field-row">
         <TextField

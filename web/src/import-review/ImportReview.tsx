@@ -2,7 +2,12 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { ApiError, apiError } from '../api/errors';
-import { getGetImportQueryKey, saveImport, useGetImport } from '../api/generated/recipeasy';
+import {
+  getGetImportQueryKey,
+  saveImport,
+  useGetImport,
+  useGetImportIntroduction,
+} from '../api/generated/recipeasy';
 import type {
   ImportJobOut,
   RecipeReplace,
@@ -200,6 +205,10 @@ export function ImportReview({
   const baseInReview = isVariant && !baseGone && baseJob.data?.status !== 'saved';
   // Saved on the page of a base with its variants, not here.
   const grouped = isBase || baseInReview;
+  // A page's article introduction (#311), offered as the description; a variant saves none of its own.
+  const introduction = useGetImportIntroduction(job.id, {
+    query: { enabled: job.source_kind === 'url' && !isVariant, staleTime: Infinity, retry: false },
+  });
   const aliases = useAliasOffers(
     review,
     known,
@@ -618,6 +627,7 @@ export function ImportReview({
               fieldNotes={unplaced === null ? notes : { ...notes, step_photos: { text: unplaced } }}
               takenNames={taken}
               aliasSuggestions={review.imported?.alias_suggestions}
+              descriptionOffer={isVariant ? null : introduction.data?.introduction}
               validate={(draft) => ({
                 ...titleErrors(draft.title),
                 ...textLengthProblems(draft),

@@ -128,6 +128,8 @@ export interface RecipeFormProps {
   takenNames?: TakenNames;
   /** Other names an import read, offered under "Also known as" for the cook to add (#270). */
   aliasSuggestions?: readonly string[];
+  /** The introduction of an imported page's article, offered as the description (#311). */
+  descriptionOffer?: string | null;
   /** The stored tags, suggested as one is typed (#316); omitted, tags are plainly typed. */
   knownTags?: KnownTags;
   /** Told which new tags the cook asks to create, where the save needs to know (#448). */
@@ -171,6 +173,7 @@ export function RecipeForm({
   initialErrors,
   takenNames,
   aliasSuggestions,
+  descriptionOffer,
   knownTags,
   newTags,
 }: RecipeFormProps) {
@@ -201,6 +204,7 @@ export function RecipeForm({
         note={sectionNotes.details}
         takenNames={takenNames}
         aliasSuggestions={aliasSuggestions}
+        descriptionOffer={descriptionOffer}
       />
       <LinesSection
         form={form}

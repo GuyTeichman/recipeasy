@@ -490,6 +490,42 @@ describe('RecipeForm', () => {
     expect(within(syrup).queryByText(/No number here/)).not.toBeInTheDocument();
   });
 
+  it("offers an article's introduction beside the description, and the description back (#311)", async () => {
+    const intro = 'We baked these on a wet Sunday.\n\nThey keep for a week in a tin.';
+    const onSubmit = renderForm({ ...flapjack(), description: 'Chewy oat bars.' }, undefined, {
+      descriptionOffer: intro,
+    });
+    const description = screen.getByLabelText('Description');
+    expect(description).toHaveValue('Chewy oat bars.');
+    expect(
+      screen.queryByRole('button', { name: 'Use the recipe data’s description' }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use the article’s introduction' }));
+    expect(description).toHaveValue(intro);
+    expect(
+      screen.queryByRole('button', { name: 'Use the article’s introduction' }),
+    ).not.toBeInTheDocument();
+    // Taken back, the recipe data's own words return, and the introduction is offered again.
+    fireEvent.click(screen.getByRole('button', { name: 'Use the recipe data’s description' }));
+    expect(description).toHaveValue('Chewy oat bars.');
+    fireEvent.click(screen.getByRole('button', { name: 'Use the article’s introduction' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    expect(saved(onSubmit).description).toBe(intro);
+  });
+
+  it('offers no introduction the description already is, nor a way back to the same words', () => {
+    const intro = 'We baked these on a wet Sunday, and they keep for a week.';
+    renderForm({ ...flapjack(), description: intro }, undefined, { descriptionOffer: intro });
+    expect(screen.queryByRole('button', { name: /^Use the/ })).not.toBeInTheDocument();
+    // Cleared by the cook, the introduction is offered; the empty description never is.
+    fireEvent.change(screen.getByLabelText('Description'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Use the article’s introduction' }));
+    expect(screen.queryByRole('button', { name: /^Use the/ })).not.toBeInTheDocument();
+  });
+
   it('offers the unit an amount names when the line has none, and saves it in that unit (#228)', async () => {
     // Two readings of one weight, for the server to tell apart. As it reads them, "200 g / 7 oz" with no unit would be 200 pieces, so it is refused, naming g.
     const readQuantity = vi.fn<ReadQuantity>(async (text, _subRecipe, unit) =>
