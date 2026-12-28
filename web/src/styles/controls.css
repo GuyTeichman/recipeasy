@@ -20,7 +20,7 @@
 .notice {
   margin: 0 0 1rem;
   padding: 0.5rem 0.75rem;
-  border-left: 4px solid;
+  border-inline-start: 4px solid;
   border-radius: 0.25rem;
 }
 
