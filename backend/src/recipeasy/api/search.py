@@ -3,7 +3,7 @@
 `GET /api/search/suggestion` (#392) puts a query that finds nothing right from the library's own words.
 """
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Annotated, Literal
 
@@ -155,7 +155,7 @@ SearchFilters = Annotated[repo.Filters, Depends(search_filters)]
 
 
 @contextmanager
-def _filter_errors() -> Iterator[None]:
+def _filter_errors() -> Generator[None]:
     """An id naming nothing: a 422 in the same shape as FastAPI's own errors, located in the query."""
     try:
         yield

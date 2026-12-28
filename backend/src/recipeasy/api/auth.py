@@ -21,7 +21,7 @@ import hmac
 import ipaddress
 import logging
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
@@ -264,7 +264,7 @@ PASSWORD_CHECK_WAIT_S = 5.0
 
 
 @contextmanager
-def password_check(request: Request) -> Iterator[None]:
+def password_check(request: Request) -> Generator[None]:
     """Hold one of the few slots for an argon2 check, or answer 429 when none frees up soon."""
     checks = request.app.state.password_checks
     if not checks.acquire(timeout=PASSWORD_CHECK_WAIT_S):

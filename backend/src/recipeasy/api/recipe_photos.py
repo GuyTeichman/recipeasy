@@ -2,7 +2,7 @@
 
 import uuid
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, TypedDict
 
 from fastapi import APIRouter, File, Form, Query, Response, UploadFile
 from fastapi.responses import FileResponse
@@ -141,6 +141,13 @@ class StepPhotoPatch(BaseModel):
     position: Annotated[int | None, Field(ge=0, description="Its new place among the step's photos, from 0")] = None
 
 
+class _StepPhotoChanges(TypedDict, total=False):
+    """The fields of a step photo a patch changes, as `update_step_photo` takes them; one left out is kept."""
+
+    caption: str | None
+    position: int
+
+
 _STEP_PHOTO = '/recipes/{recipe_id}/steps/{step_id}/photos/{photo_id}'
 
 
@@ -199,7 +206,7 @@ def update_step_photo(
 
     422 on `position` if it is past the last photo.
     """
-    changes: dict = {}
+    changes: _StepPhotoChanges = {}
     if 'caption' in body.model_fields_set:
         changes['caption'] = body.caption
     if body.position is not None:

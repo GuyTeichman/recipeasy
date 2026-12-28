@@ -2,7 +2,7 @@
 
 import logging
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from typing import Annotated
 
@@ -40,7 +40,7 @@ def reader_for(request: Request, conn: sqlite3.Connection, provider: Provider | 
 
 
 @contextmanager
-def model_call_errors() -> Iterator[None]:
+def model_call_errors() -> Generator[None]:
     """Turn what a model call raises into a CodedError: 402 `over_budget`, 422 `over_import_cap` or
     `document_refused`, 409 `extraction_running`, 503 `model_busy` (with Retry-After), 502 for the other failures."""
     try:

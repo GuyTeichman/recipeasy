@@ -86,7 +86,7 @@ class VariantIn(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
     name: VariantName
-    operations: list[OperationIn] = Field(default_factory=list, description=OPERATIONS_DESCRIPTION)
+    operations: list[OperationIn] = Field(default_factory=list[OperationIn], description=OPERATIONS_DESCRIPTION)
     source: str | None = Field(default=None, description=SOURCE_DESCRIPTION)
 
 
@@ -269,10 +269,12 @@ def list_variants(conn: Connection, recipe_id: str) -> list[VariantSummaryOut]:
     with db.read_snapshot(conn):  # the rows and their stale counts as of one moment
         entries = repo.list_variant_entries(conn, recipe_id)
         readable = [e.variant for e in entries if e.variant is not None]
-        stale = {}
+        stale: dict[str, tuple[StaleOperation, ...]] = {}
+        changes: dict[str, int] = {}
         if readable:  # the base and the lookups read once for the whole list
             base, lookups = recipe_repo.get_recipe(conn, recipe_id), resolution_repo.library(conn)
             stale = {v.id: variant_review.broken_operations(conn, v, base=base, library=lookups) for v in readable}
+            changes = {v.id: _change_count(v, stale[v.id], base) for v in readable}
         derived = {
             entry.id: resolved_repo.derived_tags(conn, recipe_id, entry.id)
             for entry in entries
@@ -284,7 +286,7 @@ def list_variants(conn: Connection, recipe_id: str) -> list[VariantSummaryOut]:
             name=entry.name,
             status='unreadable' if entry.variant is None else entry.variant.status,
             stale_operation_count=None if entry.variant is None else len(stale[entry.id]),
-            change_count=None if entry.variant is None else _change_count(entry.variant, stale[entry.id], base),
+            change_count=None if entry.variant is None else changes[entry.id],
             derived_tags=DerivedTagsOut.from_domain(derived.get(entry.id)),
             unreadable_reason=entry.unreadable_reason,
             photo_url=variant_photo_url(recipe_id, entry.id, entry.photo),

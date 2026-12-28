@@ -42,7 +42,7 @@ def read_ingredient_lines(conn: Connection, body: PastedLinesIn) -> PastedLinesO
     """
     catalogue = catalogue_repo.catalogue_entries(conn)
     names = {entry.ingredient_id: entry.name for entry in catalogue}
-    out = []
+    out: list[PastedLineOut] = []
     for read in read_pasted_lines(body.text, catalogue):
         line = DraftLine.model_validate(read.line)
         # As an import's draft is served: a bracketed amount kept is said, for the form to show it in place.

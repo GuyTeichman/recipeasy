@@ -5,13 +5,13 @@ import email.message
 import logging
 import math
 import sqlite3
-from typing import Any, Literal
+from typing import Any, Literal, overload
 
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, JsonValue
 
 from recipeasy import logs
 from recipeasy.domain.errors import (
@@ -101,18 +101,18 @@ def _encodable(text: str) -> bool:
     return True
 
 
-def _lone_surrogates(body: Any) -> list[dict[str, Any]]:
+def _lone_surrogates(body: JsonValue) -> list[dict[str, Any]]:
     """A `string_unicode` error for every string in a parsed JSON body holding a lone surrogate, in body order."""
     # An explicit stack, not recursion: Python's JSON parser accepts nesting deeper than the recursion limit.
     errors: list[dict[str, Any]] = []
-    stack: list[tuple[Any, tuple[Any, ...]]] = [(body, ('body',))]
+    stack: list[tuple[JsonValue, tuple[str | int, ...]]] = [(body, ('body',))]
     while stack:
         value, loc = stack.pop()
         if isinstance(value, str):
             if not _encodable(value):
                 errors.append({'type': 'string_unicode', 'loc': loc, 'msg': UNICODE_MSG, 'input': value})
         elif isinstance(value, dict):
-            children = []
+            children: list[tuple[tuple[str | int, ...], JsonValue]] = []
             for key, item in value.items():
                 if not _encodable(key):
                     # Pydantic's convention for an error in a dict key, as in `item_weights.huge.[key]`.
@@ -154,7 +154,12 @@ async def reject_lone_surrogates(request: Request) -> None:
         raise RequestValidationError(errors, body=body)
 
 
-def _safe(value: Any) -> Any:
+# A str stays a str, so a dict key made safe is still a valid key of a JSON object.
+@overload
+def _safe(value: str) -> str: ...
+@overload
+def _safe(value: JsonValue) -> JsonValue: ...
+def _safe(value: JsonValue) -> JsonValue:
     """`value` with everything in it made encodable: a lone surrogate becomes the escape `\\ud800`, keys included,
     and a number that is not finite its name (`nan`, `inf`)."""
     if isinstance(value, str):
