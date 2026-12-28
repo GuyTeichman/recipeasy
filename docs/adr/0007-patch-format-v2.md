@@ -99,7 +99,10 @@ revision number, with no history, and the variant's `updated_at` moves with ever
   No schema change, no export document change (operations travel as stored), no new references. The server writes it
   on save, never trusting a client's: a detail newly set or changed gets the base's current value; one sent back
   unchanged keeps the stored `base_was`, so an unrelated save never silences the warning. The cook clears it with an
-  explicit "keep mine", which saves the current base value as `base_was`. The page can then also show what the base
+  explicit "keep mine", which saves the current base value as `base_was`. Where two `set_meta`s set the same detail,
+  the last one's `base_was` counts, as its value does. `version_needed` treats `base_was` as a v2 field. Keeping the
+  stored `base_was` on an unchanged send-back relies on the client sending the detail back as it was: the variant
+  editor carries every stored `set_meta` field it does not edit, so a rebuild never drops one (#287 review). The page can then also show what the base
   said before and says now. The cost is a copy of the base's text in the patch (at most 10,000 characters for notes),
   exported with it. Because v2 is unreleased it can still go into v2; after the release it would be v3.
 - *Alternative:* a hash of the base's value instead of a copy: smaller, but the page could not show what changed.

@@ -161,7 +161,7 @@ def test_a_v1_set_meta_with_a_v2_field_is_refused_as_damaged(field):
     raw = [{'op': 'remove_line', 'line_id': FLOUR}, {'op': 'set_meta', 'complexity': 2, field: 'Some text.'}]
     with pytest.raises(InvalidFieldError) as error:
         parse_operations(raw, 1)
-    assert error.value.loc == ('operations', 1, 'set_meta', field)
+    assert error.value.loc == ('operations', 1, field)
     # The same operations as v2 are fine.
     assert len(parse_operations(raw, 2)) == 2
 

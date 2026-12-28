@@ -114,7 +114,7 @@ def _v1_to_v2(operations: list[Any]) -> list[Any]:
         if operation.get('op') == 'set_meta':
             if newer := sorted(V2_META_FIELDS & operation.keys()):
                 raise InvalidFieldError(
-                    ('operations', index, 'set_meta', newer[0]), f'a format version 1 set_meta has no {newer[0]}'
+                    ('operations', index, newer[0]), f'a format version 1 set_meta has no {newer[0]}'
                 )
     return operations
 
