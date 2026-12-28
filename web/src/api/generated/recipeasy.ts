@@ -1478,6 +1478,169 @@ export function useLookupIngredient<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+export const getListIngredientsNeedingDetailsUrl = (recipeId: string) => {
+  return `/api/recipes/${recipeId}/ingredients-needing-details`;
+};
+
+/**
+ * The recipe's ingredients, its variants' included, with no category and no recorded flag, in order of use.
+ * @summary List Ingredients Needing Details
+ */
+export const listIngredientsNeedingDetails = async (
+  recipeId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<IngredientOut[]> => {
+  return apiFetch<IngredientOut[]>(getListIngredientsNeedingDetailsUrl(recipeId), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getListIngredientsNeedingDetailsQueryKey = (recipeId: string) => {
+  const queryKey = [`/api/recipes/${recipeId}/ingredients-needing-details`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listIngredientsNeedingDetails>>,
+    ErrorType<ErrorMessage | HTTPValidationError>
+  >;
+};
+
+export const getListIngredientsNeedingDetailsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listIngredientsNeedingDetails>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  recipeId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listIngredientsNeedingDetails>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListIngredientsNeedingDetailsQueryKey(recipeId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listIngredientsNeedingDetails>>> = ({
+    signal,
+  }) => listIngredientsNeedingDetails(recipeId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: recipeId !== null && recipeId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof listIngredientsNeedingDetails>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listIngredientsNeedingDetails>>, TError>;
+  };
+};
+
+export type ListIngredientsNeedingDetailsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listIngredientsNeedingDetails>>
+>;
+export type ListIngredientsNeedingDetailsQueryError = ErrorType<ErrorMessage | HTTPValidationError>;
+
+/**
+ * The recipe's ingredients, its variants' included, with no category and no recorded flag, in order of use.
+ * @summary List Ingredients Needing Details
+ */
+export function useListIngredientsNeedingDetails<
+  TData = Awaited<ReturnType<typeof listIngredientsNeedingDetails>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  recipeId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listIngredientsNeedingDetails>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listIngredientsNeedingDetails>>,
+          TError,
+          Awaited<ReturnType<typeof listIngredientsNeedingDetails>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listIngredientsNeedingDetails>>, TError>;
+};
+/**
+ * The recipe's ingredients, its variants' included, with no category and no recorded flag, in order of use.
+ * @summary List Ingredients Needing Details
+ */
+export function useListIngredientsNeedingDetails<
+  TData = Awaited<ReturnType<typeof listIngredientsNeedingDetails>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  recipeId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listIngredientsNeedingDetails>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listIngredientsNeedingDetails>>,
+          TError,
+          Awaited<ReturnType<typeof listIngredientsNeedingDetails>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listIngredientsNeedingDetails>>, TError>;
+};
+/**
+ * The recipe's ingredients, its variants' included, with no category and no recorded flag, in order of use.
+ * @summary List Ingredients Needing Details
+ */
+export function useListIngredientsNeedingDetails<
+  TData = Awaited<ReturnType<typeof listIngredientsNeedingDetails>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  recipeId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listIngredientsNeedingDetails>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listIngredientsNeedingDetails>>, TError>;
+};
+/**
+ * The recipe's ingredients, its variants' included, with no category and no recorded flag, in order of use.
+ * @summary List Ingredients Needing Details
+ */
+export function useListIngredientsNeedingDetails<
+  TData = Awaited<ReturnType<typeof listIngredientsNeedingDetails>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  recipeId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listIngredientsNeedingDetails>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listIngredientsNeedingDetails>>, TError>;
+} {
+  const queryOptions = getListIngredientsNeedingDetailsQueryOptions(recipeId, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listIngredientsNeedingDetails>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
 export const getGetIngredientUrl = (ingredientId: string) => {
   return `/api/ingredients/${ingredientId}`;
 };

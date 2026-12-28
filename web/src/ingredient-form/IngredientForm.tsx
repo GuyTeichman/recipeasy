@@ -17,14 +17,11 @@ import type {
 import { newKey } from '../recipe-form/draft';
 import { pluralByRule } from './plural';
 import {
-  animalDerivedOnSave,
   emptyWeight,
   FORM_ERROR,
-  flagValue,
   ingredientRequest,
   ingredientSaveErrors,
   ITEM_SIZES,
-  prefillFromCategory,
   MEASURED_AS_LABELS,
   MEASURED_AS_OPTIONS,
   recipeEffects,
@@ -32,20 +29,14 @@ import {
   SIZE_LABELS,
   validateIngredient,
   WEIGHT_REGIONS,
-  withFlag,
   type FieldErrors,
-  type FlagValue,
   type IngredientDraft,
   type WeightDraft,
   type WeightRegion,
 } from './draft';
 import { listed } from '../text';
-
-const FLAG_CHOICES: { value: FlagValue; label: string }[] = [
-  { value: 'yes', label: 'Yes' },
-  { value: 'no', label: 'No' },
-  { value: 'unknown', label: 'Unknown' },
-];
+import { CategoryOptions, FlagChoice } from './FlagFields';
+import { flagRowsOf, useFlagPicks } from './useFlagPicks';
 
 /** An element id for a field path ("weights.new-3.weight_g"). */
 const inputId = (path: string) => `ingredient-${path.replaceAll('.', '-')}`;
@@ -80,10 +71,8 @@ export function IngredientForm({
   const [draft, setDraft] = useState(initial);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [saving, setSaving] = useState(false);
-  // The flags the last category pick filled in that the cook has not touched since (#233).
-  const [prefilled, setPrefilled] = useState<string[]>([]);
-  // The flags the cook has set by hand in this form, unknown included: a pick never fills them.
-  const [chosen, setChosen] = useState<string[]>([]);
+  // What the category picks filled in, and the flags the cook set by hand (#233).
+  const { prefilled, pickCategory, chooseFlag } = useFlagPicks(categories);
   const focusTarget = useRef<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const initialJson = useMemo(() => JSON.stringify(initial), [initial]);
@@ -158,19 +147,9 @@ export function IngredientForm({
     }
   };
 
-  // Flags the guide doesn't list still show, so nothing stored is out of sight.
-  const flagRows = [
-    ...(flags ?? []),
-    ...Object.keys(draft.flags)
-      .filter((key) => !flags?.some((flag) => flag.key === key))
-      .map((key) => ({ key, label: key })),
-  ];
-  const flagLabel = (key: string) => flagRows.find((flag) => flag.key === key)?.label ?? key;
-  const animal = animalDerivedOnSave(draft.flags);
+  const flagRows = flagRowsOf(flags, draft.flags);
   const effects = showRecipeEffects ? recipeEffects(initial, draft) : [];
   const unplaced = errors[FORM_ERROR];
-  const categoryKnown =
-    draft.categoryId === null || (categories ?? []).some((c) => c.id === draft.categoryId);
 
   return (
     <form ref={formRef} className="recipe-form ingredient-form" noValidate onSubmit={submit}>
@@ -279,28 +258,16 @@ export function IngredientForm({
               {...field('category_id')}
               value={draft.categoryId ?? ''}
               onChange={(event) => {
-                const categoryId = event.target.value || null;
-                // Fill in what the category implies where still unknown: form help only, for the
-                // cook to check; the server infers nothing on save (rule 7).
-                const implied = categories?.find((c) => c.id === categoryId)?.implied_flags ?? {};
-                const picked = prefillFromCategory(draft.flags, prefilled, implied, chosen);
-                setPrefilled(picked.prefilled);
+                const picked = pickCategory(draft, event.target.value || null);
                 update(
-                  { ...draft, categoryId, flags: picked.flags },
+                  picked.draft,
                   'category_id',
-                  ...Object.keys(implied).map((key) => `flags.${key}`),
+                  ...picked.implied.map((key) => `flags.${key}`),
                   'flags.animal_derived',
                 );
               }}
             >
-              <option value="">No category</option>
-              {/* A category the list doesn't have (it failed to load) stays chosen rather than lost. */}
-              {!categoryKnown && <option value={draft.categoryId ?? ''}>Current category</option>}
-              {(categories ?? []).map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.name}
-                </option>
-              ))}
+              <CategoryOptions value={draft.categoryId} categories={categories} />
             </select>
             {errorFor('category_id')}
           </div>
@@ -453,63 +420,24 @@ export function IngredientForm({
               <p role="status">Loading flags…</p>
             ))}
           <div className="flag-edit-list">
-            {flagRows.map((flag) => {
-              const path = `flags.${flag.key}`;
-              const value = flagValue(draft.flags, flag.key);
-              const note =
-                flag.key === 'animal_derived' && animal !== null
-                  ? animal.outcome === 'filled'
-                    ? `Saved as yes, because ${listed(animal.because.map(flagLabel))} is yes.`
-                    : `Saving will be refused: it cannot be no while ${listed(animal.because.map(flagLabel))} is yes.`
-                  : null;
-              const hintId = note === null ? undefined : `${inputId(path)}-hint`;
-              const described = [hintId, path in errors && `${inputId(path)}-error`].filter(
-                Boolean,
-              );
-              return (
-                <fieldset
-                  key={flag.key}
-                  className="flag-choice"
-                  aria-invalid={path in errors || undefined}
-                  aria-describedby={described.length > 0 ? described.join(' ') : undefined}
-                >
-                  <legend>{flag.label}</legend>
-                  <div className="segmented">
-                    {FLAG_CHOICES.map((choice) => (
-                      <label key={choice.value}>
-                        <input
-                          type="radio"
-                          name={inputId(path)}
-                          value={choice.value}
-                          checked={value === choice.value}
-                          onChange={() => {
-                            // The cook's choice now: a later category pick leaves it alone.
-                            setPrefilled((keys) => keys.filter((key) => key !== flag.key));
-                            setChosen((keys) => [...keys, flag.key]);
-                            update(
-                              { ...draft, flags: withFlag(draft.flags, flag.key, choice.value) },
-                              path,
-                              // The animal flags decide whether animal_derived's error still holds.
-                              'flags.animal_derived',
-                            );
-                          }}
-                        />
-                        {choice.label}
-                      </label>
-                    ))}
-                  </div>
-                  {note !== null && (
-                    <p
-                      id={hintId}
-                      className={animal?.outcome === 'refused' ? 'field-note' : 'field-hint'}
-                    >
-                      {note}
-                    </p>
-                  )}
-                  {errorFor(path)}
-                </fieldset>
-              );
-            })}
+            {flagRows.map((flag) => (
+              <FlagChoice
+                key={flag.key}
+                id={inputId(`flags.${flag.key}`)}
+                flag={flag}
+                flags={draft.flags}
+                rows={flagRows}
+                error={errors[`flags.${flag.key}`]}
+                onChoose={(value) =>
+                  update(
+                    chooseFlag(draft, flag.key, value),
+                    `flags.${flag.key}`,
+                    // The animal flags decide whether animal_derived's error still holds.
+                    'flags.animal_derived',
+                  )
+                }
+              />
+            ))}
           </div>
         </section>
 

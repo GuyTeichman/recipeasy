@@ -13,7 +13,8 @@ from cpu_time import cpu_time_under
 
 from recipeasy.domain import draft as draft_schema
 from recipeasy.domain.model_draft import drafts_from_reply, parse_reply
-from recipeasy.domain.schema_org import page_draft, split_yields
+from recipeasy.domain.schema_org import page_draft
+from recipeasy.domain.schema_org_draft import split_yields
 
 MEDIUM = {'quantity': 'medium', 'unit': 'medium'}
 

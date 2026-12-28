@@ -152,6 +152,8 @@ def test_a_cook_answers_what_the_review_asks_and_saves_what_it_shows(page: Page,
     assert page.evaluate('document.documentElement.scrollWidth') == 390
 
     page.get_by_role('button', name='Save recipe').click()
+    # The zorbleberry was created here: its details are offered, and left for later (#532).
+    page.get_by_role('button', name='Skip, open the recipe').click()
     page.wait_for_url(re.compile(rf'/recipes/{ID}(\?.*)?$'))
     expect(page.get_by_role('heading', level=1)).to_have_text('Invented berry slump')
     set_units(page, 'As entered')
@@ -225,6 +227,7 @@ def test_what_was_kept_as_it_is_is_not_asked_again_and_save_still_refuses_what_w
     line(page, 1).get_by_role('button', name='Create', exact=True).click()
     expect(count).to_have_text('Nothing left to answer')
     page.get_by_role('button', name='Save recipe').click()
+    page.get_by_role('button', name='Skip, open the recipe').click()
     expect(page.get_by_role('heading', level=1, name='Invented berry slump')).to_be_visible()
     [summary] = server.api.get('/api/recipes').json()
     stored = server.api.get(f'/api/recipes/{summary["id"]}').json()['lines']
@@ -262,10 +265,42 @@ def test_a_new_ingredient_is_created_by_the_name_the_cook_sees_without_its_measu
     name.press('Enter')  # as proposed
     expect(sugar).not_to_contain_text('matches nothing in your ingredients')
     page.get_by_role('button', name='Save recipe').click()
-    expect(page.get_by_role('heading', level=1, name='Invented glimmer biscuits')).to_be_visible()
 
+    # Saved, and the review goes on to its one new ingredient (#532): nothing is known of it yet.
+    page.wait_for_url(re.compile(rf'/imports/{ID}/new-ingredients$'))
+    expect(page.get_by_role('heading', level=1)).to_have_text('New ingredients')
+    expect(page.get_by_text(re.compile('^Saved as'))).to_have_text(
+        'Saved as Invented glimmer biscuits. Filling this in is optional. '
+        'Left empty, the recipe’s diet tags read “unknown”.'
+    )
     created = [item for item in server.api.get('/api/ingredients').json() if item['name'] not in before]
     assert [(item['name'], item['aliases']) for item in created] == [('Glimmer sugar', [])]
+    card = page.get_by_role('listitem', name=re.compile('^Glimmer sugar'))
+    # Category first; the sugars fill in their seven animal and religious flags no (curated_catalogue.py).
+    card.get_by_label('Category').select_option(label='Sugars and syrups')
+    expect(card.get_by_text('Filled in from the category: check and change if needed.')).to_be_visible()
+    expect(card.locator('summary')).to_have_text('14 more flags · 7 filled in, 7 unknown')
+    for flag in ('Gluten', 'Dairy', 'Egg'):
+        group = card.get_by_role('group', name=flag, exact=True)
+        expect(group.get_by_role('radio', name='Unknown')).to_be_checked()
+        group.get_by_role('radio', name='No', exact=True).check()
+    page.get_by_role('button', name='Save details').click()
+
+    # The recipe page, its diet tags worked out again from what was recorded: no meat, fish, dairy or egg in the
+    # sugar or the oats, so vegetarian, dairy free and egg free. Whether the sugar is animal-derived (bone char) was
+    # left unknown, so vegan stays unknown (rule 7).
+    page.wait_for_url(re.compile(rf'/recipes/{ID}(\?.*)?$'))
+    expect(page.get_by_role('heading', level=1, name='Invented glimmer biscuits')).to_be_visible()
+    diet = page.get_by_role('region', name='Diet and allergens')
+    diet.get_by_role('button', name='Details').click()
+    tags = diet.get_by_role('list', name='Diet and allergen tags')
+    for tag, value in (('Vegetarian', 'yes'), ('Dairy free', 'yes'), ('Egg free', 'yes'), ('Vegan', 'unknown')):
+        expect(tags.get_by_text(re.compile(f'^. ?{tag}'))).to_contain_text(value)
+    stored_sugar = server.api.get(f'/api/ingredients/{created[0]["id"]}').json()
+    assert stored_sugar['category_id'] == 'ffef0445-c881-4c02-87a3-36cfda93b6dc'
+    filled = ('meat', 'fish', 'shellfish', 'slaughter_byproduct', 'alcohol', 'not_kosher', 'not_halal')
+    assert stored_sugar['flags'] == dict.fromkeys((*filled, 'gluten', 'dairy', 'egg'), False)
+
     [summary] = server.api.get('/api/recipes').json()
     stored = server.api.get(f'/api/recipes/{summary["id"]}').json()['lines']
     assert stored[0]['ingredient_id'] == created[0]['id']

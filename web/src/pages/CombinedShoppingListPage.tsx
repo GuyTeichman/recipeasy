@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { apiError, checkServer, isRefusal } from '../api/errors';
 import {
@@ -34,27 +34,52 @@ import type { Entry } from '../shopping/marks';
 import { ShoppingRows } from '../shopping/ShoppingRows';
 import { useCopy } from '../shopping/useCopy';
 import { type ListMarks, useMarks } from '../shopping/useMarks';
-import { changeList, type Mark, openList, placeOf, showList, useLists } from '../shopping/lists';
+import {
+  changeList,
+  isUndoable,
+  type Mark,
+  myMark,
+  type MyList,
+  placeOf,
+  type Taken,
+  takeLink,
+  undoTake,
+  useMyList,
+} from '../shopping/lists';
+import { loadMarks, type Ticks } from '../shopping/marks';
+import { restoreTicks } from '../shopping/useMarks';
 import {
   addChosen,
   type Chosen,
   chosenFromParams,
   chosenToParams,
   encodeChosen,
+  listPath,
   MAX_CHOSEN,
   toRequest,
 } from '../shopping/selection';
-import { isolated } from '../text';
+import { isolated, plural } from '../text';
 
 const STALE_MS = 30_000;
 
-/** What this list's ticks are kept under, whichever recipes are chosen; a recipe's own list has its id. */
+/** What my list's ticks are kept under, whichever recipes are chosen; a recipe's own list has its id. */
 const LIST = 'chosen';
+/** What a list from a link's marks go by: it has no ticks, and what is at home is the kitchen's. */
+const LINK = 'link';
+
+/** A list from a link made my list, or added to it, at which address, with what my list had ticked. */
+interface Took {
+  taken: Taken;
+  adding: boolean;
+  link: string;
+  ticks: Ticks | undefined;
+}
 
 /**
  * One shopping list across several recipes and variants, each with its own scale (/shopping-list).
- * The chosen recipes live in the URL (`?r=…`), and the lists are remembered in this browser
- * (`shopping/lists.ts`), so the header link and a recipe's "Add to list" carry on from the current one.
+ * The chosen recipes live in the URL (`?r=…`), and my list is remembered in this browser
+ * (`shopping/lists.ts`), so the header link and a recipe's "Add to list" carry on from it. Any other
+ * list, from a link or a bookmark, is shown as one: it can be made my list, or added to it (#472).
  */
 export function CombinedShoppingListPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -64,9 +89,9 @@ export function CombinedShoppingListPage() {
   const { state, search } = useLocation();
   const navigate = useNavigate();
   const mark = state as Mark | null;
-  const lists = useLists();
-  const place = placeOf(lists, mark, chosen, searchParams.has('r'));
-  const changed = place.at === 'change' ? place.list : null;
+  const mine = useMyList();
+  const place = placeOf(mine, mark, chosen, searchParams.has('r'));
+  const fromLink = place.at === 'link';
   const shown = place.at !== 'elsewhere';
   const recipes = useListRecipes({ query: { staleTime: STALE_MS } });
   const query = useGetCombinedShoppingList(toRequest(chosen, units), {
@@ -84,7 +109,8 @@ export function CombinedShoppingListPage() {
   const list = chosen.length === 0 ? undefined : (query.data ?? lastShown ?? undefined);
   // By the list on screen, which is the one before a change until that loads: ticks go by its recipes.
   const listed = chosen.length === 0 ? [] : (list?.sources.map(entryOf) ?? null);
-  const marks = useMarks(LIST, shown ? listed : null);
+  // A list from a link has no ticks: they are my list's, and nothing of them is forgotten for it.
+  const marks = useMarks(fromLink ? LINK : LIST, shown && !fromLink ? listed : null);
   // What is still to buy: not what is ticked, or at home.
   const [copy, copyText] = useCopy(() => {
     if (list === undefined) return '';
@@ -113,30 +139,61 @@ export function CombinedShoppingListPage() {
 
   const at = place.at;
   useEffect(() => {
-    if (at !== 'new' && changed === null) return;
-    const now = chosenFromParams(new URLSearchParams(key));
-    // Its history entry is marked with the list it shows; the address stays as it is.
-    const marked = changed === null ? openList(now) : changeList(changed, now);
+    if (at !== 'mine' && at !== 'change') return;
+    // Its history entry is marked with my list as it shows it; the address stays as it is.
+    const marked =
+      at === 'mine' ? myMark() : changeList(chosenFromParams(new URLSearchParams(key)));
     void navigate({ search }, { replace: true, state: marked });
-  }, [at, changed, key, search, navigate]);
-  // Once per list looked at: a tab left open does not take over from a list opened since in another.
-  const listId = mark?.list;
-  useEffect(() => {
-    if (listId !== undefined) showList(listId);
-  }, [listId]);
+  }, [at, key, search, navigate]);
+  const [took, setTook] = useState<Took | 'undone' | null>(null);
+  // Where Undo goes back to: the link's address, unmarked. Until it is there, the entry Undo left (marked
+  // with my list as it was) is not sent on to my list.
+  const [returning, setReturning] = useState<string | null>(null);
+  const here = `/shopping-list${search}`;
+  const returned = returning === here && mark === null;
+  if (returned) setReturning(null);
+  // Where the keyboard goes once the button that had it is gone: Undo after the banner, and back.
+  const makeMine = useRef<HTMLButtonElement>(null);
+  const undoButton = useRef<HTMLButtonElement>(null);
+  const focusNext = useRef<RefObject<HTMLButtonElement | null> | null>(null);
+  useLayoutEffect(() => {
+    const next = focusNext.current?.current;
+    if (next === null || next === undefined) return;
+    focusNext.current = null;
+    next.focus();
+  });
 
+  if (returning !== null && !returned) return <Navigate replace to={returning} />;
   if (place.at === 'elsewhere') return <Navigate replace to={place.to} state={place.mark} />;
 
   /** Change the list: shown and remembered at once, so leaving the page right after keeps it. */
   const change = (next: Chosen[], replace = false) => {
-    const kept = mark === null ? undefined : lists.kept[mark.list];
-    // Unmarked, it is opened as a list of its own.
-    const state = kept === undefined ? null : { ...mark, revision: kept.revision + 1 };
+    // A list from a link stays one, at its address alone; my list's entry is marked one change ahead.
+    const now = fromLink ? null : myMark();
+    const state = now === null ? null : { ...now, revision: now.revision + 1 };
     setSearchParams(chosenToParams(next, new URLSearchParams()), {
       replace,
       state,
       flushSync: true,
     });
+  };
+  /** Make this list from a link my list, or add it to mine, which it then shows. */
+  const take = (adding: boolean) => {
+    const ticks = loadMarks()?.lists[LIST];
+    const taken = takeLink(chosen, adding);
+    setTook({ taken, adding, link: here, ticks });
+    if (taken.added > 0 || !adding) {
+      focusNext.current = undoButton;
+      void navigate(listPath(taken.chosen), { replace: true, state: taken.mark });
+    }
+  };
+  /** My list as it was, with its ticks, and the list from the link shown again. */
+  const undo = ({ taken, link, ticks }: Took) => {
+    if (!undoTake(taken)) return;
+    restoreTicks(LIST, ticks);
+    setTook('undone');
+    setReturning(link);
+    focusNext.current = makeMine;
   };
   const titles = new Map((recipes.data ?? []).map((recipe) => [recipe.id, recipe.title]));
   const sources = list === undefined ? null : matched(list.sources, chosen);
@@ -160,6 +217,10 @@ export function CombinedShoppingListPage() {
         </p>
       )}
       <CopyStatus copy={copy} />
+      <TakenNotice took={took} mine={mine} undoButton={undoButton} onUndo={undo} />
+      {fromLink && (
+        <LinkBanner mine={mine} empty={chosen.length === 0} makeMine={makeMine} onTake={take} />
+      )}
       <ListSettings
         summary="Recipes, scales and units"
         open={settingsOpen}
@@ -224,11 +285,116 @@ export function CombinedShoppingListPage() {
           )}
         </p>
       )}
-      {list !== undefined && <ListBody list={list} labels={labels} marks={marks} />}
+      {list !== undefined && (
+        <ListBody list={list} labels={labels} marks={marks} locked={fromLink} />
+      )}
       {list === undefined && chosen.length > 0 && !query.isError && (
         <p role="status">Loading shopping list…</p>
       )}
     </article>
+  );
+}
+
+/**
+ * What the page says of a list from a link: that it is one, beside mine, which it leaves alone until the
+ * cook makes it their list or adds it to theirs.
+ */
+function LinkBanner({
+  mine,
+  empty,
+  makeMine,
+  onTake,
+}: {
+  mine: MyList;
+  /** Nothing in the address could be read: nothing to take, so my list is only to be opened. */
+  empty: boolean;
+  makeMine: RefObject<HTMLButtonElement | null>;
+  onTake: (adding: boolean) => void;
+}) {
+  const count = mine.chosen.length;
+  if (empty) {
+    return (
+      <section className="link-list no-print" aria-label="A list from a link">
+        <p>
+          <strong>This link holds no recipes this app can read.</strong> Your own list is kept as it
+          is.
+        </p>
+        <Link to="/shopping-list">Open my list</Link>
+      </section>
+    );
+  }
+  return (
+    <section className="link-list no-print" aria-label="A list from a link">
+      <p>
+        <strong>This is a list from a link.</strong>{' '}
+        {count === 0
+          ? 'Your own list is empty.'
+          : `Your own list (${plural(count, 'recipe')}) is kept as it is.`}
+      </p>
+      <div className="link-list-actions">
+        <button
+          type="button"
+          className="button-link primary"
+          ref={makeMine}
+          onClick={() => onTake(false)}
+        >
+          Make it my list
+        </button>
+        <button type="button" className="button-link" onClick={() => onTake(true)}>
+          Add to my list
+        </button>
+      </div>
+      <Link to="/shopping-list">Open my list</Link>
+    </section>
+  );
+}
+
+/** What making a list from a link mine, or adding it to mine, did, with Undo while my list is as it left it. */
+function TakenNotice({
+  took,
+  mine,
+  undoButton,
+  onUndo,
+}: {
+  took: Took | 'undone' | null;
+  mine: MyList;
+  undoButton: RefObject<HTMLButtonElement | null>;
+  onUndo: (took: Took) => void;
+}) {
+  let text = '';
+  let undoable: Took | null = null;
+  if (took === 'undone') {
+    text = 'Your list is back as it was.';
+  } else if (took !== null) {
+    const { added, refused, chosen } = took.taken;
+    if (!took.adding) {
+      text = 'This is your list now.';
+    } else if (added === 0) {
+      text = `Not added: your list holds at most ${MAX_CHOSEN} recipes. Remove some from it to make room.`;
+    } else {
+      const left =
+        refused === 0
+          ? ''
+          : ` ${refused} ${refused === 1 ? 'was' : 'were'} not added: a list holds at most ${MAX_CHOSEN} recipes.`;
+      text = `Added ${plural(added, 'recipe')}. Your list has ${chosen.length}.${left}`;
+    }
+    if (added > 0 || !took.adding) undoable = isUndoable(took.taken, mine) ? took : null;
+  }
+  return (
+    <div className={text === '' ? 'taken-notice no-print' : 'taken-notice save-notice no-print'}>
+      {/* Always there, so that a screen reader hears it change. */}
+      <p role="status">{text}</p>
+      {undoable !== null && (
+        <button
+          type="button"
+          className="text-button"
+          ref={undoButton}
+          onClick={() => onUndo(undoable)}
+        >
+          Undo
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -567,10 +733,13 @@ function ListBody({
   list,
   labels,
   marks,
+  locked,
 }: {
   list: CombinedShoppingListView;
   labels: string[] | null;
   marks: ListMarks;
+  /** A list from a link: shown, but not ticked. */
+  locked: boolean;
 }) {
   // While a change loads, the list shown may be the one before it: name its recipes from itself.
   const names = labels ?? sourceLabels(list.sources);
@@ -600,6 +769,7 @@ function ListBody({
         <ShoppingRows
           items={list.items}
           marks={marks}
+          locked={locked ? 'Make it your list to tick things off.' : null}
           lead={forRecipes(list.sources.length)}
           about="Every recipe's ingredients are added up, sub-recipes included. Optional amounts are given apart, not added in."
           sourcesOf={(item) => {

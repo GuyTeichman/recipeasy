@@ -631,6 +631,63 @@
         }
       }
     },
+    "/api/recipes/{recipe_id}/ingredients-needing-details": {
+      "get": {
+        "tags": [
+          "ingredients"
+        ],
+        "summary": "List Ingredients Needing Details",
+        "description": "The recipe's ingredients, its variants' included, with no category and no recorded flag, in order of use.",
+        "operationId": "list_ingredients_needing_details",
+        "parameters": [
+          {
+            "name": "recipe_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recipe Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/IngredientOut"
+                  },
+                  "title": "Response List Ingredients Needing Details"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ingredients/{ingredient_id}": {
       "get": {
         "tags": [

@@ -12,9 +12,10 @@ import json
 import pytest
 from cpu_time import cpu_time_under
 
-from recipeasy.domain import schema_org
+from recipeasy.domain import schema_org_draft, schema_org_values
 from recipeasy.domain.draft import MAX_LINES, MAX_NAME, MAX_STEPS, empty_draft, validate_draft
-from recipeasy.domain.schema_org import decode_page, find_recipe, page_draft, parse_duration
+from recipeasy.domain.schema_org import decode_page, find_recipe, page_draft
+from recipeasy.domain.schema_org_values import parse_duration
 
 URL = 'https://example.com/recipes/lemon-loaf'
 
@@ -501,7 +502,7 @@ def test_deeply_nested_json_ld_is_skipped_without_a_crash():
 
 
 def test_json_ld_past_the_pages_limit_is_dropped_not_cut():
-    padding = 'x' * schema_org.MAX_LD_CHARS
+    padding = 'x' * schema_org_values.MAX_LD_CHARS
     big = {'@type': 'Recipe', 'name': 'Big', 'description': padding}
     small = {'@type': 'Recipe', 'name': 'Small', 'recipeIngredient': ['1 egg']}
     assert draft_of(page(big, small)) is None  # the big block used up the page's allowance
@@ -520,11 +521,11 @@ def test_a_hostile_page_is_read_quickly_within_its_limits():
         found = find_recipe(html)
     assert found is not None
     names = found.node['name']
-    assert all(len(name) <= schema_org.MAX_FIELD_INPUT for name in names)
+    assert all(len(name) <= schema_org_values.MAX_FIELD_INPUT for name in names)
 
 
 def test_a_huge_graph_is_walked_only_up_to_its_node_limit():
-    noise = [{'@type': 'Thing', 'name': str(i)} for i in range(schema_org.MAX_NODES)]
+    noise = [{'@type': 'Thing', 'name': str(i)} for i in range(schema_org_values.MAX_NODES)]
     late = {'@graph': [*noise, {'@type': 'Recipe', 'name': 'Late'}]}
     assert draft_of(page(late)) is None
 
@@ -629,13 +630,13 @@ def test_a_category_only_resembling_a_derived_tag_is_kept():
 def cleaned(monkeypatch):
     """The length of every string whose markup was removed while a draft was read: the costly part of reading one."""
     lengths = []
-    strip = schema_org.strip_html
+    strip = schema_org_values.strip_html
 
     def counted(markup):
         lengths.append(len(markup))
         return strip(markup)
 
-    monkeypatch.setattr(schema_org, 'strip_html', counted)
+    monkeypatch.setattr(schema_org_values, 'strip_html', counted)
     return lengths
 
 
@@ -670,8 +671,10 @@ def test_one_long_instruction_named_many_times_is_cleaned_once(cleaned, node):
 
 def test_one_long_image_list_named_many_times_is_looked_through_once(monkeypatch):
     looked = []
-    urls = schema_org._Draft.image_urls
-    monkeypatch.setattr(schema_org._Draft, 'image_urls', lambda self, value: looked.append(value) or urls(self, value))
+    urls = schema_org_draft._Draft.image_urls
+    monkeypatch.setattr(
+        schema_org_draft._Draft, 'image_urls', lambda self, value: looked.append(value) or urls(self, value)
+    )
     section = {'@id': '#n', '@type': 'HowToSection', 'image': ['no address'] * 1_000}
     draft_of(referring({'recipeInstructions': [[{'@id': '#n'}] * 200] * 10}, section))
     assert looked.count(section['image']) == 1  # 2,000 times before
@@ -679,9 +682,9 @@ def test_one_long_image_list_named_many_times_is_looked_through_once(monkeypatch
 
 def test_tips_past_the_notes_limit_are_not_collected(monkeypatch):
     read = []
-    first_text = schema_org._Draft._first_text
+    first_text = schema_org_draft._Draft._first_text
     monkeypatch.setattr(
-        schema_org._Draft, '_first_text', lambda self, v, **k: read.append(v) or first_text(self, v, **k)
+        schema_org_draft._Draft, '_first_text', lambda self, v, **k: read.append(v) or first_text(self, v, **k)
     )
     tips = [{'@type': 'HowToTip', 'text': f'{n:04d} ' + 'x' * 994} for n in range(900)]  # 999 characters each
     draft = draft_of(page({'@type': 'Recipe', 'recipeInstructions': tips}))
@@ -730,7 +733,7 @@ def test_a_long_image_address_is_refused_by_its_length_alone(monkeypatch):
             return super().strip(*args)
 
     recipe = {'@type': 'Recipe', 'image': [{'url': Counted('x' * 500_000)}, {'url': ' https://example.com/a.jpg '}]}
-    draft = schema_org.recipe_draft(schema_org.FoundRecipe(recipe, {}), url=URL)
+    draft = schema_org_draft.recipe_draft(schema_org_values.FoundRecipe(recipe, {}), url=URL)
     assert draft['image_url'] == 'https://example.com/a.jpg'
     assert Counted.stripped == 0
 
@@ -738,8 +741,15 @@ def test_a_long_image_address_is_refused_by_its_length_alone(monkeypatch):
 def test_one_nested_step_time_named_many_times_is_looked_through_once(monkeypatch):
     nested = [[[]] * 1_000] * 100
     looked = []
-    plain = schema_org._plain
-    monkeypatch.setattr(schema_org, '_plain', lambda value, depth=0: looked.append(value) or plain(value, depth))
+    plain = schema_org_values.plain
+
+    def counted(value, depth=0):
+        looked.append(value)
+        return plain(value, depth)
+
+    # Where the draft looks a value up, and where `plain` looks into its entries: every value looked at is counted.
+    monkeypatch.setattr(schema_org_draft, 'plain', counted)
+    monkeypatch.setattr(schema_org_values, 'plain', counted)
     step = {'@id': '#n', '@type': 'HowToStep', 'text': 'Stir.', 'totalTime': nested}
     draft = draft_of(referring({'recipeInstructions': [{'@id': '#n'}] * 150}, step))
     assert len(draft['steps']) == 150

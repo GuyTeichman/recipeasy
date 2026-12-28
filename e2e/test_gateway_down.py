@@ -133,6 +133,8 @@ def test_a_shopping_list_stays_usable_when_reading_it_again_gets_no_answer(page:
     page.goto(f'{proxy.url}/shopping-list?r={recipe}')
     tick = page.get_by_role('checkbox', name='Test sugar')
     expect(tick).to_be_visible()
+    page.get_by_role('button', name='Make it my list').click()  # opened by its address: ticked once it is mine (#472)
+    expect(tick).to_be_enabled()
 
     proxy.down = True
     page.evaluate("window.dispatchEvent(new Event('visibilitychange'))")  # the app is looked at again

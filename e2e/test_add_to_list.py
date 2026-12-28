@@ -1,9 +1,12 @@
-"""Put recipes on the shopping list from their own pages (#390), staying there, and open the list from the header.
+"""Put recipes on my shopping list from their own pages (#390), staying there, and open it from the header; and a
+list from a link, kept apart from mine until it is added to mine or made mine (#472).
 
 The recipes are made through the API (making them is not the flow under test). Expected amounts, by hand: the scones
 need 200 g of flour and are added at 2x, 400 g; the crackers need 150 g and are added as they are; the buns need 90 g
 and are added and undone. So the list is the scones and the crackers: 400 + 150 = 550 g.
 """
+
+import re
 
 import pytest
 from playwright.sync_api import Page, expect
@@ -38,8 +41,8 @@ def test_two_recipes_are_added_and_a_third_undone_without_leaving_their_pages(pa
     button = page.get_by_role('button', name='Add to list')
     before = button.bounding_box()
     button.dblclick()  # a double tap adds one
-    expect(page.get_by_role('status').filter(has_text='shopping list')).to_have_text(
-        'Added to the shopping list, scaled 2×.'
+    expect(page.get_by_role('status').filter(has_text='your list')).to_have_text(
+        'Added to your list, scaled 2×, which now has 1 recipe.'
     )
     assert page.get_by_role('button', name='Added', exact=True).bounding_box() == before  # nothing moved under it
     expect(page).to_have_url(f'{server.url}{scones}?factor=2')
@@ -51,7 +54,7 @@ def test_two_recipes_are_added_and_a_third_undone_without_leaving_their_pages(pa
         expect(page).to_have_url(server.url + path)
         expect(shopping(page)).to_have_accessible_name(f'Shopping, {count} recipes on the list')
     page.get_by_role('button', name='Undo').click()
-    expect(page.get_by_text('Taken off the shopping list again.')).to_be_visible()
+    expect(page.get_by_text('Taken off your list again.')).to_be_visible()
     expect(page.get_by_role('button', name='Add to list')).to_be_focused()
     expect(shopping(page)).to_have_accessible_name('Shopping, 2 recipes on the list')
 
@@ -122,7 +125,9 @@ def test_a_tab_reloaded_at_its_old_address_shows_what_was_added_meanwhile(page: 
     """As a phone does with a tab it dropped: here the tab is on another site while the crackers are added."""
     scones, crackers, _ = recipes
     flour = page.locator('.shopping-row label', has_text='Test flour')
-    page.goto(f'{server.url}/shopping-list?r={id_of(scones)}')
+    page.goto(server.url + scones)
+    add_to_list(page)
+    open_list(page)
     expect(flour).to_contain_text('200 g')
     page.goto('about:blank')
     other = page.context.new_page()
@@ -133,34 +138,67 @@ def test_a_tab_reloaded_at_its_old_address_shows_what_was_added_meanwhile(page: 
     expect(shopping(other)).to_have_accessible_name('Shopping, 2 recipes on the list')
 
 
-def test_a_list_opened_by_its_address_replaces_no_other(page: Page, server, recipes):
-    """The scones' list open, with the crackers added; the buns' opened in a second tab, then in the first."""
+def test_a_list_from_a_link_is_kept_apart_until_it_is_added_to_mine_or_made_mine(page: Page, server, recipes):
+    """My list is the scones (200 g of flour); the link's, opened in a second tab, the crackers and the buns (150 + 90 =
+    240 g). Added to mine: 200 + 240 = 440 g, and undone, 200 g again. Made mine: 240 g. Then, with a link to the scones
+    open in the second tab, the scones are added from their page in the first: 240 + 200 = 440 g on my list."""
     scones, crackers, buns = recipes
-    flour = page.locator('.shopping-row label', has_text='Test flour')
-    page.goto(f'{server.url}/shopping-list?r={id_of(scones)}')
-    expect(flour).to_contain_text('200 g')
+    page.goto(server.url + scones)
+    add_to_list(page)
+    link = f'{server.url}/shopping-list?r={id_of(crackers)}&r={id_of(buns)}'
     other = page.context.new_page()
-    other.goto(server.url + crackers)
-    add_to_list(other)
-    expect(flour).to_contain_text('350 g')
-    shared = f'{server.url}/shopping-list?r={id_of(buns)}'
-    other.goto(shared)
-    others = other.locator('.shopping-row label', has_text='Test flour')
-    expect(others).to_contain_text('90 g')
-    expect(shopping(page)).to_have_accessible_name('Shopping, 1 recipe on the list')  # this tab has heard of it
-    expect(flour).to_contain_text('350 g')
-    page.reload()
-    expect(flour).to_contain_text('350 g')
-    expect(others).to_contain_text('90 g')
+    other.goto(link)
+    banner = other.get_by_role('region', name='A list from a link')
+    flour = other.locator('.shopping-row label', has_text='Test flour')
+    tick = other.get_by_role('checkbox', name=re.compile('^Test flour'))
+    expect(flour).to_contain_text('240 g')
+    expect(banner).to_contain_text('This is a list from a link. Your own list (1 recipe) is kept as it is.')
+    expect(tick).to_be_disabled()
+    expect(other.get_by_text('Make it your list to tick things off.')).to_be_visible()
+    expect(shopping(other)).to_have_accessible_name('Shopping, 1 recipe on the list')
+    banner.get_by_role('link', name='Open my list').click()
+    expect(flour).to_contain_text('200 g')
+    expect(banner).not_to_be_visible()
+    other.go_back()  # the link's list again, still not mine
+    expect(banner).to_be_visible()
+    expect(flour).to_contain_text('240 g')
 
-    page.goto(shared)
-    expect(flour).to_contain_text('90 g')
-    page.go_back()
-    expect(flour).to_contain_text('350 g')
-    # The list shown last is the one recipes are added to: 350 + 90.
-    other.goto(server.url + buns)
-    add_to_list(other)
+    banner.get_by_role('button', name='Add to my list').click()
+    expect(other.get_by_text('Added 2 recipes. Your list has 3.')).to_be_visible()
+    expect(other.get_by_role('button', name='Undo')).to_be_focused()
     expect(flour).to_contain_text('440 g')
+    expect(banner).not_to_be_visible()
+    expect(shopping(page)).to_have_accessible_name('Shopping, 3 recipes on the list')  # the first tab has heard of it
+    other.get_by_role('button', name='Undo').click()
+    expect(banner).to_be_visible()
+    expect(other).to_have_url(link)
+    expect(flour).to_contain_text('240 g')
+    expect(shopping(page)).to_have_accessible_name('Shopping, 1 recipe on the list')
+
+    banner.get_by_role('button', name='Make it my list').click()
+    expect(other.get_by_text('This is your list now.')).to_be_visible()
+    expect(other.get_by_role('button', name='Undo')).to_be_focused()
+    expect(banner).not_to_be_visible()
+    expect(shopping(other)).to_have_accessible_name('Shopping, 2 recipes on the list')
+    tick.click()
+    expect(tick).to_be_checked()
+    other.reload()
+    expect(tick).to_be_checked()
+    expect(flour).to_contain_text('240 g')
+
+    # A link's list open in one tab, "Add to list" in the other: it goes to my list, and says so.
+    other.goto(f'{server.url}/shopping-list?r={id_of(scones)}')
+    expect(banner).to_contain_text('Your own list (2 recipes)')
+    page.goto(server.url + scones)
+    add_to_list(page)
+    expect(page.get_by_role('status').filter(has_text='your list')).to_have_text(
+        'Added to your list, which now has 3 recipes.'
+    )
+    expect(banner).to_contain_text('Your own list (3 recipes)')
+    expect(flour).to_contain_text('200 g')  # the link's list as it was
+    page.get_by_role('link', name='Open your list').click()
+    expect(page.locator('.shopping-row label', has_text='Test flour')).to_contain_text('440 g')
+    expect(page.get_by_role('region', name='A list from a link')).to_have_count(0)
 
 
 @pytest.mark.parametrize('width', [390, 375, 360])
