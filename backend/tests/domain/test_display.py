@@ -266,7 +266,9 @@ def test_tiny_count_is_less_than_half():
 def test_metric_weight_converts_volume_with_density():
     # 1 US cup flour at 0.53 g/ml -> 236.5882365 * 0.53 = 125.3917653 g -> '125 g'
     result = display_quantity(q(1, 'cup'), METRIC_WEIGHT, density=0.53)
-    assert result == DisplayQuantity(amount=125, unit=get_unit('g'), text='125 g', less_than=False, note=None)
+    assert result == DisplayQuantity(
+        amount=125, unit=get_unit('g'), text='125 g', number='125', less_than=False, note=None
+    )
 
 
 def test_metric_weight_converts_imperial_mass_without_density():
@@ -289,14 +291,19 @@ def test_metric_weight_small_spoon_amount():
 def test_metric_weight_without_density_falls_back_to_as_entered_with_a_note():
     result = display_quantity(q(1.5, 'cup'), METRIC_WEIGHT)
     assert result == DisplayQuantity(
-        amount=1.5, unit=get_unit('cup'), text='1½ cups', less_than=False, note=DisplayNote.MISSING_DENSITY
+        amount=1.5, unit=get_unit('cup'), text='1½ cups', number='1½', less_than=False, note=DisplayNote.MISSING_DENSITY
     )
 
 
 def test_metric_weight_without_weight_per_item_falls_back_with_a_note():
     result = display_quantity(q(3, 'egg'), METRIC_WEIGHT)
     assert result == DisplayQuantity(
-        amount=3, unit=get_unit('egg'), text='3 eggs', less_than=False, note=DisplayNote.MISSING_WEIGHT_PER_ITEM
+        amount=3,
+        unit=get_unit('egg'),
+        text='3 eggs',
+        number='3',
+        less_than=False,
+        note=DisplayNote.MISSING_WEIGHT_PER_ITEM,
     )
 
 
@@ -323,7 +330,7 @@ def test_metric_volume_converts_mass_with_density():
 def test_metric_volume_without_density_falls_back_with_a_note():
     result = display_quantity(q(200, 'g'), METRIC_VOLUME)
     assert result == DisplayQuantity(
-        amount=200, unit=get_unit('g'), text='200 g', less_than=False, note=DisplayNote.MISSING_DENSITY
+        amount=200, unit=get_unit('g'), text='200 g', number='200', less_than=False, note=DisplayNote.MISSING_DENSITY
     )
 
 
