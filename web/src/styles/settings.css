@@ -92,13 +92,8 @@
   overflow-wrap: anywhere; /* a variable name or a path can be wider than a phone */
 }
 
+/* A notice-error. */
 .backup-banner {
-  margin: 0 0 1rem;
-  padding: 0.5rem 0.75rem;
-  border-left: 4px solid #8a1c12;
-  border-radius: 0.25rem;
-  color: #8a1c12;
-  background: #f7dcd6;
   overflow-wrap: anywhere; /* a folder or file name in an error can be wider than a phone */
 }
 
@@ -163,7 +158,7 @@
 }
 
 .backup-error {
-  color: #8a1c12;
+  color: var(--error-ink);
 }
 
 .settings-choice {
@@ -208,7 +203,7 @@
   border-radius: 0.5rem;
   font: inherit;
   color: var(--ink);
-  background: #fff;
+  background: var(--surface);
 }
 .sign-out-warning .actions {
   display: flex;
@@ -228,7 +223,7 @@
   padding: 0.75rem 1rem;
   border: 1px solid var(--line);
   border-radius: 0.5rem;
-  background: #fff;
+  background: var(--surface);
 }
 .account-who p {
   margin: 0.25rem 0 0;
@@ -242,7 +237,7 @@
   background: var(--paper);
 }
 .account-disabled {
-  color: #fff;
+  color: var(--on-accent);
   background: var(--muted);
 }
 .account-actions {
@@ -250,10 +245,6 @@
   flex-wrap: wrap;
   gap: 0.5rem;
   margin: 0.75rem 0 0;
-}
-.account-form button.danger {
-  border-color: #9b2c1f;
-  color: #9b2c1f;
 }
 /* Delete stands apart from Reset password and the rest, so it is not pressed by a slip (#389). */
 .account-delete {

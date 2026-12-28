@@ -533,7 +533,7 @@ function VariantEditor({
         />
       )}
       {units.isError && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           Could not load the list of units: type units by hand, or reload to try again.
         </p>
       )}
@@ -617,10 +617,10 @@ function VariantEditor({
           <NewVariantPhoto title={name.trim() || 'new variant'} file={photo} onChange={setPhoto} />
         )}
         <div className="form-actions">
-          <button type="submit" className="primary" disabled={saving}>
+          <button type="submit" className="button primary" disabled={saving}>
             {saving ? 'Saving…' : `Save variant${count > 0 ? ` · ${plural(count, 'change')}` : ''}`}
           </button>
-          <Link to={backTo} className="button-link">
+          <Link to={backTo} className="button">
             Cancel
           </Link>
         </div>
@@ -679,7 +679,7 @@ function BrokenOperations({
   const update = (index: number, patch: Partial<BrokenOp>) =>
     onChange(broken.map((b, i) => (i === index ? { ...b, ...patch } : b)));
   return (
-    <section className="needs-review" aria-labelledby="broken-heading">
+    <section className="needs-review notice notice-warning" aria-labelledby="broken-heading">
       <h2 id="broken-heading">Needs review</h2>
       <p>
         {broken.length === 1
@@ -698,7 +698,7 @@ function BrokenOperations({
           const retargeted = item.operation !== item.stale.operation;
           const selectId = `broken-${index}-target`;
           return (
-            <li key={item.stale.index} className={item.removed ? 'broken removed' : 'broken'}>
+            <li key={item.stale.index}>
               <p>
                 {item.removed ? <del>{describe(item)}</del> : describe(item)}
                 {item.removed && (
@@ -747,6 +747,7 @@ function BrokenOperations({
                 </div>
               )}
               <button
+                className="button"
                 type="button"
                 onClick={() => update(index, { removed: !item.removed })}
                 aria-label={`${item.removed ? 'Keep' : 'Remove'} the change: ${describe(item)}`}

@@ -19,7 +19,7 @@ export function ItemActions({
       <button
         type="button"
         id={`${idBase}-up`}
-        className="icon-button"
+        className="button icon-button"
         aria-label={`Move ${label} up`}
         disabled={index === 0}
         onClick={() => onMove(-1)}
@@ -29,7 +29,7 @@ export function ItemActions({
       <button
         type="button"
         id={`${idBase}-down`}
-        className="icon-button"
+        className="button icon-button"
         aria-label={`Move ${label} down`}
         disabled={index === count - 1}
         onClick={() => onMove(1)}
@@ -38,7 +38,7 @@ export function ItemActions({
       </button>
       <button
         type="button"
-        className="icon-button remove"
+        className="button icon-button remove"
         aria-label={`Remove ${label}`}
         onClick={onRemove}
       >

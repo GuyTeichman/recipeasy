@@ -167,17 +167,17 @@ function Results({
   if (search.isError) {
     if (search.error.status === 422)
       return (
-        <div role="alert" className="inline-error">
+        <div role="alert" className="notice notice-error">
           <p>A filter names a tag, ingredient or category that no longer exists.</p>
-          <button type="button" className="button-link" onClick={onClearFilters}>
+          <button type="button" className="button" onClick={onClearFilters}>
             Clear filters
           </button>
         </div>
       );
     return (
-      <div role="alert" className="inline-error">
+      <div role="alert" className="notice notice-error">
         <p>{offline ? 'Search needs a connection.' : checkServer('Could not search')}</p>
-        <button type="button" className="button-link" onClick={() => void search.refetch()}>
+        <button type="button" className="button" onClick={() => void search.refetch()}>
           Try again
         </button>
       </div>
@@ -266,7 +266,7 @@ function GroupedResults({
   return (
     <ul className="result-list grouped">
       {groups.map((group) => (
-        <li key={group.recipeId} className="result-group">
+        <li key={group.recipeId}>
           <ResultGroup
             group={group}
             others={variants === undefined ? [] : otherVariants(group, variants)}
@@ -379,7 +379,7 @@ function ResultCard({ hit, guide }: { hit: SearchHitOut; guide?: DerivedTagGuide
         </p>
       )}
       {hit.matched_alias !== null && (
-        <p className="muted result-alias">Also known as {isolated(hit.matched_alias)}</p>
+        <p className="muted">Also known as {isolated(hit.matched_alias)}</p>
       )}
       {hit.problem !== null && PROBLEMS[hit.problem] !== undefined && (
         <p className="field-note">{PROBLEMS[hit.problem]}</p>

@@ -22,7 +22,7 @@ export function NeedsReview({
 }) {
   const names = useNames();
   return (
-    <section className="needs-review" aria-labelledby="needs-review-heading">
+    <section className="needs-review notice notice-warning" aria-labelledby="needs-review-heading">
       <h2 id="needs-review-heading">Needs review</h2>
       <p>
         The original recipe has changed since this variant was saved, so{' '}
@@ -37,7 +37,7 @@ export function NeedsReview({
         ))}
       </ul>
       <p>
-        <EditLink to={editPath} className="button-link">
+        <EditLink to={editPath} className="button">
           Fix in the editor
         </EditLink>
       </p>
@@ -82,11 +82,16 @@ export function DeleteVariant({
 
   return (
     <section className="delete-variant" aria-label="Delete variant">
-      <button type="button" className="danger" onClick={remove} disabled={deleting || offline}>
+      <button
+        type="button"
+        className="button danger"
+        onClick={remove}
+        disabled={deleting || offline}
+      >
         {deleting ? 'Deleting…' : 'Delete variant'}
       </button>
       {error && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {error}
         </p>
       )}

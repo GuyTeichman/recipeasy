@@ -131,7 +131,7 @@ export function AmountNote({
         {quiet ? null : message}
       </span>
       {another !== null && (
-        <button type="button" className="link-button" onClick={readAgain}>
+        <button type="button" className="button quiet" onClick={readAgain}>
           Read as {trimmed} ({another})
         </button>
       )}
@@ -151,7 +151,7 @@ function UseUnit({
   choose: (unit: string) => void;
 }) {
   return (
-    <button type="button" className="link-button" onClick={() => choose(unit)}>
+    <button type="button" className="button quiet" onClick={() => choose(unit)}>
       Use {label ?? unit} as the unit
     </button>
   );

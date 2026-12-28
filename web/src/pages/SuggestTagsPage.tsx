@@ -319,7 +319,7 @@ export function SuggestTagsPage() {
             {untickedReady > 0 && (
               <button
                 type="button"
-                className="button-link"
+                className="button"
                 disabled={adding}
                 onClick={() => {
                   setRows((current) =>
@@ -362,14 +362,14 @@ export function SuggestTagsPage() {
           </ul>
           <div className="suggest-actions">
             {addFailure !== '' && (
-              <p role="alert" className="inline-error">
+              <p role="alert" className="notice notice-error">
                 {addFailure}
               </p>
             )}
             <button
               ref={addButton}
               type="button"
-              className="button-link primary"
+              className="button primary"
               disabled={adding || chosen.length === 0}
               onClick={() => void add()}
             >
@@ -440,12 +440,13 @@ function Start({
       </p>
       {cost !== '' && <p>{cost}</p>}
       {estimate.over_cap && (
-        <p className="inline-error">
+        <p className="notice notice-error">
           This month&rsquo;s cap has no room for it: a call is only made if the most it could cost
           fits. Raise RECIPEASY_MODEL_MONTHLY_CAP_USD, or wait for next month.
         </p>
       )}
       <button
+        className="button"
         type="button"
         disabled={estimate.over_cap || problem !== null}
         onClick={() => onStart(estimate.batches, who)}
@@ -481,7 +482,7 @@ function Progress({
 }) {
   const waiting = recipesIn(left);
   const notes: ReactNode[] = failures.map((failure) => (
-    <p key={failure} role="alert" className="inline-error">
+    <p key={failure} role="alert" className="notice notice-error">
       {failure}
     </p>
   ));
@@ -513,7 +514,7 @@ function Progress({
       {notes}
       {asking !== null
         ? waiting > 0 && (
-            <button type="button" disabled={stopping} onClick={onStop}>
+            <button className="button" type="button" disabled={stopping} onClick={onStop}>
               Stop after these
             </button>
           )
@@ -522,7 +523,7 @@ function Progress({
               <p>
                 {plural(waiting, 'recipe')} left to ask about.{leftCost(left)}
               </p>
-              <button type="button" onClick={onAsk}>
+              <button className="button" type="button" onClick={onAsk}>
                 Ask about the {waiting} left
               </button>
             </>
@@ -555,9 +556,9 @@ function SuggestionRow({
           {row.title}
         </a>
       </div>
-      {row.problem !== null && <p className="inline-error">{row.problem}</p>}
+      {row.problem !== null && <p className="notice notice-error">{row.problem}</p>}
       {row.problem === null && row.lost && (
-        <p className="inline-error">
+        <p className="notice notice-error">
           A tag for it is not among your type tags now: it may have been deleted or merged.
         </p>
       )}
@@ -625,7 +626,7 @@ function SuggestionRow({
             </select>
           </>
         )}
-        <button type="button" className="button-link suggest-skip" disabled={busy} onClick={onSkip}>
+        <button type="button" className="button suggest-skip" disabled={busy} onClick={onSkip}>
           {row.closed ? 'Dismiss' : 'Skip'}
         </button>
       </div>

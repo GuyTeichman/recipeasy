@@ -70,7 +70,7 @@
 }
 
 /* What making it my list, or adding it, did: a row with Undo at its end, no room while there is nothing. */
-.taken-notice.save-notice {
+.taken-notice.notice {
   display: flex;
   gap: 0 0.75rem;
   align-items: center;
@@ -82,7 +82,7 @@
   margin: 0;
 }
 
-.taken-notice:not(.save-notice) {
+.taken-notice:not(.notice) {
   margin: 0;
 }
 
@@ -131,7 +131,7 @@
 }
 
 .view-switch input:checked + span {
-  color: #fff;
+  color: var(--on-accent);
   font-weight: 600;
   background: var(--accent);
 }
@@ -309,7 +309,7 @@
   border-bottom: none;
 }
 
-.at-home-item .button-link {
+.at-home-item .button {
   flex: none;
 }
 
@@ -357,7 +357,7 @@
   font-weight: 600;
 }
 
-.chosen-head .button-link {
+.chosen-head .button {
   min-height: 2.75rem; /* a comfortable touch target, apart from the title link */
   font-weight: normal;
 }
@@ -467,7 +467,7 @@
   font: inherit;
   font-weight: 600;
   text-align: left;
-  background: #f3e3d1;
+  background: var(--tint);
   cursor: pointer;
 }
 

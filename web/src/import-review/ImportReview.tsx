@@ -405,7 +405,7 @@ export function ImportReview({
     // One stored by itself is not announced: there is one after every change.
     <p
       role={failed ? 'alert' : grouped ? undefined : 'status'}
-      className={failed ? 'inline-error' : 'save-notice'}
+      className={failed ? 'notice notice-error' : 'notice notice-warning'}
     >
       {failed ? (
         <>
@@ -413,7 +413,7 @@ export function ImportReview({
           {grouped && (
             <>
               {' '}
-              <button type="button" className="link-button" onClick={() => void progress.save()}>
+              <button type="button" className="button quiet" onClick={() => void progress.save()}>
                 Try again
               </button>
             </>
@@ -470,7 +470,7 @@ export function ImportReview({
         <div className="review-discard" inert={busy || photoBusy || restarting}>
           <button
             type="button"
-            className="link-button"
+            className="button quiet"
             disabled={discarding}
             onClick={() => void discard()}
           >
@@ -479,7 +479,7 @@ export function ImportReview({
         </div>
       </div>
       {discardError && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {discardError}
         </p>
       )}
@@ -495,7 +495,7 @@ export function ImportReview({
         />
       )}
       {variantsFound && (
-        <p className="save-notice">
+        <p className="notice notice-warning">
           Variants were found with this recipe. Press “Save draft” to go on to them, or save this
           recipe alone: they stay in review.
         </p>
@@ -533,15 +533,15 @@ export function ImportReview({
         onRead={onRead}
       />
       {job.draft === null && (
-        <p aria-live="polite" className={amounts.summary ? 'save-notice' : undefined}>
+        <p aria-live="polite" className={amounts.summary ? 'notice notice-warning' : undefined}>
           {amounts.summary}
         </p>
       )}
       <Duplicates job={job} />
-      {job.draft_problem && <p className="save-notice">{sentence(job.draft_problem)}</p>}
+      {job.draft_problem && <p className="notice notice-warning">{sentence(job.draft_problem)}</p>}
       {job.draft?.source_language && (
         // The review's own note (#294): never written into the recipe.
-        <p className="save-notice">
+        <p className="notice notice-warning">
           Translated from {job.draft.source_language} — check names and amounts against{' '}
           <a href={job.original_url} target="_blank" rel="noopener noreferrer">
             the original
@@ -577,7 +577,7 @@ export function ImportReview({
         </div>
       )}
       {unitsFailed && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           Could not load the list of units: type units by hand, or reload to try again.
         </p>
       )}
@@ -736,7 +736,7 @@ export function ImportReview({
               beforeSubmit={
                 // Where the bar is short (#485), it is in "More actions".
                 grouped && (
-                  <button type="button" className="show-original" onClick={showOriginal}>
+                  <button type="button" className="button show-original" onClick={showOriginal}>
                     Show source
                   </button>
                 )
@@ -746,6 +746,7 @@ export function ImportReview({
                   <>
                     <button
                       type="button"
+                      className="button"
                       disabled={progress.saving || discarding || restarting}
                       onClick={() => void progress.save()}
                     >

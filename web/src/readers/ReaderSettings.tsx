@@ -155,12 +155,7 @@ function Choices({ found }: { found: ReadersOut }) {
           ' Its size is the least memory it needs; past the graphics card’s, it runs slower.'}
       </p>
       <p>
-        <button
-          type="button"
-          className="button-link"
-          disabled={checking}
-          onClick={() => void check()}
-        >
+        <button type="button" className="button" disabled={checking} onClick={() => void check()}>
           {checking ? 'Checking…' : 'Check again'}
         </button>
       </p>
@@ -169,12 +164,12 @@ function Choices({ found }: { found: ReadersOut }) {
         {save.saving ? 'Saving…' : ''}
       </p>
       {save.failed && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {reason !== null ? sentence(reason) : checkServer('Could not save the choice')}
         </p>
       )}
       {checkFailed && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {checkServer('Could not check')}
         </p>
       )}

@@ -64,7 +64,7 @@ export function SettingsPage() {
           name="Ingredients"
           line={<p className="muted">Their weights, diet and allergen facts, and other names.</p>}
           control={
-            <Link to="/ingredients" className="button-link">
+            <Link to="/ingredients" className="button">
               Open the ingredients
             </Link>
           }
@@ -80,7 +80,7 @@ export function SettingsPage() {
                 </p>
               }
               control={
-                <EditLink to="/categories-and-tags" className="button-link">
+                <EditLink to="/categories-and-tags" className="button">
                   Manage categories and tags
                 </EditLink>
               }
@@ -120,7 +120,7 @@ function You({ owner }: { owner: boolean }) {
           name="Accounts"
           line={<p className="muted">Add accounts, reset passwords, sign people out.</p>}
           control={
-            <EditLink to="/users" className="button-link">
+            <EditLink to="/users" className="button">
               Manage accounts
             </EditLink>
           }
@@ -207,7 +207,7 @@ function ExportImport() {
       name="Export and import"
       line={<p className="muted">Recipes, photos and settings in one zip. Keep it private.</p>}
       control={
-        <a href={getExportLibraryUrl()} download className="button-link" onClick={startExport}>
+        <a href={getExportLibraryUrl()} download className="button" onClick={startExport}>
           Export everything
         </a>
       }
@@ -226,7 +226,7 @@ function ExportImport() {
             disabled={busy}
             onChange={pick}
           />
-          <label htmlFor={inputId} className="button-link">
+          <label htmlFor={inputId} className="button">
             Import an export…
           </label>
         </>
@@ -245,7 +245,7 @@ function ExportImport() {
               : ''}
       </p>
       {error !== null && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {error}
         </p>
       )}
@@ -259,7 +259,7 @@ function MissingPhotos({ missing }: { missing: MissingPhotosOut[] }) {
   const one = photos === 1;
   const them = one ? 'it' : 'them';
   return (
-    <div role="alert" className="inline-error">
+    <div role="alert" className="notice notice-error">
       <p>
         Could not export: {one ? 'a photo is' : `${photos} photos are`} missing from the data
         folder, and an export without {them} could not be imported.
@@ -349,7 +349,7 @@ function KitchenRegion() {
             {save.saving ? 'Saving…' : ''}
           </p>
           {save.failed && (
-            <p role="alert" className="inline-error">
+            <p role="alert" className="notice notice-error">
               {checkServer('Could not save the kitchen region')}
             </p>
           )}
@@ -406,7 +406,7 @@ function TranslateImports() {
             {save.saving ? 'Saving…' : ''}
           </p>
           {save.failed && (
-            <p role="alert" className="inline-error">
+            <p role="alert" className="notice notice-error">
               {checkServer('Could not save the setting')}
             </p>
           )}

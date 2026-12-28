@@ -81,7 +81,7 @@ export function KitniyotSettings() {
             {save.saving ? 'Working out every recipe’s tags again…' : ''}
           </p>
           {save.failed && (
-            <p role="alert" className="inline-error">
+            <p role="alert" className="notice notice-error">
               {checkServer('Could not save the setting')}
             </p>
           )}

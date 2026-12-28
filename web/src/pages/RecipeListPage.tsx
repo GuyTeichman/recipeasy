@@ -169,7 +169,7 @@ export function RecipeListPage() {
               <span aria-hidden="true">🎲</span> I'm feeling lucky
             </button>
           )}
-          <EditLink to="/recipes/new" className="button-link primary" draftable>
+          <EditLink to="/recipes/new" className="button primary" draftable>
             New recipe
           </EditLink>
         </div>
@@ -183,7 +183,7 @@ export function RecipeListPage() {
             {canArrange && (
               <button
                 type="button"
-                className={['toolbar-button', arrangingNow ? 'primary' : null]
+                className={['button toolbar-button', arrangingNow ? 'primary' : null]
                   .filter(Boolean)
                   .join(' ')}
                 onClick={() => setArrangeOn(!arrangingNow)}
@@ -209,7 +209,7 @@ export function RecipeListPage() {
             </p>
           )}
           {view === 'shelves' && (layoutQuery.isError || tagList.isError) && (
-            <p role="alert" className="inline-error">
+            <p role="alert" className="notice notice-error">
               Could not load the shelf layout or the tags: shelves are in the default order. Reload
               to arrange them.
             </p>
@@ -289,7 +289,7 @@ function ArrangingView({ shelves, arranging }: { shelves: Shelf[]; arranging: Sh
         <div className="empty-shelves">
           <button
             type="button"
-            className="button-link"
+            className="button"
             aria-expanded={emptyOpen}
             aria-controls={emptyOpen ? emptyId : undefined}
             onClick={() => setEmptyOpen(!emptyOpen)}
@@ -324,7 +324,7 @@ function ShelvesView({
           onLucky={() => onLucky(shelf.id)}
           action={
             shelf.id === UNTAGGED && (
-              <EditLink to="/suggest-tags" className="button-link small">
+              <EditLink to="/suggest-tags" className="button small">
                 Suggest tags
               </EditLink>
             )

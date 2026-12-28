@@ -56,7 +56,7 @@ export function SettingsRow({
 }) {
   return (
     <div ref={sectionRef} id={id} className={choices ? 'settings-row choices' : 'settings-row'}>
-      <div className="settings-row-text">
+      <div>
         <h3 id={headingId} ref={headingRef} tabIndex={headingRef === undefined ? undefined : -1}>
           {name}
         </h3>

@@ -14,14 +14,31 @@
   min-height: 2.75rem; /* a comfortable touch target */
 }
 
-.scaled-banner,
-.save-notice {
+/* A notice (#370): what a screen tells the cook, in one box everywhere. Its kind gives its colours:
+   notice-warning for something to know or check, notice-error for what failed, notice-info for how
+   things stand (offline). A screen's own class adds only what differs, so it comes after these. */
+.notice {
   margin: 0 0 1rem;
   padding: 0.5rem 0.75rem;
-  border-left: 4px solid var(--flag-border);
+  border-inline-start: 4px solid;
   border-radius: 0.25rem;
+}
+
+.notice-warning {
+  border-color: var(--flag-border);
   color: var(--flag-ink);
   background: var(--flag-bg);
+}
+
+.notice-error {
+  border-color: var(--error-ink);
+  color: var(--error-ink);
+  background: var(--error-bg);
+}
+
+.notice-info {
+  border-color: var(--info-ink);
+  background: var(--info-bg);
 }
 
 /* What ended after its page was left (#457): kept at the top of the screen, over a scrolled page. */
@@ -36,8 +53,8 @@
 }
 
 /* A notice with a button at its end. */
-.late-notices .save-notice,
-.add-notice.save-notice {
+.late-notices .notice,
+.add-notice.notice {
   display: flex;
   gap: 0 0.75rem;
   align-items: center;
@@ -45,11 +62,11 @@
   margin: 0;
 }
 
-.late-notices .save-notice {
+.late-notices .notice {
   box-shadow: 0 1px 4px rgb(43 29 23 / 25%);
 }
 
-.late-notices .save-notice + .save-notice {
+.late-notices .notice + .notice {
   margin-top: 0.25rem;
 }
 
@@ -60,7 +77,7 @@
 }
 
 /* Its words take the room, and the link and Undo go under them on a narrow screen. */
-.add-notice.save-notice {
+.add-notice.notice {
   flex-wrap: wrap;
 }
 
@@ -91,15 +108,6 @@
   font-size: 0.8125rem;
   color: var(--flag-ink);
   background: var(--flag-bg);
-}
-
-.inline-error {
-  margin: 0 0 1rem;
-  padding: 0.5rem 0.75rem;
-  border-left: 4px solid #8a1c12;
-  border-radius: 0.25rem;
-  color: #8a1c12;
-  background: #f7dcd6;
 }
 
 /* A button that reads as part of its line ("Details", "3 variants"), with a full-size tap target. */
@@ -161,7 +169,7 @@
   border-radius: 0.5rem;
   font: inherit;
   color: var(--ink);
-  background: #fff;
+  background: var(--surface);
   cursor: pointer;
 }
 
@@ -183,7 +191,7 @@
   padding: 0.25rem 0;
   border: 1px solid var(--line);
   border-radius: 0.5rem;
-  background: #fff;
+  background: var(--surface);
   box-shadow: 0 4px 16px rgb(43 29 23 / 0.2);
 }
 
@@ -250,55 +258,6 @@
   opacity: 0.6;
 }
 
-.button-link,
-.recipe-form button,
-.photo-editor button,
-.photo-not-saved button,
-.conflict-actions button,
-.draft-actions button,
-.account-form button,
-.model-reading button,
-.original-pager button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 2.75rem; /* a comfortable touch target */
-  padding: 0.25rem 1rem;
-  border: 1px solid var(--muted);
-  border-radius: 0.5rem;
-  font: inherit;
-  color: var(--ink);
-  text-decoration: none;
-  background: #fff;
-  cursor: pointer;
-}
-
-.button-link.primary,
-.recipe-form button.primary,
-.conflict-actions button.primary,
-.draft-actions button.primary,
-.account-form button.primary {
-  border-color: var(--accent);
-  font-weight: 600;
-  color: #fff;
-  background: var(--accent);
-}
-
-.recipe-form button:disabled,
-.recipe-form .new-ingredient-name button[aria-disabled='true'],
-.photo-editor button:disabled,
-.photo-not-saved button:disabled,
-.conflict-actions button:disabled,
-.draft-actions button:disabled,
-.account-form button:disabled,
-.model-reading button:disabled,
-.original-pager button:disabled,
-.button-link:disabled,
-.file-input:disabled + label {
-  cursor: default;
-  opacity: 0.45;
-}
-
 /* Mounted even when idle (a live region must exist before its text); empty, it takes no room. */
 .live-status:empty {
   margin: 0;
@@ -323,7 +282,7 @@
   padding-left: 0.625rem;
   border-radius: 999px;
   font-size: 0.875rem;
-  background: #f3e3d1;
+  background: var(--tint);
 }
 
 .chip-remove {
@@ -337,6 +296,52 @@
   cursor: pointer;
 }
 
+/* A button (#370): one look for every bordered button, and for a link that does a button's job. A
+   screen's own class adds only what differs. .primary is the screen's main action, .danger one that
+   deletes, .quiet one that reads as a link. */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem; /* a comfortable touch target */
+  padding: 0.25rem 1rem;
+  border: 1px solid var(--muted);
+  border-radius: 0.5rem;
+  font: inherit;
+  color: var(--ink);
+  text-decoration: none;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.button.primary {
+  border-color: var(--accent);
+  font-weight: 600;
+  color: var(--on-accent);
+  background: var(--accent);
+}
+
+.button.danger {
+  border-color: var(--error-ink);
+  color: var(--error-ink);
+}
+
+.button.quiet {
+  padding: 0 0.25rem;
+  border: none;
+  color: var(--accent);
+  text-decoration: underline;
+  background: none;
+}
+
+.button:disabled,
+.recipe-form .new-ingredient-name .button[aria-disabled='true'],
+.file-input:disabled + label {
+  cursor: default;
+  opacity: 0.45;
+}
+
+/* After .button: a small button keeps its small text. */
 .small {
   font-size: 0.875rem;
 }

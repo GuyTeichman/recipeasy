@@ -242,7 +242,7 @@ function StartImport() {
           </p>
         )}
         <div className="form-actions">
-          <button type="submit" className="primary" disabled={busy}>
+          <button type="submit" className="button primary" disabled={busy}>
             {busy ? 'Importing…' : 'Import'}
           </button>
         </div>

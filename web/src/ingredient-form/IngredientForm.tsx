@@ -154,7 +154,7 @@ export function IngredientForm({
   return (
     <form ref={formRef} className="recipe-form ingredient-form" noValidate onSubmit={submit}>
       {unplaced && (
-        <div className="form-errors" role="alert" tabIndex={-1}>
+        <div className="form-errors notice notice-error" role="alert" tabIndex={-1}>
           <p>{unplaced}</p>
         </div>
       )}
@@ -223,7 +223,7 @@ export function IngredientForm({
                     />
                     <button
                       type="button"
-                      className="icon-button remove"
+                      className="button icon-button remove"
                       aria-label={`Remove other name ${index + 1}`}
                       onClick={() => {
                         update(
@@ -241,6 +241,7 @@ export function IngredientForm({
               ))}
             </ul>
             <button
+              className="button"
               type="button"
               id="add-alias"
               onClick={() => {
@@ -332,6 +333,7 @@ export function IngredientForm({
           </ul>
           <p>
             <button
+              className="button"
               type="button"
               id="add-weight"
               onClick={() => {
@@ -406,13 +408,13 @@ export function IngredientForm({
             unknown while any of its ingredients has an unknown flag they need.
           </p>
           {prefilled.length > 0 && (
-            <p role="status" className="field-hint prefill-note">
+            <p role="status" className="field-hint">
               Filled in from the category: check and change if needed.
             </p>
           )}
           {flags === undefined &&
             (flagsFailed ? (
-              <p role="alert" className="inline-error">
+              <p role="alert" className="notice notice-error">
                 Could not load the list of flags; the recorded ones are kept as they are. Reload to
                 try again.
               </p>
@@ -449,7 +451,7 @@ export function IngredientForm({
         <div className="form-actions">
           <button
             type="submit"
-            className="primary"
+            className="button primary"
             disabled={saving}
             aria-describedby={effects.length > 0 ? 'recipe-effects' : undefined}
           >
@@ -537,7 +539,7 @@ function WeightRow({
         <div className="item-actions">
           <button
             type="button"
-            className="icon-button remove"
+            className="button icon-button remove"
             aria-label={`Remove weight: ${name}`}
             onClick={onRemove}
           >

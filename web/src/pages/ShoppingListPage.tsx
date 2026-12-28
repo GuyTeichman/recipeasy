@@ -129,7 +129,7 @@ export function ShoppingListPage() {
         </section>
       </ListSettings>
       {query.isError && (
-        <p role="alert" className="inline-error no-print">
+        <p role="alert" className="notice notice-error no-print">
           Could not update the list; showing it as last loaded.
         </p>
       )}

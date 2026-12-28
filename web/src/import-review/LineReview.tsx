@@ -53,7 +53,9 @@ export function LineReview({
           }}
         />
       ))}
-      {amounts.unweighed.includes(line.key) && <p className="review-note">{UNWEIGHED_TEXT}</p>}
+      {amounts.unweighed.includes(line.key) && (
+        <p className="review-note notice notice-warning">{UNWEIGHED_TEXT}</p>
+      )}
       {imported && (
         <LineMatch
           line={line}
@@ -81,7 +83,7 @@ export function QuantityHintNote({
   units,
   lineLabel,
   dismiss,
-  className = 'review-note quantity-hint',
+  className = 'review-note notice notice-warning quantity-hint',
 }: {
   hint: QuantityHintOut;
   ingredientName: string;
@@ -100,7 +102,7 @@ export function QuantityHintNote({
       </span>
       <button
         type="button"
-        className="link-button"
+        className="button quiet"
         aria-label={`The amount on ${lineLabel} looks right: hide this note`}
         onClick={dismiss}
       >

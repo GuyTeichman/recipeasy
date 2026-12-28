@@ -275,10 +275,10 @@ export function LinesSection({
         {said}
       </span>
       <div className="add-buttons">
-        <button type="button" id="add-lines" className="add" onClick={() => add(false)}>
+        <button type="button" id="add-lines" className="button" onClick={() => add(false)}>
           Add ingredient
         </button>
-        <button type="button" onClick={() => add(true)}>
+        <button className="button" type="button" onClick={() => add(true)}>
           Add group heading
         </button>
       </div>
@@ -299,6 +299,7 @@ export function AddLineNear({
     <div className="add-line-near">
       {(['above', 'below'] as const).map((where) => (
         <button
+          className="button"
           key={where}
           type="button"
           aria-label={`Add a line ${where} ${label}`}
@@ -377,7 +378,7 @@ function GroupHeading({
         />
         <button
           type="button"
-          className="icon-button remove"
+          className="button icon-button remove"
           aria-label={`Remove the group heading above line ${index + 1}`}
           onClick={onRemove}
         >
@@ -715,7 +716,7 @@ export function LineFields({
         </label>
         <button
           type="button"
-          className="icon-button"
+          className="button icon-button"
           aria-label={`More for ${label}`}
           aria-expanded={more}
           aria-controls={more ? panelId : undefined}

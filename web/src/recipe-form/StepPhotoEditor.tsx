@@ -173,7 +173,7 @@ export function StepPhotoEditor({
                   <button
                     type="button"
                     id={`${idBase}-${photo.id}-earlier`}
-                    className="icon-button"
+                    className="button icon-button"
                     aria-label={`Move ${which} earlier`}
                     disabled={busy !== null || index === 0}
                     onClick={() => void move(photo, index - 1, 'earlier')}
@@ -183,7 +183,7 @@ export function StepPhotoEditor({
                   <button
                     type="button"
                     id={`${idBase}-${photo.id}-later`}
-                    className="icon-button"
+                    className="button icon-button"
                     aria-label={`Move ${which} later`}
                     disabled={busy !== null || index === photos.length - 1}
                     onClick={() => void move(photo, index + 1, 'later')}
@@ -192,7 +192,7 @@ export function StepPhotoEditor({
                   </button>
                   <button
                     type="button"
-                    className="icon-button remove"
+                    className="button icon-button remove"
                     aria-label={`Remove ${which}`}
                     disabled={busy !== null}
                     onClick={() => void remove(photo)}
@@ -219,7 +219,7 @@ export function StepPhotoEditor({
         {busy !== null ? STATUS[busy] : savingCaptions > 0 ? 'Saving the caption…' : ''}
       </p>
       {error !== null && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {error}
         </p>
       )}

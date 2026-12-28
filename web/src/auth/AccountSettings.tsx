@@ -78,7 +78,7 @@ function Account({ who }: { who: ReactNode }) {
   const them = unsent === 1 ? 'it' : 'them';
   // Under the row, full width: the warning about unsent drafts, or why signing out failed.
   const more = asking ? (
-    <div role="alert" className="inline-error sign-out-warning">
+    <div role="alert" className="notice notice-error sign-out-warning">
       {unsent === null ? (
         <p>
           The drafts on this device could not be read, so some may not be uploaded. Signing out
@@ -94,20 +94,20 @@ function Account({ who }: { who: ReactNode }) {
       <p className="actions">
         <button
           type="button"
-          className="danger"
+          className="button danger"
           disabled={busy}
           onClick={() => void signOut({ deleting: true })}
         >
           Sign out and delete {them}
         </button>
-        <button type="button" onClick={cancel}>
+        <button className="button" type="button" onClick={cancel}>
           Cancel
         </button>
       </p>
       {error !== null && <p>{error}</p>}
     </div>
   ) : error !== null ? (
-    <p role="alert" className="inline-error">
+    <p role="alert" className="notice notice-error">
       {error}
     </p>
   ) : undefined;
@@ -124,7 +124,7 @@ function Account({ who }: { who: ReactNode }) {
       }
       control={
         asking ? undefined : (
-          <button type="button" disabled={busy} onClick={ask}>
+          <button className="button" type="button" disabled={busy} onClick={ask}>
             {busy ? 'Signing out…' : 'Sign out'}
           </button>
         )
@@ -179,7 +179,7 @@ function ChangePassword({ username }: { username: string }) {
           value={current}
           onChange={(event) => setCurrent(event.target.value)}
         />
-        {currentError && <p className="inline-error">{currentError}</p>}
+        {currentError && <p className="notice notice-error">{currentError}</p>}
       </div>
       <div className="field">
         <label htmlFor={ids.next}>New password (at least 12 characters)</label>
@@ -192,7 +192,7 @@ function ChangePassword({ username }: { username: string }) {
           value={next}
           onChange={(event) => setNext(event.target.value)}
         />
-        {newError && <p className="inline-error">{newError}</p>}
+        {newError && <p className="notice notice-error">{newError}</p>}
       </div>
       <div className="field">
         <label htmlFor={ids.again}>New password again</label>
@@ -204,17 +204,17 @@ function ChangePassword({ username }: { username: string }) {
           value={again}
           onChange={(event) => setAgain(event.target.value)}
         />
-        {mismatch && <p className="inline-error">The two new passwords differ.</p>}
+        {mismatch && <p className="notice notice-error">The two new passwords differ.</p>}
       </div>
       <p role="status" className="live-status">
         {change.isSuccess ? 'Password changed. Your other devices are signed out.' : ''}
       </p>
       {change.isError && currentError === null && newError === null && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           Could not change the password. Try again.
         </p>
       )}
-      <button type="submit" disabled={change.isPending}>
+      <button className="button" type="submit" disabled={change.isPending}>
         Change password
       </button>
     </form>

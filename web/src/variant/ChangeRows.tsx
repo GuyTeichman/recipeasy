@@ -37,7 +37,7 @@ function RemoveButton({ id, name, onClick }: { id?: string; name: string; onClic
     <button
       id={id}
       type="button"
-      className="icon-button"
+      className="button icon-button"
       aria-label={name}
       title={name}
       onClick={onClick}
@@ -88,6 +88,7 @@ export function ReadRow({
       {mark && <RowBadge mark={mark} />}
       {onChange && (
         <button
+          className="button"
           type="button"
           id={changeButtonId(id)}
           aria-label={`Change ${words}`}
@@ -143,7 +144,7 @@ export function ChangeCard({
           {onUndo && (
             <button
               type="button"
-              className="link-button"
+              className="button quiet"
               aria-label={`Undo the change to ${words}`}
               onClick={onUndo}
             >
@@ -153,7 +154,7 @@ export function ChangeCard({
           {onClose && (
             <button
               type="button"
-              className="link-button"
+              className="button quiet"
               aria-label={`Close ${words}`}
               onClick={onClose}
             >
@@ -183,6 +184,7 @@ export function LeftOutRow({
       <del className="change-row-text">{children}</del>
       <RowBadge mark="left-out" />
       <button
+        className="button"
         type="button"
         id={restoreButtonId(id)}
         aria-label={`Restore ${words}`}

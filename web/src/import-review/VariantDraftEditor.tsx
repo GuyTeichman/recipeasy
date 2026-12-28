@@ -524,18 +524,18 @@ export function VariantDraftEditor({
       </div>
       <h3>Ingredients</h3>
       {list('lines')}
-      <button type="button" id={addId('lines')} className="add" onClick={() => add('lines')}>
+      <button type="button" id={addId('lines')} className="button" onClick={() => add('lines')}>
         Add an ingredient
       </button>
       <h3>Method</h3>
       {list('steps')}
-      <button type="button" id={addId('steps')} className="add" onClick={() => add('steps')}>
+      <button type="button" id={addId('steps')} className="button" onClick={() => add('steps')}>
         Add a step
       </button>
       {failed ? (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {progress.note?.text}{' '}
-          <button type="button" className="link-button" onClick={() => void progress.save()}>
+          <button type="button" className="button quiet" onClick={() => void progress.save()}>
             Try again
           </button>
         </p>
@@ -546,10 +546,10 @@ export function VariantDraftEditor({
         </p>
       )}
       <div className="bundle-buttons">
-        <button type="button" className="primary" onClick={() => void onDone()}>
+        <button type="button" className="button primary" onClick={() => void onDone()}>
           Done editing
         </button>
-        <Link to={`/imports/${job.id}`} className="button-link" onClick={onOpenReview}>
+        <Link to={`/imports/${job.id}`} className="button" onClick={onOpenReview}>
           Open its full review
         </Link>
       </div>

@@ -99,7 +99,7 @@ export function ScalePicker({ scale, ...props }: ScaleControlProps & { scale: Sc
   return (
     <div className="scale-picker" ref={root}>
       <MenuButton label={`Scale: ${label}`} items={items} className="picker">
-        <span className="picker-value">{label}</span>
+        <span>{label}</span>
       </MenuButton>
       {open && (
         // The keys of the fields inside, caught as they bubble up: the group only listens.
@@ -115,7 +115,7 @@ export function ScalePicker({ scale, ...props }: ScaleControlProps & { scale: Sc
           ) : (
             <ScaleAmount input={input} inputRef={field} />
           )}
-          <button ref={done} type="button" className="button-link" onClick={finish}>
+          <button ref={done} type="button" className="button" onClick={finish}>
             Done
           </button>
         </div>
@@ -146,7 +146,7 @@ export function UnitsPicker({
         onSelect: () => onChange(preference),
       }))}
     >
-      <span className="picker-value">{UNIT_LABELS[units]}</span>
+      <span>{UNIT_LABELS[units]}</span>
     </MenuButton>
   );
 }

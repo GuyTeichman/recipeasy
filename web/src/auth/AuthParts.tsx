@@ -67,11 +67,11 @@ export function SignInPage() {
           />
         </div>
         {signIn.isError && (
-          <p role="alert" className="inline-error">
+          <p role="alert" className="notice notice-error">
             {signInErrorText(signIn.error)}
           </p>
         )}
-        <button type="submit" className="primary" disabled={signIn.isPending}>
+        <button type="submit" className="button primary" disabled={signIn.isPending}>
           {signIn.isPending ? 'Signing in…' : 'Sign in'}
         </button>
         <p className="muted">
@@ -89,7 +89,7 @@ export function OwnerOnly({ children }: { children: ReactNode }) {
   // Signed out, the page stays as it was, hidden behind the sign-in page (see AuthGate).
   if (canWrite(session) || session.user === null) return children;
   return (
-    <div className="owner-only">
+    <div>
       <h1>For owners only</h1>
       <p>
         You are signed in as {session.user?.username}, who can read recipes, search and make

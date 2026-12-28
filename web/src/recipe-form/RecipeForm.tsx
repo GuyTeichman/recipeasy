@@ -259,7 +259,7 @@ export function RecipeForm({
             {doneTo !== undefined && (
               <Link
                 to={doneTo}
-                className="button-link primary"
+                className="button primary"
                 onClick={(event) => {
                   if (stopAtTags()) event.preventDefault();
                 }}
@@ -270,7 +270,11 @@ export function RecipeForm({
           </div>
         )}
         {beforeSubmit}
-        <button type="submit" className={submitSecondary ? undefined : 'primary'} disabled={saving}>
+        <button
+          type="submit"
+          className={submitSecondary ? 'button' : 'button primary'}
+          disabled={saving}
+        >
           {saving ? 'Saving…' : submitLabel}
         </button>
         {cancel}
@@ -283,7 +287,7 @@ export function RecipeForm({
 export function FormErrors({ unplaced }: { unplaced: readonly [string, string][] }) {
   if (unplaced.length === 0) return null;
   return (
-    <div className="form-errors" role="alert" tabIndex={-1}>
+    <div className="form-errors notice notice-error" role="alert" tabIndex={-1}>
       {unplaced.map(([path, message]) => (
         <p key={path}>{message}</p>
       ))}

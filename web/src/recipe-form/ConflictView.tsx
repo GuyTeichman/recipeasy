@@ -47,11 +47,11 @@ export function ConflictView({
 }) {
   const headingId = useId();
   return (
-    <section className="conflict" aria-labelledby={headingId}>
+    <section aria-labelledby={headingId}>
       <h1 id={headingId} dir="auto">
         {title}
       </h1>
-      <p role="alert" className="conflict-intro">
+      <p role="alert" className="conflict-intro notice notice-warning">
         {intro}
       </p>
       {namesFailed && (
@@ -82,18 +82,18 @@ export function ConflictView({
         </ul>
       )}
       {error !== null && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {error}
         </p>
       )}
       <div className="conflict-actions">
-        <button type="button" className="primary" disabled={busy} onClick={onEditOnTop}>
+        <button type="button" className="button primary" disabled={busy} onClick={onEditOnTop}>
           Edit on top of the other version
         </button>
-        <button type="button" disabled={busy} onClick={onUseMine}>
+        <button className="button" type="button" disabled={busy} onClick={onUseMine}>
           {busy ? 'Saving…' : 'Save mine over it'}
         </button>
-        <button type="button" disabled={busy} onClick={onKeepServer}>
+        <button className="button" type="button" disabled={busy} onClick={onKeepServer}>
           Keep the other version
         </button>
       </div>
@@ -119,7 +119,7 @@ export function YourChangesNote({ changes }: { changes: FieldChange[] }) {
   const headingId = useId();
   if (changes.length === 0) return null;
   return (
-    <aside className="your-changes" aria-labelledby={headingId}>
+    <aside className="your-changes notice notice-warning" aria-labelledby={headingId}>
       <h2 id={headingId}>Your changes, to copy in</h2>
       <p className="muted">This form shows the other version. These are what you had changed:</p>
       <dl>

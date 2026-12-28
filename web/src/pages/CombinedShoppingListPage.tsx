@@ -217,7 +217,7 @@ export function CombinedShoppingListPage() {
   const unread = searchParams.getAll('r').length - chosen.length;
 
   return (
-    <article className="shopping-list combined">
+    <article className="shopping-list">
       <p className="back recipe-nav">
         <Link to="/">All recipes</Link>
         {/* Not while the list shown is the one before a refused change: it may not match the rows. */}
@@ -225,7 +225,7 @@ export function CombinedShoppingListPage() {
       </p>
       <h1>Shopping list</h1>
       {unread > 0 && (
-        <p role="status" className="inline-error no-print">
+        <p role="status" className="notice notice-error no-print">
           {unread === 1 ? 'One recipe' : `${unread} recipes`} in this address{' '}
           {unread === 1 ? 'was' : 'were'} left out: unreadable, or past the {MAX_CHOSEN} a list
           holds.
@@ -242,11 +242,7 @@ export function CombinedShoppingListPage() {
         needed={chosen.length === 0 || refused || (query.isError && list === undefined)}
         onToggle={setSettingsOpen}
       >
-        <section
-          className="controls chosen-recipes"
-          aria-label="Recipes on the list"
-          ref={chosenRecipes}
-        >
+        <section className="controls" aria-label="Recipes on the list" ref={chosenRecipes}>
           {chosen.length === 0 ? (
             <p className="muted">
               No recipes on the list yet. Add one here, or with &ldquo;Add to list&rdquo; on a
@@ -292,7 +288,7 @@ export function CombinedShoppingListPage() {
         </section>
       </ListSettings>
       {query.isError && (
-        <p role="alert" className="inline-error no-print">
+        <p role="alert" className="notice notice-error no-print">
           {failureText(
             query.error,
             labels ?? chosen.map((c) => titles.get(c.recipeId) ?? ''),
@@ -349,13 +345,13 @@ function LinkBanner({
       <div className="link-list-actions">
         <button
           type="button"
-          className="button-link primary"
+          className="button primary"
           ref={makeMine}
           onClick={() => onTake(false)}
         >
           Make it my list
         </button>
-        <button type="button" className="button-link" onClick={() => onTake(true)}>
+        <button type="button" className="button" onClick={() => onTake(true)}>
           Add to my list
         </button>
       </div>
@@ -396,7 +392,11 @@ function TakenNotice({
     if (added > 0 || !took.adding) undoable = isUndoable(took.taken, mine) ? took : null;
   }
   return (
-    <div className={text === '' ? 'taken-notice no-print' : 'taken-notice save-notice no-print'}>
+    <div
+      className={
+        text === '' ? 'taken-notice no-print' : 'taken-notice notice notice-warning no-print'
+      }
+    >
       {/* Always there, so that a screen reader hears it change. */}
       <p role="status">{text}</p>
       {undoable !== null && (
@@ -607,7 +607,7 @@ function ChosenRow({
         )}
         <button
           type="button"
-          className="button-link chosen-remove"
+          className="button chosen-remove"
           aria-label={`Remove ${name}`}
           onClick={onRemove}
         >
@@ -629,7 +629,7 @@ function ChosenRow({
                 Not loaded.{' '}
                 <button
                   type="button"
-                  className="button-link"
+                  className="button"
                   onClick={() => onChange({ ...chosen, scale: null })}
                 >
                   Reset to 1×

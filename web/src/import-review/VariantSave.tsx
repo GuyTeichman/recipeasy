@@ -125,13 +125,13 @@ function ProposalList({
                   <span className="sr-only">Was: </span>
                   <bdi>{row.before}</bdi>
                 </span>
-                <span className="now">
+                <span>
                   <span className="sr-only">Now: </span>
                   <bdi>{row.after}</bdi>
                 </span>
               </>
             ) : (
-              <span className={row.status === 'removed' ? 'was' : 'now'}>
+              <span className={row.status === 'removed' ? 'was' : undefined}>
                 <bdi>{row.after ?? row.before}</bdi>
               </span>
             )}
@@ -211,7 +211,7 @@ function LeftOut({
   const guesses = guessesIn(proposal) > 0;
   if (!problems && !guesses && dropped === 0 && notExpressed === null) return null;
   return (
-    <div className="left-out" role="note">
+    <div className="left-out notice notice-warning" role="note">
       {dropped > 0 && (
         <p>{droppedText(dropped)}: check the changes above, and pair it again if need be.</p>
       )}
@@ -380,14 +380,14 @@ export function SaveAsVariant({
         )}
       </fieldset>
       {proposal.error !== null && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           Could not work out its changes: {failureText(proposal.error)}
           {proposal.pairsRefused && (
             <>
               {' '}
               <button
                 type="button"
-                className="link-button"
+                className="button quiet"
                 onClick={() => {
                   update({ pairs: [], accepted: null });
                   document.getElementById(VARIANT_SAVE_ID)?.querySelector('summary')?.focus();
@@ -400,7 +400,7 @@ export function SaveAsVariant({
         </p>
       )}
       {proposal.unread && !proposal.working && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           This draft was changed elsewhere: reload to go on from it.
         </p>
       )}
@@ -449,11 +449,16 @@ export function SaveAsVariant({
               Press “Save draft” first: the variant is made from this draft as last saved.
             </p>
           )}
-          <button type="button" disabled={blocked || saving} onClick={() => void save()}>
+          <button
+            className="button primary"
+            type="button"
+            disabled={blocked || saving}
+            onClick={() => void save()}
+          >
             {saving ? 'Saving…' : 'Save as a variant'}
           </button>
           {failure && (
-            <p role="alert" className="inline-error">
+            <p role="alert" className="notice notice-error">
               {failure}
             </p>
           )}
