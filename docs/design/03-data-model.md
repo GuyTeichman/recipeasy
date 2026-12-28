@@ -141,5 +141,6 @@ one is none; it is at most 2,048 characters, as a recipe's source is (*Lengths o
 - *Not searched*, as a recipe's source is not.
 
 Patches target line and step ids, not positions, so reordering the base does not break them. The
-operations are stored as a JSON array with a patch format version (now 1); the exact format, its
-validation and its upgrade path are in [ADR-0003](../adr/0003-variant-patch-format.md).
+operations are stored as a JSON array with a patch format version (now 2, written as 1 when the patch uses nothing v2
+added); the exact format, its validation and its upgrade path are in [ADR-0003](../adr/0003-variant-patch-format.md)
+and, for v2, [ADR-0007](../adr/0007-patch-format-v2.md).

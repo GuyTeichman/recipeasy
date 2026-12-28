@@ -58,6 +58,14 @@ that line names.
   variant contain its own base. Saving is also refused if a recipe would contain itself through a variant
   a line chooses (what its patch adds or switches to).
 - Rescaling a line in a patch works like scaling: a range ("2–3 eggs") scales at both ends.
+- <a id="variant-details"></a>**A variant's own details** (patch format v2, #287, [ADR-0007](../adr/0007-patch-format-v2.md)).
+  Its `set_meta` may set its own description, notes and tin size, each replacing the base's whole text, or clear the
+  base's with null; one it leaves out is the base's. A detail it sets is a copy, by the cook's choice: it no longer
+  follows the base's later edits. Its page, its resolved recipe and search read them (a word only in the variant's
+  notes finds the variant, not the base). They have the recipe's caps, as a save rule, leaving alone a text the base
+  or the stored patch already has. A save stores the patch in the lowest format version that holds it, so a variant
+  using none of these is still format 1, readable by a Recipeasy from before v2. The variant editor and an import's
+  variant proposal do not set them yet (*Decided, not built yet*).
 
 **Stale patches**
 

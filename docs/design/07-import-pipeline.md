@@ -362,8 +362,8 @@ Every source is turned into the same draft format and nothing is saved until it 
 **Saving a draft as a variant** *(#275 backend and API; #290 the review page)*
 
 A draft that is a variant of another recipe (a card with a base and its variants, a page that is a known recipe with
-changes) can be saved as a variant of it rather than as a recipe of its own. Patch format v1 is used as it is
-(ADR-0003); there is no schema change.
+changes) can be saved as a variant of it rather than as a recipe of its own. The patch format is used as it is
+(ADR-0003, ADR-0007); there is no schema change.
 
 - <a id="variant-proposal"></a>**Proposal** (`POST /api/imports/{id}/variant-proposal`, `{base_recipe_id}` or
   `{base_import_id}`): a pure comparison (`domain/variant_proposal.py`) of the base with the draft as the review would
@@ -405,9 +405,9 @@ changes) can be saved as a variant of it rather than as a recipe of its own. Pat
   transaction, creates each tag (a name the draft has no tag of is a 422) and adds it. Which were asked for is kept on
   the device with the cook's other choices, not in the draft: on another device the tag is a problem again.
 - **Metadata.** The title is the variant's name. Work and total time, complexity, measured weight and servings (a pair)
-  are one `set_meta`, of the fields the draft gives and the base has otherwise. What v1 has no operation for (yield,
+  are one `set_meta`, of the fields the draft gives and the base has otherwise. What the proposal does not set (yield,
   extra yields, tin, description, notes, and a new order of lines or steps) is listed in `not_expressed`: the variant
-  keeps the base's.
+  keeps the base's. Patch format v2 can hold the details and yields (#287); the proposal sets them in a later PR.
 - **Changes only.** A model transcribes a variant beside its base as its changes only, so a draft with
   `variant_of_import` and not `variant_complete` is compared that way by default (`draft_holds: changes_only`): what it
   does not list is kept, a swap pairs by category only, a line it writes without a group takes its base line's, and a

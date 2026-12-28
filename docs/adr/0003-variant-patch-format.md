@@ -44,6 +44,10 @@ stored form is a compatibility contract that is hard to change once real variant
   v1 in place, not as v2: no variant had been released, so no stored v1 patch can mean anything
   else. Every earlier v1 operation parses and dumps unchanged. From the first release on, a new
   field is a new version, as below.
+  *(Note, 2026-12-28: format v2 (#287) lets `set_meta` set a variant's own description, notes, tin size and
+  yields; see [ADR-0007](0007-patch-format-v2.md). The table above stays the record of v1, which v2 holds unchanged:
+  `UPGRADES[1]` passes every v1 operation through, and a save still writes version 1 for a patch that uses nothing
+  new.)*
 - **A variant photo is not a patch operation (#176).** Format v1 cannot override the recipe photo, and
   still can't. The approved plan had `set_meta.photo`, but a variant pointing at a path it does not own
   would see that file swept as an orphan, or deleted with the recipe photo it shadows. So a variant's
