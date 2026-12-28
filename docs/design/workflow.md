@@ -1,17 +1,17 @@
 # Development workflow
 
 Work is tracked as GitHub issues and reaches `main` only through pull requests. `main` is
-protected by a ruleset: no direct or force pushes, no deletion, and the `test`, `secrets`,
-`web` and `e2e` CI checks, which run on every PR, must all pass before it can merge, on a branch up to date with `main`. So what
-lands was already tested, and `main` runs CI itself only when dependencies change. A fifth job, `update-scripts`, lints
-`scripts/` and runs both update scripts for real, on Linux and on Windows; the ruleset does not require it. The `test` and
+protected by a ruleset: no direct or force pushes, no deletion, and every CI check, which all run on every PR, must
+pass before it can merge, on a branch up to date with `main`. So what lands was already tested, and `main` runs CI itself
+only when dependencies change. The required checks are `test`, `test (windows)` (the backend suite and pyright as
+Windows, on `windows-latest`: file locks, backup and restore renames, paths), `secrets`, `web`, `e2e`, and
+`update-scripts (ubuntu-latest)` / `update-scripts (windows-latest)`, which lint `scripts/` and run both update scripts
+for real. Auto-merge waits for all of them. A new job is not protected until its check name is added to the ruleset
+(Settings → Rules). The `test` and
 `web` jobs also measure line coverage and show it per package in their job summary (#371): read it, it never fails a
 job. No approving
 review is required (solo maintainer); a clean-context agent review stands in for a second pair of eyes.
 Only the author merges.
-
-A sixth job, `test (windows)`, runs the backend test suite on `windows-latest` (file locks, backup and restore renames,
-paths), beside the Ubuntu `test` job; it is not required until it has run green (#372).
 
 ## How the backlog is organised
 
@@ -54,7 +54,7 @@ paths), beside the Ubuntu `test` job; it is not required until it has run green 
 7. **Review.** Immediately after opening the PR, run `/code-review` in a clean-context subagent,
    steered toward correctness, data safety/privacy, security and YAGNI. Report findings in chat
    (nothing is posted to GitHub), fix the real ones, and push.
-8. **Merge.** When all four CI jobs (`test`, `secrets`, `web`, `e2e`) are green the author merges (usually as a merge commit). The branch is deleted
+8. **Merge.** When every required CI check is green the author merges (usually as a merge commit). The branch is deleted
    automatically and the issue closes.
 
 ## Stacked PRs

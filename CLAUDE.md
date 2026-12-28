@@ -56,7 +56,7 @@ public, the author's recipes are not.
    (`issue-<N>-<slug>`), open a PR into `main` — or stacked on an open parent PR when the issue
    builds on it (preferred over waiting; see workflow.md) — and let the author merge. Claude never merges.
 3. **TDD for anything with real logic.** Red → green → refactor (use the `tdd` skill). New logic
-   ships with tests; the `test`, `secrets`, `web` and `e2e` CI checks must pass. A change that crosses a boundary (parser →
+   ships with tests; every CI check must pass (the ruleset on `main` requires all seven). A change that crosses a boundary (parser →
    draft → form → API → database) also needs each flow it touches covered by a golden-path test
    that runs the flow end to end — add or extend one if none covers it; unit tests of each piece
    alone are not enough (see *Testing habits*). Pure UI scaffolding with no logic, styling, copy,
@@ -145,9 +145,11 @@ CI (`.github/workflows/ci.yml`) runs `test` (every pre-commit hook except the tw
 pytest, the integration flows included), `secrets` (gitleaks over the PR's
 commits, plus the `forbid-private-data` check over every tracked file), `web` (format, lint,
 typecheck, Vitest, build, and a check that the generated API client matches the backend) and `e2e` (builds the web
-app, installs Chromium, runs `e2e/`) on every PR, and on `main` only when dependencies change. The ruleset on `main` requires
-all four, so GitHub blocks a merge until they pass. Two more run beside them, not required yet: `update-scripts` (both
-update scripts, on Linux and Windows) and `test (windows)` (pyright as Windows, then the backend suite on `windows-latest`, #372, #531). `.env` and the data dir are resolved from the repo root, whatever the cwd.
+app, installs Chromium, runs `e2e/`) on every PR, and on `main` only when dependencies change. Beside them run
+`update-scripts` (both update scripts, on Linux and Windows) and `test (windows)` (pyright as Windows, then the backend
+suite on `windows-latest`, #372, #531). The ruleset on `main` requires all seven checks (`test`, `test (windows)`,
+`secrets`, `web`, `e2e` and both `update-scripts`), so GitHub, auto-merge included, blocks a merge until every one
+passes. A new CI job is not protected until its check name is added to the ruleset. `.env` and the data dir are resolved from the repo root, whatever the cwd.
 
 ## Style
 
