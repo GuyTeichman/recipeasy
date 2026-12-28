@@ -10,11 +10,15 @@ import sqlite3
 import time
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING
 
 from recipeasy.config import Settings
-from recipeasy.domain.extractor import ExtractionFailedError, Extractor, Provider
+from recipeasy.domain.extractor import ExtractionFailedError, Extractor, LocalExtractor, Provider
 from recipeasy.repositories import settings as settings_repo
 from recipeasy.services.model_extraction import build_extractor
+
+if TYPE_CHECKING:  # only for its type, in `_look`
+    from recipeasy.providers.anthropic import AnthropicExtractor
 
 # How long what was found of a reader holds: opening several imports in a row asks once.
 CHECK_HOLDS_S = 30.0
@@ -157,9 +161,11 @@ class Readers:
             assert extractor is not None  # noqa: S101 - `all` returned already when off
             if provider == 'anthropic':
                 # The Anthropic reader's own check, which the Extractor protocol does not declare.
-                extractor.ready()  # pyright: ignore[reportAttributeAccessIssue]
+                claude: AnthropicExtractor = extractor  # pyright: ignore[reportAssignmentType] - built for 'anthropic'
+                claude.ready()
                 return reader
-            installed = extractor.installed()  # type: ignore[attr-defined]
+            local: LocalExtractor = extractor  # pyright: ignore[reportAssignmentType] - built for 'ollama', on this PC
+            installed = local.installed()
         except ExtractionFailedError as exc:
             return replace(reader, problem=str(exc))
         image, text = self.models(conn)

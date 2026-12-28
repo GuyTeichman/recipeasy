@@ -29,7 +29,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
-from typing import Any, BinaryIO
+from typing import Any, BinaryIO, cast
 
 from recipeasy import db, photos, starter_tags
 from recipeasy.domain import export_format
@@ -37,7 +37,7 @@ from recipeasy.domain.catalogue import Ingredient, IngredientCategory, ItemSize,
 from recipeasy.domain.errors import ConflictError, InvalidFieldError
 from recipeasy.domain.export_format import ExportDocument, LineDoc, RecipeDoc, VariantDoc, invalid
 from recipeasy.domain.names import name_key
-from recipeasy.domain.patch import AddLine, ReplaceLine, parse_operations, prepare_line_body, version_needed
+from recipeasy.domain.patch import AddLine, Operation, ReplaceLine, parse_operations, prepare_line_body, version_needed
 from recipeasy.domain.recipe import (
     ExtraYield,
     IngredientLine,
@@ -294,11 +294,13 @@ def _own_tags(conn: sqlite3.Connection) -> int:
 def _open(file: BinaryIO) -> zipfile.ZipFile:
     """The zip, refused if it is none or lists more entries than any export holds (before its directory is read)."""
     try:
-        # zipfile's own reader of the end record, private and so not in its stubs (reportAttributeAccessIssue).
-        end = zipfile._EndRecData(file)  # pyright: ignore[reportAttributeAccessIssue]
-        if end is not None and end[zipfile._ECD_ENTRIES_TOTAL] > MAX_ENTRIES:  # pyright: ignore[reportAttributeAccessIssue]
+        # zipfile's own reader of the end record and its field indexes, private and so not in its stubs
+        # (reportAttributeAccessIssue), which leaves their types unknown too (reportUnknownMemberType, and
+        # reportUnknownVariableType for what it reads). It gives a list of the record's fields, or None.
+        end = zipfile._EndRecData(file)  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType, reportUnknownVariableType]
+        if end is not None and end[zipfile._ECD_ENTRIES_TOTAL] > MAX_ENTRIES:  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
             raise ImportTooLargeError(f'the file lists more than {MAX_ENTRIES:,} entries; no export holds that many')
-        if end is not None and end[zipfile._ECD_SIZE] > MAX_DIRECTORY_BYTES:  # pyright: ignore[reportAttributeAccessIssue]
+        if end is not None and end[zipfile._ECD_SIZE] > MAX_DIRECTORY_BYTES:  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
             raise ImportTooLargeError(f'the zip directory is larger than {MAX_DIRECTORY_BYTES:,} bytes')
         file.seek(0)
         archive = zipfile.ZipFile(file)
@@ -385,7 +387,8 @@ class _Plan:
 
     document: ExportDocument
     recipes: tuple[Recipe, ...]
-    variants: tuple[tuple[Variant, int, list | None], ...]  # (variant, format version stored, operations kept as is)
+    # (variant, format version stored, operations kept as is)
+    variants: tuple[tuple[Variant, int, list[object] | None], ...]
 
     @classmethod
     def of(cls, document: ExportDocument) -> '_Plan':
@@ -522,7 +525,7 @@ def _line(doc: LineDoc, yield_units: dict[str, str | None]) -> IngredientLine:
 
 def _variant(
     doc: VariantDoc, loc: tuple[str | int, ...], yield_units: dict[str, str | None]
-) -> tuple[Variant, int, list | None]:
+) -> tuple[Variant, int, list[object] | None]:
     """The variant, its patch read and upgraded, and each line body checked and normalised, as a save does.
 
     A patch this Recipeasy cannot read (written by a newer one, or damaged) is kept as stored, with its format
@@ -544,7 +547,7 @@ def _variant(
         if (at := _infinite(doc.operations)) is not None:
             raise invalid((*loc, 'operations', *at), 'the number is too large; it must be finite') from None
         return variant, doc.format_version, list(doc.operations)
-    prepared = []
+    prepared: list[Operation] = []
     for index, op in enumerate(operations):
         if isinstance(op, AddLine | ReplaceLine):
             body = op.line
@@ -570,7 +573,14 @@ def _infinite(document: Any) -> tuple[str | int, ...] | None:
         at, value = stack.pop()
         if isinstance(value, float) and not math.isfinite(value):
             return at
-        children = value.items() if isinstance(value, dict) else enumerate(value) if isinstance(value, list) else ()
+        # Parsed JSON: an object's keys are strings, and what each value is the loop finds out.
+        children = (
+            cast(dict[str, Any], value).items()
+            if isinstance(value, dict)
+            else enumerate(cast(list[Any], value))
+            if isinstance(value, list)
+            else ()
+        )
         stack.extend(((*at, key), child) for key, child in reversed(list(children)))
     return None
 

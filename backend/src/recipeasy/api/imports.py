@@ -729,6 +729,35 @@ def get_import_text(conn: Connection, data_dir: DataDir, job_id: str) -> PlainTe
     return PlainTextResponse(draft_schema.clean_text(text[:MAX_TEXT_SHOWN]), headers=headers)
 
 
+class ArticleIntroductionOut(BaseModel):
+    """What an imported page offers as the recipe's description (#311): its article's introduction, and the recipe
+    data's own description to go back to."""
+
+    introduction: str | None = Field(
+        description="The article's introduction as plain text, its paragraphs parted by a blank line; never applied "
+        'by itself. Null for an original that is no page, or a page with none'
+    )
+    description: str | None = Field(
+        description="The page's recipe data's own description, as the import first read it, whatever the draft holds "
+        'now. Null for an original that is no page, or recipe data with none'
+    )
+
+
+@router.get('/{job_id}/introduction', dependencies=[Owner], responses=NOT_FOUND)
+def get_import_introduction(conn: Connection, data_dir: DataDir, job_id: str) -> ArticleIntroductionOut:
+    """Read an imported page's article introduction and its recipe data's description from its stored original; 404
+    if the original is gone.
+
+    Read again on each request, never stored, so the review can offer either whatever the saved draft holds.
+    """
+    job = imports_repo.get_job(conn, job_id)
+    try:
+        choice = import_capture.description_choice(job, data_dir)
+    except FileNotFoundError:
+        raise NotFoundError(f'the original of import {job_id} is missing') from None
+    return ArticleIntroductionOut(introduction=choice.introduction, description=choice.description)
+
+
 @router.put(
     '/{job_id}/draft', dependencies=[Owner], responses=NOT_FOUND | IMPORT_CONFLICT, max_body_size=_MAX_DRAFT_BODY
 )

@@ -1,5 +1,7 @@
 """Import a page → review → edit an amount → accept a step's inputs → save → the recipe page shows both (#222, #484).
 
+The cook also takes the article's introduction for the description, over the recipe data's own (#311).
+
 On the way the amount is saved as a draft, read back after a reload, and a slip after it discarded (#485).
 
 The flow behind #222: the parser, the review form and the read endpoint each passed their own tests while an edited
@@ -16,6 +18,11 @@ from import_review import edit_line, line
 from recipe_page import set_units
 
 ID = '[0-9a-f-]{36}'
+# The article's introduction on the page, its two paragraphs.
+INTRO_FIRST = (
+    'This shortcake began as a way to use up a bag of ground almonds, and has been on our table every Sunday since.'
+)
+INTRO_SECOND = 'It keeps for four days in a tin, and the almond flavour deepens by the second.'
 
 
 def test_an_amount_edited_in_review_is_the_amount_the_recipe_page_shows(page: Page, server):
@@ -27,6 +34,13 @@ def test_an_amount_edited_in_review_is_the_amount_the_recipe_page_shows(page: Pa
     page.wait_for_url(re.compile(rf'/imports/{ID}$'))
     expect(line(page, 1)).to_contain_text('225 g')
     expect(line(page, 3)).to_contain_text('250 g')
+    # The recipe data's description, with the article's introduction offered beside it: its byline and
+    # newsletter prompt left out. Taken, it is the description, and the data's is offered back.
+    description = page.get_by_label('Description')
+    expect(description).to_have_value('A buttery almond shortcake.')
+    page.get_by_role('button', name='Use the article’s introduction').click()
+    expect(description).to_have_value(f'{INTRO_FIRST}\n\n{INTRO_SECOND}')
+    expect(page.get_by_role('button', name='Use the recipe data’s description')).to_be_visible()
     butter = edit_line(page, 1)
     expect(butter.get_by_label('Amount')).to_have_value('225 g')
     # The cook reads 240 g of butter on the page, not 225 g: an amount no other line has.
@@ -61,6 +75,9 @@ def test_an_amount_edited_in_review_is_the_amount_the_recipe_page_shows(page: Pa
     page.keyboard.press('Escape')
     page.reload()
     expect(edit_line(page, 1).get_by_label('Amount')).to_have_value('240 g')
+    # The draft now holds the introduction; the recipe data's description is still offered back (#311).
+    expect(description).to_have_value(f'{INTRO_FIRST}\n\n{INTRO_SECOND}')
+    expect(page.get_by_role('button', name='Use the recipe data’s description')).to_be_visible()
 
     # A slip after it, discarded once confirmed: the form is the draft as saved again.
     line(page, 1).get_by_label('Amount').fill('2400 g')
@@ -70,6 +87,7 @@ def test_an_amount_edited_in_review_is_the_amount_the_recipe_page_shows(page: Pa
     more.click()
     discard.click()
     expect(page.get_by_label('Title')).to_have_value('Invented almond shortcake')
+    expect(description).to_have_value(f'{INTRO_FIRST}\n\n{INTRO_SECOND}')
     expect(edit_line(page, 1).get_by_label('Amount')).to_have_value('240 g')
     more.click()
     expect(discard).to_have_attribute('aria-disabled', 'true')
@@ -80,6 +98,7 @@ def test_an_amount_edited_in_review_is_the_amount_the_recipe_page_shows(page: Pa
     # The recipe page: 240 g butter, the eggs and flour as read.
     page.wait_for_url(re.compile(rf'/recipes/{ID}(\?.*)?$'))
     expect(page.get_by_role('heading', level=1)).to_have_text('Invented almond shortcake')
+    expect(page.locator('p.description')).to_have_text(f'{INTRO_FIRST}\n\n{INTRO_SECOND}')
     set_units(page, 'As entered')
     lines = page.locator('section.ingredients li.line')
     expect(lines).to_have_count(3)
@@ -90,6 +109,7 @@ def test_an_amount_edited_in_review_is_the_amount_the_recipe_page_shows(page: Pa
     # And the server stored what the page shows: 240 g, read from the typed text.
     recipe_id = page.url.rsplit('/', 1)[-1].split('?')[0]
     stored = server.api.get(f'/api/recipes/{recipe_id}').json()
+    assert stored['description'] == f'{INTRO_FIRST}\n\n{INTRO_SECOND}'
     assert [(line['quantity_text'], line['quantity'], line['unit']) for line in stored['lines']] == [
         ('240 g', 240, 'g'),
         ('3', 3, None),

@@ -5637,6 +5637,59 @@
         }
       }
     },
+    "/api/imports/{job_id}/introduction": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Get Import Introduction",
+        "description": "Read an imported page's article introduction and its recipe data's description from its stored original; 404\nif the original is gone.\n\nRead again on each request, never stored, so the review can offer either whatever the saved draft holds.",
+        "operationId": "get_import_introduction",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArticleIntroductionOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/imports/{job_id}/draft": {
       "put": {
         "tags": [
@@ -7854,6 +7907,41 @@
         ],
         "title": "AddTag",
         "description": "Add a manual tag to the variant (a no-op when the base already has it)."
+      },
+      "ArticleIntroductionOut": {
+        "properties": {
+          "introduction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Introduction",
+            "description": "The article's introduction as plain text, its paragraphs parted by a blank line; never applied by itself. Null for an original that is no page, or a page with none"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description",
+            "description": "The page's recipe data's own description, as the import first read it, whatever the draft holds now. Null for an original that is no page, or recipe data with none"
+          }
+        },
+        "type": "object",
+        "required": [
+          "introduction",
+          "description"
+        ],
+        "title": "ArticleIntroductionOut",
+        "description": "What an imported page offers as the recipe's description (#311): its article's introduction, and the recipe\ndata's own description to go back to."
       },
       "AssumedView": {
         "properties": {
