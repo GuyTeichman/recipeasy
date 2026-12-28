@@ -39,8 +39,12 @@ export function ImportNewIngredientsPage() {
     }
     return <p role="status">Loading…</p>;
   }
-  // Not saved yet (or saved as no recipe): the review is where it is.
-  if (recipeId === null) return <Navigate to={`/imports/${importId}`} replace />;
+  // Not saved yet (or saved as no recipe): the review is where it is. Come to from the review, the
+  // import cached is the one in review, until it is asked for again.
+  if (recipeId === null) {
+    if (job.isFetching) return <p role="status">Loading…</p>;
+    return <Navigate to={`/imports/${importId}`} replace />;
+  }
   const toRecipe = <Navigate to={`/recipes/${recipeId}`} replace state={savedState ?? undefined} />;
   if (listed === null) {
     // Told nothing, the recipe: it is saved, and the step is optional.

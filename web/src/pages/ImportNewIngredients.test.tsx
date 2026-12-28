@@ -8,7 +8,7 @@ import type {
   RecipeOut,
 } from '../api/generated/recipeasy.schemas';
 import { importJob, recipeOut } from '../test/builders';
-import { type Call, fakeApi, type Routes } from '../test/fakeApi';
+import { type Answer, type Call, fakeApi, type Routes } from '../test/fakeApi';
 import { renderApp } from '../test/render';
 import { UNITS } from '../test/units';
 
@@ -358,10 +358,29 @@ function reviewRoutes(extra: Routes): Routes {
 
 describe('Save recipe in the review', () => {
   it('goes on to the step when the server lists an ingredient needing details', async () => {
-    fakeApi({ ...stepRoutes([PASTE]), ...reviewRoutes({}) });
+    let saved = false;
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    fakeApi({
+      ...stepRoutes([PASTE]),
+      ...reviewRoutes({
+        'POST /api/imports/j1/save': () => {
+          saved = true;
+          return [201, { id: 'r-new', warnings: [] }];
+        },
+      }),
+      // Once saved, the import is told as saved only when the test lets it.
+      'GET /api/imports/j1': () =>
+        saved ? answered.then(() => [200, SAVED_JOB] as Answer) : [200, reviewJob()],
+    });
     const { router } = renderApp('/imports/j1');
     fireEvent.click(await screen.findByRole('button', { name: 'Save recipe' }));
+    // The import cached is still the one in review: the step asks again rather than send it back.
     await waitFor(() => expect(router.state.location.pathname).toBe('/imports/j1/new-ingredients'));
+    expect(await screen.findByText('Loading…')).toBeInTheDocument();
+    answer();
+    expect(await screen.findByRole('listitem', { name: /^Test zorble paste/ })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/imports/j1/new-ingredients');
   });
 
   it('goes straight to the recipe when none needs details, or the server cannot say', async () => {
