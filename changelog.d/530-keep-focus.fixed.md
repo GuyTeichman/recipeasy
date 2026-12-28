@@ -1,0 +1,1 @@
+- On the shopping list, choosing another variant for a recipe keeps the keyboard on its Variant select, and removing a recipe moves it to the next Remove button (or the one before, or "Add a recipe" once none are left) instead of dropping it to the top of the page (#530).

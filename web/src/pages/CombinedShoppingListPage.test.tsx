@@ -67,7 +67,12 @@ function listFor(body: CombinedShoppingListIn) {
   };
 }
 
-function api(answer: (body: CombinedShoppingListIn) => Answer = (body) => [200, listFor(body)]) {
+function api(
+  answer: (body: CombinedShoppingListIn) => Answer | Promise<Answer> = (body) => [
+    200,
+    listFor(body),
+  ],
+) {
   return fakeApi({
     'GET /api/recipes': () => [200, RECIPES],
     [`GET /api/recipes/${CAKE}/variants`]: () => [200, []],
@@ -92,6 +97,9 @@ const tick = (name: string) => screen.getByRole('checkbox', { name: new RegExp(`
 const row = (name: string) => tick(name).closest('label')!;
 const settings = () => screen.getByText('Recipes, scales and units').closest('details')!;
 const left = () => screen.getByText(/left to buy/).textContent;
+/** The very same elements, not ones drawn in their place. */
+const theSame = (now: HTMLElement[], before: (HTMLElement | undefined)[]) =>
+  now.length === before.length && now.every((element, i) => element === before[i]);
 
 /** The invented list with its butter scaled: 475 g at 1, and as much needed. */
 function butterAt(factor: number) {
@@ -469,6 +477,143 @@ describe('shopping list across several recipes', () => {
     expect(await screen.findByRole('status')).toHaveTextContent(
       'One recipe in this address was left out',
     );
+  });
+
+  it('leaves the keyboard where the cook put it while the list loads (#530)', async () => {
+    // Held open, as on a slow connection, until the cook has the keyboard somewhere.
+    let release = () => {};
+    api(
+      (body) => new Promise<Answer>((resolve) => (release = () => resolve([200, listFor(body)]))),
+    );
+    renderApp(`/shopping-list?r=${CAKE}&r=${COOKIES}`);
+    expect(await screen.findByText('Loading shopping list…')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Recipes, scales and units'));
+    const select = await screen.findByRole('combobox', { name: 'Variant of Sample cookies' });
+    select.focus();
+
+    await act(async () => release());
+    expect(await screen.findByText(/left to buy/)).toBeInTheDocument();
+    expect(document.activeElement).toBe(select);
+  });
+
+  it('leaves the keyboard on the next Remove, else the one before, else Add, as rows go (#530)', async () => {
+    api();
+    renderApp(`/shopping-list?r=${CAKE}&r=${COOKIES}&r=${TART}`);
+    expect(await screen.findByText(/left to buy/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Recipes, scales and units'));
+    const rows = within(screen.getByRole('region', { name: 'Recipes on the list' }));
+    const remove = (name: string) => rows.getByRole('button', { name: `Remove ${name}` });
+    await waitFor(() => expect(remove('Sample cookies')).toBeInTheDocument());
+    const [, cookies, tart] = rows.getAllByRole('listitem');
+
+    // The first of three: on to the next, which is the row it was, not one drawn in its place.
+    remove('Sample cake').focus();
+    fireEvent.click(remove('Sample cake'));
+    await waitFor(() => expect(rows.getAllByRole('listitem')).toHaveLength(2));
+    expect(theSame(rows.getAllByRole('listitem'), [cookies, tart])).toBe(true);
+    expect(document.activeElement).toBe(remove('Sample cookies'));
+
+    // The last: back to the one before it.
+    fireEvent.click(remove('Sample tart'));
+    await waitFor(() => expect(rows.getAllByRole('listitem')).toHaveLength(1));
+    expect(theSame(rows.getAllByRole('listitem'), [cookies])).toBe(true);
+    expect(document.activeElement).toBe(remove('Sample cookies'));
+
+    // The only one: to adding another.
+    fireEvent.click(remove('Sample cookies'));
+    await waitFor(() => expect(rows.queryAllByRole('listitem')).toHaveLength(0));
+    expect(document.activeElement).toBe(rows.getByRole('combobox', { name: 'Add a recipe' }));
+  });
+
+  it('keeps the other copy of a recipe as it was when one copy is removed (#530)', async () => {
+    const calls = api();
+    renderApp(`/shopping-list?r=${CAKE}_x2&r=${CAKE}&r=${TART}`);
+    expect(await screen.findByText(/left to buy/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Recipes, scales and units'));
+    const rows = within(screen.getByRole('region', { name: 'Recipes on the list' }));
+    await waitFor(() => expect(rows.getAllByRole('listitem')).toHaveLength(3));
+    const [doubled, once, tart] = rows.getAllByRole('listitem');
+
+    fireEvent.click(within(doubled!).getByRole('button', { name: /^Remove / }));
+    await waitFor(() =>
+      expect(asked(calls).at(-1)!.recipes).toEqual([
+        { recipe_id: CAKE, variant_id: null },
+        { recipe_id: TART, variant_id: null },
+      ]),
+    );
+    expect(theSame(rows.getAllByRole('listitem'), [once, tart])).toBe(true);
+    expect(document.activeElement).toBe(within(once!).getByRole('button', { name: /^Remove / }));
+  });
+
+  describe('going Back after removing a copy of a recipe listed more than once (#530)', () => {
+    const removeIn = (row: HTMLElement) => within(row).getByRole('button', { name: /^Remove / });
+
+    it('keeps the rows that stayed, and the keyboard on the one it was on', async () => {
+      api();
+      const { router } = renderApp(`/shopping-list?r=${CAKE}_x2&r=${CAKE}&r=${TART}&r=${CAKE}`);
+      expect(await screen.findByText(/left to buy/)).toBeInTheDocument();
+      fireEvent.click(screen.getByText('Recipes, scales and units'));
+      const rows = within(screen.getByRole('region', { name: 'Recipes on the list' }));
+      await waitFor(() => expect(rows.getAllByRole('listitem')).toHaveLength(4));
+      const [doubled, , tart, last] = rows.getAllByRole('listitem');
+
+      fireEvent.click(removeIn(rows.getAllByRole('listitem')[1]!));
+      await waitFor(() => expect(rows.getAllByRole('listitem')).toHaveLength(3));
+      expect(document.activeElement).toBe(removeIn(tart!));
+
+      await act(() => router.navigate(-1));
+      await waitFor(() => expect(rows.getAllByRole('listitem')).toHaveLength(4));
+      const back = rows.getAllByRole('listitem');
+      // The plain cake comes back as a row of its own, between rows that never moved.
+      expect(theSame([back[0]!, back[2]!, back[3]!], [doubled, tart, last])).toBe(true);
+      expect(document.activeElement).toBe(removeIn(tart!));
+    });
+
+    it("gives the copy that comes back its own scale, not the other copy's", async () => {
+      api();
+      const { router } = renderApp(`/shopping-list?r=${CAKE}_x2&r=${CAKE}`);
+      expect(await screen.findByText(/left to buy/)).toBeInTheDocument();
+      fireEvent.click(screen.getByText('Recipes, scales and units'));
+      const rows = within(screen.getByRole('region', { name: 'Recipes on the list' }));
+      await waitFor(() => expect(rows.getAllByRole('listitem')).toHaveLength(2));
+      const [, plain] = rows.getAllByRole('listitem');
+
+      fireEvent.click(removeIn(rows.getAllByRole('listitem')[0]!));
+      await waitFor(() => expect(rows.getAllByRole('listitem')).toHaveLength(1));
+      await act(() => router.navigate(-1));
+      await waitFor(() => expect(rows.getAllByRole('listitem')).toHaveLength(2));
+      const [doubled, again] = rows.getAllByRole('listitem');
+      expect(again).toBe(plain);
+      for (const summary of rows.getAllByText(/^Scale: /)) fireEvent.click(summary);
+      await waitFor(() =>
+        expect(within(doubled!).getByRole('textbox', { name: 'Factor' })).toHaveValue('2'),
+      );
+      expect(within(again!).getByRole('textbox', { name: 'Factor' })).toHaveValue('1');
+    });
+  });
+
+  it('keeps the keyboard on the variant chosen, and leaves it alone when nothing has it (#530)', async () => {
+    const calls = api();
+    renderApp(`/shopping-list?r=${CAKE}&r=${COOKIES}`);
+    expect(await screen.findByText(/left to buy/)).toBeInTheDocument();
+    // Nobody has put the keyboard anywhere on a page opened first: it stays where the browser has it.
+    expect(document.activeElement).toBe(document.body);
+
+    fireEvent.click(screen.getByText('Recipes, scales and units'));
+    const select = await screen.findByRole('combobox', { name: 'Variant of Sample cookies' });
+    select.focus();
+    fireEvent.change(select, { target: { value: VEGAN } });
+    await waitFor(() =>
+      expect(asked(calls).at(-1)!.recipes).toEqual([
+        { recipe_id: CAKE, variant_id: null },
+        { recipe_id: COOKIES, variant_id: VEGAN },
+      ]),
+    );
+    await waitFor(() => expect(screen.getAllByText('Scale: 1×')).toHaveLength(2));
+    // The same control, not one drawn in its place: the cook's next Tab carries on from it.
+    expect(select).toBeInTheDocument();
+    expect(document.activeElement).toBe(select);
+    expect(select).toHaveValue(VEGAN);
   });
 });
 
