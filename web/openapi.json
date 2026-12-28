@@ -8459,14 +8459,8 @@
             "title": "Tin Size"
           },
           "main_yield": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/YieldWas"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/YieldWas",
+            "title": "Main Yield"
           },
           "extra_yields": {
             "items": {
@@ -16554,7 +16548,7 @@
                   "$ref": "#/components/schemas/RemoveTag"
                 },
                 {
-                  "$ref": "#/components/schemas/SetMeta"
+                  "$ref": "#/components/schemas/SetMetaIn"
                 }
               ],
               "discriminator": {
@@ -16569,7 +16563,7 @@
                   "replace_line": "#/components/schemas/ReplaceLine",
                   "replace_step": "#/components/schemas/ReplaceStepIn",
                   "rescale_line": "#/components/schemas/RescaleLine",
-                  "set_meta": "#/components/schemas/SetMeta",
+                  "set_meta": "#/components/schemas/SetMetaIn",
                   "switch_sub_variant": "#/components/schemas/SwitchSubVariant"
                 }
               }
@@ -16665,7 +16659,7 @@
                       "$ref": "#/components/schemas/RemoveTag"
                     },
                     {
-                      "$ref": "#/components/schemas/SetMeta"
+                      "$ref": "#/components/schemas/SetMetaIn"
                     }
                   ],
                   "discriminator": {
@@ -16680,7 +16674,7 @@
                       "replace_line": "#/components/schemas/ReplaceLine",
                       "replace_step": "#/components/schemas/ReplaceStepIn",
                       "rescale_line": "#/components/schemas/RescaleLine",
-                      "set_meta": "#/components/schemas/SetMeta",
+                      "set_meta": "#/components/schemas/SetMetaIn",
                       "switch_sub_variant": "#/components/schemas/SwitchSubVariant"
                     }
                   }
@@ -17256,14 +17250,8 @@
             "default": []
           },
           "base_was": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/BaseWas"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "$ref": "#/components/schemas/BaseWas",
+            "title": "Base Was",
             "description": "What the base said of each own detail this set_meta sets, when the variant set it: written by the server on save; a value a client sends is ignored"
           }
         },
@@ -17274,6 +17262,180 @@
         ],
         "title": "SetMeta",
         "description": "Override the given metadata fields; one given as null clears it. Fields left out keep the base's value.\n\nServings are set as a pair: `servings_low` and `servings_high` both given (high null for one\nnumber, both null to clear), so a variant's range is never half its own and half its base's.\nNo photo: a variant's own photo is a column of its row, outside the patch (#176, ADR-0003).\nThe description, notes and tin size (v2, ADR-0007) replace the base's whole text; none is blank. Their\nlength caps are save rules (`recipe_checks.check_patch_texts`), not the format's, so a later cap never makes a\nstored patch unreadable.\n\nThe main yield (v2) is a group, as the servings are: `yield_quantity`, `yield_unit` and `yield_label` all given,\na quantity and unit with the label null, a label with the other two null, or all three null. `extra_yields`\nreplaces the base's whole list ([] for none) and is given whenever the main yield is, so a new batch never keeps\nextra yields that described the base's (#257); given alone, it keeps the base's main yield. The recipe's other\nyield rules are checked on save against the variant as resolved (`recipe.validate_yields`).\n\n`base_was` (v2, #287 Q4) records, for each own detail this operation sets, what the base said then; it is no\noverride and changes nothing the variant resolves to (see `BaseWas`)."
+      },
+      "SetMetaIn": {
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "set_meta",
+            "title": "Op"
+          },
+          "work_time_s": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 31622400.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Time S"
+          },
+          "total_time_s": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 31622400.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Time S"
+          },
+          "complexity": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Complexity"
+          },
+          "servings_low": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Servings Low"
+          },
+          "servings_high": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Servings High"
+          },
+          "measured_weight_g": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured Weight G"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "tin_size": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tin Size"
+          },
+          "yield_quantity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yield Quantity"
+          },
+          "yield_unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yield Unit"
+          },
+          "yield_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yield Label"
+          },
+          "extra_yields": {
+            "items": {
+              "$ref": "#/components/schemas/ExtraYieldBody"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "title": "Extra Yields",
+            "default": []
+          },
+          "base_was": {
+            "$ref": "#/components/schemas/BaseWas",
+            "title": "Base Was",
+            "description": "What the base said of each own detail this set_meta sets, when the variant set it: written by the server on save; a value a client sends is ignored"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "op"
+        ],
+        "title": "SetMetaIn",
+        "description": "A set_meta as sent: `base_was` is the server's own record (#287 Q4), so one a client sends is dropped unread.\n\nDropped before validation, so a stale or malformed copy (one sent back with a detail it records since taken out of\nthe operation) is never refused; the save writes the record itself (`patch.record_base_was`)."
       },
       "ShareView": {
         "properties": {
@@ -20059,7 +20221,7 @@
                   "$ref": "#/components/schemas/RemoveTag"
                 },
                 {
-                  "$ref": "#/components/schemas/SetMeta"
+                  "$ref": "#/components/schemas/SetMetaIn"
                 }
               ],
               "discriminator": {
@@ -20074,7 +20236,7 @@
                   "replace_line": "#/components/schemas/ReplaceLine",
                   "replace_step": "#/components/schemas/ReplaceStepIn",
                   "rescale_line": "#/components/schemas/RescaleLine",
-                  "set_meta": "#/components/schemas/SetMeta",
+                  "set_meta": "#/components/schemas/SetMetaIn",
                   "switch_sub_variant": "#/components/schemas/SwitchSubVariant"
                 }
               }
@@ -20706,7 +20868,7 @@
                   "$ref": "#/components/schemas/RemoveTag"
                 },
                 {
-                  "$ref": "#/components/schemas/SetMeta"
+                  "$ref": "#/components/schemas/SetMetaIn"
                 }
               ],
               "discriminator": {
@@ -20721,7 +20883,7 @@
                   "replace_line": "#/components/schemas/ReplaceLine",
                   "replace_step": "#/components/schemas/ReplaceStepIn",
                   "rescale_line": "#/components/schemas/RescaleLine",
-                  "set_meta": "#/components/schemas/SetMeta",
+                  "set_meta": "#/components/schemas/SetMetaIn",
                   "switch_sub_variant": "#/components/schemas/SwitchSubVariant"
                 }
               }
@@ -21295,7 +21457,7 @@
                       "$ref": "#/components/schemas/RemoveTag"
                     },
                     {
-                      "$ref": "#/components/schemas/SetMeta"
+                      "$ref": "#/components/schemas/SetMetaIn"
                     }
                   ],
                   "discriminator": {
@@ -21310,7 +21472,7 @@
                       "replace_line": "#/components/schemas/ReplaceLine",
                       "replace_step": "#/components/schemas/ReplaceStepIn",
                       "rescale_line": "#/components/schemas/RescaleLine",
-                      "set_meta": "#/components/schemas/SetMeta",
+                      "set_meta": "#/components/schemas/SetMetaIn",
                       "switch_sub_variant": "#/components/schemas/SwitchSubVariant"
                     }
                   }

@@ -436,6 +436,10 @@ def test_a_base_edit_of_a_detail_the_variant_set_warns_until_the_cook_keeps_thei
     put(client, cupcakes, {'name': 'Cupcakes', 'operations': [CUPCAKE_META | {'complexity': 2}]})
     put(client, cupcakes, {'name': 'Cupcake batch', 'operations': get(client, cupcakes)['operations']})
     assert get(client, f'{cupcakes}/view')['base_changes'] == warned
+    # A malformed base_was from a client is dropped unread, never refused: the server's record stands.
+    bogus = CUPCAKE_META | {'complexity': 2, 'base_was': {'notes': 5, 'servings': 4}}
+    put(client, cupcakes, {'name': 'Cupcake batch', 'operations': [bogus]})
+    assert get(client, f'{cupcakes}/view')['base_changes'] == warned
     assert stored(data_dir, sponge['cupcakes']['id']) == (
         2,
         [CUPCAKE_META | {'complexity': 2, 'base_was': BASE_WAS}],
@@ -447,6 +451,13 @@ def test_a_base_edit_of_a_detail_the_variant_set_warns_until_the_cook_keeps_thei
     with TestClient(create_app(data_dir=fresh_dir)) as fresh:
         ok(fresh.post('/api/export/import', files={'file': ('export.zip', exported, 'application/zip')}), 201)
         assert get(fresh, f'{cupcakes}/view')['base_changes'] == warned
+
+    # Rewording its own notes is not seeing the base's change: the warning stays, what the base said then unchanged.
+    reworded = CUPCAKE_META | {'complexity': 2, 'notes': 'Bake 20 minutes; cool on a wire rack.'}
+    put(client, cupcakes, {'name': 'Cupcake batch', 'operations': [reworded]})
+    assert get(client, f'{cupcakes}/view')['base_changes'] == warned
+    put(client, cupcakes, {'name': 'Cupcake batch', 'operations': [CUPCAKE_META | {'complexity': 2}]})
+    assert get(client, f'{cupcakes}/view')['base_changes'] == warned
 
     # "Keep mine": a detail the variant does not set is refused; the notes' warning is cleared, base_was refreshed.
     refused = post(client, f'{cupcakes}/keep-own', {'details': ['main_yield']}, status=422)
@@ -474,10 +485,20 @@ def test_a_base_edit_of_a_detail_the_variant_set_warns_until_the_cook_keeps_thei
         {'field': 'tin_size', 'base_then': '20 cm round', 'base_now': '22 cm round'}
     ]
     own_tin_dropped = {key: value for key, value in CUPCAKE_META.items() if key != 'tin_size'}
-    put(client, cupcakes, {'name': 'Cupcakes', 'operations': [own_tin_dropped]})
+    # As a client would: the operation as read, its tin taken out, its base_was (which still records the tin) left in.
+    [read] = get(client, cupcakes)['operations']
+    sent = {key: value for key, value in read.items() if key != 'tin_size'}
+    assert 'tin_size' in sent['base_was']
+    put(client, cupcakes, {'name': 'Cupcakes', 'operations': [sent]})
     view = get(client, f'{cupcakes}/view')
     assert (view['tin_size'], view['base_changes']) == ('22 cm round', [])
     assert stored(data_dir, sponge['cupcakes']['id']) == (
         2,
-        [own_tin_dropped | {'base_was': {'description': 'A light sponge for layering.', 'notes': refreshed['notes']}}],
+        [
+            own_tin_dropped
+            | {
+                'complexity': 3,
+                'base_was': {'description': 'A light sponge for layering.', 'notes': refreshed['notes']},
+            }
+        ],
     )

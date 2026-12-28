@@ -85,8 +85,9 @@ that line names.
   base, but the cook is told when the base's value moves on. Each `set_meta` records in `base_was`, for each own
   detail it sets (description, notes, tin size, `main_yield` for the yield group, `extra_yields`), what the base said
   at that moment, as content, not a hash, so the warning can show both. The server writes it on every save and ignores
-  one a client sends: a detail new or changed records the base's value now; one sent back unchanged keeps what was
-  recorded, so an unrelated save never silences the warning; a detail given back to the base drops its entry. Only
+  one a client sends (dropped unread, never refused): a new detail records the base's value now; one already recorded
+  keeps its record whether sent back unchanged or changed, so neither an unrelated save nor rewording one's own value
+  silences the warning; a detail given back to the base drops its entry. Only
   the last `set_meta` setting a detail holds it, as only its value counts. The variant's view lists, worked out on
   read, each own detail whose base value differs from what was recorded (`base_changes`: the field, what the base said
   then and says now); nothing changes by itself. *Keep mine* (`POST …/variants/{id}/keep-own` with the details)

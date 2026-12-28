@@ -141,17 +141,21 @@ hash, on #287):
   treats it as a v2 field, and `UPGRADES[1]` refuses it in a v1 `set_meta` (named after the cook's own v2 field when
   there is one). It is no override: resolution, `meta_overrides` and the change counts (backend and web) skip it.
 - **The server writes it on every save** (`patch.record_base_was`, from `create_variant` and `update_variant`, so the
-  import of a draft as a variant too); **a value a client sends is ignored**, not refused, so a client that sends back
-  what it read (the variant editor carries every stored `set_meta` field it does not edit) still saves. For each own
-  detail, on the last `set_meta` setting it (whose value counts; earlier ones lose theirs):
-  - new, or changed against the stored patch (compared by value): the base's value now;
-  - sent back unchanged: the stored record, so an unrelated save never silences the warning;
+  import of a draft as a variant too); **a value a client sends is dropped unread** at the API (`SetMetaIn`), not
+  refused, so a client that sends back what it read (the variant editor carries every stored `set_meta` field it does
+  not edit), even with a detail since taken out or a malformed record, still saves. The strict shape applies to the
+  stored and the imported form. For each own detail, on the last `set_meta` setting it (whose value counts; earlier
+  ones lose theirs):
+  - already recorded in the stored patch: that record is kept, whether the variant's own value is sent back unchanged
+    or **changed**. An unrelated save never silences the warning, and nor does rewording one's own value: the cook has
+    not said they saw the base's change, which has to be noticed (the author's Q4 decision; settled in the review of #573);
+  - new (no record yet) or, for a detail stored with none, changed (compared by value): the base's value now;
   - named by **keep mine** (`POST /api/recipes/{id}/variants/{vid}/keep-own` with `{"details": [...]}`, a save of the
     stored variant with those details refreshed): the base's value now; a detail the variant does not set is a 422;
   - no longer set by the patch: no entry.
 - **No record is invented.** A v2 patch stored without `base_was` (none was released; test data or the frozen fixtures
-  may hold one) never warns, and an unchanged send-back records nothing for it; a detail of it gets a record only when
-  the cook changes or keeps it. The frozen fixtures stay as they are, and still import.
+  may hold one) never warns, and an unchanged send-back records nothing for it; a detail of it gets a record (the
+  base's value at that moment) only when the cook changes or keeps it. The frozen fixtures stay as they are, and still import.
 - **The warning is worked out on read** (`patch.base_changes`): the variant's view (`GET …/view`) lists in
   `base_changes` each own detail whose record differs from the base's value now, as `{field, base_then, base_now}`.
   Only the last setter's record counts, as its value does.
@@ -165,6 +169,8 @@ Alternatives considered for Q4:
 - *A hash of the base's value* instead of a copy: smaller, but the page could not show what the base said before and
   says now, so the cook could not choose. The copy costs at most the notes' cap (10,000 characters) per detail.
 - *Refusing a client's `base_was`*: would break a client sending back what it read; ignoring it costs nothing.
+- *A changed own value records the base's value now*: simpler, but rewording one's own notes would silence a pending
+  warning without the cook ever seeing what the base changed.
 - *Comparing the base's `updated_at` or revision with the variant's*: any base edit (a step's typo) would warn about
   the notes, which teaches the cook to ignore it.
 - *A table beside the variant* (`variant_id`, field, base value): a schema change and a new export field for the same

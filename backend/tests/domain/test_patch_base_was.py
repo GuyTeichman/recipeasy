@@ -212,10 +212,15 @@ def test_a_detail_sent_back_unchanged_keeps_its_stored_base_was():
     assert recorded([sent], kept=[stored]) == [sent | {'base_was': {'notes': 'Cool in the tin for 5 minutes.'}}]
 
 
-def test_a_changed_detail_records_the_bases_value_now():
+def test_changing_ones_own_value_keeps_the_stored_record_so_a_pending_warning_stays():
+    # The base said "5 minutes" when the notes were set and says "10 minutes" now: a warning is pending. The cook
+    # rewording their own notes has not seen the base's change, so the record stays; only "keep mine" refreshes it.
     stored = {'op': 'set_meta', 'notes': OWN_NOTES, 'base_was': {'notes': 'Cool in the tin for 5 minutes.'}}
     sent = {'op': 'set_meta', 'notes': 'Bake 20 minutes; cool on a rack.'}
-    assert recorded([sent], kept=[stored]) == [sent | {'base_was': {'notes': BASE_NOTES}}]
+    assert recorded([sent], kept=[stored]) == [sent | {'base_was': {'notes': 'Cool in the tin for 5 minutes.'}}]
+    assert base_changes(record_base_was(ops(sent), BASE, kept=ops(stored)), BASE) == (
+        BaseChange('notes', 'Cool in the tin for 5 minutes.', BASE_NOTES),
+    )
 
 
 def test_a_detail_given_back_to_the_base_drops_its_entry():

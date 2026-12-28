@@ -31,6 +31,7 @@ from enum import StrEnum
 from typing import Annotated, Any, Literal, cast, get_args
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from recipeasy.domain.catalogue import Tag
 from recipeasy.domain.errors import InvalidFieldError
@@ -410,7 +411,8 @@ class BaseWas(_Model):
     description: str | None = None
     notes: str | None = None
     tin_size: str | None = None
-    main_yield: YieldWas | None = None
+    # Null only as the default for "not given": a given null is refused, so the schema does not offer it.
+    main_yield: YieldWas | SkipJsonSchema[None] = None
     # A JSON list, read as a tuple so the operation stays hashable; never null.
     extra_yields: Annotated[tuple[ExtraYieldWas, ...], Field(strict=False)] = ()
 
@@ -458,8 +460,9 @@ class SetMeta(_Model):
     yield_label: Text | None = None
     # A JSON list, read as a tuple so the operation stays hashable; never null.
     extra_yields: Annotated[tuple[ExtraYieldBody, ...], Field(max_length=MAX_EXTRA_YIELDS, strict=False)] = ()
+    # Null only as the default for "not given": a given null is refused, so the schema does not offer it.
     base_was: Annotated[
-        BaseWas | None,
+        BaseWas | SkipJsonSchema[None],
         Field(
             description='What the base said of each own detail this set_meta sets, when the variant set it: written '
             'by the server on save; a value a client sends is ignored'
@@ -850,11 +853,14 @@ def record_base_was(
 ) -> tuple[Operation, ...]:
     """The operations with `base_was` written as a save writes it (#287 Q4); a `base_was` they came with is ignored.
 
-    For each own detail the patch sets, on the last set_meta setting it (whose value counts): the base's value now
-    when the detail is new or changed against the stored patch (`kept`), or named in `keep_own` (the cook's "keep
-    mine"); the stored `base_was` when sent back unchanged, so an unrelated save never silences a warning. A detail
-    stored with none (a patch saved before it was recorded) and sent back unchanged gets none: a "was" is never
-    invented. A detail the patch no longer sets has none.
+    For each own detail the patch sets, on the last set_meta setting it (whose value counts):
+
+    - one the stored patch (`kept`) already records keeps that record, whether its own value is sent back unchanged or
+      changed: neither an unrelated save nor rewording one's own value means the cook saw the base's change, which has
+      to be noticed (#287 Q4); only `keep_own` (the cook's "keep mine") refreshes it to the base's value now;
+    - one with no record yet records the base's value now if it is new or its value changed; a detail stored with none
+      (a patch saved before it was recorded) and sent back unchanged gets none, since a "was" is never invented;
+    - a detail the patch no longer sets has none.
     """
     records: dict[int, dict[str, Any]] = {}
     for detail in OWN_DETAILS:
@@ -862,13 +868,12 @@ def record_base_was(
         if at is None:
             continue
         was = _base_value(base, detail)
-        if detail not in keep_own:
-            before = _last_setter(kept, detail)
-            if before is not None and _own_value(kept[before], detail) == _own_value(operations[at], detail):
-                stored = cast(SetMeta, kept[before]).base_was
-                if stored is None or detail not in stored.model_fields_set:
-                    continue
+        if detail not in keep_own and (before := _last_setter(kept, detail)) is not None:
+            stored = cast(SetMeta, kept[before]).base_was
+            if stored is not None and detail in stored.model_fields_set:
                 was = stored.model_dump(mode='json')[detail]
+            elif _own_value(kept[before], detail) == _own_value(operations[at], detail):
+                continue
         records.setdefault(at, {})[detail] = was
     recorded: list[Operation] = []
     for index, op in enumerate(operations):

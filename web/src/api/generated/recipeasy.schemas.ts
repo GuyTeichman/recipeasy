@@ -405,7 +405,7 @@ export interface BaseWas {
   description?: string | null;
   notes?: string | null;
   tin_size?: string | null;
-  main_yield?: YieldWas | null;
+  main_yield?: YieldWas;
   extra_yields?: ExtraYieldWas[];
 }
 
@@ -3435,6 +3435,154 @@ export interface SwitchSubVariant {
 }
 
 /**
+ * A set_meta as sent: `base_was` is the server's own record (#287 Q4), so one a client sends is dropped unread.
+ *
+ * Dropped before validation, so a stale or malformed copy (one sent back with a detail it records since taken out of
+ * the operation) is never refused; the save writes the record itself (`patch.record_base_was`).
+ */
+export interface SetMetaIn {
+  op: 'set_meta';
+  work_time_s?: number | null;
+  total_time_s?: number | null;
+  complexity?: number | null;
+  servings_low?: number | null;
+  servings_high?: number | null;
+  measured_weight_g?: number | null;
+  description?: string | null;
+  notes?: string | null;
+  tin_size?: string | null;
+  yield_quantity?: number | null;
+  yield_unit?: string | null;
+  yield_label?: string | null;
+  /** @maxItems 5 */
+  extra_yields?: ExtraYieldBody[];
+  /** What the base said of each own detail this set_meta sets, when the variant set it: written by the server on save; a value a client sends is ignored */
+  base_was?: BaseWas;
+}
+
+/**
+ * The variant to save: its base recipe, name and operations (the proposal's, possibly edited).
+ */
+export interface SaveAsVariantIn {
+  /** A lowercase uuid */
+  base_recipe_id: string;
+  /** Unique among the recipe's variants, compared by name key. At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged */
+  name: string;
+  /** The patch, applied in order: each operation targets a line, step or tag of the base by its id. Lines and steps an operation adds carry a new lowercase uuid the client mints. A step body's portion may be sent as typed text ({"text": "½ cup"}): it is read against the line as the operations before it leave it, and stored as {kind, value, unit} */
+  operations: (
+    | ReplaceLine
+    | AddLine
+    | RemoveLine
+    | RescaleLine
+    | SwitchSubVariant
+    | ReplaceStepIn
+    | AddStepIn
+    | RemoveStep
+    | AddTag
+    | RemoveTag
+    | SetMetaIn
+  )[];
+  /** The proposal's `draft_updated_at`: a draft edited since is a 409 (#290) */
+  updated_at?: string | null;
+  /**
+   * Names of the draft's tags the cook asked to create (#448), the proposal's `new_tags`: each is added to the variant, stored with it if no tag has that name. 422 for a name the draft has no tag of
+   * @maxItems 50
+   */
+  create_tags?: string[];
+}
+
+/**
+ * Save a base import as a recipe and this import as its variant.
+ */
+export interface SaveWithBaseIn {
+  /** A lowercase uuid */
+  base_import_id: string;
+  /** The variant's name; default: the draft's title */
+  name?: string | null;
+  /** The patch, as proposed against the base import (its stand-in ids); default: the proposal made now, refused if it has problems */
+  operations?:
+    | (
+        | ReplaceLine
+        | AddLine
+        | RemoveLine
+        | RescaleLine
+        | SwitchSubVariant
+        | ReplaceStepIn
+        | AddStepIn
+        | RemoveStep
+        | AddTag
+        | RemoveTag
+        | SetMetaIn
+      )[]
+    | null;
+  /** With `operations`: the proposal's `base.import_updated_at`; a base draft changed since is a 409 */
+  base_updated_at?: string | null;
+  /** The proposal's `draft_updated_at`: this draft edited since is a 409 (#290) */
+  updated_at?: string | null;
+  /**
+   * Names of the draft's tags the cook asked to create (#448), the proposal's `new_tags`: each is added to the variant, stored with it if no tag has that name. 422 for a name the draft has no tag of
+   * @maxItems 50
+   */
+  create_tags?: string[];
+}
+
+/**
+ * One import to save as a variant of the base.
+ */
+export interface VariationIn {
+  /** A lowercase uuid */
+  import_id: string;
+  /** The variant's name; default: the draft's title */
+  name?: string | null;
+  /** The patch, as proposed against the base import (its stand-in ids); default: the proposal made now, refused if it has problems */
+  operations?:
+    | (
+        | ReplaceLine
+        | AddLine
+        | RemoveLine
+        | RescaleLine
+        | SwitchSubVariant
+        | ReplaceStepIn
+        | AddStepIn
+        | RemoveStep
+        | AddTag
+        | RemoveTag
+        | SetMetaIn
+      )[]
+    | null;
+  /** Its proposal's `draft_updated_at`: a draft edited since is a 409 */
+  updated_at?: string | null;
+  /**
+   * Names of the draft's tags the cook asked to create (#448), the proposal's `new_tags`: each is added to the variant, stored with it if no tag has that name. 422 for a name the draft has no tag of
+   * @maxItems 50
+   */
+  create_tags?: string[];
+}
+
+/**
+ * Save this import as a recipe and each variation as its variant.
+ */
+export interface SaveWithVariationsIn {
+  /**
+   * @minItems 1
+   * @maxItems 50
+   */
+  variations: VariationIn[];
+  /** With any variation's `operations`: the proposals' `base.import_updated_at`; a base draft changed since is a 409 */
+  base_updated_at?: string | null;
+}
+
+/**
+ * 'needs_review' while an operation is stale (its target gone since a base edit; derived diet and allergen tags are then hidden), 'ok' otherwise. Kept current by every save of the variant, its base or an ingredient it reads
+ */
+export type VariantOutStatus = (typeof VariantOutStatus)[keyof typeof VariantOutStatus];
+
+export const VariantOutStatus = {
+  ok: 'ok',
+  needs_review: 'needs_review',
+} as const;
+
+/**
  * Override the given metadata fields; one given as null clears it. Fields left out keep the base's value.
  *
  * Servings are set as a pair: `servings_low` and `servings_high` both given (high null for one
@@ -3470,130 +3618,8 @@ export interface SetMeta {
   /** @maxItems 5 */
   extra_yields?: ExtraYieldBody[];
   /** What the base said of each own detail this set_meta sets, when the variant set it: written by the server on save; a value a client sends is ignored */
-  base_was?: BaseWas | null;
+  base_was?: BaseWas;
 }
-
-/**
- * The variant to save: its base recipe, name and operations (the proposal's, possibly edited).
- */
-export interface SaveAsVariantIn {
-  /** A lowercase uuid */
-  base_recipe_id: string;
-  /** Unique among the recipe's variants, compared by name key. At most 50 characters, the spaces around it aside; a longer one stored before may be sent back unchanged */
-  name: string;
-  /** The patch, applied in order: each operation targets a line, step or tag of the base by its id. Lines and steps an operation adds carry a new lowercase uuid the client mints. A step body's portion may be sent as typed text ({"text": "½ cup"}): it is read against the line as the operations before it leave it, and stored as {kind, value, unit} */
-  operations: (
-    | ReplaceLine
-    | AddLine
-    | RemoveLine
-    | RescaleLine
-    | SwitchSubVariant
-    | ReplaceStepIn
-    | AddStepIn
-    | RemoveStep
-    | AddTag
-    | RemoveTag
-    | SetMeta
-  )[];
-  /** The proposal's `draft_updated_at`: a draft edited since is a 409 (#290) */
-  updated_at?: string | null;
-  /**
-   * Names of the draft's tags the cook asked to create (#448), the proposal's `new_tags`: each is added to the variant, stored with it if no tag has that name. 422 for a name the draft has no tag of
-   * @maxItems 50
-   */
-  create_tags?: string[];
-}
-
-/**
- * Save a base import as a recipe and this import as its variant.
- */
-export interface SaveWithBaseIn {
-  /** A lowercase uuid */
-  base_import_id: string;
-  /** The variant's name; default: the draft's title */
-  name?: string | null;
-  /** The patch, as proposed against the base import (its stand-in ids); default: the proposal made now, refused if it has problems */
-  operations?:
-    | (
-        | ReplaceLine
-        | AddLine
-        | RemoveLine
-        | RescaleLine
-        | SwitchSubVariant
-        | ReplaceStepIn
-        | AddStepIn
-        | RemoveStep
-        | AddTag
-        | RemoveTag
-        | SetMeta
-      )[]
-    | null;
-  /** With `operations`: the proposal's `base.import_updated_at`; a base draft changed since is a 409 */
-  base_updated_at?: string | null;
-  /** The proposal's `draft_updated_at`: this draft edited since is a 409 (#290) */
-  updated_at?: string | null;
-  /**
-   * Names of the draft's tags the cook asked to create (#448), the proposal's `new_tags`: each is added to the variant, stored with it if no tag has that name. 422 for a name the draft has no tag of
-   * @maxItems 50
-   */
-  create_tags?: string[];
-}
-
-/**
- * One import to save as a variant of the base.
- */
-export interface VariationIn {
-  /** A lowercase uuid */
-  import_id: string;
-  /** The variant's name; default: the draft's title */
-  name?: string | null;
-  /** The patch, as proposed against the base import (its stand-in ids); default: the proposal made now, refused if it has problems */
-  operations?:
-    | (
-        | ReplaceLine
-        | AddLine
-        | RemoveLine
-        | RescaleLine
-        | SwitchSubVariant
-        | ReplaceStepIn
-        | AddStepIn
-        | RemoveStep
-        | AddTag
-        | RemoveTag
-        | SetMeta
-      )[]
-    | null;
-  /** Its proposal's `draft_updated_at`: a draft edited since is a 409 */
-  updated_at?: string | null;
-  /**
-   * Names of the draft's tags the cook asked to create (#448), the proposal's `new_tags`: each is added to the variant, stored with it if no tag has that name. 422 for a name the draft has no tag of
-   * @maxItems 50
-   */
-  create_tags?: string[];
-}
-
-/**
- * Save this import as a recipe and each variation as its variant.
- */
-export interface SaveWithVariationsIn {
-  /**
-   * @minItems 1
-   * @maxItems 50
-   */
-  variations: VariationIn[];
-  /** With any variation's `operations`: the proposals' `base.import_updated_at`; a base draft changed since is a 409 */
-  base_updated_at?: string | null;
-}
-
-/**
- * 'needs_review' while an operation is stale (its target gone since a base edit; derived diet and allergen tags are then hidden), 'ok' otherwise. Kept current by every save of the variant, its base or an ingredient it reads
- */
-export type VariantOutStatus = (typeof VariantOutStatus)[keyof typeof VariantOutStatus];
-
-export const VariantOutStatus = {
-  ok: 'ok',
-  needs_review: 'needs_review',
-} as const;
 
 /**
  * A stored variant: a named patch on its base recipe.
@@ -4244,7 +4270,7 @@ export interface VariantIn {
     | RemoveStep
     | AddTag
     | RemoveTag
-    | SetMeta
+    | SetMetaIn
   )[];
   /** Who or where the variant comes from (a person, a book, a web address), separately from its base's `source`; free text, stored without the spaces around it. Null when it has none, which a blank one is */
   source?: string | null;
@@ -4427,7 +4453,7 @@ export interface VariantReplace {
     | RemoveStep
     | AddTag
     | RemoveTag
-    | SetMeta
+    | SetMetaIn
   )[];
   /** Who or where the variant comes from (a person, a book, a web address), separately from its base's `source`; free text, stored without the spaces around it. Null when it has none, which a blank one is. Left out, the stored one is kept; null removes it */
   source?: string | null;

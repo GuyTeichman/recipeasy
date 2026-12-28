@@ -179,7 +179,7 @@ def test_saving_the_variant_back_to_two_layers_is_refused_naming_the_line(conn):
     message = str(error.value)
     assert message.startswith("'Layer cake' takes an amount of variant 'Vanilla cupcakes' of 'Vanilla sponge'")
     assert 'its new yield cannot be converted' in message
-    assert repo.get_variant(conn, cupcakes.id).operations == cupcakes.operations
+    assert repo.get_variant(conn, cupcakes.id).operations == ops(CUPCAKES | {'base_was': SPONGE_YIELDS_WAS})
     # 36 cupcakes still holds 12 of them: the count is the cook's to change.
     more = CUPCAKES | {'yield_quantity': 36}
     assert repo.update_variant(conn, replace(cupcakes, operations=ops(more))).operations == ops(
