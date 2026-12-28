@@ -119,6 +119,7 @@ class ReadingJobs:
                 if retry:
                     raise NotFailedError(f'the last reading of import {job_id} did not fail; nothing to try again')
                 raise model_extraction.ExtractionRunningError('this import is being read already')
+            self._slot.reading = True  # its state says from now on whether it goes on (`busy_with`)
             thread = threading.Thread(
                 target=self._run, args=(job_id, extractor, replace, budget), name='recipeasy-reading', daemon=True
             )

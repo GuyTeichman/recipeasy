@@ -363,7 +363,7 @@ def _extraction(request: Request, conn: Connection, job_id: str) -> ExtractionOu
     default = request.app.state.readers.describe(conn)
     if default is None:
         return ExtractionOut(state='off', provider=None, model=None, local=None, translate=None)
-    running = request.app.state.extraction.job_id == job_id or imports_repo.get_reading(conn, job_id).going_on
+    running = request.app.state.extraction.busy_with(job_id) or imports_repo.get_reading(conn, job_id).going_on
     return ExtractionOut(
         state='running' if running else 'available',
         provider=default.provider,

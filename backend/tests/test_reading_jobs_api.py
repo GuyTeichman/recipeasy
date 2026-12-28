@@ -101,6 +101,43 @@ def test_the_read_request_answers_202_at_once_and_the_reading_ends_done_with_its
     assert ledger(data_dir) == [READ, STEPS]  # its calls, settled
 
 
+@pytest.mark.parametrize(
+    ('reply', 'state', 'title'), [(ok(), 'done', 'Invented honey cake'), (unreachable(), 'failed', None)]
+)
+def test_a_reading_that_has_ended_is_not_shown_going_on_while_its_thread_lets_the_model_go(
+    client, app, extractor, monkeypatch, reply, state, title
+):
+    """Its end is stored before its thread gives the model back (#565): the import looked up in between is not
+    'running', which kept the page waiting for nothing, its form out of reach, until it looked again 5 s later."""
+    job = upload(client)
+    extractor.replies = [reply]
+    slot = app.state.extraction
+    giving_back, let_go = threading.Event(), threading.Event()
+    give_back = slot.give_back
+
+    def held_back() -> None:
+        giving_back.set()
+        let_go.wait(10)
+        give_back()
+
+    monkeypatch.setattr(slot, 'give_back', held_back)
+    start(client, f'/api/imports/{job["id"]}/extract?reader=anthropic')
+    try:
+        assert giving_back.wait(10), 'the reading never ended'
+        assert slot.job_id == job['id']  # the model not let go yet
+        out = client.get(f'/api/imports/{job["id"]}').json()
+        assert out['reading']['state'] == state
+        assert (out['draft'] or {}).get('title') == title
+        assert out['extraction']['state'] == 'available'
+        # Still one reading at a time: another waits for the model to be let go.
+        again = client.post(f'/api/imports/{job["id"]}/extract?reader=anthropic&replace=true')
+        assert (again.status_code, again.json()['code']) == (409, 'extraction_running')
+    finally:
+        let_go.set()
+        finish(client)
+    assert client.get(f'/api/imports/{job["id"]}').json()['extraction']['state'] == 'available'
+
+
 def test_a_second_request_while_it_reads_is_refused_and_follows_the_running_one(client, extractor):
     job, other = upload(client), upload(client)
     gate = held(extractor)
