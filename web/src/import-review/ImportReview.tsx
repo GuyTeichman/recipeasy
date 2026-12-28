@@ -581,7 +581,7 @@ export function ImportReview({
       )}
       {/* Out of reach while a model reads it: what is typed then would be replaced. */}
       <div className="import-review" inert={busy || restarting}>
-        <Original job={job} image={image} />
+        <Original job={job} image={image} beside />
         <div className="import-form">
           {/* Saved at once, apart from the form: the import keeps it until the recipe is saved. */}
           <ImportPhoto

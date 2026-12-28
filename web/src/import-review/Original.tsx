@@ -15,11 +15,14 @@ export function Original({
   job,
   image,
   line = null,
+  beside = false,
 }: {
   job: ImportJobOut;
   image: ReturnType<typeof externalLink>;
   /** The ingredient line being looked at: marked in the text and scrolled to, else named above it. */
   line?: WrittenLine | null;
+  /** Beside the form rather than in the sheet: hidden on a narrow screen. */
+  beside?: boolean;
 }) {
   const headingId = useId();
   const isPdf = job.media_type === 'application/pdf';
@@ -86,7 +89,7 @@ export function Original({
           <p className="muted">No readable text on this page.</p>
         )
       ) : isPdf ? (
-        <PdfOriginal job={job} line={line} />
+        <PdfOriginal job={job} line={line} beside={beside} />
       ) : (
         <img className="original-photo" src={job.original_url} alt="The original" />
       )}

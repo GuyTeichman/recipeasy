@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useListImportPages } from '../api/generated/recipeasy';
 import type { ImportJobOut, ImportPageOut } from '../api/generated/recipeasy.schemas';
 import { findLineOnPages, type WrittenLine } from './originalLine';
@@ -8,7 +8,17 @@ import { findLineOnPages, type WrittenLine } from './originalLine';
  * read from it, a scanned page as the picture it is, re-encoded by the server. The PDF itself is
  * never shown here, only offered to download; nothing is drawn from it in the browser.
  */
-export function PdfOriginal({ job, line }: { job: ImportJobOut; line: WrittenLine | null }) {
+export function PdfOriginal({
+  job,
+  line,
+  beside = false,
+}: {
+  job: ImportJobOut;
+  line: WrittenLine | null;
+  /** Shown beside the form, which hides it on a narrow screen: there it fetches no picture. */
+  beside?: boolean;
+}) {
+  const wide = useWide();
   const listed = useListImportPages(job.id, { query: { staleTime: Infinity } });
   const pages = listed.data?.pages ?? [];
   const problem = listed.data?.problem ?? null;
@@ -56,27 +66,36 @@ export function PdfOriginal({ job, line }: { job: ImportJobOut; line: WrittenLin
         </p>
       ) : (
         <>
-          <Page key={shown.number} page={shown} mark={found?.page === index ? found : null} />
+          <Page
+            key={shown.number}
+            page={shown}
+            mark={found?.page === index ? found : null}
+            picture={!beside || wide}
+          />
           {pages.length > 1 && (
+            // Both arrows stay put, disabled where there is nowhere to go, so the focus is never lost.
             <nav className="original-pager" aria-label="Pages of the original">
-              {index > 0 ? (
-                <button type="button" onClick={() => setChosen(index - 1)}>
-                  <span aria-hidden="true">‹</span>Page {index}
-                </button>
-              ) : (
-                <span />
-              )}
-              <span className="muted">
+              <button
+                type="button"
+                aria-label="Previous page"
+                disabled={index === 0}
+                onClick={() => setChosen(index - 1)}
+              >
+                <span aria-hidden="true">‹</span>
+                {index > 0 ? `Page ${index}` : 'Previous'}
+              </button>
+              <span className="muted" aria-live="polite">
                 Page {shown.number} of {pages.length}
               </span>
-              {index < pages.length - 1 ? (
-                <button type="button" onClick={() => setChosen(index + 1)}>
-                  Page {index + 2}
-                  <span aria-hidden="true">›</span>
-                </button>
-              ) : (
-                <span />
-              )}
+              <button
+                type="button"
+                aria-label="Next page"
+                disabled={index === pages.length - 1}
+                onClick={() => setChosen(index + 1)}
+              >
+                {index < pages.length - 1 ? `Page ${index + 2}` : 'Next'}
+                <span aria-hidden="true">›</span>
+              </button>
             </nav>
           )}
         </>
@@ -95,15 +114,19 @@ function texts(pages: readonly ImportPageOut[]): string[] {
 function Page({
   page,
   mark,
+  picture,
 }: {
   page: ImportPageOut;
   mark: { start: number; end: number } | null;
+  /** Whether a scan's picture may be fetched: not where it would not be seen. */
+  picture: boolean;
 }) {
   const marked = useRef<HTMLElement>(null);
   const [broken, setBroken] = useState(false);
   useLayoutEffect(() => {
     marked.current?.scrollIntoView?.({ block: 'center' });
   }, [mark?.start]);
+  if (page.kind === 'scan' && !picture) return null;
   if (page.kind === 'scan' && page.picture_url !== null && !broken) {
     return (
       <img
@@ -132,25 +155,42 @@ function Page({
   }
   const { text } = page;
   return (
-    // As a web page's text (Original): focusable, so the keyboard can scroll it, and a named region.
-    <pre
-      className="original-text"
-      dir="auto"
-      // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-      tabIndex={0}
-      role="region"
-      aria-label="The original’s text"
-    >
-      <span className="page-mark">Page {page.number}</span>
-      {mark === null ? (
-        text
-      ) : (
-        <>
-          {text.slice(0, mark.start)}
-          <mark ref={marked}>{text.slice(mark.start, mark.end)}</mark>
-          {text.slice(mark.end)}
-        </>
-      )}
-    </pre>
+    <>
+      {/* Apart from the text, whose own first letters give `dir="auto"` its direction (a Hebrew page reads RTL). */}
+      <p className="page-mark">Page {page.number}</p>
+      {/* As a web page's text (Original): focusable, so the keyboard can scroll it, and a named region. */}
+      <pre
+        className="original-text"
+        dir="auto"
+        // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+        tabIndex={0}
+        role="region"
+        aria-label="The original’s text"
+      >
+        {mark === null ? (
+          text
+        ) : (
+          <>
+            {text.slice(0, mark.start)}
+            <mark ref={marked}>{text.slice(mark.start, mark.end)}</mark>
+            {text.slice(mark.end)}
+          </>
+        )}
+      </pre>
+    </>
+  );
+}
+
+const WIDE = '(min-width: 64rem)'; // where the Original stands beside the form (import.css)
+
+/** Whether the screen is wide enough for the Original beside the form; true where it cannot be told. */
+function useWide(): boolean {
+  return useSyncExternalStore(
+    (changed) => {
+      const query = window.matchMedia?.(WIDE);
+      query?.addEventListener('change', changed);
+      return () => query?.removeEventListener('change', changed);
+    },
+    () => window.matchMedia?.(WIDE).matches ?? true,
   );
 }

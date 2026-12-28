@@ -96,42 +96,50 @@ describe('a PDF original, page by page (#344)', () => {
     open();
     const original = await beside();
     const text = await within(original).findByLabelText('The original’s text');
-    expect(text).toHaveTextContent(/^Page 1Invented sesame shortbread 200 g plain flour/);
+    // The page's own text is all the <pre> holds, so `dir="auto"` reads its direction from it; the mark is apart.
+    expect(text.textContent).toBe(PAGE_1);
+    expect(within(original).getByText('Page 1', { selector: '.page-mark' })).toBeVisible();
     expect(within(original).getByText('Page 1 of 5')).toBeVisible();
-    expect(within(original).queryByRole('button', { name: /Page 0/ })).toBeNull();
+    // Both arrows stay in place, the one with nowhere to go disabled, so focus is never dropped.
+    expect(within(original).getByRole('button', { name: 'Previous page' })).toBeDisabled();
     expect(within(original).getByRole('link', { name: 'Download the PDF' })).toHaveAttribute(
       'href',
       '/api/imports/j1/original',
     );
 
-    fireEvent.click(within(original).getByRole('button', { name: 'Page 2' }));
+    fireEvent.click(within(original).getByRole('button', { name: 'Next page' }));
     const picture = within(original).getByRole('img', { name: 'Page 2, a scanned page' });
     expect(picture).toHaveAttribute('src', '/api/imports/j1/pages/2/picture');
     expect(within(original).queryByLabelText('The original’s text')).toBeNull();
     expect(within(original).getByText('Page 2 of 5')).toBeVisible();
 
-    fireEvent.click(within(original).getByRole('button', { name: 'Page 3' }));
+    const next = within(original).getByRole('button', { name: 'Next page' });
+    expect(next).toHaveTextContent('Page 3›');
+    fireEvent.click(next);
     expect(within(original).getByText('Page 3 is blank.')).toBeVisible();
-    fireEvent.click(within(original).getByRole('button', { name: 'Page 4' }));
-    expect(within(original).getByLabelText('The original’s text')).toHaveTextContent(
-      'Page 4Heat the oven to 160 C.',
-    );
-    fireEvent.click(within(original).getByRole('button', { name: 'Page 5' }));
+    fireEvent.click(next);
+    expect(within(original).getByLabelText('The original’s text').textContent).toBe(PAGE_4);
+    fireEvent.click(next);
     expect(
       within(original).getByText(
         'Nothing on page 5 could be read as text or as a picture: download the PDF to see it.',
       ),
     ).toBeVisible();
-    expect(within(original).queryByRole('button', { name: 'Page 6' })).toBeNull();
-    fireEvent.click(within(original).getByRole('button', { name: 'Page 4' }));
-    expect(within(original).getByText('Page 4 of 5')).toBeVisible();
+    expect(next).toBeDisabled();
+    expect(next).toBe(within(original).getByRole('button', { name: 'Next page' }));
+    const previous = within(original).getByRole('button', { name: 'Previous page' });
+    expect(previous).toHaveTextContent('‹Page 4');
+    fireEvent.click(previous);
+    const count = within(original).getByText('Page 4 of 5');
+    // Said when it changes, as the arrows leave the focus where it is.
+    expect(count).toHaveAttribute('aria-live', 'polite');
   });
 
   it('says so when a scan’s picture cannot be shown', async () => {
     open();
     const original = await beside();
     await within(original).findByLabelText('The original’s text');
-    fireEvent.click(within(original).getByRole('button', { name: 'Page 2' }));
+    fireEvent.click(within(original).getByRole('button', { name: 'Next page' }));
     fireEvent.error(within(original).getByRole('img', { name: 'Page 2, a scanned page' }));
     expect(
       within(original).getByText(
@@ -155,9 +163,9 @@ describe('a PDF original, page by page (#344)', () => {
     expect(within(sheet).getByText('Page 4 of 5')).toBeVisible();
     expect(within(sheet).queryByText(/The line you are on/)).toBeNull();
     // Away from its page, the line is not marked; back on it, it is again.
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Page 3' }));
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Previous page' }));
     expect(sheet.querySelector('mark')).toBeNull();
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Page 4' }));
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Next page' }));
     expect(sheet.querySelector('mark')).toHaveTextContent('60 g sweet rice flour, for dusting');
   });
 
@@ -202,5 +210,44 @@ describe('a PDF original, page by page (#344)', () => {
     await within(original).findByLabelText('The original’s text');
     expect(within(original).queryByRole('button')).toBeNull();
     expect(within(original).queryByText('Page 1 of 1')).toBeNull();
+  });
+
+  it('reads a Hebrew page right to left, its own text deciding', async () => {
+    const hebrew = 'עוגיות שומשום מומצאות\n200 גרם קמח';
+    open({ problem: null, pages: [page(1, { text: hebrew }), page(2, { text: PAGE_4 })] });
+    const original = await beside();
+    const text = await within(original).findByLabelText('The original’s text');
+    expect(text).toHaveAttribute('dir', 'auto');
+    // The first strong character in it is the page's own Hebrew, not the Latin of a "Page 1" mark.
+    expect(text.textContent).toBe(hebrew);
+    expect(text.textContent!.match(/[\p{L}]/u)![0]).toBe('ע');
+  });
+
+  it('fetches no page picture for the Original beside the form where it is hidden (a phone)', async () => {
+    const wide = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    })) as unknown as typeof window.matchMedia;
+    try {
+      open({
+        problem: null,
+        pages: [page(1, { kind: 'scan', picture_url: '/api/imports/j1/pages/1/picture' })],
+      });
+      const original = await beside();
+      await waitFor(() => expect(within(original).queryByRole('status')).toBeNull());
+      expect(within(original).queryByRole('img')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Show source' }));
+      const sheet = screen.getByRole('dialog', { name: 'Original' });
+      expect(
+        await within(sheet).findByRole('img', { name: 'Page 1, a scanned page' }),
+      ).toHaveAttribute('src', '/api/imports/j1/pages/1/picture');
+      expect(document.querySelectorAll('img.original-page-picture')).toHaveLength(1);
+    } finally {
+      window.matchMedia = wide;
+    }
   });
 });

@@ -139,6 +139,8 @@ def create_app(
     app.state.fetch_image = photo_suggestion.fetch_page_photo
     # URL imports that may fetch at once; one past it is refused (429) rather than left waiting on a thread.
     app.state.url_imports = threading.BoundedSemaphore(imports_api.MAX_URL_IMPORTS)
+    # Reads of a PDF's pages for its Original (#344): a few at once, one past them refused after a short wait.
+    app.state.page_reads = threading.BoundedSemaphore(import_pages_api.MAX_PAGE_READS)
     # Model extraction (#45): the readers there are (#442), and the one extraction allowed at a time, whichever reads.
     app.state.readers = Readers(settings)
     app.state.extraction = model_extraction.ExtractionSlot()

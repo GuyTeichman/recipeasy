@@ -7,16 +7,17 @@ as JSON, cleaned like a draft's, and a scan's picture only after it is decoded a
 image, with its metadata stripped, as a photo upload is.
 """
 
-import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Literal
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from recipeasy import imports, pdf_pages, photos
 from recipeasy.api.auth import Owner
 from recipeasy.api.deps import Connection, DataDir
-from recipeasy.api.errors import NOT_FOUND
+from recipeasy.api.errors import NOT_FOUND, ErrorMessage, Responses
 from recipeasy.api.recipe_photos import SERVED_PHOTO
 from recipeasy.domain import draft as draft_schema
 from recipeasy.domain.errors import NotFoundError
@@ -24,8 +25,13 @@ from recipeasy.repositories import imports as imports_repo
 
 router = APIRouter(prefix='/api/imports', tags=['imports'])
 
-# Each read is a worker process with a memory limit of its own: a few at once, the rest wait their turn.
-_WORKERS = threading.BoundedSemaphore(2)
+# Each read is a worker process with a memory limit of its own, then a decode here: a few at once (the semaphore is
+# `app.state.page_reads`). One past them waits this long, then is refused, rather than holding a thread for minutes.
+MAX_PAGE_READS = 2
+PAGE_READ_WAIT_S = 3.0
+_BUSY: Responses = {
+    429: {'model': ErrorMessage, 'description': f'{MAX_PAGE_READS} reads of PDF pages are already running'}
+}
 # An import's original never changes, so neither do its pages; `private`: only a signed-in reader gets them.
 _CACHE = 'private, max-age=86400'
 
@@ -49,6 +55,18 @@ class ImportPagesOut(BaseModel):
     problem: str | None = Field(description='Why the PDF could not be read (then no pages): plain words, safe to show')
 
 
+@contextmanager
+def _page_read(request: Request) -> Iterator[None]:
+    """Hold one of the few slots for reading a PDF's pages, or answer 429 when none frees up soon."""
+    slots = request.app.state.page_reads
+    if not slots.acquire(timeout=PAGE_READ_WAIT_S):
+        raise HTTPException(429, 'The PDF is busy being read: try again in a moment.', headers={'Retry-After': '1'})
+    try:
+        yield
+    finally:
+        slots.release()
+
+
 def _pdf_original(conn: Connection, data_dir: DataDir, job_id: str) -> bytes:
     job = imports_repo.get_job(conn, job_id)
     if job.media_type != 'application/pdf':
@@ -68,16 +86,17 @@ def _kind(page: pdf_pages.ReadPage) -> Literal['text', 'scan', 'blank', 'unread'
     return 'blank' if page.blank else 'unread'
 
 
-@router.get('/{job_id}/pages', dependencies=[Owner], responses=NOT_FOUND)
-def list_import_pages(conn: Connection, data_dir: DataDir, job_id: str) -> ImportPagesOut:
+@router.get('/{job_id}/pages', dependencies=[Owner], responses=NOT_FOUND | _BUSY)
+def list_import_pages(request: Request, conn: Connection, data_dir: DataDir, job_id: str) -> ImportPagesOut:
     """Read a PDF import's pages for the review: each page's text, or that it is a scan, with its picture's URL.
 
     404 if the original is not a PDF or is gone. A PDF the worker cannot read (encrypted, broken, over 2 000 pages,
-    too slow) gives no pages and says why. The text stops at 200 000 characters in all.
+    too slow) gives no pages and says why. The text stops at 200 000 characters in all. 429 while other reads hold the
+    few slots for a few seconds.
     """
     data = _pdf_original(conn, data_dir, job_id)
     try:
-        with _WORKERS:
+        with _page_read(request):
             read = pdf_pages.read_pages(data, data_dir, max_scans=0)
     except pdf_pages.PdfPagesError as exc:
         return ImportPagesOut(pages=[], problem=str(exc))
@@ -99,25 +118,30 @@ def list_import_pages(conn: Connection, data_dir: DataDir, job_id: str) -> Impor
     '/{job_id}/pages/{number}/picture',
     dependencies=[Owner],
     response_class=Response,
-    responses=SERVED_PHOTO | NOT_FOUND,
+    responses=SERVED_PHOTO | NOT_FOUND | _BUSY,
 )
-def get_import_page_picture(conn: Connection, data_dir: DataDir, job_id: str, number: int) -> Response:
+def get_import_page_picture(
+    request: Request, conn: Connection, data_dir: DataDir, job_id: str, number: int
+) -> Response:
     """The picture scanned page `number` (from 1) of a PDF import is, re-encoded as a photo upload is: 2048 px a side
     at most.
 
     404 if the page is no scan or is not in the PDF, if its picture is over the limits or is not a plain JPEG, PNG or
     WebP image once read out, or if the original is not a PDF or is gone. Never the PDF, nor the bytes as stored in it.
+    429 while other reads hold the few slots for a few seconds.
     """
     data = _pdf_original(conn, data_dir, job_id)
-    with _WORKERS:
-        scan = pdf_pages.page_scan(data, number, data_dir)
-    if scan is None:
+    if not 1 <= number <= pdf_pages.MAX_PAGES:  # no PDF read has such a page: no worker for it
         raise NotFoundError(f'page {number} of import {job_id} has no picture to show')
-    try:
-        # Decoded and drawn again: whatever the file stored there, only plain pixels leave.
-        picture = photos.prepare(scan)
-    except photos.PhotoError as exc:
-        raise NotFoundError(f'the picture of page {number} of import {job_id} cannot be shown: {exc}') from exc
+    with _page_read(request):
+        scan = pdf_pages.page_scan(data, number, data_dir)
+        if scan is None:
+            raise NotFoundError(f'page {number} of import {job_id} has no picture to show')
+        try:
+            # Decoded and drawn again, inside the same limit: whatever the file stored there, only plain pixels leave.
+            picture = photos.prepare(scan)
+        except photos.PhotoError as exc:
+            raise NotFoundError(f'the picture of page {number} of import {job_id} cannot be shown: {exc}') from exc
     headers = {
         'X-Content-Type-Options': 'nosniff',
         'Content-Disposition': 'inline',

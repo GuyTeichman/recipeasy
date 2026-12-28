@@ -140,3 +140,54 @@ def test_text_is_cleaned_like_a_draft_s(monkeypatch, client):
 
     monkeypatch.setattr(import_pages.pdf_pages, 'read_pages', with_controls)
     assert client.get(f'/api/imports/{job["id"]}/pages').json()['pages'][0]['text'] == 'flour sugar'
+
+
+# ---- a burst of reads never ties up the app (#344 review) ----
+
+
+def test_a_read_past_the_few_at_once_is_refused_promptly_and_the_app_stays_responsive(client, monkeypatch):
+    import threading
+    import time
+
+    job = upload(client, mixed())
+    release, entered = threading.Event(), threading.Semaphore(0)
+    real = import_pages.pdf_pages.page_scan
+
+    def slow(*args, **kwargs):
+        entered.release()
+        release.wait(10)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(import_pages.pdf_pages, 'page_scan', slow)
+    monkeypatch.setattr(import_pages, 'PAGE_READ_WAIT_S', 0.2)
+    picture = f'/api/imports/{job["id"]}/pages/2/picture'
+    held = [threading.Thread(target=client.get, args=(picture,)) for _ in range(import_pages.MAX_PAGE_READS)]
+    for thread in held:
+        thread.start()
+    try:
+        for _ in held:
+            assert entered.acquire(timeout=5)  # both slots taken, each by a worker that has not answered
+        started = time.monotonic()
+        refused = client.get(picture)
+        assert time.monotonic() - started < 2
+        assert (refused.status_code, refused.headers['retry-after']) == (429, '1')
+        assert client.get(f'/api/imports/{job["id"]}/pages').status_code == 429  # the same few slots
+        started = time.monotonic()
+        assert client.get('/api/health').status_code == 200
+        assert time.monotonic() - started < 2
+    finally:
+        release.set()
+        for thread in held:
+            thread.join(10)
+    assert client.get(picture).status_code == 200  # free again
+
+
+def test_a_page_number_below_1_or_past_the_page_limit_never_starts_the_worker(client, monkeypatch):
+    job = upload(client, mixed())
+
+    def never(*args, **kwargs):
+        raise AssertionError('the worker was started')
+
+    monkeypatch.setattr(import_pages.pdf_pages, 'page_scan', never)
+    for number in (0, -3, 2001):
+        assert client.get(f'/api/imports/{job["id"]}/pages/{number}/picture').status_code == 404

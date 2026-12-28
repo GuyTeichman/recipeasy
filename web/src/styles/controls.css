@@ -275,6 +275,7 @@
 .draft-actions button:disabled,
 .account-form button:disabled,
 .model-reading button:disabled,
+.original-pager button:disabled,
 .button-link:disabled,
 .file-input:disabled + label {
   cursor: default;

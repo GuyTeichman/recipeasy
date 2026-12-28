@@ -94,8 +94,7 @@
 
 /* A PDF's page (#344): its number above its text, the arrows to the next and previous below. */
 .page-mark {
-  display: block;
-  margin-bottom: 0.25rem;
+  margin: 0 0 0.25rem;
   color: var(--muted);
   font-size: 0.8125rem;
   text-align: center;

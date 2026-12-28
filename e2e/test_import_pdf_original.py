@@ -81,12 +81,12 @@ def test_a_mixed_pdf_shows_page_by_page_beside_its_review(page: Page, server, tm
     page.get_by_role('menuitem', name='Show source').click()
     sheet = page.get_by_role('dialog', name='Original')
     expect(sheet.locator('mark')).to_have_text('60 g sweet rice flour')
-    expect(sheet.get_by_label('The original’s text')).to_contain_text('Page 1')
+    expect(sheet.locator('.page-mark')).to_have_text('Page 1')
     expect(sheet.get_by_label('The original’s text')).to_contain_text('200 g plain flour')
     expect(sheet.get_by_text('Page 1 of 2')).to_be_visible()
 
     # The next page is a scan: its picture, re-encoded by the server, loaded and drawn at its own shape.
-    sheet.get_by_role('button', name='Page 2').click()
+    sheet.get_by_role('button', name='Next page').click()
     picture = sheet.get_by_role('img', name='Page 2, a scanned page')
     expect(picture).to_be_visible()
     expect(sheet.get_by_label('The original’s text')).to_have_count(0)
@@ -98,7 +98,7 @@ def test_a_mixed_pdf_shows_page_by_page_beside_its_review(page: Page, server, tm
     assert (served.status_code, served.headers['content-type']) == (200, 'image/jpeg')
     assert served.headers['x-content-type-options'] == 'nosniff'
     expect(sheet.get_by_text('Page 2 of 2')).to_be_visible()
-    expect(sheet.get_by_role('button', name='Page 3')).to_have_count(0)
+    expect(sheet.get_by_role('button', name='Next page')).to_be_disabled()
 
     # "Download the PDF" stays, and gives the file back as it was imported.
     with page.expect_download() as download:
@@ -106,5 +106,5 @@ def test_a_mixed_pdf_shows_page_by_page_beside_its_review(page: Page, server, tm
     assert download.value.path().read_bytes() == original.read_bytes()
 
     # Back on page 1, the line is marked again.
-    sheet.get_by_role('button', name='Page 1').click()
+    sheet.get_by_role('button', name='Previous page').click()
     expect(sheet.locator('mark')).to_have_text('60 g sweet rice flour')

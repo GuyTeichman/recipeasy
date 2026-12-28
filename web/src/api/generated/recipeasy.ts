@@ -12821,7 +12821,8 @@ export const getListImportPagesUrl = (jobId: string) => {
  * Read a PDF import's pages for the review: each page's text, or that it is a scan, with its picture's URL.
  *
  * 404 if the original is not a PDF or is gone. A PDF the worker cannot read (encrypted, broken, over 2 000 pages,
- * too slow) gives no pages and says why. The text stops at 200 000 characters in all.
+ * too slow) gives no pages and says why. The text stops at 200 000 characters in all. 429 while other reads hold the
+ * few slots for a few seconds.
  * @summary List Import Pages
  */
 export const listImportPages = async (
@@ -12877,7 +12878,8 @@ export type ListImportPagesQueryError = ErrorType<ErrorMessage | HTTPValidationE
  * Read a PDF import's pages for the review: each page's text, or that it is a scan, with its picture's URL.
  *
  * 404 if the original is not a PDF or is gone. A PDF the worker cannot read (encrypted, broken, over 2 000 pages,
- * too slow) gives no pages and says why. The text stops at 200 000 characters in all.
+ * too slow) gives no pages and says why. The text stops at 200 000 characters in all. 429 while other reads hold the
+ * few slots for a few seconds.
  * @summary List Import Pages
  */
 export function useListImportPages<
@@ -12905,7 +12907,8 @@ export function useListImportPages<
  * Read a PDF import's pages for the review: each page's text, or that it is a scan, with its picture's URL.
  *
  * 404 if the original is not a PDF or is gone. A PDF the worker cannot read (encrypted, broken, over 2 000 pages,
- * too slow) gives no pages and says why. The text stops at 200 000 characters in all.
+ * too slow) gives no pages and says why. The text stops at 200 000 characters in all. 429 while other reads hold the
+ * few slots for a few seconds.
  * @summary List Import Pages
  */
 export function useListImportPages<
@@ -12933,7 +12936,8 @@ export function useListImportPages<
  * Read a PDF import's pages for the review: each page's text, or that it is a scan, with its picture's URL.
  *
  * 404 if the original is not a PDF or is gone. A PDF the worker cannot read (encrypted, broken, over 2 000 pages,
- * too slow) gives no pages and says why. The text stops at 200 000 characters in all.
+ * too slow) gives no pages and says why. The text stops at 200 000 characters in all. 429 while other reads hold the
+ * few slots for a few seconds.
  * @summary List Import Pages
  */
 export function useListImportPages<
@@ -12953,7 +12957,8 @@ export function useListImportPages<
  * Read a PDF import's pages for the review: each page's text, or that it is a scan, with its picture's URL.
  *
  * 404 if the original is not a PDF or is gone. A PDF the worker cannot read (encrypted, broken, over 2 000 pages,
- * too slow) gives no pages and says why. The text stops at 200 000 characters in all.
+ * too slow) gives no pages and says why. The text stops at 200 000 characters in all. 429 while other reads hold the
+ * few slots for a few seconds.
  * @summary List Import Pages
  */
 export function useListImportPages<
@@ -12988,6 +12993,7 @@ export const getGetImportPagePictureUrl = (jobId: string, number: number) => {
  *
  * 404 if the page is no scan or is not in the PDF, if its picture is over the limits or is not a plain JPEG, PNG or
  * WebP image once read out, or if the original is not a PDF or is gone. Never the PDF, nor the bytes as stored in it.
+ * 429 while other reads hold the few slots for a few seconds.
  * @summary Get Import Page Picture
  */
 export const getImportPagePicture = async (
@@ -13051,6 +13057,7 @@ export type GetImportPagePictureQueryError = ErrorType<ErrorMessage | HTTPValida
  *
  * 404 if the page is no scan or is not in the PDF, if its picture is over the limits or is not a plain JPEG, PNG or
  * WebP image once read out, or if the original is not a PDF or is gone. Never the PDF, nor the bytes as stored in it.
+ * 429 while other reads hold the few slots for a few seconds.
  * @summary Get Import Page Picture
  */
 export function useGetImportPagePicture<
@@ -13083,6 +13090,7 @@ export function useGetImportPagePicture<
  *
  * 404 if the page is no scan or is not in the PDF, if its picture is over the limits or is not a plain JPEG, PNG or
  * WebP image once read out, or if the original is not a PDF or is gone. Never the PDF, nor the bytes as stored in it.
+ * 429 while other reads hold the few slots for a few seconds.
  * @summary Get Import Page Picture
  */
 export function useGetImportPagePicture<
@@ -13115,6 +13123,7 @@ export function useGetImportPagePicture<
  *
  * 404 if the page is no scan or is not in the PDF, if its picture is over the limits or is not a plain JPEG, PNG or
  * WebP image once read out, or if the original is not a PDF or is gone. Never the PDF, nor the bytes as stored in it.
+ * 429 while other reads hold the few slots for a few seconds.
  * @summary Get Import Page Picture
  */
 export function useGetImportPagePicture<
@@ -13139,6 +13148,7 @@ export function useGetImportPagePicture<
  *
  * 404 if the page is no scan or is not in the PDF, if its picture is over the limits or is not a plain JPEG, PNG or
  * WebP image once read out, or if the original is not a PDF or is gone. Never the PDF, nor the bytes as stored in it.
+ * 429 while other reads hold the few slots for a few seconds.
  * @summary Get Import Page Picture
  */
 export function useGetImportPagePicture<
