@@ -8,6 +8,35 @@
   --flag-ink: #6b3f00;
   --flag-bg: #fdecc8;
   --flag-border: #d99a2b;
+  /* Every colour the styles use is a token here (#370), so a screen never brings its own shade. */
+  --surface: #ffffff; /* a field's, a button's, a menu's own background */
+  --on-accent: #ffffff; /* text on the accent */
+  --tint: #f3e3d1; /* a chip, an aisle heading, a photo still loading */
+  --error-ink: #8a1c12;
+  --error-bg: #f7dcd6;
+  --info-ink: #2c4a5e;
+  --info-edge: #1f3b4d;
+  --info-bg: #dde7ee;
+  /* A diet badge's yes and no, also written out in words. */
+  --yes-edge: #3f7a3a;
+  --yes-ink: #1f4d1b;
+  --yes-bg: #e3f1df;
+  --no-edge: #a8473a;
+  --no-ink: #7a1f14;
+  --no-bg: #f9e1dc;
+  /* What a variant changes (#377), each also named in words. */
+  --changed-ink: #5a3a00;
+  --changed-bg: #f6dfa4;
+  --added-ink: #1d4d26;
+  --added-bg: #cfe9d2;
+  --added-edge: #3c8a4a;
+  --added-rule: #3d7a3a; /* an import's proposed variant row */
+  --removed-ink: #6e1a12;
+  --removed-bg: #f4d0ca;
+  --left-out-ink: #5f4d45;
+  --left-out-bg: #f1e4d6;
+  --sub-recipe-bg: #fbf1e5; /* a sub-recipe's box in the flow chart */
+  --quadrant-bg: #f6e7d5; /* the matrix's shaded quadrant: 5.3:1 for --muted text on it */
   /* How much of the screen's bottom the phone's tab bar covers (#382), none elsewhere: bars and
      notices kept at the bottom of the screen sit this far up, above it. */
   --tab-bar-space: 0px;
@@ -128,7 +157,7 @@ h1 {
 }
 
 .error {
-  color: #8a1c12;
+  color: var(--error-ink);
 }
 
 :focus-visible {

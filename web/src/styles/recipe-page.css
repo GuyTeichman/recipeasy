@@ -13,7 +13,7 @@
   aspect-ratio: 4 / 3;
   border-radius: 0.75rem;
   object-fit: cover;
-  background: #f3e3d1;
+  background: var(--tint);
 }
 
 /* Whose photo it is, when not the page's own: a variant showing its base's (#176). */
@@ -93,7 +93,7 @@
   height: 76px;
   border-radius: 0.625rem;
   object-fit: cover;
-  background: #f3e3d1;
+  background: var(--tint);
 }
 
 /* What the cook does not need while cooking: under the method. */
@@ -192,7 +192,7 @@
   padding: 0.125rem 0.625rem;
   border-radius: 999px;
   font-size: 0.875rem;
-  background: #f3e3d1;
+  background: var(--tint);
 }
 
 .tag-place {
@@ -240,11 +240,11 @@
   border: 1px solid var(--muted);
   border-radius: 0.5rem;
   font: inherit;
-  background: #fff;
+  background: var(--surface);
 }
 
 .scale-input input[aria-invalid='true'] {
-  border-color: #8a1c12;
+  border-color: var(--error-ink);
 }
 
 /* A target weight's unit (#175), beside the amount. */
@@ -254,7 +254,7 @@
   border: 1px solid var(--muted);
   border-radius: 0.5rem;
   font: inherit;
-  background: #fff;
+  background: var(--surface);
 }
 
 /* "To weight" for a recipe never weighed: shown, greyed, with why just below. */
@@ -278,13 +278,13 @@
   border-radius: 0.5rem;
   font: inherit;
   color: var(--ink);
-  background: #fff;
+  background: var(--surface);
   cursor: pointer;
 }
 
 .presets button[aria-pressed='true'] {
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   background: var(--accent);
 }
 
@@ -506,7 +506,7 @@
   height: 4.5rem;
   border-radius: 0.5rem;
   object-fit: cover;
-  background: #f3e3d1;
+  background: var(--tint);
 }
 
 .step-photo-caption {
@@ -608,14 +608,14 @@
   border-radius: 0.5rem;
   font: inherit;
   color: var(--ink);
-  background: #fff;
+  background: var(--surface);
   cursor: pointer;
 }
 
 .region-actions button.primary {
   border-color: var(--accent);
   font-weight: 600;
-  color: #fff;
+  color: var(--on-accent);
   background: var(--accent);
 }
 

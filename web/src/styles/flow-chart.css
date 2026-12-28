@@ -80,11 +80,11 @@
 }
 
 .flow-step {
-  background: #fff;
+  background: var(--surface);
 }
 
 .flow-sub {
-  background: #fbf1e5;
+  background: var(--sub-recipe-bg);
 }
 
 .flow-step .flow-cell > span {

@@ -131,7 +131,7 @@
 }
 
 .view-switch input:checked + span {
-  color: #fff;
+  color: var(--on-accent);
   font-weight: 600;
   background: var(--accent);
 }
@@ -467,7 +467,7 @@
   font: inherit;
   font-weight: 600;
   text-align: left;
-  background: #f3e3d1;
+  background: var(--tint);
   cursor: pointer;
 }
 

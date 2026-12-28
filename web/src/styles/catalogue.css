@@ -11,7 +11,7 @@
   border: 1px solid var(--muted);
   border-radius: 0.5rem;
   font: inherit;
-  background: #fff;
+  background: var(--surface);
 }
 
 .ingredient-list {
@@ -203,7 +203,7 @@
   border-radius: 0.5rem;
   font: inherit;
   color: var(--ink);
-  background: #fff;
+  background: var(--surface);
 }
 
 .manage-edit .field,
@@ -261,13 +261,13 @@
   font: inherit;
   font-size: 0.875rem;
   color: var(--ink);
-  background: #f3e3d1;
+  background: var(--tint);
   cursor: pointer;
 }
 
 .outline-chip[aria-pressed='true'] {
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   background: var(--accent);
 }
 

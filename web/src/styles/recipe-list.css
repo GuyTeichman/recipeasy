@@ -49,7 +49,7 @@
   height: 4.5rem;
   border-radius: 0.5rem;
   color: var(--muted);
-  background: #f3e3d1;
+  background: var(--tint);
 }
 
 /* The same box as the placeholder, so a card does not change size when its photo arrives. */
@@ -59,7 +59,7 @@
   height: 4.5rem;
   border-radius: 0.5rem;
   object-fit: cover;
-  background: #f3e3d1;
+  background: var(--tint);
 }
 
 /* ---- recipe shelves (#285) ---- */
@@ -93,7 +93,7 @@
 .view-switch a[aria-current='page'] {
   border-color: var(--accent);
   font-weight: 600;
-  color: #fff;
+  color: var(--on-accent);
   background: var(--accent);
 }
 
@@ -114,7 +114,7 @@
 .toolbar-button.primary {
   border-color: var(--accent);
   font-weight: 600;
-  color: #fff;
+  color: var(--on-accent);
   background: var(--accent);
 }
 
@@ -127,7 +127,7 @@
   font-weight: 600;
   line-height: 1.25rem;
   text-align: center;
-  color: #fff;
+  color: var(--on-accent);
   background: var(--accent);
 }
 
@@ -245,7 +245,7 @@
   aspect-ratio: 4 / 3;
   border-radius: 0.5rem;
   object-fit: cover;
-  background: #f3e3d1;
+  background: var(--tint);
 }
 
 /* Two lines at most, so one long name does not stretch every card on its shelf. */
@@ -302,7 +302,7 @@
   border-radius: 0.5rem;
   font: inherit;
   font-weight: 600;
-  color: #fff;
+  color: var(--on-accent);
   background: var(--accent);
   cursor: pointer;
 }

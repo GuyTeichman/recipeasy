@@ -96,10 +96,10 @@
 .inline-error {
   margin: 0 0 1rem;
   padding: 0.5rem 0.75rem;
-  border-left: 4px solid #8a1c12;
+  border-left: 4px solid var(--error-ink);
   border-radius: 0.25rem;
-  color: #8a1c12;
-  background: #f7dcd6;
+  color: var(--error-ink);
+  background: var(--error-bg);
 }
 
 /* A button that reads as part of its line ("Details", "3 variants"), with a full-size tap target. */
@@ -161,7 +161,7 @@
   border-radius: 0.5rem;
   font: inherit;
   color: var(--ink);
-  background: #fff;
+  background: var(--surface);
   cursor: pointer;
 }
 
@@ -183,7 +183,7 @@
   padding: 0.25rem 0;
   border: 1px solid var(--line);
   border-radius: 0.5rem;
-  background: #fff;
+  background: var(--surface);
   box-shadow: 0 4px 16px rgb(43 29 23 / 0.2);
 }
 
@@ -269,7 +269,7 @@
   font: inherit;
   color: var(--ink);
   text-decoration: none;
-  background: #fff;
+  background: var(--surface);
   cursor: pointer;
 }
 
@@ -280,7 +280,7 @@
 .account-form button.primary {
   border-color: var(--accent);
   font-weight: 600;
-  color: #fff;
+  color: var(--on-accent);
   background: var(--accent);
 }
 
@@ -323,7 +323,7 @@
   padding-left: 0.625rem;
   border-radius: 999px;
   font-size: 0.875rem;
-  background: #f3e3d1;
+  background: var(--tint);
 }
 
 .chip-remove {
