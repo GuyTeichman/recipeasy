@@ -73,11 +73,12 @@ export function PdfOriginal({
             picture={!beside || wide}
           />
           {pages.length > 1 && (
-            // Both arrows stay put, disabled where there is nowhere to go, so the focus is never lost.
+            // Both arrows stay put, disabled where there is nowhere to go, so the focus is never lost. Each
+            // name holds the words it shows (WCAG 2.5.3), the arrow sign aside.
             <nav className="original-pager" aria-label="Pages of the original">
               <button
                 type="button"
-                aria-label="Previous page"
+                aria-label={index > 0 ? `Page ${index}, previous page` : 'Previous page'}
                 disabled={index === 0}
                 onClick={() => setChosen(index - 1)}
               >
@@ -89,7 +90,7 @@ export function PdfOriginal({
               </span>
               <button
                 type="button"
-                aria-label="Next page"
+                aria-label={index < pages.length - 1 ? `Page ${index + 2}, next page` : 'Next page'}
                 disabled={index === pages.length - 1}
                 onClick={() => setChosen(index + 1)}
               >

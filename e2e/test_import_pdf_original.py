@@ -86,7 +86,7 @@ def test_a_mixed_pdf_shows_page_by_page_beside_its_review(page: Page, server, tm
     expect(sheet.get_by_text('Page 1 of 2')).to_be_visible()
 
     # The next page is a scan: its picture, re-encoded by the server, loaded and drawn at its own shape.
-    sheet.get_by_role('button', name='Next page').click()
+    sheet.get_by_role('button', name='Page 2, next page').click()
     picture = sheet.get_by_role('img', name='Page 2, a scanned page')
     expect(picture).to_be_visible()
     expect(sheet.get_by_label('The original’s text')).to_have_count(0)
@@ -106,5 +106,5 @@ def test_a_mixed_pdf_shows_page_by_page_beside_its_review(page: Page, server, tm
     assert download.value.path().read_bytes() == original.read_bytes()
 
     # Back on page 1, the line is marked again.
-    sheet.get_by_role('button', name='Previous page').click()
+    sheet.get_by_role('button', name='Page 1, previous page').click()
     expect(sheet.locator('mark')).to_have_text('60 g sweet rice flour')

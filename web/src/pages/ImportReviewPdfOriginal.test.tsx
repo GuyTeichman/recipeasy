@@ -107,16 +107,19 @@ describe('a PDF original, page by page (#344)', () => {
       '/api/imports/j1/original',
     );
 
-    fireEvent.click(within(original).getByRole('button', { name: 'Next page' }));
+    fireEvent.click(within(original).getByRole('button', { name: 'Page 2, next page' }));
     const picture = within(original).getByRole('img', { name: 'Page 2, a scanned page' });
     expect(picture).toHaveAttribute('src', '/api/imports/j1/pages/2/picture');
     expect(within(original).queryByLabelText('The original’s text')).toBeNull();
     expect(within(original).getByText('Page 2 of 5')).toBeVisible();
 
-    const next = within(original).getByRole('button', { name: 'Next page' });
+    const next = within(original).getByRole('button', { name: 'Page 3, next page' });
     expect(next).toHaveTextContent('Page 3›');
     fireEvent.click(next);
     expect(within(original).getByText('Page 3 is blank.')).toBeVisible();
+    // Its name holds what it shows (WCAG 2.5.3), and follows the page.
+    expect(next).toHaveAccessibleName('Page 4, next page');
+    expect(next).toHaveTextContent('Page 4›');
     fireEvent.click(next);
     expect(within(original).getByLabelText('The original’s text').textContent).toBe(PAGE_4);
     fireEvent.click(next);
@@ -127,7 +130,7 @@ describe('a PDF original, page by page (#344)', () => {
     ).toBeVisible();
     expect(next).toBeDisabled();
     expect(next).toBe(within(original).getByRole('button', { name: 'Next page' }));
-    const previous = within(original).getByRole('button', { name: 'Previous page' });
+    const previous = within(original).getByRole('button', { name: 'Page 4, previous page' });
     expect(previous).toHaveTextContent('‹Page 4');
     fireEvent.click(previous);
     const count = within(original).getByText('Page 4 of 5');
@@ -139,7 +142,7 @@ describe('a PDF original, page by page (#344)', () => {
     open();
     const original = await beside();
     await within(original).findByLabelText('The original’s text');
-    fireEvent.click(within(original).getByRole('button', { name: 'Next page' }));
+    fireEvent.click(within(original).getByRole('button', { name: 'Page 2, next page' }));
     fireEvent.error(within(original).getByRole('img', { name: 'Page 2, a scanned page' }));
     expect(
       within(original).getByText(
@@ -163,9 +166,9 @@ describe('a PDF original, page by page (#344)', () => {
     expect(within(sheet).getByText('Page 4 of 5')).toBeVisible();
     expect(within(sheet).queryByText(/The line you are on/)).toBeNull();
     // Away from its page, the line is not marked; back on it, it is again.
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Previous page' }));
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Page 3, previous page' }));
     expect(sheet.querySelector('mark')).toBeNull();
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Next page' }));
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Page 4, next page' }));
     expect(sheet.querySelector('mark')).toHaveTextContent('60 g sweet rice flour, for dusting');
   });
 
