@@ -77,6 +77,8 @@ recipeasy.json
 !/backend/tests/fixtures/export/v[0-9]-patch-v[0-9][0-9].zip
 !/backend/tests/fixtures/export/v[0-9][0-9]-patch-v[0-9].zip
 !/backend/tests/fixtures/export/v[0-9][0-9]-patch-v[0-9][0-9].zip
+# Patch format v2's yields, added after v1-patch-v2.zip was frozen (#287, PR 2): this one name only
+!/backend/tests/fixtures/export/v1-patch-v2-yields.zip
 # Import originals and photos
 *.pdf
 *.doc
