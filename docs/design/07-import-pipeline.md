@@ -741,8 +741,8 @@ changes) can be saved as a variant of it rather than as a recipe of its own. Pat
   prompt saying it is data. Nothing else, not even ids.
 - **What comes back** counts only as numbers that were sent: an unknown recipe or tag, or a second entry for a recipe,
   is dropped on its own. So is a tag above another one suggested, and any past three; the model may suggest none for a
-  recipe. A reply that is not the schema's
-  JSON is a 502 `unusable_reply`, paid for. No suggestion is shown as just that.
+  recipe. A reply that is not the schema's JSON is a 502 `unusable_reply`, paid for. No suggestion is shown as just
+  that.
 - **Batches.** `GET /api/tag-suggestions/estimate` splits the untagged recipes into calls (at most 30 recipes and 15,000
   characters each) with the likely cost of each, worked out locally: nothing is sent. The page posts them one by one to
   `POST /api/tag-suggestions`, so a failed call loses only its own batch, and the cook can stop between two. After an

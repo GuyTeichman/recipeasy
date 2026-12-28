@@ -14,17 +14,16 @@ from the normalised value.
   none when unknown, marked as inferred by the app or set by the cook. A weight per item is recorded either for every
   region (a garlic clove, a stick of butter) or for one region. A counted line takes its recipe's region's weight, else
   the one for every region; never another region's, and never a default region. With neither it has no grams: *region
-  unknown* when the recipe has no region and the size
-  has only regional weights, otherwise a missing weight. So a weight for every region serves every recipe, of any region
-  or none, unless the recipe's region has a weight of its own for that size: a large egg the cook weighed at 52 g, with
-  no regional large beside it, is 52 g everywhere. A sub-recipe is weighed in its own region; a variant in its
-  base's, as no patch operation changes it. A typed weight ("2 eggs (110 g)", "100 g egg") needs no region. Changing a
-  recipe's region recomputes its lines' grams on save. Saving a recipe that has no region infers it from its **region
-  clues** (the units its lines were typed in and its oven temperatures, below), and stores the result marked inferred;
-  when the clues disagree or there are none it stays unknown, never a default, and is marked inferred too. An inferred
-  region is kept until the cook picks one or asks again. The view flags an unknown region only when a line's weight
-  depends on it, shows what the clues suggest, and sets either region in one tap; an inferred region is shown as
-  inferred, to confirm or change.
+  unknown* when the recipe has no region and the size has only regional weights, otherwise a missing weight. So a weight
+  for every region serves every recipe, of any region or none, unless the recipe's region has a weight of its own for
+  that size: a large egg the cook weighed at 52 g, with no regional large beside it, is 52 g everywhere. A sub-recipe is
+  weighed in its own region; a variant in its base's, as no patch operation changes it. A typed weight ("2 eggs (110
+  g)", "100 g egg") needs no region. Changing a recipe's region recomputes its lines' grams on save. Saving a recipe
+  that has no region infers it from its **region clues** (the units its lines were typed in and its oven temperatures,
+  below), and stores the result marked inferred; when the clues disagree or there are none it stays unknown, never a
+  default, and is marked inferred too. An inferred region is kept until the cook picks one or asks again. The view flags
+  an unknown region only when a line's weight depends on it, shows what the clues suggest, and sets either region in one
+  tap; an inferred region is shown as inferred, to confirm or change.
   - <a id="region-clue"></a>*Region clues.* *Strong*: a line's unit as typed (cups, quarts, gallons: US; metric and UK
     units: EU/UK) and an oven temperature (°F: US; °C, gas mark: EU/UK); tsp, tbsp, oz, lb, pint, fl oz, the Israeli cup
     and spoons, and counts (a stick of celery too) say nothing, nor does a bracketed amount ("2 large eggs (100 g)") or
@@ -334,10 +333,9 @@ from the normalised value.
 <a id="shopping-list"></a>**Shopping list** (#66)
 
 - From a recipe or variant page, at the scale and units shown: the resolved, scaled tree (every sub-recipe in the
-  variant its line chooses) is walked and each ingredient's lines are added up from their normalised quantities, so
-  45 g + 120 g + 25 g butter is 190 g. Grams and millilitres of one ingredient add up through its density; without one
-  they
-  stay two totals.
+  variant its line chooses) is walked and each ingredient's lines are added up from their normalised quantities,
+  so 45 g + 120 g + 25 g butter is 190 g. Grams and millilitres of one ingredient add up through its density; without
+  one they stay two totals.
 - Eggs (any ingredient weighed by region) are merged in grams, never as one count across regions: a US large egg (50 g)
   and an EU large egg (60 g) are different eggs. Every part with grams is summed in grams. With a kitchen region set, a
   part of a recipe of unknown region is taken as the kitchen's own size (2 large of no region in an EU kitchen are 2 EU
