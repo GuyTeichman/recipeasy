@@ -1,2 +1,0 @@
-- A tag's page with tags chosen in the filter names its way back for where it goes, "Recipes tagged French and Quick" (up to three names, then "and 2 more"), not "All recipes" (#391).
-- A recipe photo's description for a screen reader is the recipe's title, without "Photo of" before it, as the reader already says it is an image (#391).
