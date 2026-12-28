@@ -7,7 +7,8 @@ what stored data means without an upgrade step for the format fails here. A new 
 and its entry in EXPECTED.
 
 A new *patch* format version adds one too (#287, Q5): v1-patch-v2.zip is export format 1 holding a patch format v2
-variant, its own small library (below), so a later patch format must keep importing v2 patches.
+variant, its own small library (below), so a later patch format must keep importing v2 patches. v2's yields came in a
+later PR, after that one was frozen, so v1-patch-v2-yields.zip holds them.
 """
 
 import hashlib
@@ -115,6 +116,7 @@ def test_fixtures_are_never_edited():
 PINNED = {
     'v1.zip': '8dd5b30706af3f7a40e6f15391a76b299e72b7fcb49280b9aa0e5139dac8a70a',
     'v1-patch-v2.zip': '1cb8b0ee575f077c0dbf91f171e23e639054121aa6a9496e5915e7596066b2ca',
+    'v1-patch-v2-yields.zip': '337bf189ef23c02e851daa66ec32c0c7514b4ce220efde4beec99477e0bcdb90',
 }
 
 
@@ -198,7 +200,7 @@ def test_a_fixture_from_before_the_starter_taxonomy_gets_both_batches_beside_its
 # 900 g loaf tin, complexity 3, 225 g flour and 120 g lemon curd), with two variants. "Muffins" is patch format v2: its
 # set_meta clears the description and sets its own tin, notes and complexity. "Less curd" halves the curd and uses no
 # v2 field, so it was stored, and exported, as v1.
-PATCH_FIXTURES = ('v1-patch-v2.zip',)
+PATCH_FIXTURES = ('v1-patch-v2.zip', 'v1-patch-v2-yields.zip')
 LOAF = 'baebddc8-abd0-437d-9658-195a3a8b3944'
 MUFFINS = '32539569-9eee-49bd-b612-7b44a14f8f04'
 LESS_CURD = 'a8c51e18-5339-4fa3-a15e-0a9e001861e6'
@@ -260,3 +262,73 @@ def test_a_fixture_with_a_v2_patch_imports_it_whole(tmp_path):
     finally:
         conn.close()
     assert stored == {'Muffins': 2, 'Less curd': 1}  # each in the lowest version that holds it, as a save writes it
+
+
+# v1-patch-v2-yields.zip, exported by Recipeasy 0.9.0 (schema 35) from an invented library: "Invented vanilla sponge"
+# (2 layers, an extra yield of 18 cupcakes in a muffin tin, 240 g flour) with three patch format v2 variants, and an
+# "Invented cupcake tower" whose three lines each choose one. "Cupcakes" makes 24 cupcakes and lists no extra yields;
+# "Double batch" makes 2 batches and doubles the flour; "Frosted" keeps the base's 2 layers and gives its own extra
+# yield, 6 cups to frost.
+SPONGE = '7f08d7a2-6e4c-498a-bdb8-f37ab938f328'
+CUPCAKES = 'e32000cb-348f-44c3-b472-7a9ed952882e'
+DOUBLE = 'f3e5e609-3800-485d-b91c-3b9af996cd4e'
+FROSTED = '28e59b79-5cbe-452a-81a0-2b805bafbdfd'
+TOWER = 'c420d263-4475-4a87-bef0-0c7a7d25dbaf'
+FLOUR_LINE = '50a3eca3-b74b-47d0-bc73-e5dbc4a9666f'
+
+
+def test_a_fixture_with_a_variants_own_yields_imports_them_and_the_lines_taking_them(tmp_path):
+    data_dir = tmp_path / 'data'
+    with TestClient(create_app(data_dir=data_dir)) as client:
+        data = (FIXTURES / 'v1-patch-v2-yields.zip').read_bytes()
+        response = client.post(
+            '/api/export/import', files={'file': ('v1-patch-v2-yields.zip', data, 'application/zip')}
+        )
+        assert response.status_code == 201, response.text
+        assert {key: response.json()[key] for key in ('recipes', 'variants')} == {'recipes': 2, 'variants': 3}
+        variants = f'/api/recipes/{SPONGE}/variants'
+        assert get(client, f'{variants}/{CUPCAKES}')['operations'] == [
+            {
+                'op': 'set_meta',
+                'notes': 'Bake 18 minutes; cool on a rack.',
+                'tin_size': 'muffin tin',
+                'yield_quantity': 24,
+                'yield_unit': 'cupcakes',
+                'yield_label': None,
+                'extra_yields': [],
+            }
+        ]
+        assert get(client, f'{variants}/{DOUBLE}')['operations'] == [
+            {'op': 'set_meta', 'yield_quantity': 2, 'yield_unit': 'batches', 'yield_label': None, 'extra_yields': []},
+            {'op': 'rescale_line', 'line_id': FLOUR_LINE, 'factor': 2},
+        ]
+        assert get(client, f'{variants}/{FROSTED}')['operations'] == [
+            {'op': 'set_meta', 'extra_yields': [{'quantity': 6, 'unit': 'cups', 'note': 'to frost'}]}
+        ]
+
+        def yields(view):
+            extras = [(extra['quantity'], extra['unit']) for extra in view['extra_yields']]
+            return view['yield_quantity'], view['yield_unit'], extras
+
+        assert yields(get(client, f'/api/recipes/{SPONGE}/view')) == (2, 'layers', [(18, 'cupcakes')])
+        assert yields(get(client, f'{variants}/{CUPCAKES}/view')) == (24, 'cupcakes', [])
+        assert yields(get(client, f'{variants}/{DOUBLE}/view')) == (2, 'batches', [])
+        assert yields(get(client, f'{variants}/{FROSTED}/view')) == (2, 'layers', [(6, 'cups')])
+        # Each tower line is half of the variant it chooses: 12 of 24 cupcakes, 1 of 2 batches (its unit kept, not
+        # read as a multiple), 3 of 6 cups. Of the base, 12 cupcakes would be 12 of 18, and "1 batch" one whole.
+        lines = get(client, f'/api/recipes/{TOWER}')['lines']
+        assert [(line['unit'], line['sub_recipe_variant_id'], line['sub_recipe_factor']) for line in lines] == [
+            ('cupcakes', CUPCAKES, 0.5),
+            ('batch', DOUBLE, 0.5),
+            ('cups', FROSTED, 0.5),
+        ]
+        # Scaled, the double batch's 480 g of flour comes out at 240 g.
+        nodes = get(client, f'/api/recipes/{TOWER}/scaled', factor=1)['sub_recipes']
+        assert [node['factor'] for node in nodes] == [0.5, 0.5, 0.5]
+        assert nodes[1]['recipe']['lines'][0]['quantity'] == 240
+    conn = sqlite3.connect(data_dir / db.DATABASE_FILENAME)
+    try:
+        stored = dict(conn.execute('SELECT name, format_version FROM variant').fetchall())
+    finally:
+        conn.close()
+    assert stored == {'Cupcakes': 2, 'Double batch': 2, 'Frosted': 2}

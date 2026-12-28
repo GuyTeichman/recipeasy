@@ -1,7 +1,7 @@
 # ADR-0007: Patch format v2: a variant's own details and yields
 
-- **Status:** accepted (texts built; yields, the editor, the import proposal and the "changed since" warning to come)
-- **Date:** 2026-12-28 (planned and decided on #287; the texts built in its first PR)
+- **Status:** accepted (texts and yields built; the editor, the import proposal and the "changed since" warning to come)
+- **Date:** 2026-12-28 (planned and decided on #287; the texts built in its first PR, the yields in its second)
 
 ## Context
 
@@ -69,6 +69,40 @@ its coverage test are unchanged.
 existing order (multiple, measured-weight rule, main yield, extra yields), with the variant's measured weight as today.
 Scaling a variant to a target yield offers its own yields. Changing a variant's yields is checked against those lines
 as a recipe's yield change is; a base's yield change no longer concerns a line whose chosen variant sets its own.
+
+**Reading a typed multiple** (#287 review). "1 batch" of a recipe making 1 cake is one whole recipe, stored as a
+multiple (unit "x") with the text kept; of a recipe making 2 batches it is half, a share of the yield. Which one a line
+means depends on the yield unit it is read against, and two rules say when that is:
+
+- *A recipe's own line* is settled when saved: normalised against the yields of the variant it chooses then (or of
+  the recipe), and stored as "x" or as the word. It reads the same ever after, whatever either recipe's yields become.
+- *A patch's line* (one it adds or puts in place) and *a stored line a patch switches* carry no unit settled against
+  the variant they end up taking: a switch has no body, and a body is normalised against the base's yield unit. They
+  are read at each resolution: a multiple's word that the target variant's **own** yield unit names is a share of it;
+  against a variant setting no yield unit of its own, the line reads as stored, so no v1 patch reads differently.
+
+So the same text can mean a whole recipe on a recipe's line saved before a variant had its own "batches", and half on
+a patch's line switched to that variant. That difference is never introduced silently. What a patch's line reads can
+change in three ways, and each is refused, naming the patch, where the reading (a multiple or a share) would change:
+
+- *The target variant's own yields change* (checked as a yield change that rereads a line is). The line is read before
+  the edit against the variant's yields then, and whether it set its own yield unit, and after it against the new
+  ones. So a variant taking the base's own yield as its own (same yields, but now its own unit), or dropping its own
+  yield back to an identical base one, is refused where a switched "1 batch" would halve or double.
+- *The recipe's own line that a patch switches is retyped* with its stored unit unchanged ("1 x" retyped "1 batch",
+  both a multiple of a recipe making cakes): refused where the patch's variant reads the two differently, one a
+  multiple and the other a share. A changed unit, or another sub-recipe, is a new amount, which the switching patch
+  takes as it is.
+- *The patch itself is saved*: its lines are checked against the variant they end up taking, as resolution reads
+  them, so what it reads is what the cook saved.
+
+The sub-recipe's own yield edit never changes the reading: a variant's own yield unit is not the base's, and "x"
+against no own unit stays a multiple. The refusal for a variant's yield change says how to type the amount so that it
+reads the same either way ("1 x", or a share such as "½ batch").
+
+Normalising a patch's lines at save against the target instead was considered and not taken: it cannot cover a stored
+line a patch switches (the switch carries no amount to normalise), so the reading at resolution, with the guard, is
+the one rule that holds for both.
 
 **A variant's own main yield and the base's extra yields** (Q3): the format requires `extra_yields` with the main
 yield group, and the variant editor clears the inherited ones when the cook changes the main yield, with a note

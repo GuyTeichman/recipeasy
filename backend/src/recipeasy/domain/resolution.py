@@ -29,11 +29,12 @@ deeper or larger than the scaling limits raises ScalingError. A resolved tree sc
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from typing import Any
 
 from recipeasy.domain.catalogue import Ingredient, Region, Tag
-from recipeasy.domain.errors import NotFoundError
-from recipeasy.domain.patch import AddLine, Operation, ReplaceLine, StaleOperation, StaleReason, apply
-from recipeasy.domain.recipe import IngredientLine, Recipe, derive_line
+from recipeasy.domain.errors import ConflictError, NotFoundError
+from recipeasy.domain.patch import AddLine, Operation, ReplaceLine, StaleOperation, StaleReason, apply, own_yields
+from recipeasy.domain.recipe import ExtraYield, IngredientLine, Recipe, derive_line, share_unit
 from recipeasy.domain.scaling import TreeWalk
 from recipeasy.domain.variant import Variant
 
@@ -169,6 +170,7 @@ def _patched(recipe: Recipe, variant: Variant, library: Library) -> tuple[Recipe
         variant_bases=library.variant_bases,
         # A patch cannot change the region: an added line is weighed in its base's region.
         derive=lambda line: _derived(line, library, recipe.region),
+        switched=lambda line: _with_sub_yields(line, library),
     )
     # apply numbers its stale operations within the list it was given; report them by their place in the patch.
     stale.extend(replace(found, index=kept[found.index][0]) for found in result.stale)
@@ -177,22 +179,44 @@ def _patched(recipe: Recipe, variant: Variant, library: Library) -> tuple[Recipe
 
 def _derived(line: IngredientLine, library: Library, region: Region | None) -> IngredientLine:
     ingredient = library.ingredient(line.ingredient_id) if line.ingredient_id is not None else None
-    sub_yield: tuple[float | None, str | None] = (None, None)
-    sub_weight = None
-    sub_extras: tuple[tuple[float, str], ...] = ()
-    if line.sub_recipe_id is not None:
-        sub = _recipe(library, line.sub_recipe_id)
-        sub_yield = (sub.yield_quantity, sub.yield_unit)
-        sub_weight = sub.measured_weight_g
-        sub_extras = tuple((extra.quantity, extra.unit) for extra in sub.extra_yields)
+    if line.sub_recipe_id is None:
+        return derive_line(line, ingredient=ingredient, sub_recipe_yield=(None, None), region=region)
+    # A replaced line keeps the variant its sub-recipe line chose: its yields are that variant's.
+    line = _with_sub_yields(line, library)
     return derive_line(
         line,
         ingredient=ingredient,
-        sub_recipe_yield=sub_yield,
-        sub_recipe_measured_weight_g=sub_weight,
-        sub_recipe_extra_yields=sub_extras,
+        sub_recipe_yield=(line.sub_recipe_yield_quantity, line.sub_recipe_yield_unit),
+        sub_recipe_measured_weight_g=line.sub_recipe_measured_weight_g,
+        sub_recipe_extra_yields=line.sub_recipe_extra_yields,
         region=region,
     )
+
+
+def _with_sub_yields(line: IngredientLine, library: Library) -> IngredientLine:
+    """The sub-recipe line with its sub-recipe's yields as the variant it chooses resolves them (its own main and extra
+    yields and measured weight, patch v2, #287), and a multiple's typed word read against that variant's own yield unit
+    ("1 batch" of a variant making 2 batches is half of it). A variant setting no yield unit leaves the unit alone."""
+    sub = _recipe(library, line.sub_recipe_id) if line.sub_recipe_id is not None else None
+    if sub is None:
+        return line
+    own: dict[str, Any] = {}
+    if line.sub_recipe_variant_id is not None and line.sub_recipe_variant_id in library.variant_bases:
+        try:
+            own = own_yields(library.variant(line.sub_recipe_variant_id).operations)
+        except ConflictError:  # an unreadable variant: resolving it says so; its base's yields meanwhile
+            own = {}
+    extras: tuple[ExtraYield, ...] = own['extra_yields'] if 'extra_yields' in own else sub.extra_yields
+    line = replace(
+        line,
+        sub_recipe_yield_quantity=own.get('yield_quantity', sub.yield_quantity),
+        sub_recipe_yield_unit=own.get('yield_unit', sub.yield_unit),
+        sub_recipe_measured_weight_g=own.get('measured_weight_g', sub.measured_weight_g),
+        sub_recipe_extra_yields=tuple((extra.quantity, extra.unit) for extra in extras),
+    )
+    if 'yield_unit' in own:
+        line = replace(line, unit=share_unit(line.unit, line.quantity_text, line.sub_recipe_yield_unit))
+    return line
 
 
 def _missing_reference(operation: Operation, library: Library) -> str | None:

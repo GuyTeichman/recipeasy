@@ -4,11 +4,12 @@ Reads what the page needs and hands it to the domain (`recipe_display.shown_reci
 """
 
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from recipeasy.domain.catalogue import Ingredient
 from recipeasy.domain.derived_tags import DerivedTags
 from recipeasy.domain.display import DisplayPreference
+from recipeasy.domain.patch import own_yields
 from recipeasy.domain.recipe import Recipe
 from recipeasy.domain.recipe_display import ShownRecipe, shown_recipe
 from recipeasy.domain.regions import RegionInference, infer_region
@@ -45,9 +46,10 @@ def recipe_page(
 
     BadScaleError for a scale that cannot be used; ScalingError for a tree that cannot be resolved or scaled.
     """
-    # A patch (format v1) cannot change the yield, so the base's yield gives the factor for a variant too.
+    # A target yield is taken against the variant's own yields and measured weight where it sets them (#287).
     leaveners = catalogue.leavening_ingredient_ids(conn)
-    top_factor = scale_factor(recipe, factor, yield_amount, yield_unit, leavening_ingredient_ids=leaveners)
+    target = recipe if variant is None else replace(recipe, **own_yields(variant.operations))
+    top_factor = scale_factor(target, factor, yield_amount, yield_unit, leavening_ingredient_ids=leaveners)
     ingredients: dict[str, Ingredient] = {}
 
     def ingredient(ingredient_id: str | None) -> Ingredient | None:

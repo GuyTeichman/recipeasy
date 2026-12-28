@@ -55,8 +55,9 @@ __all__ = [
 
 # 2: derived diet and allergen tags (#35); 3: full-text search text (#36); 4: contents_complete for exclusions (#132);
 # 5: recipe aliases in the search text (#268); 6: the names of the sub-recipe variants used in it (#447);
-# 7: a variant's own description and notes (patch format v2, #287)
-BUILD_VERSION = 7
+# 7: a variant's own description and notes (patch format v2, #287); 8: a variant's own yields, and the lines
+# choosing it read against them (#287)
+BUILD_VERSION = 8
 """The build of the resolved rows this code writes; a stored one that differs is rebuilt at start-up."""
 
 

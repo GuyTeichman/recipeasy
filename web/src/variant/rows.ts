@@ -311,13 +311,24 @@ export function bringBack(
   return refollow({ draft, follow }, { draft: next, follow: after });
 }
 
-/** The details the operations set; the servings, set as a pair, are one, by their low end. */
+/** The set_meta fields counted as part of another: the servings pair, and the main and extra yields (v2). */
+const ONE_DETAIL: Readonly<Record<string, RecipePath>> = {
+  servings_high: 'servings_low',
+  yield_unit: 'yield_quantity',
+  yield_label: 'yield_quantity',
+  extra_yields: 'yield_quantity',
+};
+
+/**
+ * The details the operations set; the servings, set as a pair, are one, by their low end, and the main and extra
+ * yields one, by the yield's quantity (patch format v2, as the backend's `count_changes` counts them).
+ */
 export function metaChanges(operations: readonly Operation[]): Set<RecipePath> {
   return new Set(
     operations
       .filter((op) => op.op === 'set_meta')
-      .flatMap((op) => Object.keys(op).filter((field) => field !== 'op') as RecipePath[])
-      .map((field) => (field === 'servings_high' ? 'servings_low' : field)),
+      .flatMap((op) => Object.keys(op).filter((field) => field !== 'op'))
+      .map((field) => ONE_DETAIL[field] ?? (field as RecipePath)),
   );
 }
 

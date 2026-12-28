@@ -1063,3 +1063,29 @@ def test_a_need_a_little_over_what_is_shown_says_so(client, curd):
     # 1.62 lemons read "1½" but 2 are bought. 201 x 0.7 = 140.7 g: a weight is rounded as every page does.
     assert over('Sample lemon', factor=0.54) == ('1½', '2', False)
     assert over('Sample sugar', factor=0.7) == ('141 g', None, False)
+
+
+def test_a_variants_list_scaled_to_a_target_yield_takes_its_own_yield(client):
+    # Patch format v2 (#287): an invented sponge makes 2 layers (or 18 cupcakes) from 240 g flour; its variant makes
+    # 24 cupcakes. 36 of the variant's 24 cupcakes is x1.5: 1.5 x 240 g = 360 g flour (of the base's 18, x2, 480 g).
+    flour = ingredient(client, 'Sample cupcake flour')
+    sponge = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Sample cupcake sponge',
+            'yield_quantity': 2,
+            'yield_unit': 'layers',
+            'extra_yields': [{'quantity': 18, 'unit': 'cupcakes'}],
+            'lines': [{'ingredient_id': flour, 'quantity': 240, 'unit': 'g'}],
+        },
+    )
+    meta = {'op': 'set_meta', 'yield_quantity': 24, 'yield_unit': 'cupcakes', 'yield_label': None, 'extra_yields': []}
+    cupcakes = post(client, f'/api/recipes/{sponge["id"]}/variants', {'name': 'Cupcakes', 'operations': [meta]})
+    body = shopping(
+        client, f'/api/recipes/{sponge["id"]}/variants/{cupcakes["id"]}', yield_amount=36, yield_unit='cupcakes'
+    )
+    assert body['factor'] == 1.5
+    assert totals(body, 'Sample cupcake flour') == ['360 g']
+    base = shopping(client, f'/api/recipes/{sponge["id"]}', yield_amount=36, yield_unit='cupcakes')
+    assert (base['factor'], totals(base, 'Sample cupcake flour')) == (2, ['480 g'])

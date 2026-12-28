@@ -300,6 +300,34 @@
         "00000000-0000-4000-8000-000000000041"
       ],
       "count": 3
+    },
+    {
+      "name": "a variant's own main and extra yields are one detail, however many set_metas give them (v2)",
+      "operations": [
+        {
+          "op": "set_meta",
+          "yield_quantity": 24,
+          "yield_unit": "cupcakes",
+          "yield_label": null,
+          "extra_yields": [],
+          "notes": "Bake 18 minutes."
+        },
+        {
+          "op": "set_meta",
+          "extra_yields": [
+            {
+              "quantity": 2,
+              "unit": "trays",
+              "tin": "muffin tin"
+            }
+          ]
+        }
+      ],
+      "stale": [],
+      "tags": [
+        "00000000-0000-4000-8000-000000000041"
+      ],
+      "count": 2
     }
   ]
 }

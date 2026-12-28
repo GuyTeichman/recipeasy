@@ -203,3 +203,180 @@ def test_an_export_with_a_v2_patch_imported_by_a_recipeasy_that_reads_only_v1_ke
             )
             assert listed['Quick']['status'] == 'ok'
             assert get(older, f'{sponge["variants"]}/{sponge["quick"]["id"]}/view')['work_time_s'] == 600
+
+
+# ---- a variant's own yields (#287, PR 2) ----
+
+CUPCAKE_YIELDS = CUPCAKE_META | {
+    'yield_quantity': 24,
+    'yield_unit': 'cupcakes',
+    'yield_label': None,
+    'extra_yields': [],
+}
+"""The cupcakes' own details with their own yield: 24 cupcakes, and none of the base's extra yields (#257)."""
+
+
+def check_a_line_choosing_the_variant_takes_its_yield(client, sponge, tower_id):
+    """The cupcakes make 24; the tower's 12 cupcakes of them are half a batch, where of the base they were 2/3."""
+    cupcakes = f'{sponge["variants"]}/{sponge["cupcakes"]["id"]}'
+    assert get(client, cupcakes)['operations'] == [CUPCAKE_YIELDS]
+    view = get(client, f'{cupcakes}/view')
+    assert view['yield_text'] == '24 cupcakes'
+    assert (view['yield_quantity'], view['yield_unit'], view['extra_yields']) == (24, 'cupcakes', [])
+    # Scaled to 36 cupcakes, the variant's own yield: 36 / 24 = 1.5 times.
+    assert get(client, f'{cupcakes}/view', yield_amount=36, yield_unit='cupcakes')['factor'] == pytest.approx(1.5)
+    base_view = get(client, f'/api/recipes/{sponge["base"]["id"]}/view')
+    assert base_view['yield_text'].startswith('2 layers')
+    # The tower's line: 12 of 24, on its page and in its scaled tree, whose cupcakes come out at 12.
+    [line] = get(client, f'/api/recipes/{tower_id}')['lines']
+    assert (line['sub_recipe_variant_id'], line['sub_recipe_factor']) == (sponge['cupcakes']['id'], 0.5)
+    [node] = get(client, f'/api/recipes/{tower_id}/scaled', factor=1)['sub_recipes']
+    assert node['factor'] == pytest.approx(0.5)
+    assert (node['recipe']['yield_quantity'], node['recipe']['yield_unit']) == (pytest.approx(12), 'cupcakes')
+    assert search(client, 'rack') == [('Invented vanilla sponge', 'Cupcakes')]
+
+
+def test_a_line_choosing_a_variant_takes_its_own_yield_through_export_and_import(client, data_dir, sponge, tmp_path):
+    # The base also makes 18 cupcakes (an extra yield); the variant makes 24 and lists no extra yields.
+    base_path = f'/api/recipes/{sponge["base"]["id"]}'
+    extra = [{'quantity': 18, 'unit': 'cupcakes', 'note': None, 'tin': 'muffin tin'}]
+    put(client, base_path, replace_body(get(client, base_path), extra_yields=extra))
+    cupcakes = f'{sponge["variants"]}/{sponge["cupcakes"]["id"]}'
+    put(client, cupcakes, {'name': 'Cupcakes', 'operations': [CUPCAKE_YIELDS]})
+    assert stored(data_dir, sponge['cupcakes']['id']) == (2, [CUPCAKE_YIELDS])
+
+    def tower_line(variant_id):
+        return {
+            'sub_recipe_id': sponge['base']['id'],
+            'sub_recipe_variant_id': variant_id,
+            'quantity_text': '12 cupcakes',
+            'unit': 'cupcakes',
+        }
+
+    # Of the base, 12 cupcakes are 12 of its 18: 2/3.
+    plain = post(client, '/api/recipes', {'title': 'Invented plain tower', 'lines': [tower_line(None)]})
+    assert plain['lines'][0]['sub_recipe_factor'] == pytest.approx(2 / 3, abs=1e-6)
+    tower = post(
+        client, '/api/recipes', {'title': 'Invented cupcake tower', 'lines': [tower_line(sponge['cupcakes']['id'])]}
+    )
+    check_a_line_choosing_the_variant_takes_its_yield(client, sponge, tower['id'])
+
+    # Back to 2 layers, the cupcakes would strand the tower's line: refused, naming it, and nothing changes.
+    layers = CUPCAKE_YIELDS | {'yield_quantity': 2, 'yield_unit': 'layers'}
+    refused = put(client, cupcakes, {'name': 'Cupcakes', 'operations': [layers]}, status=409)
+    assert refused['detail'].startswith("'Invented cupcake tower' takes an amount of variant 'Cupcakes'")
+    # The base's extra yield changes to 20 cupcakes: the tower's line is still 12 of the variant's 24.
+    put(client, base_path, replace_body(get(client, base_path), extra_yields=[extra[0] | {'quantity': 20}]))
+    [line] = get(client, f'/api/recipes/{tower["id"]}')['lines']
+    assert line['sub_recipe_factor'] == 0.5
+    put(client, base_path, replace_body(get(client, base_path), extra_yields=extra))
+
+    # The export carries the patch as stored, literally.
+    exported = export_of(client)
+    with zipfile.ZipFile(io.BytesIO(exported)) as archive:
+        document = json.loads(archive.read('recipeasy.json'))
+    [exported_cupcakes] = [v for v in document['variants'] if v['name'] == 'Cupcakes']
+    assert (exported_cupcakes['format_version'], exported_cupcakes['operations']) == (
+        2,
+        [
+            {
+                'op': 'set_meta',
+                'description': None,
+                'tin_size': 'muffin tin',
+                'notes': 'Bake 18 minutes; cool on a wire rack.',
+                'yield_quantity': 24,
+                'yield_unit': 'cupcakes',
+                'yield_label': None,
+                'extra_yields': [],
+            }
+        ],
+    )
+    fresh_dir = tmp_path / 'fresh'
+    with TestClient(create_app(data_dir=fresh_dir)) as fresh:
+        ok(fresh.post('/api/export/import', files={'file': ('export.zip', exported, 'application/zip')}), 201)
+        assert stored(fresh_dir, sponge['cupcakes']['id']) == (2, [CUPCAKE_YIELDS])
+        check_a_line_choosing_the_variant_takes_its_yield(fresh, sponge, tower['id'])
+
+
+def test_one_batch_of_a_variant_making_two_batches_stays_half_through_export_and_import(
+    client, data_dir, sponge, tmp_path
+):
+    # "1 batch" of the base (2 layers) is one whole sponge; of a variant making 2 batches, half of it. The line keeps
+    # its unit, saved and imported, so the share is not read as a multiple.
+    cupcakes = f'{sponge["variants"]}/{sponge["cupcakes"]["id"]}'
+    doubled = CUPCAKE_YIELDS | {'yield_quantity': 2, 'yield_unit': 'batches'}
+    put(client, cupcakes, {'name': 'Cupcakes', 'operations': [doubled]})
+    line = {
+        'sub_recipe_id': sponge['base']['id'],
+        'sub_recipe_variant_id': sponge['cupcakes']['id'],
+        'quantity_text': '1 batch',
+        'unit': 'batch',
+    }
+    trifle = post(client, '/api/recipes', {'title': 'Invented trifle', 'lines': [line]})
+    assert (trifle['lines'][0]['unit'], trifle['lines'][0]['sub_recipe_factor']) == ('batch', 0.5)
+    exported = export_of(client)
+    fresh_dir = tmp_path / 'fresh'
+    with TestClient(create_app(data_dir=fresh_dir)) as fresh:
+        ok(fresh.post('/api/export/import', files={'file': ('export.zip', exported, 'application/zip')}), 201)
+        [read] = get(fresh, f'/api/recipes/{trifle["id"]}')['lines']
+        assert (read['unit'], read['sub_recipe_factor']) == ('batch', 0.5)
+        [node] = get(fresh, f'/api/recipes/{trifle["id"]}/scaled', factor=1)['sub_recipes']
+        assert node['factor'] == pytest.approx(0.5)
+
+
+def test_one_batch_switched_to_a_variant_making_two_batches_is_half_saved_and_imported(client, tmp_path):
+    # A 1-cake sponge: "1 batch" of it is a whole sponge. Its variant Double makes 2 batches, so "1 batch" switched to
+    # it, a stored line or one the patch adds, is half of it, as a line choosing Double saved now is (#287 review).
+    cake = post(client, '/api/recipes', {'title': 'Invented cake sponge', 'yield_quantity': 1, 'yield_unit': 'cake'})
+    doubled = post(
+        client,
+        f'/api/recipes/{cake["id"]}/variants',
+        {'name': 'Double', 'operations': [CUPCAKE_YIELDS | {'yield_quantity': 2, 'yield_unit': 'batches'}]},
+    )
+    one_batch = {'sub_recipe_id': cake['id'], 'quantity_text': '1 batch', 'unit': 'batch'}
+    trifle = post(client, '/api/recipes', {'title': 'Invented batch trifle', 'lines': [one_batch]})
+    [line] = trifle['lines']
+    assert (line['unit'], line['sub_recipe_factor']) == ('x', 1)
+    added = '00000000-0000-4000-8000-000000000777'
+    operations = [
+        {'op': 'switch_sub_variant', 'line_id': line['id'], 'variant_id': doubled['id']},
+        {
+            'op': 'add_line',
+            'after_line_id': line['id'],
+            'line': {'id': added, 'sub_recipe_id': cake['id'], 'quantity_text': '1 batch', 'unit': 'batch'},
+        },
+        {'op': 'switch_sub_variant', 'line_id': added, 'variant_id': doubled['id']},
+    ]
+    big = post(client, f'/api/recipes/{trifle["id"]}/variants', {'name': 'Big', 'operations': operations})
+    big_path = f'/api/recipes/{trifle["id"]}/variants/{big["id"]}'
+
+    def factors(app):
+        view = get(app, f'{big_path}/view')  # each line's sub-recipe as its page shows it
+        return [line['sub_recipe']['factor'] for line in view['lines']]
+
+    assert factors(client) == [0.5, 0.5]
+    exported = export_of(client)
+    fresh_dir = tmp_path / 'fresh'
+    with TestClient(create_app(data_dir=fresh_dir)) as fresh:
+        ok(fresh.post('/api/export/import', files={'file': ('export.zip', exported, 'application/zip')}), 201)
+        assert factors(fresh) == [0.5, 0.5]
+
+    # Base and Double both making 2 batches, Double dropping its own yield leaves the same yields, but no own unit to
+    # read "batch" against: both lines would take a whole sponge. Refused, naming Big, and nothing changes.
+    base_path = f'/api/recipes/{cake["id"]}'
+    put(client, base_path, replace_body(get(client, base_path), yield_quantity=2, yield_unit='batches'))
+    assert factors(client) == [0.5, 0.5]
+    double_path = f'{base_path}/variants/{doubled["id"]}'
+    refused = put(
+        client, double_path, {'name': 'Double', 'operations': [{'op': 'set_meta', 'complexity': 2}]}, status=409
+    )
+    assert refused['detail'].startswith("variant 'Big' of 'Invented batch trifle' takes an amount of variant 'Double'")
+    assert factors(client) == [0.5, 0.5]
+
+    # Nor may the trifle's own line be retyped "1 x": stored the same, but Big's switched line would take a whole one.
+    trifle_path = f'/api/recipes/{trifle["id"]}'
+    current = get(client, trifle_path)
+    current['lines'][0]['quantity_text'] = '1 x'
+    refused = put(client, trifle_path, replace_body(current), status=409)
+    assert refused['detail'].startswith("variant 'Big' of 'Invented batch trifle' switches the line '1 batch'")
+    assert factors(client) == [0.5, 0.5]
