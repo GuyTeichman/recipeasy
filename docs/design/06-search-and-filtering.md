@@ -13,10 +13,16 @@ Search reads only the resolved recipe table, so a base and each of its variants 
 
 <a id="flag"></a>Decided in #11. Each tag is computed from per-ingredient **flags**. A flag is recorded as *yes* or *no*; no record means unknown.
 
-**Flags record the best case** (the author's decision on #233). A flag says what a *suitable* product of the ingredient is, so a recipe's tags report what it *can* be: dark chocolate can be dairy free, so its `dairy` is *no*, and a chocolate cake of dark chocolate, flour and oil reads dairy free. Checking that the brand bought is that product (the label, the certification, traces) is the cook's job. Three things keep this from overclaiming:
-- A fact that holds whatever the product stays *yes*: butter is dairy, wheat flour has gluten and is chametz, vanilla extract has alcohol, gelatin is a slaughter by-product, pork is not kosher. What *defines* the ingredient counts as such a fact (pasta is wheat, beer is malted grain), while an additive some brands use does not (milk in dark chocolate, soy lecithin).
+**Flags record the best case** (the author's decision on #233), as [hard rule 7](../../CLAUDE.md#hard-rules-do-not-violate-without-the-authors-explicit-sign-off) states it:
+
+> Diet/allergen tags are derived from ingredient flags and report the *best case*: what the recipe can be with
+> suitable products (dark chocolate can be dairy free, so its `dairy` is *no*). Checking that a particular brand is
+> suitable is the cook's job. A fact that holds whatever the product stays *yes* (butter is dairy, wheat flour has
+> gluten). An unrecorded flag still makes a tag "unknown", never a positive claim.
+
+So a chocolate cake of dark chocolate, flour and oil reads dairy free, and checking the brand covers the label, the certification and traces. In detail:
+- Facts that hold whatever the product include, beside those above, that wheat flour is chametz, vanilla extract has alcohol, gelatin is a slaughter by-product and pork is not kosher. What *defines* the ingredient counts as such a fact (pasta is wheat, beer is malted grain), while an additive some brands use does not (milk in dark chocolate, soy lecithin).
 - A flag with no clear best case is left unknown, never guessed (the kosher status of gelatin; seeds whose kitniyot status authorities dispute).
-- An unrecorded flag still makes a tag unknown.
 
 | Flag | *Yes* for |
 |---|---|
@@ -94,7 +100,7 @@ Built in #37, as query parameters of `GET /api/search`; they combine with each o
 | Parameter | A hit must |
 |---|---|
 | `tag`, `exclude_tag` | Be under every included manual tag, and under none of the excluded: carry it or a tag below it in the type tag hierarchy (its final set, after a variant's add or remove). The hierarchy is walked when searching, so a link change needs no rebuild |
-| `derived` | Read *yes* for each derived tag named. Unknown never matches, nor does *no*, optional only included; a row whose derived tags are hidden has none, so never matches (CLAUDE.md rule 7) |
+| `derived` | Read *yes* for each derived tag named. Unknown never matches, nor does *no*, optional only included; a row whose derived tags are hidden has none, so never matches ([hard rule 7](../../CLAUDE.md#hard-rules-do-not-violate-without-the-authors-explicit-sign-off)) |
 | `ingredient`, `exclude_ingredient` | Use every included ingredient, and none of the excluded, anywhere in its resolved tree (through every sub-recipe) |
 | `category`, `exclude_category` | For each included category, use an ingredient in it or in a category under it; use none in or under an excluded one. The hierarchy is walked when searching, so moving a category needs no rebuild |
 | `max_work_time_s`, `max_total_time_s`, `max_complexity` | Have that value recorded and at most the limit (inclusive); a row without the value never passes |
