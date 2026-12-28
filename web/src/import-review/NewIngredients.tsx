@@ -115,7 +115,7 @@ export function NewIngredients({
 
   const these = cards.length === 1 ? 'this' : 'these';
   return (
-    <div className="new-ingredients">
+    <div className="recipe-form new-ingredients">
       <p className="back">
         <Link to="/imports">All imports</Link>
       </p>
