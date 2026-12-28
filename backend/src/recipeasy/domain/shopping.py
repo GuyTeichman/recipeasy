@@ -3,7 +3,7 @@
 A recipe, or one of its variants, is resolved and scaled first (``resolution.resolve`` and
 ``scaling.scale_resolved``); this walks the scaled tree, every sub-recipe in turn with the variant its
 line chooses, and gathers each ingredient line as a **part** of that ingredient's item. Parts are summed
-only where the data supports a total (CLAUDE.md rule 7):
+only where the data supports a total (AGENTS.md rule 7):
 
 - A part is summed from its normalised quantity (grams or millilitres, already scaled). Parts of one
   kind add up; grams and millilitres of one ingredient add up through its density, the same bridge

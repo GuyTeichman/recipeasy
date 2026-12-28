@@ -141,3 +141,9 @@ Thumbs.db
 
 # Claude Code agent worktrees
 .claude/worktrees/
+
+# A local fallback for a Claude Code session that can't read AGENTS.md (see AGENTS.md); never tracked,
+# since a tracked CLAUDE.md would stop AGENTS.md being read
+CLAUDE.local.md
+/CLAUDE.md
+/.claude/CLAUDE.md

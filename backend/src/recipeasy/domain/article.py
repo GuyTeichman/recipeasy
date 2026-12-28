@@ -3,7 +3,7 @@
 Recipe sites put the description and the step photos in the article above the recipe card, not in the recipe
 data. `read_article` reads both out of a page; `match_step_photos` says which photo shows which step.
 
-The page is untrusted data (CLAUDE.md, rule 8): nothing in it is fetched, followed or run, only http(s) image
+The page is untrusted data (AGENTS.md, rule 8): nothing in it is fetched, followed or run, only http(s) image
 addresses are kept, and what is read has a limit. Like `html_text`, this uses `html.parser` and builds no tree.
 """
 

@@ -6,7 +6,7 @@ Recipe sites describe their recipe for search engines as schema.org data: JSON-L
 only when there is no Recipe in JSON-LD. The first Recipe with ingredients or instructions is used, else the
 first one.
 
-The page is untrusted data, never instructions (CLAUDE.md, rule 8):
+The page is untrusted data, never instructions (AGENTS.md, rule 8):
 
 - Nothing it names is fetched or followed: `image` and `url` values are kept as text at most.
 - Every string has its markup removed and its entities decoded (`html_text.strip_html`), is cleaned like any

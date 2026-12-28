@@ -2,7 +2,7 @@
 
 `schema_org` finds the Recipe on a page (`find_recipe`) and `recipe_draft` maps it to a draft. The other readers
 here are shared by every import: `draft_line` reads one ingredient line, `read_yield` and `split_yields` a yield,
-`infer_draft_region` the region. The page is untrusted data (CLAUDE.md, rule 8), read only through the limits and
+`infer_draft_region` the region. The page is untrusted data (AGENTS.md, rule 8), read only through the limits and
 readers of `schema_org_values`.
 
 The draft `recipe_draft` gives (draft version 1, see `domain/draft.py`):

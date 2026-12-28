@@ -11,7 +11,7 @@ Preferences (the caller passes one in; storing it per user is not this module's 
   to 0.1; cups on ¼ ⅓ ½ ⅔ ¾ within `CUP_TOLERANCE`). To `display_line` it is as entered.
 
 If the conversion a preference asks for is impossible (no density, no weight per item), the
-quantity is shown as entered and `note` says why. It is never guessed (CLAUDE.md rule 7).
+quantity is shown as entered and `note` says why. It is never guessed (AGENTS.md rule 7).
 
 Rounding rules (rounding is half-up, not half-to-even, so 2.25 g shows as 2.5 g):
 

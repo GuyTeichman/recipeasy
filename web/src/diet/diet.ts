@@ -7,7 +7,7 @@ import { type DerivedBadge, derivedBadges } from '../search/results';
 
 /**
  * What a recipe's page and a search result say of its diet and allergen tags in a few lines, worked out from the derived
- * tags alone (CLAUDE.md rule 7): what a recorded fact says it contains, what it can be with suitable
+ * tags alone (AGENTS.md rule 7): what a recorded fact says it contains, what it can be with suitable
  * products, and what is not known. Pure: no component, no network.
  */
 

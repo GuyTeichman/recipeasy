@@ -4,7 +4,7 @@ An export is the cook's whole library in a form that outlives the app: one zip a
 Recipeasy can import (#49). This page documents version 1 of the format. The code that reads and checks it is
 `backend/src/recipeasy/domain/export_format.py`; where the two disagree, the code is right and this page is the bug.
 
-An export holds the cook's own recipes. It is private data: keep it out of the repository (CLAUDE.md rule 1).
+An export holds the cook's own recipes. It is private data: keep it out of the repository (AGENTS.md rule 1).
 
 ## The zip
 
@@ -272,7 +272,7 @@ version has. A longer text is never cut: once changed, the cook shortens it to s
 
 ## What an import checks
 
-The file is untrusted (CLAUDE.md rule 8). Before anything is written:
+The file is untrusted (AGENTS.md rule 8). Before anything is written:
 
 - The upload is at most 2 GiB and a zip of at most 200 000 entries, whose directory is at most 32 MiB. `recipeasy.json` is read with a 64 MiB cap and
   each photo with its declared size as the cap (at most 32 MiB), so a zip bomb stops at the cap. A photo's size and

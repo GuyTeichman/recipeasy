@@ -1,7 +1,7 @@
 """The curated catalogue (#233): common baking and cooking ingredients with every diet/allergen flag recorded.
 
 Reviewed as data: each entry names the flags it records *yes* and the ones it leaves *unknown*; every other flag
-is *no*. Flags record the **best case** (CLAUDE.md rule 7, the design doc's *Derived tags*): what a suitable
+is *no*. Flags record the **best case** (AGENTS.md rule 7, the design doc's *Derived tags*): what a suitable
 product of the ingredient is. Dark chocolate can be dairy free, so its `dairy` is no; checking the brand is the
 cook's job. Two rules keep that from overclaiming:
 
