@@ -16,6 +16,7 @@ beside the readable ones, and `delete_variant` still deletes it unless a recipe 
 import json
 import sqlite3
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 from recipeasy import db
@@ -69,7 +70,7 @@ def list_variant_entries(conn: sqlite3.Connection, base_recipe_id: str) -> list[
     """Every variant of a recipe, readable or not, ordered as `list_variants`; NotFoundError if there is no recipe."""
     _base_title(conn, base_recipe_id)
     rows = conn.execute('SELECT * FROM variant WHERE base_recipe_id = ?', (base_recipe_id,)).fetchall()
-    entries = []
+    entries: list[VariantEntry] = []
     for row in sorted(rows, key=lambda row: (row['name_key'], row['id'])):
         try:
             variant, reason = variant_from_row(row), None
@@ -124,7 +125,7 @@ def restore_variant(
     variant: Variant,
     *,
     format_version: int = FORMAT_VERSION,
-    operations: list | None = None,
+    operations: Sequence[object] | None = None,
 ) -> None:
     """Store a variant from an export with its id and timestamps, in the caller's transaction (#49).
 
@@ -141,7 +142,7 @@ def restore_variant(
         _insert_restored(conn, variant, format_version, stored)
 
 
-def _insert_restored(conn: sqlite3.Connection, variant: Variant, format_version: int, stored: list) -> None:
+def _insert_restored(conn: sqlite3.Connection, variant: Variant, format_version: int, stored: Sequence[object]) -> None:
     conn.execute(
         'INSERT INTO variant (id, base_recipe_id, name, name_key, format_version, operations, status, photo, '
         "source, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'ok', ?, ?, ?, ?)",
@@ -279,7 +280,7 @@ def _prepared(
     """
     unchanged = Counter(_stored_form(op) for op in kept)
     amounts = _stored_amounts(conn, variant.base_recipe_id, kept)
-    prepared = []
+    prepared: list[Operation] = []
     for index, op in enumerate(variant.operations):
         if isinstance(op, AddLine | ReplaceLine):
             loc = ('operations', index, 'line')
