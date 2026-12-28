@@ -43,7 +43,7 @@ from typing import Any
 
 from recipeasy.domain import draft as draft_schema
 from recipeasy.domain.ingredient_parser import ParseStatus, parse_ingredient_line, starts_with_measure
-from recipeasy.domain.schema_org import draft_line, infer_draft_region
+from recipeasy.domain.schema_org_draft import draft_line, infer_draft_region
 
 __all__ = [
     'MAX_CANDIDATE_LENGTH',

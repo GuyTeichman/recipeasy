@@ -12,7 +12,7 @@ import json
 import pytest
 from cpu_time import cpu_time_under
 
-from recipeasy.domain import schema_org, schema_org_values
+from recipeasy.domain import schema_org_draft, schema_org_values
 from recipeasy.domain.draft import MAX_LINES, MAX_NAME, MAX_STEPS, empty_draft, validate_draft
 from recipeasy.domain.schema_org import decode_page, find_recipe, page_draft
 from recipeasy.domain.schema_org_values import parse_duration
@@ -671,8 +671,10 @@ def test_one_long_instruction_named_many_times_is_cleaned_once(cleaned, node):
 
 def test_one_long_image_list_named_many_times_is_looked_through_once(monkeypatch):
     looked = []
-    urls = schema_org._Draft.image_urls
-    monkeypatch.setattr(schema_org._Draft, 'image_urls', lambda self, value: looked.append(value) or urls(self, value))
+    urls = schema_org_draft._Draft.image_urls
+    monkeypatch.setattr(
+        schema_org_draft._Draft, 'image_urls', lambda self, value: looked.append(value) or urls(self, value)
+    )
     section = {'@id': '#n', '@type': 'HowToSection', 'image': ['no address'] * 1_000}
     draft_of(referring({'recipeInstructions': [[{'@id': '#n'}] * 200] * 10}, section))
     assert looked.count(section['image']) == 1  # 2,000 times before
@@ -680,9 +682,9 @@ def test_one_long_image_list_named_many_times_is_looked_through_once(monkeypatch
 
 def test_tips_past_the_notes_limit_are_not_collected(monkeypatch):
     read = []
-    first_text = schema_org._Draft._first_text
+    first_text = schema_org_draft._Draft._first_text
     monkeypatch.setattr(
-        schema_org._Draft, '_first_text', lambda self, v, **k: read.append(v) or first_text(self, v, **k)
+        schema_org_draft._Draft, '_first_text', lambda self, v, **k: read.append(v) or first_text(self, v, **k)
     )
     tips = [{'@type': 'HowToTip', 'text': f'{n:04d} ' + 'x' * 994} for n in range(900)]  # 999 characters each
     draft = draft_of(page({'@type': 'Recipe', 'recipeInstructions': tips}))
@@ -731,7 +733,7 @@ def test_a_long_image_address_is_refused_by_its_length_alone(monkeypatch):
             return super().strip(*args)
 
     recipe = {'@type': 'Recipe', 'image': [{'url': Counted('x' * 500_000)}, {'url': ' https://example.com/a.jpg '}]}
-    draft = schema_org.recipe_draft(schema_org_values.FoundRecipe(recipe, {}), url=URL)
+    draft = schema_org_draft.recipe_draft(schema_org_values.FoundRecipe(recipe, {}), url=URL)
     assert draft['image_url'] == 'https://example.com/a.jpg'
     assert Counted.stripped == 0
 
@@ -746,7 +748,7 @@ def test_one_nested_step_time_named_many_times_is_looked_through_once(monkeypatc
         return plain(value, depth)
 
     # Where the draft looks a value up, and where `plain` looks into its entries: every value looked at is counted.
-    monkeypatch.setattr(schema_org, 'plain', counted)
+    monkeypatch.setattr(schema_org_draft, 'plain', counted)
     monkeypatch.setattr(schema_org_values, 'plain', counted)
     step = {'@id': '#n', '@type': 'HowToStep', 'text': 'Stir.', 'totalTime': nested}
     draft = draft_of(referring({'recipeInstructions': [{'@id': '#n'}] * 150}, step))

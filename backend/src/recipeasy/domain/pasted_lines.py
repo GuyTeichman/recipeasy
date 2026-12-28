@@ -1,8 +1,8 @@
 """Ingredient lines pasted or typed into the recipe form (#426), read as an import reads them.
 
-Each non-blank line of the text is one line, read by the import's line parser (`schema_org.draft_line`) and matched
-to the catalogue by the import's matching (`ingredient_matching.match_draft`): the same parts, the same confidence,
-the same proposed name for an ingredient the catalogue lacks. Nothing is created and no model is asked.
+Each non-blank line of the text is one line, read by the import's line parser (`schema_org_draft.draft_line`) and
+matched to the catalogue by the import's matching (`ingredient_matching.match_draft`): the same parts, the same
+confidence, the same proposed name for an ingredient the catalogue lacks. Nothing is created and no model is asked.
 
 Pasted lists come from pages and notes, so a few things are read here that a single line is not:
 
@@ -32,7 +32,7 @@ from recipeasy.domain import draft as draft_schema
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.ingredient_matching import CatalogueEntry, IngredientIndex, match_draft
 from recipeasy.domain.ingredient_parser import parse_ingredient_line
-from recipeasy.domain.schema_org import draft_line
+from recipeasy.domain.schema_org_draft import draft_line
 from recipeasy.domain.text_recipe import (
     group_label_of,
     is_colon_heading,

@@ -25,7 +25,7 @@ from typing import Any, cast
 from recipeasy.domain import draft as draft_schema
 from recipeasy.domain import model_draft
 from recipeasy.domain.ranges import UNIT_NAME_WORD, leading_amount
-from recipeasy.domain.schema_org import draft_line
+from recipeasy.domain.schema_org_draft import draft_line
 from recipeasy.domain.translated_measures import same_measures, same_sizes, sizes_in_words, starts_with_unit, values
 from recipeasy.domain.units import Dimension, UnitError, get_unit
 from recipeasy.domain.wrapped_lines import joined

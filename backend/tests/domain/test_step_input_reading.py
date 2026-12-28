@@ -12,7 +12,7 @@ import pytest
 from recipeasy.domain import step_input_reading as reading
 from recipeasy.domain.draft import validate_draft
 from recipeasy.domain.model_draft import ModelReplyError
-from recipeasy.domain.schema_org import draft_line
+from recipeasy.domain.schema_org_draft import draft_line
 from recipeasy.domain.step_inputs import suggest_step_inputs
 
 

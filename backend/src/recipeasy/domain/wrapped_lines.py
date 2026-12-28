@@ -9,7 +9,7 @@ import re
 from collections.abc import Sequence
 
 from recipeasy.domain.ranges import leading_amount
-from recipeasy.domain.schema_org import draft_line
+from recipeasy.domain.schema_org_draft import draft_line
 
 __all__ = ['joined']
 
