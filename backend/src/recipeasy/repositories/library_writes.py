@@ -49,7 +49,12 @@ class LibraryWrite:
         self._said = True
 
     def no_rows(self) -> None:
-        """What it writes is read by no resolved row yet: a new ingredient or tag, say."""
+        """What it writes is read by no resolved row yet: a new ingredient or tag, say.
+
+        Only for that. It turns off the fallback for a write that says nothing: a statement in the same block that does
+        feed a row is then rebuilt by nothing, and search goes stale. Say `recipes(...)` or `everything()` beside it for
+        such a statement. (The tests compare the rows with a full rebuild after every write that called this.)
+        """
         self._said = True
 
     def _settle(self, changes_now: int) -> None:

@@ -22,7 +22,7 @@ from recipeasy.domain.errors import (
 from recipeasy.domain.patch import AddTag, RemoveLine, RescaleLine, SetMeta, parse_operations
 from recipeasy.domain.recipe import IngredientLine, Recipe
 from recipeasy.domain.variant import Variant
-from recipeasy.repositories import catalogue
+from recipeasy.repositories import catalogue, resolved
 from recipeasy.repositories import recipes as recipe_repo
 from recipeasy.repositories import tags as tags_repo
 from recipeasy.repositories import variants as repo
@@ -629,6 +629,7 @@ def junk_variant(conn, base, *elements):
     """A variant row whose operations array holds the given raw elements, written past validation."""
     created = create_variant(conn, base, 'Junk')
     conn.execute('UPDATE variant SET operations = ? WHERE id = ?', (json.dumps(list(elements)), created.id))
+    resolved.rebuild_all(conn)  # its rows as `recipeasy-rebuild` would leave them: written past the app, never rebuilt
     return created
 
 

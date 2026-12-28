@@ -144,12 +144,13 @@ def test_a_write_saying_nothing_that_changed_rows_rebuilds_everything(conn, pant
     assert still() == set()
 
 
-def test_a_write_that_changed_nothing_rebuilds_nothing(conn, pantry):
+def test_a_write_that_changed_nothing_rebuilds_nothing(conn, pantry, library_write_guard):
     still = not_rebuilt(conn)
     with library_writes.library_write(conn):
         conn.execute("UPDATE recipe SET notes = 'x' WHERE id = 'no such recipe'")
     tags.store_tag(conn, Tag(new_id(), 'Invented teatime', 'occasion'))  # a new tag, on no recipe yet
     assert still() == every_row(pantry)
+    library_write_guard.violations.clear()  # the guard sees the rows marked by hand as stale, which they are
 
 
 def test_a_refused_nested_write_counts_for_nothing(conn, pantry):
@@ -218,3 +219,31 @@ def test_every_connection_the_app_opens_is_guarded(tmp_path, library_write_guard
         other.close()
     assert len(library_write_guard.violations) == 1
     library_write_guard.violations.clear()
+
+
+def test_the_guard_catches_a_row_feeding_write_hidden_behind_no_rows(conn, pantry, library_write_guard):
+    # `no_rows` turns off the fallback for a write saying nothing: a statement beside it that feeds a row goes unbuilt.
+    with library_writes.library_write(conn) as write:
+        write.no_rows()
+        conn.execute("UPDATE recipe SET title = 'Invented rogue title' WHERE id = ?", (pantry.box.id,))
+    [found] = library_write_guard.violations
+    assert found.startswith('stale after a library write saying no_rows: rows ')
+    assert pantry.box.id in found
+    library_write_guard.violations.clear()
+
+
+def test_the_guard_catches_it_in_a_no_rows_write_nested_in_one_naming_recipes(conn, pantry, library_write_guard):
+    with library_writes.library_write(conn) as outer:
+        outer.recipes(pantry.shortbread.id)
+        with library_writes.library_write(conn) as inner:
+            inner.no_rows()
+            conn.execute("UPDATE recipe SET title = 'Invented rogue title' WHERE id = ?", (pantry.box.id,))
+    [found] = library_write_guard.violations
+    assert found.startswith('stale after a library write saying no_rows: ')
+    library_write_guard.violations.clear()
+
+
+def test_the_guard_is_quiet_when_a_no_rows_write_is_true_to_its_word(conn, pantry, library_write_guard):
+    catalogue.create_ingredient(conn, Ingredient(new_id(), 'Invented sloes'))
+    tags.store_tag(conn, Tag(new_id(), 'Invented harvest', 'occasion'))
+    assert library_write_guard.violations == []
