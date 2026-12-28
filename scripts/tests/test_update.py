@@ -543,7 +543,9 @@ def test_a_data_dir_in_a_folder_that_is_not_yours_is_warned_of_and_updated(host:
     import pwd  # Linux only, as the test
 
     assert f'WARNING:   sudo chown {pwd.getpwuid(os.geteuid()).pw_name} {ssd}' in said  # nothing in either to quote
-    assert said.rstrip().endswith(f'Recipeasy {NEW} is running on port {host.port}.')
+    # `said` is stdout, then stderr, where the warning goes as update.sh's other warnings do.
+    assert f'Recipeasy {NEW} is running on port {host.port}.' in said
+    assert host.answering() == NEW
     assert (data / 'recipeasy.db').read_text() == '2'
 
 
