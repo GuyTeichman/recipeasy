@@ -1,0 +1,1 @@
+- In an import's review, a Hebrew line in a line's card now sits on the right, as it does in the Original sheet, and Hebrew named inside an English note (a guess, an inferred region's clues, a step's choice, a variant's tags, problems and pairing choices, an alias that could not be remembered) is kept apart from the words around it, so a list of two keeps its order (#546).

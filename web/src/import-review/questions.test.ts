@@ -400,3 +400,13 @@ describe('one end of a range', () => {
     expect(rangeEnd(text, end)).toBe(expected);
   });
 });
+
+it('keeps a Hebrew name apart from the English words of its guess (#546)', () => {
+  // An invented line, matched to walnuts by another name than theirs.
+  const { draft, facts } = setUp([
+    { ...SUGAR, text: '300 גרם אגוזים קצוצים', name: 'אגוזים קצוצים', ingredient_id: 'i-nuts' },
+  ]);
+  expect(lineGuesses(draft.lines[0]!, facts).map((guess) => guess.text)).toEqual([
+    'Matched to “\u2068אגוזים קצוצים\u2069” in the original.',
+  ]);
+});

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 import { Aside } from '../recipe-form/Aside';
-import { plural } from '../text';
+import { isolated, plural } from '../text';
 import type { StepSuggestion } from './review';
 
 /** A suggested input the cook takes: its line, or the earlier step (#230), and the fraction read. */
@@ -75,7 +75,7 @@ export function StepSuggestions({
   });
   const nameOf = (suggestion: StepSuggestion, inputKey: string) => {
     const name = (suggestion.stepKeys.length > 0 ? stepLabel : lineLabel)(inputKey);
-    return suggestion.portion === null ? name : `${suggestion.portion} of ${name}`;
+    return suggestion.portion === null ? name : `${isolated(suggestion.portion)} of ${name}`;
   };
 
   if (suggestions.length === 0) return <div ref={wrapper} hidden />;
@@ -114,7 +114,7 @@ export function StepSuggestions({
               return (
                 <li key={key} className="suggestion unsure">
                   <span className="suggestion-question">
-                    “{mention}”: which one?
+                    “<bdi>{mention}</bdi>”: which one?
                     {why && <span className="muted"> ({why})</span>}
                   </span>
                   {inputsOf(suggestion).map((inputKey) => (
@@ -122,16 +122,19 @@ export function StepSuggestions({
                       key={inputKey}
                       type="button"
                       className="chip-use"
-                      aria-label={`Use ${nameOf(suggestion, inputKey)} for “${mention}” in step ${stepNumber}`}
+                      aria-label={`Use ${nameOf(suggestion, inputKey)} for “${isolated(mention)}” in step ${stepNumber}`}
                       onClick={act(() => accept([pick(suggestion, inputKey)], [key]))}
                     >
-                      + {nameOf(suggestion, inputKey)}
+                      {/* One child: the button may be a flex box, which drops the spaces between its children. */}
+                      <span>
+                        + <bdi>{nameOf(suggestion, inputKey)}</bdi>
+                      </span>
                     </button>
                   ))}
                   <button
                     type="button"
                     className="chip-remove"
-                    aria-label={`Drop the choice “${mention}” from step ${stepNumber}`}
+                    aria-label={`Drop the choice “${isolated(mention)}” from step ${stepNumber}`}
                     onClick={act(() => drop([key]))}
                   >
                     ×
@@ -180,7 +183,7 @@ export function StepSuggestions({
  * that named it when they did so loosely; empty if nothing says.
  */
 function reasonOf({ reason, mention, confidence }: StepSuggestion): string {
-  const loose = mention !== '' && confidence !== 'high' ? `as “${mention}”` : '';
+  const loose = mention !== '' && confidence !== 'high' ? `as “${isolated(mention)}”` : '';
   return [reason ?? '', loose].filter(Boolean).join(', ') || (mention !== '' ? 'named' : '');
 }
 

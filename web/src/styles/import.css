@@ -330,10 +330,11 @@
 }
 
 /* The line as the original writes it, right above its inputs. */
+/* Its lines stretch across, each aligned by its own direction (#546): flex-start would hold a Hebrew
+   one at the left of the English card. */
 .line-original {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
   margin-bottom: 0.5rem;
   padding: 0.5rem 0.625rem;
   border: 1px solid var(--line);
@@ -355,6 +356,9 @@
 
 .review-page mark,
 .sheet mark {
+  /* A marked line that wraps keeps its padding and corners on each of its lines. */
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
   padding: 0 0.25rem;
   border-radius: 0.25rem;
   color: var(--flag-ink);

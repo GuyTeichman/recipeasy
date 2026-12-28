@@ -94,7 +94,7 @@ export function QuantityHintNote({
   return (
     <div className={className} role="note" aria-label={`Amount to check on ${lineLabel}`}>
       <span>
-        <strong>Check this amount.</strong> {hintText(hint, ingredientName)}
+        <strong>Check this amount.</strong> {hintText(hint, isolated(ingredientName))}
         {question && <> {question}</>}
         <span className="quantity-hint-source"> Typical range: {hint.source}.</span>
       </span>
