@@ -702,7 +702,7 @@ describe('variant view', () => {
     });
     renderApp('/recipes/r1/variants/v-vegan');
 
-    expect(await screen.findByRole('img', { name: 'Photo of vegan' })).toHaveAttribute('src', own);
+    expect(await screen.findByRole('img', { name: 'vegan' })).toHaveAttribute('src', own);
     expect(screen.queryByText('Photo of the original recipe')).toBeNull();
   });
 
@@ -716,7 +716,7 @@ describe('variant view', () => {
     });
     renderApp('/recipes/r1/variants/v-vegan');
 
-    const photo = await screen.findByRole('img', { name: 'Photo of Shortbread' });
+    const photo = await screen.findByRole('img', { name: 'Shortbread' });
     expect(photo).toHaveAttribute('src', base);
     expect(photo.closest('button')).toHaveAccessibleName(/\(Photo of the original recipe\)$/);
   });
@@ -1005,7 +1005,7 @@ describe('new variant page', () => {
       const file = jpeg();
       fireEvent.change(screen.getByLabelText('Add a photo'), { target: { files: [file] } });
 
-      const preview = await screen.findByRole('img', { name: 'Photo of vegan' });
+      const preview = await screen.findByRole('img', { name: 'vegan' });
       expect(preview).toHaveAttribute('src', 'blob:picked-1');
       expect(urls.made).toEqual([file]);
       expect(screen.getByLabelText('Replace photo')).toBeInTheDocument();
@@ -1019,10 +1019,7 @@ describe('new variant page', () => {
       const other = jpeg('other.jpg');
       fireEvent.change(screen.getByLabelText('Replace photo'), { target: { files: [other] } });
       await waitFor(() =>
-        expect(screen.getByRole('img', { name: 'Photo of vegan' })).toHaveAttribute(
-          'src',
-          'blob:picked-2',
-        ),
+        expect(screen.getByRole('img', { name: 'vegan' })).toHaveAttribute('src', 'blob:picked-2'),
       );
       expect(urls.made).toEqual([file, other]);
       expect(urls.revoked).toEqual(['blob:picked-1']);
@@ -1032,7 +1029,7 @@ describe('new variant page', () => {
       expect(
         await screen.findByText('No photo of its own: it shows the original recipe’s.'),
       ).toBeInTheDocument();
-      expect(screen.queryByRole('img', { name: /Photo of/ })).toBeNull();
+      expect(screen.queryByRole('img', { name: 'vegan' })).toBeNull();
       expect(screen.getByLabelText('Add a photo')).toBeInTheDocument();
       expect(urls.revoked).toEqual(['blob:picked-1', 'blob:picked-2']);
       // Nothing reaches the server before the variant is created.
@@ -1047,7 +1044,7 @@ describe('new variant page', () => {
         target: { value: 'vegan' },
       });
       fireEvent.change(screen.getByLabelText('Add a photo'), { target: { files: [jpeg()] } });
-      await screen.findByRole('img', { name: 'Photo of vegan' });
+      await screen.findByRole('img', { name: 'vegan' });
 
       const huge = jpeg('huge.jpg');
       Object.defineProperty(huge, 'size', { value: 10 * 1024 * 1024 + 1 });
@@ -1056,10 +1053,7 @@ describe('new variant page', () => {
       expect(await screen.findByRole('alert')).toHaveTextContent(
         'That photo is over 10 MiB, more than the server takes: choose a smaller one, or a lower camera resolution.',
       );
-      expect(screen.getByRole('img', { name: 'Photo of vegan' })).toHaveAttribute(
-        'src',
-        'blob:picked-1',
-      );
+      expect(screen.getByRole('img', { name: 'vegan' })).toHaveAttribute('src', 'blob:picked-1');
     });
 
     it('creates the variant first, then uploads its photo, then opens it showing its own photo', async () => {
@@ -1071,15 +1065,12 @@ describe('new variant page', () => {
       });
       const file = jpeg();
       fireEvent.change(screen.getByLabelText('Add a photo'), { target: { files: [file] } });
-      await screen.findByRole('img', { name: 'Photo of vegan' });
+      await screen.findByRole('img', { name: 'vegan' });
 
       fireEvent.click(screen.getByRole('button', { name: /^Save variant/ }));
 
       expect(await screen.findByRole('heading', { level: 1, name: 'vegan' })).toBeInTheDocument();
-      expect(await screen.findByRole('img', { name: 'Photo of vegan' })).toHaveAttribute(
-        'src',
-        OWN,
-      );
+      expect(await screen.findByRole('img', { name: 'vegan' })).toHaveAttribute('src', OWN);
       expect(screen.queryByText('Photo of the original recipe')).toBeNull();
       expect(screen.queryByRole('alert')).toBeNull();
       const writes = calls.filter((c) => c.method !== 'GET');
@@ -1109,7 +1100,7 @@ describe('new variant page', () => {
         target: { value: 'vegan' },
       });
       fireEvent.change(screen.getByLabelText('Add a photo'), { target: { files: [jpeg()] } });
-      await screen.findByRole('img', { name: 'Photo of vegan' });
+      await screen.findByRole('img', { name: 'vegan' });
 
       fireEvent.click(screen.getByRole('button', { name: /^Save variant/ }));
       // While the variant is being created, the cook takes the photo away again.
@@ -1146,7 +1137,7 @@ describe('new variant page', () => {
       });
       const file = jpeg();
       fireEvent.change(screen.getByLabelText('Add a photo'), { target: { files: [file] } });
-      await screen.findByRole('img', { name: 'Photo of vegan' });
+      await screen.findByRole('img', { name: 'vegan' });
 
       fireEvent.click(screen.getByRole('button', { name: /^Save variant/ }));
 
@@ -1157,16 +1148,13 @@ describe('new variant page', () => {
         'The variant was created, but its photo was not saved. Could not upload the photo: the file is not a JPEG, PNG or WebP image. Until it has one, it shows the original recipe’s.',
       );
       // Its photo is still the base's, and says so.
-      const shown = await screen.findByRole('img', { name: 'Photo of Shortbread' });
+      const shown = await screen.findByRole('img', { name: 'Shortbread' });
       expect(shown).toHaveAttribute('src', BASE_PHOTO);
       expect(shown.closest('button')).toHaveAccessibleName(/\(Photo of the original recipe\)$/);
 
       fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
 
-      expect(await screen.findByRole('img', { name: 'Photo of vegan' })).toHaveAttribute(
-        'src',
-        OWN,
-      );
+      expect(await screen.findByRole('img', { name: 'vegan' })).toHaveAttribute('src', OWN);
       expect(screen.queryByRole('alert')).toBeNull();
       expect(screen.queryByText('Photo of the original recipe')).toBeNull();
       const puts = calls.filter((c) => c.method === 'PUT');
@@ -1584,10 +1572,7 @@ describe('edit variant page', () => {
       ).toBeInTheDocument();
       fireEvent.change(screen.getByLabelText('Add a photo'), { target: { files: [jpeg()] } });
 
-      expect(await screen.findByRole('img', { name: 'Photo of vegan' })).toHaveAttribute(
-        'src',
-        PHOTO,
-      );
+      expect(await screen.findByRole('img', { name: 'vegan' })).toHaveAttribute('src', PHOTO);
       const put = calls.filter((c) => c.method === 'PUT');
       expect(put.map((c) => c.path)).toEqual(['/api/recipes/r1/variants/v-vegan/photo']);
       expect((put[0]!.body as FormData).get('file')).toBeInstanceOf(File);
@@ -1610,7 +1595,7 @@ describe('edit variant page', () => {
       expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual([
         '/api/recipes/r1/variants/v-vegan/photo',
       ]);
-      expect(screen.queryByRole('img', { name: 'Photo of vegan' })).toBeNull();
+      expect(screen.queryByRole('img', { name: 'vegan' })).toBeNull();
     });
 
     it('refetches the variant’s view after an upload, never the data the form starts from', async () => {
@@ -1621,7 +1606,7 @@ describe('edit variant page', () => {
       fireEvent.change(await screen.findByLabelText('Add a photo'), {
         target: { files: [jpeg()] },
       });
-      await screen.findByRole('img', { name: 'Photo of vegan' });
+      await screen.findByRole('img', { name: 'vegan' });
 
       // The view (where the editor reads its stale changes) is refetched; the variant and its
       // resolved form, which the form starts from, are updated in place or left alone.

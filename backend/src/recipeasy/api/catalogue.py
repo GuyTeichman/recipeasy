@@ -11,7 +11,6 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validat
 from recipeasy.api.auth import Owner, Reader
 from recipeasy.api.deps import Connection
 from recipeasy.api.errors import CONFLICT, NOT_FOUND
-from recipeasy.api.recipe_fields import region_key
 from recipeasy.curated_catalogue import implied_flags
 from recipeasy.domain.catalogue import (
     Ingredient,
@@ -20,7 +19,6 @@ from recipeasy.domain.catalogue import (
     ItemWeight,
     MeasuredAs,
     Region,
-    RegionKey,
 )
 from recipeasy.domain.errors import InvalidFieldError, NotFoundError
 from recipeasy.domain.limits import MAX_PLURAL
@@ -83,7 +81,7 @@ class IngredientIn(BaseModel):
     density_source: str | None = None
     default_item_size: ItemSize | None = Field(default=None, description='Size a line with no size means')
     item_weights: dict[ItemSize, ItemWeightModel] = Field(default_factory=dict, description=ITEM_WEIGHTS)
-    regional_item_weights: dict[RegionKey, dict[ItemSize, ItemWeightModel]] = Field(
+    regional_item_weights: dict[Region, dict[ItemSize, ItemWeightModel]] = Field(
         default_factory=dict, description=REGIONAL_ITEM_WEIGHTS
     )
     flags: dict[str, bool] = Field(
@@ -154,7 +152,7 @@ class IngredientReplace(IngredientIn):
     density_source: str | None  # pyright: ignore[reportGeneralTypeIssues]
     default_item_size: ItemSize | None  # pyright: ignore[reportGeneralTypeIssues]
     item_weights: dict[ItemSize, ItemWeightModel] = Field(description=ITEM_WEIGHTS)
-    regional_item_weights: dict[RegionKey, dict[ItemSize, ItemWeightModel]] = Field(description=REGIONAL_ITEM_WEIGHTS)
+    regional_item_weights: dict[Region, dict[ItemSize, ItemWeightModel]] = Field(description=REGIONAL_ITEM_WEIGHTS)
     flags: dict[str, bool]  # pyright: ignore[reportGeneralTypeIssues]
     leavening: bool  # pyright: ignore[reportGeneralTypeIssues]
     plural_name: str | None = Field(max_length=MAX_PLURAL, description=PLURAL_NAME)
@@ -187,8 +185,8 @@ class IngredientOut(IngredientReplace):
             default_item_size=ingredient.default_item_size,
             item_weights=_weights_of(ingredient, None),
             regional_item_weights={
-                region_key(region): weights
-                for region in sorted({region for _, region in ingredient.item_weights if region is not None})
+                region: weights
+                for region in sorted(_regions_of(ingredient))
                 if (weights := _weights_of(ingredient, region))
             },
             flags=dict(ingredient.flags),
@@ -197,6 +195,11 @@ class IngredientOut(IngredientReplace):
             display_as_count=ingredient.display_as_count,
             plural_name=ingredient.plural_name,
         )
+
+
+def _regions_of(ingredient: Ingredient) -> set[Region]:
+    """The regions the ingredient has a weight for; typed, so a set comprehension does not widen them to text."""
+    return {region for _, region in ingredient.item_weights if region is not None}
 
 
 def _weights_of(ingredient: Ingredient, region: Region | None) -> dict[ItemSize, ItemWeightModel]:

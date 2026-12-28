@@ -176,6 +176,9 @@ export function TagRow({
   };
 
   return (
+    // The arrow keys between the row's box and its offers, caught as they bubble up: the row only
+    // listens.
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <li ref={row} onKeyDown={onKeyDown}>
       <span className="inline-inputs">
         <input
@@ -262,6 +265,8 @@ export function TagRow({
         </button>
       )}
       {showList && (
+        // Only keeps a click from taking the focus out of the box; the buttons inside are the controls.
+        // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
         <ul
           ref={list}
           id={listId}

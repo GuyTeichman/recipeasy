@@ -383,10 +383,10 @@ describe('photo on the edit page', () => {
     renderApp('/recipes/r-soda/edit');
 
     fireEvent.change(await screen.findByLabelText('Add a photo'), { target: { files: [jpeg()] } });
-    await screen.findByRole('img', { name: 'Photo of Test soda bread' });
+    await screen.findByRole('img', { name: 'Test soda bread' });
     await leaveAndComeBack();
 
-    expect(screen.getByRole('img', { name: 'Photo of Test soda bread' })).toHaveAttribute(
+    expect(screen.getByRole('img', { name: 'Test soda bread' })).toHaveAttribute(
       'src',
       '/api/recipes/r-soda/photo?v=new',
     );
@@ -403,7 +403,7 @@ describe('photo on the edit page', () => {
     await leaveAndComeBack();
 
     expect(screen.getByText('No photo yet.')).toBeInTheDocument();
-    expect(screen.queryByRole('img', { name: 'Photo of Test soda bread' })).toBeNull();
+    expect(screen.queryByRole('img', { name: 'Test soda bread' })).toBeNull();
   });
 
   it('updates the open view, and then the list, when an upload finishes after leaving', async () => {
@@ -417,7 +417,7 @@ describe('photo on the edit page', () => {
 
     server.finishUpload();
 
-    expect(await screen.findByRole('img', { name: 'Photo of Test soda bread' })).toHaveAttribute(
+    expect(await screen.findByRole('img', { name: 'Test soda bread' })).toHaveAttribute(
       'src',
       '/api/recipes/r-soda/photo?v=new',
     );
@@ -452,7 +452,7 @@ describe('photo on the edit page', () => {
     expect(status).toHaveTextContent('Uploading the photo…');
     server.finishUpload();
 
-    await within(section).findByRole('img', { name: 'Photo of Test soda bread' });
+    await within(section).findByRole('img', { name: 'Test soda bread' });
     // The same element, emptied: a screen reader keeps listening to it.
     expect(within(section).getByRole('status')).toBe(status);
     expect(status).toBeEmptyDOMElement();
@@ -462,7 +462,7 @@ describe('photo on the edit page', () => {
     editPage(withPhoto(), {});
     renderApp('/recipes/r-soda/edit');
 
-    const photo = await screen.findByRole('img', { name: 'Photo of Test soda bread' });
+    const photo = await screen.findByRole('img', { name: 'Test soda bread' });
     expect(photo).toHaveAttribute('src', '/api/recipes/r-soda/photo?v=old');
     expect(photo).toHaveAttribute('width');
     expect(photo).toHaveAttribute('height');
@@ -485,7 +485,7 @@ describe('photo on the edit page', () => {
     const file = jpeg();
     fireEvent.change(screen.getByLabelText('Add a photo'), { target: { files: [file] } });
 
-    const photo = await screen.findByRole('img', { name: 'Photo of Test soda bread' });
+    const photo = await screen.findByRole('img', { name: 'Test soda bread' });
     expect(photo).toHaveAttribute('src', '/api/recipes/r-soda/photo?v=new');
     const put = calls.find((c) => c.method === 'PUT' && c.path === '/api/recipes/r-soda/photo');
     expect((put!.body as FormData).get('file')).toBe(file);
@@ -509,7 +509,7 @@ describe('photo on the edit page', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Could not upload the photo: the file is not a JPEG, PNG or WebP image.',
     );
-    expect(screen.getByRole('img', { name: 'Photo of Test soda bread' })).toHaveAttribute(
+    expect(screen.getByRole('img', { name: 'Test soda bread' })).toHaveAttribute(
       'src',
       '/api/recipes/r-soda/photo?v=old',
     );
@@ -539,7 +539,7 @@ describe('photo on the edit page', () => {
     expect(await screen.findByText('No photo yet.')).toBeInTheDocument();
     expect(confirm).toHaveBeenCalledOnce();
     expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(1);
-    expect(screen.queryByRole('img', { name: 'Photo of Test soda bread' })).toBeNull();
+    expect(screen.queryByRole('img', { name: 'Test soda bread' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Remove photo' })).toBeNull();
   });
 
@@ -552,7 +552,7 @@ describe('photo on the edit page', () => {
 
     await settled();
     expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(0);
-    expect(screen.getByRole('img', { name: 'Photo of Test soda bread' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Test soda bread' })).toBeInTheDocument();
   });
 
   it('reports a failed remove and keeps showing the photo', async () => {
@@ -563,7 +563,7 @@ describe('photo on the edit page', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Remove photo' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not remove the photo: boom.');
-    expect(screen.getByRole('img', { name: 'Photo of Test soda bread' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Test soda bread' })).toBeInTheDocument();
   });
 
   it('on a new recipe, says a photo can be added once it is saved', async () => {

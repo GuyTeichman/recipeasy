@@ -79,7 +79,8 @@ select = ["E", "F", "I", "UP", "B"]
 include = ["src"]
 pythonVersion = "3.13"
 # As CI runs it, whatever the machine: a Windows run would otherwise read the POSIX-only branches as errors, and the
-# same code would pass on one machine and fail on another.
+# same code would pass on one machine and fail on another. CI's `test (windows)` job checks the Windows-only branches
+# with a second run, `pyright --pythonplatform Windows` (#531).
 pythonPlatform = "Linux"
 typeCheckingMode = "basic"
 strict = ["src/recipeasy/domain"]

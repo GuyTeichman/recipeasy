@@ -73,7 +73,8 @@ export function FlowChart({
         Ingredients down the side; each step spans the ingredients it combines, and the steps after
         it sit to its right.
       </p>
-      {/* Focusable, so the keyboard can scroll it sideways on a narrow screen. */}
+      {/* Focusable, so the keyboard can scroll it sideways on a narrow screen (WCAG 2.1.1). */}
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
       <div className="flow-scroll" tabIndex={0} role="group" aria-label="Scrollable chart">
         <table className="flow-chart" aria-labelledby={headingId} aria-describedby={describedId}>
           <thead>
@@ -96,6 +97,8 @@ export function FlowChart({
                   const slot = `${r}:${col}`;
                   if (covered.has(slot)) return null;
                   const cell = starts.get(slot);
+                  // An empty cell, no control: the rule takes a table cell for one.
+                  // oxlint-disable-next-line jsx-a11y/control-has-associated-label
                   if (cell === undefined) return <td key={col} className="flow-empty" />;
                   // Only the Steps header: every row a late step spans would be read out at length.
                   return <StepCell key={col} cell={cell} headers={stepsId} />;
@@ -222,6 +225,8 @@ function StepCell({ cell, headers }: { cell: FlowCell; headers: string }) {
   if (cell.kind === 'method') {
     // A sub-recipe with nothing to chart: its method as written, beside all its lines.
     return (
+      // A cell of text, no control: the rule takes a table cell for one.
+      // oxlint-disable-next-line jsx-a11y/control-has-associated-label
       <td rowSpan={cell.rowSpan} headers={headers} className={classes}>
         <div className="flow-cell">
           <span className="flow-step-number">

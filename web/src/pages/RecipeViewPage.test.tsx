@@ -344,7 +344,7 @@ describe('recipe view', () => {
     stubView(() => ({ ...biscuits(), photo_url: '/api/recipes/r1/photo?v=abc' }));
     renderApp('/recipes/r1');
 
-    const photo = await screen.findByRole('img', { name: 'Photo of Lemon-thyme biscuits' });
+    const photo = await screen.findByRole('img', { name: 'Lemon-thyme biscuits' });
     expect(photo).toHaveAttribute('src', '/api/recipes/r1/photo?v=abc');
     // Fixed dimensions reserve its box before it loads.
     expect(photo).toHaveAttribute('width');
@@ -364,7 +364,7 @@ describe('recipe view', () => {
     stubView(() => ({ ...biscuits(), photo_url: '/api/recipes/r1/photo?v=gone' }));
     renderApp('/recipes/r1');
 
-    fireEvent.error(await screen.findByRole('img', { name: 'Photo of Lemon-thyme biscuits' }));
+    fireEvent.error(await screen.findByRole('img', { name: 'Lemon-thyme biscuits' }));
 
     expect(screen.queryByRole('img')).toBeNull();
     expect(screen.queryByRole('button', { name: /^Enlarge/ })).toBeNull();
