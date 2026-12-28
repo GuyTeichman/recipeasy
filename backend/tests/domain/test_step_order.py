@@ -15,7 +15,7 @@ is "cloves"), nor "vanilla" the "vanilla extract": those misses are the text rul
 import pytest
 
 from recipeasy.domain.draft import validate_draft
-from recipeasy.domain.schema_org import draft_line
+from recipeasy.domain.schema_org_draft import draft_line
 from recipeasy.domain.step_inputs import suggest_step_inputs
 
 # Each recipe: groups of (key, line); and each step's text with what it uses by hand: line keys, and earlier steps

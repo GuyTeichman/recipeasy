@@ -1,30 +1,34 @@
 import { useMemo, useSyncExternalStore } from 'react';
-import { addChosen, type Chosen, encodeChosen, listPath, readChosen } from './selection';
+import {
+  addChosen,
+  type Chosen,
+  encodeChosen,
+  listPath,
+  MAX_CHOSEN,
+  readChosen,
+} from './selection';
 
 /**
- * The shopping lists this browser remembers (#390). One is the current one: the header's link opens and
- * counts it, and a recipe's "Add to list" adds to it. The ones before it are kept for the tabs and the
- * history that still lead to them.
+ * My list: the one shopping list this browser remembers (#472). The header's link opens and counts it,
+ * and a recipe's "Add to list" adds to it.
  *
- * An address (`?r=…`) says what a list held when it was made. That opens the list, once: from then on its
- * history entry carries a `Mark` of the list it showed, and the list as remembered wins over the address.
- * So neither Back nor a tab reloaded at an old address brings back a list without what was added since.
+ * An address (`?r=…`) says what a list held when it was made, so a bookmark or a link still opens a list.
+ * An address that holds my list opens it: from then on its history entry carries a `Mark`, and my list as
+ * remembered wins over the address, so neither Back nor a tab reloaded at an old address brings back a list
+ * without what was added since. Any other address is a list from a link: it is shown, and changes nothing
+ * here until the cook makes it their list or adds it to theirs (`takeLink`).
  */
-export interface Lists {
-  current: string | null;
-  /** By id, the one changed or opened last at the end. */
-  kept: Record<string, Kept>;
-}
-
-interface Kept {
+export interface MyList {
+  /** Null until there is a list to mark. */
+  id: string | null;
   chosen: Chosen[];
   /** Counts its changes. */
   revision: number;
 }
 
 /**
- * What a history entry of the list page keeps in its state: the list it showed, as of which change. The
- * page makes a change by going to its address, marked one change ahead; it is remembered once shown.
+ * What a history entry of the list page keeps in its state: my list as it showed it, as of which change.
+ * The page makes a change by going to its address, marked one change ahead; it is remembered once shown.
  */
 export interface Mark {
   list: string;
@@ -32,9 +36,6 @@ export interface Mark {
 }
 
 export const CHOSEN_KEY = 'recipeasy.shopping';
-
-/** Lists kept; the ones changed or opened longest ago go first. */
-export const MAX_LISTS = 20;
 
 /** What could not be stored, for this visit: storage is off or full. */
 let unsaved: string | null = null;
@@ -67,39 +68,34 @@ function stored(): string {
 const record = (value: unknown): Record<string, unknown> =>
   typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
 
-function parse(text: string): Lists {
+const NONE: MyList = { id: null, chosen: [], revision: 0 };
+
+/**
+ * My list from what is stored: `{current, kept: {[current]: …}}`. Before #472 `kept` held up to 20 lists,
+ * and the current one is mine; before #390 it was a bare array of entries.
+ */
+function parse(text: string): MyList {
   let value: unknown;
   try {
     value = JSON.parse(text || '{}');
   } catch {
     value = {};
   }
-  // As first kept: the entries of one list.
-  if (Array.isArray(value)) {
-    return { current: 'first', kept: { first: { chosen: readChosen(value), revision: 0 } } };
-  }
+  if (Array.isArray(value)) return { id: 'first', chosen: readChosen(value), revision: 0 };
   const { current, kept } = record(value);
-  const lists: Lists = { current: typeof current === 'string' ? current : null, kept: {} };
-  for (const [id, one] of Object.entries(record(kept))) {
-    const { chosen, revision } = record(one);
-    if (Array.isArray(chosen) && typeof revision === 'number') {
-      lists.kept[id] = { chosen: readChosen(chosen), revision };
-    }
-  }
-  return lists;
+  if (typeof current !== 'string') return NONE;
+  const { chosen, revision } = record(record(kept)[current]);
+  if (!Array.isArray(chosen) || typeof revision !== 'number') return NONE;
+  return { id: current, chosen: readChosen(chosen), revision };
 }
 
-const load = () => parse(stored());
+export const loadMyList = (): MyList => parse(stored());
 
-function store({ current, kept }: Lists) {
+/** Stored in the shape the lists had before #472, so a tab still open from before reads it too. */
+function store(id: string, chosen: Chosen[], revision: number) {
   const text = JSON.stringify({
-    current,
-    kept: Object.fromEntries(
-      Object.entries(kept).map(([id, { chosen, revision }]) => [
-        id,
-        { chosen: chosen.map(encodeChosen), revision },
-      ]),
-    ),
+    current: id,
+    kept: { [id]: { chosen: chosen.map(encodeChosen), revision } },
   });
   try {
     localStorage.setItem(CHOSEN_KEY, text);
@@ -110,94 +106,91 @@ function store({ current, kept }: Lists) {
   emit();
 }
 
-/** The remembered lists, kept up to date as they change here or in another tab. */
-export function useLists(): Lists {
+/** My list, kept up to date as it changes here or in another tab. */
+export function useMyList(): MyList {
   const text = useSyncExternalStore(subscribe, stored);
   return useMemo(() => parse(text), [text]);
 }
 
-const chosenOf = (lists: Lists, id: string | null): Chosen[] =>
-  (id === null ? undefined : lists.kept[id])?.chosen ?? [];
-
-/** The recipes on the current list; none when there is no list. */
-export const currentChosen = (lists: Lists): Chosen[] => chosenOf(lists, lists.current);
-
-export const loadChosen = (): Chosen[] => currentChosen(load());
+/** The recipes on my list; none when there is no list. */
+export const loadChosen = (): Chosen[] => loadMyList().chosen;
 
 // Not crypto.randomUUID: it is missing on plain http, as on the home network.
 const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
-/** Remember what a list holds now, as the current one. */
-function keep(id: string, chosen: Chosen[]): Mark {
-  const lists = load();
-  const { [id]: before, ...others } = lists.kept;
-  if (before !== undefined && listPath(before.chosen) === listPath(chosen)) {
-    showList(id);
-    return { list: id, revision: before.revision };
+/** Remember what my list holds now. */
+function keep(chosen: Chosen[]): Mark {
+  const mine = loadMyList();
+  if (mine.id !== null && listPath(mine.chosen) === listPath(chosen)) {
+    return { list: mine.id, revision: mine.revision };
   }
-  const revision = (before?.revision ?? 0) + 1;
-  const last = Object.entries(others).slice(-(MAX_LISTS - 1));
-  store({ current: id, kept: { ...Object.fromEntries(last), [id]: { chosen, revision } } });
+  const id = mine.id ?? newId();
+  const revision = mine.revision + 1;
+  store(id, chosen, revision);
   return { list: id, revision };
 }
 
-/** Change the current list, or start one. */
-export const saveChosen = (chosen: Chosen[]): Mark => keep(load().current ?? newId(), chosen);
+/** Change my list, or start it. */
+export const saveChosen = (chosen: Chosen[]): Mark => keep(chosen);
 
-/** Make a list the current one, now that it is looked at. */
-export function showList(id: string): void {
-  const lists = load();
-  if (lists.kept[id] !== undefined && lists.current !== id) store({ ...lists, current: id });
-}
-
-/** A list opened from its address: one of its own, unless it is just what the current one holds. */
-export function openList(chosen: Chosen[]): Mark {
-  const lists = load();
-  const same = lists.current !== null && listPath(currentChosen(lists)) === listPath(chosen);
-  return keep(same ? lists.current! : newId(), chosen);
+/** The mark of my list as it is now; an empty list is made for it if there is none. */
+export function myMark(): Mark {
+  const { id, chosen, revision } = loadMyList();
+  return id === null ? keep(chosen) : { list: id, revision };
 }
 
 /** The run of changes made one after another on this page, that Back and Forward can step through. */
 let run: { list: string; from: number; to: number } | null = null;
 
-/** Remember a change made to a list on its own page. */
-export function changeList(list: string, chosen: Chosen[]): Mark {
-  const before = load().kept[list]?.revision ?? 0;
-  const mark = keep(list, chosen);
-  const from = run?.list === list && run.to === before ? run.from : before;
-  run = { list, from, to: mark.revision };
+/** Remember a change made to my list on its own page. */
+export function changeList(chosen: Chosen[]): Mark {
+  const before = loadMyList().revision;
+  const mark = keep(chosen);
+  const from = run?.list === mark.list && run.to === before ? run.from : before;
+  run = { list: mark.list, from, to: mark.revision };
   return mark;
 }
 
 /** Where the list page stands, at an address with this mark in its history entry. */
 export type Place =
+  /** At my list, as its history entry says. */
   | { at: 'here' }
-  /** At a list not opened before. */
-  | { at: 'new' }
+  /** At my list, at an entry not marked as it yet. */
+  | { at: 'mine' }
   /** At a change to remember: just made, or undone by Back, or made again by Forward. */
-  | { at: 'change'; list: string }
-  /** The address is out of date, or names no list. */
-  | { at: 'elsewhere'; to: string; mark: Mark };
+  | { at: 'change' }
+  /** At my list as it was: it has changed since. */
+  | { at: 'elsewhere'; to: string; mark: Mark }
+  /** At a list other than mine: one from a link. */
+  | { at: 'link' };
 
-export function placeOf(lists: Lists, mark: Mark | null, address: Chosen[], named: boolean): Place {
-  // An address of nothing readable opens nothing: the list there was stays the current one.
-  if (mark === null && named) return { at: address.length === 0 ? 'here' : 'new' };
-  const id = mark === null ? lists.current : mark.list;
-  const kept = id === null ? undefined : lists.kept[id];
-  // Unknown since signing out, or gone for newer ones: shown by its address, and not remembered again.
-  if (id === null || kept === undefined) return { at: 'here' };
-  const to = listPath(kept.chosen);
-  if (to === listPath(address)) return { at: 'here' };
-  if (mark !== null) {
-    const stepping = run?.list === id && run.to === kept.revision && mark.revision >= run.from;
-    if (mark.revision > kept.revision || stepping) return { at: 'change', list: id };
+/** The same recipes, each at its variant and scale, as often, in any order. */
+const sameRecipes = (a: Chosen[], b: Chosen[]) => {
+  const key = (chosen: Chosen[]) => JSON.stringify(chosen.map(encodeChosen).sort());
+  return key(a) === key(b);
+};
+
+export function placeOf(mine: MyList, mark: Mark | null, address: Chosen[], named: boolean): Place {
+  const to = listPath(mine.chosen);
+  // In another order it is still my list: added to it, everything would be on it twice.
+  const same = sameRecipes(mine.chosen, address);
+  // Unmarked, or marked as a list another account had: mine only if it holds the same, or if it is
+  // the plain address, as the header's link has it.
+  if (mine.id === null || mark?.list !== mine.id) {
+    if (same) return { at: 'mine' };
+    if (named || mine.id === null) return { at: 'link' };
+    return { at: 'elsewhere', to, mark: { list: mine.id, revision: mine.revision } };
   }
-  return { at: 'elsewhere', to, mark: { list: id, revision: kept.revision } };
+  if (same) return { at: 'here' };
+  const stepping = run?.list === mine.id && run.to === mine.revision && mark.revision >= run.from;
+  if (mark.revision > mine.revision || stepping) return { at: 'change' };
+  return { at: 'elsewhere', to, mark: { list: mine.id, revision: mine.revision } };
 }
 
-/** Forget the lists on this device: another account, or nobody, uses it now (#47). */
+/** Forget my list on this device: another account, or nobody, uses it now (#47). */
 export function forgetLists(): void {
   unsaved = null;
+  run = null;
   try {
     localStorage.removeItem(CHOSEN_KEY);
   } catch {
@@ -206,7 +199,43 @@ export function forgetLists(): void {
   emit();
 }
 
-/** A recipe added to a list from its own page, and how many copies like it were there before. */
+/** A list from a link made my list, or added to it, and what my list held before. */
+export interface Taken {
+  before: Chosen[];
+  /** My list now. */
+  chosen: Chosen[];
+  mark: Mark;
+  /** How many of the link's recipes went on my list. */
+  added: number;
+  /** How many did not, as it was full. */
+  refused: number;
+}
+
+/**
+ * Make a list from a link my list (`adding` false), or add its recipes after mine, as many as there is
+ * room for. A recipe on both is then on my list twice, both added up.
+ */
+export function takeLink(link: Chosen[], adding: boolean): Taken {
+  const before = loadChosen();
+  const room = MAX_CHOSEN - (adding ? before.length : 0);
+  const taken = link.slice(0, Math.max(room, 0));
+  const chosen = adding ? [...before, ...taken] : taken;
+  const mark = keep(chosen);
+  return { before, chosen, mark, added: taken.length, refused: link.length - taken.length };
+}
+
+/** Whether my list is still as taking a link's list left it, so that it can be undone. */
+export const isUndoable = ({ mark }: Taken, mine: MyList): boolean =>
+  mine.id === mark.list && mine.revision === mark.revision;
+
+/** Put my list back as it was before a link's list was taken; never over a change made since. */
+export function undoTake(taken: Taken): boolean {
+  if (!isUndoable(taken, loadMyList())) return false;
+  keep(taken.before);
+  return true;
+}
+
+/** A recipe added to my list from its own page, and how many copies like it were there before. */
 export interface AddedCopy {
   list: string;
   one: Chosen;
@@ -216,11 +245,11 @@ export interface AddedCopy {
 const copiesOf = (one: Chosen, chosen: Chosen[]) =>
   chosen.filter((other) => encodeChosen(other) === encodeChosen(one)).length;
 
-/** Whether an added copy is on its list still, at the scale it was added at. */
-export const isStillOn = ({ list, one, before }: AddedCopy, lists: Lists): boolean =>
-  copiesOf(one, chosenOf(lists, list)) > before;
+/** Whether an added copy is on my list still, at the scale it was added at. */
+export const isStillOn = ({ list, one, before }: AddedCopy, mine: MyList): boolean =>
+  mine.id === list && copiesOf(one, mine.chosen) > before;
 
-/** Add a recipe to the current list; null when it is full. */
+/** Add a recipe to my list; null when it is full. */
 export function addToList(one: Chosen): AddedCopy | null {
   const chosen = loadChosen();
   const next = addChosen(chosen, one);
@@ -228,14 +257,10 @@ export function addToList(one: Chosen): AddedCopy | null {
   return { list: saveChosen(next).list, one, before: copiesOf(one, chosen) };
 }
 
-/** Take an added copy off its list, unless it has gone, or was rescaled there, since. */
+/** Take an added copy off my list, unless it has gone, or was rescaled there, since. */
 export function undoAdd(added: AddedCopy): void {
-  const lists = load();
-  if (!isStillOn(added, lists)) return;
-  const chosen = chosenOf(lists, added.list);
-  const at = chosen.findLastIndex((other) => encodeChosen(other) === encodeChosen(added.one));
-  keep(
-    added.list,
-    chosen.filter((_, index) => index !== at),
-  );
+  const mine = loadMyList();
+  if (!isStillOn(added, mine)) return;
+  const at = mine.chosen.findLastIndex((other) => encodeChosen(other) === encodeChosen(added.one));
+  keep(mine.chosen.filter((_, index) => index !== at));
 }
