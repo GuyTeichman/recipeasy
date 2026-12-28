@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { apiError, checkServer, isRefusal } from '../api/errors';
 import {
@@ -94,6 +94,22 @@ export function CombinedShoppingListPage() {
   // Something the cook must put right in the settings: a refusal, or nothing to show.
   const refused = query.isError && isRefusal(query.error);
   const [settingsOpen, setSettingsOpen] = useState(shown && chosen.length === 0);
+  const rowKeys = useRowKeys(chosen);
+  // Where the keyboard goes once a removed row is gone: the row now at that place, else the one
+  // before it, else adding another (#530). Waits for the list of that many rows.
+  const afterRemove = useRef<{ at: number; rows: number } | null>(null);
+  const chosenRecipes = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const next = afterRemove.current;
+    const section = chosenRecipes.current;
+    if (next === null || next.rows !== chosen.length || section === null) return;
+    afterRemove.current = null;
+    const removes = section.querySelectorAll<HTMLElement>('.chosen-remove');
+    const target =
+      removes[Math.min(next.at, removes.length - 1)] ??
+      section.querySelector<HTMLElement>('.add-recipe select');
+    target?.focus();
+  });
 
   const at = place.at;
   useEffect(() => {
@@ -150,7 +166,11 @@ export function CombinedShoppingListPage() {
         needed={chosen.length === 0 || refused || (query.isError && list === undefined)}
         onToggle={setSettingsOpen}
       >
-        <section className="controls chosen-recipes" aria-label="Recipes on the list">
+        <section
+          className="controls chosen-recipes"
+          aria-label="Recipes on the list"
+          ref={chosenRecipes}
+        >
           {chosen.length === 0 ? (
             <p className="muted">
               No recipes on the list yet. Add one here, or with &ldquo;Add to list&rdquo; on a
@@ -160,8 +180,9 @@ export function CombinedShoppingListPage() {
             <ul className="chosen-list">
               {chosen.map((one, index) => (
                 <ChosenRow
-                  // A new state for its scale control when the recipe or variant changes, or rows move.
-                  key={`${index}-${encodeChosen({ ...one, scale: null })}`}
+                  // Kept as the rows around it come and go, and for another variant: the cook's
+                  // keyboard is on the row then (#530). Its scale control is drawn anew for a variant.
+                  key={rowKeys.keyOf(index)}
                   chosen={one}
                   label={labels?.[index] ?? titles.get(one.recipeId) ?? null}
                   recipeTitle={titles.get(one.recipeId) ?? null}
@@ -174,7 +195,11 @@ export function CombinedShoppingListPage() {
                       true,
                     )
                   }
-                  onRemove={() => change(chosen.filter((_, i) => i !== index))}
+                  onRemove={() => {
+                    afterRemove.current = { at: index, rows: chosen.length - 1 };
+                    rowKeys.removing(index);
+                    change(chosen.filter((_, i) => i !== index));
+                  }}
                 />
               ))}
             </ul>
@@ -205,6 +230,108 @@ export function CombinedShoppingListPage() {
       )}
     </article>
   );
+}
+
+let lastRowKey = 0;
+
+/**
+ * A key for each row that stays with it while rows before it are removed, even among copies of
+ * one recipe, so the rows that stay are not drawn anew. A removal is told of first; any other
+ * change (Back, Forward, another variant or scale) keeps the keys of the rows that stay in order,
+ * the same choice before the same recipe, and gives the rest new ones.
+ */
+function useRowKeys(chosen: Chosen[]) {
+  const now = chosen.map(rowChoice);
+  const [rows, setRows] = useState(() => rowKeysFor([], now, null));
+  const [removed, setRemoved] = useState<Removed | null>(null);
+  if (
+    !sameChoices(
+      rows.map((row) => row.choice),
+      now.map((row) => row.choice),
+    )
+  ) {
+    setRows(rowKeysFor(rows, now, removed));
+    setRemoved(null);
+  }
+  return {
+    keyOf: (index: number) =>
+      rows[index]?.choice === now[index]?.choice ? String(rows[index]!.key) : `new-${index}`,
+    removing: (index: number) => setRemoved({ index, from: now.map((row) => row.choice) }),
+  };
+}
+
+/** What a row is matched by: its recipe, and the whole choice (variant and scale too). */
+interface RowChoice {
+  recipeId: string;
+  choice: string;
+}
+
+interface RowKey extends RowChoice {
+  key: number;
+}
+
+/** The row at `index` taken off a list of these choices. */
+interface Removed {
+  index: number;
+  from: string[];
+}
+
+const rowChoice = (one: Chosen): RowChoice => ({
+  recipeId: one.recipeId,
+  choice: encodeChosen(one),
+});
+
+const sameChoices = (a: string[], b: string[]) =>
+  a.length === b.length && a.every((choice, i) => choice === b[i]);
+
+/** How well a row before fits a row now: the same choice, else the same recipe, else not at all. */
+const fit = (before: RowChoice, now: RowChoice) =>
+  before.choice === now.choice ? 2 : before.recipeId === now.recipeId ? 1 : 0;
+
+/**
+ * The keys for rows of these choices, kept from those before where they are the same rows: the
+ * removal told of, else the best match that keeps the rows in order, so none of them is moved.
+ */
+function rowKeysFor(before: RowKey[], now: RowChoice[], removed: Removed | null): RowKey[] {
+  const held = before.map((row) => row.choice);
+  const choices = now.map((row) => row.choice);
+  if (
+    removed !== null &&
+    sameChoices(held, removed.from) &&
+    sameChoices(choices, held.toSpliced(removed.index, 1))
+  ) {
+    return before.toSpliced(removed.index, 1);
+  }
+  // best[i][j]: the most fit between the rows before from i on and the rows now from j on.
+  const best = Array.from({ length: before.length + 1 }, () =>
+    Array<number>(now.length + 1).fill(0),
+  );
+  for (let i = before.length - 1; i >= 0; i--) {
+    for (let j = now.length - 1; j >= 0; j--) {
+      const here = fit(before[i]!, now[j]!);
+      best[i]![j] = Math.max(
+        best[i + 1]![j]!,
+        best[i]![j + 1]!,
+        here > 0 ? here + best[i + 1]![j + 1]! : 0,
+      );
+    }
+  }
+  const next: RowKey[] = [];
+  let i = 0;
+  for (let j = 0; j < now.length;) {
+    const here = i < before.length ? fit(before[i]!, now[j]!) : 0;
+    if (here > 0 && best[i]![j] === here + best[i + 1]![j + 1]!) {
+      next.push({ ...now[j]!, key: before[i]!.key });
+      i++;
+      j++;
+    } else if (i < before.length && best[i]![j] === best[i + 1]![j]) {
+      i++;
+    } else {
+      next.push({ ...now[j]!, key: ++lastRowKey });
+      j++;
+    }
+  }
+  return next;
 }
 
 /** A recipe on the list as ticks know it: its variant is another, and so is a copy at another scale. */
@@ -299,7 +426,7 @@ function ChosenRow({
         )}
         <button
           type="button"
-          className="button-link"
+          className="button-link chosen-remove"
           aria-label={`Remove ${name}`}
           onClick={onRemove}
         >
@@ -331,6 +458,7 @@ function ChosenRow({
               <p className="muted">{failed ? 'Not loaded.' : 'Loading…'}</p>
             ) : (
               <ScaleControl
+                key={chosen.variantId ?? ''}
                 factor={source.factor}
                 yieldQuantity={source.yield_quantity}
                 yieldUnit={source.yield_unit}

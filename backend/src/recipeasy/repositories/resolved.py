@@ -1,10 +1,10 @@
-"""Resolved-recipe rows (#33): stored, rebuilt whole on every save that can change one.
+"""Resolved-recipe rows (#33): stored, rebuilt by every write that can change one.
 
-Every save of a recipe, a variant or an ingredient calls `rebuild_all` inside its own transaction, so
-the rows can never disagree with what was saved: a refused save rolls them back with it. Rebuilding
-everything (decision 1 of the search plan) covers the transitive cases without dependency tracking:
-a parent using an edited sub-recipe, a line or patch switching to an edited variant, an ingredient
-edit that makes a variant's rescale stale.
+Every write to what a row is built from is a library write (`library_writes`, #366), which rebuilds the rows it can
+have changed at its end, inside its own transaction, so the rows can never disagree with what was saved: a refused save
+rolls them back with it. A write that names the recipes it changed rebuilds those and every recipe using one of them, at
+any depth (`rebuild`): a parent using an edited sub-recipe, a line or patch switching to an edited variant. Any other
+write rebuilds everything (`rebuild_all`, decision 1 of the search plan): an ingredient, a tag, a setting.
 
 The library is read once per rebuild (every recipe, variant and ingredient in a few queries), and each
 base and each variant is resolved against it. A variant whose patch cannot be read keeps a row with its
@@ -21,8 +21,9 @@ start-up `ensure_current` rebuilds a database built by another version, which is
 existing database are first filled.
 """
 
+import json
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 
 from recipeasy import db
@@ -30,6 +31,7 @@ from recipeasy.domain.catalogue import Tag
 from recipeasy.domain.derived_tags import FLAG_KEYS, TAG_KEYS, DerivedTags, KosherLabel, TagValue
 from recipeasy.domain.errors import UnreadableError
 from recipeasy.domain.names import name_key
+from recipeasy.domain.patch import patch_refs
 from recipeasy.domain.recipe import Recipe
 from recipeasy.domain.resolution import Library, resolve
 from recipeasy.domain.resolved import Problem, ResolvedRow, problem_row, resolved_row
@@ -43,6 +45,7 @@ __all__ = [
     'ResolvedVariantEntry',
     'derived_tags',
     'ensure_current',
+    'rebuild',
     'rebuild_all',
     'stored_build_version',
     'stored_derived_tags',
@@ -59,11 +62,33 @@ BUILD_VERSION = 6
 def rebuild_all(conn: sqlite3.Connection) -> int:
     """Delete every resolved row and build them all again, in one transaction; return how many were written."""
     with db.transaction(conn):
-        built = _build(conn)
+        built = _build(_snapshot(conn))
         conn.execute('DELETE FROM resolved_recipe')  # its ingredients and tags go with it (ON DELETE CASCADE)
         for row in built:
             _insert(conn, row)
         conn.execute('UPDATE resolved_meta SET build_version = ?', (BUILD_VERSION,))
+    return len(built)
+
+
+def rebuild(conn: sqlite3.Connection, recipe_ids: Collection[str]) -> int:
+    """Rebuild the rows of these recipes (base and variants) and of every recipe using one, at any depth (#366).
+
+    For a write that could change only these recipes: a recipe or one of its variants saved, created or deleted. A
+    recipe no longer stored loses its rows. Rows built by another version, or never, are all rebuilt instead
+    (`rebuild_all`). Returns how many rows were written.
+    """
+    with db.transaction(conn):
+        if stored_build_version(conn) != BUILD_VERSION:
+            return rebuild_all(conn)
+        snapshot = _snapshot(conn)
+        affected = _with_users(snapshot, recipe_ids)
+        built = _build(snapshot, affected)
+        conn.execute(
+            'DELETE FROM resolved_recipe WHERE recipe_id IN (SELECT value FROM json_each(?))',
+            (json.dumps(sorted(affected)),),
+        )
+        for row in built:
+            _insert(conn, row)
     return len(built)
 
 
@@ -191,11 +216,21 @@ def variant_entries(conn: sqlite3.Connection) -> list[ResolvedVariantEntry]:
     return sorted(entries, key=lambda entry: (name_key(entry.name), entry.variant_id))
 
 
-def _build(conn: sqlite3.Connection) -> list[ResolvedRow]:
+@dataclass(frozen=True)
+class _Snapshot:
+    """The whole library as one rebuild reads it: every recipe, variant, ingredient and tag, in a few queries."""
+
+    recipes: dict[str, Recipe]
+    variant_rows: list[sqlite3.Row]
+    readable: dict[str, Variant | UnreadableError]
+    library: Library
+    kitniyot: bool
+
+
+def _snapshot(conn: sqlite3.Connection) -> _Snapshot:
     every_recipe = {recipe.id: recipe for recipe in recipes.list_recipes(conn)}
     ingredients = {ingredient.id: ingredient for ingredient in catalogue.list_ingredients(conn)}
     tags = {row['id']: Tag(row['id'], row['name'], row['kind']) for row in conn.execute('SELECT * FROM tag')}
-    kitniyot = settings.kitniyot(conn)
     variant_rows = conn.execute('SELECT * FROM variant').fetchall()
     readable: dict[str, Variant | UnreadableError] = {}
     for row in variant_rows:
@@ -217,10 +252,22 @@ def _build(conn: sqlite3.Connection) -> list[ResolvedRow]:
         tags=tags,
         variant_bases={row['id']: row['base_recipe_id'] for row in variant_rows},
     )
-    built = [_row(every_recipe[recipe_id], None, None, library, kitniyot) for recipe_id in every_recipe]
-    for row in variant_rows:
+    return _Snapshot(every_recipe, variant_rows, readable, library, settings.kitniyot(conn))
+
+
+def _build(snapshot: _Snapshot, only: Collection[str] | None = None) -> list[ResolvedRow]:
+    """The rows of every recipe and variant, or with `only`, of those recipes and their variants."""
+    every_recipe, library, kitniyot = snapshot.recipes, snapshot.library, snapshot.kitniyot
+    built = [
+        _row(every_recipe[recipe_id], None, None, library, kitniyot)
+        for recipe_id in every_recipe
+        if only is None or recipe_id in only
+    ]
+    for row in snapshot.variant_rows:
+        if only is not None and row['base_recipe_id'] not in only:
+            continue
         base = every_recipe[row['base_recipe_id']]
-        found = readable[row['id']]
+        found = snapshot.readable[row['id']]
         if isinstance(found, UnreadableError):
             built.append(
                 problem_row(
@@ -235,6 +282,41 @@ def _build(conn: sqlite3.Connection) -> list[ResolvedRow]:
         else:
             built.append(_row(base, found, row['name'], library, kitniyot))
     return built
+
+
+def _with_users(snapshot: _Snapshot, recipe_ids: Iterable[str]) -> set[str]:
+    """These recipes and every recipe whose rows read one of them, at any depth: through a line, or a patch's line or
+    switch to a variant.
+
+    A row reads its own recipe, its variant's patch, and the recipes (and variants of them) its tree goes through,
+    nothing else of another recipe: a sub-recipe passes no tags up, and an unreadable variant's row holds only names.
+    """
+    users: dict[str, set[str]] = {}
+    for recipe in snapshot.recipes.values():
+        for line in recipe.lines:
+            if line.sub_recipe_id is not None:
+                users.setdefault(line.sub_recipe_id, set()).add(recipe.id)
+    for row in snapshot.variant_rows:
+        found = snapshot.readable[row['id']]
+        if isinstance(found, UnreadableError):
+            continue
+        for ref in patch_refs(found.operations):
+            if ref.kind == 'sub_recipe':
+                used: str | None = ref.target_id
+            elif ref.kind == 'variant':
+                used = snapshot.library.variant_bases.get(ref.target_id)
+            else:
+                continue
+            if used is not None:
+                users.setdefault(used, set()).add(row['base_recipe_id'])
+    found_ids: set[str] = set()
+    todo = list(recipe_ids)
+    while todo:
+        recipe_id = todo.pop()
+        if recipe_id not in found_ids:
+            found_ids.add(recipe_id)
+            todo.extend(users.get(recipe_id, ()))
+    return found_ids
 
 
 def _row(

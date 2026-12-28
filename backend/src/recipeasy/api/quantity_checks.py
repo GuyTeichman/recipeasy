@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from recipeasy.api.auth import Owner
 from recipeasy.api.deps import Connection
 from recipeasy.domain import quantity_checks
-from recipeasy.domain.catalogue import Ingredient, ItemSize, RegionKey
+from recipeasy.domain.catalogue import Ingredient, ItemSize, Region
 from recipeasy.domain.errors import InvalidFieldError, NotFoundError
 from recipeasy.domain.quantity_checks import FLOUR_IDS, RANGES, NotCheckedReason, WeighedLine
 from recipeasy.domain.recipe import IngredientLine, normalise_line, quantity_given_by_text
@@ -48,7 +48,7 @@ class QuantityCheckIn(BaseModel):
 
     model_config = ConfigDict(extra='forbid')
 
-    region: RegionKey | None = None
+    region: Region | None = None
     lines: list[QuantityCheckLine] = Field(max_length=MAX_LINES)
 
 
@@ -161,7 +161,7 @@ def _quantity(line: QuantityCheckLine) -> float | None:
         return None  # refused on save: "1,000", or "1/2 cup" on a line in g
 
 
-def _grams(quantity: float, line: QuantityCheckLine, ingredient: Ingredient, region: str | None) -> float | None:
+def _grams(quantity: float, line: QuantityCheckLine, ingredient: Ingredient, region: Region | None) -> float | None:
     """The line's grams as saving works them out; None when a unit, density or item weight is unknown."""
     normalised = normalise_line(
         IngredientLine(

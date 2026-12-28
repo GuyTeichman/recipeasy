@@ -3,6 +3,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from library_write_guard import library_write_guard  # noqa: F401 (an autouse fixture for every test, #366)
 from settings_isolation import isolate_settings
 from template_database import copy_a_template, migrate_from_scratch
 

@@ -3,12 +3,9 @@ import { useEffect, useEffectEvent, useState } from 'react';
 import { Link } from 'react-router';
 import {
   extractImport,
-  getEstimateExtractionQueryKey,
   getGetImportQueryKey,
   getGetImportQueryOptions,
   getGetImportReadingQueryKey,
-  getGetModelUsageQueryKey,
-  getListImportsQueryKey,
   retryExtraction,
   useEstimateExtraction,
   useGetImportReading,
@@ -26,6 +23,7 @@ import {
   workOf,
 } from '../readers/readers';
 import {
+  afterReading,
   costText,
   extractFailure,
   extractLabel,
@@ -101,11 +99,7 @@ export function ModelReading({
         setRefusal({ message: lost.message, reader: lost.reader, code: null });
       setLost(null);
     }
-    void Promise.all([
-      queryClient.invalidateQueries({ queryKey: getListImportsQueryKey() }),
-      queryClient.invalidateQueries({ queryKey: getEstimateExtractionQueryKey(job.id) }),
-      queryClient.invalidateQueries({ queryKey: getGetModelUsageQueryKey() }),
-    ]);
+    void afterReading(queryClient, job.id);
   });
   const now = polled.data;
   useEffect(() => {

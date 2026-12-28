@@ -10,7 +10,9 @@ import socket
 
 import pytest
 from fastapi.testclient import TestClient
+from resolved_freshness import assert_fresh
 
+from recipeasy import db
 from recipeasy.main import create_app
 
 
@@ -33,6 +35,18 @@ def no_real_network(monkeypatch):
         raise AssertionError(f'a test tried to use the real network: {address!r}')
 
     monkeypatch.setattr(socket.socket, 'connect', loopback_only)
+
+
+@pytest.fixture(autouse=True)
+def resolved_rows_fresh_after_the_flow(tmp_path):
+    """After every flow, each database it wrote holds the resolved rows a full rebuild would make (#366)."""
+    yield
+    for path in sorted(tmp_path.rglob(db.DATABASE_FILENAME)):
+        conn = db.connect(path)
+        try:
+            assert_fresh(conn)
+        finally:
+            conn.close()
 
 
 @pytest.fixture

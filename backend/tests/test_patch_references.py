@@ -19,7 +19,7 @@ from recipeasy.domain.errors import CycleError, InUseError, UnreadableError
 from recipeasy.domain.patch import parse_operations
 from recipeasy.domain.recipe import IngredientLine, Recipe
 from recipeasy.domain.variant import Variant
-from recipeasy.repositories import catalogue
+from recipeasy.repositories import catalogue, resolved
 from recipeasy.repositories import recipes as recipe_repo
 from recipeasy.repositories import variants as variant_repo
 
@@ -68,6 +68,7 @@ def from_the_future(conn, variant: Variant, *raw_ops) -> None:
     conn.execute(
         'UPDATE variant SET format_version = 99, operations = ? WHERE id = ?', (json.dumps(list(raw_ops)), variant.id)
     )
+    resolved.rebuild_all(conn)  # its rows as `recipeasy-rebuild` would leave them: written past the app, never rebuilt
 
 
 def status(conn, variant: Variant) -> str:

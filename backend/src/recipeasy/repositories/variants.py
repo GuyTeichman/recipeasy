@@ -41,7 +41,7 @@ from recipeasy.domain.patch import (
 )
 from recipeasy.domain.recipe import check_name_length
 from recipeasy.domain.variant import Variant, VariantStatus, clean_source, status_for
-from recipeasy.repositories import patch_uses, recipe_checks, resolved, sub_recipe_amounts, variant_review
+from recipeasy.repositories import library_writes, patch_uses, recipe_checks, sub_recipe_amounts, variant_review
 
 
 def get_variant(conn: sqlite3.Connection, variant_id: str, *, base_recipe_id: str | None = None) -> Variant:
@@ -89,8 +89,12 @@ def list_variants(conn: sqlite3.Connection, base_recipe_id: str) -> list[Variant
 
 
 def create_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
-    """Store a new variant of an existing recipe; return it as stored, its status worked out from its patch."""
-    with db.transaction(conn):
+    """Store a new variant of an existing recipe; return it as stored, its status worked out from its patch.
+
+    InvalidFieldError at the first operation it would break (`variant_review.check_save`): nothing is stored then.
+    """
+    with library_writes.library_write(conn) as write:
+        write.recipes(variant.base_recipe_id)  # its row, and those of recipes whose lines or patches use its base
         base_title = _base_title(conn, variant.base_recipe_id)
         key = _checked_name_key(conn, variant, base_title)
         recipe_checks.check_patch_texts(conn, variant)
@@ -110,8 +114,9 @@ def create_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
                 clean_source(variant.source),
             ),
         )
-        resolved.rebuild_all(conn)
-        return get_variant(conn, variant.id)
+        stored = get_variant(conn, variant.id)
+        variant_review.check_save(conn, stored, previous=None)
+        return stored
 
 
 def restore_variant(
@@ -127,9 +132,16 @@ def restore_variant(
     unless `operations` gives the stored form to keep (with its
     `format_version`): a patch this Recipeasy cannot read is kept as it was, for a newer version to read. The
     caller has checked the patch as a save would. Its status is stored as 'ok': the caller works it out once every
-    variant is stored (`variant_review.recheck_variant_ids`). Resolved rows are not rebuilt.
+    variant is stored (`variant_review.recheck_variant_ids`). Every row is rebuilt at the end of the outermost library
+    write.
     """
     stored = operations if operations is not None else dump_operations(variant.operations)
+    with library_writes.library_write(conn) as write:
+        write.everything()
+        _insert_restored(conn, variant, format_version, stored)
+
+
+def _insert_restored(conn: sqlite3.Connection, variant: Variant, format_version: int, stored: list) -> None:
     conn.execute(
         'INSERT INTO variant (id, base_recipe_id, name, name_key, format_version, operations, status, photo, '
         "source, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'ok', ?, ?, ?, ?)",
@@ -152,8 +164,10 @@ def update_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
     """Replace a stored variant's name, operations and source; return it as stored. Its base never changes.
 
     Its status is worked out again from the patch, so fixing the operations a base edit broke clears it.
+    InvalidFieldError at the first operation it would newly break (`variant_review.check_save`): nothing is stored then.
     """
-    with db.transaction(conn):
+    with library_writes.library_write(conn) as write:
+        write.recipes(variant.base_recipe_id)  # its row, and those of recipes whose lines or patches choose it
         stored = get_variant(conn, variant.id)
         if variant.base_recipe_id != stored.base_recipe_id:
             # Its operations target the base's line and step ids, which mean nothing on another recipe.
@@ -179,8 +193,9 @@ def update_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
                 variant.id,
             ),
         )
-        resolved.rebuild_all(conn)  # its row, and those of recipes whose lines or patches choose it
-        return get_variant(conn, variant.id)
+        updated = get_variant(conn, variant.id)
+        variant_review.check_save(conn, updated, previous=stored)
+        return updated
 
 
 def delete_variant(conn: sqlite3.Connection, variant_id: str, *, base_recipe_id: str | None = None) -> str | None:
@@ -192,8 +207,9 @@ def delete_variant(conn: sqlite3.Connection, variant_id: str, *, base_recipe_id:
     otherwise fix it; those variants are then marked `needs_review`, their switch now stale. A recipe line
     using it still refuses the delete: switch the line first.
     """
-    with db.transaction(conn):
+    with library_writes.library_write(conn) as write:
         variant = _row(conn, variant_id, base_recipe_id)
+        write.recipes(variant['base_recipe_id'])
         users = conn.execute(
             'SELECT DISTINCT r.title FROM ingredient_line l JOIN recipe r ON r.id = l.recipe_id '
             'WHERE l.sub_recipe_variant_id = ? ORDER BY r.title',
@@ -214,7 +230,6 @@ def delete_variant(conn: sqlite3.Connection, variant_id: str, *, base_recipe_id:
         switcher_ids = patch_uses.variant_ids_using(conn, 'variant', variant_id)
         conn.execute('DELETE FROM variant WHERE id = ?', (variant_id,))
         variant_review.recheck_variant_ids(conn, switcher_ids)
-        resolved.rebuild_all(conn)
         return variant['photo']
 
 

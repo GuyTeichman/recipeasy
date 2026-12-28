@@ -71,7 +71,7 @@ def test_a_step_photo_of_the_finished_dish_becomes_the_recipes_photo(page: Page,
     page.once('dialog', lambda dialog: (asked.append(dialog.message), dialog.accept()))
     page.get_by_role('button', name='Move photo 1 of step 4', exact=True).click()
 
-    own = page.get_by_role('img', name='Photo of Invented seeded honey bread', exact=True)
+    own = page.get_by_role('img', name='Invented seeded honey bread', exact=True)
     expect(own).to_be_visible()
     assert asked == ['Use this as the recipe’s photo? The one suggested for it is deleted, not kept anywhere.']
     expect(page.get_by_role('img', name='Suggested photo 1 of step 4')).to_have_count(0)
