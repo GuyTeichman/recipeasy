@@ -235,6 +235,70 @@ def test_a_corrupt_file_in_the_last_snapshot_is_copied_afresh_not_linked(library
     assert (backup_dir / second / 'photos' / photo.name).read_bytes() == photo.read_bytes()
 
 
+def test_the_test_restore_checks_the_files_in_place_copying_only_the_database(
+    library, data_dir, backup_dir, monkeypatch
+):
+    # #358: copying every photo out again to check it doubled the disk use and time of a backup as the library grew.
+    copied = []
+    real_copy = backup._copy
+    monkeypatch.setattr(
+        backup, '_copy', lambda source, target: copied.append(Path(target)) or real_copy(source, target)
+    )
+    assert service(data_dir, backup_dir).run() is True
+    verify = backup_dir / '.tmp-2026-12-18T030000Z.verify'
+    # The 3 files are copied once, into the snapshot; the check copies the database alone, to open it.
+    assert sorted(path.name for path in copied if verify in path.parents) == ['recipeasy.db']
+    assert len([path for path in copied if verify not in path.parents]) == 3
+
+
+@pytest.mark.parametrize(
+    ('harm', 'problem'),
+    [('damage', 'in the backup is damaged: it does not match the manifest'), ('delete', 'is missing from the backup')],
+)
+def test_a_photo_harmed_after_it_is_copied_fails_the_test_restore(
+    library, data_dir, backup_dir, monkeypatch, harm, problem
+):
+    # The check reads each file where it lies, against the hash the manifest recorded while copying it.
+    photo = photo_files(data_dir)[0]
+    real_write = backup._write_json
+
+    def write_then_harm(path, value):
+        real_write(path, value)
+        if path.name == 'MANIFEST.json':
+            copy = path.parent / 'photos' / photo.name
+            if harm == 'damage':
+                copy.write_bytes(b'X' + copy.read_bytes()[1:])
+            else:
+                copy.unlink()
+
+    monkeypatch.setattr(backup, '_write_json', write_then_harm)
+    backups = service(data_dir, backup_dir)
+    assert backups.run() is False
+    status = backups.status()
+    assert status['state'] == 'failing'
+    assert status['last_error'] == f'The test restore of the new backup failed: photos/{photo.name} {problem}.'
+    assert sorted(path.name for path in backup_dir.iterdir()) == ['.recipeasy-backup.lock']  # nothing kept
+
+
+def test_the_snapshot_database_is_read_only_where_a_backup_names_its_files(library, data_dir, backup_dir):
+    # _referenced and _name_missing read the copy that the manifest hashes, so they must not be able to write it.
+    gone = stored_photo(data_dir, library['recipe_id'])
+    assert service(data_dir, backup_dir).run() is True
+    copy = backup_dir / latest(backup_dir) / db.DATABASE_FILENAME
+    before = hashlib.sha256(copy.read_bytes()).hexdigest()
+
+    assert gone in backup._referenced(copy)
+    (named,) = backup._name_missing(copy, [gone])
+    assert (named.what, named.id, named.title) == ('the photo of recipe', library['recipe_id'], 'Invented shortbread')
+    conn = backup._read_only(copy)
+    try:
+        with pytest.raises(sqlite3.OperationalError, match='readonly'):
+            conn.execute("INSERT INTO setting (key, value) VALUES ('invented', 'x')")
+    finally:
+        conn.close()
+    assert hashlib.sha256(copy.read_bytes()).hexdigest() == before
+
+
 # ---- restoring ----
 
 
@@ -746,6 +810,10 @@ def test_a_snapshot_from_an_older_recipeasy_is_upgraded_on_restore(tmp_path):
     assert result.counts == {'recipes': 0, 'variants': 0, 'photos': 0, 'originals': 0}
     restored = db.connect(tmp_path / 'restored' / 'recipeasy.db')
     assert db.schema_version(restored) == len(db.load_migrations())
+    # Every migration's checksum is recorded (#371), the 13 the snapshot had run included, from the files as they are.
+    checksums = dict(restored.execute('SELECT version, checksum FROM schema_version').fetchall())
+    files = {int(path.name[:4]): path.read_bytes().replace(b'\r\n', b'\n') for path in db.MIGRATIONS_DIR.glob('*.sql')}
+    assert checksums == {version: hashlib.sha256(text).hexdigest() for version, text in files.items()}
     restored.close()
 
 
