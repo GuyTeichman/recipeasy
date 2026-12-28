@@ -92,9 +92,10 @@ a {
   text-decoration: none;
 }
 
-/* The gear and its menu (#388), in the header's colours. */
+/* The gear and its menu (#388), in the header's colours, at the far end past the main sections. */
 .app-settings {
   position: relative;
+  margin-left: auto;
 }
 
 .app-settings .app-settings-button {
@@ -203,11 +204,6 @@ h3 {
 
 /* ---- header navigation ---- */
 
-/* Settings sits at the far end, past the main sections. */
-.app-settings {
-  margin-left: auto;
-}
-
 .app-nav {
   display: flex;
   /* Wraps rather than widening the page on a phone, now Drafts can join the sections (#106). */
@@ -290,6 +286,8 @@ h3 {
   }
 
   .app-nav a {
+    /* The shopping list's count sits on the basket's corner (.nav-count below). */
+    position: relative;
     flex: 1 1 0;
     flex-direction: column;
     gap: 0.125rem;
@@ -327,10 +325,6 @@ h3 {
 
   /* The count of the shopping list on the basket's top corner, over the icon: the bar keeps its
      height whether there is a count or not. */
-  .app-nav a {
-    position: relative;
-  }
-
   .nav-count {
     position: absolute;
     top: 0.25rem;
