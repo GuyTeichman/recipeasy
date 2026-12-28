@@ -1,1 +1,0 @@
-- A shopping list with a sized amount in a unit of your own, such as "2 small cans", opens again instead of failing (#372).

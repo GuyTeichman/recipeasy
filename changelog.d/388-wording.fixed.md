@@ -1,1 +1,0 @@
-- The Matrix view counts one recipe as "1 recipe", not "1 recipes" (#388).

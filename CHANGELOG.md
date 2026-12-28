@@ -8,9 +8,33 @@ and join `[Unreleased]` when the release is prepared.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-28
+
 ### Added
 - Above the method, the import review names what the steps leave unsettled, so you can fix it before saving (#484): ingredients no step uses yet, steps no later step uses, something two steps use whole, and something only partly used.
 - 37 more built-in categories (#497), sweet and savory: Confections (fudge and milk sweets, chocolates, candies, marshmallows), Fruit desserts (crumbles and cobblers, baked and poached fruit), Puddings & spoon desserts, Frozen desserts, Plated desserts, Small cakes under Cakes, Fried doughs under Pastries, and Savory bakes, Mains, Soups, Salads, Starters & snacks, Sides, Condiments & preserves, Breakfast and Crêpes & pancakes. Your own tags come first: a name you already use is skipped, nothing is linked to your tags or to a built-in one you renamed, and no recipe is retagged. They show in the tag picker and on Categories & tags, are offered by "Suggest tags", and come with a restored older export too.
+- A variant's patch can set its own description, notes and tin size (patch format v2, #287): its page and search
+  show them, and a variant that sets none of them is still saved and exported in format 1, which an older Recipeasy
+  reads. For now only the API sets them; the variant editor follows.
+- A variant's patch can set its own yield and extra yields (patch format v2, #287). A recipe line choosing that
+  variant, or switched to it, takes its amount against the variant's own yield (12 cupcakes of a variant making 24 are
+  half a batch, not two thirds of the base's 18), and the variant scales to a target yield by its own. A change that
+  would strand such a line, or a base edit that would break the variant's own yields, is refused, naming it. For now
+  only the API sets them; the variant editor follows, and keeps a variant's own yields when it saves.
+- A web import offers the article's introduction as the recipe's description (#311): the review keeps the recipe data's
+  description and shows "Use the article's introduction" beside it, and fills the introduction in, marked unsure, when
+  the data has none. A description's paragraphs now show apart on the recipe page.
+- The import review shows a PDF original page by page (#344), beside the draft on a desktop and in the Original sheet on a phone: a page with text as the text read from it, with the line being reviewed marked, and a scanned page as its picture, with arrows to the next and previous page. "Download the PDF" stays.
+- Only one Recipeasy runs on a data dir at a time (#368): a second server exits with `another Recipeasy is running
+  on <dir>`, and `recipeasy-restore` and `recipeasy-import` refuse while a server runs there. The lock is an empty
+  `<data dir>.lock` file beside the data dir.
+- Recipeasy keeps a checksum of each database migration it has applied, and the log warns at start-up, naming the
+  migration, if its file has changed since (#371).
+- A "Skip to content" link, the first thing Tab reaches on every page, jumps past the header to the page itself (#391).
+- The page-not-found page links to Search as well as to all the recipes (#391).
+- Search offers "Did you mean …?" when a search finds nothing (#392): words close to what was typed, from the library's own titles, other names, tags and ingredients, in Hebrew or English, that find something; one tap searches them.
+- The recipe form can take ingredient lines pasted as text (#426): "Paste lines" under the ingredients reads them as an import does, shows what it read with each line ticked, and adds the ticked ones as ordinary lines. List bullets and numbers are dropped, a heading such as "For the icing:" puts the lines after it in that group, and a line not in the catalogue is left for you to choose or create.
+- After an import is saved, the review offers an optional "New ingredients" step for the ingredients it created that have no category or diet flags yet (#532): pick a category, check the flags it fills in, then "Save details" or "Skip, open the recipe". Left empty, the recipe's diet tags read "unknown".
 
 ### Changed
 - Settings › Categories and tags is calmer (#499): two tabs, Recipe tags and Ingredient categories, each a folded outline where only the top tags show until you open one, with each row's recipe count and how many tags opening it shows, and no buttons on the rows. "Find a tag" opens the way to its matches, and Type, Cuisine, Occasion, Other and "Hide unused" narrow the list. Each tag and category has its own page, beside the outline on a wide screen and in its place on a phone: where it sits, how many recipes use it, Rename, Change kind, Move…, Merge… and Delete (with the same rules and questions as before), the tags inside it with "+ Add a tag inside", and the recipes tagged with it; a category's page lists its ingredients. The ingredients page's "Categories and tags" button opens the Ingredient categories tab.
@@ -19,6 +43,48 @@ and join `[Unreleased]` when the release is prepared.
 - Offline, New recipe keeps a draft on the device only once you type something or pick a photo (#392), so opening it and leaving no longer leaves an empty draft behind.
 - A message about something that could not be loaded or saved while the device is offline now says "You're offline" and what still works, instead of asking you to check that the server is running (#392). With the device online and the server out of reach, it still says to check the server.
 - A step's "Uses" list shows what the step uses, then the ingredients no step uses yet, with the rest under "Show the other N ingredients and M steps", each marked with the other steps it is used in (#484), in the recipe form too. A tick never moves a box, and a line with no ingredient picked is named by its own words, not "Line 6".
+- An export refused because photo files are missing is shown on the Settings page, beside Export everything, instead
+  of a raw error page: one line for each recipe and variant whose photos are gone, every one of them, linked to it,
+  and how to fix them (#358).
+- The nightly backup's test restore checks each photo and original against its recorded hash where it lies in the
+  backup, instead of copying the whole library out again, so a backup no longer needs twice its size in time and
+  disk (#358).
+- Reading an import with a model runs on the server as a background job (#360): the review follows it, through a reload
+  or a phone that slept, and holds the import until it ends. A failed reading says why on the import, and **Try again**
+  reads a reply that had already arrived without sending or paying for it again.
+- On a Raspberry Pi, the service now waits up to 120 s for Recipeasy to stop (#360), so a reading or a backup can
+  end first. `update.sh` doesn't reinstall the service unit, so on a Pi set up earlier, run once:
+  `sudo mkdir -p /etc/systemd/system/recipeasy.service.d && printf '[Service]\nTimeoutStopSec=120\n' | sudo tee
+  /etc/systemd/system/recipeasy.service.d/stop-timeout.conf && sudo systemctl daemon-reload` (see docs/deploy.md,
+  *Updating*).
+- A recipe's free text has generous length caps (#365): a step and the description 5,000 characters, the notes
+  10,000, a prep note 500, a source 2,048, and a yield unit, yield label, tin size, line unit or group name 200. A
+  longer one is refused beside its field with the cap, never cut; one stored before still imports and saves until it is
+  changed.
+- Saving a recipe, a variant or an ingredient refreshes search only for the recipes it can change (#366), so a
+  save stays quick in a large library (about 50 ms instead of 250 ms with 430 recipes and variants).
+- Buttons and notices share one style across the app (#370): "Delete account" on the Users page and "Sign out and
+  delete them" in Settings are the same red as every other delete button, and the import review's ⋯ button is the
+  same width as the recipe page's.
+- Changelog entries are now one file per change in `changelog.d/`, merged into `CHANGELOG.md` when a release is prepared (#373), so pull requests no longer conflict over the changelog.
+- The recipe form is shorter (#388): the yield label, tin size and weight fold under "More details", which opens by
+  itself when a recipe has any of them or one needs a fix; complexity and the nudge to weigh stay in view.
+- A sub-recipe line has a switch for how it counts its sub-recipe (#388): in batches, in the sub-recipe's own yield
+  ("4 biscuits" of 16), or by weight once it is weighed. Switching converts the amount ("300 g" of a 600 g cream
+  becomes ½ batch), the other ways are read back beside it, and it says what is missing when it can't convert.
+- A tag's "Belongs to" is a type-to-find box with the chosen tags as chips (#388); each match says where it sits.
+- The Recipes page has one toolbar (#388): the Shelves / List / Matrix switch, a Filter button that opens the tag
+  filter in a sheet and counts the chosen tags (each shown under it, with × to take it off; the same on a tag's page),
+  and Arrange, which puts a Show box and ↑ ↓ on the shelves themselves until "Done arranging", hidden shelves dimmed.
+- The header's gear opens a small menu (#388): Settings, Save for offline, and Sign out once accounts exist.
+- Plainer words on screen (#388): the shelf of recipes with no type tag is "Not sorted yet", a tag's Move… says
+  what it "belongs to", a tag only its inner tags are on reads "No recipes of its own", and a conflict screen
+  compares your edit with "the other version", saved meanwhile.
+- Tags on a recipe page link to their shelves, a tag's Merge starts with nothing chosen and the button off, and a
+  shelf with one recipe has no 🎲 (#388).
+- A tag's page with tags chosen in the filter names its way back for where it goes, "Recipes tagged French and Quick" (up to three names, then "and 2 more"), not "All recipes" (#391).
+- A recipe photo's description for a screen reader is the recipe's title, without "Photo of" before it, as the reader already says it is an image (#391).
+- Search with nothing typed shows the recipes recently opened on this device and those changed last, instead of listing the whole library (#392).
 
 ### Fixed
 - Settings no longer says "Could not save" beside a choice that was saved (#477): after a failed save it reads the setting again, and the message goes once that read shows the server holding your choice, as when a save reached the server but its answer was lost. A recipe's diet details read the tag guide afresh, so after the kitniyot setting changes on another device an unknown Kosher for Passover names the ingredient again. "Exclude kitniyot" now says that an ingredient not yet recorded as kitniyot or not can leave the tag unknown, so the Passover filter leaves the recipe out.
@@ -29,6 +95,21 @@ and join `[Unreleased]` when the release is prepared.
 - An imported variant's question about a guess says which group the recipe's line is in, when the recipe has more than one, and so does the list for pairing a line by hand, so two lines alike in different groups can be told apart (#471). A variant's line that names a sub-recipe's variant but no group is first guessed to be that variant's line in another group, rather than another variant's line switched to it, or, when only other groups have it, an extra line added; you are asked whether it is that line.
 - Going back after a failed update is exact when run again (#473): once `go-back.ps1` (`go-back.sh`) has restored the backup it does not restore it again, nor refuse because the previous version has cleaned that backup up since; a restore cut short between moving the data folder aside and putting the backup in place is said as such, with where the folder went, and a run again restores into its place. After a successful return the file is renamed `go-back.used-<time>` and refuses to run again, so a later update can't leave it to restore an out-of-date backup. On Windows, a task whose user Task Scheduler gives only by number (SID) no longer stops the return when the restored folder is given back to that user.
 - With large text on a phone, the import review, the recipe form and the variant editor no longer scroll sideways (#496): an ingredient line's amount, unit and name stack instead of lying over each other, the buttons and checkboxes wrap, and a word too long for its box breaks.
+- A model reading that found variants now always goes on to them (#360): when the reading ended before the review had looked at it, the review showed the new draft alone and the variants page never came, until the page was reloaded. The month's spending and the cost of another reading are updated then too.
+- A shopping list with a sized amount in a unit of your own, such as "2 small cans", opens again instead of failing (#372).
+- The Matrix view counts one recipe as "1 recipe", not "1 recipes" (#388).
+- The app keeps one shopping list (#472), and "Add to list" always adds to it, whatever list another tab shows;
+  it says so, with how many recipes your list now has and a link to it. A list opened from a link or a bookmark
+  is shown as one, beside yours, which it no longer replaces: "Make it my list" puts it in place of yours, and
+  "Add to my list" adds its recipes to yours, each with Undo. Its ticks stay off until it is yours.
+- On the shopping list, choosing another variant for a recipe keeps the keyboard on its Variant select, and removing a recipe moves it to the next Remove button (or the one before, or "Add a recipe" once none are left) instead of dropping it to the top of the page (#530).
+- In an import's review, a Hebrew line in a line's card now sits on the right, as it does in the Original sheet, and Hebrew named inside an English note (a guess, an inferred region's clues, a step's choice, a variant's tags, problems and pairing choices, an alias that could not be remembered) is kept apart from the words around it, so a list of two keeps its order (#546).
+- `recipeasy-restore`, and so `go-back.sh`, on a data dir in a folder that isn't yours to write to (the root-owned
+  `/mnt/ssd` of the Pi setup) now refuses at once, naming the folder and the fix, instead of a bare permission error
+  (#562). The Pi setup now puts the data dir in a folder of its own (`/mnt/ssd/recipeasy/data`); `update.sh` warns
+  before an update while a way back would fail, and docs/deploy.md says how to put an older setup right.
+- Removing a second recipe from the shopping list straight after the first (#530 puts the keyboard
+  on the next Remove) no longer puts it back on the list.
 
 ## [0.9.0] - 2026-12-26
 

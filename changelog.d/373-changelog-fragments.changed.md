@@ -1,1 +1,0 @@
-- Changelog entries are now one file per change in `changelog.d/`, merged into `CHANGELOG.md` when a release is prepared (#373), so pull requests no longer conflict over the changelog.

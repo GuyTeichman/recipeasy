@@ -1,1 +1,0 @@
-- Search with nothing typed shows the recipes recently opened on this device and those changed last, instead of listing the whole library (#392).
