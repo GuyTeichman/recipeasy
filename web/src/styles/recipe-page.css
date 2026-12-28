@@ -135,6 +135,8 @@
 .description {
   margin: 0 0 1rem;
   font-size: 1.125rem;
+  /* Its paragraphs, such as an article's introduction's (#311), each on its own. */
+  white-space: pre-line;
 }
 
 .metadata {

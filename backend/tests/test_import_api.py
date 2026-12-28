@@ -1109,7 +1109,7 @@ def test_an_extractor_failure_keeps_the_job_with_the_reason(app, client, monkeyp
     def broken(*args, **kwargs):
         raise RuntimeError('a bug, not the page')
 
-    monkeypatch.setattr(import_capture.schema_org, 'page_draft', broken)
+    monkeypatch.setattr(import_capture.schema_org, 'document_draft', broken)
     response = client.post('/api/imports/url', json={'url': 'http://example.com/r'})
     assert response.status_code == 201
     job = response.json()
@@ -1153,9 +1153,9 @@ def test_a_draft_put_keeps_an_image_url_and_clears_the_problem(app, client):
 def test_every_import_route_runs_in_the_threadpool():
     routes = [route for route in imports_api.router.routes if isinstance(route, APIRoute)]
     assert (
-        len(routes) == 25
+        len(routes) == 26
     )  # 12, the review photo's three, the suggested photo's three (#220), the step photos' five (#310, #437), and a
-    # reading's retry and state (#360)
+    # reading's retry and state (#360), and the article introduction (#311)
     for route in routes:
         assert not inspect.iscoroutinefunction(route.endpoint), route.name
 

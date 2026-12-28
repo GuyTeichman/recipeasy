@@ -38,6 +38,22 @@
   border-radius: 999px;
 }
 
+/* The article's introduction an import read (#311): offered, dashed as a suggestion is. */
+.description-offer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.description-offer .button {
+  /* A long label wraps within the column at large text (#496), breaking a word if it must, never widening it. */
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  border-style: dashed;
+}
+
 /* The recipe form's other yields: each row's inputs side by side where they fit. */
 .extra-yields .field-row {
   align-items: flex-end;

@@ -51,6 +51,7 @@ from recipeasy.domain.schema_org_values import (
 __all__ = [
     'article_images',
     'decode_page',
+    'document_draft',
     'find_recipe',
     'page_draft',
 ]
@@ -170,7 +171,11 @@ def page_draft(body: bytes, charset: str | None, url: str) -> dict[str, Any] | N
     Where the page offers its amounts in a metric option as well (a recipe plugin's unit systems), the lines take
     those (`metric_option`).
     """
-    document = decode_page(body, charset)
+    return document_draft(decode_page(body, charset), url)
+
+
+def document_draft(document: str, url: str) -> dict[str, Any] | None:
+    """As `page_draft`, from the page already decoded (`decode_page`), so a caller reading it again need not."""
     found = find_recipe(document)
     if found is None:
         return None
