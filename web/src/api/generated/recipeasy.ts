@@ -24,6 +24,7 @@ import type {
   AcceptTagsIn,
   AcceptTagsOut,
   AddStepPhotoParams,
+  ArticleIntroductionOut,
   BackupStatusOut,
   BodyAddStepPhoto,
   BodyCreateImportFromFile,
@@ -10999,6 +11000,183 @@ export function useGetImportText<
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportText>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getGetImportIntroductionUrl = (jobId: string) => {
+  return `/api/imports/${jobId}/introduction`;
+};
+
+/**
+ * Read the introduction of an imported page's article, from its stored original; 404 if the original is gone.
+ *
+ * Read again on each request, never stored: the draft keeps the recipe data's own description, and the review
+ * offers this one beside it.
+ * @summary Get Import Introduction
+ */
+export const getImportIntroduction = async (
+  jobId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ArticleIntroductionOut> => {
+  return apiFetch<ArticleIntroductionOut>(getGetImportIntroductionUrl(jobId), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getGetImportIntroductionQueryKey = (jobId: string) => {
+  const queryKey = [`/api/imports/${jobId}/introduction`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getImportIntroduction>>,
+    ErrorType<ErrorMessage | HTTPValidationError>
+  >;
+};
+
+export const getGetImportIntroductionQueryOptions = <
+  TData = Awaited<ReturnType<typeof getImportIntroduction>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  jobId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getImportIntroduction>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetImportIntroductionQueryKey(jobId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getImportIntroduction>>> = ({ signal }) =>
+    getImportIntroduction(jobId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: jobId !== null && jobId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof getImportIntroduction>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportIntroduction>>, TError>;
+  };
+};
+
+export type GetImportIntroductionQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getImportIntroduction>>
+>;
+export type GetImportIntroductionQueryError = ErrorType<ErrorMessage | HTTPValidationError>;
+
+/**
+ * Read the introduction of an imported page's article, from its stored original; 404 if the original is gone.
+ *
+ * Read again on each request, never stored: the draft keeps the recipe data's own description, and the review
+ * offers this one beside it.
+ * @summary Get Import Introduction
+ */
+export function useGetImportIntroduction<
+  TData = Awaited<ReturnType<typeof getImportIntroduction>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  jobId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getImportIntroduction>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getImportIntroduction>>,
+          TError,
+          Awaited<ReturnType<typeof getImportIntroduction>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportIntroduction>>, TError>;
+};
+/**
+ * Read the introduction of an imported page's article, from its stored original; 404 if the original is gone.
+ *
+ * Read again on each request, never stored: the draft keeps the recipe data's own description, and the review
+ * offers this one beside it.
+ * @summary Get Import Introduction
+ */
+export function useGetImportIntroduction<
+  TData = Awaited<ReturnType<typeof getImportIntroduction>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  jobId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getImportIntroduction>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getImportIntroduction>>,
+          TError,
+          Awaited<ReturnType<typeof getImportIntroduction>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportIntroduction>>, TError>;
+};
+/**
+ * Read the introduction of an imported page's article, from its stored original; 404 if the original is gone.
+ *
+ * Read again on each request, never stored: the draft keeps the recipe data's own description, and the review
+ * offers this one beside it.
+ * @summary Get Import Introduction
+ */
+export function useGetImportIntroduction<
+  TData = Awaited<ReturnType<typeof getImportIntroduction>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  jobId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getImportIntroduction>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportIntroduction>>, TError>;
+};
+/**
+ * Read the introduction of an imported page's article, from its stored original; 404 if the original is gone.
+ *
+ * Read again on each request, never stored: the draft keeps the recipe data's own description, and the review
+ * offers this one beside it.
+ * @summary Get Import Introduction
+ */
+export function useGetImportIntroduction<
+  TData = Awaited<ReturnType<typeof getImportIntroduction>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  jobId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getImportIntroduction>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportIntroduction>>, TError>;
+} {
+  const queryOptions = getGetImportIntroductionQueryOptions(jobId, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportIntroduction>>, TError>;
   };
 
   return withQueryKey(query, queryOptions.queryKey);

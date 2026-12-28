@@ -299,10 +299,22 @@ def _extract_page(conn: sqlite3.Connection, job_id: str, page: FetchedPage) -> N
             log.exception('import %s: reading the page text failed', job_id)
             imports_repo.attach_problem(conn, job_id, NO_RECIPE_TEXT_READ)
             return
-        _extract_text(conn, job_id, text, title=title, source=page.url, no_draft=NO_RECIPE_DATA, page=True)
+        introduction = _page_introduction(job_id, page.body, page.charset, page.url)
+        _extract_text(
+            conn,
+            job_id,
+            text,
+            title=title,
+            source=page.url,
+            no_draft=NO_RECIPE_DATA,
+            page=True,
+            introduction=introduction,
+        )
         return
     log.info('import %s: schema.org Recipe with %d lines, %d steps', job_id, len(draft['lines']), len(draft['steps']))
-    attach_draft(conn, job_id, draft)
+    attach_draft(
+        conn, job_id, _with_introduction(job_id, draft, _page_introduction(job_id, page.body, page.charset, page.url))
+    )
 
 
 def _extract_text(
@@ -314,8 +326,11 @@ def _extract_text(
     source: str | None,
     no_draft: str,
     page: bool = False,
+    introduction: str | None = None,
 ) -> None:
-    """Draft plain text into the job (#173): typed text, or a `page`'s readable text; without one, record `no_draft`."""
+    """Draft plain text into the job (#173): typed text, or a `page`'s readable text; without one, record `no_draft`.
+
+    A page's article `introduction` (#311) is its description when the text gives none."""
     try:
         found = text_recipe.text_draft(text, title=title, source=source, page=page)
         draft = None if found.draft is None else draft_schema.validate_draft(found.draft)
@@ -328,9 +343,41 @@ def _extract_text(
         imports_repo.attach_problem(conn, job_id, no_draft)
         return
     log.info('import %s: text with %d lines, %d steps', job_id, len(draft['lines']), len(draft['steps']))
-    attach_draft(conn, job_id, draft)
+    attach_draft(conn, job_id, _with_introduction(job_id, draft, introduction))
     if found.unused:
         imports_repo.note_problem(conn, job_id, _unused_note(found.unused))
+
+
+def article_introduction(job: ImportJob, data_dir: Path) -> str | None:
+    """The introduction of an imported page's article (#311), read again from its stored original: plain text,
+    cleaned, at most 3,000 characters. None for an original that is no page, or a page with none.
+
+    Raises `FileNotFoundError` if the original is gone.
+    """
+    if job.media_type not in imports.PAGE_MEDIA_TYPES:
+        return None
+    path = imports.locate(data_dir, job.original_path)
+    if path is None:
+        raise FileNotFoundError(job.original_path)
+    return _page_introduction(job.id, path.read_bytes(), job.charset, job.final_url or job.source_url or '')
+
+
+def _page_introduction(job_id: str, body: bytes, charset: str | None, url: str) -> str | None:
+    """The page's article introduction (#311); None if it has none, or reading it fails (untrusted input)."""
+    try:
+        return read_article(schema_org.decode_page(body, charset), url).introduction
+    except Exception:  # noqa: BLE001 - an introduction is only offered: never a reason to fail the import
+        log.warning('import %s: reading the article introduction failed', job_id, exc_info=True)
+        return None
+
+
+def _with_introduction(job_id: str, draft: dict[str, Any], introduction: str | None) -> dict[str, Any]:
+    """The draft with the article's `introduction` as its description, marked unsure (medium), when the recipe data
+    gives none (#311). A description the data gives is kept: the review offers the introduction beside it."""
+    if introduction is None or (draft.get('description') or '').strip():
+        return draft
+    log.info('import %s: no description in the recipe data; the article introduction filled in', job_id)
+    return draft | {'description': introduction, 'confidence': {**draft.get('confidence', {}), 'description': 'medium'}}
 
 
 def _unused_note(unused: Sequence[str]) -> str:

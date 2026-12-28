@@ -185,6 +185,14 @@ export interface AddTag {
 }
 
 /**
+ * What an imported page's article says before its recipe (#311), offered as the recipe's description.
+ */
+export interface ArticleIntroductionOut {
+  /** The article's introduction as plain text, its paragraphs parted by a blank line; never applied by itself. Null for an original that is no page, or a page with none */
+  introduction: string | null;
+}
+
+/**
  * The kitchen's region, whose sizes they are taken as
  */
 export type AssumedViewRegion = (typeof AssumedViewRegion)[keyof typeof AssumedViewRegion];
