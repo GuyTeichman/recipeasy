@@ -1,6 +1,7 @@
 # Data model
 
-Recipes are stored once as a base; variants are stored as patches; a separate resolved table holds what search and the cooking view actually read.
+Recipes are stored once as a base; variants are stored as patches; a separate resolved table holds what search and the
+cooking view actually read.
 
 | Entity | Key fields | Notes |
 | --- | --- | --- |
@@ -15,29 +16,105 @@ Recipes are stored once as a base; variants are stored as patches; a separate re
 | Import job | Source (URL or file), original artefact, extracted draft, status | Keeps the original for side-by-side review |
 | Setting | Key, value | One row per app-wide setting: the kitniyot custom, the kitchen region, the shelf layout (#285) and whether a model translates imports (#294). Exported. Per-device choices (display units) are not settings: they stay in the browser |
 
-**Lengths of free text** (#365, `domain/limits.py`). Besides the title and a variant's name (50), aliases (200) and an amount's text (200), a recipe's free text has caps set far past any real recipe: a step and the description 5,000 characters, the notes 10,000, a prep note 500, the yield unit, yield label, tin size, a line's unit and a group's name 200, and the source (a recipe's or a variant's) 2,048, as long as a web address may be. Characters are counted as code points, the spaces around the text aside. They are checked on what a save from the app types or changes (the recipe form, the variant editor, the import review), and the refusal names the field and the cap ("at most 5,000 characters for a step, and this is 5,012: shorten it"), shown beside the field (a device draft, saved offline, is checked by the server when it is uploaded, and its refusal is shown the same way). Nothing is ever cut to fit: an import's draft keeps a longer text whole, for the cook to shorten in the review. A value stored before the caps (from an older export or backup, which import it whole) is kept while an edit leaves it as it is (the spaces around it aside, which the form trims), even if the line or step moves; once changed, it must be within its cap to save. A variant's patch obeys the same caps on the lines and steps it puts in, but for text its base or its stored version already has. They are not schema constraints, so no migration and no change to the export or patch format.
+**Lengths of free text** (#365, `domain/limits.py`). Besides the title and a variant's name (50), aliases (200) and an
+amount's text (200), a recipe's free text has caps set far past any real recipe: a step and the description 5,000
+characters, the notes 10,000, a prep note 500, the yield unit, yield label, tin size, a line's unit and a group's name
+200, and the source (a recipe's or a variant's) 2,048, as long as a web address may be. Characters are counted as code
+points, the spaces around the text aside. They are checked on what a save from the app types or changes (the recipe
+form, the variant editor, the import review), and the refusal names the field and the cap ("at most 5,000 characters for
+a step, and this is 5,012: shorten it"), shown beside the field (a device draft, saved offline, is checked by the server
+when it is uploaded, and its refusal is shown the same way). Nothing is ever cut to fit: an import's draft keeps a
+longer text whole, for the cook to shorten in the review. A value stored before the caps (from an older export or
+backup, which import it whole) is kept while an edit leaves it as it is (the spaces around it aside, which the form
+trims), even if the line or step moves; once changed, it must be within its cap to save. A variant's patch obeys the
+same caps on the lines and steps it puts in, but for text its base or its stored version already has. They are not
+schema constraints, so no migration and no change to the export or patch format.
 
-<a id="recipe-alias"></a>**Recipe aliases** (#268). At most 10 per recipe, in the cook's order. Names are compared by the **recipe name key** (`fold`: case, spacing, punctuation and accents folded, plurals not), and an alias is unique across every recipe's title and alias: it is not its own title, not listed twice, not another recipe's alias or title, and no title is another recipe's alias. Titles alone may still repeat, as they always could. Aliases are searched with the title, at the title's weight, and offered on import like the title, a tier below it. Recipes only: a variant has its own name, and shows (and is searched by) its base's aliases without owning them.
+<a id="recipe-alias"></a>**Recipe aliases** (#268). At most 10 per recipe, in the cook's order. Names are compared by
+the **recipe name key** (`fold`: case, spacing, punctuation and accents folded, plurals not), and an alias is unique
+across every recipe's title and alias: it is not its own title, not listed twice, not another recipe's alias or title,
+and no title is another recipe's alias. Titles alone may still repeat, as they always could. Aliases are searched with
+the title, at the title's weight, and offered on import like the title, a tier below it. Recipes only: a variant has its
+own name, and shows (and is searched by) its base's aliases without owning them.
 
-<a id="type-tag-hierarchy"></a>**The type tag hierarchy** (#272, migration 0029). Type tags form a DAG through `tag_parent` (child tag, parent tag), so a recipe tagged *Swiss meringue buttercream* is also under *Meringue buttercreams*, *Buttercreams*, *Frostings* and *Meringues*. The rules (`domain/tag_hierarchy.py`), checked on every save and import:
-- Only type tags have parents or are parents; cuisine, occasion and other tags stay flat. A tag that keeps a link cannot change kind.
+<a id="type-tag-hierarchy"></a>**The type tag hierarchy** (#272, migration 0029). Type tags form a DAG through
+`tag_parent` (child tag, parent tag), so a recipe tagged *Swiss meringue buttercream* is also under *Meringue
+buttercreams*, *Buttercreams*, *Frostings* and *Meringues*. The rules (`domain/tag_hierarchy.py`), checked on every save
+and import:
+- Only type tags have parents or are parents; cuisine, occasion and other tags stay flat. A tag that keeps a link cannot
+  change kind.
 - No self-link, no parent twice, at most 3 parents, no cycle, and at most 4 tags along any path from a top tag down.
-- Deleting a tag puts its children under its parents, keeping the ones they have; refused (409) if a child would pass 3 parents. No path grows and no cycle can form.
-- Merging A into B moves A's parents onto B and A's children under B, dropping, and returning as `dropped_links`, any link that would be B under itself (A and B were linked), a duplicate, a cycle, or on a B that is not a type tag; refused (409) if the result would pass a cap.
+- Deleting a tag puts its children under its parents, keeping the ones they have; refused (409) if a child would pass 3
+  parents. No path grows and no cycle can form.
+- Merging A into B moves A's parents onto B and A's children under B, dropping, and returning as `dropped_links`, any
+  link that would be B under itself (A and B were linked), a duplicate, a cycle, or on a B that is not a type tag;
+  refused (409) if the result would pass a cap.
 - Renaming keeps the links (they are by id).
-- Wherever a tag is typed, the form suggests the existing ones with the top tags each is under (#316). A name equal to a tag's by name key is that tag and takes its kind. Any other text is no tag until the cook presses "Create tag" under the box ("Use tag" when the list was not just read from the server, as whether it is new is then not known): saving with such text, or pressing "Done" in a draft or an import's review, is an error on the box, and neither a local draft nor an import's kept progress has it (#383). A tag created so is marked new, but only against a tag list just read from the server. The tags an import read from its source are already on the form as tags, marked the same; a variant's save creates only those asked for, so its review offers "Create tag" for each of them (#448).
+- Wherever a tag is typed, the form suggests the existing ones with the top tags each is under (#316). A name equal to a
+  tag's by name key is that tag and takes its kind. Any other text is no tag until the cook presses "Create tag" under
+  the box ("Use tag" when the list was not just read from the server, as whether it is new is then not known): saving
+  with such text, or pressing "Done" in a draft or an import's review, is an error on the box, and neither a local draft
+  nor an import's kept progress has it (#383). A tag created so is marked new, but only against a tag list just read
+  from the server. The tags an import read from its source are already on the form as tags, marked the same; a variant's
+  save creates only those asked for, so its review offers "Create tag" for each of them (#448).
 
-`GET /api/tags` gives each tag's `parents`, so one call holds the whole graph; `PUT /api/tags/{id}` sets them (left out, they are kept), with a 422 at `parents` (and the index) naming the rule a value breaks.
+`GET /api/tags` gives each tag's `parents`, so one call holds the whole graph; `PUT /api/tags/{id}` sets them (left out,
+they are kept), with a 422 at `parents` (and the index) naming the rule a value breaks.
 
-**Its screen** is `/categories-and-tags` (#317, reworked in #499): two tabs at their own addresses, Recipe tags (`/categories-and-tags`) and Ingredient categories (`/categories-and-tags/categories`), each a folded outline: only the top tags show until a row is opened (a disclosure button), each row with the recipes under it (carrying it or a tag inside it) and how many tags opening it shows, and no action buttons; going back from a tag's page puts focus on its row. A tag under several is listed under each with "also under …"; cuisine, occasion and other tags are flat lists. "Find a tag" keeps the matches and the tags above them, opened; the kind buttons (none pressed: every kind) and "Hide unused" (no recipe is under it, by the count the rows show; variants are counted on the tag's page) narrow it. The ingredients page opens the Ingredient categories tab. Each tag has its own page (`/categories-and-tags/tags/{id}`), beside the outline from 64rem and in its place on a phone, where the breadcrumb leads back: the path where the outline first lists it, its kind, its own use and the recipes with the tags inside, Rename, Change kind, Move… (what it sits under, shown as "Belongs to" (#388): the chosen tags as chips, each with ×, and a box that finds a type tag by typing, each match saying where it sits ("· in Fillings"), up to 3, leaving out itself and the tags under it; the other rules are the server's, its message shown on the page), Merge… (starting with no tag chosen and the button off, #388) and Delete (which say first what happens to the tags under it; afterwards the page goes to the kept tag, or to the tag it sat under), the tags inside it with "+ Add a tag inside" (a new type tag made and placed in two writes, the tag list read afresh first so an existing tag is never moved by it; a name a tag has already is refused with a pointer to Move…, as is a tag four levels down; if the server will not place the new tag, it is deleted again), and the recipes tagged with it. A category's page (`/categories-and-tags/categories/{id}`) has rename, move, delete with the rules above, the categories inside it and its ingredients. A new type tag has no parent, so it is a shelf of its own until it is placed; the recipe form says so. The recipe page shows beside each type tag the top tags it is under, and each tag links to its shelf page, `/shelves/<tag>` (#388).
+**Its screen** is `/categories-and-tags` (#317, reworked in #499): two tabs at their own addresses, Recipe tags
+(`/categories-and-tags`) and Ingredient categories (`/categories-and-tags/categories`), each a folded outline: only the
+top tags show until a row is opened (a disclosure button), each row with the recipes under it (carrying it or a tag
+inside it) and how many tags opening it shows, and no action buttons; going back from a tag's page puts focus on its
+row. A tag under several is listed under each with "also under …"; cuisine, occasion and other tags are flat lists.
+"Find a tag" keeps the matches and the tags above them, opened; the kind buttons (none pressed: every kind) and "Hide
+unused" (no recipe is under it, by the count the rows show; variants are counted on the tag's page) narrow it. The
+ingredients page opens the Ingredient categories tab. Each tag has its own page (`/categories-and-tags/tags/{id}`),
+beside the outline from 64rem and in its place on a phone, where the breadcrumb leads back: the path where the outline
+first lists it, its kind, its own use and the recipes with the tags inside, Rename, Change kind, Move… (what it sits
+under, shown as "Belongs to" (#388): the chosen tags as chips, each with ×, and a box that finds a type tag by typing,
+each match saying where it sits ("· in Fillings"), up to 3, leaving out itself and the tags under it; the other rules
+are the server's, its message shown on the page), Merge… (starting with no tag chosen and the button off, #388) and
+Delete (which say first what happens to the tags under it; afterwards the page goes to the kept tag, or to the tag it
+sat under), the tags inside it with "+ Add a tag inside" (a new type tag made and placed in two writes, the tag list
+read afresh first so an existing tag is never moved by it; a name a tag has already is refused with a pointer to Move…,
+as is a tag four levels down; if the server will not place the new tag, it is deleted again), and the recipes tagged
+with it. A category's page (`/categories-and-tags/categories/{id}`) has rename, move, delete with the rules above, the
+categories inside it and its ingredients. A new type tag has no parent, so it is a shelf of its own until it is placed;
+the recipe form says so. The recipe page shows beside each type tag the top tags it is under, and each tag links to its
+shelf page, `/shelves/<tag>` (#388).
 
-**Ancestors are expanded at query time, never stored.** A recipe is *under* each tag it carries and every tag above those, so a search filter on Frostings finds a recipe tagged Swiss meringue buttercream, and excluding Frostings drops it. The resolved rows hold each row's own final tag set, as before; search's tag filters and the recipe matrix walk the links when they filter (a recursive CTE, as ingredient categories are walked). So a link change rebuilds nothing, and a variant comes along with the tags it inherits or changes. The search text holds the row's own tag names only: typing "frosting" does not find a recipe tagged only Swiss meringue buttercream; the filter does.
+**Ancestors are expanded at query time, never stored.** A recipe is *under* each tag it carries and every tag above
+those, so a search filter on Frostings finds a recipe tagged Swiss meringue buttercream, and excluding Frostings drops
+it. The resolved rows hold each row's own final tag set, as before; search's tag filters and the recipe matrix walk the
+links when they filter (a recursive CTE, as ingredient categories are walked). So a link change rebuilds nothing, and a
+variant comes along with the tags it inherits or changes. The search text holds the row's own tag names only: typing
+"frosting" does not find a recipe tagged only Swiss meringue buttercream; the filter does.
 
-<a id="starter-taxonomy"></a>**The starter taxonomy** (#272, migration 0029): about 50 type tags for what a baker makes, already arranged (cakes, frostings, fillings, glazes and syrups, meringues, pastries, cookies, brownies and bars, pies and tarts, breads, sauces), kept as a reviewable data module (`recipeasy/starter_tags.py`) with fixed ids. Seeded beside the cook's tags, never over them: a starter tag whose name (by name key) any tag already has is skipped, never merged, renamed or retyped, and a link is made only between two starter tags the seed added, so none touches a tag of the cook's (a starter tag under one the cook already had is left without that parent: linking the cook's tag, which might be another kind or already full, would change a tag the cook made). The import's seed catch-up re-applies it, by the same rule, to an export from before 0029.
+<a id="starter-taxonomy"></a>**The starter taxonomy** (#272, migration 0029): about 50 type tags for what a baker makes,
+already arranged (cakes, frostings, fillings, glazes and syrups, meringues, pastries, cookies, brownies and bars, pies
+and tarts, breads, sauces), kept as a reviewable data module (`recipeasy/starter_tags.py`) with fixed ids. Seeded beside
+the cook's tags, never over them: a starter tag whose name (by name key) any tag already has is skipped, never merged,
+renamed or retyped, and a link is made only between two starter tags the seed added, so none touches a tag of the cook's
+(a starter tag under one the cook already had is left without that parent: linking the cook's tag, which might be
+another kind or already full, would change a tag the cook made). The import's seed catch-up re-applies it, by the same
+rule, to an export from before 0029.
 
-**Its second batch** (#497, migration 0033): 37 more type tags, the rest of the dessert table and the savory side. New top tags Confections, Fruit desserts, Puddings & spoon desserts, Frozen desserts, Plated desserts, Savory bakes, Mains, Soups, Salads, Starters & snacks, Sides, Condiments & preserves, Breakfast and Crêpes & pancakes sit beside Cakes and the rest (no Sweet/Savory split, which would cost a level of the four); Small cakes goes under Cakes, Fried doughs under Pastries, Savory pastries under Savory bakes and Pastries, Pizza & flatbreads under Savory bakes and Yeast breads, Jams under Condiments & preserves and Fruit fillings, and the first batch's Custards & pastry creams also under Puddings & spoon desserts. Seeded by 0029's rule, plus one for links that reach the first batch: such a link is made only while that starter tag is as seeded (its id, name and type kind; renamed, retyped or deleted, the new tag goes without it, at the top if it has no other parent) and only within the hierarchy's caps, which the cook's own links may have used up. Recipes are never retagged. Each batch has its own seed catch-up step, so an export from between the two gets the second only, and a first-batch tag the cook deleted stays deleted.
+**Its second batch** (#497, migration 0033): 37 more type tags, the rest of the dessert table and the savory side. New
+top tags Confections, Fruit desserts, Puddings & spoon desserts, Frozen desserts, Plated desserts, Savory bakes, Mains,
+Soups, Salads, Starters & snacks, Sides, Condiments & preserves, Breakfast and Crêpes & pancakes sit beside Cakes and
+the rest (no Sweet/Savory split, which would cost a level of the four); Small cakes goes under Cakes, Fried doughs under
+Pastries, Savory pastries under Savory bakes and Pastries, Pizza & flatbreads under Savory bakes and Yeast breads, Jams
+under Condiments & preserves and Fruit fillings, and the first batch's Custards & pastry creams also under Puddings &
+spoon desserts. Seeded by 0029's rule, plus one for links that reach the first batch: such a link is made only while
+that starter tag is as seeded (its id, name and type kind; renamed, retyped or deleted, the new tag goes without it, at
+the top if it has no other parent) and only within the hierarchy's caps, which the cook's own links may have used up.
+Recipes are never retagged. Each batch has its own seed catch-up step, so an export from between the two gets the second
+only, and a first-batch tag the cook deleted stays deleted.
 
-Not stored on the server, so no table: shopping lists (#66, the selection in the URL and the browser), the flow chart (#52, a view of the steps), the recipe matrix (`/matrix`, #97: recipes on a scatter of complexity against total or work time, with tag filters, read from the recipe list and, for the type tag hierarchy, the tag list), the offline copy and local drafts (on the device, below).
+Not stored on the server, so no table: shopping lists (#66, the selection in the URL and the browser), the flow chart
+(#52, a view of the steps), the recipe matrix (`/matrix`, #97: recipes on a scatter of complexity against total or work
+time, with tag filters, read from the recipe list and, for the type tag hierarchy, the tag list), the offline copy and
+local drafts (on the device, below).
 
 **Patch operations**
 

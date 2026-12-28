@@ -1,21 +1,37 @@
 # Variants and composition
 
-<a id="recipe"></a>A recipe that has variants is also called the *base*, or **base recipe**: the term for code, the API and docs. A variant is resolved by applying its patch to the base, then resolving each sub-recipe line with the variant that line names.
+<a id="recipe"></a>A recipe that has variants is also called the *base*, or **base recipe**: the term for code, the API
+and docs. A variant is resolved by applying its patch to the base, then resolving each sub-recipe line with the variant
+that line names.
 
 <a id="resolution"></a>**Resolution**
 
 1. Load the base recipe's lines and steps.
-2. Apply the variant's patch operations in order. Lines the patch adds or replaces get their derived values (grams, ingredient name) worked out as saving does.
-3. For each sub-recipe line, resolve that recipe (and its chosen variant) the same way, within the same cycle, depth and size limits as scaling.
+2. Apply the variant's patch operations in order. Lines the patch adds or replaces get their derived values (grams,
+   ingredient name) worked out as saving does.
+3. For each sub-recipe line, resolve that recipe (and its chosen variant) the same way, within the same cycle, depth and
+   size limits as scaling.
 4. Compute derived tags, times, and searchable text from the result.
-5. <a id="resolved-recipe"></a>Save the result as a resolved recipe row, in the same transaction as the save that changed it. Its times are the recipe's own, never summed from sub-recipes. One that cannot be resolved (an unreadable variant, a tree too deep) keeps its names only, derived tags hidden.
+5. <a id="resolved-recipe"></a>Save the result as a resolved recipe row, in the same transaction as the save that
+   changed it. Its times are the recipe's own, never summed from sub-recipes. One that cannot be resolved (an unreadable
+   variant, a tree too deep) keeps its names only, derived tags hidden.
 
 **Rules**
 
-- <a id="variant"></a>A variant's name is unique among its base's variants, and it goes by it: its page and the recipe list show that alone, with "Variant of" its base below (#283). Its own photo of the finished dish (#176) and its own source (#286) are outside its patch ([Data model](03-data-model.md)).
+- <a id="variant"></a>A variant's name is unique among its base's variants, and it goes by it: its page and the recipe
+  list show that alone, with "Variant of" its base below (#283). Its own photo of the finished dish (#176) and its own
+  source (#286) are outside its patch ([Data model](03-data-model.md)).
 - A sub-recipe line points at a recipe and optionally one of its variants, e.g. "2× pound cake (chocolate)".
-- Wherever such a line is shown (the recipe page, a variant's page, the flow chart, a step's portion, the shopping list's "in …" and "Check" notes, an import's review) it names that variant after the recipe, "Ganache (Vegan ganache)" (#343), and on the page and the chart its link opens the variant. A page using a variant whose patch cannot be read is refused with that reason: it never falls back to the plain recipe. A variant a recipe's line uses cannot be deleted; an import's draft is not such a use, so one deleted meanwhile leaves the draft's line on the recipe itself, unsure and unchecked: the review asks about it, and nothing is saved until it is answered.
-- The recipe page has one line for its variants, "Original · 3 variants", which opens into a list to switch between them. Each row says what it can truthfully: the diet and allergen tags that read *yes* for it and *no* for the base, the reverse as a fact ("contains tree nuts", "not vegetarian"), and how many changes it makes, the editor's own count (`derived_tags` and `change_count` in the variant list).
+- Wherever such a line is shown (the recipe page, a variant's page, the flow chart, a step's portion, the shopping
+  list's "in …" and "Check" notes, an import's review) it names that variant after the recipe, "Ganache (Vegan ganache)"
+  (#343), and on the page and the chart its link opens the variant. A page using a variant whose patch cannot be read is
+  refused with that reason: it never falls back to the plain recipe. A variant a recipe's line uses cannot be deleted;
+  an import's draft is not such a use, so one deleted meanwhile leaves the draft's line on the recipe itself, unsure and
+  unchecked: the review asks about it, and nothing is saved until it is answered.
+- The recipe page has one line for its variants, "Original · 3 variants", which opens into a list to switch between
+  them. Each row says what it can truthfully: the diet and allergen tags that read *yes* for it and *no* for the base,
+  the reverse as a fact ("contains tree nuts", "not vegetarian"), and how many changes it makes, the editor's own count
+  (`derived_tags` and `change_count` in the variant list).
 - A variant of the parent can switch sub-variants, so a vegan layer cake is the vegan sponge plus the vegan buttercream.
 - Saving is refused if it would make a recipe contain itself, directly or through sub-recipes.
 - Only named variants are resolved and indexed, not every possible combination.
@@ -45,7 +61,8 @@
 
 **Stale patches**
 
-- <a id="needs-review"></a>If a base edit removes a line or step that a patch targets, the variant is marked "needs review".
+- <a id="needs-review"></a>If a base edit removes a line or step that a patch targets, the variant is marked "needs
+  review".
   Applying a patch skips any operation whose target is gone (a line, step, tag or sub-recipe variant,
   or an ingredient or sub-recipe a patched line names) and reports it; the rest of the patch still
   applies. Resolution reports stale operations per variant across the whole tree, sub-recipe variants
@@ -62,7 +79,8 @@
   base does not have now, or a `remove_tag` that could change nothing (a misspelt target must not
   become a silent no-op). Operations already broken in the stored version are kept, so a variant that
   needs review can be renamed, fixed one operation at a time, or sent back unchanged.
-- <a id="unreadable-variant"></a>A variant whose patch this Recipeasy cannot read (a newer format version) is listed as unreadable;
+- <a id="unreadable-variant"></a>A variant whose patch this Recipeasy cannot read (a newer format version) is listed as
+  unreadable;
   reading or editing it is refused, so it is never overwritten. It can be deleted even while other
   variants switch to it (they then need review), but not while a recipe line uses it.
 - A variant in that state stays visible. Derived diet and allergen tags read the whole resolved tree,
