@@ -7,7 +7,7 @@ as JSON, cleaned like a draft's, and a scan's picture only after it is decoded a
 image, with its metadata stripped, as a photo upload is.
 """
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from typing import Literal
 
@@ -61,7 +61,7 @@ class ImportPagesOut(BaseModel):
 
 
 @contextmanager
-def _page_read(request: Request) -> Iterator[None]:
+def _page_read(request: Request) -> Generator[None]:
     """Hold one of the few slots for reading a PDF's pages, or answer 429 when none frees up soon."""
     slots = request.app.state.page_reads
     if not slots.acquire(timeout=PAGE_READ_WAIT_S):
@@ -105,7 +105,7 @@ def list_import_pages(request: Request, conn: Connection, data_dir: DataDir, job
             read = pdf_pages.read_pages(data, data_dir, max_scans=0)
     except pdf_pages.PdfPagesError as exc:
         return ImportPagesOut(pages=[], problem=str(exc))
-    pages = []
+    pages: list[ImportPageOut] = []
     for number, page in enumerate(read, 1):
         kind = _kind(page)
         text = draft_schema.clean_text(page.text) if kind == 'text' else ''
