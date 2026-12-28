@@ -115,3 +115,33 @@ def test_a_weight_yield_written_as_an_alias_scales_by_the_yield_not_the_measured
     recipe = post(client, '/api/recipes', body)
     scaled = view(client, f'/api/recipes/{recipe["id"]}/view', yield_amount=1, yield_unit='kg')
     assert scaled['factor'] == pytest.approx(2)
+
+
+def test_a_variant_with_its_own_measured_weight_scales_to_a_target_weight_by_it(client):
+    # A v1 variant of a sponge weighed at 1000 g weighs its own batch at 500 g. 1000 g of the variant is twice it:
+    # 2 x 300 g flour = 600 g. Of the base it is once (#287: a target is taken against the variant's own weight).
+    flour = post(client, '/api/ingredients', {'name': 'Sample light flour'})
+    recipe = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Sample weighed sponge',
+            'yield_quantity': 2,
+            'yield_unit': 'layers',
+            'measured_weight_g': 1000,
+            'lines': [{'ingredient_id': flour['id'], 'quantity': 300, 'unit': 'g'}],
+        },
+    )
+    light = post(
+        client,
+        f'/api/recipes/{recipe["id"]}/variants',
+        {'name': 'Light', 'operations': [{'op': 'set_meta', 'measured_weight_g': 500}]},
+    )
+    path = f'/api/recipes/{recipe["id"]}/variants/{light["id"]}'
+    body = view(client, f'{path}/view', yield_amount=1000, yield_unit='g')
+    assert (body['factor'], body['measured_weight_g'], body['yield_quantity']) == (2, 1000, 4)
+    listed = view(client, f'{path}/shopping-list', yield_amount=1000, yield_unit='g')
+    assert listed['factor'] == 2
+    [flour_item] = listed['items']
+    assert [total['text'] for total in flour_item['required']['totals']] == ['600 g']
+    assert view(client, f'/api/recipes/{recipe["id"]}/view', yield_amount=1000, yield_unit='g')['factor'] == 1

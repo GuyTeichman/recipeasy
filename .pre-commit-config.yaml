@@ -76,5 +76,6 @@ repos:
           (?x)
             (^|/)\.env\.example$
             | ^backend/tests/fixtures/export/v[0-9]{1,2}(-patch-v[0-9]{1,2})?\.zip$
+            | ^backend/tests/fixtures/export/v1-patch-v2-yields\.zip$
             | ^backend/src/recipeasy/db/migrations/[^/]+\.sql$
             | ^web/public/(apple-touch-icon-180x180|maskable-icon-512x512|pwa-(64x64|192x192|512x512))\.png$

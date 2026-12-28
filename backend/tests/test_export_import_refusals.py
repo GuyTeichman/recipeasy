@@ -223,6 +223,37 @@ def test_a_number_too_large_for_a_float_in_a_patch_is_refused_at_its_path(client
     assert refused(client, data_dir, rezip(files)) == f'{path}: the number is too large; it must be finite'
 
 
+@pytest.mark.parametrize(
+    ('own', 'at', 'says'),
+    [
+        # Extra yields need a main yield: the variant clears its base's and keeps cups.
+        (
+            {
+                'yield_quantity': None,
+                'yield_unit': None,
+                'yield_label': None,
+                'extra_yields': [{'quantity': 6, 'unit': 'cups'}],
+            },
+            ('extra_yields',),
+            'need a main yield',
+        ),
+        # No extra yield in a multiple's word.
+        ({'extra_yields': [{'quantity': 2, 'unit': 'batches'}]}, ('extra_yields', 0, 'unit'), 'multiple'),
+    ],
+)
+def test_a_variants_own_yields_breaking_the_recipes_yield_rules_are_refused_at_the_operation(
+    client, data_dir, export, own, at, says
+):
+    # Patch format v2 (#287): the variant as resolved obeys the recipe's yield rules, as a save checks them.
+    def change(doc):
+        doc['variants'][0]['format_version'] = 2
+        doc['variants'][0]['operations'] = [{'op': 'set_meta', **own}]
+
+    message = refused(client, data_dir, with_document(export, change))
+    path = '.'.join(str(part) for part in ('variants', 0, 'operations', 0, *at))
+    assert message.startswith(f'{path}: ') and says in message
+
+
 def test_a_lone_surrogate_is_refused(client, data_dir, export):
     def surrogate(doc):
         doc['recipes'][0]['notes'] = '\ud800'

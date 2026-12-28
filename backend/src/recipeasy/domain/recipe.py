@@ -64,9 +64,12 @@ __all__ = [
     'takes_multiple',
     'normalise_line',
     'normalise_multiple',
+    'share_unit',
+    'typed_multiple',
     'normalised_amount',
     'validate_line',
     'validate_recipe',
+    'validate_yields',
     'quantity_given_by_text',
     'recipe_name_key',
 ]
@@ -336,6 +339,21 @@ def _names_no_unit(quantity_text: str | None) -> bool:
     return words is None or not words or is_multiple_unit(words)
 
 
+def typed_multiple(unit: str | None, quantity_text: str | None) -> str | None:
+    """The multiple's word the cook typed ("batch" of "1 batch") on a line stored as a multiple ('x'); else None."""
+    if unit != MULTIPLE_UNIT:
+        return None
+    words = words_after_number(quantity_text)
+    return words if words and _word(words) is not None else None
+
+
+def share_unit(unit: str | None, quantity_text: str | None, yield_unit: str | None) -> str | None:
+    """The line's unit read against `yield_unit`: a multiple whose typed word is that unit's ("1 batch" of a variant
+    making 2 batches, #287) is a share of the yield, so the word, not 'x'; any other unit as it is."""
+    word = typed_multiple(unit, quantity_text)
+    return word if word is not None and names_yield_unit(word, yield_unit) else unit
+
+
 def normalise_multiple(line: IngredientLine) -> IngredientLine:
     """The line with a sub-recipe multiple's unit stored as MULTIPLE_UNIT; its typed text is kept.
 
@@ -451,15 +469,9 @@ def validate_recipe(recipe: Recipe, *, stored: bool = False, before: Recipe | No
         check_name_length(recipe.title, ('title',))
     if not stored:
         _check_text_lengths(recipe, before)
-    for name in ('yield_unit', 'yield_label', 'tin_size'):
-        if _blank(getattr(recipe, name)):
-            raise InvalidFieldError((name,), f'{name} must not be blank; leave it out instead')
-    if recipe.yield_quantity is not None and recipe.yield_label is not None:
-        raise InvalidFieldError(('yield_label',), 'a yield is a quantity and unit or a label, not both')
-    _check_positive(recipe.yield_quantity, ('yield_quantity',))
-    _validate_extra_yields(recipe)
-    if not stored:
-        _check_yields_distinct(recipe, before)
+    if _blank(recipe.tin_size):
+        raise InvalidFieldError(('tin_size',), 'tin_size must not be blank; leave it out instead')
+    validate_yields(recipe, stored=stored, before=before)
     _validate_aliases(recipe)
     _validate_servings_and_weight(recipe)
     if recipe.complexity is not None and not MIN_COMPLEXITY <= recipe.complexity <= MAX_COMPLEXITY:
@@ -478,6 +490,25 @@ def validate_recipe(recipe: Recipe, *, stored: bool = False, before: Recipe | No
         if key in seen:
             raise InvalidFieldError(('tags', index, 'name'), f'tag {tag.name!r} is listed twice')
         seen.add(key)
+
+
+def validate_yields(recipe: Recipe, *, stored: bool = False, before: Recipe | None = None) -> None:
+    """Raise InvalidFieldError, naming the field, for the first yield rule the recipe breaks; part of `validate_recipe`.
+
+    The main yield is a quantity and unit or a label, its text not blank, its quantity above 0; extra yields need a
+    main yield, none is a multiple's word, and each is in its own measure, none by weight beside a measured weight.
+    `stored` and `before` as for `validate_recipe`. A variant's own yields (patch v2) are checked with this against the
+    variant as resolved, with its measured weight.
+    """
+    for name in ('yield_unit', 'yield_label'):
+        if _blank(getattr(recipe, name)):
+            raise InvalidFieldError((name,), f'{name} must not be blank; leave it out instead')
+    if recipe.yield_quantity is not None and recipe.yield_label is not None:
+        raise InvalidFieldError(('yield_label',), 'a yield is a quantity and unit or a label, not both')
+    _check_positive(recipe.yield_quantity, ('yield_quantity',))
+    _validate_extra_yields(recipe)
+    if not stored:
+        _check_yields_distinct(recipe, before)
 
 
 def check_name_length(name: str, loc: tuple[str | int, ...]) -> None:

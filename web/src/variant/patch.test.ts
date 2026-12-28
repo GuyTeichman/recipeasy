@@ -1818,6 +1818,41 @@ describe("a variant's own details the editor cannot edit yet (patch format v2, #
     ]);
   });
 
+  it('keeps its own yields, main and extra, when a time is edited', () => {
+    // The variant makes 24 cupcakes with an extra yield of 2 trays; the editor locks the yield fields (PR 3).
+    const yields: Operation[] = [
+      {
+        op: 'set_meta',
+        complexity: 2,
+        yield_quantity: 24,
+        yield_unit: 'cupcakes',
+        yield_label: null,
+        extra_yields: [{ quantity: 2, unit: 'trays', tin: 'muffin tin' }],
+      },
+    ];
+    expect(run({ ...opened(), workTime: '25' }, yields)).toEqual([
+      {
+        op: 'set_meta',
+        yield_quantity: 24,
+        yield_unit: 'cupcakes',
+        yield_label: null,
+        extra_yields: [{ quantity: 2, unit: 'trays', tin: 'muffin tin' }],
+        complexity: 2,
+        work_time_s: 1500,
+      },
+    ]);
+    // Every editable detail back to the base's: the yields alone stay, as one set_meta.
+    expect(run({ ...opened(), complexity: '3' }, yields)).toEqual([
+      {
+        op: 'set_meta',
+        yield_quantity: 24,
+        yield_unit: 'cupcakes',
+        yield_label: null,
+        extra_yields: [{ quantity: 2, unit: 'trays', tin: 'muffin tin' }],
+      },
+    ]);
+  });
+
   it('carries the later of two stored set_metas, and a cleared description as null', () => {
     const two: Operation[] = [
       { op: 'set_meta', notes: 'First notes.', description: null },

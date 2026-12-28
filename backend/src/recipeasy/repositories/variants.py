@@ -100,6 +100,7 @@ def create_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
         key = _checked_name_key(conn, variant, base_title)
         recipe_checks.check_patch_texts(conn, variant)
         operations = _prepared(conn, variant, base_title)
+        recipe_checks.check_variant_yields(conn, variant, operations)
         status = _status(conn, variant, operations)
         conn.execute(
             'INSERT INTO variant (id, base_recipe_id, name, name_key, format_version, operations, status, source) '
@@ -180,7 +181,8 @@ def update_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
         key = _checked_name_key(conn, variant, base_title, before=stored.name)
         recipe_checks.check_patch_texts(conn, variant, kept=stored.operations, kept_source=stored.source)
         operations = _prepared(conn, variant, base_title, kept=stored.operations)
-        sub_recipe_amounts.check_variant_weight_still_serves_users(
+        recipe_checks.check_variant_yields(conn, variant, operations, kept=stored.operations)
+        sub_recipe_amounts.check_variant_yields_still_serve_users(
             conn, variant.id, variant.name, stored.operations, operations
         )
         status = _status(conn, variant, operations)
@@ -284,6 +286,7 @@ def _prepared(
     unchanged = Counter(_stored_form(op) for op in kept)
     amounts = _stored_amounts(conn, variant.base_recipe_id, kept)
     prepared: list[Operation] = []
+    new: set[int] = set()  # the places of the operations that are not as stored
     for index, op in enumerate(variant.operations):
         if isinstance(op, AddLine | ReplaceLine):
             loc = ('operations', index, 'line')
@@ -303,6 +306,7 @@ def _prepared(
             if _take(unchanged, op):
                 prepared.append(op)
                 continue
+            new.add(index)
             recipe_checks.check_line_references(
                 conn,
                 line_from_body(body, line_id),
@@ -312,13 +316,32 @@ def _prepared(
                 variant_id=variant.id,
             )
         elif isinstance(op, SwitchSubVariant) and not _take(unchanged, op):
+            new.add(index)
             if op.variant_id is not None:
                 _check_switch_cycle(conn, variant, op.variant_id, base_title)
-            # An amount line switched to a variant must still have a factor, as a stored line choosing it must.
-            sub_recipe_amounts.check_switch_amount(
-                conn, variant.base_recipe_id, op.line_id, op.variant_id, ('operations', index, 'variant_id')
-            )
         prepared.append(op)
+    # An amount line switched to a variant must still have a factor, as a stored line choosing it must: taken as it
+    # ends up once the patch is applied (#287), where its switch, or the body the patch puts in, is new. A stored line
+    # only switched is taken at its stored amount; one the patch puts in, at its body, against the variant it then
+    # takes (a switch in the patch, before or after, or a replaced line's own choice).
+    lines = sub_recipe_amounts.patch_lines(conn, prepared)
+    for line_id, switch in lines.switched.items():
+        if switch.at in new:
+            sub_recipe_amounts.check_switch_amount(
+                conn, variant.base_recipe_id, line_id, switch.variant_id, ('operations', switch.at, 'variant_id')
+            )
+    for line_id, line in lines.put_in.items():
+        if line.variant_id is None or not new & {line.body_at, line.switch_at}:
+            continue
+        at = ('operations', line.switch_at, 'variant_id') if line.switch_at is not None else None
+        sub_recipe_amounts.check_switch_amount(
+            conn,
+            variant.base_recipe_id,
+            line_id,
+            line.variant_id,
+            at or ('operations', line.body_at, 'line', 'unit'),
+            body=line.body,
+        )
     return tuple(prepared)
 
 

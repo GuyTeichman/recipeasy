@@ -285,13 +285,17 @@ from the normalised value.
   (#342). An extra yield needs a main yield, and is never in a multiple's word (`batch`, `x`, `recipe`): a line in that
   word is a multiple or a share of the main yield, so the extra yield could never be used. Servings stay apart: "Serves
   8" is never an extra yield. A `PUT` of a recipe that leaves `extra_yields` out keeps the stored ones, so a client from
-  before them cannot erase them; `[]` removes them. *Variants:* a patch cannot change the main yield yet (set_meta
-  overrides times, complexity, servings, the measured weight and, since patch format v2, the description, notes and
-  tin size), so a variant has exactly its base's yields, extra ones included, and they describe its batch as much as
-  the main yield does; nothing is scaled or guessed for it. v2's yields are decided, not built
-  ([ADR-0007](../adr/0007-patch-format-v2.md)): a variant that sets its own main yield must give its own extra yields
-  too (`[]` for none), since the inherited ones described the base's batch, and they are never scaled by a ratio its
-  new yield may not hold to.
+  before them cannot erase them; `[]` removes them. *Variants:* a variant has its base's yields, extra ones
+  included, unless its patch sets its own (patch format v2, [ADR-0007](../adr/0007-patch-format-v2.md)). One that
+  sets its own main yield gives its own extra yields too (`[]` for none), since the inherited ones described the
+  base's batch, and they are never scaled by a ratio its new yield may not hold to; it may give extra yields alone,
+  keeping the base's main yield. A line choosing the variant, or switched to it, is taken against the variant's yields
+  and measured weight (12 cupcakes of a variant making 24 are ½, where of its base's 18 they are ⅔; "1 batch" of a
+  variant making 2 batches is ½), and scaling the variant to a target yield offers its own (36 of its 24 cupcakes is
+  ×1.5). Its yields obey the recipe's rules as it resolves, and changing them is checked against the lines taking it,
+  as a recipe's yield change is; a base's yield change no longer concerns a line whose variant sets its own, and a
+  base edit that would break a variant's own yields under those rules (a measured weight beside its own extra yield by
+  weight) is refused, naming the variant.
 - Servings ("Serves 8", or "8–10") and the measured weight scale with the factor. Servings show as whole numbers, each
   end rounded *down*, so a scaled recipe never claims more servings than it makes: 8–10 at ×1.5 is "Serves 12–15", 8.33
   at ×1.5 is "Serves 12". A low end under one shows only the high end ("up to 1"), and both under one is "less than 1".
