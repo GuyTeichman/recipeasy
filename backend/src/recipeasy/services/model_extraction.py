@@ -688,7 +688,7 @@ def local_part(document: ModelDocument, data_dir: Path, *, max_scans: int) -> Pa
             + ': read it with Claude, or import a photo of each page'
         )
     written = '\n\n'.join(page.text for _, page in used)
-    if _is_right_to_left(written):
+    if is_right_to_left(written):
         raise DocumentRefusedError(
             'the text of this PDF is written from right to left, and a PDF does not say where the numbers in such text '
             'belong: import the web page by its address, or a photo of each page'
@@ -701,7 +701,7 @@ def local_part(document: ModelDocument, data_dir: Path, *, max_scans: int) -> Pa
     return Part(dataclasses.replace(document, kind='text', media_type='text/plain', data=b'', text=text), note=note)
 
 
-def _is_right_to_left(text: str) -> bool:
+def is_right_to_left(text: str) -> bool:
     """Whether a tenth or more of the letters are Hebrew, Arabic or the like: a PDF holds those as they lie on the page,
     in pieces, so "2 כוסות קמח (280 גרם)" can come out with its amounts moved."""
     letters = [unicodedata.bidirectional(char) in ('R', 'AL') for char in text if char.isalpha()]

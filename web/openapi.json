@@ -631,6 +631,63 @@
         }
       }
     },
+    "/api/recipes/{recipe_id}/ingredients-needing-details": {
+      "get": {
+        "tags": [
+          "ingredients"
+        ],
+        "summary": "List Ingredients Needing Details",
+        "description": "The recipe's ingredients, its variants' included, with no category and no recorded flag, in order of use.",
+        "operationId": "list_ingredients_needing_details",
+        "parameters": [
+          {
+            "name": "recipe_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recipe Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/IngredientOut"
+                  },
+                  "title": "Response List Ingredients Needing Details"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ingredients/{ingredient_id}": {
       "get": {
         "tags": [
@@ -6961,6 +7018,154 @@
         }
       }
     },
+    "/api/imports/{job_id}/pages": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "List Import Pages",
+        "description": "Read a PDF import's pages for the review: each page's text, or that it is a scan, with its picture's URL.\n\n404 if the original is not a PDF or is gone. A PDF the worker cannot read (encrypted, broken, over 2 000 pages,\ntoo slow) gives no pages and says why. The text stops at 200 000 characters in all. 429 while other reads hold the\nfew slots for a few seconds.",
+        "operationId": "list_import_pages",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportPagesOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "2 reads of PDF pages are already running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/imports/{job_id}/pages/{number}/picture": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Get Import Page Picture",
+        "description": "The picture scanned page `number` (from 1) of a PDF import is, re-encoded as a photo upload is: 2048 px a side\nat most.\n\n404 if the page is no scan or is not in the PDF, if its picture is over the limits or is not a plain JPEG, PNG or\nWebP image once read out, or if the original is not a PDF or is gone. Never the PDF, nor the bytes as stored in it.\n429 while other reads hold the few slots for a few seconds.",
+        "operationId": "get_import_page_picture",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The photo",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "2 reads of PDF pages are already running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/model-usage": {
       "get": {
         "tags": [
@@ -10521,6 +10726,88 @@
         ],
         "title": "ImportJobOut",
         "description": "An import job: where it came from, its original, and its draft (or the raw output that failed validation)."
+      },
+      "ImportPageOut": {
+        "properties": {
+          "number": {
+            "type": "integer",
+            "title": "Number",
+            "description": "Counted from 1"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "text",
+              "scan",
+              "blank",
+              "unread"
+            ],
+            "title": "Kind",
+            "description": "`text`: shown as its text; `scan`: shown as its picture; `blank`: draws nothing; `unread`: neither (pictures and drawings only, or text that cannot be trusted): only the PDF itself shows it"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "description": "The page's visible text, cleaned like a draft's; empty unless `kind` is `text`"
+          },
+          "picture_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picture Url",
+            "description": "Where to GET the picture a scanned page is; null for any other"
+          },
+          "right_to_left": {
+            "type": "boolean",
+            "title": "Right To Left",
+            "description": "Its text is right to left (Hebrew, Arabic), by the test that keeps such a PDF from the local model: a PDF does not say where the numbers in it belong, so as read they may be out of place"
+          }
+        },
+        "type": "object",
+        "required": [
+          "number",
+          "kind",
+          "text",
+          "picture_url",
+          "right_to_left"
+        ],
+        "title": "ImportPageOut",
+        "description": "One page of a PDF original, as the review shows it."
+      },
+      "ImportPagesOut": {
+        "properties": {
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/ImportPageOut"
+            },
+            "type": "array",
+            "title": "Pages"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem",
+            "description": "Why the PDF could not be read (then no pages): plain words, safe to show"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pages",
+          "problem"
+        ],
+        "title": "ImportPagesOut",
+        "description": "A PDF original's pages, or why they could not be read."
       },
       "ImportSaveIn": {
         "properties": {
