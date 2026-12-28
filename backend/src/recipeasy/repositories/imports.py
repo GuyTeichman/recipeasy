@@ -295,7 +295,7 @@ def _title(row: sqlite3.Row) -> str | None:
         return row['draft_title']
     if row['original_name'] is not None:
         return row['original_name']
-    url = row['final_url'] or row['source_url']
+    url: str | None = row['final_url'] or row['source_url']
     return urlsplit(url).hostname if url else None
 
 
@@ -575,7 +575,8 @@ def kept_replies(conn: sqlite3.Connection, job_id: str) -> dict[str, dict[str, A
     if row is None or row[0] is None:
         return {}
     found = json.loads(row[0])
-    return found if isinstance(found, dict) else {}
+    # Parsed JSON narrows only to dict[Unknown, Unknown]; keep_reply writes nothing but objects under string keys.
+    return found if isinstance(found, dict) else {}  # pyright: ignore[reportUnknownVariableType]
 
 
 def get_reading(conn: sqlite3.Connection, job_id: str) -> Reading:
