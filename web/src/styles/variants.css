@@ -73,6 +73,7 @@
 }
 
 .variant-status {
+  margin-left: 0.25em;
   font-size: 0.875rem;
 }
 
@@ -169,10 +170,6 @@
 
 .step.mark-removed {
   list-style: none;
-}
-
-.variant-status {
-  margin-left: 0.25em;
 }
 
 .broken-list select {

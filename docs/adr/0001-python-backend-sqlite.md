@@ -56,6 +56,14 @@ Coverage (#371) is measured with **pytest-cov** (coverage.py, on Python's `sys.m
 package, in the `test` and `web` job summaries (`tools/coverage_summary.py`): no threshold and no
 coverage service.
 
+CSS is linted by **stylelint** (#370) with **stylelint-config-recommended**, both pinned exactly and run by
+`npm run lint` after oxlint, so the `web` job runs it. oxlint has no CSS rules. The recommended set is the
+mistake-catching one (unknown properties and values, a selector written twice in one sheet, a property set twice
+in a block); stylelint-config-standard was left out: its style rules (blank lines, `@import` notation, media
+range syntax) flagged about 110 places in sheets that render correctly, none of them a bug. On top: no hex or
+named colour outside base.css's tokens, which replaced a Vitest guard. `no-descending-specificity` is off: it
+would reorder most sheets for no bug found.
+
 The Python type checker (#372) is **pyright**, pinned in the backend's dev group (with Node from `nodejs-wheel`, so
 it needs no Node install), run by a pre-commit hook and its own step in the `test` job. It is strict on
 `recipeasy.domain` and basic on the rest of `src`, and widens package by package; the tests are not checked yet.
