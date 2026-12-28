@@ -217,12 +217,21 @@ class _AmountUser:
     # the yield unit of a variant setting its own (`resolution._with_sub_yields`), so it is read so where the yields
     # it is taken at are such a variant's (`_unit_of`). None for a stored line, whose unit was settled when saved.
     word: str | None = None
+    # A stored line the patch only switches: the patch holds no amount for it (the hint to retype one says so).
+    switched_only: bool = False
 
 
 def _patch_user(
-    patch: patch_uses.StoredPatch, quantity: float | None, unit: str | None, text: str | None, variant_id: str | None
+    patch: patch_uses.StoredPatch,
+    quantity: float | None,
+    unit: str | None,
+    text: str | None,
+    variant_id: str | None,
+    *,
+    switched_only: bool = False,
 ) -> _AmountUser:
-    return _AmountUser(_in_variant(patch), True, quantity, unit, variant_id, typed_multiple(unit, text))
+    word = typed_multiple(unit, text)
+    return _AmountUser(_in_variant(patch), True, quantity, unit, variant_id, word, switched_only)
 
 
 def _amount_users(conn: sqlite3.Connection, recipe_id: str, what: str) -> list[_AmountUser]:
@@ -261,7 +270,11 @@ def _amount_users(conn: sqlite3.Connection, recipe_id: str, what: str) -> list[_
         _refuse_unread(patch, lines, what)
         for line_id, switch in patch_lines(conn, patch.operations).switched.items():
             if (row := lines.get(line_id)) is not None:
-                users.append(_patch_user(patch, row['quantity'], row['unit'], row['quantity_text'], switch.variant_id))
+                users.append(
+                    _patch_user(
+                        patch, row['quantity'], row['unit'], row['quantity_text'], switch.variant_id, switched_only=True
+                    )
+                )
     return users
 
 
@@ -292,7 +305,11 @@ def _variant_users(conn: sqlite3.Connection, variant_id: str, what: str) -> list
                 'SELECT quantity, quantity_text, unit FROM ingredient_line WHERE id = ?', (line_id,)
             ).fetchone()
             if row is not None:  # a switch of a line that is gone asks for nothing
-                users.append(_patch_user(patch, row['quantity'], row['unit'], row['quantity_text'], variant_id))
+                users.append(
+                    _patch_user(
+                        patch, row['quantity'], row['unit'], row['quantity_text'], variant_id, switched_only=True
+                    )
+                )
     return users
 
 
@@ -497,10 +514,17 @@ def _refuse_changes(
     # A multiple works with any yield, but "1 batch" is a multiple only until it is read by its word: then the amount
     # must be typed so that it reads the same either way.
     tip = '(a multiple, unit "x", works with any yield)'
-    if (word := next((one.user.word for one in reread if one.by_word), None)) is not None:
+    by_word = [one.user for one in reread if one.by_word and one.user.word is not None]
+    if by_word:
+        word = by_word[0].word
+        # A line the patch put in has its amount there to retype; a stored line it only switches has none yet.
+        if all(user.switched_only for user in by_word):
+            fix = 'have the patch replace the line with its own amount'
+        else:
+            fix = 'give the amount in the patch'
         tip = (
-            f'(a typed "{word}" is read against a variant\'s own yield unit: give the amount in the patch as a '
-            f'multiple, such as "1 x", or as a share, such as "½ {word}")'
+            f'(a typed "{word}" is read against a variant\'s own yield unit: {fix}, as a multiple such as "1 x" or '
+            f'a share such as "½ {word}")'
         )
     raise InUseError(f'{", ".join(names)} {takes} an amount of {what} {why}{change} {tip}{hint}')
 

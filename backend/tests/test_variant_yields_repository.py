@@ -415,6 +415,14 @@ def test_a_line_the_patch_adds_as_one_batch_and_switches_to_a_variant_making_2_b
     # Stored against the base's 1 cake as a multiple, its typed word kept; read against Double's 2 batches, half.
     assert layered.operations[0].line.unit == 'x'
     assert node_factor(conn, pudding.id, layered.id) == pytest.approx(1 / 2)
+    # Double dropping its own yields would make the added "1 batch" a whole 1-cake sponge again. Refused; the line's
+    # amount is the patch's own, so the hint says to give it there.
+    with pytest.raises(InUseError, match="variant 'Layered' of 'Pudding'") as refused:
+        repo.update_variant(conn, replace(doubled, operations=ops({'op': 'set_meta', 'complexity': 2})))
+    assert str(refused.value).endswith(
+        '(a typed "batch" is read against a variant\'s own yield unit: give the amount in the patch, as a multiple '
+        'such as "1 x" or a share such as "½ batch")'
+    )
 
 
 def test_a_v1_switch_to_a_variant_with_no_yield_of_its_own_reads_as_before(conn):
@@ -458,10 +466,11 @@ def test_a_variant_taking_the_base_yield_as_its_own_is_refused_where_a_switched_
         InUseError, match="variant 'Plain' of 'Trifle' takes an amount of variant 'Tagged'.*new yield"
     ) as refused:
         repo.update_variant(conn, replace(tagged, operations=ops({'op': 'set_meta', 'complexity': 2}, own)))
-    # The word, not the yield, makes the difference: the hint says how to type the amount instead.
+    # The word, not the yield, makes the difference: the hint says how to type the amount instead. Plain only switches
+    # the stored line, so it holds no amount to retype until it replaces the line.
     assert str(refused.value).endswith(
-        '(a typed "batch" is read against a variant\'s own yield unit: give the amount in the patch as a multiple, '
-        'such as "1 x", or as a share, such as "½ batch")'
+        '(a typed "batch" is read against a variant\'s own yield unit: have the patch replace the line with its own '
+        'amount, as a multiple such as "1 x" or a share such as "½ batch")'
     )
     assert node_factor(conn, trifle.id, plain.id) == 1
     # The stored line choosing Tagged is no reason to refuse: it was saved as a multiple, and reads so whatever the
