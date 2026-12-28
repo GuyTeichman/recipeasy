@@ -29,6 +29,7 @@ from recipeasy.api import (
 )
 from recipeasy.api import backup as backup_api
 from recipeasy.api import export as export_api
+from recipeasy.api import import_pages as import_pages_api
 from recipeasy.api import import_variants as import_variants_api
 from recipeasy.api import imports as imports_api
 from recipeasy.api import model_usage as model_usage_api
@@ -138,6 +139,8 @@ def create_app(
     app.state.fetch_image = photo_suggestion.fetch_page_photo
     # URL imports that may fetch at once; one past it is refused (429) rather than left waiting on a thread.
     app.state.url_imports = threading.BoundedSemaphore(imports_api.MAX_URL_IMPORTS)
+    # Reads of a PDF's pages for its Original (#344): a few at once, one past them refused after a short wait.
+    app.state.page_reads = threading.BoundedSemaphore(import_pages_api.MAX_PAGE_READS)
     # Model extraction (#45): the readers there are (#442), and the one extraction allowed at a time, whichever reads.
     app.state.readers = Readers(settings)
     app.state.extraction = model_extraction.ExtractionSlot()
@@ -180,6 +183,7 @@ def create_app(
     app.include_router(settings_api.router)
     app.include_router(imports_api.router)
     app.include_router(import_variants_api.router)
+    app.include_router(import_pages_api.router)
     app.include_router(model_usage_api.router)
     app.include_router(readers_api.router)
     app.include_router(tag_suggestions_api.router)

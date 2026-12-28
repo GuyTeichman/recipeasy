@@ -220,7 +220,7 @@ export function pairChoices(proposal: VariantProposalOut, kind: 'line' | 'step')
       .filter((line) => line.after_line_id === baseId)
       .map((line) => ({
         value: `unread-${line.index}`,
-        label: `${line.text} (${unreadLabel(line).toLowerCase()})`,
+        label: `${isolated(line.text)} (${unreadLabel(line).toLowerCase()})`,
         disabled: true,
       }));
   const base: PairChoice[] =
@@ -230,14 +230,16 @@ export function pairChoices(proposal: VariantProposalOut, kind: 'line' | 'step')
           ...proposal.base_lines.flatMap((line) => [
             {
               value: line.id,
-              label: groups.has(line.id) ? `${line.text} (${groups.get(line.id)})` : line.text,
+              label: groups.has(line.id)
+                ? `${isolated(line.text)} (${groups.get(line.id)})`
+                : line.text,
             },
             ...unreadAfter(line.id),
           ]),
         ]
       : proposal.base_steps.map((step, i) => ({
           value: step.id,
-          label: `Step ${i + 1}: ${step.text}`,
+          label: `Step ${i + 1}: ${isolated(step.text)}`,
         }));
   return [
     { value: AS_PROPOSED, label: 'As proposed' },
@@ -512,7 +514,7 @@ export function problemText(problem: ProposalProblemOut, draft: Draft | null): s
   const message = problem.message.replace(/[.\s]+$/, '');
   if (problem.part === 'line' && problem.index !== null) {
     const text = draft?.lines?.[problem.index]?.text;
-    const what = text ? ` (“${text}”)` : '';
+    const what = text ? ` (“${isolated(text)}”)` : '';
     return `Ingredient ${problem.index + 1}${what}: ${message}.`;
   }
   if (problem.part === 'step' && problem.index !== null) {
@@ -611,14 +613,16 @@ export function detailRows(proposal: VariantProposalOut, draft: Draft): DetailRo
   const added = proposal.operations.filter((op) => op.op === 'add_tag').length;
   if (added > 0) {
     // The operation has only the tag's id: the draft's tags name those it may be.
-    const names = (draft.tags ?? []).flatMap((tag) => tag.name || []).join(', ');
+    const names = (draft.tags ?? [])
+      .flatMap((tag) => (tag.name ? isolated(tag.name) : []))
+      .join(', ');
     rows.push({ key: 'tags', text: `${counted(added, 'tag')} added, of: ${names}` });
   }
   const created = proposal.new_tags;
   if (created.length > 0)
     rows.push({
       key: 'new-tags',
-      text: `${counted(created.length, 'new tag')}, created when this is saved: ${created.join(', ')}`,
+      text: `${counted(created.length, 'new tag')}, created when this is saved: ${created.map(isolated).join(', ')}`,
     });
   return rows;
 }

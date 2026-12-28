@@ -6,6 +6,7 @@ import type { LineDraft, RecipeDraft } from '../recipe-form/draft';
 import { aliasOffer, aliasRefusal, asReplace, unitWords, withAlias } from './alias';
 import { type KeptAlias, storedChoices, updateChoices } from './choices';
 import type { Review } from './review';
+import { isolated } from '../text';
 
 /** An ingredient as it was before an alias was added to it, to put back if the recipe is not saved. */
 interface AliasUndo {
@@ -28,7 +29,7 @@ class AliasRefused extends ApiError {
     super({
       status: 409,
       info: {
-        detail: `“${alias}” could not be remembered as ${name}. Untick it to save the recipe without it.`,
+        detail: `“${isolated(alias)}” could not be remembered as ${isolated(name)}. Untick it to save the recipe without it.`,
       },
     });
     this.lineKey = lineKey;
@@ -55,7 +56,7 @@ export async function rememberAliases(
         // Never silent: the cook sees it was kept, and can remove it from the ingredient.
         kept(
           lineKey,
-          `“${alias}” was saved as an alias, but the recipe was not, and it could not be taken back: remove it from the ingredient if it is wrong.`,
+          `“${isolated(alias)}” was saved as an alias, but the recipe was not, and it could not be taken back: remove it from the ingredient if it is wrong.`,
         );
       }
     }

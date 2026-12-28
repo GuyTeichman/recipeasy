@@ -70,7 +70,7 @@ export function LineMatch({
             <p>No ingredient by that name. Similar ones, most alike first:</p>
           )}
           {imported.candidates.length > 0 && (
-            <ul className="candidates" aria-label={`Ingredients for “${name}”`}>
+            <ul className="candidates" aria-label={`Ingredients for “${isolated(name)}”`}>
               {imported.candidates.map((candidate) => (
                 <li key={candidate.id}>
                   <button
@@ -183,7 +183,7 @@ export function RecipeOffers({
   return (
     <>
       <p>A recipe by that name, to use as this line’s sub-recipe:</p>
-      <ul className="candidates" aria-label={`Recipes for “${name}”`}>
+      <ul className="candidates" aria-label={`Recipes for “${isolated(name)}”`}>
         {offers.map((offer) =>
           offer.kind === 'recipe' ? (
             <li key={`r-${offer.id}`}>

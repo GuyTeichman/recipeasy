@@ -912,3 +912,57 @@ describe('new tags the cook asked to create (#448)', () => {
     expect(proposalSignature(asked)).not.toBe(proposalSignature(plain));
   });
 });
+
+describe('Hebrew inside the variants page’s English sentences (#546)', () => {
+  // Invented lines. U+2068 … U+2069 keep each apart from the English words around it.
+  const start = '\u2068';
+  const end = '\u2069';
+
+  it('keeps the words of a line with a problem apart', () => {
+    const draft = { ...cocoaDraft() };
+    draft.lines = [...draft.lines!];
+    draft.lines[2] = { ...draft.lines[2]!, text: 'כף של משהו' };
+    const [line] = cocoaProposal().problems as [ProposalProblemOut];
+    expect(problemText(line, draft)).toBe(
+      `Ingredient 3 (“${start}כף של משהו${end}”): the line could not be read: fill in its amount and ingredient.`,
+    );
+  });
+
+  it('keeps each tag’s name apart, so a list of two keeps its order', () => {
+    const proposal = cocoaProposal({
+      operations: [
+        { op: 'add_tag', tag_id: 't-1' },
+        { op: 'add_tag', tag_id: 't-2' },
+      ],
+      new_tags: ['עוגות', 'קינוחים'],
+    });
+    const draft = {
+      ...cocoaDraft(),
+      tags: [
+        { name: 'עוגות', kind: DraftTagKind.type },
+        { name: 'קינוחים', kind: DraftTagKind.type },
+      ],
+    };
+    expect(detailRows(proposal, draft).map((row) => row.text)).toEqual([
+      `2 tags added, of: ${start}עוגות${end}, ${start}קינוחים${end}`,
+      `2 new tags, created when this is saved: ${start}עוגות${end}, ${start}קינוחים${end}`,
+    ]);
+  });
+
+  it('keeps a base step and a base line apart from the words of their choice', () => {
+    const proposal = cocoaProposal();
+    const hebrew = {
+      ...proposal,
+      base_lines: [
+        { ...proposal.base_lines[0]!, text: '200 גרם קמח', group_label: 'בצק' },
+        { ...proposal.base_lines[1]!, group_label: 'Icing' },
+      ],
+      base_steps: [{ id: 'b-mix', text: 'מערבבים הכול.' }],
+    };
+    expect(pairChoices(hebrew, 'line').slice(2)).toEqual([
+      { value: 'b-flour', label: `${start}200 גרם קמח${end} (in ${start}בצק${end})` },
+      { value: 'b-butter', label: '100 g Butter (in Icing)' },
+    ]);
+    expect(pairChoices(hebrew, 'step').at(-1)?.label).toBe(`Step 1: ${start}מערבבים הכול.${end}`);
+  });
+});

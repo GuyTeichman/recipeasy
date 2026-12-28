@@ -339,7 +339,19 @@ Every source is turned into the same draft format and nothing is saved until it 
 - **Serving an original** always sends `X-Content-Type-Options: nosniff`. A page goes out as `text/plain` (with its
   declared charset, if that is a plain token), never as HTML, so it cannot run script on the app's origin; images and
   PDFs go out as their own type. Readable page text for the review comes from the extractor's HTML-to-text step (#41),
-  and the review screen shows the original as text or an image, never as raw HTML (#44).
+  and the review screen shows the original as text or an image, never as raw HTML (#44). A PDF is shown a page at a
+  time (#344), never in the browser's PDF viewer: a page with text as the text the PDF worker reads from it (the same
+  read as for a model on this PC, #442, cleaned like a draft's text), with "Page N" above it and the line being
+  reviewed marked; a scanned page as its picture, which the worker reads out (none whose declared size is over
+  40 MP) and the server decodes and re-encodes as a photo upload, under the photo pipeline's own limits on what it
+  decodes (120 MP for a JPEG, 40 MP for a PNG or WebP; at most 2048 px a side, metadata stripped). Anything that is
+  not a plain JPEG, PNG or WebP once read out, or is over a limit, is a 404; so is a scan the worker cannot decode
+  plainly (JBIG2, an unusual colour space), which the review says "could not be shown". The picture is served with
+  `nosniff`, a sandboxing CSP and `Cache-Control: private`. Both are read on demand (`GET /api/imports/{id}/pages`,
+  `…/pages/{n}/picture`): two reads at once (worker and decode), one past them waits 3 s and is then refused with 429
+  and `Retry-After`, and a page number no PDF has starts no worker. Nothing is stored, so an import from before this
+  shows its pages the same and the export and backup are unchanged. A text page is never drawn as a picture (no
+  renderer reads the file). "Download the PDF" stays.
 - **Model extraction (#45)** gets the document only as data, inside clear delimiters, with a fixed system prompt saying
   it is untrusted; its output is forced into a schema and validated before use; the model has no tools that act (no
   fetching, no database, no files); and nothing is saved without the cook's review. Details below.
