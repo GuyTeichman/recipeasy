@@ -8,7 +8,7 @@ follows both.
 from fastapi.testclient import TestClient
 from flows import edit_line, form_line, get, ingredient, post, put, review_body, search, texts
 
-from recipeasy import backup
+from recipeasy import backup, instance_lock
 from recipeasy.main import create_app
 
 
@@ -40,7 +40,13 @@ def test_a_restored_library_takes_edits_and_new_imports(client, data_dir, tmp_pa
     assert backup.backup_main(['--data-dir', str(data_dir), '--backup-dir', str(backups)]) == 0
     snapshot = (backups / 'latest.txt').read_text(encoding='utf-8').strip()
     restored = tmp_path / 'restored'
+    # While a server holds the dir to restore into (#368), the restore is refused and the dir left alone.
+    monkeypatch.setattr(instance_lock, 'WAIT_S', 0)
+    with instance_lock.hold(restored):
+        assert backup.restore_main([str(backups / snapshot), '--data-dir', str(restored)]) == 1
+    assert not restored.exists()
 
+    # Stopped, it restores.
     assert backup.restore_main([str(backups / snapshot), '--data-dir', str(restored)]) == 0
 
     with TestClient(create_app(data_dir=restored)) as again:

@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 from images import encode
 from PIL import Image
 
-from recipeasy import db, photos
+from recipeasy import db, instance_lock, photos
 from recipeasy.library_cli import export_main, import_main
 from recipeasy.main import create_app
 from recipeasy.services import export, library_import
@@ -179,6 +179,22 @@ def test_the_command_line_tools_export_and_restore(client, tmp_path, capsys):
     # Again into the same library, now holding recipes: refused, and it says why.
     assert import_main([str(out), '--data-dir', str(fresh)]) == 1
     assert 'the library already holds 3 recipe(s)' in capsys.readouterr().err
+
+
+def test_the_import_tool_refuses_a_data_dir_a_server_holds(client, tmp_path, monkeypatch, capsys):
+    # #368: from a shell beside a running server it would fill the library under it; the in-app import is the way.
+    monkeypatch.setattr(instance_lock, 'WAIT_S', 0)
+    build_library(client)
+    out = tmp_path / 'library.zip'
+    assert export_main([str(out), '--data-dir', str(tmp_path / 'source')]) == 0
+    fresh = tmp_path / 'fresh'
+
+    with instance_lock.hold(fresh):  # as a running server does
+        code = import_main([str(out), '--data-dir', str(fresh)])
+
+    assert code == 1
+    assert f'Recipeasy is running on {fresh.resolve()}' in capsys.readouterr().err
+    assert not (fresh / 'recipeasy.db').exists()
 
 
 def test_the_command_line_tools_refuse_clearly(tmp_path, capsys):
