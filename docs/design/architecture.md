@@ -99,7 +99,7 @@ A recipe has one meaning and several forms, each for its own reason, so a new fi
 4. **Export:** `RecipeDoc` in `domain/export_format.py`, written by `services/export.py` only when set, read by
    `services/library_import.py`; `docs/export-format.md`; the Markdown in `domain/export_markdown.py`.
 5. **Import draft**, if an import can hold it: `Draft` in `domain/draft.py`, which the API uses too (and `RecipePart`, if
-   an import can be unsure of it), then `npm run api`; the readers (`schema_org.py`, `model_draft.py`);
+   an import can be unsure of it), then `npm run api`; the readers (`schema_org_draft.py`, `model_draft.py`);
    `variant_proposal.py`. If a variant can't change it, also the lists that say so: `NOT_EXPRESSED_FIELDS` there
    (one that is not text also needs its comparison in `_not_expressed`), its description in `api/import_variants.py`,
    and its label in `web/src/import-review/variantProposal.ts`.

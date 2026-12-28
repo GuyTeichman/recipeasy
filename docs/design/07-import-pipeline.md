@@ -65,7 +65,7 @@ Every source is turned into the same draft format and nothing is saved until it 
   cup (120 g)").
 - **Pasted lines** (#426). The recipe form (new or edited recipe) has "Paste lines" under its ingredients: plain text,
   one ingredient to a line, read by `POST /api/ingredient-lines/read` with the import's own line parser
-  (`schema_org.draft_line`) and matching (`match_draft`), no model asked, nothing stored or created
+  (`schema_org_draft.draft_line`) and matching (`match_draft`), no model asked, nothing stored or created
   (`domain/pasted_lines.py`; at most 100 lines, 20 000 characters). A list marker before a line is dropped (a bullet or
   dash, a checkbox, "a)", "2)", or "1." before an amount of its own: "1. 5 g salt"; never a leading amount, so "2 eggs",
   "1.5 kg" and "3. eggs" keep theirs), and a line that is only a marker is passed over. A heading names the group of the
