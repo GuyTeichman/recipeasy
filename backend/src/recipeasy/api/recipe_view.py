@@ -20,10 +20,10 @@ from recipeasy.api.auth import Reader
 from recipeasy.api.deps import Connection
 from recipeasy.api.derived_tags import DerivedTagsOut
 from recipeasy.api.errors import CONFLICT, NOT_FOUND
-from recipeasy.api.recipe_fields import REGION, Id, region_key
+from recipeasy.api.recipe_fields import REGION, Id
 from recipeasy.api.recipe_responses import PortionKind, StepPhotoOut, photo_url_of, step_photos_out
 from recipeasy.api.tags import TagOut
-from recipeasy.domain.catalogue import RegionKey
+from recipeasy.domain.catalogue import Region
 from recipeasy.domain.display import DisplayNote, DisplayPreference
 from recipeasy.domain.limits import MAX_SCALE_FACTOR, MIN_SCALE_FACTOR
 from recipeasy.domain.recipe import Recipe
@@ -98,7 +98,7 @@ class LineView(BaseModel):
     optional: bool
     prep_note: str | None
     note: DisplayNote | None = Field(description='Why the amount is not in the chosen units, or lost its range')
-    region_tag: RegionKey | None = Field(
+    region_tag: Region | None = Field(
         description="The region a count's size means, set only when a kitchen region is set and differs from it: "
         "show it after the size ('2 extra large (US) Egg'). Null for grams, the kitchen's own eggs, or no kitchen"
     )
@@ -130,7 +130,7 @@ class LineView(BaseModel):
             optional=line.optional,
             prep_note=line.prep_note,
             note=shown.note,
-            region_tag=region_key(shown.region_tag),
+            region_tag=shown.region_tag,
             translation=TranslationView.from_domain(shown.translation),
             flags=list(shown.flags),
             sub_recipe=None if shown.sub_recipe is None else SubRecipeView.from_domain(shown.sub_recipe),
@@ -292,7 +292,7 @@ LineView.model_rebuild()  # its sub-recipe holds lines in turn
 class RegionClueOut(BaseModel):
     """Something in a recipe's text that points to a region."""
 
-    region: RegionKey
+    region: Region
     text: str = Field(description="As a cook would say it: 'cups', '°F', 'grams', 'caster sugar'")
     weak: bool = Field(description='An ingredient name only one region uses, rather than a unit or a temperature')
 
@@ -300,7 +300,7 @@ class RegionClueOut(BaseModel):
 class RegionSuggestionOut(BaseModel):
     """The region a recipe's text points to, worked out now, and why."""
 
-    region: RegionKey | None = Field(description='Null when the clues disagree or there are none: never a default')
+    region: Region | None = Field(description='Null when the clues disagree or there are none: never a default')
     clues: list[RegionClueOut] = Field(
         description='With a region, the clues it rests on; without one, every clue found, to say why'
     )
@@ -309,10 +309,8 @@ class RegionSuggestionOut(BaseModel):
     def from_domain(cls, found: RegionInference) -> 'RegionSuggestionOut':
         """Describe what a recipe's text says of its region."""
         return cls(
-            region=region_key(found.region),
-            clues=[
-                RegionClueOut(region=region_key(clue.region), text=clue.text, weak=clue.weak) for clue in found.clues
-            ],
+            region=found.region,
+            clues=[RegionClueOut(region=clue.region, text=clue.text, weak=clue.weak) for clue in found.clues],
         )
 
 
@@ -365,7 +363,7 @@ class RecipeView(BaseModel):
     photo_url: str | None = Field(description='Where to GET the photo, as on the recipe; null when there is none')
     source: str | None
     notes: str | None
-    region: RegionKey | None = Field(description=REGION)
+    region: Region | None = Field(description=REGION)
     region_inferred: bool = Field(description='True when the app inferred `region`; false when the cook set it')
     region_suggestion: RegionSuggestionOut = Field(
         description="What the recipe's own lines and steps suggest its region is (a variant's: its base's), for "
@@ -414,7 +412,7 @@ class RecipeView(BaseModel):
             photo_url=photo_url_of(scaled),
             source=scaled.source,
             notes=scaled.notes,
-            region=region_key(page.base.region),
+            region=page.base.region,
             region_inferred=page.base.region_inferred,
             region_suggestion=RegionSuggestionOut.from_domain(page.region_suggestion),
             tags=[TagOut.from_domain(t) for t in scaled.tags],

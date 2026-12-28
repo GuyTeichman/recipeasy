@@ -161,6 +161,40 @@ def test_an_unknown_field_is_refused_not_dropped(client, data_dir, export):
     )
 
 
+def pound_cake(doc) -> int:
+    return next(i for i, r in enumerate(doc['recipes']) if r['title'] == 'Pound cake')
+
+
+def spice(doc) -> int:
+    return next(i for i, ingredient in enumerate(doc['ingredients']) if ingredient['name'] == 'Mystery spice')
+
+
+@pytest.mark.parametrize(
+    'where',
+    [
+        lambda doc: (doc['settings'], 'kitchen_region', 'settings.kitchen_region'),
+        lambda doc: (doc['recipes'][pound_cake(doc)], 'region', f'recipes.{pound_cake(doc)}.region'),
+        lambda doc: (
+            next(w for w in doc['ingredients'][spice(doc)]['item_weights'] if w['region'] == 'eu'),
+            'region',
+            f'ingredients.{spice(doc)}.item_weights.',
+        ),
+    ],
+    ids=['kitchen region', 'recipe region', 'item weight region'],
+)
+def test_a_region_no_version_has_known_is_refused_at_its_path(client, data_dir, export, where):
+    # Every export has only ever written 'us', 'eu' or null (#67), so anything else is a damaged or foreign file:
+    # refused whole, naming the field, as before the domain typed regions as that literal (#531), and never a crash.
+    _, _, at = where(document(export))
+
+    def change(doc):
+        target, key, _ = where(doc)
+        target[key] = 'uk'
+
+    message = refused(client, data_dir, with_document(export, change))
+    assert message.startswith(at) and "region: Input should be 'us' or 'eu'" in message
+
+
 def test_nan_is_refused(client, data_dir, export):
     files = entries(export)
     files['recipeasy.json'] = files['recipeasy.json'].replace(
