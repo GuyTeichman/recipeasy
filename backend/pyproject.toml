@@ -72,10 +72,10 @@ quote-style = "single"
 select = ["E", "F", "I", "UP", "B"]
 
 # Type checking (#372): pyright, pinned in the dev group so the hook, CI and `uv run pyright` run the same version.
-# Strict on the pure domain package, the database layer, the API and the repositories (#542), basic on the rest of the
-# app; the checks widen package by package. The tests are left out for now: fixtures, monkeypatching and hand-built
-# payloads are where basic mode reports the least real bugs for the most churn, and the app code is what the hints
-# describe.
+# Strict on the pure domain package, the database layer, the API, the repositories, the services and the model
+# providers (#542), basic on the rest of the app; the checks widen package by package. The tests are left out for now:
+# fixtures, monkeypatching and hand-built payloads are where basic mode reports the least real bugs for the most churn,
+# and the app code is what the hints describe.
 [tool.pyright]
 include = ["src"]
 pythonVersion = "3.13"
@@ -84,4 +84,11 @@ pythonVersion = "3.13"
 # with a second run, `pyright --pythonplatform Windows` (#531).
 pythonPlatform = "Linux"
 typeCheckingMode = "basic"
-strict = ["src/recipeasy/domain", "src/recipeasy/db", "src/recipeasy/api", "src/recipeasy/repositories"]
+strict = [
+    "src/recipeasy/domain",
+    "src/recipeasy/db",
+    "src/recipeasy/api",
+    "src/recipeasy/repositories",
+    "src/recipeasy/services",
+    "src/recipeasy/providers",
+]
