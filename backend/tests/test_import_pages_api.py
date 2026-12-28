@@ -7,7 +7,7 @@ the browser, never the PDF. Every PDF here is invented and built by the test.
 import io
 
 import pytest
-from invented_pdfs import blank_page, joined, scanned_page, text_page, with_picture_bytes
+from invented_pdfs import blank_page, hebrew_text_page, joined, scanned_page, text_page, with_picture_bytes
 from PIL import Image
 
 from recipeasy.api import import_pages
@@ -35,10 +35,10 @@ def test_each_page_of_a_mixed_pdf_is_its_text_or_its_picture(client):
     assert response.json() == {
         'problem': None,
         'pages': [
-            {'number': 1, 'kind': 'text', 'text': '\n'.join(SHORTBREAD), 'picture_url': None},
-            {'number': 2, 'kind': 'scan', 'text': '', 'picture_url': picture},
-            {'number': 3, 'kind': 'blank', 'text': '', 'picture_url': None},
-            {'number': 4, 'kind': 'text', 'text': '\n'.join(METHOD), 'picture_url': None},
+            {'number': 1, 'kind': 'text', 'text': '\n'.join(SHORTBREAD), 'picture_url': None, 'right_to_left': False},
+            {'number': 2, 'kind': 'scan', 'text': '', 'picture_url': picture, 'right_to_left': False},
+            {'number': 3, 'kind': 'blank', 'text': '', 'picture_url': None, 'right_to_left': False},
+            {'number': 4, 'kind': 'text', 'text': '\n'.join(METHOD), 'picture_url': None, 'right_to_left': False},
         ],
     }
 
@@ -191,3 +191,12 @@ def test_a_page_number_below_1_or_past_the_page_limit_never_starts_the_worker(cl
     monkeypatch.setattr(import_pages.pdf_pages, 'page_scan', never)
     for number in (0, -3, 2001):
         assert client.get(f'/api/imports/{job["id"]}/pages/{number}/picture').status_code == 404
+
+
+def test_a_page_of_right_to_left_text_says_so_as_its_numbers_may_be_out_of_place(client):
+    # A page drawn "200 גרם קמח" reads back with the number at the other end: the review warns of it.
+    job = upload(client, joined(hebrew_text_page('עוגה מומצאת', '200 גרם קמח'), text_page(*SHORTBREAD)))
+    hebrew, english = client.get(f'/api/imports/{job["id"]}/pages').json()['pages']
+    assert (hebrew['kind'], hebrew['right_to_left']) == ('text', True)
+    assert hebrew['text'] == 'עוגה מומצאת\n גרם קמח200'
+    assert (english['kind'], english['right_to_left']) == ('text', False)

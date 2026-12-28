@@ -73,3 +73,42 @@ def with_picture_bytes(data: bytes, stored: bytes) -> bytes:
     for ref in writer.pages[0]['/Resources']['/XObject'].values():
         ref.get_object()._data = stored  # noqa: SLF001
     return _written(writer)
+
+
+def hebrew_text_page(*lines: str) -> bytes:
+    """A page writing Hebrew `lines` as a PDF lays right-to-left text out: glyphs left to right, so each line's words
+    in reverse and each Hebrew word mirrored (numbers as they are). A simple font whose ToUnicode maps byte codes to
+    the Hebrew letters lets the text be read back."""
+    letters = sorted({char for line in lines for char in line if '\u0590' <= char <= '\u05ff'})
+    codes = {char: 0xA0 + n for n, char in enumerate(letters)}
+    cmap = (
+        '/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Invented def '
+        f'1 begincodespacerange <00> <FF> endcodespacerange {len(codes)} beginbfchar '
+        + ' '.join(f'<{code:02X}> <{ord(char):04X}>' for char, code in codes.items())
+        + ' endbfchar endcmap CMapName currentdict /CMap defineresource pop end end'
+    )
+    writer = PdfWriter()
+    page = writer.add_blank_page(width=300, height=400)
+    to_unicode = DecodedStreamObject()
+    to_unicode.set_data(cmap.encode())
+    font = DictionaryObject(
+        {
+            NameObject('/Type'): NameObject('/Font'),
+            NameObject('/Subtype'): NameObject('/Type1'),
+            NameObject('/BaseFont'): NameObject('/Helvetica'),
+            NameObject('/ToUnicode'): writer._add_object(to_unicode),  # noqa: SLF001
+        }
+    )
+    page[NameObject('/Resources')] = DictionaryObject(
+        {NameObject('/Font'): DictionaryObject({NameObject('/F1'): font})}
+    )
+
+    def drawn(line: str) -> bytes:
+        visual = ' '.join(word if word.isdigit() else word[::-1] for word in reversed(line.split(' ')))
+        return bytes(codes.get(char, ord(char)) for char in visual)
+
+    shown = b' 0 -16 Td '.join(b'<' + drawn(line).hex().encode() + b'> Tj' for line in lines)
+    content = DecodedStreamObject()
+    content.set_data(b'BT /F1 11 Tf 20 370 Td ' + shown + b' ET')
+    page[NameObject('/Contents')] = writer._add_object(content)  # noqa: SLF001
+    return _written(writer)

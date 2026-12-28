@@ -22,6 +22,7 @@ from recipeasy.api.recipe_photos import SERVED_PHOTO
 from recipeasy.domain import draft as draft_schema
 from recipeasy.domain.errors import NotFoundError
 from recipeasy.repositories import imports as imports_repo
+from recipeasy.services.model_extraction import is_right_to_left
 
 router = APIRouter(prefix='/api/imports', tags=['imports'])
 
@@ -46,6 +47,10 @@ class ImportPageOut(BaseModel):
     )
     text: str = Field(description="The page's visible text, cleaned like a draft's; empty unless `kind` is `text`")
     picture_url: str | None = Field(description='Where to GET the picture a scanned page is; null for any other')
+    right_to_left: bool = Field(
+        description='Its text is right to left (Hebrew, Arabic), by the test that keeps such a PDF from the local '
+        'model: a PDF does not say where the numbers in it belong, so as read they may be out of place'
+    )
 
 
 class ImportPagesOut(BaseModel):
@@ -103,12 +108,14 @@ def list_import_pages(request: Request, conn: Connection, data_dir: DataDir, job
     pages = []
     for number, page in enumerate(read, 1):
         kind = _kind(page)
+        text = draft_schema.clean_text(page.text) if kind == 'text' else ''
         pages.append(
             ImportPageOut(
                 number=number,
                 kind=kind,
-                text=draft_schema.clean_text(page.text) if kind == 'text' else '',
+                text=text,
                 picture_url=f'/api/imports/{job_id}/pages/{number}/picture' if kind == 'scan' else None,
+                right_to_left=is_right_to_left(text),
             )
         )
     return ImportPagesOut(pages=pages, problem=None)

@@ -1712,6 +1712,8 @@ export interface ImportPageOut {
   text: string;
   /** Where to GET the picture a scanned page is; null for any other */
   picture_url: string | null;
+  /** Its text is right to left (Hebrew, Arabic), by the test that keeps such a PDF from the local model: a PDF does not say where the numbers in it belong, so as read they may be out of place */
+  right_to_left: boolean;
 }
 
 /**

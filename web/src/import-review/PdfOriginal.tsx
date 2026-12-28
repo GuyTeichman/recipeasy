@@ -71,6 +71,7 @@ export function PdfOriginal({
             page={shown}
             mark={found?.page === index ? found : null}
             picture={!beside || wide}
+            pdf={job.original_url}
           />
           {pages.length > 1 && (
             // Both arrows stay put, disabled where there is nowhere to go, so the focus is never lost. Each
@@ -116,11 +117,14 @@ function Page({
   page,
   mark,
   picture,
+  pdf,
 }: {
   page: ImportPageOut;
   mark: { start: number; end: number } | null;
   /** Whether a scan's picture may be fetched: not where it would not be seen. */
   picture: boolean;
+  /** Where to download the PDF itself. */
+  pdf: string;
 }) {
   const marked = useRef<HTMLElement>(null);
   const [broken, setBroken] = useState(false);
@@ -158,6 +162,16 @@ function Page({
   return (
     <>
       {/* Apart from the text, whose own first letters give `dir="auto"` its direction (a Hebrew page reads RTL). */}
+      {page.right_to_left && (
+        // As read from a PDF, a number in such a line may stand at its other end: never a reason to "fix" the draft.
+        <p className="muted small">
+          Numbers in right-to-left text may be out of place here: check them against{' '}
+          <a href={pdf} download>
+            the PDF
+          </a>
+          .
+        </p>
+      )}
       <p className="page-mark">Page {page.number}</p>
       {/* As a web page's text (Original): focusable, so the keyboard can scroll it, and a named region. */}
       <pre

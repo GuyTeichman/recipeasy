@@ -19,6 +19,7 @@ const page = (number: number, fields: Partial<ImportPageOut>): ImportPageOut => 
   kind: 'text',
   text: '',
   picture_url: null,
+  right_to_left: false,
   ...fields,
 });
 const BOOKLET: ImportPagesOut = {
@@ -217,13 +218,32 @@ describe('a PDF original, page by page (#344)', () => {
 
   it('reads a Hebrew page right to left, its own text deciding', async () => {
     const hebrew = 'עוגיות שומשום מומצאות\n200 גרם קמח';
-    open({ problem: null, pages: [page(1, { text: hebrew }), page(2, { text: PAGE_4 })] });
+    open({
+      problem: null,
+      pages: [page(1, { text: hebrew, right_to_left: true }), page(2, { text: PAGE_4 })],
+    });
     const original = await beside();
     const text = await within(original).findByLabelText('The original’s text');
     expect(text).toHaveAttribute('dir', 'auto');
     // The first strong character in it is the page's own Hebrew, not the Latin of a "Page 1" mark.
     expect(text.textContent).toBe(hebrew);
     expect(text.textContent!.match(/[\p{L}]/u)![0]).toBe('ע');
+    // Its numbers as read may be out of place: the cook is told to check them against the PDF, above the text.
+    const note = within(original).getByText(
+      (_, element) =>
+        element?.tagName === 'P' &&
+        element.textContent ===
+          'Numbers in right-to-left text may be out of place here: check them against the PDF.',
+    );
+    expect(note.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(note).getByRole('link', { name: 'the PDF' })).toHaveAttribute(
+      'href',
+      '/api/imports/j1/original',
+    );
+    // Not on a page of English text.
+    fireEvent.click(within(original).getByRole('button', { name: 'Page 2, next page' }));
+    expect(within(original).getByLabelText('The original’s text').textContent).toBe(PAGE_4);
+    expect(within(original).queryByText(/right-to-left/)).toBeNull();
   });
 
   it('fetches no page picture for the Original beside the form where it is hidden (a phone)', async () => {
