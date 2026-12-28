@@ -117,10 +117,8 @@ def ingredients_needing_details(conn: sqlite3.Connection, recipe_id: str) -> lis
         (recipe_id,),
     )
     used = [row[0] for row in lines]
-    variants = {row[0] for row in conn.execute('SELECT id FROM variant WHERE base_recipe_id = ?', (recipe_id,))}
-    for patch in patch_uses.stored_patches(conn):
-        if patch.variant_id in variants:
-            used += [ref.target_id for ref in patch.refs if ref.kind == 'ingredient']
+    for patch in patch_uses.stored_patches(conn, base_recipe_id=recipe_id):
+        used += [ref.target_id for ref in patch.refs if ref.kind == 'ingredient']
     order = list(dict.fromkeys(used))
     bare = _load_ingredients(
         conn,

@@ -8,6 +8,8 @@ no recorded flag. State is built through the API with invented ingredients the s
 import pytest
 from helpers import new_id, post
 
+from recipeasy.repositories import patch_uses
+
 
 def put(client, path, body):
     response = client.put(path, json=body)
@@ -104,3 +106,21 @@ def test_another_recipes_ingredients_are_not_listed(client, pantry):
 def test_a_missing_recipe_is_404(client):
     response = client.get(f'/api/recipes/{new_id()}/ingredients-needing-details')
     assert response.status_code == 404
+
+
+def test_only_the_recipes_own_variants_patches_are_read(client, pantry, monkeypatch):
+    # Every variant's patch is JSON to parse: those of other recipes are left unread (#545 review).
+    recipe = recipe_with(client, pantry['paste'])
+    other = recipe_with(client, pantry['done'], title='Invented other bars')
+    for base, name in ((recipe, 'Own'), (other, 'Other one'), (other, 'Other two')):
+        post(client, f'/api/recipes/{base["id"]}/variants', {'name': name})
+    read = []
+    real = patch_uses.parse_leniently
+
+    def counted(operations, version):
+        read.append(operations)
+        return real(operations, version)
+
+    monkeypatch.setattr(patch_uses, 'parse_leniently', counted)
+    assert needing(client, recipe) == ['Zorble paste']
+    assert len(read) == 1

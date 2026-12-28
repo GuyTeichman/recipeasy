@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   CategoryOut,
@@ -7,6 +7,8 @@ import type {
   IngredientOut,
   RecipeOut,
 } from '../api/generated/recipeasy.schemas';
+import { QueryClient } from '@tanstack/react-query';
+import { getListIngredientsNeedingDetailsQueryKey } from '../api/generated/recipeasy';
 import { importJob, recipeOut } from '../test/builders';
 import { type Answer, type Call, fakeApi, type Routes } from '../test/fakeApi';
 import { renderApp } from '../test/render';
@@ -19,6 +21,9 @@ import { UNITS } from '../test/units';
  */
 
 afterEach(() => vi.restoreAllMocks());
+
+/** Let the answers already given be drawn. */
+const settledFetches = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
 
 /** An ingredient the review created by name: nothing else known. */
 function bare(id: string, name: string): IngredientOut {
@@ -88,8 +93,18 @@ function stepRoutes(needing: IngredientOut[], extra: Routes = {}): Routes {
     'GET /api/derived-tags': () => [200, GUIDE],
     'GET /api/ingredient-categories': () => [200, CATEGORIES],
     'GET /api/recipes/r-new/view': () => [404, { detail: 'not in this test' }],
+    // Each saved from a fresh copy (#545 review): as the server holds it now.
+    'GET /api/ingredients/i-paste': () => [200, PASTE],
+    'GET /api/ingredients/i-flour': () => [200, FLOUR],
     ...extra,
   };
+}
+
+/** A query client holding what an earlier visit left cached. */
+function cachedWith(needing: IngredientOut[]) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  queryClient.setQueryData(getListIngredientsNeedingDetailsQueryKey('r-new'), needing);
+  return queryClient;
 }
 
 /** Each PUT of an ingredient answered with what was sent, as the server stores it. */
@@ -271,6 +286,67 @@ describe('the New ingredients step', () => {
     });
   });
 
+  it('saves only the category and flags onto the ingredient as it is now, keeping what was changed elsewhere', async () => {
+    // Since the step opened, another tab gave the paste another name, a density and a plural.
+    const now = {
+      ...PASTE,
+      aliases: ['Zorble spread'],
+      density_g_per_ml: 1.1,
+      plural_name: 'zorbles',
+    };
+    const calls = fakeApi(
+      stepRoutes([PASTE], {
+        'GET /api/ingredients/i-paste': () => [200, now],
+        'PUT /api/ingredients/i-paste': echo(now),
+      }),
+    );
+    const { router } = renderApp('/imports/j1/new-ingredients');
+    const paste = await screen.findByRole('listitem', { name: /^Test zorble paste/ });
+    await within(paste).findByRole('option', { name: 'Seeds' });
+    fireEvent.change(within(paste).getByLabelText('Category'), { target: { value: 'c-seeds' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save details' }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-new'));
+    expect(puts(calls)[0]!.body).toEqual({
+      ...body(now),
+      category_id: 'c-seeds',
+      flags: { animal_derived: false, dairy: false, egg: false, gluten: false, meat: false },
+    });
+  });
+
+  it('leaves an ingredient filled in elsewhere meanwhile as it is, and says so on its card', async () => {
+    const calls = fakeApi(
+      stepRoutes([PASTE, FLOUR], {
+        'GET /api/ingredients/i-paste': () => [200, { ...PASTE, flags: { sesame: true } }],
+        'PUT /api/ingredients/i-flour': echo(FLOUR),
+      }),
+    );
+    const { router } = renderApp('/imports/j1/new-ingredients');
+    const paste = await screen.findByRole('listitem', { name: /^Test zorble paste/ });
+    await within(paste).findByRole('option', { name: 'Seeds' });
+    fireEvent.change(within(paste).getByLabelText('Category'), { target: { value: 'c-seeds' } });
+    const flour = card('Test glimmer flour');
+    fireEvent.change(within(flour).getByLabelText('Category'), { target: { value: 'c-spreads' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save details' }));
+
+    expect(await within(paste).findByText('Already filled in elsewhere.')).toBeInTheDocument();
+    expect(await within(flour).findByText('Saved.')).toBeInTheDocument();
+    expect(within(paste).getByLabelText('Category')).toBeDisabled();
+    // Only the flour is sent; the step stays, so the note is read.
+    expect(puts(calls).map((c) => c.path)).toEqual(['/api/ingredients/i-flour']);
+    expect(router.state.location.pathname).toBe('/imports/j1/new-ingredients');
+  });
+
+  it('lists what the server says now, never an earlier visit’s cached list', async () => {
+    // Cached: both. Since then the paste was filled in elsewhere.
+    fakeApi(stepRoutes([FLOUR]));
+    renderApp('/imports/j1/new-ingredients', cachedWith([PASTE, FLOUR]));
+    expect(
+      await screen.findByRole('listitem', { name: /^Test glimmer flour/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('listitem', { name: /^Test zorble paste/ })).toBeNull();
+  });
+
   it('skips to the recipe, saving nothing', async () => {
     const calls = fakeApi(stepRoutes([PASTE]));
     const { router } = renderApp('/imports/j1/new-ingredients');
@@ -311,6 +387,28 @@ describe('after Back from the step', () => {
       'href',
       '/imports/j1/new-ingredients',
     );
+  });
+
+  it('offers nothing once they were all filled in, whatever an earlier visit cached', async () => {
+    let answered = false;
+    fakeApi({
+      ...stepRoutes([]),
+      'GET /api/recipes/r-new/ingredients-needing-details': () => {
+        answered = true;
+        return [200, []];
+      },
+      'GET /api/units': () => [200, UNITS],
+      'GET /api/ingredients': () => [200, []],
+      'GET /api/recipes': () => [200, []],
+      'GET /api/imports': () => [200, []],
+    });
+    renderApp('/imports/j1', cachedWith([PASTE]));
+    expect(await screen.findByRole('heading', { name: 'Import saved' })).toBeInTheDocument();
+    // Never offered from the cached list, before the answer or after it.
+    expect(screen.queryByRole('link', { name: 'Fill them in' })).toBeNull();
+    await waitFor(() => expect(answered).toBe(true));
+    await settledFetches();
+    expect(screen.queryByRole('link', { name: 'Fill them in' })).toBeNull();
   });
 });
 
@@ -381,6 +479,29 @@ describe('Save recipe in the review', () => {
     answer();
     expect(await screen.findByRole('listitem', { name: /^Test zorble paste/ })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/imports/j1/new-ingredients');
+  });
+
+  it('opens the recipe when the server takes too long to say', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      fakeApi(
+        reviewRoutes({
+          'GET /api/recipes/r-new/ingredients-needing-details': () => new Promise(() => {}),
+        }),
+      );
+      const { router } = renderApp('/imports/j1');
+      fireEvent.click(await screen.findByRole('button', { name: 'Save recipe' }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(4_000);
+      });
+      expect(router.state.location.pathname).toBe('/imports/j1');
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_500);
+      });
+      await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-new'));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('goes straight to the recipe when none needs details, or the server cannot say', async () => {

@@ -143,7 +143,8 @@ export function ImportReviewPage({ recipeOnly = false }: { recipeOnly?: boolean 
           This import has been saved as a recipe.{' '}
           {job.data.recipe_id && <Link to={`/recipes/${job.data.recipe_id}`}>Open the recipe</Link>}
         </p>
-        {(needing.data?.length ?? 0) > 0 && (
+        {/* As the server says now: one cached by an earlier visit may be filled in since. */}
+        {needing.isFetchedAfterMount && !needing.isFetching && (needing.data?.length ?? 0) > 0 && (
           <p>
             Some of its ingredients have no category or diet flags yet, so its diet tags read
             “unknown”. <Link to={newIngredientsPath(importId)}>Fill them in</Link>

@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { updateIngredient } from '../api/generated/recipeasy';
+import { getIngredient, updateIngredient } from '../api/generated/recipeasy';
 import type { CategoryOut, FlagOut, IngredientOut } from '../api/generated/recipeasy.schemas';
 import {
   draftFromIngredient,
@@ -25,6 +25,8 @@ interface Card {
   draft: IngredientDraft;
   errors: FieldErrors;
   saved: boolean;
+  /** Given a category or a flag elsewhere since the step opened: left as it is. */
+  elsewhere: boolean;
 }
 
 const changed = (card: Card) =>
@@ -60,7 +62,7 @@ export function NewIngredients({
   const [cards, setCards] = useState<Card[]>(() =>
     ingredients.map((stored) => {
       const initial = draftFromIngredient(stored);
-      return { stored, initial, draft: initial, errors: {}, saved: false };
+      return { stored, initial, draft: initial, errors: {}, saved: false, elsewhere: false };
     }),
   );
   const [saving, setSaving] = useState(false);
@@ -82,16 +84,31 @@ export function NewIngredients({
     let failed = false;
     let any = false;
     for (const card of cards) {
-      if (card.saved || !changed(card)) continue;
+      if (card.saved || card.elsewhere || !changed(card)) continue;
       const id = card.stored.id;
-      const found = validateIngredient(card.draft);
-      if (Object.keys(found).length > 0) {
-        failed = true;
-        update(id, (was) => ({ ...was, errors: found }));
-        continue;
-      }
+      // Only the category and flags are the step's: put onto the ingredient as it is now, so a change
+      // made elsewhere since the step opened (a name, a weight) is kept rather than written over.
+      let sent = card.draft;
       try {
-        const result = await updateIngredient(id, ingredientRequest(card.draft));
+        const now = await getIngredient(id);
+        if (now.category_id !== null || Object.keys(now.flags).length > 0) {
+          // Filled in elsewhere meanwhile: never written over with what was picked here.
+          failed = true;
+          update(id, (was) => ({ ...was, errors: {}, elsewhere: true }));
+          continue;
+        }
+        sent = {
+          ...draftFromIngredient(now),
+          categoryId: card.draft.categoryId,
+          flags: card.draft.flags,
+        };
+        const found = validateIngredient(sent);
+        if (Object.keys(found).length > 0) {
+          failed = true;
+          update(id, (was) => ({ ...was, errors: found }));
+          continue;
+        }
+        const result = await updateIngredient(id, ingredientRequest(sent));
         any = true;
         const draft = draftFromIngredient(result);
         update(id, (was) => ({
@@ -104,7 +121,7 @@ export function NewIngredients({
         }));
       } catch (error) {
         failed = true;
-        update(id, (was) => ({ ...was, errors: ingredientSaveErrors(error, card.draft) }));
+        update(id, (was) => ({ ...was, errors: ingredientSaveErrors(error, sent) }));
       }
     }
     // The recipes using them now have other diet tags: every cached view may be stale.
@@ -220,7 +237,7 @@ function NewIngredientCard({
     <li className="edit-item new-ingredient" aria-labelledby={`${id}-name`}>
       <h2 id={`${id}-name`} dir="auto">
         {card.stored.name}
-        {!card.saved && draft.categoryId === null && (
+        {!card.saved && !card.elsewhere && draft.categoryId === null && (
           <span className="summary-hint"> · choose a category</span>
         )}
       </h2>
@@ -229,12 +246,17 @@ function NewIngredientCard({
           Saved.
         </p>
       )}
+      {card.elsewhere && (
+        <p className="save-status" role="status">
+          Already filled in elsewhere.
+        </p>
+      )}
       {elsewhere.length > 0 && (
         <p role="alert" className="inline-error">
           {elsewhere.join(' ')}
         </p>
       )}
-      <fieldset className="form-body" disabled={disabled || card.saved}>
+      <fieldset className="form-body" disabled={disabled || card.saved || card.elsewhere}>
         <div className="field">
           <label htmlFor={`${id}-category`}>Category</label>
           <select

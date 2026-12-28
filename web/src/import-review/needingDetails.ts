@@ -23,15 +23,30 @@ export async function afterSaving(
   importId: string,
   recipeId: string,
 ): Promise<string> {
+  // The cook waits on it after pressing save: past a few seconds, the recipe, as with no answer.
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error('no answer in time'));
+    }, NEEDING_DETAILS_WAIT_MS);
+  });
   try {
-    const needing = await listIngredientsNeedingDetails(recipeId);
+    const asked = listIngredientsNeedingDetails(recipeId, { signal: controller.signal });
+    const needing = await Promise.race([asked, late]);
     if (needing.length === 0) return `/recipes/${recipeId}`;
     queryClient.setQueryData(getListIngredientsNeedingDetailsQueryKey(recipeId), needing);
     return newIngredientsPath(importId);
   } catch {
     return `/recipes/${recipeId}`;
+  } finally {
+    clearTimeout(timer);
   }
 }
+
+/** How long saving waits to learn whether any ingredient needs details. */
+export const NEEDING_DETAILS_WAIT_MS = 5_000;
 
 /** Shown on every card once a category is picked: the commonest allergens. */
 const ALWAYS_SHOWN = ['gluten', 'dairy', 'egg'];

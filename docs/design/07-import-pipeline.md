@@ -223,8 +223,11 @@ Every source is turned into the same draft format and nothing is saved until it 
   `/imports/{id}/new-ingredients`, a short card for each, category first: picking one fills in its flags as the
   ingredient form does (#233), the commonest allergens (gluten, dairy, egg) and every flag filled in yes shown, the
   rest folded with a count of how many are filled in. Each card is saved by the ingredient page's own full `PUT` and
-  form rules (animal-derived filled in or refused alike), which works the recipe's diet tags out again (#366); a card
-  refused keeps its error and the others stay saved. "Skip, open the recipe" loses nothing, and the step says that
+  form rules (animal-derived filled in or refused alike), which works the recipe's diet tags out again (#366): the
+  ingredient is asked for again first and only the card's category and flags put onto it, so a change made elsewhere
+  meanwhile is kept, and one given a category or a flag elsewhere meanwhile is left as it is ("Already filled in
+  elsewhere"). A card refused keeps its error and the others stay saved. The list is always the server's answer of
+  the moment, never a cached one, and the save waits at most 5 seconds for it before opening the recipe. "Skip, open the recipe" loses nothing, and the step says that
   left empty, the recipe's diet tags read "unknown" (rule 7). With none to list, or no answer, the save opens the
   recipe as before; the saved import's page offers the step again while any still needs details.
 - **A photo while reviewing (#220).** The cook can add, replace or remove the recipe's photo on the review screen,

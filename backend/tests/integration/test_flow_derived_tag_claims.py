@@ -114,6 +114,39 @@ def test_the_reviews_new_ingredients_step_lists_them_and_its_save_reaches_the_re
     assert get(client, f'/api/recipes/{recipe_id}')['revision'] == bars['recipe']['revision']
 
 
+def test_the_steps_save_keeps_what_was_changed_elsewhere_since_it_opened(client, bars):
+    """#545 review: the step saves its category and flags onto the ingredient as it is now, never its old copy."""
+    recipe_id = bars['recipe']['id']
+    listed = get(client, f'/api/recipes/{recipe_id}/ingredients-needing-details')
+    puffs_id = bars['puffs']['id']
+    # While the step is open, the ingredient page gives the puffs another name, a density and a plural.
+    opened = next(i for i in listed if i['id'] == puffs_id)
+    elsewhere = {k: v for k, v in opened.items() if k != 'id'} | {
+        'aliases': ['Test puffed amaranth'],
+        'density_g_per_ml': 0.2,
+        'plural_name': 'testamaranth puffs',
+    }
+    put(client, f'/api/ingredients/{puffs_id}', elsewhere)
+    # Still listed: a name and a density are no details the diet tags read.
+    assert puffs_id in [i['id'] for i in get(client, f'/api/recipes/{recipe_id}/ingredients-needing-details')]
+
+    # The step's save, as the web does it: the ingredient asked for again, its category and flags put onto it.
+    now = get(client, f'/api/ingredients/{puffs_id}')
+    assert now['category_id'] is None and now['flags'] == {}  # not filled in elsewhere, so it is saved
+    put(client, f'/api/ingredients/{puffs_id}', {k: v for k, v in now.items() if k != 'id'} | {'flags': all_no()})
+    stored = get(client, f'/api/ingredients/{puffs_id}')
+    assert (stored['aliases'], stored['density_g_per_ml'], stored['plural_name']) == (
+        ['Test puffed amaranth'],
+        0.2,
+        'testamaranth puffs',
+    )
+    assert stored['flags'] == all_no()
+    # And it is no longer listed: filled in, it is left alone by a step opened before.
+    assert [i['id'] for i in get(client, f'/api/recipes/{recipe_id}/ingredients-needing-details')] == [
+        bars['syrup']['id']
+    ]
+
+
 def test_a_recipe_saved_from_reused_ingredients_with_details_lists_none(client):
     """#532: an import whose lines all reuse ingredients the catalogue knows has no step."""
     oats = ingredient(client, 'Test puffed oats', flags=all_no())

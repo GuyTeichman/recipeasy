@@ -30,18 +30,24 @@ class StoredPatch:
         return target_id in self.unread_ids or any(ref.kind == kind and ref.target_id == target_id for ref in self.refs)
 
 
-def stored_patches(conn: sqlite3.Connection, mentioning: Collection[str] | None = None) -> list[StoredPatch]:
+def stored_patches(
+    conn: sqlite3.Connection, mentioning: Collection[str] | None = None, *, base_recipe_id: str | None = None
+) -> list[StoredPatch]:
     """Every variant's patch, in the order the variants were stored; with `mentioning`, only those whose stored text
-    holds one of these ids, a cheap superset of the patches referring to any of them."""
+    holds one of these ids, a cheap superset of the patches referring to any of them; with `base_recipe_id`, only
+    that recipe's variants'."""
     query = (
         'SELECT v.id, v.name, v.format_version, v.operations, r.title FROM variant v '
-        'JOIN recipe r ON r.id = v.base_recipe_id'
+        'JOIN recipe r ON r.id = v.base_recipe_id WHERE 1'
     )
-    params: tuple = ()
+    params: list = []
     if mentioning is not None:
         # An id is a uuid, which JSON writes as itself, so a patch naming it holds it as text.
-        query += ' WHERE EXISTS (SELECT 1 FROM json_each(?) m WHERE instr(v.operations, m.value) > 0)'
-        params = (json.dumps(list(mentioning)),)
+        query += ' AND EXISTS (SELECT 1 FROM json_each(?) m WHERE instr(v.operations, m.value) > 0)'
+        params.append(json.dumps(list(mentioning)))
+    if base_recipe_id is not None:
+        query += ' AND v.base_recipe_id = ?'
+        params.append(base_recipe_id)
     patches = []
     for row in conn.execute(f'{query} ORDER BY v.rowid', params):
         read = parse_leniently(json.loads(row['operations']), row['format_version'])

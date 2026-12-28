@@ -24,9 +24,11 @@ export function ImportNewIngredientsPage() {
   const needing = useListIngredientsNeedingDetails(recipeId ?? '', { query: { enabled } });
   const recipe = useGetRecipe(recipeId ?? '', { query: { enabled } });
   const lists = useFormLists();
-  // The list as first had: a card saved here drops out of the server's, and stays on screen.
+  // The list as the server gives it now, never one cached by an earlier visit; then kept as first
+  // had: a card saved here drops out of the server's, and stays on screen.
+  const fresh = needing.isFetchedAfterMount && !needing.isFetching;
   const [listed, setListed] = useState<IngredientOut[] | null>(null);
-  if (listed === null && needing.data !== undefined) setListed(needing.data);
+  if (listed === null && fresh && needing.data !== undefined) setListed(needing.data);
   const [savedState] = useState(() => location.state as SavedState | null);
 
   if (job.data === undefined) {
@@ -48,7 +50,7 @@ export function ImportNewIngredientsPage() {
   const toRecipe = <Navigate to={`/recipes/${recipeId}`} replace state={savedState ?? undefined} />;
   if (listed === null) {
     // Told nothing, the recipe: it is saved, and the step is optional.
-    if (needing.isError) return toRecipe;
+    if (fresh && needing.isError) return toRecipe;
     return <p role="status">Loading…</p>;
   }
   if (listed.length === 0) return toRecipe;
