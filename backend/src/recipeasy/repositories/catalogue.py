@@ -197,7 +197,7 @@ def replace_catalogue(
             _insert_owned_rows(conn, ingredient)
 
 
-def _ingredient_values(ingredient: Ingredient) -> tuple:
+def _ingredient_values(ingredient: Ingredient) -> tuple[object, ...]:
     """The ingredient's own columns, in `_INGREDIENT_COLUMNS` order."""
     size = ingredient.default_item_size
     return (
@@ -305,7 +305,7 @@ def _check_name_free(conn: sqlite3.Connection, own_id: str, key: str, typed: str
         raise NameTakenError(f'{typed!r} is already an alias of {row[0]!r}')
 
 
-def _load_ingredients(conn: sqlite3.Connection, where: str, params: tuple) -> list[Ingredient]:
+def _load_ingredients(conn: sqlite3.Connection, where: str, params: tuple[object, ...]) -> list[Ingredient]:
     """Read ingredients matching `where` together with their owned rows, in four queries in all."""
     rows = conn.execute(f'SELECT {_INGREDIENT_COLUMNS} FROM ingredient {where} ORDER BY name_key', params).fetchall()
     if not rows:
@@ -338,7 +338,7 @@ def _load_ingredients(conn: sqlite3.Connection, where: str, params: tuple) -> li
     ]
 
 
-def _group(conn: sqlite3.Connection, select: str, ids: Iterable[str], order: str = '') -> dict[str, list]:
+def _group(conn: sqlite3.Connection, select: str, ids: Iterable[str], order: str = '') -> dict[str, list[sqlite3.Row]]:
     """Run `select` for the given ingredient ids and group the rows by ingredient_id."""
     ids = list(ids)
     # json_each takes the whole id list as one parameter, so a long list can't hit SQLite's
@@ -346,7 +346,7 @@ def _group(conn: sqlite3.Connection, select: str, ids: Iterable[str], order: str
     rows = conn.execute(
         f'{select} WHERE ingredient_id IN (SELECT value FROM json_each(?)) {order}', (json.dumps(ids),)
     ).fetchall()
-    grouped: dict[str, list] = {}
+    grouped: dict[str, list[sqlite3.Row]] = {}
     for row in rows:
         grouped.setdefault(row['ingredient_id'], []).append(row)
     return grouped

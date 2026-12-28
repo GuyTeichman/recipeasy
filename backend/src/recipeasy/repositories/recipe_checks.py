@@ -227,7 +227,7 @@ def _patch_edges(conn: sqlite3.Connection) -> list[tuple[str, str]]:
     An operation this version cannot read may take anything it names: an edge to each of its ids (one naming no
     recipe or variant leads nowhere), so the walk errs on the side of finding a cycle.
     """
-    edges = []
+    edges: list[tuple[str, str]] = []
     for patch in patch_uses.stored_patches(conn):
         contained = {ref.target_id for ref in patch.refs if ref.kind in ('sub_recipe', 'variant')} | patch.unread_ids
         edges += [(patch.variant_id, target) for target in sorted(contained)]
