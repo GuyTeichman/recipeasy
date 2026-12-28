@@ -36,7 +36,15 @@ from recipeasy.domain.recipe import (
     normalise_multiple,
     recipe_name_key,
 )
-from recipeasy.repositories import catalogue, patch_uses, recipe_checks, recipe_photos, resolved, tags, variant_review
+from recipeasy.repositories import (
+    catalogue,
+    library_writes,
+    patch_uses,
+    recipe_checks,
+    recipe_photos,
+    tags,
+    variant_review,
+)
 from recipeasy.repositories.lines import normalised_columns
 from recipeasy.repositories.sub_recipe_amounts import (
     check_yield_still_serves_users,
@@ -109,7 +117,8 @@ def create_recipe(conn: sqlite3.Connection, recipe: Recipe, *, minted_ids: Colle
     refused with IdTakenError: a client that proposed the id and retries a create gets that, not a second recipe.
     """
     recipe = _with_multiples_normalised(conn, recipe)
-    with db.transaction(conn):
+    with library_writes.library_write(conn) as write:
+        write.recipes(recipe.id)
         if conn.execute('SELECT 1 FROM recipe WHERE id = ?', (recipe.id,)).fetchone() is not None:
             raise IdTakenError(f'a recipe with id {recipe.id} already exists')
         recipe_checks.check(conn, recipe, minted_ids)
@@ -119,7 +128,6 @@ def create_recipe(conn: sqlite3.Connection, recipe: Recipe, *, minted_ids: Colle
             (recipe.id, *_recipe_values(recipe)),
         )
         _write_contents(conn, recipe)
-        resolved.rebuild_all(conn)
         return get_recipe(conn, recipe.id)
 
 
@@ -158,7 +166,8 @@ def update_recipe(
     `keep_aliases`, likewise its aliases (#268).
     """
     recipe = _with_multiples_normalised(conn, recipe)
-    with db.transaction(conn):
+    with library_writes.library_write(conn) as write:
+        write.recipes(recipe.id)  # its parents' rows read it too: the rebuild takes them in
         if conn.execute('SELECT 1 FROM recipe WHERE id = ?', (recipe.id,)).fetchone() is None:
             raise NotFoundError(f'no recipe with id {recipe.id}')
         check_revision(conn, recipe.id, expected_revision)
@@ -187,7 +196,6 @@ def update_recipe(
         _write_contents(conn, recipe)
         # A removed line or step may be one a variant's patch targets: mark those variants in this same save.
         variant_review.recheck_variants(conn, recipe.id)
-        resolved.rebuild_all(conn)  # its parents' rows read it too
         return SavedRecipe(get_recipe(conn, recipe.id), [row['path'] for row in dropped])
 
 
@@ -209,12 +217,12 @@ def add_type_tags(conn: sqlite3.Connection, additions: Sequence[TagAddition]) ->
     Nothing else of a recipe changes but its revision; the tags it has stay. Its `updated_at` stays too, as when a tag
     is merged or deleted: tagging many old recipes at once must not put them first on the newest-first shelves. A recipe
     gets all of its tags or none, and one refused holds up no other. One that has them all is 'added' whatever its
-    revision, with nothing written: the answer to an earlier try may have been lost. One transaction, its derived rows
+    revision, with nothing written: the answer to an earlier try may have been lost. One library write, its derived rows
     rebuilt once at the end.
     """
-    written = False
     done: list[AdditionStatus] = []
-    with db.transaction(conn):
+    with library_writes.library_write(conn) as write:
+        write.no_rows()  # until a recipe gets its tags
         for recipe_id, revision, tag_ids in additions:
             row = conn.execute('SELECT revision FROM recipe WHERE id = ?', (recipe_id,)).fetchone()
             wanted = set(tag_ids)
@@ -239,10 +247,8 @@ def add_type_tags(conn: sqlite3.Connection, additions: Sequence[TagAddition]) ->
                 )
                 conn.execute('UPDATE recipe SET revision = revision + 1 WHERE id = ?', (recipe_id,))
                 variant_review.recheck_variants(conn, recipe_id)  # as any save of a base does
+                write.recipes(recipe_id)
                 done.append('added')
-                written = True
-        if written:
-            resolved.rebuild_all(conn)
     return done
 
 
@@ -309,14 +315,14 @@ def delete_recipe(conn: sqlite3.Connection, recipe_id: str, *, expected_fingerpr
     its step photos and its import original, for the caller to delete once this has committed. DeletionChangedError
     if it would not delete what `expected_fingerprint` was read for (`deletion`).
     """
-    with db.transaction(conn):
+    with library_writes.library_write(conn) as write:
+        write.recipes(recipe_id)
         gone = deletion(conn, recipe_id)
         if gone.refusal is not None:
             raise InUseError(gone.refusal)
         if expected_fingerprint not in (None, gone.fingerprint):
             raise DeletionChangedError('the recipe, or what would be deleted with it, has changed since it was read')
         conn.execute('DELETE FROM recipe WHERE id = ?', (recipe_id,))
-        resolved.rebuild_all(conn)
         return [*([] if gone.photo is None else [gone.photo]), *gone.step_photos, *gone.originals]
 
 
@@ -377,18 +383,19 @@ def _with_multiples_normalised(conn: sqlite3.Connection, recipe: Recipe) -> Reci
 def restore_recipes(
     conn: sqlite3.Connection, recipes: Sequence[Recipe], *, step_photo_created: Mapping[str, str] | None = None
 ) -> None:
-    """Store recipes from an export with their ids, timestamps, photo paths and step photos, as one transaction.
+    """Store recipes from an export with their ids, timestamps, photo paths and step photos, as one library write.
 
     Every recipe row goes in first, so a line can name any of them as a sub-recipe; then each recipe's lines,
     steps, step inputs and tags are written as a save writes them, sub-recipe multiples stored as 'x' and
     normalised quantities worked out again from the catalogue. The caller has checked each recipe as a save
     does (`validate_recipe`) and the references and cycles across the whole export. Lines are stored without
     their sub-recipe variant, which need not exist yet: `restore_line_variants` sets them once the variants
-    do. Resolved rows are not rebuilt. `step_photo_created` gives step photos' timestamps by id; one not in it is
-    stamped now.
+    do. Every resolved row is rebuilt at the end of the outermost library write. `step_photo_created` gives step
+    photos' timestamps by id; one not in it is stamped now.
     """
     created = step_photo_created or {}
-    with db.transaction(conn):
+    with library_writes.library_write(conn) as write:
+        write.everything()
         columns = ', '.join(_WRITABLE)
         conn.executemany(
             f'INSERT INTO recipe (id, {columns}, photo, created_at, updated_at, revision) '
@@ -422,15 +429,17 @@ def restore_recipes(
 
 def restore_line_variants(conn: sqlite3.Connection, recipes: Iterable[Recipe]) -> None:
     """Set the sub-recipe variant of each restored line that has one; call it once the variants are stored."""
-    conn.executemany(
-        'UPDATE ingredient_line SET sub_recipe_variant_id = ? WHERE id = ?',
-        [
-            (line.sub_recipe_variant_id, line.id)
-            for recipe in recipes
-            for line in recipe.lines
-            if line.sub_recipe_variant_id is not None
-        ],
-    )
+    with library_writes.library_write(conn) as write:
+        write.everything()
+        conn.executemany(
+            'UPDATE ingredient_line SET sub_recipe_variant_id = ? WHERE id = ?',
+            [
+                (line.sub_recipe_variant_id, line.id)
+                for recipe in recipes
+                for line in recipe.lines
+                if line.sub_recipe_variant_id is not None
+            ],
+        )
 
 
 # ---- writing ----

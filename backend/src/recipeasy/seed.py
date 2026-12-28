@@ -26,6 +26,7 @@ from recipeasy.api.catalogue import IngredientIn
 from recipeasy.api.recipe_requests import RecipeIn
 from recipeasy.config import Settings
 from recipeasy.repositories import catalogue as catalogue_repo
+from recipeasy.repositories import library_writes
 from recipeasy.repositories import recipe_photos as photos_repo
 from recipeasy.repositories import recipes as recipes_repo
 from recipeasy.seed_data import INGREDIENTS, RECIPES, RecipeSpec
@@ -83,7 +84,9 @@ def seed(data_dir: Path) -> list[str]:
     conn = db.open_database(data_dir)
     saved: list[str] = []
     try:
-        with db.transaction(conn):
+        # One library write: the resolved rows are built once, at the end, for every recipe it stores.
+        with library_writes.library_write(conn) as write:
+            write.no_rows()  # its own writes are photos; the saves inside say what they change
             # Checked inside the write transaction, so nothing can add a recipe between check and write.
             count = conn.execute('SELECT count(*) FROM recipe').fetchone()[0]
             if count:
