@@ -139,7 +139,8 @@ npm ci                       # install
 npm run dev                  # serve on http://127.0.0.1:5173, proxying /api to :8000
 npm test                     # Vitest
 npm run test:coverage        # Vitest with line coverage (the web job's summary shows it per folder)
-npm run lint && npm run typecheck && npm run format:check
+npm run lint && npm run typecheck && npm run format:check   # lint = oxlint, then stylelint
+npm run lint:css             # stylelint alone, over src/**/*.css
 npm run build                # static build in web/dist/
 npm run api                  # regenerate openapi.json + the typed client from the backend
 # from the repo root:
@@ -151,7 +152,7 @@ uv run --project backend --group e2e pytest e2e   # own backends on free ports w
 
 CI (`.github/workflows/ci.yml`) runs `test` (every pre-commit hook except the two data/secret ones, pyright, then
 pytest, the integration flows included), `secrets` (gitleaks over the PR's
-commits, plus the `forbid-private-data` check over every tracked file), `web` (format, lint,
+commits, plus the `forbid-private-data` check over every tracked file), `web` (format, lint (oxlint and stylelint),
 typecheck, Vitest, build, and a check that the generated API client matches the backend) and `e2e` (builds the web
 app, installs Chromium, runs `e2e/`) on every PR, and on `main` only when dependencies change. Beside them run
 `update-scripts` (both update scripts, on Linux and Windows) and `test (windows)` (pyright as Windows, then the backend
@@ -166,6 +167,8 @@ passes. A new CI job is not protected until its check name is added to the rules
   names its rule and says why beside it.
 - TypeScript: strict, Prettier (single quotes, width 100), oxlint with the React hooks rules and
   jsx-a11y's recommended set as errors (a rule disabled on a line says why).
+- CSS: stylelint (`web/stylelint.config.mjs`): stylelint-config-recommended plus no raw colours outside the
+  tokens in `base.css` (`color-no-hex`, `color-named`), so a screen uses `var(--token)`. A disable comment says why.
 - Comment the *why*; give public functions a one-line docstring.
 - Prefer plain SQL/SQLite features (FTS5, JSON) over adding infrastructure.
 - Commit messages: imperative summary line; body says why. Commits and PR bodies end with the
