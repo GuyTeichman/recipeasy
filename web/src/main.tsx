@@ -1,7 +1,8 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { createBrowserRouter, RouterProvider } from 'react-router';
+import { createBrowserRouter } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
 import { registerSW } from 'virtual:pwa-register';
 import { getSession } from './api/generated/recipeasy';
 import { handleSessionChanges } from './auth/device';
@@ -45,6 +46,9 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator && 'caches' in window) 
 
 const queryClient = createQueryClient();
 refetchOnReconnect(queryClient);
+// The RouterProvider from react-router/dom: only it honours a navigation's `flushSync`, which the
+// shopping list relies on to remember a change before the next keypress (the plain one renders
+// every navigation as a transition, and a quick second Remove was undone).
 const router = createBrowserRouter(routes);
 
 // Signing in or out, here or by the server's say-so (a 401), clears what the device holds of the
