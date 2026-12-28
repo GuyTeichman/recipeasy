@@ -42,6 +42,7 @@ from recipeasy.domain.recipe import (
     validate_recipe,
     validate_yields,
 )
+from recipeasy.domain.scaling import is_weight_unit
 from recipeasy.domain.variant import Variant
 from recipeasy.repositories import catalogue, patch_uses, tags
 from recipeasy.repositories.sub_recipe_amounts import check_sub_recipe_amount, check_sub_recipe_amounts, extra_yields_of
@@ -158,14 +159,34 @@ def check_variants_keep_their_yields(conn: sqlite3.Connection, recipe: Recipe) -
             continue
         if not sets_own_yields(operations):
             continue
-        meta = own_yields(operations)
+        resolved = replace(recipe, **own_yields(operations))
         try:
-            validate_yields(replace(recipe, **meta), before=replace(before, **meta))
+            validate_yields(resolved, before=replace(before, **own_yields(operations)))
         except InvalidFieldError as error:
-            raise InUseError(
-                f'variant {row["name"]!r} of {recipe.title!r} has yields of its own that this edit would break: '
-                f'{error.message}. Change the variant first'
-            ) from None
+            raise InUseError(_breaks_variant(f'variant {row["name"]!r} of {recipe.title!r}', resolved, error)) from None
+
+
+def _breaks_variant(variant: str, resolved: Recipe, error: InvalidFieldError) -> str:
+    """Why a base edit would break a variant's own yields, said of the variant: `resolved` is it on the edited base."""
+    change = 'Change the variant first, or leave this recipe as it was'
+    if error.loc == ('extra_yields',):
+        return (
+            f'{variant} gives extra yields of its own beside the main yield it keeps from this recipe, which this edit '
+            f'takes away. {change}'
+        )
+    if len(error.loc) == 3 and error.loc[0] == 'extra_yields' and isinstance(error.loc[1], int):
+        extra = resolved.extra_yields[error.loc[1]]
+        said = f'{extra.quantity:g} {extra.unit}'
+        if resolved.measured_weight_g is not None and is_weight_unit(extra.unit):
+            return (
+                f'{variant} has its own extra yield of {said}, a weight, and an amount by weight would be taken from '
+                f'the measured weight this edit gives it instead. {change}'
+            )
+        return (
+            f"{variant} has its own extra yield of {said}, which this edit's yield measures too, so an amount in "
+            f'it could be taken from either. {change}'
+        )
+    return f'{variant} has yields of its own that this edit would break ({error.message}). {change}'
 
 
 def _base_yields(conn: sqlite3.Connection, recipe_id: str) -> Recipe:
