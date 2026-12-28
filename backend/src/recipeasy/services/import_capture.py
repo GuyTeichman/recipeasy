@@ -10,6 +10,7 @@ import io
 import logging
 import sqlite3
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, BinaryIO, NotRequired, TypedDict, Unpack
 
@@ -104,17 +105,35 @@ def capture_url(
     except imports.OriginalError as exc:
         raise CaptureError(str(exc)) from exc
     job_id = _store(conn, data_dir, original, source_kind='url', source_url=url, final_url=page.url)
-    _extract_page(conn, job_id, page)
+    # Read once, as stored: the charset kept is the one the review reads the original with again (#311).
+    document, article = _read_page(job_id, original.data, original.charset, page.url)
+    _extract_page(conn, job_id, page.url, document, article)
     if fetch_image is not None:
         job = imports_repo.get_job(conn, job_id)
-        dish, of_steps = _photo_urls(job, page)
+        dish, of_steps = _photo_urls(job, page.url, document, article)
         if dish is not None:
             _suggest_page_photo(conn, data_dir, job_id, dish, fetch_image)
         _suggest_step_photos(conn, data_dir, job, of_steps, fetch_image)
     return job_id
 
 
-def _photo_urls(job: ImportJob, page: FetchedPage) -> tuple[str | None, list[tuple[int, str]]]:
+def _read_page(job_id: str, body: bytes, charset: str | None, url: str) -> tuple[str | None, Article | None]:
+    """The page decoded, and its article (#310, #311); None for what could not be read (untrusted input)."""
+    try:
+        document = schema_org.decode_page(body, charset)
+    except Exception:  # noqa: BLE001 - untrusted input; the stored original is still worth reviewing by hand
+        log.exception('import %s: decoding the page failed', job_id)
+        return None, None
+    try:
+        return document, read_article(document, url)
+    except Exception:  # noqa: BLE001 - its photos and introduction are only offered: never a reason to fail
+        log.warning('import %s: reading the article failed', job_id, exc_info=True)
+        return document, None
+
+
+def _photo_urls(
+    job: ImportJob, url: str, document: str | None, article: Article | None
+) -> tuple[str | None, list[tuple[int, str]]]:
     """The photos to offer for a page just captured: the dish's, and the steps' as (step index, address).
 
     The dish's is the one the draft names (#220), else the page's own (#433), which is not written into the draft: that
@@ -124,13 +143,13 @@ def _photo_urls(job: ImportJob, page: FetchedPage) -> tuple[str | None, list[tup
     draft = job.draft or {}
     dish: str | None = draft.get('image_url')
     of_steps: list[tuple[int, str]] = []
+    if document is None or article is None:
+        return dish, of_steps
     try:
-        document = schema_org.decode_page(page.body, page.charset)
-        article = read_article(document, page.url)
-        of_steps = _step_photo_urls(document, page.url, article, [step['text'] for step in draft.get('steps', [])])
+        of_steps = _step_photo_urls(document, url, article, [step['text'] for step in draft.get('steps', [])])
         if dish is None:
-            dish = page_photo(document, page.url, article, {url for _, url in of_steps})
-            of_steps = [(step, url) for step, url in of_steps if url != dish]
+            dish = page_photo(document, url, article, {photo for _, photo in of_steps})
+            of_steps = [(step, photo) for step, photo in of_steps if photo != dish]
     except Exception:  # untrusted input, and the job is stored
         log.warning('import %s: looking for the page photos failed', job.id, exc_info=True)
     return dish, of_steps
@@ -278,14 +297,21 @@ def _insert(
     return job_id
 
 
-def _extract_page(conn: sqlite3.Connection, job_id: str, page: FetchedPage) -> None:
+def _extract_page(
+    conn: sqlite3.Connection, job_id: str, url: str, document: str | None, article: Article | None
+) -> None:
     """Draft the page's schema.org Recipe data into the job, else its readable text (#41, #173); else record why.
 
     A page with neither keeps no draft, for model extraction (#45) or the cook to fill in by hand. The extractors
-    are pure and bounded; should one still fail, the job keeps no draft rather than the capture failing.
+    are pure and bounded; should one still fail, the job keeps no draft rather than the capture failing. Its
+    article's introduction is the description when the draft has none (#311).
     """
+    if document is None:
+        imports_repo.attach_problem(conn, job_id, NO_RECIPE_DATA_READ)
+        return
+    introduction = None if article is None else article.introduction
     try:
-        draft = schema_org.page_draft(page.body, page.charset, page.url)
+        draft = schema_org.document_draft(document, url)
     except Exception:  # noqa: BLE001 - untrusted input; the stored original is still worth reviewing by hand
         log.exception('import %s: reading the schema.org data failed', job_id)
         imports_repo.attach_problem(conn, job_id, NO_RECIPE_DATA_READ)
@@ -293,28 +319,24 @@ def _extract_page(conn: sqlite3.Connection, job_id: str, page: FetchedPage) -> N
     if draft is None:
         log.info('import %s: no schema.org Recipe data; reading its text', job_id)
         try:
-            document = schema_org.decode_page(page.body, page.charset)
             text, title = page_text(document), page_heading(document)
         except Exception:  # noqa: BLE001 - untrusted input; the stored original is still worth reviewing by hand
             log.exception('import %s: reading the page text failed', job_id)
             imports_repo.attach_problem(conn, job_id, NO_RECIPE_TEXT_READ)
             return
-        introduction = _page_introduction(job_id, page.body, page.charset, page.url)
         _extract_text(
             conn,
             job_id,
             text,
             title=title,
-            source=page.url,
+            source=url,
             no_draft=NO_RECIPE_DATA,
             page=True,
             introduction=introduction,
         )
         return
     log.info('import %s: schema.org Recipe with %d lines, %d steps', job_id, len(draft['lines']), len(draft['steps']))
-    attach_draft(
-        conn, job_id, _with_introduction(job_id, draft, _page_introduction(job_id, page.body, page.charset, page.url))
-    )
+    attach_draft(conn, job_id, _with_introduction(job_id, draft, introduction))
 
 
 def _extract_text(
@@ -348,27 +370,43 @@ def _extract_text(
         imports_repo.note_problem(conn, job_id, _unused_note(found.unused))
 
 
-def article_introduction(job: ImportJob, data_dir: Path) -> str | None:
-    """The introduction of an imported page's article (#311), read again from its stored original: plain text,
-    cleaned, at most 3,000 characters. None for an original that is no page, or a page with none.
+@dataclass(frozen=True)
+class DescriptionChoice:
+    """What an imported page offers as the recipe's description (#311): its article's introduction, and its recipe
+    data's own description, each as capture reads it; None where the page has none."""
 
-    Raises `FileNotFoundError` if the original is gone.
+    introduction: str | None
+    description: str | None
+
+
+def description_choice(job: ImportJob, data_dir: Path) -> DescriptionChoice:
+    """The introduction of an imported page's article and its recipe data's own description, read again from its
+    stored original as capture read them (the same charset, the same cleaning). Both None for an original that is
+    no page. Raises `FileNotFoundError` if the original is gone.
     """
     if job.media_type not in imports.PAGE_MEDIA_TYPES:
-        return None
+        return DescriptionChoice(None, None)
     path = imports.locate(data_dir, job.original_path)
     if path is None:
         raise FileNotFoundError(job.original_path)
-    return _page_introduction(job.id, path.read_bytes(), job.charset, job.final_url or job.source_url or '')
+    url = job.final_url or job.source_url or ''
+    document, article = _read_page(job.id, path.read_bytes(), job.charset, url)
+    if document is None:
+        return DescriptionChoice(None, None)
+    return DescriptionChoice(
+        None if article is None else article.introduction, _data_description(job.id, document, url)
+    )
 
 
-def _page_introduction(job_id: str, body: bytes, charset: str | None, url: str) -> str | None:
-    """The page's article introduction (#311); None if it has none, or reading it fails (untrusted input)."""
+def _data_description(job_id: str, document: str, url: str) -> str | None:
+    """The description the page's recipe data gives, cleaned as its stored draft's is; None if it gives none."""
     try:
-        return read_article(schema_org.decode_page(body, charset), url).introduction
-    except Exception:  # noqa: BLE001 - an introduction is only offered: never a reason to fail the import
-        log.warning('import %s: reading the article introduction failed', job_id, exc_info=True)
+        draft = schema_org.document_draft(document, url)
+        description = None if draft is None else draft_schema.validate_draft(draft)['description']
+    except Exception:  # noqa: BLE001 - untrusted input, and only offered: no way back is no reason to fail
+        log.warning('import %s: reading the recipe data description failed', job_id, exc_info=True)
         return None
+    return description if description and description.strip() else None
 
 
 def _with_introduction(job_id: str, draft: dict[str, Any], introduction: str | None) -> dict[str, Any]:

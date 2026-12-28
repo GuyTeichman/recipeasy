@@ -185,11 +185,14 @@ export interface AddTag {
 }
 
 /**
- * What an imported page's article says before its recipe (#311), offered as the recipe's description.
+ * What an imported page offers as the recipe's description (#311): its article's introduction, and the recipe
+ * data's own description to go back to.
  */
 export interface ArticleIntroductionOut {
   /** The article's introduction as plain text, its paragraphs parted by a blank line; never applied by itself. Null for an original that is no page, or a page with none */
   introduction: string | null;
+  /** The page's recipe data's own description, as the import first read it, whatever the draft holds now. Null for an original that is no page, or recipe data with none */
+  description: string | null;
 }
 
 /**

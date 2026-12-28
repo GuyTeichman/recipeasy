@@ -1109,7 +1109,7 @@ def test_an_extractor_failure_keeps_the_job_with_the_reason(app, client, monkeyp
     def broken(*args, **kwargs):
         raise RuntimeError('a bug, not the page')
 
-    monkeypatch.setattr(import_capture.schema_org, 'page_draft', broken)
+    monkeypatch.setattr(import_capture.schema_org, 'document_draft', broken)
     response = client.post('/api/imports/url', json={'url': 'http://example.com/r'})
     assert response.status_code == 201
     job = response.json()

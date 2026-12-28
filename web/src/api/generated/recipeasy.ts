@@ -11010,10 +11010,10 @@ export const getGetImportIntroductionUrl = (jobId: string) => {
 };
 
 /**
- * Read the introduction of an imported page's article, from its stored original; 404 if the original is gone.
+ * Read an imported page's article introduction and its recipe data's description from its stored original; 404
+ * if the original is gone.
  *
- * Read again on each request, never stored: the draft keeps the recipe data's own description, and the review
- * offers this one beside it.
+ * Read again on each request, never stored, so the review can offer either whatever the saved draft holds.
  * @summary Get Import Introduction
  */
 export const getImportIntroduction = async (
@@ -11070,10 +11070,10 @@ export type GetImportIntroductionQueryResult = NonNullable<
 export type GetImportIntroductionQueryError = ErrorType<ErrorMessage | HTTPValidationError>;
 
 /**
- * Read the introduction of an imported page's article, from its stored original; 404 if the original is gone.
+ * Read an imported page's article introduction and its recipe data's description from its stored original; 404
+ * if the original is gone.
  *
- * Read again on each request, never stored: the draft keeps the recipe data's own description, and the review
- * offers this one beside it.
+ * Read again on each request, never stored, so the review can offer either whatever the saved draft holds.
  * @summary Get Import Introduction
  */
 export function useGetImportIntroduction<
@@ -11100,10 +11100,10 @@ export function useGetImportIntroduction<
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportIntroduction>>, TError>;
 };
 /**
- * Read the introduction of an imported page's article, from its stored original; 404 if the original is gone.
+ * Read an imported page's article introduction and its recipe data's description from its stored original; 404
+ * if the original is gone.
  *
- * Read again on each request, never stored: the draft keeps the recipe data's own description, and the review
- * offers this one beside it.
+ * Read again on each request, never stored, so the review can offer either whatever the saved draft holds.
  * @summary Get Import Introduction
  */
 export function useGetImportIntroduction<
@@ -11130,10 +11130,10 @@ export function useGetImportIntroduction<
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportIntroduction>>, TError>;
 };
 /**
- * Read the introduction of an imported page's article, from its stored original; 404 if the original is gone.
+ * Read an imported page's article introduction and its recipe data's description from its stored original; 404
+ * if the original is gone.
  *
- * Read again on each request, never stored: the draft keeps the recipe data's own description, and the review
- * offers this one beside it.
+ * Read again on each request, never stored, so the review can offer either whatever the saved draft holds.
  * @summary Get Import Introduction
  */
 export function useGetImportIntroduction<
@@ -11152,10 +11152,10 @@ export function useGetImportIntroduction<
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportIntroduction>>, TError>;
 };
 /**
- * Read the introduction of an imported page's article, from its stored original; 404 if the original is gone.
+ * Read an imported page's article introduction and its recipe data's description from its stored original; 404
+ * if the original is gone.
  *
- * Read again on each request, never stored: the draft keeps the recipe data's own description, and the review
- * offers this one beside it.
+ * Read again on each request, never stored, so the review can offer either whatever the saved draft holds.
  * @summary Get Import Introduction
  */
 export function useGetImportIntroduction<

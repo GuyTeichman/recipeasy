@@ -83,10 +83,15 @@ def import_page(app, client, body: bytes) -> dict:
     return response.json()
 
 
-def introduction(client, job_id: str) -> str | None:
+def choice(client, job_id: str) -> dict:
+    """What the review is offered: the introduction, and the recipe data's own description to go back to."""
     response = client.get(f'/api/imports/{job_id}/introduction')
     assert response.status_code == 200, response.text
-    return response.json()['introduction']
+    return response.json()
+
+
+def introduction(client, job_id: str) -> str | None:
+    return choice(client, job_id)['introduction']
 
 
 def test_the_recipe_data_s_description_is_kept_and_the_introduction_offered(app, client):
@@ -95,7 +100,23 @@ def test_the_recipe_data_s_description_is_kept_and_the_introduction_offered(app,
     assert job['draft']['description'] == 'A quick lemon loaf.'
     assert 'description' not in job['draft']['confidence']
     # The byline and the newsletter prompt are left out; the two paragraphs are parted by a blank line.
-    assert introduction(client, job['id']) == INTRO
+    assert choice(client, job['id']) == {'introduction': INTRO, 'description': 'A quick lemon loaf.'}
+
+
+def test_the_data_s_description_is_offered_back_whatever_the_saved_draft_holds(app, client):
+    job = import_page(app, client, page())
+    # The cook used the introduction and saved the draft: the draft no longer holds the data's words.
+    saved = client.put(f'/api/imports/{job["id"]}/draft', json=job['draft'] | {'description': INTRO})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()['draft']['description'] == INTRO
+    # Read again from the original, they are still there to go back to.
+    assert choice(client, job['id']) == {'introduction': INTRO, 'description': 'A quick lemon loaf.'}
+
+
+def test_the_data_s_description_is_cleaned_as_the_draft_s(app, client):
+    job = import_page(app, client, page(description='A quick <b>lemon</b> loaf\u202e for tea.'))
+    assert job['draft']['description'] == 'A quick lemon loaf for tea.'
+    assert choice(client, job['id'])['description'] == 'A quick lemon loaf for tea.'
 
 
 def test_with_no_description_in_the_data_the_introduction_is_filled_in_as_unsure(app, client):
@@ -103,7 +124,8 @@ def test_with_no_description_in_the_data_the_introduction_is_filled_in_as_unsure
     assert job['draft']['description'] == INTRO
     # Medium, not low: unsure, for the cook to check, but read, so it does not stand in the way of saving.
     assert job['draft']['confidence']['description'] == 'medium'
-    assert introduction(client, job['id']) == INTRO
+    # Nothing to go back to.
+    assert choice(client, job['id']) == {'introduction': INTRO, 'description': None}
 
 
 def test_a_blank_description_in_the_data_is_no_description(app, client):
@@ -115,6 +137,7 @@ def test_a_page_read_from_its_text_has_the_introduction_filled_in(app, client):
     job = import_page(app, client, page(data=False))
     assert job['draft']['title'] == 'Invented lemon loaf'
     assert (job['draft']['description'], job['draft']['confidence']['description']) == (INTRO, 'medium')
+    assert choice(client, job['id']) == {'introduction': INTRO, 'description': None}
 
 
 def test_a_page_with_no_introduction_offers_none_and_fills_in_nothing(app, client):
@@ -141,7 +164,7 @@ def test_the_introduction_is_plain_text_never_the_page_s_markup(app, client):
 def test_typed_text_has_no_article_to_offer(client):
     response = client.post('/api/imports/text', json={'text': 'Invented toast\n\n1 slice bread\n\nToast it.'})
     assert response.status_code == 201, response.text
-    assert introduction(client, response.json()['id']) is None
+    assert choice(client, response.json()['id']) == {'introduction': None, 'description': None}
 
 
 def test_an_unknown_import_or_a_missing_original_has_no_introduction(app, client, data_dir):

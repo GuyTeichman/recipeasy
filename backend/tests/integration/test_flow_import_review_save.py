@@ -477,10 +477,16 @@ def test_the_article_introduction_used_in_review_is_the_description_saved_and_fo
     # The review starts from the recipe data's own description, as sure as ever, with the introduction offered.
     assert draft['description'] == 'An easy almond cake.'
     assert 'description' not in draft['confidence']
-    offered = get(client, f'/api/imports/{job["id"]}/introduction')['introduction']
-    assert offered == f'{INTRO_FIRST}\n\n{INTRO_SECOND}'
+    offered = get(client, f'/api/imports/{job["id"]}/introduction')
+    assert offered == {'introduction': f'{INTRO_FIRST}\n\n{INTRO_SECOND}', 'description': 'An easy almond cake.'}
+    offered = offered['introduction']
 
-    # The cook takes "Use the article's introduction", picks the flour, and saves.
+    # The cook takes it and saves the draft; reopened, the data's own description is still there to go back to.
+    put(client, f'/api/imports/{job["id"]}/draft', draft | {'description': offered})
+    assert get(client, f'/api/imports/{job["id"]}')['draft']['description'] == offered
+    assert get(client, f'/api/imports/{job["id"]}/introduction')['description'] == 'An easy almond cake.'
+
+    # The cook picks the flour, and saves.
     flour, eggs = draft['lines']
     body = review_body(
         draft, [form_line(flour, ingredient_id=FLOUR), form_line(eggs, ingredient_id=EGG)], description=offered
