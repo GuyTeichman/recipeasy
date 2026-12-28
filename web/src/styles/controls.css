@@ -59,6 +59,23 @@
   overflow-wrap: anywhere;
 }
 
+/* Its words take the room, and the link and Undo go under them on a narrow screen. */
+.add-notice.save-notice {
+  flex-wrap: wrap;
+}
+
+.add-notice p {
+  flex: 1 1 14rem;
+}
+
+/* A link and a button at a notice's end: "Open your list · Undo". */
+.notice-actions {
+  display: inline-flex;
+  flex: none;
+  gap: 0.25rem;
+  align-items: center;
+}
+
 .flags {
   margin: 0.25rem 0 0;
   padding: 0;
@@ -240,7 +257,8 @@
 .conflict-actions button,
 .draft-actions button,
 .account-form button,
-.model-reading button {
+.model-reading button,
+.original-pager button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -274,6 +292,7 @@
 .draft-actions button:disabled,
 .account-form button:disabled,
 .model-reading button:disabled,
+.original-pager button:disabled,
 .button-link:disabled,
 .file-input:disabled + label {
   cursor: default;

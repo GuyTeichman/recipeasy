@@ -1539,11 +1539,11 @@ def test_a_pdf_a_local_model_could_read_only_part_of_is_refused_unsent(client, l
 
 
 def test_a_pdf_of_right_to_left_text_is_refused_since_its_numbers_may_have_moved():
-    from recipeasy.services.model_extraction import _is_right_to_left
+    from recipeasy.services.model_extraction import is_right_to_left
 
-    assert _is_right_to_left(' גרם(280) כוסות קמח2')  # as a browser's PDF of "2 כוסות קמח (280 גרם)" gives it
-    assert not _is_right_to_left('Challah (חלה): 500 g strong flour, 7 g yeast, 2 eggs and 60 g honey, mixed.')
-    assert not _is_right_to_left('200')
+    assert is_right_to_left(' גרם(280) כוסות קמח2')  # as a browser's PDF of "2 כוסות קמח (280 גרם)" gives it
+    assert not is_right_to_left('Challah (חלה): 500 g strong flour, 7 g yeast, 2 eggs and 60 g honey, mixed.')
+    assert not is_right_to_left('200')
 
 
 def test_what_the_provider_says_of_its_reading_stands_beside_the_draft(client, local):

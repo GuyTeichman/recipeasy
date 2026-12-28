@@ -153,6 +153,29 @@ describe('an import with its variants', () => {
     });
   });
 
+  it('goes on to the New ingredients step when the server lists one needing details (#532)', async () => {
+    const calls = fakeApi(
+      routes({
+        [BATCH]: () => [201, { recipe: SAVED, variants: [] }],
+        'GET /api/recipes/r-sponge/ingredients-needing-details': () => [
+          200,
+          [{ id: 'i-cocoa', name: 'Cocoa powder' }],
+        ],
+      }),
+    );
+    const { router } = renderApp('/imports/j-base');
+    fireEvent.click(await screen.findByRole('checkbox', { name: LEMON }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save recipe and 1 variant' }));
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/imports/j-base/new-ingredients'),
+    );
+    // Asked of the recipe once saved with its variant, whose ingredients it lists too.
+    const order = calls.map((c) => `${c.method} ${c.path}`);
+    expect(order.indexOf('GET /api/recipes/r-sponge/ingredients-needing-details')).toBeGreaterThan(
+      order.indexOf(BATCH),
+    );
+  });
+
   it('asks which of two readings a guess is, and shows the answer', async () => {
     const guess = (certain: boolean, basis: 'category' | 'cook') =>
       lemonProposal({

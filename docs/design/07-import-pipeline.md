@@ -216,6 +216,20 @@ Every source is turned into the same draft format and nothing is saved until it 
   the server's, or the one this page last had from it while offline or when the server does not answer; the review is
   held meanwhile. It deletes nothing; "Discard import", apart at the top, deletes the import. ("Save draft" was named
   "Keep for later" before #485.)
+- **New ingredients (#532).** Once "Save recipe" (or a save with its variants) has saved the recipe, the review asks
+  the server which ingredients the recipe's lines and its variants' patches use that have no category and no recorded
+  flag (`GET /api/recipes/{id}/ingredients-needing-details`, in the order they are first used). The page cannot tell
+  by itself: a line's "Create" makes the ingredient at once. If any, the review goes on to an optional last step at
+  `/imports/{id}/new-ingredients`, a short card for each, category first: picking one fills in its flags as the
+  ingredient form does (#233), the commonest allergens (gluten, dairy, egg) and every flag filled in yes shown, the
+  rest folded with a count of how many are filled in. Each card is saved by the ingredient page's own full `PUT` and
+  form rules (animal-derived filled in or refused alike), which works the recipe's diet tags out again (#366): the
+  ingredient is asked for again first and only the card's category and flags put onto it, so a change made elsewhere
+  meanwhile is kept, and one given a category or a flag elsewhere meanwhile is left as it is ("Already filled in
+  elsewhere"). A card refused keeps its error and the others stay saved. The list is always the server's answer of
+  the moment, never a cached one, and the save waits at most 5 seconds for it before opening the recipe. "Skip, open the recipe" loses nothing, and the step says that
+  left empty, the recipe's diet tags read "unknown" (rule 7). With none to list, or no answer, the save opens the
+  recipe as before; the saved import's page offers the step again while any still needs details.
 - **A photo while reviewing (#220).** The cook can add, replace or remove the recipe's photo on the review screen,
   before the recipe exists (`PUT`/`GET`/`DELETE /api/imports/{id}/photo`). It goes through the recipe photo pipeline
   unchanged (`photos.prepare` and `photos.save`: the size and pixel limits, upright, at most 2048 px, sRGB, metadata
@@ -325,7 +339,19 @@ Every source is turned into the same draft format and nothing is saved until it 
 - **Serving an original** always sends `X-Content-Type-Options: nosniff`. A page goes out as `text/plain` (with its
   declared charset, if that is a plain token), never as HTML, so it cannot run script on the app's origin; images and
   PDFs go out as their own type. Readable page text for the review comes from the extractor's HTML-to-text step (#41),
-  and the review screen shows the original as text or an image, never as raw HTML (#44).
+  and the review screen shows the original as text or an image, never as raw HTML (#44). A PDF is shown a page at a
+  time (#344), never in the browser's PDF viewer: a page with text as the text the PDF worker reads from it (the same
+  read as for a model on this PC, #442, cleaned like a draft's text), with "Page N" above it and the line being
+  reviewed marked; a scanned page as its picture, which the worker reads out (none whose declared size is over
+  40 MP) and the server decodes and re-encodes as a photo upload, under the photo pipeline's own limits on what it
+  decodes (120 MP for a JPEG, 40 MP for a PNG or WebP; at most 2048 px a side, metadata stripped). Anything that is
+  not a plain JPEG, PNG or WebP once read out, or is over a limit, is a 404; so is a scan the worker cannot decode
+  plainly (JBIG2, an unusual colour space), which the review says "could not be shown". The picture is served with
+  `nosniff`, a sandboxing CSP and `Cache-Control: private`. Both are read on demand (`GET /api/imports/{id}/pages`,
+  `…/pages/{n}/picture`): two reads at once (worker and decode), one past them waits 3 s and is then refused with 429
+  and `Retry-After`, and a page number no PDF has starts no worker. Nothing is stored, so an import from before this
+  shows its pages the same and the export and backup are unchanged. A text page is never drawn as a picture (no
+  renderer reads the file). "Download the PDF" stays.
 - **Model extraction (#45)** gets the document only as data, inside clear delimiters, with a fixed system prompt saying
   it is untrusted; its output is forced into a schema and validated before use; the model has no tools that act (no
   fetching, no database, no files); and nothing is saved without the cook's review. Details below.

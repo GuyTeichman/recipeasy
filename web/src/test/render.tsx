@@ -1,6 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render } from '@testing-library/react';
-import { createMemoryRouter, RouterProvider } from 'react-router';
+import { createMemoryRouter } from 'react-router';
+// The same RouterProvider as main.tsx, so a navigation's `flushSync` behaves as in the built app.
+import { RouterProvider } from 'react-router/dom';
 import { vi } from 'vitest';
 import { routes } from '../routes';
 

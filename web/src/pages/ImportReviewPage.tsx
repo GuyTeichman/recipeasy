@@ -7,6 +7,7 @@ import {
   getImport,
   useGetImport,
   useListIngredients,
+  useListIngredientsNeedingDetails,
   useListRecipes,
   useListUnits,
 } from '../api/generated/recipeasy';
@@ -14,6 +15,7 @@ import type { ImportJobOut, RecipeSummaryOut, UnitOut } from '../api/generated/r
 import { ImportReview } from '../import-review/ImportReview';
 import { ImportWithVariants } from '../import-review/ImportWithVariants';
 import { afterReading } from '../import-review/extract';
+import { newIngredientsPath } from '../import-review/needingDetails';
 import { useWaitingImports } from '../import-review/useWaitingImports';
 import { variantsOf } from '../import-review/variantProposal';
 import { takenNames } from '../recipe-form/names';
@@ -76,6 +78,11 @@ export function ImportReviewPage({ recipeOnly = false }: { recipeOnly?: boolean 
     if (was?.id === importId && was.at !== readAt) void afterReading(queryClient, importId);
   }, [importId, readAt, queryClient]);
   const ingredients = useListIngredients();
+  // Saved, and come back to (Back from its "New ingredients" step): the way to that step again (#532).
+  const savedAs = job.data?.status === 'saved' ? job.data.recipe_id : null;
+  const needing = useListIngredientsNeedingDetails(savedAs ?? '', {
+    query: { enabled: savedAs !== null },
+  });
   const units = useListUnits({ query: { staleTime: Infinity } });
   // Names a sub-recipe the cook picked before saving progress (#220); without the list, "Recipe".
   const recipes = useListRecipes();
@@ -136,6 +143,13 @@ export function ImportReviewPage({ recipeOnly = false }: { recipeOnly?: boolean 
           This import has been saved as a recipe.{' '}
           {job.data.recipe_id && <Link to={`/recipes/${job.data.recipe_id}`}>Open the recipe</Link>}
         </p>
+        {/* As the server says now: one cached by an earlier visit may be filled in since. */}
+        {needing.isFetchedAfterMount && !needing.isFetching && (needing.data?.length ?? 0) > 0 && (
+          <p>
+            Some of its ingredients have no category or diet flags yet, so its diet tags read
+            “unknown”. <Link to={newIngredientsPath(importId)}>Fill them in</Link>
+          </p>
+        )}
       </>
     );
   }

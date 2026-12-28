@@ -1,15 +1,18 @@
 import { type ReactNode, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import { scaleLabel } from '../recipe/format';
-import { type AddedCopy, addToList, isStillOn, loadChosen, undoAdd, useLists } from './lists';
+import { plural } from '../text';
+import { type AddedCopy, addToList, isStillOn, loadChosen, undoAdd, useMyList } from './lists';
 import { type Chosen, encodeChosen, MAX_CHOSEN } from './selection';
 
 /** What the last press did: a copy added (`again`: beside another of the recipe), or why nothing was. */
 type Outcome = (AddedCopy & { kind: 'added'; again: boolean }) | { kind: 'full' | 'undone' };
 
 /**
- * A recipe page's buttons, with "Add to list" first: it puts the recipe on the shopping list across
- * recipes, at the scale shown, and says so in place, with Undo (#390). It goes by the list as it is:
- * once the copy it added has gone from there, in this tab or another, there is nothing to undo.
+ * A recipe page's buttons, with "Add to list" first: it puts the recipe on my list, whatever list
+ * another tab shows (#472), at the scale shown, and says so in place, with how many recipes my list has
+ * now, a link to it and Undo (#390). It goes by my list as it is: once the copy it added has gone from
+ * there, in this tab or another, there is nothing to undo.
  */
 export function AddToList({
   recipe,
@@ -23,10 +26,10 @@ export function AddToList({
   /** The buttons after it. */
   children: ReactNode;
 }) {
-  const lists = useLists();
+  const mine = useMyList();
   const [last, setLast] = useState<Outcome | null>(null);
   const button = useRef<HTMLButtonElement>(null);
-  const outcome = last?.kind === 'added' && !isStillOn(last, lists) ? null : last;
+  const outcome = last?.kind === 'added' && !isStillOn(last, mine) ? null : last;
   const added = outcome?.kind === 'added' ? outcome : null;
   // Added just as it is shown: a second press, a double tap say, adds no second copy.
   const done = added !== null && encodeChosen(added.one) === encodeChosen(recipe);
@@ -51,11 +54,12 @@ export function AddToList({
     // Unscaled goes without saying, until the page shows another scale.
     const scaled =
       scale !== null ? `, scaled ${scaleLabel(scale, yieldUnit)}` : done ? '' : ', unscaled';
-    text = `Added to the shopping list${scaled}.${added.again ? ' It was on the list already, and both are added up.' : ''}`;
+    const count = plural(mine.chosen.length, 'recipe');
+    text = `Added to your list${scaled}, which now has ${count}.${added.again ? ' It was on the list already, and both are added up.' : ''}`;
   } else if (outcome?.kind === 'full') {
-    text = `Not added: a shopping list holds at most ${MAX_CHOSEN} recipes. Remove one from it to make room.`;
+    text = `Not added: your list holds at most ${MAX_CHOSEN} recipes. Remove one from it to make room.`;
   } else if (outcome?.kind === 'undone') {
-    text = 'Taken off the shopping list again.';
+    text = 'Taken off your list again.';
   }
   return (
     <>
@@ -77,9 +81,13 @@ export function AddToList({
         {/* Always there, so that a screen reader hears it change. */}
         <p role="status">{text}</p>
         {added !== null && (
-          <button type="button" className="text-button" onClick={() => undo(added)}>
-            Undo
-          </button>
+          <span className="notice-actions">
+            <Link to="/shopping-list">Open your list</Link>
+            <span aria-hidden="true">·</span>
+            <button type="button" className="text-button" onClick={() => undo(added)}>
+              Undo
+            </button>
+          </span>
         )}
       </div>
     </>

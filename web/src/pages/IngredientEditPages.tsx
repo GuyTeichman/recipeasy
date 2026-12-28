@@ -9,30 +9,18 @@ import {
   getGetIngredientQueryKey,
   getListIngredientsQueryKey,
   updateIngredient,
-  useGetDerivedTagGuide,
   useGetIngredient,
-  useListCategories,
 } from '../api/generated/recipeasy';
 import type { IngredientOut, IngredientReplace } from '../api/generated/recipeasy.schemas';
 import { draftFromIngredient, emptyIngredientDraft } from '../ingredient-form/draft';
 import { IngredientForm } from '../ingredient-form/IngredientForm';
+import { useFormLists } from '../ingredient-form/useFormLists';
 import { sentence } from '../recipe-form/draft';
 import { useUnsavedChangesWarning } from '../recipe-form/useUnsavedChangesWarning';
 
 /** What the edit page says when it opens after a create. */
 interface CreatedState {
   created: true;
-}
-
-/** The flag list and categories the form offers; both rarely change. */
-function useFormLists() {
-  const guide = useGetDerivedTagGuide({ query: { staleTime: Infinity } });
-  const categories = useListCategories({ query: { staleTime: 60_000 } });
-  return {
-    flags: guide.data?.flags,
-    flagsFailed: guide.isError,
-    categories: categories.data,
-  };
 }
 
 const allIngredients = (

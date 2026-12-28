@@ -275,6 +275,14 @@ def lookup_ingredient(conn: Connection, name: Annotated[str, Query(description='
     return IngredientOut.from_domain(found)
 
 
+@router.get(
+    '/recipes/{recipe_id}/ingredients-needing-details', dependencies=[Reader], tags=['ingredients'], responses=NOT_FOUND
+)
+def list_ingredients_needing_details(conn: Connection, recipe_id: str) -> list[IngredientOut]:
+    """The recipe's ingredients, its variants' included, with no category and no recorded flag, in order of use."""
+    return [IngredientOut.from_domain(i) for i in repo.ingredients_needing_details(conn, recipe_id)]
+
+
 @router.post('/ingredients', dependencies=[Owner], status_code=201, tags=['ingredients'], responses=CONFLICT)
 def create_ingredient(conn: Connection, body: IngredientIn) -> IngredientOut:
     """Add an ingredient; 409 if its name or an alias is already taken."""
