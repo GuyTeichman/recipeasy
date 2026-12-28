@@ -144,6 +144,18 @@ def test_a_lock_file_that_cannot_be_made_is_warned_of_and_not_in_the_way(tmp_pat
     assert str(tmp_path / 'data.lock') in caplog.text
 
 
+def test_a_folder_that_is_not_yours_is_named_with_the_way_out(tmp_path, monkeypatch, caplog):
+    # #562: the root-owned /mnt/ssd of an older Pi setup. The warning says what to do, not only what is wrong.
+    def refused(path):
+        raise PermissionError(13, 'Permission denied', str(path))
+
+    monkeypatch.setattr(instance_lock, '_open', refused)
+    with instance_lock.hold(tmp_path / 'data'):
+        pass
+    assert 'is not guarded against another Recipeasy on it' in caplog.text
+    assert f'Make {tmp_path.resolve()} yours to write to, and data.lock in it yours to read' in caplog.text
+
+
 def test_a_filesystem_that_cannot_lock_is_warned_of_not_taken_for_a_running_server(tmp_path, monkeypatch, caplog):
     # A network share without locks (ENOLCK): nobody holds it, so the run goes on, unguarded and saying so, at once.
     def no_locks(descriptor):
@@ -158,6 +170,7 @@ def test_a_filesystem_that_cannot_lock_is_warned_of_not_taken_for_a_running_serv
     assert time.monotonic() - started < 1
     assert 'No locks available' in caplog.text
     assert 'is not guarded against another Recipeasy on it' in caplog.text
+    assert 'yours to write to' not in caplog.text  # nothing the cook can change about the folder
 
 
 def test_a_command_line_tool_shows_the_warning_on_stderr(tmp_path, capsys):

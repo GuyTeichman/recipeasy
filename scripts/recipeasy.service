@@ -2,7 +2,7 @@
 #
 # A template: install it with your user, the checkout and the data dir (RECIPEASY_DATA_DIR in .env) filled in,
 # from the checkout's root:
-#   sed "s|@USER@|$USER|g; s|@REPO@|$PWD|g; s|@DATA@|/mnt/ssd/recipeasy-data|g" scripts/recipeasy.service \
+#   sed "s|@USER@|$USER|g; s|@REPO@|$PWD|g; s|@DATA@|/mnt/ssd/recipeasy/data|g" scripts/recipeasy.service \
 #     | sudo tee /etc/systemd/system/recipeasy.service
 #   sudo systemctl daemon-reload && sudo systemctl enable --now recipeasy
 #
