@@ -96,11 +96,12 @@
     "jsx-a11y/scope": "error",
     "jsx-a11y/tabindex-no-positive": "error",
     // Above: eslint-plugin-jsx-a11y's recommended set, options and all (#391). The plugin also turns
-    // on two rules that set leaves off, both wrong here:
+    // on two rules that set leaves off, one of them wrong here:
     // `role="status"` is the live region screen readers announce; an <output> is a form result and
     // not reliably announced.
     "jsx-a11y/prefer-tag-over-role": "off",
-    // It takes the flow chart's and the matrix table's plain cells for controls.
-    "jsx-a11y/control-has-associated-label": "off"
+    // Kept: an unnamed control is a real miss. Its false alarms (plain table cells) are disabled on
+    // their lines.
+    "jsx-a11y/control-has-associated-label": "error"
   }
 }

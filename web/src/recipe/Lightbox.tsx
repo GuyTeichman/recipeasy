@@ -1,5 +1,6 @@
 import { type RefObject, useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { useOutsideTap } from '../outsideTap';
 
 /**
  * One photo shown large over the page: a modal dialog that Escape, Close or a tap outside the photo
@@ -27,6 +28,7 @@ export function Lightbox({
   const captionId = useId();
   // The latest onClose, for the key listener set up once below.
   const closeLatest = useRef(onClose);
+  const outsideTap = useOutsideTap(onClose);
   useEffect(() => {
     closeLatest.current = onClose;
   });
@@ -57,14 +59,14 @@ export function Lightbox({
   }, [opener]);
 
   return createPortal(
-    // A tap outside the photo closes it, for a mouse or a finger; the keyboard has Escape and the
-    // Close button, so the backdrop needs no keys or role of its own.
+    // A tap outside the photo (pressed and let go there) closes it, for a mouse or a finger; the
+    // keyboard has Escape and the close button, so the backdrop needs no keys or role of its own.
     // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
     <div
       className="lightbox-backdrop"
       data-testid="lightbox-backdrop"
-      // A tap on the photo or its caption is not a tap outside.
-      onClick={(event) => event.target === event.currentTarget && onClose()}
+      onPointerDown={outsideTap.onPointerDown}
+      onClick={outsideTap.onClick}
     >
       <div
         role="dialog"

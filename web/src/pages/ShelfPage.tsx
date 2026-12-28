@@ -1,5 +1,6 @@
 import { Link, useParams, useSearchParams } from 'react-router';
 import { LoadError } from '../api/LoadError';
+import { isolated, listed } from '../text';
 import { useListAllVariants, useListRecipes, useListTags } from '../api/generated/recipeasy';
 import type { TagNodeOut } from '../api/generated/recipeasy.schemas';
 import { LuckyPick, ShelfRow, TagFilterBar } from '../shelves/ShelfParts';
@@ -13,6 +14,17 @@ import {
 } from '../shelves/shelves';
 
 const NO_TAGS: TagNodeOut[] = [];
+const NAMED = 3;
+
+/** "All recipes", "Recipes tagged Vegan and Quick", "Recipes tagged A, B, C and 2 more". */
+function recipesTagged(names: string[]): string {
+  if (names.length === 0) return 'All recipes';
+  const shown = names.map(isolated);
+  const more = names.length - NAMED;
+  return `Recipes tagged ${
+    more > 0 ? `${shown.slice(0, NAMED).join(', ')} and ${more} more` : listed(shown)
+  }`;
+}
 
 /**
  * A tag's page, opened from its shelf's title (#285): a sub-shelf for each tag directly under it
@@ -37,10 +49,11 @@ export function ShelfPage() {
     const shelf = shelves.find((s) => s.id === scope);
     return { name: shelf?.name ?? 'this shelf', pool: shelf?.entries ?? [] };
   });
-  const filtered = searchParams.getAll('tag');
-  const back = `/${filterQuery(filtered)}`;
-  // Named for where it goes (#391): the Recipes page keeps the filter carried here.
-  const backName = filtered.length > 0 ? 'Recipes with the chosen tags' : 'All recipes';
+  const back = `/${filterQuery(searchParams.getAll('tag'))}`;
+  // Named for where it goes (#391): the Recipes page, with the tags chosen here, as it reads them.
+  const backName = recipesTagged(
+    filter.chosen.flatMap((id) => allTags.find((t) => t.id === id)?.name ?? []),
+  );
 
   if (recipes.isPending || tagList.isPending) return <p role="status">Loading recipes…</p>;
   if (recipes.isError || tagList.isError) {

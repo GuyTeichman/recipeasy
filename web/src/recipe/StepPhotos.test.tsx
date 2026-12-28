@@ -83,9 +83,19 @@ describe('step photos in the recipe view', () => {
     expect(thumbnail).toHaveFocus();
 
     fireEvent.click(thumbnail);
+    fireEvent.pointerDown(screen.getByTestId('lightbox-backdrop'));
     fireEvent.click(screen.getByTestId('lightbox-backdrop'));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(thumbnail).toHaveFocus();
+  });
+
+  it('stays open after a drag from the photo out onto the backdrop', () => {
+    renderPhotos();
+    fireEvent.click(screen.getByRole('button', { name: /Enlarge photo 1/ }));
+    fireEvent.pointerDown(within(screen.getByRole('dialog')).getByRole('img'));
+    // The browser sends the click to what holds both ends: the backdrop.
+    fireEvent.click(screen.getByTestId('lightbox-backdrop'));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
   it('stays open when the photo itself is tapped', () => {

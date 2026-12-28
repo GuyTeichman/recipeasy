@@ -424,7 +424,7 @@ describe('import review page', () => {
     fakeApi(reviewRoutes());
     const { container } = renderApp('/imports/j1');
 
-    const original = await screen.findByLabelText('The original’s text');
+    const original = await screen.findByRole('region', { name: 'The original’s text' });
     expect(original).toHaveTextContent('<script>alert(1)</script> Bake until golden.');
     expect(container.querySelector('script')).toBeNull();
     expect(screen.getByDisplayValue('Bake <b>until</b> golden.')).toBeInTheDocument();

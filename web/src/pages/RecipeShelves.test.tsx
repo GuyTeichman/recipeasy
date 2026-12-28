@@ -574,10 +574,38 @@ describe('a shelf page', () => {
     expect(screen.getByRole('list', { name: 'Chosen tags' })).toHaveTextContent('French');
     // The way back keeps the filter, and says so (#391): it no longer leads to all the recipes.
     expect(screen.queryByRole('link', { name: 'All recipes' })).toBeNull();
-    expect(screen.getByRole('link', { name: 'Recipes with the chosen tags' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Recipes tagged French' })).toHaveAttribute(
       'href',
       '/?tag=french',
     );
+  });
+
+  it('names up to three chosen tags in its way back, then how many more (#391)', async () => {
+    serve();
+    renderApp('/shelves/frostings?tag=layer&tag=cheese&tag=french&tag=ganache&tag=sauces');
+    await screen.findByRole('heading', { level: 1, name: 'Frostings' });
+    expect(
+      screen.getByRole('link', {
+        name: 'Recipes tagged Layer cakes, Cheesecakes, French and 2 more',
+      }),
+    ).toHaveAttribute('href', '/?tag=layer&tag=cheese&tag=french&tag=ganache&tag=sauces');
+  });
+
+  it('names two chosen tags as a list', async () => {
+    serve();
+    renderApp('/shelves/cakes?tag=french&tag=layer');
+    await screen.findByRole('heading', { level: 1, name: 'Cakes' });
+    expect(
+      screen.getByRole('link', { name: 'Recipes tagged French and Layer cakes' }),
+    ).toHaveAttribute('href', '/?tag=french&tag=layer');
+  });
+
+  it('leads to all the recipes when the only chosen tag is unknown', async () => {
+    serve();
+    renderApp('/shelves/cakes?tag=gone');
+    await screen.findByRole('heading', { level: 1, name: 'Cakes' });
+    // The Recipes page ignores a tag nothing is under, as this page does.
+    expect(screen.getByRole('link', { name: 'All recipes' })).toHaveAttribute('href', '/?tag=gone');
   });
 
   it('says so for a tag that is gone', async () => {

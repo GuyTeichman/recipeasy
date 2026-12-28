@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { useOutsideTap } from './outsideTap';
 
 // Inputs too: the tag filter's boxes are in its sheet.
 const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), [tabindex="0"]';
@@ -28,6 +29,7 @@ export function Sheet({
   const sheet = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const closeLatest = useRef(onClose);
+  const outsideTap = useOutsideTap(onClose);
   useEffect(() => {
     closeLatest.current = onClose;
   });
@@ -75,13 +77,13 @@ export function Sheet({
     };
   }, []);
   return createPortal(
-    // A tap outside the sheet closes it, for a mouse or a finger; the keyboard has Escape and the
-    // close button, so the backdrop needs no keys or role of its own.
+    // A tap outside the sheet (pressed and let go there) closes it, for a mouse or a finger; the
+    // keyboard has Escape and the close button, so the backdrop needs no keys or role of its own.
     // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
     <div
       className="sheet-backdrop"
-      // A tap inside the sheet is not a tap outside.
-      onClick={(event) => event.target === event.currentTarget && onClose()}
+      onPointerDown={outsideTap.onPointerDown}
+      onClick={outsideTap.onClick}
     >
       <div
         ref={sheet}

@@ -97,6 +97,8 @@ export function FlowChart({
                   const slot = `${r}:${col}`;
                   if (covered.has(slot)) return null;
                   const cell = starts.get(slot);
+                  // An empty cell, no control: the rule takes a table cell for one.
+                  // oxlint-disable-next-line jsx-a11y/control-has-associated-label
                   if (cell === undefined) return <td key={col} className="flow-empty" />;
                   // Only the Steps header: every row a late step spans would be read out at length.
                   return <StepCell key={col} cell={cell} headers={stepsId} />;
@@ -223,6 +225,8 @@ function StepCell({ cell, headers }: { cell: FlowCell; headers: string }) {
   if (cell.kind === 'method') {
     // A sub-recipe with nothing to chart: its method as written, beside all its lines.
     return (
+      // A cell of text, no control: the rule takes a table cell for one.
+      // oxlint-disable-next-line jsx-a11y/control-has-associated-label
       <td rowSpan={cell.rowSpan} headers={headers} className={classes}>
         <div className="flow-cell">
           <span className="flow-step-number">
