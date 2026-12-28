@@ -152,7 +152,8 @@ error from an older version that names a setting is not shown while backups are 
   take no lock (SQLite's own locking covers them, and `recipeasy-user add` beside a running server is the first-run
   step), and `create_app` takes none, so tests and the e2e servers, each on its own temp data dir, are unaffected. A
   lock file that cannot be opened (the data dir's parent not writable) is logged and the server starts unguarded,
-  rather than stop a library that ran before the lock.
+  rather than stop a library that ran before the lock; so is one whose filesystem cannot lock (any error but "held"),
+  and the command-line tools print that warning on stderr.
 - A photo or original deleted while a backup copies the files is deleted only once the copy is done (the delete itself
   returns at once), so a snapshot never refers to a file deleted under it.
 - One-click export of all recipes to JSON, plus readable Markdown, so the data outlives the app. Import drafts and

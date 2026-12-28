@@ -1171,7 +1171,7 @@ def restore_main(argv: list[str] | None = None, *, now: Clock = utc_now) -> int:
     args = parser.parse_args(argv)
     try:
         # A server on the data dir would go on with its library changed or moved aside under it (#368).
-        with instance_lock.hold(args.data_dir):
+        with instance_lock.hold(args.data_dir, warn=instance_lock.to_stderr('recipeasy-restore')):
             result = restore(args.snapshot, args.data_dir, replace=args.replace, now=now)
     except instance_lock.DataDirInUse as exc:
         print(f'recipeasy-restore: Recipeasy is running on {exc.data_dir}; stop it first.', file=sys.stderr)

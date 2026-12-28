@@ -12,6 +12,8 @@ data/
 imports/
 *.before-restore-*/
 *.restoring-*/
+# The lock file a running server keeps beside the data dir (#368): empty, but it names a data dir's place
+data.lock
 # A backup folder's snapshots, finished or not, and its pointer to the newest
 [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z*/
 .tmp-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z*/

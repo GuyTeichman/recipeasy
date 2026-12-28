@@ -55,7 +55,10 @@ def import_main(argv: list[str] | None = None) -> int:
     data_dir = cli.data_dir_of(args.data_dir)
     try:
         # Beside a running server it would fill the library under it (#368); the app's own import runs in the server.
-        with args.file.open('rb') as file, instance_lock.hold(data_dir):
+        with (
+            args.file.open('rb') as file,
+            instance_lock.hold(data_dir, warn=instance_lock.to_stderr('recipeasy-import')),
+        ):
             data_dir.mkdir(parents=True, exist_ok=True)
             conn = db.open_database(data_dir)
             try:

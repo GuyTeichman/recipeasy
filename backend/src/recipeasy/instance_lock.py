@@ -13,10 +13,12 @@ safe beside a running server, and `recipeasy-user add` beside it is the first-ru
 the server that holds the lock.
 """
 
+import errno
 import logging
 import os
+import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -38,6 +40,11 @@ class DataDirInUse(Exception):
         self.data_dir = data_dir
 
 
+# What a lock already held fails with: EACCES from msvcrt.locking, EWOULDBLOCK (EAGAIN) from flock. Anything else
+# (ENOLCK on a network share, say) means the lock cannot be had there at all, not that someone holds it.
+_HELD_ERRNOS = frozenset({errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK})
+
+
 def lock_path(data_dir: Path | str) -> Path:
     """The lock file of `data_dir`: `<data dir>.lock`, beside it (the dir resolved, so any name for it agrees)."""
     resolved = Path(data_dir).resolve()
@@ -46,9 +53,10 @@ def lock_path(data_dir: Path | str) -> Path:
 
 
 @contextmanager
-def hold(data_dir: Path | str) -> Iterator[None]:
+def hold(data_dir: Path | str, *, warn: Callable[[str], None] | None = None) -> Iterator[None]:
     """Hold `data_dir`'s lock for the block, waiting up to WAIT_S for another holder to let go; DataDirInUse if it
-    does not. A lock file that cannot be opened at all is logged and the block runs unguarded, as before the lock."""
+    does not. Where the lock cannot be had at all, the block runs unguarded, as before the lock, once `warn` (the
+    log's warning when not given) has said so."""
     resolved = Path(data_dir).resolve()
     path = lock_path(resolved)
     try:
@@ -56,24 +64,26 @@ def hold(data_dir: Path | str) -> Iterator[None]:
     except OSError as exc:
         # The data dir's parent may not be the server's to write to (a root-owned mount point): refusing to start
         # there would stop a library that ran fine before the lock.
-        log.warning(
-            'The lock file %s cannot be opened (%s): %s is not guarded against a second Recipeasy or a restore.',
-            path,
-            exc,
-            resolved,
-        )
-        descriptor = None
-    if descriptor is None:
-        yield
-        return
-    try:
-        _take(descriptor, resolved)
+        descriptor, problem = None, exc
+    if descriptor is not None:
         try:
-            yield
-        finally:
-            locks.unlock_file(descriptor)
-    finally:
+            failure = _take(descriptor, resolved)
+        except BaseException:
+            os.close(descriptor)
+            raise
+        if failure is None:
+            try:
+                yield
+            finally:
+                locks.unlock_file(descriptor)
+                os.close(descriptor)
+            return
         os.close(descriptor)
+        problem = failure
+    (warn or log.warning)(
+        f'The lock file {path} cannot be used ({problem}): {resolved} is not guarded against another Recipeasy on it.'
+    )
+    yield
 
 
 def _open(path: Path) -> int:
@@ -86,13 +96,22 @@ def _open(path: Path) -> int:
         return os.open(path, os.O_RDONLY)
 
 
-def _take(descriptor: int, data_dir: Path) -> None:
+def _take(descriptor: int, data_dir: Path) -> OSError | None:
+    """Lock the open lock file, waiting up to WAIT_S; DataDirInUse if still held. The error, returned, when the
+    lock cannot be had there at all."""
     deadline = time.monotonic() + WAIT_S
     while True:
         try:
             locks.lock_file(descriptor)
-            return
-        except OSError:
+            return None
+        except OSError as exc:
+            if exc.errno not in _HELD_ERRNOS:
+                return exc
             if time.monotonic() >= deadline:
                 raise DataDirInUse(data_dir) from None
             time.sleep(_POLL_S)
+
+
+def to_stderr(prog: str) -> Callable[[str], None]:
+    """A `warn` for a command-line tool, which sets up no logging: the line on stderr, after the tool's name."""
+    return lambda message: print(f'{prog}: {message}', file=sys.stderr)

@@ -5,6 +5,7 @@ so the OS's own release on a crash is what is checked; a holder in this process 
 which the OS refuses the same way.
 """
 
+import errno
 import subprocess
 import sys
 import threading
@@ -13,7 +14,7 @@ import time
 import pytest
 import uvicorn
 
-from recipeasy import instance_lock, main
+from recipeasy import instance_lock, library_cli, locks, main
 from recipeasy.instance_lock import DataDirInUse
 
 HOLDER = """
@@ -96,7 +97,7 @@ def test_a_holder_still_there_after_the_wait_is_refused(tmp_path, monkeypatch):
         assert time.monotonic() - started >= 0.25
 
 
-def test_the_os_lets_go_when_the_holding_process_dies(tmp_path, no_wait):
+def test_the_os_lets_go_when_the_holding_process_dies(tmp_path, monkeypatch, no_wait):
     data_dir = tmp_path / 'data'
     holder = subprocess.Popen(
         [sys.executable, '-c', HOLDER, str(data_dir)], stdout=subprocess.PIPE, text=True, cwd=tmp_path
@@ -110,8 +111,12 @@ def test_the_os_lets_go_when_the_holding_process_dies(tmp_path, no_wait):
         holder.kill()  # a crash: no clean exit, no unlock of its own
         holder.wait(timeout=10)
         holder.stdout.close()
+    # Windows lets go of a killed process's lock a moment after it is reaped, so the take waits as the server does.
+    monkeypatch.setattr(instance_lock, 'WAIT_S', 5)
+    started = time.monotonic()
     with instance_lock.hold(data_dir):
         pass
+    assert time.monotonic() - started < 2
 
 
 def test_a_lock_file_that_cannot_be_written_is_still_a_lock(tmp_path, no_wait):
@@ -135,8 +140,34 @@ def test_a_lock_file_that_cannot_be_made_is_warned_of_and_not_in_the_way(tmp_pat
     with instance_lock.hold(tmp_path / 'data'):
         ran = True
     assert ran
-    assert 'not guarded' in caplog.text
+    assert 'is not guarded against another Recipeasy on it' in caplog.text
     assert str(tmp_path / 'data.lock') in caplog.text
+
+
+def test_a_filesystem_that_cannot_lock_is_warned_of_not_taken_for_a_running_server(tmp_path, monkeypatch, caplog):
+    # A network share without locks (ENOLCK): nobody holds it, so the run goes on, unguarded and saying so, at once.
+    def no_locks(descriptor):
+        raise OSError(errno.ENOLCK, 'No locks available')
+
+    monkeypatch.setattr(locks, 'lock_file', no_locks)
+    monkeypatch.setattr(instance_lock, 'WAIT_S', 5)
+    started = time.monotonic()
+    with instance_lock.hold(tmp_path / 'data'):
+        ran = True
+    assert ran
+    assert time.monotonic() - started < 1
+    assert 'No locks available' in caplog.text
+    assert 'is not guarded against another Recipeasy on it' in caplog.text
+
+
+def test_a_command_line_tool_shows_the_warning_on_stderr(tmp_path, capsys):
+    # The tools set up no logging, so a warning logged would be lost; recipeasy-import, here, says it itself.
+    (tmp_path / 'fresh.lock').mkdir()
+    (tmp_path / 'junk.zip').write_bytes(b'not a zip')
+    assert library_cli.import_main([str(tmp_path / 'junk.zip'), '--data-dir', str(tmp_path / 'fresh')]) == 1
+    err = capsys.readouterr().err
+    assert 'recipeasy-import: The lock file' in err
+    assert 'is not guarded against another Recipeasy on it' in err
 
 
 # ---- the server ----
