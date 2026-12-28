@@ -20,10 +20,14 @@ PC (the host) ──────────────────────
   `recipeasy-import` refuse the same way. The other tools (`recipeasy-user`, `-rebuild`, `-ingredients`, …) work
   beside a running server. The OS lets go when the process stops, a crash included, so the file left behind never
   blocks anything; leave it there. If the lock file can't be made or locked (the folder holding the data dir is not
-  yours to write to, as `/mnt/ssd` on the Pi, or a network share without locks), the server warns that the data dir
-  is not guarded and starts anyway. On a Pi set up before this, make the file once and give it to your user:
-  `sudo touch /mnt/ssd/recipeasy-data.lock && sudo chown $USER /mnt/ssd/recipeasy-data.lock` (the root-owned
-  `/mnt/ssd` is a problem for a restore too: #562).
+  yours to write to, or a network share without locks), the server warns that the data dir is not guarded and starts
+  anyway.
+- **The data dir sits in a folder of its own that you own**, such as `/mnt/ssd/recipeasy/data` on the Pi. Beside the
+  data dir go its lock file and, while it runs, a restore's copy, which is then renamed into place (a rename on one
+  drive is all or nothing). In a folder that isn't yours, as the bare `/mnt/ssd` mount point is root's, there is no
+  lock, and `recipeasy-restore` (so the way back from an update too) refuses with
+  `<folder> is not yours to write to` (#562). A Pi set up before this: see
+  [the data dir of an older Pi setup](#the-data-dir-of-an-older-pi-setup).
 - **Only the host can connect to it by default.** It listens on `127.0.0.1` over plain HTTP, so the host
   can always open it, with or without Tailscale.
 - **Tailscale gives the phone HTTPS.** The phone needs HTTPS for its offline copy, because browsers only
@@ -108,6 +112,11 @@ port and data dir, and updating the app never touches your work in progress.
    RECIPEASY_BACKUP_DIR=E:\recipeasy-backups
    ```
 
+   Not straight under `C:\` (`C:\recipeasy-data`): Windows lets you make folders there but not files, so the data
+   dir's [lock file](#how-it-fits-together) can't be made beside it, and the server warns at each start that it runs
+   unguarded. The root of another drive, as `D:\recipeasy-data`, is yours to write to as Windows sets it up; on
+   `C:` use a folder of its own, such as `C:\Recipeasy-data\data`.
+
    Only one running server may use a data dir. If your library is in your development checkout's
    `data/`, stop that server and move the folder to `RECIPEASY_DATA_DIR`. Or export it and import it
    into the new one, as the [README](../README.md#your-data-stays-out-of-this-repo) describes.
@@ -162,9 +171,15 @@ drive ([backup.md](backup.md#setting-it-up)).
    UUID=<ssd-uuid>  /mnt/ssd  ext4  defaults,noatime,nofail  0  2
    ```
 
-   Then `sudo mkdir -p /mnt/ssd && sudo mount -a && sudo mkdir /mnt/ssd/recipeasy-data && sudo chown $USER /mnt/ssd/recipeasy-data`.
-   Make the data dir's [lock file](#how-it-fits-together) beside it too, since `/mnt/ssd` is root's:
-   `sudo touch /mnt/ssd/recipeasy-data.lock && sudo chown $USER /mnt/ssd/recipeasy-data.lock`.
+   Then make a folder of your own on it, with the data dir inside:
+
+   ```bash
+   sudo mkdir -p /mnt/ssd && sudo mount -a
+   sudo mkdir /mnt/ssd/recipeasy && sudo chown $USER /mnt/ssd/recipeasy && mkdir /mnt/ssd/recipeasy/data
+   ```
+
+   `/mnt/ssd` stays root's; the data dir's [lock file and a restore's copy](#how-it-fits-together) go in
+   `/mnt/ssd/recipeasy`, beside the data dir, which is yours.
 2. Install uv (`curl -LsSf https://astral.sh/uv/install.sh | sh`), clone, and check out the latest release:
 
    ```bash
@@ -176,7 +191,7 @@ drive ([backup.md](backup.md#setting-it-up)).
 3. Write `~/recipeasy/.env`:
 
    ```
-   RECIPEASY_DATA_DIR=/mnt/ssd/recipeasy-data
+   RECIPEASY_DATA_DIR=/mnt/ssd/recipeasy/data
    RECIPEASY_PORT=8321
    RECIPEASY_BACKUP_DIR=/mnt/backup/recipeasy
    ```
@@ -195,13 +210,54 @@ drive ([backup.md](backup.md#setting-it-up)).
    mount point, on the SD card:
 
    ```bash
-   sed "s|@USER@|$USER|g; s|@REPO@|$PWD|g; s|@DATA@|/mnt/ssd/recipeasy-data|g" scripts/recipeasy.service \
+   sed "s|@USER@|$USER|g; s|@REPO@|$PWD|g; s|@DATA@|/mnt/ssd/recipeasy/data|g" scripts/recipeasy.service \
      | sudo tee /etc/systemd/system/recipeasy.service
    sudo systemctl daemon-reload
    sudo systemctl enable --now recipeasy
    curl http://127.0.0.1:8321/api/health        # {"status":"ok"}
    journalctl -u recipeasy -n 50                # its log
    ```
+
+### The data dir of an older Pi setup
+
+Before #562 these steps put the data dir at `/mnt/ssd/recipeasy-data`, straight in the root-owned mount point. There
+`recipeasy-restore`, and so `go-back.sh`, cannot run, and the data dir has no lock (the server's log warns of it at
+each start; `update.sh` warns before an update it backs up). Put it right once, before you need a restore. Either
+make the mount point yours, which is all it takes on an SSD that holds nothing else of root's. Do it with the SSD
+mounted (`findmnt /mnt/ssd` shows it), or you change the empty folder on the SD card beneath it instead:
+
+```bash
+findmnt /mnt/ssd && sudo chown $USER /mnt/ssd
+```
+
+Or move to the layout above. The move is a rename on the same drive, so it takes no time and copies nothing. Paste
+this as it is: it is one command, so a step that fails stops it there, and the server is started again only once the
+database is found in its new place and `.env` names it.
+
+```bash
+cd ~/recipeasy && findmnt /mnt/ssd &&
+  sudo systemctl disable --now recipeasy &&
+  sudo mkdir -p /mnt/ssd/recipeasy && sudo chown $USER /mnt/ssd/recipeasy &&
+  sudo mv -T /mnt/ssd/recipeasy-data /mnt/ssd/recipeasy/data &&
+  sudo rm -f /mnt/ssd/recipeasy-data.lock &&
+  sed -i 's|^RECIPEASY_DATA_DIR=.*|RECIPEASY_DATA_DIR=/mnt/ssd/recipeasy/data|' .env &&
+  grep -qx 'RECIPEASY_DATA_DIR=/mnt/ssd/recipeasy/data' .env &&
+  sudo sed -i 's|/mnt/ssd/recipeasy-data|/mnt/ssd/recipeasy/data|g' /etc/systemd/system/recipeasy.service &&
+  sudo systemctl daemon-reload &&
+  test -f /mnt/ssd/recipeasy/data/recipeasy.db &&
+  sudo systemctl enable --now recipeasy &&
+  echo 'Moved, and Recipeasy is started again.'
+```
+
+`sudo mv` is needed because the old folder is in root's `/mnt/ssd`; a rename keeps the data dir yours. The old lock
+file goes (nothing holds it while the server is stopped). Without the closing `Moved` line it stopped at a failed
+step, and the server stays stopped: the step's message says which (`findmnt`, `grep` and `test` fail silently; check
+those three by hand), put it right and do the remaining steps by hand. Once started,
+`curl http://127.0.0.1:8321/api/health` answers `{"status":"ok"}`.
+
+The unit names the data dir only in `RequiresMountsFor`; the server reads it from `.env`. Backups don't depend on
+where the data dir is. A `go-back.sh` written by an update before the move still names the old folder: should you
+need it, change its `data=` line to `data=/mnt/ssd/recipeasy/data` first.
 
 ## HTTPS with Tailscale
 
@@ -488,8 +544,11 @@ Enable-ScheduledTask -TaskName Recipeasy; Start-ScheduledTask -TaskName Recipeas
 ```bash
 # Pi
 sudo systemctl disable --now recipeasy
-~/recipeasy/backend/.venv/bin/recipeasy-restore /mnt/backup/recipeasy/2026-12-18T030000Z --data-dir ~/recipeasy/data --replace && sudo systemctl enable --now recipeasy
+~/recipeasy/backend/.venv/bin/recipeasy-restore /mnt/backup/recipeasy/2026-12-18T030000Z --data-dir /mnt/ssd/recipeasy/data --replace && sudo systemctl enable --now recipeasy
 ```
+
+`--data-dir` is the service's data dir, the one `RECIPEASY_DATA_DIR` in `~/recipeasy/.env` names: on a Pi set up
+before #562, `/mnt/ssd/recipeasy-data` (see [the data dir of an older Pi setup](#the-data-dir-of-an-older-pi-setup)).
 
 ## If Tailscale goes away
 

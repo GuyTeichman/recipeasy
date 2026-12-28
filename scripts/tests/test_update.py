@@ -507,6 +507,7 @@ def test_updates_to_the_newest_release(host: Host) -> None:
     assert host.answering() == NEW
     assert host.installed() == (NEW, NEW)
     assert host.schema == 2
+    assert 'not yours to write to' not in said  # the data dir's folder is (#562)
     assert host.starts == ['0.1.0 on 1', '0.2.0 on 1']
     assert not host.off
     assert (host.backups / SNAPSHOT / 'recipeasy.db').read_text() == '1'  # made before the migration
@@ -520,6 +521,32 @@ def test_updates_without_a_backup_folder(host: Host) -> None:
     assert code == 0
     assert 'updating without one' in said
     assert host.answering() == NEW
+
+
+@pytest.mark.skipif(WINDOWS, reason='the Pi setup of #562; a read-only mode means nothing to a folder on Windows')
+@pytest.mark.skipif(not WINDOWS and os.geteuid() == 0, reason='root writes in any folder')
+def test_a_data_dir_in_a_folder_that_is_not_yours_is_warned_of_and_updated(host: Host) -> None:
+    # #562: as /mnt/ssd on a Pi set up before it, root's; going back with the backup would need to write there.
+    ssd = host.root / 'ssd'
+    ssd.mkdir()
+    data = ssd / 'recipeasy-data'
+    shutil.move(host.data, data)
+    env = host.repo / '.env'
+    env.write_text(env.read_text().replace(str(host.data), str(data)))
+    ssd.chmod(0o555)
+    try:
+        code, said = host.update(NEW)
+    finally:
+        ssd.chmod(0o755)
+    assert code == 0
+    assert f'WARNING: {ssd}, which holds the data dir, is not yours to write to' in said
+    import pwd  # Linux only, as the test
+
+    assert f'WARNING:   sudo chown {pwd.getpwuid(os.geteuid()).pw_name} {ssd}' in said  # nothing in either to quote
+    # `said` is stdout, then stderr, where the warning goes as update.sh's other warnings do.
+    assert f'Recipeasy {NEW} is running on port {host.port}.' in said
+    assert host.answering() == NEW
+    assert (data / 'recipeasy.db').read_text() == '2'
 
 
 def test_finishes_an_update_that_was_killed_while_swapping_the_web_app(host: Host) -> None:
