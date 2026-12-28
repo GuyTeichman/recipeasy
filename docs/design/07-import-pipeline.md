@@ -332,6 +332,22 @@ Every source is turned into the same draft format and nothing is saved until it 
     when that deletes a photo the import has or was offered) is stored at once, and only the photos are taken from the
     answer, so unsaved edits stand. Everything is held while a model reading or a photo change runs. Saving stops,
     beside the photos, while one in use is on no step.
+- **The article's introduction (#311).** On a recipe site the real description is in the article above the recipe
+  card; the recipe data's `description` is often a short summary for search engines. `domain/article.py` (the reader
+  the step photos use) takes the paragraphs between the main heading and the first section, ingredients or recipe card,
+  leaving out bylines, dates, ratings, affiliate notices and newsletter or share prompts: plain text, cleaned like any
+  imported text, its paragraphs parted by a blank line, at most 3,000 characters. No model and nothing stored: when a
+  page is captured with no description in its recipe data (or is drafted from its text), the introduction is filled in,
+  marked medium (unsure, but never stopping the save); otherwise the data's description stays. The page is decoded and
+  its article read once at capture, with the charset stored on the job, which is the one the review reads it with
+  again. The review asks `GET /api/imports/{id}/introduction` for the introduction and the recipe data's own
+  description, both read again from the stored original (null where there is none, or for an original that is no
+  page), so a draft saved with the introduction in it can still go back. It offers "Use the article's introduction"
+  under the description while the two differ; while the introduction is the description, "Use the recipe data's
+  description" and, when it was something else again (the cook's own words), "Use the description you had" bring the
+  others back. The second is kept by the screen only, until it is closed. A variant's review offers none: a variant has
+  no description of its own. A model's later reading, perhaps translated, leaves the introduction in the page's own
+  language.
 - **Saving takes the reviewed form as a recipe body**, exactly as creating a recipe does, so every recipe rule applies
   unchanged. In one transaction the recipe is created and the job marked saved with its draft cleared; a second save is
   refused (409), and a save the recipe rules refuse leaves the job in review. The job and its original stay as

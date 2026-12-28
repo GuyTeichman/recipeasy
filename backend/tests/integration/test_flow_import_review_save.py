@@ -452,3 +452,62 @@ def test_french_spoons_are_saved_and_shown_as_spoons_never_cups(client):
     assert [line['text'] for line in view(units='metric_volume')['lines']][1] == '60 ml'
     assert [line['text'] for line in view(units='metric_weight')['lines']][1] == '90 g'
     assert [line['text'] for line in view(units='as_entered', factor=2)['lines']][1] == '8 tbsp'
+
+
+# ---- the article's introduction (#311) ----
+
+# An invented article above its recipe data: a byline and a newsletter prompt between the two paragraphs, which the
+# introduction leaves out, and recipe data with only a short summary of its own.
+INTRO_FIRST = 'We made this cake for a picnic that was rained off, and ate it under the kitchen table instead.'
+INTRO_SECOND = 'The almonds keep it moist for days, if it lasts that long.'
+CAKE_PAGE = (
+    '<html><head><script type="application/ld+json">{"@context":"https://schema.org","@type":"Recipe",'
+    '"name":"Invented picnic cake","description":"An easy almond cake.","recipeIngredient":["200 g flour",'
+    '"3 large eggs"],"recipeInstructions":["Bake at 180°C for 40 minutes."]}</script></head><body><article>'
+    '<h1>Invented picnic cake</h1><p>By Test Baker</p>'
+    f'<p>{INTRO_FIRST}</p><p>Join our newsletter for a new cake every week.</p><p>{INTRO_SECOND}</p>'
+    '<h2>Ingredients</h2><ul><li>200 g flour</li><li>3 large eggs</li></ul></article></body></html>'
+).encode()
+
+
+def test_the_article_introduction_used_in_review_is_the_description_saved_and_found(app, client):
+    app.state.fetch_page = serve_page(CAKE_PAGE)
+    job = post(client, '/api/imports/url', {'url': 'https://example.com/picnic-cake'})
+    draft = job['draft']
+    # The review starts from the recipe data's own description, as sure as ever, with the introduction offered.
+    assert draft['description'] == 'An easy almond cake.'
+    assert 'description' not in draft['confidence']
+    offered = get(client, f'/api/imports/{job["id"]}/introduction')
+    assert offered == {'introduction': f'{INTRO_FIRST}\n\n{INTRO_SECOND}', 'description': 'An easy almond cake.'}
+    offered = offered['introduction']
+
+    # The cook takes it and saves the draft; reopened, the data's own description is still there to go back to.
+    put(client, f'/api/imports/{job["id"]}/draft', draft | {'description': offered})
+    assert get(client, f'/api/imports/{job["id"]}')['draft']['description'] == offered
+    assert get(client, f'/api/imports/{job["id"]}/introduction')['description'] == 'An easy almond cake.'
+
+    # The cook picks the flour, and saves.
+    flour, eggs = draft['lines']
+    body = review_body(
+        draft, [form_line(flour, ingredient_id=FLOUR), form_line(eggs, ingredient_id=EGG)], description=offered
+    )
+    recipe = post(client, f'/api/imports/{job["id"]}/save', body)
+
+    # The recipe page shows the introduction, paragraphs and all, and search finds a word only it has.
+    stored = get(client, f'/api/recipes/{recipe["id"]}')
+    assert stored['description'] == f'{INTRO_FIRST}\n\n{INTRO_SECOND}'
+    assert get(client, f'/api/recipes/{recipe["id"]}/view')['description'] == stored['description']
+    assert [hit['recipe_id'] for hit in get(client, '/api/search', q='picnic')] == [recipe['id']]
+    assert [hit['recipe_id'] for hit in get(client, '/api/search', q='moist')] == [recipe['id']]
+
+
+def test_with_no_description_in_the_data_the_introduction_is_filled_in_and_saved_as_checked(app, client):
+    app.state.fetch_page = serve_page(CAKE_PAGE.replace(b'"description":"An easy almond cake.",', b''))
+    job = post(client, '/api/imports/url', {'url': 'https://example.com/picnic-cake'})
+    draft = job['draft']
+    # Filled in, marked unsure for the cook to check: medium, so it never stands in the way of saving.
+    assert (draft['description'], draft['confidence']['description']) == (f'{INTRO_FIRST}\n\n{INTRO_SECOND}', 'medium')
+    flour, eggs = draft['lines']
+    body = review_body(draft, [form_line(flour, ingredient_id=FLOUR), form_line(eggs, ingredient_id=EGG)])
+    recipe = post(client, f'/api/imports/{job["id"]}/save', body)
+    assert get(client, f'/api/recipes/{recipe["id"]}')['description'] == f'{INTRO_FIRST}\n\n{INTRO_SECOND}'
