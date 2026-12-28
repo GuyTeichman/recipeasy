@@ -8,8 +8,12 @@ highest. It runs once, in order, at start-up, inside a transaction together with
 `schema_version`, with foreign-key enforcement off (so a table rebuild cannot cascade-delete child
 rows) and a `PRAGMA foreign_key_check` before commit. Do not put BEGIN/COMMIT/ROLLBACK/SAVEPOINT or
 `PRAGMA foreign_keys` in it, and never edit or renumber a migration that has shipped — write a new one.
+Each applied migration's checksum is kept in `schema_version` (#371); at every open, a file that no longer matches is
+named in a warning in the log. The start goes on: what ran is in the database already, and the edit cannot change it.
 """
 
+import hashlib
+import logging
 import re
 import sqlite3
 from collections.abc import Iterator
@@ -30,6 +34,8 @@ _TRANSACTION_CONTROL = re.compile(r'^(BEGIN|COMMIT|END|ROLLBACK|SAVEPOINT|RELEAS
 # The runner owns this setting; inside a transaction it is silently ignored anyway.
 _FOREIGN_KEYS_PRAGMA = re.compile(r'^PRAGMA\s+(\w+\s*\.\s*)?foreign_keys\b', re.IGNORECASE)
 _LEADING_COMMENTS = re.compile(r'^(\s+|--[^\n]*(\n|$)|/\*.*?\*/)+', re.DOTALL)
+
+log = logging.getLogger(__name__)
 
 
 class MigrationError(Exception):
@@ -55,6 +61,17 @@ class Migration:
     version: int
     name: str
     sql: str
+
+    @property
+    def checksum(self) -> str:
+        """The file's checksum, as `schema_version.checksum` records it."""
+        return migration_checksum(self.sql)
+
+
+def migration_checksum(sql: str) -> str:
+    """SHA-256 (lowercase hex) of a migration's text with LF line endings and no BOM: the same on every checkout."""
+    text = sql.removeprefix('\ufeff').replace('\r\n', '\n').replace('\r', '\n')
+    return hashlib.sha256(text.encode('utf-8')).hexdigest()
 
 
 def connect(path: Path, *, check_same_thread: bool = True) -> sqlite3.Connection:
@@ -208,15 +225,22 @@ def migrate(conn: sqlite3.Connection, directory: Path = MIGRATIONS_DIR) -> list[
         )
     for migration in migrations[current:]:
         _statements(migration)  # validate every pending file before running any of them
+    applied: list[int] = []
+    if migrations[current:]:
+        applied = _apply_pending(conn, migrations[current:])
+    _check_checksums(conn, migrations)
+    return applied
+
+
+def _apply_pending(conn: sqlite3.Connection, pending: list[Migration]) -> list[int]:
+    """Apply `pending` in order with foreign-key enforcement off; return the versions applied."""
     applied = []
-    if not migrations[current:]:
-        return applied
     # SQLite's documented procedure for schema changes: enforcement off *outside* the transaction
     # (the pragma is a no-op inside one), so DROP TABLE in a rebuild does not cascade into child
     # rows; then foreign_key_check before commit, so a migration cannot leave dangling references.
     _set_foreign_keys(conn, on=False)
     try:
-        for migration in migrations[current:]:
+        for migration in pending:
             if _apply(conn, migration):
                 applied.append(migration.version)
     finally:
@@ -240,15 +264,61 @@ def _apply(conn: sqlite3.Connection, migration: Migration) -> bool:
                     f'migration {migration.name} leaves {len(dangling)} row(s) with dangling foreign keys '
                     f'in {", ".join(tables)}'
                 )
-            conn.execute(
-                'INSERT INTO schema_version (version, name, applied_at) VALUES (?, ?, ?)',
-                (migration.version, migration.name, datetime.now(UTC).isoformat(timespec='seconds')),
-            )
+            applied_at = datetime.now(UTC).isoformat(timespec='seconds')
+            if _has_checksums(conn):  # from the migration that adds the column on, itself included
+                conn.execute(
+                    'INSERT INTO schema_version (version, name, applied_at, checksum) VALUES (?, ?, ?, ?)',
+                    (migration.version, migration.name, applied_at, migration.checksum),
+                )
+            else:
+                conn.execute(
+                    'INSERT INTO schema_version (version, name, applied_at) VALUES (?, ?, ?)',
+                    (migration.version, migration.name, applied_at),
+                )
     except MigrationError:
         raise
     except sqlite3.Error as exc:  # a failing statement, or COMMIT itself
         raise MigrationError(f'migration {migration.name} failed: {exc}') from exc
     return True
+
+
+def _has_checksums(conn: sqlite3.Connection) -> bool:
+    """Whether `schema_version` has its checksum column yet (migration 0035, #371)."""
+    return any(row[1] == 'checksum' for row in conn.execute('PRAGMA table_info(schema_version)'))
+
+
+def _check_checksums(conn: sqlite3.Connection, migrations: list[Migration]) -> None:
+    """Record the checksums missing from `schema_version`, and warn about each applied migration whose file changed.
+
+    The rows applied before the column existed get the checksum of their file as it is now. A mismatch is a warning,
+    not a refusal: the migration ran long ago, so the edit cannot change this database, and refusing would lock the
+    cook out of their recipes over what may be only a comment. The warning is for the maintainer to undo the edit.
+    """
+    if not _has_checksums(conn):
+        return
+    files = {migration.version: migration for migration in migrations}
+    try:
+        if conn.execute('SELECT 1 FROM schema_version WHERE checksum IS NULL').fetchone():  # once, the first start
+            with transaction(conn):
+                conn.executemany(
+                    'UPDATE schema_version SET checksum = ? WHERE version = ? AND checksum IS NULL',
+                    [(m.checksum, m.version) for m in migrations],
+                )
+        rows = conn.execute('SELECT version, checksum FROM schema_version ORDER BY version').fetchall()
+    except sqlite3.Error as exc:
+        # Only bookkeeping: a database locked by another writer still opens, and the next open tries again.
+        log.warning('Could not record or check the checksums of the applied migrations, continuing: %s', exc)
+        return
+    for version, checksum in rows:
+        migration = files.get(version)
+        if migration is not None and checksum is not None and checksum != migration.checksum:
+            log.warning(
+                'Migration %s.sql has changed since it was applied to this database: the file no longer matches '
+                'the checksum recorded then. The database is unchanged; continuing. If you edited it, put the file '
+                'back as it was (git checkout) and make the change in a new migration; if you did not, reinstall '
+                'this version of Recipeasy, as its files may be damaged.',
+                migration.name,
+            )
 
 
 def _set_foreign_keys(conn: sqlite3.Connection, *, on: bool) -> None:

@@ -22,7 +22,8 @@ written for all agents despite its name. Read it; the short version follows.
 5. **Independent clean-context review** of every PR before it's considered done.
 6. **Plan first** for schema, export-format or patch-format changes; old data must keep loading, and an older
    export must still import (a migration that changes what data means ships an export upgrade step;
-   a tightened save rule must still import what was valid before).
+   a tightened save rule must still import what was valid before). A migration that has shipped is never
+   edited: write a new one (a changed file is named in a warning at start-up, #371).
 7. **Derived diet/allergen tags never overclaim.** They report the best case (what a recipe can be
    with suitable products; checking the brand is the cook's job), a fact that holds whatever the
    product stays *yes*, and a missing flag means "unknown".
