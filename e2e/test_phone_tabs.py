@@ -339,3 +339,29 @@ def test_a_line_with_a_question_opened_to_edit_fits_with_large_text(page: Page, 
         expect(berries.get_by_label('Amount')).to_be_visible()
         too_wide += misfits(page, width, 'zorbleberries, asked and open')
     assert not too_wide, '\n'.join(map(str, too_wide))
+
+
+def test_the_skip_link_is_the_first_tab_and_jumps_into_the_page(page: Page, server):
+    """Tab once from a page just opened reaches "Skip to content", shown on the screen; Enter puts the focus in the
+    page, so the next Tab is the page's first link and not the header's (#391). On a phone and at desktop width."""
+    for width, height in ((390, 844), (1280, 800)):
+        page.set_viewport_size({'width': width, 'height': height})
+        page.goto(f'{server.url}/no/such/page')
+        expect(page.get_by_role('heading', level=1)).to_have_text('Page not found')
+        skip = page.get_by_role('link', name='Skip to content')
+        expect(skip).not_to_be_in_viewport()
+
+        page.keyboard.press('Tab')
+        expect(skip).to_be_focused()
+        expect(skip).to_be_in_viewport(ratio=1)
+
+        page.keyboard.press('Enter')
+        expect(page.get_by_role('main')).to_be_focused()
+        assert page.url == f'{server.url}/no/such/page'  # no #main left in the address
+        expect(skip).not_to_be_in_viewport()
+        page.keyboard.press('Tab')
+        expect(page.get_by_role('main').get_by_role('link', name='All recipes')).to_be_focused()
+
+        # The not-found page's other way on (#391).
+        page.get_by_role('main').get_by_role('link', name='Search').click()
+        expect(page.get_by_role('heading', level=1)).to_have_text('Search')

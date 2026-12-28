@@ -37,7 +37,10 @@ export function ShelfPage() {
     const shelf = shelves.find((s) => s.id === scope);
     return { name: shelf?.name ?? 'this shelf', pool: shelf?.entries ?? [] };
   });
-  const back = `/${filterQuery(searchParams.getAll('tag'))}`;
+  const filtered = searchParams.getAll('tag');
+  const back = `/${filterQuery(filtered)}`;
+  // Named for where it goes (#391): the Recipes page keeps the filter carried here.
+  const backName = filtered.length > 0 ? 'Recipes with the chosen tags' : 'All recipes';
 
   if (recipes.isPending || tagList.isPending) return <p role="status">Loading recipes…</p>;
   if (recipes.isError || tagList.isError) {
@@ -48,7 +51,7 @@ export function ShelfPage() {
       <>
         <h1>No such shelf</h1>
         <p>
-          The tag may have been deleted. <Link to={back}>All recipes</Link>
+          The tag may have been deleted. <Link to={back}>{backName}</Link>
         </p>
       </>
     );
@@ -56,7 +59,7 @@ export function ShelfPage() {
   return (
     <>
       <p className="breadcrumb">
-        <Link to={back}>All recipes</Link>
+        <Link to={back}>{backName}</Link>
       </p>
       <div className="page-heading">
         <h1 dir="auto">{tag.name}</h1>

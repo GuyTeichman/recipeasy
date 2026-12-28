@@ -572,12 +572,19 @@ describe('a shelf page', () => {
     );
     expect(screen.getByRole('button', { name: 'Filter, 1 tag chosen' })).toHaveFocus();
     expect(screen.getByRole('list', { name: 'Chosen tags' })).toHaveTextContent('French');
+    // The way back keeps the filter, and says so (#391): it no longer leads to all the recipes.
+    expect(screen.queryByRole('link', { name: 'All recipes' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Recipes with the chosen tags' })).toHaveAttribute(
+      'href',
+      '/?tag=french',
+    );
   });
 
   it('says so for a tag that is gone', async () => {
     serve();
     renderApp('/shelves/gone');
     expect(await screen.findByRole('heading', { name: 'No such shelf' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'All recipes' })).toHaveAttribute('href', '/');
   });
 });
 
