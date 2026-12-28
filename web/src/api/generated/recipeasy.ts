@@ -64,6 +64,7 @@ import type {
   IdTakenOut,
   ImportCountsOut,
   ImportJobOut,
+  ImportPagesOut,
   ImportSaveIn,
   ImportStepPhotosAcceptIn,
   ImportSummaryOut,
@@ -12974,6 +12975,369 @@ export const useSaveImportWithVariations = <
 > => {
   return useMutation(getSaveImportWithVariationsMutationOptions(options), queryClient);
 };
+
+export const getListImportPagesUrl = (jobId: string) => {
+  return `/api/imports/${jobId}/pages`;
+};
+
+/**
+ * Read a PDF import's pages for the review: each page's text, or that it is a scan, with its picture's URL.
+ *
+ * 404 if the original is not a PDF or is gone. A PDF the worker cannot read (encrypted, broken, over 2 000 pages,
+ * too slow) gives no pages and says why. The text stops at 200 000 characters in all. 429 while other reads hold the
+ * few slots for a few seconds.
+ * @summary List Import Pages
+ */
+export const listImportPages = async (
+  jobId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ImportPagesOut> => {
+  return apiFetch<ImportPagesOut>(getListImportPagesUrl(jobId), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getListImportPagesQueryKey = (jobId: string) => {
+  const queryKey = [`/api/imports/${jobId}/pages`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listImportPages>>,
+    ErrorType<ErrorMessage | HTTPValidationError>
+  >;
+};
+
+export const getListImportPagesQueryOptions = <
+  TData = Awaited<ReturnType<typeof listImportPages>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  jobId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listImportPages>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListImportPagesQueryKey(jobId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listImportPages>>> = ({ signal }) =>
+    listImportPages(jobId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: jobId !== null && jobId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof listImportPages>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listImportPages>>, TError>;
+  };
+};
+
+export type ListImportPagesQueryResult = NonNullable<Awaited<ReturnType<typeof listImportPages>>>;
+export type ListImportPagesQueryError = ErrorType<ErrorMessage | HTTPValidationError>;
+
+/**
+ * Read a PDF import's pages for the review: each page's text, or that it is a scan, with its picture's URL.
+ *
+ * 404 if the original is not a PDF or is gone. A PDF the worker cannot read (encrypted, broken, over 2 000 pages,
+ * too slow) gives no pages and says why. The text stops at 200 000 characters in all. 429 while other reads hold the
+ * few slots for a few seconds.
+ * @summary List Import Pages
+ */
+export function useListImportPages<
+  TData = Awaited<ReturnType<typeof listImportPages>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  jobId: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof listImportPages>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listImportPages>>,
+          TError,
+          Awaited<ReturnType<typeof listImportPages>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listImportPages>>, TError>;
+};
+/**
+ * Read a PDF import's pages for the review: each page's text, or that it is a scan, with its picture's URL.
+ *
+ * 404 if the original is not a PDF or is gone. A PDF the worker cannot read (encrypted, broken, over 2 000 pages,
+ * too slow) gives no pages and says why. The text stops at 200 000 characters in all. 429 while other reads hold the
+ * few slots for a few seconds.
+ * @summary List Import Pages
+ */
+export function useListImportPages<
+  TData = Awaited<ReturnType<typeof listImportPages>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  jobId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listImportPages>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listImportPages>>,
+          TError,
+          Awaited<ReturnType<typeof listImportPages>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listImportPages>>, TError>;
+};
+/**
+ * Read a PDF import's pages for the review: each page's text, or that it is a scan, with its picture's URL.
+ *
+ * 404 if the original is not a PDF or is gone. A PDF the worker cannot read (encrypted, broken, over 2 000 pages,
+ * too slow) gives no pages and says why. The text stops at 200 000 characters in all. 429 while other reads hold the
+ * few slots for a few seconds.
+ * @summary List Import Pages
+ */
+export function useListImportPages<
+  TData = Awaited<ReturnType<typeof listImportPages>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  jobId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listImportPages>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listImportPages>>, TError>;
+};
+/**
+ * Read a PDF import's pages for the review: each page's text, or that it is a scan, with its picture's URL.
+ *
+ * 404 if the original is not a PDF or is gone. A PDF the worker cannot read (encrypted, broken, over 2 000 pages,
+ * too slow) gives no pages and says why. The text stops at 200 000 characters in all. 429 while other reads hold the
+ * few slots for a few seconds.
+ * @summary List Import Pages
+ */
+export function useListImportPages<
+  TData = Awaited<ReturnType<typeof listImportPages>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  jobId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listImportPages>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listImportPages>>, TError>;
+} {
+  const queryOptions = getListImportPagesQueryOptions(jobId, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listImportPages>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getGetImportPagePictureUrl = (jobId: string, number: number) => {
+  return `/api/imports/${jobId}/pages/${number}/picture`;
+};
+
+/**
+ * The picture scanned page `number` (from 1) of a PDF import is, re-encoded as a photo upload is: 2048 px a side
+ * at most.
+ *
+ * 404 if the page is no scan or is not in the PDF, if its picture is over the limits or is not a plain JPEG, PNG or
+ * WebP image once read out, or if the original is not a PDF or is gone. Never the PDF, nor the bytes as stored in it.
+ * 429 while other reads hold the few slots for a few seconds.
+ * @summary Get Import Page Picture
+ */
+export const getImportPagePicture = async (
+  jobId: string,
+  number: number,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<Blob> => {
+  return apiFetch<Blob>(getGetImportPagePictureUrl(jobId, number), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getGetImportPagePictureQueryKey = (jobId: string, number: number) => {
+  const queryKey = [`/api/imports/${jobId}/pages/${number}/picture`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getImportPagePicture>>,
+    ErrorType<ErrorMessage | HTTPValidationError>
+  >;
+};
+
+export const getGetImportPagePictureQueryOptions = <
+  TData = Awaited<ReturnType<typeof getImportPagePicture>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  jobId: string,
+  number: number,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getImportPagePicture>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetImportPagePictureQueryKey(jobId, number);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getImportPagePicture>>> = ({ signal }) =>
+    getImportPagePicture(jobId, number, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: jobId !== null && jobId !== undefined && number !== null && number !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof getImportPagePicture>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportPagePicture>>, TError>;
+  };
+};
+
+export type GetImportPagePictureQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getImportPagePicture>>
+>;
+export type GetImportPagePictureQueryError = ErrorType<ErrorMessage | HTTPValidationError>;
+
+/**
+ * The picture scanned page `number` (from 1) of a PDF import is, re-encoded as a photo upload is: 2048 px a side
+ * at most.
+ *
+ * 404 if the page is no scan or is not in the PDF, if its picture is over the limits or is not a plain JPEG, PNG or
+ * WebP image once read out, or if the original is not a PDF or is gone. Never the PDF, nor the bytes as stored in it.
+ * 429 while other reads hold the few slots for a few seconds.
+ * @summary Get Import Page Picture
+ */
+export function useGetImportPagePicture<
+  TData = Awaited<ReturnType<typeof getImportPagePicture>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  jobId: string,
+  number: number,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getImportPagePicture>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getImportPagePicture>>,
+          TError,
+          Awaited<ReturnType<typeof getImportPagePicture>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportPagePicture>>, TError>;
+};
+/**
+ * The picture scanned page `number` (from 1) of a PDF import is, re-encoded as a photo upload is: 2048 px a side
+ * at most.
+ *
+ * 404 if the page is no scan or is not in the PDF, if its picture is over the limits or is not a plain JPEG, PNG or
+ * WebP image once read out, or if the original is not a PDF or is gone. Never the PDF, nor the bytes as stored in it.
+ * 429 while other reads hold the few slots for a few seconds.
+ * @summary Get Import Page Picture
+ */
+export function useGetImportPagePicture<
+  TData = Awaited<ReturnType<typeof getImportPagePicture>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  jobId: string,
+  number: number,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getImportPagePicture>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getImportPagePicture>>,
+          TError,
+          Awaited<ReturnType<typeof getImportPagePicture>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportPagePicture>>, TError>;
+};
+/**
+ * The picture scanned page `number` (from 1) of a PDF import is, re-encoded as a photo upload is: 2048 px a side
+ * at most.
+ *
+ * 404 if the page is no scan or is not in the PDF, if its picture is over the limits or is not a plain JPEG, PNG or
+ * WebP image once read out, or if the original is not a PDF or is gone. Never the PDF, nor the bytes as stored in it.
+ * 429 while other reads hold the few slots for a few seconds.
+ * @summary Get Import Page Picture
+ */
+export function useGetImportPagePicture<
+  TData = Awaited<ReturnType<typeof getImportPagePicture>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  jobId: string,
+  number: number,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getImportPagePicture>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportPagePicture>>, TError>;
+};
+/**
+ * The picture scanned page `number` (from 1) of a PDF import is, re-encoded as a photo upload is: 2048 px a side
+ * at most.
+ *
+ * 404 if the page is no scan or is not in the PDF, if its picture is over the limits or is not a plain JPEG, PNG or
+ * WebP image once read out, or if the original is not a PDF or is gone. Never the PDF, nor the bytes as stored in it.
+ * 429 while other reads hold the few slots for a few seconds.
+ * @summary Get Import Page Picture
+ */
+export function useGetImportPagePicture<
+  TData = Awaited<ReturnType<typeof getImportPagePicture>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  jobId: string,
+  number: number,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getImportPagePicture>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportPagePicture>>, TError>;
+} {
+  const queryOptions = getGetImportPagePictureQueryOptions(jobId, number, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportPagePicture>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
 
 export const getGetModelUsageUrl = () => {
   return `/api/model-usage`;

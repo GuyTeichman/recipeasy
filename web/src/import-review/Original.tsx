@@ -3,24 +3,30 @@ import { Link } from 'react-router';
 import { useGetImportText } from '../api/generated/recipeasy';
 import type { ImportJobOut } from '../api/generated/recipeasy.schemas';
 import { findLine, type WrittenLine } from './originalLine';
+import { PdfOriginal } from './PdfOriginal';
 import { externalLink } from './review';
 
 /**
  * The original beside the form: a page's readable text or typed text as plain text, a photo, or a
- * PDF to download. Never the page's markup, and nothing that would contact another site.
+ * PDF a page at a time, as its text or its scans' pictures, to download too (#344). Never the
+ * page's markup, nor the PDF itself, and nothing that would contact another site.
  */
 export function Original({
   job,
   image,
   line = null,
+  beside = false,
 }: {
   job: ImportJobOut;
   image: ReturnType<typeof externalLink>;
   /** The ingredient line being looked at: marked in the text and scrolled to, else named above it. */
   line?: WrittenLine | null;
+  /** Beside the form rather than in the sheet: hidden on a narrow screen. */
+  beside?: boolean;
 }) {
   const headingId = useId();
-  const isText = job.media_type !== 'application/pdf' && !job.media_type.startsWith('image/');
+  const isPdf = job.media_type === 'application/pdf';
+  const isText = !isPdf && !job.media_type.startsWith('image/');
   const text = useGetImportText(job.id, { query: { enabled: isText, staleTime: Infinity } });
   const readable = typeof text.data === 'string' ? text.data : '';
   const found = line && isText ? findLine(readable, line) : null;
@@ -45,7 +51,7 @@ export function Original({
           <bdi>{job.original_name}</bdi>
         </p>
       )}
-      {line && found === null && !(isText && text.isPending) && (
+      {line && found === null && !isPdf && !(isText && text.isPending) && (
         <p>
           The line you are on: <mark dir="auto">{line.text}</mark>
         </p>
@@ -82,12 +88,8 @@ export function Original({
           // A page with no body text (#241); never anything but a string inside the <pre>.
           <p className="muted">No readable text on this page.</p>
         )
-      ) : job.media_type === 'application/pdf' ? (
-        <p>
-          <a href={job.original_url} download>
-            Download the PDF
-          </a>
-        </p>
+      ) : isPdf ? (
+        <PdfOriginal job={job} line={line} beside={beside} />
       ) : (
         <img className="original-photo" src={job.original_url} alt="The original" />
       )}
