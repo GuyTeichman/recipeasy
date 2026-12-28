@@ -27,6 +27,16 @@ CUPCAKE_META = {
 }
 """The cupcakes' own details: no description, their own tin, and notes with a word ("rack") the base never uses."""
 
+BASE_WAS = {
+    'description': 'A light sponge for layering.',
+    'tin_size': '20 cm round',
+    'notes': 'Cool in the tin for 10 minutes.',
+}
+"""What the base said of each detail the cupcakes set for themselves, when they did, as the server recorded it."""
+
+CUPCAKES_STORED = CUPCAKE_META | {'base_was': BASE_WAS}
+"""The cupcakes' set_meta as stored and read back: the server added `base_was`; the client never sends it."""
+
 
 @pytest.fixture
 def sponge(client):
@@ -79,7 +89,7 @@ def details(view):
 def check_the_variant_reads_its_own_details(client, sponge):
     """The cupcakes show their own texts everywhere; the base keeps its own."""
     cupcakes = f'{sponge["variants"]}/{sponge["cupcakes"]["id"]}'
-    assert get(client, cupcakes)['operations'] == [CUPCAKE_META]
+    assert get(client, cupcakes)['operations'] == [CUPCAKES_STORED]
     # Its description cleared, its tin and notes its own; the yield is still the base's (v2's yields come in PR 2).
     view = get(client, f'{cupcakes}/view')
     assert details(view) == (None, 'muffin tin', 'Bake 18 minutes; cool on a wire rack.')
@@ -98,7 +108,7 @@ def check_the_variant_reads_its_own_details(client, sponge):
 
 def test_a_variants_own_details_are_read_searched_exported_and_imported(client, data_dir, sponge, tmp_path):
     # Q1: Cupcakes uses v2 fields and is stored as v2; Quick uses none and stays v1.
-    assert stored(data_dir, sponge['cupcakes']['id']) == (2, [CUPCAKE_META])
+    assert stored(data_dir, sponge['cupcakes']['id']) == (2, [CUPCAKES_STORED])
     assert stored(data_dir, sponge['quick']['id']) == (1, [{'op': 'set_meta', 'work_time_s': 600}])
     check_the_variant_reads_its_own_details(client, sponge)
 
@@ -117,7 +127,7 @@ def test_a_variants_own_details_are_read_searched_exported_and_imported(client, 
     with zipfile.ZipFile(io.BytesIO(exported)) as archive:
         document = json.loads(archive.read('recipeasy.json'))
     assert sorted((v['name'], v['format_version'], v['operations']) for v in document['variants']) == [
-        ('Cupcakes', 2, [CUPCAKE_META]),
+        ('Cupcakes', 2, [CUPCAKES_STORED]),
         ('Quick', 1, [{'op': 'set_meta', 'work_time_s': 600}]),
     ]
 
@@ -125,7 +135,7 @@ def test_a_variants_own_details_are_read_searched_exported_and_imported(client, 
     fresh_dir = tmp_path / 'fresh'
     with TestClient(create_app(data_dir=fresh_dir)) as fresh:
         ok(fresh.post('/api/export/import', files={'file': ('export.zip', exported, 'application/zip')}), 201)
-        assert stored(fresh_dir, sponge['cupcakes']['id']) == (2, [CUPCAKE_META])
+        assert stored(fresh_dir, sponge['cupcakes']['id']) == (2, [CUPCAKES_STORED])
         assert stored(fresh_dir, sponge['quick']['id']) == (1, [{'op': 'set_meta', 'work_time_s': 600}])
         check_the_variant_reads_its_own_details(fresh, sponge)
 
@@ -148,7 +158,7 @@ def test_a_variants_own_text_past_its_cap_is_refused_naming_the_operation(client
     assert [(error['loc'], error['msg']) for error in detail] == [
         (['body', 'operations', 0, 'notes'], 'at most 10,000 characters for the notes, and this is 10,001: shorten it')
     ]
-    assert get(client, cupcakes)['operations'] == [CUPCAKE_META]
+    assert get(client, cupcakes)['operations'] == [CUPCAKES_STORED]
 
 
 def test_a_v1_patch_carrying_a_v2_field_imports_as_unreadable_and_is_kept(client, data_dir, sponge, tmp_path):
@@ -167,7 +177,7 @@ def test_a_v1_patch_carrying_a_v2_field_imports_as_unreadable_and_is_kept(client
     fresh_dir = tmp_path / 'fresh'
     with TestClient(create_app(data_dir=fresh_dir)) as fresh:
         ok(fresh.post('/api/export/import', files={'file': ('export.zip', changed.getvalue(), 'application/zip')}), 201)
-        assert stored(fresh_dir, sponge['cupcakes']['id']) == (1, [CUPCAKE_META])
+        assert stored(fresh_dir, sponge['cupcakes']['id']) == (1, [CUPCAKES_STORED])
         listed = {v['name']: v for v in get(fresh, sponge['variants'])}
         assert listed['Cupcakes']['status'] == 'unreadable'
         assert listed['Cupcakes']['unreadable_reason'] == (
@@ -193,7 +203,7 @@ def test_an_export_with_a_v2_patch_imported_by_a_recipeasy_that_reads_only_v1_ke
         older_dir = tmp_path_factory.mktemp('older')
         with TestClient(create_app(data_dir=older_dir)) as older:
             ok(older.post('/api/export/import', files={'file': ('export.zip', exported, 'application/zip')}), 201)
-            assert stored(older_dir, sponge['cupcakes']['id']) == (2, [CUPCAKE_META])
+            assert stored(older_dir, sponge['cupcakes']['id']) == (2, [CUPCAKES_STORED])
             assert stored(older_dir, sponge['quick']['id']) == (1, [{'op': 'set_meta', 'work_time_s': 600}])
             listed = {v['name']: v for v in get(older, sponge['variants'])}
             assert (listed['Cupcakes']['status'], listed['Cupcakes']['unreadable_reason']) == (
@@ -215,11 +225,20 @@ CUPCAKE_YIELDS = CUPCAKE_META | {
 }
 """The cupcakes' own details with their own yield: 24 cupcakes, and none of the base's extra yields (#257)."""
 
+YIELDS_STORED = CUPCAKE_YIELDS | {
+    'base_was': BASE_WAS
+    | {
+        'main_yield': {'quantity': 2, 'unit': 'layers', 'label': None},
+        'extra_yields': [{'quantity': 18, 'unit': 'cupcakes', 'note': None, 'tin': 'muffin tin'}],
+    }
+}
+"""As stored once the base makes 2 layers or 18 cupcakes: the base's yields then recorded beside the variant's own."""
+
 
 def check_a_line_choosing_the_variant_takes_its_yield(client, sponge, tower_id):
     """The cupcakes make 24; the tower's 12 cupcakes of them are half a batch, where of the base they were 2/3."""
     cupcakes = f'{sponge["variants"]}/{sponge["cupcakes"]["id"]}'
-    assert get(client, cupcakes)['operations'] == [CUPCAKE_YIELDS]
+    assert get(client, cupcakes)['operations'] == [YIELDS_STORED]
     view = get(client, f'{cupcakes}/view')
     assert view['yield_text'] == '24 cupcakes'
     assert (view['yield_quantity'], view['yield_unit'], view['extra_yields']) == (24, 'cupcakes', [])
@@ -243,7 +262,7 @@ def test_a_line_choosing_a_variant_takes_its_own_yield_through_export_and_import
     put(client, base_path, replace_body(get(client, base_path), extra_yields=extra))
     cupcakes = f'{sponge["variants"]}/{sponge["cupcakes"]["id"]}'
     put(client, cupcakes, {'name': 'Cupcakes', 'operations': [CUPCAKE_YIELDS]})
-    assert stored(data_dir, sponge['cupcakes']['id']) == (2, [CUPCAKE_YIELDS])
+    assert stored(data_dir, sponge['cupcakes']['id']) == (2, [YIELDS_STORED])
 
     def tower_line(variant_id):
         return {
@@ -288,13 +307,20 @@ def test_a_line_choosing_a_variant_takes_its_own_yield_through_export_and_import
                 'yield_unit': 'cupcakes',
                 'yield_label': None,
                 'extra_yields': [],
+                'base_was': {
+                    'description': 'A light sponge for layering.',
+                    'tin_size': '20 cm round',
+                    'notes': 'Cool in the tin for 10 minutes.',
+                    'main_yield': {'quantity': 2, 'unit': 'layers', 'label': None},
+                    'extra_yields': [{'quantity': 18, 'unit': 'cupcakes', 'note': None, 'tin': 'muffin tin'}],
+                },
             }
         ],
     )
     fresh_dir = tmp_path / 'fresh'
     with TestClient(create_app(data_dir=fresh_dir)) as fresh:
         ok(fresh.post('/api/export/import', files={'file': ('export.zip', exported, 'application/zip')}), 201)
-        assert stored(fresh_dir, sponge['cupcakes']['id']) == (2, [CUPCAKE_YIELDS])
+        assert stored(fresh_dir, sponge['cupcakes']['id']) == (2, [YIELDS_STORED])
         check_a_line_choosing_the_variant_takes_its_yield(fresh, sponge, tower['id'])
 
 
@@ -380,3 +406,78 @@ def test_one_batch_switched_to_a_variant_making_two_batches_is_half_saved_and_im
     refused = put(client, trifle_path, replace_body(current), status=409)
     assert refused['detail'].startswith("variant 'Big' of 'Invented batch trifle' switches the line '1 batch'")
     assert factors(client) == [0.5, 0.5]
+
+
+# ---- "the base's version changed since" (#287, Q4: set_meta.base_was) ----
+
+
+def test_a_base_edit_of_a_detail_the_variant_set_warns_until_the_cook_keeps_theirs(client, data_dir, sponge, tmp_path):
+    cupcakes = f'{sponge["variants"]}/{sponge["cupcakes"]["id"]}'
+    base_path = f'/api/recipes/{sponge["base"]["id"]}'
+    # The server recorded the base's values when the cupcakes were made; the client never sent them.
+    assert stored(data_dir, sponge['cupcakes']['id']) == (2, [CUPCAKES_STORED])
+    assert get(client, f'{cupcakes}/view')['base_changes'] == []
+
+    # The base's notes change: the cupcakes keep their own, and their view lists the change with both texts.
+    put(client, base_path, replace_body(get(client, base_path), notes='Cool in the tin for 15 minutes.'))
+    warned = [
+        {
+            'field': 'notes',
+            'base_then': 'Cool in the tin for 10 minutes.',
+            'base_now': 'Cool in the tin for 15 minutes.',
+        }
+    ]
+    view = get(client, f'{cupcakes}/view')
+    assert (view['notes'], view['base_changes']) == ('Bake 18 minutes; cool on a wire rack.', warned)
+    # Quick sets no notes of its own: it follows the base and has nothing to warn about.
+    assert get(client, f'{sponge["variants"]}/{sponge["quick"]["id"]}/view')['base_changes'] == []
+
+    # An unrelated save, sending the notes back as read (and once with no base_was at all), keeps the warning.
+    put(client, cupcakes, {'name': 'Cupcakes', 'operations': [CUPCAKE_META | {'complexity': 2}]})
+    put(client, cupcakes, {'name': 'Cupcake batch', 'operations': get(client, cupcakes)['operations']})
+    assert get(client, f'{cupcakes}/view')['base_changes'] == warned
+    assert stored(data_dir, sponge['cupcakes']['id']) == (
+        2,
+        [CUPCAKE_META | {'complexity': 2, 'base_was': BASE_WAS}],
+    )
+
+    # The warning travels with the patch through an export: a fresh library warns the same.
+    exported = export_of(client)
+    fresh_dir = tmp_path / 'fresh'
+    with TestClient(create_app(data_dir=fresh_dir)) as fresh:
+        ok(fresh.post('/api/export/import', files={'file': ('export.zip', exported, 'application/zip')}), 201)
+        assert get(fresh, f'{cupcakes}/view')['base_changes'] == warned
+
+    # "Keep mine": a detail the variant does not set is refused; the notes' warning is cleared, base_was refreshed.
+    refused = post(client, f'{cupcakes}/keep-own', {'details': ['main_yield']}, status=422)
+    assert [error['loc'] for error in refused['detail']] == [['body', 'details', 0]]
+    kept = post(client, f'{cupcakes}/keep-own', {'details': ['notes']}, status=200)
+    assert kept['name'] == 'Cupcake batch'
+    assert get(client, f'{cupcakes}/view')['base_changes'] == []
+    refreshed = BASE_WAS | {'notes': 'Cool in the tin for 15 minutes.'}
+    assert stored(data_dir, sponge['cupcakes']['id']) == (
+        2,
+        [CUPCAKE_META | {'complexity': 2, 'base_was': refreshed}],
+    )
+
+    # An unrelated save keeps that state too: still no warning.
+    put(client, cupcakes, {'name': 'Cupcakes', 'operations': [CUPCAKE_META | {'complexity': 3}]})
+    assert get(client, f'{cupcakes}/view')['base_changes'] == []
+    assert stored(data_dir, sponge['cupcakes']['id']) == (
+        2,
+        [CUPCAKE_META | {'complexity': 3, 'base_was': refreshed}],
+    )
+
+    # The base's tin changes: warned. "Use the original's" is a save without the variant's own tin: nothing to warn.
+    put(client, base_path, replace_body(get(client, base_path), tin_size='22 cm round'))
+    assert get(client, f'{cupcakes}/view')['base_changes'] == [
+        {'field': 'tin_size', 'base_then': '20 cm round', 'base_now': '22 cm round'}
+    ]
+    own_tin_dropped = {key: value for key, value in CUPCAKE_META.items() if key != 'tin_size'}
+    put(client, cupcakes, {'name': 'Cupcakes', 'operations': [own_tin_dropped]})
+    view = get(client, f'{cupcakes}/view')
+    assert (view['tin_size'], view['base_changes']) == ('22 cm round', [])
+    assert stored(data_dir, sponge['cupcakes']['id']) == (
+        2,
+        [own_tin_dropped | {'base_was': {'description': 'A light sponge for layering.', 'notes': refreshed['notes']}}],
+    )

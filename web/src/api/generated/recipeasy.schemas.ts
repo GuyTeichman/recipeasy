@@ -291,6 +291,50 @@ export interface BackupStatusOut {
 }
 
 /**
+ * The detail: 'main_yield' is the yield quantity, unit and label together, 'extra_yields' the list
+ */
+export type BaseChangeOutField = (typeof BaseChangeOutField)[keyof typeof BaseChangeOutField];
+
+export const BaseChangeOutField = {
+  description: 'description',
+  notes: 'notes',
+  tin_size: 'tin_size',
+  main_yield: 'main_yield',
+  extra_yields: 'extra_yields',
+} as const;
+
+/**
+ * The base's main yield as `base_was` records it: all three keys, null where unused (none at all: all null).
+ */
+export interface YieldWas {
+  quantity: number | null;
+  unit: string | null;
+  label: string | null;
+}
+
+/**
+ * One of the base's extra yields as `base_was` records it.
+ */
+export interface ExtraYieldWas {
+  quantity: number;
+  unit: string;
+  note?: string | null;
+  tin?: string | null;
+}
+
+/**
+ * A detail the variant set for itself whose value on the base changed since (#287): the variant keeps its own.
+ */
+export interface BaseChangeOut {
+  /** The detail: 'main_yield' is the yield quantity, unit and label together, 'extra_yields' the list */
+  field: BaseChangeOutField;
+  /** What the base said when the variant set its own (or the cook kept it) */
+  base_then: string | YieldWas | ExtraYieldWas[] | null;
+  /** What the base says now */
+  base_now: string | YieldWas | ExtraYieldWas[] | null;
+}
+
+/**
  * A line of the base, as a proposal shows it.
  */
 export interface BaseLineOut {
@@ -346,6 +390,23 @@ export interface BaseUnreadLineOut {
   reason: ProblemReason;
   /** The `base_lines` line just before it; null when it comes first */
   after_line_id: string | null;
+}
+
+/**
+ * What the base said, for each own detail its `set_meta` sets, when the variant set it (v2, #287 Q4).
+ *
+ * Written by the server on save (`record_base_was`), never taken from a client; compared with the base on read
+ * (`base_changes`), so the variant's page can warn that the base's version changed since. A key is given only for a
+ * detail the same `set_meta` sets: a text (null when the base had none), the main yield group as one `main_yield`
+ * object, the extra yields as a list ([] for none). A copy of what the base held, so its texts are not checked as a
+ * variant's own are (no blank rule, no cap): the base's own rules held them.
+ */
+export interface BaseWas {
+  description?: string | null;
+  notes?: string | null;
+  tin_size?: string | null;
+  main_yield?: YieldWas | null;
+  extra_yields?: ExtraYieldWas[];
 }
 
 export interface BodyAddStepPhoto {
@@ -2059,6 +2120,27 @@ export interface InstalledModelOut {
   size_gb: number | null;
 }
 
+export type KeepOwnInDetailsItem = (typeof KeepOwnInDetailsItem)[keyof typeof KeepOwnInDetailsItem];
+
+export const KeepOwnInDetailsItem = {
+  description: 'description',
+  notes: 'notes',
+  tin_size: 'tin_size',
+  main_yield: 'main_yield',
+  extra_yields: 'extra_yields',
+} as const;
+
+/**
+ * The details whose own value the cook keeps, the base's change since seen.
+ */
+export interface KeepOwnIn {
+  /**
+   * Each one a detail the variant sets for itself
+   * @minItems 1
+   */
+  details: KeepOwnInDetailsItem[];
+}
+
 /**
  * 'us' or 'eu' (EU/UK); null for unset. Stored grams never change. Under metric weight, egg lines show as the kitchen's own eggs when a whole count is within 5 % ('≈ 3 medium'), and shopping-list egg totals to the nearest half or tenth where no whole count fits ('≈ 1½ medium'). On a shopping list, eggs of a recipe with no region are also taken as its sizes and summed in, the total saying so
  */
@@ -3367,6 +3449,9 @@ export interface SwitchSubVariant {
  * replaces the base's whole list ([] for none) and is given whenever the main yield is, so a new batch never keeps
  * extra yields that described the base's (#257); given alone, it keeps the base's main yield. The recipe's other
  * yield rules are checked on save against the variant as resolved (`recipe.validate_yields`).
+ *
+ * `base_was` (v2, #287 Q4) records, for each own detail this operation sets, what the base said then; it is no
+ * override and changes nothing the variant resolves to (see `BaseWas`).
  */
 export interface SetMeta {
   op: 'set_meta';
@@ -3384,6 +3469,8 @@ export interface SetMeta {
   yield_label?: string | null;
   /** @maxItems 5 */
   extra_yields?: ExtraYieldBody[];
+  /** What the base said of each own detail this set_meta sets, when the variant set it: written by the server on save; a value a client sends is ignored */
+  base_was?: BaseWas | null;
 }
 
 /**
@@ -4442,6 +4529,8 @@ export interface VariantView {
   variant: VariantRef;
   /** Its operations that do not apply to the base as it is now, worked out live; the rest are applied */
   stale_operations: StaleOperationOut[];
+  /** The details the variant sets for itself (its description, notes, tin size, main yield or extra yields) whose value on the base changed since it set them or the cook last kept them ('keep-own'), worked out live from what its patch recorded (`set_meta.base_was`). Nothing changes by itself: the variant keeps its own until the cook keeps it or gives the detail back to the base's */
+  base_changes: BaseChangeOut[];
 }
 
 export type Health200 = { [key: string]: string };

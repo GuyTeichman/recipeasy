@@ -328,6 +328,25 @@
         "00000000-0000-4000-8000-000000000041"
       ],
       "count": 2
+    },
+    {
+      "name": "what the base said (base_was, recorded by the server) is no detail of its own (v2)",
+      "operations": [
+        {
+          "op": "set_meta",
+          "notes": "Bake 18 minutes.",
+          "tin_size": "muffin tin",
+          "base_was": {
+            "notes": "Cool in the tin for 10 minutes.",
+            "tin_size": null
+          }
+        }
+      ],
+      "stale": [],
+      "tags": [
+        "00000000-0000-4000-8000-000000000041"
+      ],
+      "count": 2
     }
   ]
 }

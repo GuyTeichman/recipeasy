@@ -28,6 +28,12 @@ CUPCAKES = {
     'extra_yields': [],
 }
 
+SPONGE_YIELDS_WAS = {
+    'main_yield': {'quantity': 2, 'unit': 'layers', 'label': None},
+    'extra_yields': [{'quantity': 18, 'unit': 'cupcakes', 'note': None, 'tin': 'muffin tin'}],
+}
+"""What a save records the sponge's yields were (`set_meta.base_was`, #287 Q4) beside a variant's own."""
+
 
 def ops(*raw):
     return parse_operations(list(raw), 2)
@@ -173,10 +179,12 @@ def test_saving_the_variant_back_to_two_layers_is_refused_naming_the_line(conn):
     message = str(error.value)
     assert message.startswith("'Layer cake' takes an amount of variant 'Vanilla cupcakes' of 'Vanilla sponge'")
     assert 'its new yield cannot be converted' in message
-    assert repo.get_variant(conn, cupcakes.id).operations == ops(CUPCAKES)
+    assert repo.get_variant(conn, cupcakes.id).operations == cupcakes.operations
     # 36 cupcakes still holds 12 of them: the count is the cook's to change.
-    more = ops(CUPCAKES | {'yield_quantity': 36})
-    assert repo.update_variant(conn, replace(cupcakes, operations=more)).operations == more
+    more = CUPCAKES | {'yield_quantity': 36}
+    assert repo.update_variant(conn, replace(cupcakes, operations=ops(more))).operations == ops(
+        more | {'base_was': SPONGE_YIELDS_WAS}
+    )
 
 
 def test_a_variant_yield_change_turning_a_share_into_a_multiple_is_refused(conn):
@@ -238,7 +246,9 @@ def test_the_variants_own_yields_obey_the_recipes_rules_at_the_operation(conn):
     assert error.value.loc == ('operations', 1, 'extra_yields', 0, 'unit')
     # Clearing the measured weight beside it is fine.
     fine = {'op': 'set_meta', 'measured_weight_g': None, 'extra_yields': [{'quantity': 850, 'unit': 'g'}]}
-    assert variant(conn, base, 'Weighed', fine).operations == ops(fine)
+    assert variant(conn, base, 'Weighed', fine).operations == ops(
+        fine | {'base_was': {'extra_yields': SPONGE_YIELDS_WAS['extra_yields']}}
+    )
     # Extra yields need a main yield.
     none = {**CUPCAKES, 'yield_quantity': None, 'yield_unit': None, 'extra_yields': [{'quantity': 6, 'unit': 'cups'}]}
     with pytest.raises(InvalidFieldError, match='need a main yield') as error:
@@ -331,7 +341,7 @@ def test_a_stored_variant_with_its_own_yields_writes_version_2(conn):
     cupcakes = variant(conn, base, 'Vanilla cupcakes', CUPCAKES)
     row = conn.execute('SELECT format_version, operations FROM variant WHERE id = ?', (cupcakes.id,)).fetchone()
     assert row['format_version'] == 2
-    assert json.loads(row['operations']) == [CUPCAKES]
+    assert json.loads(row['operations']) == [CUPCAKES | {'base_was': SPONGE_YIELDS_WAS}]
 
 
 # ---- a line a patch puts in or switches, taken against the variant it ends up choosing (#287 review) ----
