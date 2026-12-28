@@ -3333,6 +3333,9 @@ export interface SwitchSubVariant {
  * Servings are set as a pair: `servings_low` and `servings_high` both given (high null for one
  * number, both null to clear), so a variant's range is never half its own and half its base's.
  * No photo: a variant's own photo is a column of its row, outside the patch (#176, ADR-0003).
+ * The description, notes and tin size (v2, ADR-0007) replace the base's whole text; none is blank. Their
+ * length caps are save rules (`recipe_checks.check_patch_texts`), not the format's, so a later cap never makes a
+ * stored patch unreadable.
  */
 export interface SetMeta {
   op: 'set_meta';
@@ -3342,6 +3345,9 @@ export interface SetMeta {
   servings_low?: number | null;
   servings_high?: number | null;
   measured_weight_g?: number | null;
+  description?: string | null;
+  notes?: string | null;
+  tin_size?: string | null;
 }
 
 /**

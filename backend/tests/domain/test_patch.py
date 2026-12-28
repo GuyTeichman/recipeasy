@@ -120,10 +120,6 @@ def positions(items):
 # ---- format: validation ----
 
 
-def test_format_version_is_1():
-    assert FORMAT_VERSION == 1
-
-
 def test_an_empty_patch_is_valid_and_leaves_the_base_unchanged():
     result = run()
     assert result.recipe == BASE

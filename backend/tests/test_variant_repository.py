@@ -98,6 +98,69 @@ def test_operations_are_stored_as_format_version_1_json_with_only_the_given_fiel
     ]
 
 
+def stored_version(conn, variant_id) -> int:
+    return conn.execute('SELECT format_version FROM variant WHERE id = ?', (variant_id,)).fetchone()['format_version']
+
+
+def test_a_save_writes_the_lowest_format_version_that_holds_its_patch(conn):
+    # #287 Q1: a patch using no v2 field stays v1, so a Recipeasy from before v2 can still read it.
+    base, line_id = lined_sponge(conn)
+    variant = create_variant(conn, base, operations=(SetMeta(op='set_meta', complexity=2),))
+    assert stored_version(conn, variant.id) == 1
+    notes = SetMeta(op='set_meta', complexity=2, notes='Bake as cupcakes, 18 minutes.')
+    variant = repo.update_variant(conn, replace(variant, operations=(notes,)))
+    assert stored_version(conn, variant.id) == 2
+    row = conn.execute('SELECT operations FROM variant WHERE id = ?', (variant.id,)).fetchone()
+    assert json.loads(row['operations']) == [
+        {'op': 'set_meta', 'complexity': 2, 'notes': 'Bake as cupcakes, 18 minutes.'}
+    ]
+    # Taking the v2 field out writes v1 again.
+    variant = repo.update_variant(conn, replace(variant, operations=(RemoveLine(op='remove_line', line_id=line_id),)))
+    assert stored_version(conn, variant.id) == 1
+    tin = create_variant(conn, base, 'Muffins', operations=(SetMeta(op='set_meta', tin_size='muffin tin'),))
+    assert stored_version(conn, tin.id) == 2
+
+
+def test_a_tag_merge_rewriting_a_patch_writes_the_version_it_needs(conn, sponge):
+    picnic = tags_repo.ensure_tag(conn, 'Invented picnic', 'occasion')
+    outdoor = tags_repo.ensure_tag(conn, 'Invented outdoor', 'occasion')
+    plain = create_variant(conn, sponge, 'Plain', operations=(AddTag(op='add_tag', tag_id=picnic.id),))
+    own = create_variant(
+        conn,
+        sponge,
+        'Own notes',
+        operations=(AddTag(op='add_tag', tag_id=picnic.id), SetMeta(op='set_meta', description=None)),
+    )
+    tags_repo.merge_tag(conn, picnic.id, outdoor.id)
+    assert (stored_version(conn, plain.id), stored_version(conn, own.id)) == (1, 2)
+    assert repo.get_variant(conn, own.id).operations == (
+        AddTag(op='add_tag', tag_id=outdoor.id),
+        SetMeta(op='set_meta', description=None),
+    )
+
+
+def test_a_variants_own_texts_have_the_recipes_caps(conn):
+    # #365's caps, as save rules (ADR-0007): the description 5,000, the notes 10,000, the tin size 200.
+    base = recipe_repo.create_recipe(
+        conn, Recipe(id=new_id(), title='Capped sponge', notes='Cool in the tin.'), minted_ids=()
+    )
+    for field, cap, called in (
+        ('description', 5000, 'the description'),
+        ('notes', 10_000, 'the notes'),
+        ('tin_size', 200, 'the tin size'),
+    ):
+        too_long = SetMeta(op='set_meta', complexity=2, **{field: 'x' * (cap + 1)})
+        with pytest.raises(InvalidFieldError) as error:
+            create_variant(conn, base, f'Long {field}', operations=(too_long,))
+        assert (error.value.loc, error.value.message) == (
+            ('operations', 0, field),
+            f'at most {cap:,} characters for {called}, and this is {cap + 1:,}: shorten it',
+        )
+        at_cap = create_variant(conn, base, f'At {field}', operations=(SetMeta(op='set_meta', **{field: 'x' * cap}),))
+        assert getattr(repo.get_variant(conn, at_cap.id).operations[0], field) == 'x' * cap
+    assert conn.execute('SELECT count(*) FROM variant').fetchone()[0] == 3
+
+
 def test_a_stored_patch_is_validated_on_read(conn, sponge):
     # A row written by hand with an op this version does not know is refused, never half-read: a conflict
     # with what is stored (409 over HTTP), not an invalid request.
@@ -117,13 +180,13 @@ def test_list_variant_entries_lists_an_unreadable_row_beside_the_readable_ones(c
     future = create_variant(conn, sponge, 'Future')
     plain = create_variant(conn, sponge, 'plain')
     conn.execute(
-        'UPDATE variant SET format_version = 2, operations = ? WHERE id = ?',
+        'UPDATE variant SET format_version = 3, operations = ? WHERE id = ?',
         (json.dumps([{'op': 'rename', 'title': 'x'}]), future.id),
     )
     first, second = repo.list_variant_entries(conn, sponge.id)
     assert (first.id, first.name, first.variant) == (future.id, 'Future', None)
     assert first.unreadable_reason == (
-        "variant 'Future' cannot be read: patch format version 2 is newer than this Recipeasy knows (1); "
+        "variant 'Future' cannot be read: patch format version 3 is newer than this Recipeasy knows (2); "
         'upgrade Recipeasy to read it'
     )
     assert (second.variant, second.unreadable_reason) == (plain, None)

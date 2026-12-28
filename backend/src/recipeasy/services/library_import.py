@@ -37,8 +37,7 @@ from recipeasy.domain.catalogue import Ingredient, IngredientCategory, ItemSize,
 from recipeasy.domain.errors import ConflictError, InvalidFieldError
 from recipeasy.domain.export_format import ExportDocument, LineDoc, RecipeDoc, VariantDoc, invalid
 from recipeasy.domain.names import name_key
-from recipeasy.domain.patch import FORMAT_VERSION as PATCH_FORMAT_VERSION
-from recipeasy.domain.patch import AddLine, ReplaceLine, parse_operations, prepare_line_body
+from recipeasy.domain.patch import AddLine, ReplaceLine, parse_operations, prepare_line_body, version_needed
 from recipeasy.domain.recipe import (
     ExtraYield,
     IngredientLine,
@@ -559,8 +558,8 @@ def _variant(
                 raise _with_prefix(loc, error) from None
             op = op.model_copy(update={'line': body})
         prepared.append(op)
-    # Stored in the current patch format, as a save stores it.
-    return replace(variant, operations=tuple(prepared)), PATCH_FORMAT_VERSION, None
+    # Stored in the lowest patch format version that holds it, as a save stores it.
+    return replace(variant, operations=tuple(prepared)), version_needed(prepared), None
 
 
 def _infinite(document: Any) -> tuple[str | int, ...] | None:
