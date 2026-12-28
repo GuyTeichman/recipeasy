@@ -286,10 +286,13 @@ def _prepared(
     unchanged = Counter(_stored_form(op) for op in kept)
     amounts = _stored_amounts(conn, variant.base_recipe_id, kept)
     prepared: list[Operation] = []
+    new: set[int] = set()  # the places of the operations that are not as stored
+    put_in: set[str] = set()  # the lines an operation so far adds or replaces
     for index, op in enumerate(variant.operations):
         if isinstance(op, AddLine | ReplaceLine):
             loc = ('operations', index, 'line')
             line_id = op.line.id if isinstance(op, AddLine) else op.line_id
+            put_in.add(line_id)
             body = op.line
             as_stored = (
                 'quantity' in body.model_fields_set and (body.quantity_text, body.quantity, body.unit) in amounts
@@ -305,6 +308,7 @@ def _prepared(
             if _take(unchanged, op):
                 prepared.append(op)
                 continue
+            new.add(index)
             recipe_checks.check_line_references(
                 conn,
                 line_from_body(body, line_id),
@@ -314,13 +318,30 @@ def _prepared(
                 variant_id=variant.id,
             )
         elif isinstance(op, SwitchSubVariant) and not _take(unchanged, op):
+            new.add(index)
             if op.variant_id is not None:
                 _check_switch_cycle(conn, variant, op.variant_id, base_title)
-            # An amount line switched to a variant must still have a factor, as a stored line choosing it must.
-            sub_recipe_amounts.check_switch_amount(
-                conn, variant.base_recipe_id, op.line_id, op.variant_id, ('operations', index, 'variant_id')
-            )
+            # An amount line switched to a variant must still have a factor, as a stored line choosing it must. One
+            # the patch put in is checked below, as it ends up.
+            if op.line_id not in put_in:
+                sub_recipe_amounts.check_switch_amount(
+                    conn, variant.base_recipe_id, op.line_id, op.variant_id, ('operations', index, 'variant_id')
+                )
         prepared.append(op)
+    # A line the patch puts in and takes a variant of (a switch in the patch, or a replaced line's own choice) is taken
+    # against that variant's yields, as resolution takes it (#287), where its body or its switch is new.
+    for line_id, line in sub_recipe_amounts.patch_lines(conn, prepared).items():
+        if line.variant_id is None or not new & {line.body_at, line.switch_at}:
+            continue
+        at = ('operations', line.switch_at, 'variant_id') if line.switch_at is not None else None
+        sub_recipe_amounts.check_switch_amount(
+            conn,
+            variant.base_recipe_id,
+            line_id,
+            line.variant_id,
+            at or ('operations', line.body_at, 'line', 'unit'),
+            body=line.body,
+        )
     return tuple(prepared)
 
 

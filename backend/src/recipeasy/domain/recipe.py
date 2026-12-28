@@ -64,6 +64,8 @@ __all__ = [
     'takes_multiple',
     'normalise_line',
     'normalise_multiple',
+    'share_unit',
+    'typed_multiple',
     'normalised_amount',
     'validate_line',
     'validate_recipe',
@@ -335,6 +337,21 @@ def _names_no_unit(quantity_text: str | None) -> bool:
     """Whether typed text names nothing after its number, or only a multiple: "½", "½ batch", not "3 pieces"."""
     words = words_after_number(quantity_text)
     return words is None or not words or is_multiple_unit(words)
+
+
+def typed_multiple(unit: str | None, quantity_text: str | None) -> str | None:
+    """The multiple's word the cook typed ("batch" of "1 batch") on a line stored as a multiple ('x'); else None."""
+    if unit != MULTIPLE_UNIT:
+        return None
+    words = words_after_number(quantity_text)
+    return words if words and _word(words) is not None else None
+
+
+def share_unit(unit: str | None, quantity_text: str | None, yield_unit: str | None) -> str | None:
+    """The line's unit read against `yield_unit`: a multiple whose typed word is that unit's ("1 batch" of a variant
+    making 2 batches, #287) is a share of the yield, so the word, not 'x'; any other unit as it is."""
+    word = typed_multiple(unit, quantity_text)
+    return word if word is not None and names_yield_unit(word, yield_unit) else unit
 
 
 def normalise_multiple(line: IngredientLine) -> IngredientLine:

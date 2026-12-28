@@ -322,3 +322,41 @@ def test_one_batch_of_a_variant_making_two_batches_stays_half_through_export_and
         assert (read['unit'], read['sub_recipe_factor']) == ('batch', 0.5)
         [node] = get(fresh, f'/api/recipes/{trifle["id"]}/scaled', factor=1)['sub_recipes']
         assert node['factor'] == pytest.approx(0.5)
+
+
+def test_one_batch_switched_to_a_variant_making_two_batches_is_half_saved_and_imported(client, tmp_path):
+    # A 1-cake sponge: "1 batch" of it is a whole sponge. Its variant Double makes 2 batches, so "1 batch" switched to
+    # it, a stored line or one the patch adds, is half of it, as when a line chooses Double directly (#287 review).
+    cake = post(client, '/api/recipes', {'title': 'Invented cake sponge', 'yield_quantity': 1, 'yield_unit': 'cake'})
+    doubled = post(
+        client,
+        f'/api/recipes/{cake["id"]}/variants',
+        {'name': 'Double', 'operations': [CUPCAKE_YIELDS | {'yield_quantity': 2, 'yield_unit': 'batches'}]},
+    )
+    one_batch = {'sub_recipe_id': cake['id'], 'quantity_text': '1 batch', 'unit': 'batch'}
+    trifle = post(client, '/api/recipes', {'title': 'Invented batch trifle', 'lines': [one_batch]})
+    [line] = trifle['lines']
+    assert (line['unit'], line['sub_recipe_factor']) == ('x', 1)
+    added = '00000000-0000-4000-8000-000000000777'
+    operations = [
+        {'op': 'switch_sub_variant', 'line_id': line['id'], 'variant_id': doubled['id']},
+        {
+            'op': 'add_line',
+            'after_line_id': line['id'],
+            'line': {'id': added, 'sub_recipe_id': cake['id'], 'quantity_text': '1 batch', 'unit': 'batch'},
+        },
+        {'op': 'switch_sub_variant', 'line_id': added, 'variant_id': doubled['id']},
+    ]
+    big = post(client, f'/api/recipes/{trifle["id"]}/variants', {'name': 'Big', 'operations': operations})
+    big_path = f'/api/recipes/{trifle["id"]}/variants/{big["id"]}'
+
+    def factors(app):
+        view = get(app, f'{big_path}/view')  # each line's sub-recipe as its page shows it
+        return [line['sub_recipe']['factor'] for line in view['lines']]
+
+    assert factors(client) == [0.5, 0.5]
+    exported = export_of(client)
+    fresh_dir = tmp_path / 'fresh'
+    with TestClient(create_app(data_dir=fresh_dir)) as fresh:
+        ok(fresh.post('/api/export/import', files={'file': ('export.zip', exported, 'application/zip')}), 201)
+        assert factors(fresh) == [0.5, 0.5]

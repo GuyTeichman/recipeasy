@@ -15,6 +15,7 @@ from typing import Any, TypedDict
 from recipeasy.domain.errors import InUseError, InvalidFieldError, UnreadableError
 from recipeasy.domain.patch import (
     AddLine,
+    LineBody,
     Operation,
     ReplaceLine,
     SwitchSubVariant,
@@ -22,7 +23,7 @@ from recipeasy.domain.patch import (
     parse_operations,
 )
 from recipeasy.domain.ranges import plain_number
-from recipeasy.domain.recipe import ExtraYield, IngredientLine, Recipe, takes_multiple
+from recipeasy.domain.recipe import ExtraYield, IngredientLine, Recipe, share_unit, takes_multiple, typed_multiple
 from recipeasy.domain.scaling import (
     IncompatibleYieldError,
     NoYieldError,
@@ -66,10 +67,52 @@ def check_sub_recipe_amount(conn: sqlite3.Connection, line: IngredientLine, loc:
         'SELECT title, yield_quantity, yield_unit, measured_weight_g FROM recipe WHERE id = ?', (line.sub_recipe_id,)
     ).fetchone()
     yields = variant_yields(conn, line.sub_recipe_variant_id, _stored_yields(conn, line.sub_recipe_id, sub))
-    problem = _amount_problem(line.quantity, line.unit, sub['title'], yields)
+    problem = _amount_problem(line.quantity, _unit_read(conn, line, yields), sub['title'], yields)
     if problem is not None:
         field, message = problem
         raise InvalidFieldError((*loc, field), message)
+
+
+def _unit_read(conn: sqlite3.Connection, line: IngredientLine, yields: Yields) -> str | None:
+    """The line's unit as resolution reads it against the variant it chooses: a multiple's typed word that a variant's
+    own yield unit names is a share of it (`recipe.share_unit`); with no own yield unit, the unit as stored."""
+    if 'yield_unit' not in variant_meta(conn, line.sub_recipe_variant_id):
+        return line.unit
+    return share_unit(line.unit, line.quantity_text, yields.unit)
+
+
+@dataclass(frozen=True)
+class PatchLine:
+    """A line a patch adds or puts in place, as it stands once the patch is applied: its body, the variant it takes
+    (one a switch in the patch chose, or that a replaced line chose and keeps), and where in the patch each was set."""
+
+    body: LineBody
+    variant_id: str | None
+    body_at: int
+    switch_at: int | None = None
+
+
+def patch_lines(conn: sqlite3.Connection, operations: Sequence[Operation]) -> dict[str, PatchLine]:
+    """Each line the operations add or replace, by line id, followed through the patch as `patch.apply` follows it."""
+    found: dict[str, PatchLine] = {}
+    for index, op in enumerate(operations):
+        if isinstance(op, AddLine):
+            found[op.line.id] = PatchLine(op.line, None, index)
+        elif isinstance(op, ReplaceLine):
+            before = found.get(op.line_id)
+            if before is not None:
+                sub, variant, switch_at = before.body.sub_recipe_id, before.variant_id, before.switch_at
+            else:
+                row = conn.execute(
+                    'SELECT sub_recipe_id, sub_recipe_variant_id FROM ingredient_line WHERE id = ?', (op.line_id,)
+                ).fetchone()
+                sub, variant, switch_at = (None, None, None) if row is None else (*row, None)
+            # A variant is one recipe's: kept while the line names the same sub-recipe, dropped otherwise.
+            kept = op.line.sub_recipe_id is not None and op.line.sub_recipe_id == sub
+            found[op.line_id] = PatchLine(op.line, variant if kept else None, index, switch_at if kept else None)
+        elif isinstance(op, SwitchSubVariant) and op.line_id in found:
+            found[op.line_id] = replace(found[op.line_id], variant_id=op.variant_id, switch_at=index)
+    return found
 
 
 def variant_yields(
@@ -137,7 +180,8 @@ def _amount_users(conn: sqlite3.Connection, recipe_id: str, what: str) -> list[_
     or of itself.
 
     A patch's references are those `patch_refs` reports. An operation this version cannot read that names the recipe,
-    or one of the lines taking it, may ask for an amount no one can check: UnreadableError.
+    or one of the lines taking it, may ask for an amount no one can check: UnreadableError. A patch's line is taken
+    through the variant it ends up choosing (`patch_lines`), and read as resolution reads it (`_typed`).
     """
     users = [
         _AmountUser(repr(row['title']), False, row['quantity'], row['unit'], row['sub_recipe_variant_id'])
@@ -147,36 +191,37 @@ def _amount_users(conn: sqlite3.Connection, recipe_id: str, what: str) -> list[_
             (recipe_id,),
         )
     ]
-    # Patch line bodies name no variant: a patch chooses one only with switch_sub_variant.
     for patch in patch_uses.stored_patches(conn, [recipe_id]):
         _refuse_unread(patch, [recipe_id], what)
-        for ref in patch.refs:
-            # A sub-recipe sits only in a line body (`patch.REFERENCES`).
-            if (
-                ref.kind == 'sub_recipe'
-                and ref.target_id == recipe_id
-                and isinstance(ref.operation, AddLine | ReplaceLine)
-            ):
-                line = ref.operation.line
-                users.append(_AmountUser(_in_variant(patch), True, line.quantity, line.unit, None))
+        # A sub-recipe sits only in a line body (`patch.REFERENCES`).
+        if any(ref.kind == 'sub_recipe' and ref.target_id == recipe_id for ref in patch.refs):
+            for line in patch_lines(conn, patch.operations).values():
+                if line.body.sub_recipe_id == recipe_id:
+                    unit = _typed(line.body.unit, line.body.quantity_text, _sets_unit(conn, line.variant_id))
+                    users.append(_AmountUser(_in_variant(patch), True, line.body.quantity, unit, line.variant_id))
     # A switch of a stored line taking the recipe asks for that line's amount, of the variant switched to.
     lines = {
         row['id']: row
-        for row in conn.execute('SELECT id, quantity, unit FROM ingredient_line WHERE sub_recipe_id = ?', (recipe_id,))
+        for row in conn.execute(
+            'SELECT id, quantity, quantity_text, unit FROM ingredient_line WHERE sub_recipe_id = ?', (recipe_id,)
+        )
     }
     for patch in patch_uses.stored_patches(conn, lines) if lines else ():
         _refuse_unread(patch, lines, what)
+        replaced = patch_lines(conn, patch.operations)
         for op in patch.operations:
-            if isinstance(op, SwitchSubVariant) and op.line_id in lines:
+            if isinstance(op, SwitchSubVariant) and op.line_id in lines and op.line_id not in replaced:
                 switched = lines[op.line_id]
-                user = _AmountUser(_in_variant(patch), True, switched['quantity'], switched['unit'], op.variant_id)
-                users.append(user)
+                unit = _typed(switched['unit'], switched['quantity_text'], _sets_unit(conn, op.variant_id))
+                users.append(_AmountUser(_in_variant(patch), True, switched['quantity'], unit, op.variant_id))
     return users
 
 
-def _variant_users(conn: sqlite3.Connection, variant_id: str, what: str) -> list[_AmountUser]:
+def _variant_users(conn: sqlite3.Connection, variant_id: str, what: str, *, typed: bool = False) -> list[_AmountUser]:
     """Every line asking for an amount of the variant `variant_id` (`what`): lines choosing it, and patches switching
-    to it. UnreadableError if an operation this version cannot read names it."""
+    a line to it, a stored one or one the patch adds or puts in place. UnreadableError if an operation this version
+    cannot read names it. `typed`: the variant sets, or will set, its own yield unit, so a patch's multiple is read
+    by the word typed (`_typed`), as resolution reads it then."""
     users = [
         _AmountUser(repr(row['title']), False, row['quantity'], row['unit'], variant_id)
         for row in conn.execute(
@@ -187,15 +232,37 @@ def _variant_users(conn: sqlite3.Connection, variant_id: str, what: str) -> list
     ]
     for patch in patch_uses.stored_patches(conn, [variant_id]):
         _refuse_unread(patch, [variant_id], what)
+        # A variant sits only in a switch (`patch.REFERENCES`); a line the patch puts in is followed through it.
+        lines = patch_lines(conn, patch.operations)
+        for line in lines.values():
+            if line.variant_id == variant_id:
+                unit = _typed(line.body.unit, line.body.quantity_text, typed)
+                users.append(_AmountUser(_in_variant(patch), True, line.body.quantity, unit, variant_id))
         for ref in patch.refs:
-            # A variant sits only in a switch (`patch.REFERENCES`).
-            if ref.kind == 'variant' and ref.target_id == variant_id and isinstance(ref.operation, SwitchSubVariant):
+            if (
+                ref.kind == 'variant'
+                and ref.target_id == variant_id
+                and isinstance(ref.operation, SwitchSubVariant)
+                and ref.operation.line_id not in lines
+            ):
                 row = conn.execute(
-                    'SELECT quantity, unit FROM ingredient_line WHERE id = ?', (ref.operation.line_id,)
+                    'SELECT quantity, quantity_text, unit FROM ingredient_line WHERE id = ?', (ref.operation.line_id,)
                 ).fetchone()
                 if row is not None:  # a switch of a line that is gone asks for nothing
-                    users.append(_AmountUser(_in_variant(patch), True, row['quantity'], row['unit'], variant_id))
+                    unit = _typed(row['unit'], row['quantity_text'], typed)
+                    users.append(_AmountUser(_in_variant(patch), True, row['quantity'], unit, variant_id))
     return users
+
+
+def _sets_unit(conn: sqlite3.Connection, variant_id: str | None) -> bool:
+    return 'yield_unit' in variant_meta(conn, variant_id)
+
+
+def _typed(unit: str | None, quantity_text: str | None, typed: bool) -> str | None:
+    """A patch's multiple ('x') by the word the cook typed ("batch"), when the variant it takes sets its own yield
+    unit: resolution then reads that word against it (`recipe.share_unit`). Read so, a yield unit change that makes
+    "1 batch" a share, or no longer one, is seen."""
+    return (typed_multiple(unit, quantity_text) or unit) if typed else unit
 
 
 def _refuse_unread(patch: patch_uses.StoredPatch, ids: Collection[str], what: str) -> None:
@@ -490,7 +557,7 @@ def check_variant_yields_still_serve_users(
         meta = new_meta | {'measured_weight_g': grams} if called == 'measured weight' else new_meta
         return called, taken(meta, yields)
 
-    users = _variant_users(conn, variant_id, title)
+    users = _variant_users(conn, variant_id, title, typed='yield_unit' in old_meta or 'yield_unit' in new_meta)
     before = taken(old_meta, old_yields)
     weight_only = (old_yields.quantity, old_yields.unit, old_yields.extras) == (
         new_yields.quantity,
@@ -523,25 +590,53 @@ def check_variant_yields_still_serve_users(
 
 
 def check_switch_amount(
-    conn: sqlite3.Connection, base_recipe_id: str, line_id: str, switch_to: str | None, loc: tuple[str | int, ...]
+    conn: sqlite3.Connection,
+    base_recipe_id: str,
+    line_id: str,
+    switch_to: str | None,
+    loc: tuple[str | int, ...],
+    *,
+    body: LineBody | None = None,
 ) -> None:
-    """Refuse switching a stored amount line of `base_recipe_id` to a variant its amount cannot be taken from.
+    """Refuse switching an amount line of `base_recipe_id` to a variant its amount cannot be taken from: a stored line,
+    or `body`, a line the same patch adds or puts in place (#287).
 
     Nothing is checked when the line is gone or names another recipe: resolution reports that switch as stale.
     """
-    line = conn.execute(
-        'SELECT l.quantity, l.unit, l.sub_recipe_id, s.title, s.yield_quantity, s.yield_unit, s.measured_weight_g '
-        'FROM ingredient_line l JOIN recipe s ON s.id = l.sub_recipe_id WHERE l.id = ? AND l.recipe_id = ?',
-        (line_id, base_recipe_id),
-    ).fetchone()
-    if line is None:
+    if body is not None:
+        if body.sub_recipe_id is None:
+            return
+        sub = conn.execute(
+            'SELECT id AS sub_recipe_id, title, yield_quantity, yield_unit, measured_weight_g FROM recipe WHERE id = ?',
+            (body.sub_recipe_id,),
+        ).fetchone()
+        amount = (body.quantity, body.quantity_text, body.unit)
+    else:
+        sub = conn.execute(
+            'SELECT l.quantity, l.quantity_text, l.unit, l.sub_recipe_id, s.title, s.yield_quantity, s.yield_unit, '
+            's.measured_weight_g FROM ingredient_line l JOIN recipe s ON s.id = l.sub_recipe_id '
+            'WHERE l.id = ? AND l.recipe_id = ?',
+            (line_id, base_recipe_id),
+        ).fetchone()
+        amount = None if sub is None else (sub['quantity'], sub['quantity_text'], sub['unit'])
+    if sub is None or amount is None:
         return
     if switch_to is not None:
         target = conn.execute('SELECT base_recipe_id FROM variant WHERE id = ?', (switch_to,)).fetchone()
-        if target is None or target['base_recipe_id'] != line['sub_recipe_id']:
+        if target is None or target['base_recipe_id'] != sub['sub_recipe_id']:
             return
-    yields = variant_yields(conn, switch_to, _stored_yields(conn, line['sub_recipe_id'], line))
-    problem = _amount_problem(line['quantity'], line['unit'], line['title'], yields)
+    yields = variant_yields(conn, switch_to, _stored_yields(conn, sub['sub_recipe_id'], sub))
+    quantity, text, unit = amount
+    line = IngredientLine(
+        id=line_id,
+        position=0,
+        quantity_text=text,
+        quantity=quantity,
+        unit=unit,
+        sub_recipe_id=sub['sub_recipe_id'],
+        sub_recipe_variant_id=switch_to,
+    )
+    problem = _amount_problem(quantity, _unit_read(conn, line, yields), sub['title'], yields)
     if problem is not None:
         raise InvalidFieldError(loc, problem[1])
 

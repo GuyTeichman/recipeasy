@@ -14,7 +14,7 @@ from helpers import new_id
 from recipeasy.domain.errors import InUseError, InvalidFieldError
 from recipeasy.domain.patch import parse_operations
 from recipeasy.domain.recipe import ExtraYield, IngredientLine, Recipe
-from recipeasy.domain.scaling import scale_to_yield, sub_recipe_factor
+from recipeasy.domain.scaling import scale_resolved, scale_to_yield, sub_recipe_factor
 from recipeasy.domain.variant import Variant
 from recipeasy.repositories import recipes as recipe_repo
 from recipeasy.repositories import resolution
@@ -295,15 +295,31 @@ def test_a_base_edit_that_would_break_a_variants_own_yields_is_refused_naming_it
     variant(conn, base, 'Weighed cupcakes', CUPCAKES | {'extra_yields': [{'quantity': 850, 'unit': 'g'}]})
     with pytest.raises(InUseError) as error:
         recipe_repo.update_recipe(conn, replace(base, measured_weight_g=900.0), minted_ids=())
-    assert "variant 'Weighed cupcakes'" in str(error.value)
-    assert 'is a weight' in str(error.value)
+    assert str(error.value) == (
+        "variant 'Weighed cupcakes' of 'Vanilla sponge' has its own extra yield of 850 g, a weight, and an amount by "
+        'weight would be taken from the measured weight this edit gives it instead. Change the variant first, or '
+        'leave this recipe as it was'
+    )
     assert recipe_repo.get_recipe(conn, base.id).measured_weight_g is None
     # A variant giving only its own extra yields needs the base's main yield: clearing it is refused too.
     frosted = variant(conn, base, 'Frosted', {'op': 'set_meta', 'extra_yields': [{'quantity': 6, 'unit': 'cups'}]})
-    with pytest.raises(InUseError, match="variant 'Frosted'"):
+    with pytest.raises(InUseError) as error:
         recipe_repo.update_recipe(
             conn, replace(base, yield_quantity=None, yield_unit=None, extra_yields=()), minted_ids=()
         )
+    assert str(error.value) == (
+        "variant 'Frosted' of 'Vanilla sponge' gives extra yields of its own beside the main yield it keeps from this "
+        'recipe, which this edit takes away. Change the variant first, or leave this recipe as it was'
+    )
+    # Its own 6 cups beside a base now yielding 1.5 l, the same measure: refused too.
+    with pytest.raises(InUseError) as error:
+        recipe_repo.update_recipe(
+            conn, replace(base, yield_quantity=1.5, yield_unit='l', extra_yields=()), minted_ids=()
+        )
+    assert str(error.value) == (
+        "variant 'Frosted' of 'Vanilla sponge' has its own extra yield of 6 cups, which this edit's yield measures "
+        'too, so an amount in it could be taken from either. Change the variant first, or leave this recipe as it was'
+    )
     # Any other base edit is fine.
     repo.delete_variant(conn, frosted.id)
     saved = recipe_repo.update_recipe(conn, replace(base, notes='Bake 25 minutes.'), minted_ids=()).recipe
@@ -316,3 +332,98 @@ def test_a_stored_variant_with_its_own_yields_writes_version_2(conn):
     row = conn.execute('SELECT format_version, operations FROM variant WHERE id = ?', (cupcakes.id,)).fetchone()
     assert row['format_version'] == 2
     assert json.loads(row['operations']) == [CUPCAKES]
+
+
+# ---- a line a patch puts in or switches, taken against the variant it ends up choosing (#287 review) ----
+
+
+def double(conn, base, unit='batches') -> Variant:
+    """A variant of `base` making 2 `unit` and listing no extra yields."""
+    return variant(conn, base, 'Double', CUPCAKES | {'yield_quantity': 2, 'yield_unit': unit})
+
+
+def body(sub_recipe_id, quantity_text, unit, quantity=None):
+    line_id = new_id()
+    quantity = float(quantity_text.split()[0]) if quantity is None else quantity
+    line = {'id': line_id, 'quantity_text': quantity_text, 'quantity': quantity, 'unit': unit}
+    return line_id, {'op': 'add_line', 'after_line_id': None, 'line': line | {'sub_recipe_id': sub_recipe_id}}
+
+
+def node_factor(conn, recipe_id, variant_id):
+    tree = resolution.resolve_recipe(conn, recipe_id, variant_id)
+    (node,) = scale_resolved(tree, 1.0, leavening_ingredient_ids=()).sub_recipes
+    return node.factor
+
+
+def test_a_line_the_patch_adds_and_switches_is_checked_against_the_variant_switched_to(conn):
+    # Sponge: 2 layers or 18 cupcakes. 12 cupcakes cannot be taken from Double's 2 batches; of the 24-cupcake variant
+    # they are half of it.
+    base = sponge(conn)
+    doubled = double(conn, base)
+    cupcakes = variant(conn, base, 'Vanilla cupcakes', CUPCAKES)
+    tower = create_with_line(conn, 'Tower', line_of(base.id, 1, 'x'))
+    line_id, add = body(base.id, '12 cupcakes', 'cupcakes')
+    with pytest.raises(InvalidFieldError, match='2 batches') as error:
+        variant(
+            conn, tower, 'With sponge', add, {'op': 'switch_sub_variant', 'line_id': line_id, 'variant_id': doubled.id}
+        )
+    assert error.value.loc == ('operations', 1, 'variant_id')
+    with_cupcakes = variant(
+        conn, tower, 'With cupcakes', add, {'op': 'switch_sub_variant', 'line_id': line_id, 'variant_id': cupcakes.id}
+    )
+    tree = resolution.resolve_recipe(conn, tower.id, with_cupcakes.id)
+    factors = [node.factor for node in scale_resolved(tree, 1.0, leavening_ingredient_ids=()).sub_recipes]
+    assert factors == [pytest.approx(1 / 2), 1]  # 12 of the 24 cupcakes (added first), then the tower's 1 x sponge
+    # Back to 2 layers, the cupcakes would strand the patch's line: refused, naming the patch.
+    layers = CUPCAKES | {'yield_quantity': 2, 'yield_unit': 'layers'}
+    with pytest.raises(InUseError, match="variant 'With cupcakes' of 'Tower' takes an amount of variant 'Vanilla"):
+        repo.update_variant(conn, replace(cupcakes, operations=ops(layers)))
+
+
+def test_a_stored_line_switched_to_a_variant_making_2_batches_takes_half_of_it(conn):
+    # The base makes 1 cake, so "1 batch" of it is one whole sponge, stored as a multiple. Switched to Double, which
+    # makes 2 batches, the typed "batch" is Double's own yield unit: half of it, as when a line chooses Double.
+    base = recipe_repo.create_recipe(
+        conn, Recipe(id=new_id(), title='Vanilla sponge', yield_quantity=1, yield_unit='cake'), minted_ids=()
+    )
+    doubled = double(conn, base)
+    line = line_of(base.id, 1, 'batch')
+    trifle = create_with_line(conn, 'Trifle', line)
+    assert stored_line(conn, trifle.id).unit == 'x'
+    big = variant(conn, trifle, 'Big', {'op': 'switch_sub_variant', 'line_id': line.id, 'variant_id': doubled.id})
+    assert node_factor(conn, trifle.id, big.id) == pytest.approx(1 / 2)
+    # Chosen directly, the same.
+    direct = create_with_line(conn, 'Direct trifle', line_of(base.id, 1, 'batch', doubled.id))
+    (node,) = resolution.scale_recipe(conn, direct.id, 1.0).sub_recipes
+    assert node.factor == pytest.approx(1 / 2)
+    # Double making 24 cupcakes instead would read "1 batch" as one whole sponge again: refused, naming the patch.
+    with pytest.raises(InUseError, match="variant 'Big' of 'Trifle'"):
+        repo.update_variant(conn, replace(doubled, operations=ops(CUPCAKES)))
+
+
+def test_a_line_the_patch_adds_as_one_batch_and_switches_to_a_variant_making_2_batches_takes_half_of_it(conn):
+    base = recipe_repo.create_recipe(
+        conn, Recipe(id=new_id(), title='Vanilla sponge', yield_quantity=1, yield_unit='cake'), minted_ids=()
+    )
+    doubled = double(conn, base)
+    pudding = recipe_repo.create_recipe(conn, Recipe(id=new_id(), title='Pudding'), minted_ids=())
+    line_id, add = body(base.id, '1 batch', 'batch')
+    layered = variant(
+        conn, pudding, 'Layered', add, {'op': 'switch_sub_variant', 'line_id': line_id, 'variant_id': doubled.id}
+    )
+    # Stored against the base's 1 cake as a multiple, its typed word kept; read against Double's 2 batches, half.
+    assert layered.operations[0].line.unit == 'x'
+    assert node_factor(conn, pudding.id, layered.id) == pytest.approx(1 / 2)
+
+
+def test_a_v1_switch_to_a_variant_with_no_yield_of_its_own_reads_as_before(conn):
+    # A variant setting no yield unit leaves a switched multiple alone: "1 batch" of a 1-cake sponge stays one whole.
+    base = recipe_repo.create_recipe(
+        conn, Recipe(id=new_id(), title='Vanilla sponge', yield_quantity=1, yield_unit='cake'), minted_ids=()
+    )
+    tagged = variant(conn, base, 'Tagged', {'op': 'set_meta', 'complexity': 2})
+    line = line_of(base.id, 1, 'batch')
+    trifle = create_with_line(conn, 'Trifle', line)
+    plain = variant(conn, trifle, 'Plain', {'op': 'switch_sub_variant', 'line_id': line.id, 'variant_id': tagged.id})
+    assert conn.execute('SELECT format_version FROM variant WHERE id = ?', (plain.id,)).fetchone()[0] == 1
+    assert node_factor(conn, trifle.id, plain.id) == 1

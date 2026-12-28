@@ -641,6 +641,7 @@ def apply(
     tags: Mapping[str, Tag],
     variant_bases: Mapping[str, str],
     derive: Callable[[IngredientLine], IngredientLine] | None = None,
+    switched: Callable[[IngredientLine], IngredientLine] | None = None,
 ) -> PatchResult:
     """Apply `operations` to `base` in order; the base is not modified.
 
@@ -648,11 +649,19 @@ def apply(
     variant id to its base recipe's id (a line can only switch to a variant of its own sub-recipe).
     `derive`, if given, works out the derived values (grams, ingredient name) of each line an
     operation adds or replaces, the moment it does, so later operations on it (a rescale's overflow
-    check) see them as on a stored line. A stale operation is skipped and reported; lines and steps
-    are renumbered 0, 1, 2, … in order.
+    check) see them as on a stored line. `switched`, if given, works out the sub-recipe's yields of a line a
+    `switch_sub_variant` points at another variant, as that variant resolves them (patch v2, #287). A stale operation
+    is skipped and reported; lines and steps are renumbered 0, 1, 2, … in order.
     """
     patching = _Patching(
-        list(base.lines), list(base.steps), list(base.tags), {}, tags, variant_bases, derive or (lambda line: line)
+        list(base.lines),
+        list(base.steps),
+        list(base.tags),
+        {},
+        tags,
+        variant_bases,
+        derive or (lambda line: line),
+        switched or (lambda line: line),
     )
     stale: list[StaleOperation] = []
     for index, operation in enumerate(operations):
@@ -846,6 +855,7 @@ class _Patching:
     known_tags: Mapping[str, Tag]
     variant_bases: Mapping[str, str]
     derive: Callable[[IngredientLine], IngredientLine]
+    switched: Callable[[IngredientLine], IngredientLine]
 
     def apply(self, op: Operation) -> _Problem:
         """Apply one operation, or leave everything as it was and say why not."""
@@ -941,7 +951,7 @@ class _Patching:
                 return op.variant_id, StaleReason.MISSING  # deleted
             if base != self.lines[i].sub_recipe_id:
                 return op.variant_id, StaleReason.NOT_A_VARIANT_OF_THE_SUB_RECIPE
-        self.lines[i] = replace(self.lines[i], sub_recipe_variant_id=op.variant_id)
+        self.lines[i] = self.switched(replace(self.lines[i], sub_recipe_variant_id=op.variant_id))
         return None
 
     def _input_problem(self, step: StepBody, at: int) -> _Problem:
