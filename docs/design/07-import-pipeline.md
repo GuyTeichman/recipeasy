@@ -740,7 +740,8 @@ changes) can be saved as a variant of it rather than as a recipe of its own. Pat
   tags, numbered, with the numbers of the tags directly above. As JSON inside the `<document>` delimiters, under a
   prompt saying it is data. Nothing else, not even ids.
 - **What comes back** counts only as numbers that were sent: an unknown recipe or tag, or a second entry for a recipe,
-  is dropped on its own. So is a tag above another one suggested, and any past three. A reply that is not the schema's
+  is dropped on its own. So is a tag above another one suggested, and any past three; the model may suggest none for a
+  recipe. A reply that is not the schema's
   JSON is a 502 `unusable_reply`, paid for. No suggestion is shown as just that.
 - **Batches.** `GET /api/tag-suggestions/estimate` splits the untagged recipes into calls (at most 30 recipes and 15,000
   characters each) with the likely cost of each, worked out locally: nothing is sent. The page posts them one by one to
@@ -967,8 +968,8 @@ model call. The text is data, never instructions.
   earlier step is ticked but dashed, with its reason ("named", "follows on from step 3", and the words when they named
   it loosely), and is not an input until the cook presses **"Accept these N"**, which takes them, each exactly as
   ticking it would (the suggested fraction as its "how much" unless one is typed); unticking one drops it at once (so
-  "Keep for later" never stores it to come back ticked), and **"Clear"** drops them all. A name several lines answer to
-  still asks which one, as chips. A suggestion left ticked but not accepted is never saved (rule 7); "Keep for later"
+  "Save draft" never stores it to come back ticked), and **"Clear"** drops them all. A name several lines answer to
+  still asks which one, as chips. A suggestion left ticked but not accepted is never saved (rule 7); "Save draft"
   stores it as still open. A suggestion loses each line that is already an input of the step or that the cook removed,
   and goes when none is left. "Skip all suggestions" drops every one, and a step with none accepted saves as plain text.
   Focus moves to what is left to settle, else to the first input the step now uses, else to its "Uses". Known limit: a

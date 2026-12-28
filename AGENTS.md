@@ -4,6 +4,7 @@ Provider-neutral entry point for any AI coding agent (Claude, Cursor, Copilot, C
 the [agents.md](https://agents.md) convention. **The full guide is [`CLAUDE.md`](CLAUDE.md)** —
 written for all agents despite its name. Read it. Its hard rules are copied below word for word: CLAUDE.md's
 wording is the canonical one, so a change is made there first and copied here.
+Where a rule names Claude or a Claude skill, it applies to any agent and its equivalent.
 
 ## Non-negotiable rules
 

@@ -127,7 +127,7 @@ local drafts (on the device, below).
 
 **A variant's own source** (#286, migration 0031) is a column too: free text for who or where the variant comes from,
 beside the source it has from its base, which it cannot change. It is stored without the spaces around it, and a blank
-one is none; it has no length limit, as a recipe's has none.
+one is none; it is at most 2,048 characters, as a recipe's source is (*Lengths of free text*, above).
 
 - *Shown* under the variant's name, in place of `Variant of <base>`: `Variant by: X · based on <base> (source: Y)`,
   without the part in brackets when the base has no source. A web address (http or https) is a link; anything else

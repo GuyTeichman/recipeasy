@@ -13,9 +13,11 @@ from the normalised value.
   from: a US large egg is 50 g out of the shell, an EU one 60 g. A recipe has a **region**, `us` or `eu` (EU and UK), or
   none when unknown, marked as inferred by the app or set by the cook. A weight per item is recorded either for every
   region (a garlic clove, a stick of butter) or for one region. A counted line takes its recipe's region's weight, else
-  the one for every region; never another region's, and never a default region. A weight the cook entered for every
-  region wins in every region. With neither it has no grams: *region unknown* when the recipe has no region and the size
-  has only regional weights, otherwise a missing weight. A sub-recipe is weighed in its own region; a variant in its
+  the one for every region; never another region's, and never a default region. With neither it has no grams: *region
+  unknown* when the recipe has no region and the size
+  has only regional weights, otherwise a missing weight. So a weight for every region serves every recipe, of any region
+  or none, unless the recipe's region has a weight of its own for that size: a large egg the cook weighed at 52 g, with
+  no regional large beside it, is 52 g everywhere. A sub-recipe is weighed in its own region; a variant in its
   base's, as no patch operation changes it. A typed weight ("2 eggs (110 g)", "100 g egg") needs no region. Changing a
   recipe's region recomputes its lines' grams on save. Saving a recipe that has no region infers it from its **region
   clues** (the units its lines were typed in and its oven temperatures, below), and stores the result marked inferred;
@@ -332,8 +334,9 @@ from the normalised value.
 <a id="shopping-list"></a>**Shopping list** (#66)
 
 - From a recipe or variant page, at the scale and units shown: the resolved, scaled tree (every sub-recipe in the
-  variant its line chooses) is walked and each ingredient's lines are added up from their normalised quantities, so 45 g +
-  120 g + 25 g butter is 190 g. Grams and millilitres of one ingredient add up through its density; without one they
+  variant its line chooses) is walked and each ingredient's lines are added up from their normalised quantities, so
+  45 g + 120 g + 25 g butter is 190 g. Grams and millilitres of one ingredient add up through its density; without one
+  they
   stay two totals.
 - Eggs (any ingredient weighed by region) are merged in grams, never as one count across regions: a US large egg (50 g)
   and an EU large egg (60 g) are different eggs. Every part with grams is summed in grams. With a kitchen region set, a
