@@ -1,11 +1,10 @@
 """Field types, bounds and descriptions the recipe request and response bodies share."""
 
-from typing import Annotated, cast, overload
+from typing import Annotated
 
 from fastapi import Query
 from pydantic import AfterValidator, Field, StringConstraints
 
-from recipeasy.domain.catalogue import Region, RegionKey
 from recipeasy.domain.limits import (
     MAX_COMPLEXITY,
     MAX_DURATION_S,
@@ -44,16 +43,6 @@ REGION = (
     "Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one "
     "60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams"
 )
-
-
-@overload
-def region_key(region: Region) -> RegionKey: ...
-@overload
-def region_key(region: Region | None) -> RegionKey | None: ...
-def region_key(region: Region | None) -> RegionKey | None:
-    """A domain region as a response types it. The domain keeps a region as text, but only ever a known one: a stored
-    region references the `region` table, and the kitchen region and a recipe's clues are checked against `REGIONS`."""
-    return cast(RegionKey | None, region)
 
 
 REGION_INFERRED = (

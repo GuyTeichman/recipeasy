@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 from recipeasy.api.auth import Reader
 from recipeasy.api.deps import Connection
 from recipeasy.api.errors import CONFLICT, NOT_FOUND
-from recipeasy.api.recipe_fields import Id, region_key
+from recipeasy.api.recipe_fields import Id
 from recipeasy.api.recipe_view import (
     TARGETS_MEASURED_WEIGHT,
     Factor,
@@ -27,7 +27,7 @@ from recipeasy.api.recipe_view import (
     YieldAmount,
     scale_errors_answered,
 )
-from recipeasy.domain.catalogue import IngredientCategory, RegionKey
+from recipeasy.domain.catalogue import IngredientCategory, Region
 from recipeasy.domain.display import DisplayNote, DisplayPreference
 from recipeasy.domain.limits import MAX_SCALE_FACTOR, MIN_SCALE_FACTOR
 from recipeasy.domain.recipe import ExtraYield
@@ -56,7 +56,7 @@ class AssumedView(BaseModel):
 
     count: float
     text: str = Field(description="The count as read ('2', '1½', '0.8')")
-    region: RegionKey = Field(description="The kitchen's region, whose sizes they are taken as")
+    region: Region = Field(description="The kitchen's region, whose sizes they are taken as")
 
 
 class ShoppingTotalView(BaseModel):
@@ -72,7 +72,7 @@ class ShoppingTotalView(BaseModel):
     )
     item_size: ItemSizeKey | None = Field(description='For a count of one size: that size; null otherwise')
     note: DisplayNote | None = Field(description='Why the total is not in the chosen units')
-    region_tag: RegionKey | None = Field(
+    region_tag: Region | None = Field(
         description="The region a count's size means, when a kitchen region is set and differs from it"
     )
     translation: TranslationView | None = Field(
@@ -110,11 +110,11 @@ class ShoppingTotalView(BaseModel):
             weight_text=total.weight_text,
             item_size=None if total.item_size is None else total.item_size.value,
             note=total.note,
-            region_tag=region_key(total.region_tag),
+            region_tag=total.region_tag,
             translation=TranslationView.from_domain(total.translation),
             assumed=None
             if assumed is None
-            else AssumedView(count=assumed.count, text=assumed.text, region=region_key(assumed.region)),
+            else AssumedView(count=assumed.count, text=assumed.text, region=assumed.region),
             has_range=total.has_range,
             not_scaled=total.not_scaled,
             buy_text=total.buy_text,

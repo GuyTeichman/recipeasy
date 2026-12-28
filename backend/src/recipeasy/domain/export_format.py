@@ -27,7 +27,7 @@ from typing import Annotated, Any, Literal, cast
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from recipeasy.domain.catalogue import RegionKey, Tag, with_animal_derived
+from recipeasy.domain.catalogue import Region, Tag, with_animal_derived
 from recipeasy.domain.derived_tags import FLAG_KEYS
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.limits import (
@@ -124,7 +124,7 @@ class SettingsDoc(_Model):
     """The app settings; a key left out is the setting's default."""
 
     kitniyot: Literal['on', 'off'] = 'on'
-    kitchen_region: RegionKey | None = None
+    kitchen_region: Region | None = None
     # Left out while unset, and by an export from before shelves: the page then shows its default layout.
     shelves: ShelvesDoc | None = None
     # Whether a model translates an import into English (#294). Left out while on, the default, and by an export
@@ -140,7 +140,7 @@ class CategoryDoc(_Model):
 
 class ItemWeightDoc(_Model):
     size: Size
-    region: RegionKey | None = None  # null: the same in every region
+    region: Region | None = None  # null: the same in every region
     weight_g: Positive
     source: str | None = None
 
@@ -268,7 +268,7 @@ class RecipeDoc(_Model):
     total_time_s: Seconds | None = None
     complexity: Annotated[int, Field(ge=MIN_COMPLEXITY, le=MAX_COMPLEXITY)] | None = None
     tin_size: str | None = None
-    region: RegionKey | None = None
+    region: Region | None = None
     region_inferred: bool = False
     photo: str | None = None
     source: str | None = None

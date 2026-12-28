@@ -20,7 +20,7 @@ from recipeasy.api.recipe_fields import (
     Id,
 )
 from recipeasy.api.tags import TagOut
-from recipeasy.domain.catalogue import ItemSize, RegionKey
+from recipeasy.domain.catalogue import ItemSize, Region
 from recipeasy.domain.display import whole_servings
 from recipeasy.domain.portions import portion_text
 from recipeasy.domain.recipe import ExtraYield, IngredientLine, Recipe, Step, StepPhoto
@@ -188,7 +188,7 @@ class RecipeSummaryOut(BaseModel):
     servings_low: int | None = Field(description=SERVINGS_LOW)
     servings_high: int | None = Field(description=SERVINGS_HIGH)
     measured_weight_g: float | None = Field(description=MEASURED_WEIGHT)
-    region: RegionKey | None = Field(description=REGION)
+    region: Region | None = Field(description=REGION)
     region_inferred: bool = Field(description=REGION_INFERRED)
     photo_url: str | None = Field(
         description='Where to GET the photo, null when there is none; the query changes with each upload, '
