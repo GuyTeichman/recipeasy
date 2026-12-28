@@ -20,7 +20,7 @@ Where a rule names Claude or a Claude skill, it applies to any agent and its equ
    (`issue-<N>-<slug>`), open a PR into `main` — or stacked on an open parent PR when the issue
    builds on it (preferred over waiting; see workflow.md) — and let the author merge. Claude never merges.
 3. **TDD for anything with real logic.** Red → green → refactor (use the `tdd` skill). New logic
-   ships with tests; the `test`, `secrets`, `web` and `e2e` CI checks must pass. A change that crosses a boundary (parser →
+   ships with tests; every CI check must pass (the ruleset on `main` requires all seven). A change that crosses a boundary (parser →
    draft → form → API → database) also needs each flow it touches covered by a golden-path test
    that runs the flow end to end — add or extend one if none covers it; unit tests of each piece
    alone are not enough (see *Testing habits*). Pure UI scaffolding with no logic, styling, copy,
