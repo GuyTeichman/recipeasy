@@ -9,7 +9,7 @@ import math
 import sqlite3
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import TypedDict
 
 from recipeasy.domain.errors import InUseError, InvalidFieldError, UnreadableError
 from recipeasy.domain.patch import AddLine, Operation, ReplaceLine, SwitchSubVariant, meta_overrides, parse_operations
@@ -186,6 +186,16 @@ class _Weight:
 Yield = tuple[float | None, str | None, Callable[[_AmountUser], _Weight], ExtraPairs]
 """A yield quantity and unit, the measured weight a given user's line takes the recipe at, and its extra yields."""
 
+
+class _YieldArgs(TypedDict):
+    """One user's view of a `Yield`, as `sub_recipe_factor` and `fits_two_yields` take it by keyword."""
+
+    yield_quantity: float | None
+    yield_unit: str | None
+    measured_weight_g: float | None
+    extra_yields: ExtraPairs
+
+
 _BY_YIELD = 'its yield'
 
 
@@ -237,12 +247,12 @@ def _reread(users: list[_AmountUser], old: Yield, new: Yield, *, weight_set_or_c
     def reread(user: _AmountUser, quantity: float) -> _Reread | None:
         unit = user.unit
         yields_before, yields_after = (
-            {
-                'yield_quantity': amount,
-                'yield_unit': yield_unit,
-                'measured_weight_g': weight(user).grams,
-                'extra_yields': extras,
-            }
+            _YieldArgs(
+                yield_quantity=amount,
+                yield_unit=yield_unit,
+                measured_weight_g=weight(user).grams,
+                extra_yields=extras,
+            )
             for amount, yield_unit, weight, extras in (old, new)
         )
         same_kind = takes_multiple(unit, old[1]) == takes_multiple(unit, new[1])
@@ -270,7 +280,7 @@ def _reread(users: list[_AmountUser], old: Yield, new: Yield, *, weight_set_or_c
     return [one for one in found if one is not None]
 
 
-def _measured(unit: str | None, yields: dict[str, Any]) -> bool:
+def _measured(unit: str | None, yields: _YieldArgs) -> bool:
     return takes_measured_weight(unit, yield_unit=yields['yield_unit'], measured_weight_g=yields['measured_weight_g'])
 
 
@@ -420,10 +430,15 @@ def check_variant_weight_still_serves_users(
     def weighed(operations: Sequence[Operation], grams: float | None) -> Yield:
         own = meta_overrides(operations).get('measured_weight_g') is not None
         weight = _Weight(grams, "the variant's measured weight" if own else "the original recipe's measured weight")
-        return (*yield_, lambda _: weight, extras)
+        return (yield_[0], yield_[1], lambda _: weight, extras)
 
     def with_weight(grams: float) -> tuple[str, Yield]:
-        return 'measured weight', (*yield_, lambda _: _Weight(grams, "the variant's measured weight"), extras)
+        return 'measured weight', (
+            yield_[0],
+            yield_[1],
+            lambda _: _Weight(grams, "the variant's measured weight"),
+            extras,
+        )
 
     users = _variant_users(conn, variant_id, title)
     old_yields = weighed(old, old_weight)

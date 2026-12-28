@@ -272,6 +272,11 @@ class Deletion(NamedTuple):
     refusal: str | None
 
 
+def _host_of(url: str | None) -> str | None:
+    """A stored page address's host; an empty or missing address as it is."""
+    return url and urlsplit(url).hostname
+
+
 def deletion(conn: sqlite3.Connection, recipe_id: str) -> Deletion:
     """What `delete_recipe` would delete now, or why it would refuse; NotFoundError if there is no such recipe."""
     with db.read_snapshot(conn):
@@ -296,10 +301,7 @@ def deletion(conn: sqlite3.Connection, recipe_id: str) -> Deletion:
             photo=recipe.photo,
             step_photos=step_photos,
             imports=tuple(
-                DeletedImport(
-                    job['source_kind'], job['original_name'] or (job['url'] and urlsplit(job['url']).hostname)
-                )
-                for job in jobs
+                DeletedImport(job['source_kind'], job['original_name'] or _host_of(job['url'])) for job in jobs
             ),
             originals=originals,
             originals_kept=len(kept),
@@ -445,7 +447,7 @@ def restore_line_variants(conn: sqlite3.Connection, recipes: Iterable[Recipe]) -
 # ---- writing ----
 
 
-def _recipe_values(recipe: Recipe) -> tuple:
+def _recipe_values(recipe: Recipe) -> tuple[object, ...]:
     return tuple(getattr(recipe, column) for column in _WRITABLE)
 
 
@@ -519,7 +521,11 @@ def _portion_values(step: Step, input_id: str) -> tuple[str | None, float | None
 
 
 def _write_rows(
-    conn: sqlite3.Connection, recipe_id: str, table: str, columns: tuple[str, ...], rows: list[tuple[str, tuple]]
+    conn: sqlite3.Connection,
+    recipe_id: str,
+    table: str,
+    columns: tuple[str, ...],
+    rows: list[tuple[str, tuple[object, ...]]],
 ) -> None:
     """Upsert a recipe's lines or steps by id at positions 0, 1, 2, … in list order; delete the ones not given."""
     kept = json.dumps([row_id for row_id, _ in rows])
@@ -542,7 +548,7 @@ def _write_rows(
             )
 
 
-def _line_values(conn: sqlite3.Connection, line: IngredientLine, region: Region | None) -> tuple:
+def _line_values(conn: sqlite3.Connection, line: IngredientLine, region: Region | None) -> tuple[object, ...]:
     """A line's columns in `_LINE_COLUMNS` order, with its normalised quantity computed now in its recipe's `region`."""
     # Whatever normalised value the caller sent is ignored: it is derived from quantity and unit only.
     ingredient = catalogue.get_ingredient(conn, line.ingredient_id) if line.ingredient_id is not None else None
@@ -561,14 +567,14 @@ def _line_values(conn: sqlite3.Connection, line: IngredientLine, region: Region 
     )
 
 
-def _step_values(step: Step) -> tuple:
+def _step_values(step: Step) -> tuple[object, ...]:
     return (step.text, step.duration_s, step.temperature, step.temperature_unit)
 
 
 # ---- reading ----
 
 
-def _load_recipes(conn: sqlite3.Connection, where: str, params: tuple) -> list[Recipe]:
+def _load_recipes(conn: sqlite3.Connection, where: str, params: tuple[object, ...]) -> list[Recipe]:
     """Read recipes matching `where` with all that belongs to them: one query per kind (lines, steps, tags, ...),
     however many recipes there are."""
     rows = conn.execute(

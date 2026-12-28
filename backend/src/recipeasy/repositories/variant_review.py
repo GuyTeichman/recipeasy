@@ -112,7 +112,9 @@ def check_save(conn: sqlite3.Connection, variant: Variant, previous: Variant | N
     is the one place this check and the status differ, by design: the status counts only stale
     operations, and such a no-op is harmless once saved, while a new one is most likely a typo.
     """
-    known = Counter(_key(op) for _, op, _, _ in _problems(conn, previous)) if previous is not None else Counter()
+    known: Counter[str] = (
+        Counter(_key(op) for _, op, _, _ in _problems(conn, previous)) if previous is not None else Counter()
+    )
     for index, op, field, message in _problems(conn, variant):
         if known[_key(op)]:
             known[_key(op)] -= 1
@@ -227,6 +229,8 @@ def _target_problem(
             return ('line_id',), f'line {target} names no sub-recipe, so it has no variant to switch'
         case StaleReason.NOT_A_VARIANT_OF_THE_SUB_RECIPE:
             return ('variant_id',), f"variant {target} is not a variant of the line's sub-recipe"
+        case _:
+            pass  # a missing target, an input that is not earlier, or a guard above not met: worked out below
     if reason == StaleReason.MISSING:
         for name, what in _TARGET_FIELDS.items():
             if getattr(op, name, None) == target:
