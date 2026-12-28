@@ -1,0 +1,1 @@
+- The import review shows a PDF original page by page (#344), beside the draft on a desktop and in the Original sheet on a phone: a page with text as the text read from it, with the line being reviewed marked, and a scanned page as its picture, with arrows to the next and previous page. "Download the PDF" stays.

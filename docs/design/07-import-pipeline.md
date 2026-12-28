@@ -325,7 +325,15 @@ Every source is turned into the same draft format and nothing is saved until it 
 - **Serving an original** always sends `X-Content-Type-Options: nosniff`. A page goes out as `text/plain` (with its
   declared charset, if that is a plain token), never as HTML, so it cannot run script on the app's origin; images and
   PDFs go out as their own type. Readable page text for the review comes from the extractor's HTML-to-text step (#41),
-  and the review screen shows the original as text or an image, never as raw HTML (#44).
+  and the review screen shows the original as text or an image, never as raw HTML (#44). A PDF is shown a page at a
+  time (#344), never in the browser's PDF viewer: a page with text as the text the PDF worker reads from it (the same
+  read as for a model on this PC, #442, cleaned like a draft's text), with "Page N" above it and the line being
+  reviewed marked; a scanned page as its picture, which the worker reads out and the server decodes and re-encodes as a
+  photo upload (at most 2048 px a side, metadata stripped; anything that is not a plain JPEG, PNG or WebP once read
+  out, or is over the limits, is a 404), served with `nosniff`, a sandboxing CSP and `Cache-Control: private`. Both
+  are read on demand (`GET /api/imports/{id}/pages`, `…/pages/{n}/picture`), two workers at most at once; nothing
+  is stored, so an import from before this shows its pages the same and the export and backup are unchanged. A text
+  page is never drawn as a picture (no renderer reads the file). "Download the PDF" stays.
 - **Model extraction (#45)** gets the document only as data, inside clear delimiters, with a fixed system prompt saying
   it is untrusted; its output is forced into a schema and validated before use; the model has no tools that act (no
   fetching, no database, no files); and nothing is saved without the cook's review. Details below.

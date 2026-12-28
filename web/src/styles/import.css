@@ -92,6 +92,30 @@
   height: auto;
 }
 
+/* A PDF's page (#344): its number above its text, the arrows to the next and previous below. */
+.page-mark {
+  display: block;
+  margin-bottom: 0.25rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  text-align: center;
+}
+
+.original-page-picture {
+  max-height: 70vh;
+  width: auto;
+  margin-inline: auto;
+}
+
+.original-pager {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+  margin-block: 0.75rem;
+}
+
 @media (min-width: 64rem) {
   .page:has(.import-review) {
     max-width: 90rem;
@@ -109,6 +133,10 @@
 
   .original-text {
     max-height: calc(100dvh - 12rem);
+  }
+
+  .original-page-picture {
+    max-height: calc(100dvh - 16rem);
   }
 }
 
@@ -335,6 +363,10 @@
 }
 
 .sheet .original-text {
+  max-height: 55dvh;
+}
+
+.sheet .original-page-picture {
   max-height: 55dvh;
 }
 
