@@ -326,7 +326,7 @@ def test_one_batch_of_a_variant_making_two_batches_stays_half_through_export_and
 
 def test_one_batch_switched_to_a_variant_making_two_batches_is_half_saved_and_imported(client, tmp_path):
     # A 1-cake sponge: "1 batch" of it is a whole sponge. Its variant Double makes 2 batches, so "1 batch" switched to
-    # it, a stored line or one the patch adds, is half of it, as when a line chooses Double directly (#287 review).
+    # it, a stored line or one the patch adds, is half of it, as a line choosing Double saved now is (#287 review).
     cake = post(client, '/api/recipes', {'title': 'Invented cake sponge', 'yield_quantity': 1, 'yield_unit': 'cake'})
     doubled = post(
         client,
@@ -360,3 +360,15 @@ def test_one_batch_switched_to_a_variant_making_two_batches_is_half_saved_and_im
     with TestClient(create_app(data_dir=fresh_dir)) as fresh:
         ok(fresh.post('/api/export/import', files={'file': ('export.zip', exported, 'application/zip')}), 201)
         assert factors(fresh) == [0.5, 0.5]
+
+    # Base and Double both making 2 batches, Double dropping its own yield leaves the same yields, but no own unit to
+    # read "batch" against: both lines would take a whole sponge. Refused, naming Big, and nothing changes.
+    base_path = f'/api/recipes/{cake["id"]}'
+    put(client, base_path, replace_body(get(client, base_path), yield_quantity=2, yield_unit='batches'))
+    assert factors(client) == [0.5, 0.5]
+    double_path = f'{base_path}/variants/{doubled["id"]}'
+    refused = put(
+        client, double_path, {'name': 'Double', 'operations': [{'op': 'set_meta', 'complexity': 2}]}, status=409
+    )
+    assert refused['detail'].startswith("variant 'Big' of 'Invented batch trifle' takes an amount of variant 'Double'")
+    assert factors(client) == [0.5, 0.5]

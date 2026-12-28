@@ -382,7 +382,8 @@ def test_a_line_the_patch_adds_and_switches_is_checked_against_the_variant_switc
 
 def test_a_stored_line_switched_to_a_variant_making_2_batches_takes_half_of_it(conn):
     # The base makes 1 cake, so "1 batch" of it is one whole sponge, stored as a multiple. Switched to Double, which
-    # makes 2 batches, the typed "batch" is Double's own yield unit: half of it, as when a line chooses Double.
+    # makes 2 batches, the typed "batch" is Double's own yield unit: half of it, as a line choosing Double saved now
+    # is (stored as a share of Double's yield, "batch").
     base = recipe_repo.create_recipe(
         conn, Recipe(id=new_id(), title='Vanilla sponge', yield_quantity=1, yield_unit='cake'), minted_ids=()
     )
@@ -392,7 +393,7 @@ def test_a_stored_line_switched_to_a_variant_making_2_batches_takes_half_of_it(c
     assert stored_line(conn, trifle.id).unit == 'x'
     big = variant(conn, trifle, 'Big', {'op': 'switch_sub_variant', 'line_id': line.id, 'variant_id': doubled.id})
     assert node_factor(conn, trifle.id, big.id) == pytest.approx(1 / 2)
-    # Chosen directly, the same.
+    # Chosen directly and saved now, the same.
     direct = create_with_line(conn, 'Direct trifle', line_of(base.id, 1, 'batch', doubled.id))
     (node,) = resolution.scale_recipe(conn, direct.id, 1.0).sub_recipes
     assert node.factor == pytest.approx(1 / 2)
@@ -427,3 +428,117 @@ def test_a_v1_switch_to_a_variant_with_no_yield_of_its_own_reads_as_before(conn)
     plain = variant(conn, trifle, 'Plain', {'op': 'switch_sub_variant', 'line_id': line.id, 'variant_id': tagged.id})
     assert conn.execute('SELECT format_version FROM variant WHERE id = ?', (plain.id,)).fetchone()[0] == 1
     assert node_factor(conn, trifle.id, plain.id) == 1
+
+
+def one_cake_sponge(conn) -> Recipe:
+    return recipe_repo.create_recipe(
+        conn, Recipe(id=new_id(), title='Vanilla sponge', yield_quantity=1, yield_unit='cake'), minted_ids=()
+    )
+
+
+def test_a_variant_taking_the_base_yield_as_its_own_is_refused_where_a_switched_one_batch_would_halve(conn):
+    # Sponge makes 1 cake; Tagged (v1) sets no yield. Trifle's "1 batch" of the sponge is stored as a multiple: one
+    # whole sponge. Plain (v1) switches it to Tagged, and Direct chooses Tagged on its own line, saved now.
+    base = one_cake_sponge(conn)
+    tagged = variant(conn, base, 'Tagged', {'op': 'set_meta', 'complexity': 2})
+    line = line_of(base.id, 1, 'batch')
+    trifle = create_with_line(conn, 'Trifle', line)
+    plain = variant(conn, trifle, 'Plain', {'op': 'switch_sub_variant', 'line_id': line.id, 'variant_id': tagged.id})
+    direct = create_with_line(conn, 'Direct', line_of(base.id, 1, 'batch', tagged.id))
+    assert stored_line(conn, direct.id).unit == 'x'
+    # The base now makes 2 batches: a multiple works with any yield, so both lines still take one whole sponge.
+    recipe_repo.update_recipe(
+        conn, replace(recipe_repo.get_recipe(conn, base.id), yield_quantity=2, yield_unit='batches'), minted_ids=()
+    )
+    assert node_factor(conn, trifle.id, plain.id) == 1
+    # Tagged taking 2 batches as its own yield makes the same yields, but a patch's "1 batch" switched to a variant
+    # with its own yield unit is read by its word: half of Tagged. Refused, naming Plain, as a yield change is.
+    own = CUPCAKES | {'yield_quantity': 2, 'yield_unit': 'batches'}
+    with pytest.raises(InUseError, match="variant 'Plain' of 'Trifle' takes an amount of variant 'Tagged'.*new yield"):
+        repo.update_variant(conn, replace(tagged, operations=ops({'op': 'set_meta', 'complexity': 2}, own)))
+    assert node_factor(conn, trifle.id, plain.id) == 1
+    # The stored line choosing Tagged is no reason to refuse: it was saved as a multiple, and reads so whatever the
+    # variant's yields. Once Plain no longer switches the line, the edit is taken and Direct still takes one sponge.
+    repo.update_variant(conn, replace(plain, operations=ops({'op': 'set_meta', 'complexity': 1})))
+    repo.update_variant(conn, replace(tagged, operations=ops({'op': 'set_meta', 'complexity': 2}, own)))
+    (node,) = resolution.scale_recipe(conn, direct.id, 1.0).sub_recipes
+    assert node.factor == 1
+    # A line choosing Tagged saved from now on is read against Tagged's 2 batches when saved: half of it.
+    later = create_with_line(conn, 'Later', line_of(base.id, 1, 'batch', tagged.id))
+    assert stored_line(conn, later.id).unit == 'batch'
+    (node,) = resolution.scale_recipe(conn, later.id, 1.0).sub_recipes
+    assert node.factor == pytest.approx(1 / 2)
+
+
+def test_a_variant_dropping_its_own_yield_unit_is_refused_where_a_switched_one_batch_would_double(conn):
+    # Sponge makes 1 cake; Own (v2) makes 2 batches of its own. Trifle's "1 batch" is stored as a multiple; Big
+    # switches it to Own, where the typed word is Own's yield unit: half of Own.
+    base = one_cake_sponge(conn)
+    own = variant(conn, base, 'Own', CUPCAKES | {'yield_quantity': 2, 'yield_unit': 'batches'})
+    line = line_of(base.id, 1, 'batch')
+    trifle = create_with_line(conn, 'Trifle', line)
+    big = variant(conn, trifle, 'Big', {'op': 'switch_sub_variant', 'line_id': line.id, 'variant_id': own.id})
+    assert node_factor(conn, trifle.id, big.id) == pytest.approx(1 / 2)
+    # The base now makes 2 batches too; Own's own yield is unchanged, so Big's line still takes half.
+    recipe_repo.update_recipe(
+        conn, replace(recipe_repo.get_recipe(conn, base.id), yield_quantity=2, yield_unit='batches'), minted_ids=()
+    )
+    assert node_factor(conn, trifle.id, big.id) == pytest.approx(1 / 2)
+    # Own dropping its yields leaves the same 2 batches, the base's, but no own yield unit to read "batch" against:
+    # the multiple would take one whole sponge, twice as much. Refused, naming Big.
+    with pytest.raises(InUseError, match="variant 'Big' of 'Trifle' takes an amount of variant 'Own'.*new yield"):
+        repo.update_variant(conn, replace(own, operations=ops({'op': 'set_meta', 'complexity': 2})))
+    assert node_factor(conn, trifle.id, big.id) == pytest.approx(1 / 2)
+
+
+def test_a_stored_line_switched_and_then_replaced_is_checked_against_the_variant_it_keeps(conn):
+    # The replaced line keeps the variant the switch before it chose. 12 cupcakes cannot be taken from Double's 2
+    # batches; of the 24-cupcake variant they are half of it.
+    base = sponge(conn)
+    doubled = double(conn, base)
+    cupcakes = variant(conn, base, 'Vanilla cupcakes', CUPCAKES)
+    line = line_of(base.id, 1, 'x')
+    tower = create_with_line(conn, 'Tower', line)
+
+    def switch_then_replace(to):
+        cups = {'quantity_text': '12 cupcakes', 'quantity': 12, 'unit': 'cupcakes', 'sub_recipe_id': base.id}
+        return (
+            {'op': 'switch_sub_variant', 'line_id': line.id, 'variant_id': to.id},
+            {'op': 'replace_line', 'line_id': line.id, 'line': cups},
+        )
+
+    with pytest.raises(InvalidFieldError, match='2 batches') as error:
+        variant(conn, tower, 'Odd', *switch_then_replace(doubled))
+    assert error.value.loc == ('operations', 0, 'variant_id')
+    taken = variant(conn, tower, 'Cupcake tower', *switch_then_replace(cupcakes))
+    assert node_factor(conn, tower.id, taken.id) == pytest.approx(1 / 2)
+    # The cupcakes back to 2 layers would strand the replaced line: refused, naming the patch.
+    layers = CUPCAKES | {'yield_quantity': 2, 'yield_unit': 'layers'}
+    with pytest.raises(InUseError, match="variant 'Cupcake tower' of 'Tower'"):
+        repo.update_variant(conn, replace(cupcakes, operations=ops(layers)))
+
+
+def test_a_line_the_patch_adds_switches_and_removes_asks_for_nothing(conn):
+    # 12 cupcakes switched to Double could not be taken, but the line is gone once the patch is applied.
+    base = sponge(conn)
+    doubled = double(conn, base)
+    cupcakes = variant(conn, base, 'Vanilla cupcakes', CUPCAKES)
+    tower = create_with_line(conn, 'Tower', line_of(base.id, 1, 'x'))
+    line_id, add = body(base.id, '12 cupcakes', 'cupcakes')
+    remove = {'op': 'remove_line', 'line_id': line_id}
+    variant(
+        conn, tower, 'Gone', add, {'op': 'switch_sub_variant', 'line_id': line_id, 'variant_id': doubled.id}, remove
+    )
+    switched = variant(
+        conn,
+        tower,
+        'Gone too',
+        add,
+        {'op': 'switch_sub_variant', 'line_id': line_id, 'variant_id': cupcakes.id},
+        remove,
+    )
+    # Nor does it hold the cupcakes' yields in place: 2 layers would leave no line of the patch without a factor.
+    repo.update_variant(
+        conn, replace(cupcakes, operations=ops(CUPCAKES | {'yield_quantity': 2, 'yield_unit': 'layers'}))
+    )
+    assert node_factor(conn, tower.id, switched.id) == 1  # the tower's own 1 x sponge

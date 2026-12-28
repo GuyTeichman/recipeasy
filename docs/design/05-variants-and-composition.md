@@ -75,7 +75,11 @@ that line names.
   sets the field; the unit and label have the recipe's caps. Every amount of the variant is taken against those
   yields: a line choosing it, a patch switching a line to it, its page scaled to a target yield, a shopping list
   ([Units and scaling](04-units-and-scaling.md)). Changing them is refused while it would strand such a line or change
-  what it takes, naming it; a base edit that would break them is refused, naming the variant.
+  what it takes, naming it; a base edit that would break them is refused, naming the variant. A multiple's typed word
+  ("1 batch", stored as unit "x") is read against the yields it meets when it is read: a recipe's line is settled when
+  saved, against the variant it chooses then; a patch's line, or a stored line a patch switches, is read again at
+  each resolution against the variant it ends up taking, by its word only where that variant sets its own yield unit
+  ([ADR-0007](../adr/0007-patch-format-v2.md), *Reading a typed multiple*).
 
 **Stale patches**
 
