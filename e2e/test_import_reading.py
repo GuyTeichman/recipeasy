@@ -2,6 +2,7 @@
 reload, and shows the draft once the reading ends; a failed one says why, with "Try again"."""
 
 import json
+import time
 
 from PIL import Image
 from playwright.sync_api import Page, expect
@@ -21,6 +22,16 @@ def held(page: Page) -> bool:
     return page.get_by_label('Title').evaluate("element => element.closest('[inert]') !== null")
 
 
+def wait_until_running(server, path: str, seconds: float = 10) -> None:
+    """Wait for the import's reading to run (#570): the page says so on the click, before the request lands and the
+    worker takes the queued job up, so only never asked yet (None) or 'queued' may come before it."""
+    deadline = time.monotonic() + seconds
+    while (state := server.api.get(f'{path}/reading').json()['state']) != 'running':
+        assert state in (None, 'queued'), f'the reading went {state!r} before running'
+        assert time.monotonic() < deadline, f'the reading was still {state!r} after {seconds} s'
+        time.sleep(0.05)
+
+
 def test_the_review_follows_a_reading_through_a_reload_and_shows_its_draft(page: Page, start, tmp_path):
     reply, hold = tmp_path / 'reply.json', tmp_path / 'hold'
     reply.write_text(json.dumps({'recipes': [CARD], 'source_language': None}), encoding='utf-8')
@@ -36,7 +47,7 @@ def test_the_review_follows_a_reading_through_a_reload_and_shows_its_draft(page:
     expect(page.get_by_text('You can leave this page meanwhile')).to_be_visible()
     expect(page.get_by_role('button', name='Read with the local model')).to_be_disabled()
     assert held(page)
-    assert server.api.get(f'{path}/reading').json()['state'] == 'running'
+    wait_until_running(server, path)
     # Edited elsewhere meanwhile: refused, the import is the reading's until it ends.
     refused = server.api.put(f'{path}/draft', json={'title': 'Typed elsewhere', 'lines': [], 'steps': []})
     assert (refused.status_code, refused.json()['code']) == (409, 'import_reading')
