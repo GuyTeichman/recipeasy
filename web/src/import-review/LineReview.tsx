@@ -53,7 +53,7 @@ export function LineReview({
           }}
         />
       ))}
-      {amounts.unweighed.includes(line.key) && <p className="review-note">{UNWEIGHED_TEXT}</p>}
+      {amounts.unweighed.includes(line.key) && <p className="review-note notice notice-warning">{UNWEIGHED_TEXT}</p>}
       {imported && (
         <LineMatch
           line={line}
@@ -81,7 +81,7 @@ export function QuantityHintNote({
   units,
   lineLabel,
   dismiss,
-  className = 'review-note quantity-hint',
+  className = 'review-note notice notice-warning quantity-hint',
 }: {
   hint: QuantityHintOut;
   ingredientName: string;

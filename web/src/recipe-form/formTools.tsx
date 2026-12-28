@@ -96,7 +96,7 @@ export function fieldTools(
         </span>
       );
     return (
-      <div className="review-note">
+      <div className="review-note notice notice-warning">
         <span id={`${inputId(path)}-note`}>{note.text}</span>
         {note.action}
       </div>

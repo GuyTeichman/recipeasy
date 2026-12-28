@@ -156,7 +156,7 @@ export function PasteLines({
             />
           </div>
           {problem !== null && (
-            <p role="alert" className="inline-error">
+            <p role="alert" className="notice notice-error">
               {problem}
             </p>
           )}

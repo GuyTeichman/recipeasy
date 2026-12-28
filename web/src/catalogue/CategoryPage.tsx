@@ -175,7 +175,7 @@ function CategoryDetail({ category, all }: { category: CategoryOut; all: Categor
         />
       )}
       {error !== '' && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {error}
         </p>
       )}

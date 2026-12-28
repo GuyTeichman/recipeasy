@@ -181,7 +181,7 @@ export function ImportPhoto({
         deletes it.
       </p>
       {error !== null && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {error}
         </p>
       )}

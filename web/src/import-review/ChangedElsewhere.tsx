@@ -26,7 +26,7 @@ export function ChangedElsewhere({
     if (!(await action())) setFailed(true);
   };
   return (
-    <div role="alert" className="changed-elsewhere">
+    <div role="alert" className="changed-elsewhere notice notice-warning">
       <p>
         {read
           ? 'A model has read this import since you opened it, and left a new draft.'

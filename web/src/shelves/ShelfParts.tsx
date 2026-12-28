@@ -272,7 +272,7 @@ export function ArrangeNotes({ arranging }: { arranging: ShelfArranging }) {
         </button>
       )}
       {arranging.failed && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {checkServer('Could not save the shelves')}
         </p>
       )}

@@ -245,7 +245,7 @@ function ExportImport() {
               : ''}
       </p>
       {error !== null && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {error}
         </p>
       )}
@@ -259,7 +259,7 @@ function MissingPhotos({ missing }: { missing: MissingPhotosOut[] }) {
   const one = photos === 1;
   const them = one ? 'it' : 'them';
   return (
-    <div role="alert" className="inline-error">
+    <div role="alert" className="notice notice-error">
       <p>
         Could not export: {one ? 'a photo is' : `${photos} photos are`} missing from the data
         folder, and an export without {them} could not be imported.
@@ -349,7 +349,7 @@ function KitchenRegion() {
             {save.saving ? 'Saving…' : ''}
           </p>
           {save.failed && (
-            <p role="alert" className="inline-error">
+            <p role="alert" className="notice notice-error">
               {checkServer('Could not save the kitchen region')}
             </p>
           )}
@@ -406,7 +406,7 @@ function TranslateImports() {
             {save.saving ? 'Saving…' : ''}
           </p>
           {save.failed && (
-            <p role="alert" className="inline-error">
+            <p role="alert" className="notice notice-error">
               {checkServer('Could not save the setting')}
             </p>
           )}

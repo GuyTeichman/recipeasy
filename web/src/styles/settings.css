@@ -92,13 +92,8 @@
   overflow-wrap: anywhere; /* a variable name or a path can be wider than a phone */
 }
 
+/* A notice-error. */
 .backup-banner {
-  margin: 0 0 1rem;
-  padding: 0.5rem 0.75rem;
-  border-left: 4px solid var(--error-ink);
-  border-radius: 0.25rem;
-  color: var(--error-ink);
-  background: var(--error-bg);
   overflow-wrap: anywhere; /* a folder or file name in an error can be wider than a phone */
 }
 

@@ -25,7 +25,7 @@ export function CopyAndPrint({ onCopy }: { onCopy: () => void }) {
 export function CopyStatus({ copy }: { copy: CopyState }) {
   if (copy === 'idle') return null;
   return (
-    <p role="status" className={copy === 'failed' ? 'inline-error no-print' : 'muted no-print'}>
+    <p role="status" className={copy === 'failed' ? 'notice notice-error no-print' : 'muted no-print'}>
       {copy === 'copied' ? 'Copied.' : 'Could not copy: select the list and copy it instead.'}
     </p>
   );
@@ -99,7 +99,7 @@ export function UnitsControl({
 export function NeedsReviewAlert({ stale }: { stale: NeedsReviewView[] }) {
   if (stale.length === 0) return null;
   return (
-    <div role="alert" className="inline-error">
+    <div role="alert" className="notice notice-error">
       {stale.map((one) => (
         <p key={one.variant_id}>
           {needsReviewTitle(one)} needs review: some of its changes no longer apply, so this list

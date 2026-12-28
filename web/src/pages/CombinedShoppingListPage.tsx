@@ -210,7 +210,7 @@ export function CombinedShoppingListPage() {
       </p>
       <h1>Shopping list</h1>
       {unread > 0 && (
-        <p role="status" className="inline-error no-print">
+        <p role="status" className="notice notice-error no-print">
           {unread === 1 ? 'One recipe' : `${unread} recipes`} in this address{' '}
           {unread === 1 ? 'was' : 'were'} left out: unreadable, or past the {MAX_CHOSEN} a list
           holds.
@@ -277,7 +277,7 @@ export function CombinedShoppingListPage() {
         </section>
       </ListSettings>
       {query.isError && (
-        <p role="alert" className="inline-error no-print">
+        <p role="alert" className="notice notice-error no-print">
           {failureText(
             query.error,
             labels ?? chosen.map((c) => titles.get(c.recipeId) ?? ''),
@@ -381,7 +381,7 @@ function TakenNotice({
     if (added > 0 || !took.adding) undoable = isUndoable(took.taken, mine) ? took : null;
   }
   return (
-    <div className={text === '' ? 'taken-notice no-print' : 'taken-notice save-notice no-print'}>
+    <div className={text === '' ? 'taken-notice no-print' : 'taken-notice notice notice-warning no-print'}>
       {/* Always there, so that a screen reader hears it change. */}
       <p role="status">{text}</p>
       {undoable !== null && (

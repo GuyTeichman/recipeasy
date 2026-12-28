@@ -169,12 +169,12 @@ function Choices({ found }: { found: ReadersOut }) {
         {save.saving ? 'Saving…' : ''}
       </p>
       {save.failed && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {reason !== null ? sentence(reason) : checkServer('Could not save the choice')}
         </p>
       )}
       {checkFailed && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {checkServer('Could not check')}
         </p>
       )}

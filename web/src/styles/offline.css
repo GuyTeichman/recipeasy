@@ -10,16 +10,11 @@
   background: var(--info-ink);
 }
 
+/* .offline-lock-note is a notice-info. */
+/* .offline-lock-note is a notice-info. */
 .offline-lock-note,
 .offline-note {
   margin: 0 0 1rem;
-}
-
-.offline-lock-note {
-  padding: 0.5rem 0.75rem;
-  border-left: 4px solid var(--info-ink);
-  border-radius: 0.25rem;
-  background: var(--info-bg);
 }
 
 /* The editor's lock: no box of its own, so the page lays out as without it. */
@@ -36,12 +31,9 @@
 
 /* ---- a save that met a newer version (#106) ---- */
 
+/* A notice-warning, spaced as the paragraph it is. */
 .conflict-intro {
-  padding: 0.5rem 0.75rem;
-  border-left: 4px solid var(--flag-border);
-  border-radius: 0.25rem;
-  color: var(--flag-ink);
-  background: var(--flag-bg);
+  margin: 1em 0;
 }
 
 .conflict-fields {
@@ -97,12 +89,9 @@
   font-size: 0.875rem;
 }
 
+/* A notice-warning, in the page's own ink. */
 .your-changes {
-  margin-bottom: 1rem;
-  padding: 0.5rem 0.75rem;
-  border-left: 4px solid var(--flag-border);
-  border-radius: 0.25rem;
-  background: var(--flag-bg);
+  color: inherit;
 }
 
 .your-changes h2 {
@@ -137,13 +126,9 @@
   background: var(--flag-bg);
 }
 
+/* A notice-warning. */
 .draft-note {
   margin: 0 0 0.5rem;
-  padding: 0.5rem 0.75rem;
-  border-left: 4px solid var(--flag-border);
-  border-radius: 0.25rem;
-  color: var(--flag-ink);
-  background: var(--flag-bg);
 }
 
 .draft-saved {

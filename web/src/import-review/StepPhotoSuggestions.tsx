@@ -213,7 +213,7 @@ function MovePhoto({
 
 function Failure({ text }: { text: string }) {
   return (
-    <p role="alert" className="inline-error">
+    <p role="alert" className="notice notice-error">
       {text}
     </p>
   );

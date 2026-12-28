@@ -18,7 +18,7 @@ export function UnusedInputs({
   const notes = usageNotes(draft, name);
   if (notes.length === 0) return null;
   return (
-    <ul className="unused-inputs" aria-label="How the steps use the ingredients">
+    <ul className="unused-inputs notice notice-warning" aria-label="How the steps use the ingredients">
       {notes.map((note, index) => (
         // Two lines of one name can give the same note: its place keeps them apart.
         <li key={`${index}:${note}`}>{note}</li>

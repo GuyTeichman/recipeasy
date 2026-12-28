@@ -414,7 +414,7 @@ export function ImportWithVariants({
           )}
         </div>
         {unknown && (
-          <p role="alert" className="inline-error">
+          <p role="alert" className="notice notice-error">
             The server did not answer, so it is not known whether this was saved.{' '}
             <button type="button" className="link-button" onClick={() => void unknown()}>
               Check again
@@ -422,7 +422,7 @@ export function ImportWithVariants({
           </p>
         )}
         {failure && (
-          <p role="alert" className="inline-error">
+          <p role="alert" className="notice notice-error">
             {failure}
           </p>
         )}

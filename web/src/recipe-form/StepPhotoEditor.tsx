@@ -219,7 +219,7 @@ export function StepPhotoEditor({
         {busy !== null ? STATUS[busy] : savingCaptions > 0 ? 'Saving the caption…' : ''}
       </p>
       {error !== null && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {error}
         </p>
       )}

@@ -225,7 +225,7 @@ function useSetRegion(recipeId: string) {
     mutation: { onSuccess: () => queryClient.invalidateQueries() },
   });
   const error = mutation.isError ? (
-    <p role="alert" className="inline-error">
+    <p role="alert" className="notice notice-error">
       {checkServer('Could not set the region')}
     </p>
   ) : null;
@@ -276,7 +276,7 @@ function RegionUnknown({ recipe }: { recipe: RecipeView }) {
   const order =
     suggested === null ? REGIONS : [suggested, ...REGIONS.filter((r) => r !== suggested)];
   return (
-    <section className="region-flag" aria-labelledby="region-flag-heading">
+    <section className="region-flag notice notice-warning" aria-labelledby="region-flag-heading">
       <h3 id="region-flag-heading" tabIndex={-1}>
         Region unknown
       </h3>

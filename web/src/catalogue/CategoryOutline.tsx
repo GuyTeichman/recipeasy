@@ -58,12 +58,12 @@ export function CategoryOutline({ current }: { current: string | null }) {
         with every category under it. Keep the hierarchy small: a few levels at most.
       </p>
       {error !== '' && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {error}
         </p>
       )}
       {categories.data !== undefined && categories.isError && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           Could not reload the categories: showing them as last loaded.
         </p>
       )}

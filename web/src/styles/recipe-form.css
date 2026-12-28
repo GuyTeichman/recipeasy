@@ -184,12 +184,9 @@
   color: var(--error-ink);
 }
 
+/* A notice-error. */
 .form-errors {
-  padding: 0.5rem 0.75rem;
-  border-left: 4px solid var(--error-ink);
-  border-radius: 0.25rem;
-  color: var(--error-ink);
-  background: var(--error-bg);
+  margin: 0;
   overflow-wrap: anywhere; /* it may quote a long web address */
 }
 
@@ -779,7 +776,7 @@ html:has(.recipe-form > .form-actions) {
 }
 
 /* One line of the bar: a long title is cut, never wrapped. */
-.actions-note .save-notice {
+.actions-note .notice {
   overflow: hidden;
   padding: 0;
   border: none;

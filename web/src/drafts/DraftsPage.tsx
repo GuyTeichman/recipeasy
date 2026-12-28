@@ -118,13 +118,13 @@ export function DraftsPage() {
         server until you upload them.
       </p>
       {!persisted && drafts != null && drafts.length > 0 && (
-        <p className="offline-lock-note">
+        <p className="offline-lock-note notice notice-info">
           This browser may clear drafts when the device runs low on storage: upload them when you
           can.
         </p>
       )}
       {offline && drafts != null && drafts.length > 0 && (
-        <p className="offline-lock-note" role="status">
+        <p className="offline-lock-note notice notice-info" role="status">
           The server is out of reach: drafts can be opened and edited, and uploaded once it answers.
         </p>
       )}
@@ -139,14 +139,14 @@ export function DraftsPage() {
         )}
       </p>
       {failed !== null && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {failed}
         </p>
       )}
       {drafts === undefined ? (
         <p role="status">Loading drafts…</p>
       ) : drafts === null ? (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           Could not read the drafts on this device. They are not deleted: reload the page to try
           again.
         </p>

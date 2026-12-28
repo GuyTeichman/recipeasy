@@ -260,7 +260,7 @@ export function DraftEditor({ draft, kept = true }: { draft: LocalDraft; kept?: 
       <h1>
         <span className="draft-badge">Draft</span> {heading}
       </h1>
-      <p className="draft-note" role="note">
+      <p className="draft-note notice notice-warning" role="note">
         <strong>On this device only: not saved to the server.</strong> Changes are kept here as you
         type. Upload it from <Link to="/drafts">Drafts</Link> when the server answers.
       </p>

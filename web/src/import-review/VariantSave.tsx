@@ -211,7 +211,7 @@ function LeftOut({
   const guesses = guessesIn(proposal) > 0;
   if (!problems && !guesses && dropped === 0 && notExpressed === null) return null;
   return (
-    <div className="left-out" role="note">
+    <div className="left-out notice notice-warning" role="note">
       {dropped > 0 && (
         <p>{droppedText(dropped)}: check the changes above, and pair it again if need be.</p>
       )}
@@ -380,7 +380,7 @@ export function SaveAsVariant({
         )}
       </fieldset>
       {proposal.error !== null && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           Could not work out its changes: {failureText(proposal.error)}
           {proposal.pairsRefused && (
             <>
@@ -400,7 +400,7 @@ export function SaveAsVariant({
         </p>
       )}
       {proposal.unread && !proposal.working && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           This draft was changed elsewhere: reload to go on from it.
         </p>
       )}
@@ -453,7 +453,7 @@ export function SaveAsVariant({
             {saving ? 'Saving…' : 'Save as a variant'}
           </button>
           {failure && (
-            <p role="alert" className="inline-error">
+            <p role="alert" className="notice notice-error">
               {failure}
             </p>
           )}

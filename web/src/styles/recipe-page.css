@@ -63,7 +63,7 @@
   flex-basis: 100%;
 }
 
-.add-notice:not(.save-notice) {
+.add-notice:not(.notice) {
   position: absolute;
 }
 
@@ -576,13 +576,9 @@
 
 /* ---- region (#67) ---- */
 
+/* A notice-warning with a heading. */
 .region-flag {
-  margin: 0 0 1rem;
   padding: 0.5rem 1rem 0.75rem;
-  border-left: 4px solid var(--flag-border);
-  border-radius: 0.25rem;
-  color: var(--flag-ink);
-  background: var(--flag-bg);
 }
 
 .region-flag h3 {

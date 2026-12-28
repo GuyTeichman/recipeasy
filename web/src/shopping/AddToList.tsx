@@ -77,7 +77,7 @@ export function AddToList({
         )}
         {children}
       </div>
-      <div className={text === '' ? 'add-notice' : 'add-notice save-notice'}>
+      <div className={text === '' ? 'add-notice' : 'add-notice notice notice-warning'}>
         {/* Always there, so that a screen reader hears it change. */}
         <p role="status">{text}</p>
         {added !== null && (

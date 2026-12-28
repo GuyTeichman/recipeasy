@@ -176,7 +176,7 @@ export function VariantCard({
       </div>
       {!item.ticked && <p className="muted small">Not saved now: it stays in review.</p>}
       {item.failed !== null && need && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {need[0]!.toUpperCase() + need.slice(1)}.
           {pairsRefused && (
             <>
@@ -195,13 +195,13 @@ export function VariantCard({
           )}
         </p>
       )}
-      {!editing && tooLong !== null && <p className="inline-error">Its name: {tooLong}</p>}
+      {!editing && tooLong !== null && <p className="notice notice-error">Its name: {tooLong}</p>}
       {shown === null && item.failed === null && <p role="status">Working out its changes…</p>}
       {shown !== null && !editing && count === 0 && (
         <p className="muted">It changes nothing in the recipe yet.</p>
       )}
       {unread > 0 && (
-        <p className="review-note">
+        <p className="review-note notice notice-warning">
           {counted(unread, 'ingredient')} of the recipe can’t be compared yet: review the recipe
           first, as this variant may replace {unread === 1 ? 'it' : 'one of them'}.
         </p>

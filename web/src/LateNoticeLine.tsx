@@ -52,7 +52,7 @@ export function LateNoticeLine() {
       }}
     >
       {notices.map(({ id, message }) => (
-        <div key={id} className="save-notice">
+        <div key={id} className="notice notice-warning">
           <p role="alert">{message}</p>
           <button
             type="button"

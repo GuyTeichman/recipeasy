@@ -172,7 +172,7 @@ function IngredientEditor({ stored }: { stored: IngredientOut }) {
           An ingredient a recipe or a variant uses cannot be deleted: remove it from them first.
         </p>
         {deleteError && (
-          <p role="alert" className="inline-error">
+          <p role="alert" className="notice notice-error">
             {deleteError}
           </p>
         )}

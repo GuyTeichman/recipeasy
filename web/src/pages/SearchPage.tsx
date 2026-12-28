@@ -167,7 +167,7 @@ function Results({
   if (search.isError) {
     if (search.error.status === 422)
       return (
-        <div role="alert" className="inline-error">
+        <div role="alert" className="notice notice-error">
           <p>A filter names a tag, ingredient or category that no longer exists.</p>
           <button type="button" className="button-link" onClick={onClearFilters}>
             Clear filters
@@ -175,7 +175,7 @@ function Results({
         </div>
       );
     return (
-      <div role="alert" className="inline-error">
+      <div role="alert" className="notice notice-error">
         <p>{offline ? 'Search needs a connection.' : checkServer('Could not search')}</p>
         <button type="button" className="button-link" onClick={() => void search.refetch()}>
           Try again

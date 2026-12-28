@@ -226,7 +226,7 @@ export function ModelReading({
         </p>
       )}
       {shownFailure && (
-        <div role="alert" className="inline-error">
+        <div role="alert" className="notice notice-error">
           <p>{shownFailure.message}</p>
           {instead !== null && <p>{instead}</p>}
           {failed !== null && refusal === null && (

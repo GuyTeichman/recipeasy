@@ -113,7 +113,7 @@ export function Original({
 export function Duplicates({ job }: { job: ImportJobOut }) {
   if (job.duplicates.length === 0) return null;
   return (
-    <div className="save-notice">
+    <div className="notice notice-warning">
       <p>Also imported as:</p>
       <ul>
         {job.duplicates.map((other) => (

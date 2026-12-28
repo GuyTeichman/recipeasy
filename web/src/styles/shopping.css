@@ -70,7 +70,7 @@
 }
 
 /* What making it my list, or adding it, did: a row with Undo at its end, no room while there is nothing. */
-.taken-notice.save-notice {
+.taken-notice.notice {
   display: flex;
   gap: 0 0.75rem;
   align-items: center;
@@ -82,7 +82,7 @@
   margin: 0;
 }
 
-.taken-notice:not(.save-notice) {
+.taken-notice:not(.notice) {
   margin: 0;
 }
 

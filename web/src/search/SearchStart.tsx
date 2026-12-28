@@ -39,7 +39,7 @@ export function SearchStart() {
 
   if (recipes.isError || variants.isError) {
     return (
-      <p role="alert" className="inline-error">
+      <p role="alert" className="notice notice-error">
         {checkServer('Could not load the recent recipes')}
       </p>
     );

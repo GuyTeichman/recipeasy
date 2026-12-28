@@ -362,7 +362,7 @@ export function SuggestTagsPage() {
           </ul>
           <div className="suggest-actions">
             {addFailure !== '' && (
-              <p role="alert" className="inline-error">
+              <p role="alert" className="notice notice-error">
                 {addFailure}
               </p>
             )}
@@ -440,7 +440,7 @@ function Start({
       </p>
       {cost !== '' && <p>{cost}</p>}
       {estimate.over_cap && (
-        <p className="inline-error">
+        <p className="notice notice-error">
           This month&rsquo;s cap has no room for it: a call is only made if the most it could cost
           fits. Raise RECIPEASY_MODEL_MONTHLY_CAP_USD, or wait for next month.
         </p>
@@ -481,7 +481,7 @@ function Progress({
 }) {
   const waiting = recipesIn(left);
   const notes: ReactNode[] = failures.map((failure) => (
-    <p key={failure} role="alert" className="inline-error">
+    <p key={failure} role="alert" className="notice notice-error">
       {failure}
     </p>
   ));
@@ -555,9 +555,9 @@ function SuggestionRow({
           {row.title}
         </a>
       </div>
-      {row.problem !== null && <p className="inline-error">{row.problem}</p>}
+      {row.problem !== null && <p className="notice notice-error">{row.problem}</p>}
       {row.problem === null && row.lost && (
-        <p className="inline-error">
+        <p className="notice notice-error">
           A tag for it is not among your type tags now: it may have been deleted or merged.
         </p>
       )}

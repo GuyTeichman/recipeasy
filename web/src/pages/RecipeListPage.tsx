@@ -209,7 +209,7 @@ export function RecipeListPage() {
             </p>
           )}
           {view === 'shelves' && (layoutQuery.isError || tagList.isError) && (
-            <p role="alert" className="inline-error">
+            <p role="alert" className="notice notice-error">
               Could not load the shelf layout or the tags: shelves are in the default order. Reload
               to arrange them.
             </p>

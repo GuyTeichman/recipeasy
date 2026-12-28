@@ -101,7 +101,7 @@ export function DraftRecipePhoto({
         JPEG, PNG or WebP, up to 10 MiB. Kept on this device, and uploaded after the recipe.
       </p>
       {error !== null && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {error}
         </p>
       )}
@@ -168,7 +168,7 @@ export function DraftStepPhotos({
         <PhotoPicker label={`Add a photo to step ${stepNumber}`} disabled={false} onPick={pick} />
       )}
       {error !== null && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {error}
         </p>
       )}

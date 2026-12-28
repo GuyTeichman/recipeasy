@@ -142,7 +142,7 @@ export function NewVariantPhoto({
         before.
       </p>
       {error !== null && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {error}
         </p>
       )}
@@ -189,7 +189,7 @@ export function VariantPhotoNotSaved({
     }
   };
   return (
-    <div role="alert" className="photo-not-saved inline-error">
+    <div role="alert" className="photo-not-saved notice notice-error">
       <p>
         The variant was created, but its photo was not saved. {reason} Until it has one, it shows
         the original recipe’s.

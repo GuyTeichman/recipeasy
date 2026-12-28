@@ -283,7 +283,7 @@ export function RecipeForm({
 export function FormErrors({ unplaced }: { unplaced: readonly [string, string][] }) {
   if (unplaced.length === 0) return null;
   return (
-    <div className="form-errors" role="alert" tabIndex={-1}>
+    <div className="form-errors notice notice-error" role="alert" tabIndex={-1}>
       {unplaced.map(([path, message]) => (
         <p key={path}>{message}</p>
       ))}

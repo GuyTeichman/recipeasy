@@ -197,7 +197,7 @@ function TagDetail({ tag, all }: { tag: TagNodeOut; all: TagNodeOut[] }) {
         />
       )}
       {error !== '' && mode !== 'add' && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {error}
         </p>
       )}
@@ -668,7 +668,7 @@ function AddInside({
         />
       </div>
       {error !== '' && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {error}
         </p>
       )}

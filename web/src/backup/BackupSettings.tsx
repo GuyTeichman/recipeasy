@@ -148,7 +148,7 @@ export function BackupSettings() {
         </>
       )}
       {mutation.isError && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {checkServer('Could not start a backup')}
         </p>
       )}

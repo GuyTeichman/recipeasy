@@ -134,7 +134,7 @@ export function SavedPhotoEditor({
       </p>
       <p className="muted hint">{hint}</p>
       {error !== null && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {error}
         </p>
       )}

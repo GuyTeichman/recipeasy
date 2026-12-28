@@ -76,13 +76,9 @@
   font-size: 0.875rem;
 }
 
+/* A notice-warning with a heading. */
 .needs-review {
-  margin: 0 0 1rem;
   padding: 0.5rem 1rem 0.75rem;
-  border-left: 4px solid var(--flag-border);
-  border-radius: 0.25rem;
-  color: var(--flag-ink);
-  background: var(--flag-bg);
 }
 
 .needs-review h2 {

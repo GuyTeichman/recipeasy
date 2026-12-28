@@ -67,7 +67,7 @@ export function SignInPage() {
           />
         </div>
         {signIn.isError && (
-          <p role="alert" className="inline-error">
+          <p role="alert" className="notice notice-error">
             {signInErrorText(signIn.error)}
           </p>
         )}

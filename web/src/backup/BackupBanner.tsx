@@ -48,7 +48,7 @@ function BackupNotice() {
     </>
   );
   return (
-    <aside aria-label="Backups" className="backup-banner">
+    <aside aria-label="Backups" className="backup-banner notice notice-error">
       {short === null ? (
         <p>{full}</p>
       ) : (

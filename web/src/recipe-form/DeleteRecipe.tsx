@@ -188,7 +188,7 @@ export function DeleteRecipe({
         {why}
       </p>
       {error && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {error}
         </p>
       )}

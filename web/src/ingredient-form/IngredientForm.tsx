@@ -154,7 +154,7 @@ export function IngredientForm({
   return (
     <form ref={formRef} className="recipe-form ingredient-form" noValidate onSubmit={submit}>
       {unplaced && (
-        <div className="form-errors" role="alert" tabIndex={-1}>
+        <div className="form-errors notice notice-error" role="alert" tabIndex={-1}>
           <p>{unplaced}</p>
         </div>
       )}
@@ -412,7 +412,7 @@ export function IngredientForm({
           )}
           {flags === undefined &&
             (flagsFailed ? (
-              <p role="alert" className="inline-error">
+              <p role="alert" className="notice notice-error">
                 Could not load the list of flags; the recorded ones are kept as they are. Reload to
                 try again.
               </p>

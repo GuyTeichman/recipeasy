@@ -137,7 +137,7 @@ export function NewIngredients({
         <Link to="/imports">All imports</Link>
       </p>
       <h1>New ingredients</h1>
-      <p className="save-notice" role="status">
+      <p className="notice notice-warning" role="status">
         {title === undefined ? (
           'Saved.'
         ) : (
@@ -149,7 +149,7 @@ export function NewIngredients({
       </p>
       {flags === undefined &&
         (flagsFailed ? (
-          <p role="alert" className="inline-error">
+          <p role="alert" className="notice notice-error">
             Could not load the list of flags. Reload to try again, or skip and fill them in on the
             ingredient’s page later.
           </p>
@@ -252,7 +252,7 @@ function NewIngredientCard({
         </p>
       )}
       {elsewhere.length > 0 && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {elsewhere.join(' ')}
         </p>
       )}

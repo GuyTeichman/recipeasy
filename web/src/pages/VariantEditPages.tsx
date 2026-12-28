@@ -533,7 +533,7 @@ function VariantEditor({
         />
       )}
       {units.isError && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           Could not load the list of units: type units by hand, or reload to try again.
         </p>
       )}
@@ -679,7 +679,7 @@ function BrokenOperations({
   const update = (index: number, patch: Partial<BrokenOp>) =>
     onChange(broken.map((b, i) => (i === index ? { ...b, ...patch } : b)));
   return (
-    <section className="needs-review" aria-labelledby="broken-heading">
+    <section className="needs-review notice notice-warning" aria-labelledby="broken-heading">
       <h2 id="broken-heading">Needs review</h2>
       <p>
         {broken.length === 1

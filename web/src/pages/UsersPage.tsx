@@ -51,7 +51,7 @@ export function UsersPage() {
         </p>
       </ServerDetails>
       {accounts.data !== undefined && accounts.isError && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           Could not reload the accounts: showing them as last loaded.
         </p>
       )}
@@ -183,7 +183,7 @@ function AccountRow({ account }: { account: UserAccountOut }) {
         </form>
       )}
       {error != null && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {accountErrorText(error)}
         </p>
       )}
@@ -270,7 +270,7 @@ function NewAccount() {
         </select>
       </div>
       {create.isError && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {accountErrorText(create.error)}
         </p>
       )}

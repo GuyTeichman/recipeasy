@@ -90,7 +90,7 @@ export function TagTree({ current }: { current: string | null }) {
     <section ref={outline} className="catalogue-outline" aria-label="All recipe tags">
       <h2 className="sr-only">Recipe tags</h2>
       {tags.data !== undefined && tags.isError && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           Could not reload the tags: showing them as last loaded.
         </p>
       )}

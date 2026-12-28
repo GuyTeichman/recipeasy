@@ -155,7 +155,7 @@ export function AliasOffer({
         </p>
       )}
       {error !== null && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {error}
         </p>
       )}

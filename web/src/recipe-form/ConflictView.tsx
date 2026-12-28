@@ -51,7 +51,7 @@ export function ConflictView({
       <h1 id={headingId} dir="auto">
         {title}
       </h1>
-      <p role="alert" className="conflict-intro">
+      <p role="alert" className="conflict-intro notice notice-warning">
         {intro}
       </p>
       {namesFailed && (
@@ -82,7 +82,7 @@ export function ConflictView({
         </ul>
       )}
       {error !== null && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {error}
         </p>
       )}
@@ -119,7 +119,7 @@ export function YourChangesNote({ changes }: { changes: FieldChange[] }) {
   const headingId = useId();
   if (changes.length === 0) return null;
   return (
-    <aside className="your-changes" aria-labelledby={headingId}>
+    <aside className="your-changes notice notice-warning" aria-labelledby={headingId}>
       <h2 id={headingId}>Your changes, to copy in</h2>
       <p className="muted">This form shows the other version. These are what you had changed:</p>
       <dl>

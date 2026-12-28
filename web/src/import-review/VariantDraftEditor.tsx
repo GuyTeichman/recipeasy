@@ -533,7 +533,7 @@ export function VariantDraftEditor({
         Add a step
       </button>
       {failed ? (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="notice notice-error">
           {progress.note?.text}{' '}
           <button type="button" className="link-button" onClick={() => void progress.save()}>
             Try again
