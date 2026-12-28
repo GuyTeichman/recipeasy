@@ -5,13 +5,13 @@ Search reads only the resolved recipe table, so a base and each of its variants 
 **Tags**
 
 - Manual tags (type, cuisine, occasion) are set on the base and inherited; a variant can add or remove them. A sub-recipe passes none to the recipes using it: a layer cake using a buttercream tagged *frosting* is not a frosting.
-- Diet and allergen tags are derived from the resolved ingredients, including sub-recipes; the list is under [Derived tags](#search-and-filtering).
+- Diet and allergen tags are derived from the resolved ingredients, including sub-recipes; the list is under [Derived tags](#derived-tag).
 - If any ingredient in a recipe is unclassified, a diet tag can read "no" or "unknown", never "yes".
 - Optional ingredients count towards exclusion, shown as "contains optional nuts".
 
-**Derived tags**
+<a id="derived-tag"></a>**Derived tags**
 
-Decided in #11. Each tag is computed from per-ingredient **flags**. A flag is recorded as *yes* or *no*; no record means unknown.
+<a id="flag"></a>Decided in #11. Each tag is computed from per-ingredient **flags**. A flag is recorded as *yes* or *no*; no record means unknown.
 
 **Flags record the best case** (the author's decision on #233). A flag says what a *suitable* product of the ingredient is, so a recipe's tags report what it *can* be: dark chocolate can be dairy free, so its `dairy` is *no*, and a chocolate cake of dark chocolate, flour and oil reads dairy free. Checking that the brand bought is that product (the label, the certification, traces) is the cook's job. Three things keep this from overclaiming:
 - A fact that holds whatever the product stays *yes*: butter is dairy, wheat flour has gluten and is chametz, vanilla extract has alcohol, gelatin is a slaughter by-product, pork is not kosher. What *defines* the ingredient counts as such a fact (pasta is wheat, beer is malted grain), while an additive some brands use does not (milk in dark chocolate, soy lecithin).
@@ -64,7 +64,7 @@ How a tag's value is decided, over the resolved ingredients (sub-recipes flatten
 Further rules:
 - **Sourcing.** Kosher, Kosher for Passover and Halal are judged on ingredients alone. They assume the cook sources each ingredient to that standard (certified cheese, halal meat). The recipe page says "assumes suitably sourced ingredients" beside them.
 - **Method is not checked.** Steps are free text, so the app can't check a rule about method, such as matzah baked within 18 minutes. Flour from the five grains is therefore always chametz. Home-made matzah reads as not Kosher for Passover: wrong, but in the safe direction.
-- **Kitniyot** is an app setting: on (Ashkenazi custom) by default, off (Sephardi custom). It is stored in the database (the `setting` table, one row per key, which later settings share) and included in export. Changing it rebuilds every resolved recipe. Owners change it on the Settings page (`GET`/`PUT /api/settings/kitniyot`, #339), under "Kitniyot at Passover", which says that with kitniyot excluded an ingredient not yet recorded as kitniyot or not can leave the tag unknown, so the Passover filter leaves the recipe out. A recipe page reads the tag guide afresh each time, since what Passover reads follows the setting, which another device may change.
+- <a id="kitniyot-setting"></a>**Kitniyot** is an app setting: on (Ashkenazi custom) by default, off (Sephardi custom). It is stored in the database (the `setting` table, one row per key, which later settings share) and included in export. Changing it rebuilds every resolved recipe. Owners change it on the Settings page (`GET`/`PUT /api/settings/kitniyot`, #339), under "Kitniyot at Passover", which says that with kitniyot excluded an ingredient not yet recorded as kitniyot or not can leave the tag unknown, so the Passover filter leaves the recipe out. A recipe page reads the tag guide afresh each time, since what Passover reads follows the setting, which another device may change.
 - **Contents not written down.** A sub-recipe with no ingredient lines has unknown contents, not none: no tag of a recipe using it can read *yes* (a recorded *yes* elsewhere can still make it *no*).
 - **Optional only.** A tag that fails only because of optional lines is stored as *no* with *optional only*, so the page can say "contains optional tree nuts". The meat/dairy/parve label counts optional lines with no such mark.
 - **Seeded values.** Migration 0011 seeded only *yes* values certain from the ingredient's name (dairy for butters, milks and creams; egg; gluten and chametz for wheat and rye flours and oats; tree nuts; peanut; kitniyot for cornstarch, corn syrup and peanut butter; slaughter by-product for gelatin; alcohol for vanilla extract), each animal flag with `animal_derived`.
@@ -87,7 +87,7 @@ Further rules:
 - Include or exclude specific ingredients or whole ingredient categories.
 - Limit by work time, total time, and complexity.
 
-**Filters**
+<a id="search-filter"></a>**Filters**
 
 Built in #37, as query parameters of `GET /api/search`; they combine with each other and with the words (all must hold). Each filter that takes several values repeats its parameter (`tag=…&tag=…`), at most 50 of each.
 
@@ -106,7 +106,7 @@ Built in #37, as query parameters of `GET /api/search`; they combine with each o
 - **A row whose contents are incomplete never passes an exclusion either** (#132). Each resolved row stores `contents_complete`: every recipe in its tree has at least one line, and every sub-recipe line resolved (the same rule that caps derived tags at unknown). A recipe with no lines yet, one whose only lines are empty sub-recipes, and one with real lines beside an empty sub-recipe (optional or not) all have unknown contents, not none, so "without hazelnuts" leaves them out until the sub-recipe is written down. A problem row is never complete.
 - **Validation.** An id that names no tag, ingredient or category, a malformed id, an unknown derived tag, a negative or out-of-range limit, or too many values is a 422 naming the parameter and position, never an empty result.
 
-**Full-text search**
+<a id="search-text"></a>**Full-text search**
 
 Built in #36, on SQLite FTS5 (`resolved_fts`, an external-content index over five columns of `resolved_recipe`, kept in step by triggers on every insert, delete and update). `GET /api/search?q=…` returns ranked hits, each with its ids, title, variant name, times, complexity, manual tags and derived tags (null when hidden); with no words in `q`, every row by title.
 
@@ -139,37 +139,3 @@ Built in #36, on SQLite FTS5 (`resolved_fts`, an external-content index over fiv
 - A resolved row is rebuilt when its base, its patch, any sub-recipe it uses, or an ingredient's classification changes.
 - At personal scale, rebuilding every row on each save is acceptable and simplest. Each row holds its recipe's own times and complexity (after a variant's overrides), never summed from sub-recipes.
 - A variant whose patch this version cannot read, or a tree too deep or too large to resolve, keeps a row holding only its names, with derived tags hidden, so it stays findable by title and is never guessed at.
-
-## From the glossary
-
-The detail below moved here word for word from the [glossary](../../CONTEXT.md) (#373), which keeps a short definition of each term and links to its part here.
-
-### Flag
-
-*Glossary: [Flag](../../CONTEXT.md#flag)*
-
-No recorded value means **unknown** — never *no* — and a new flag starts unknown for every ingredient; a flag with no clear best case is left unknown. Saving an ingredient with `meat`, `fish`, `shellfish`, `slaughter_byproduct`, `dairy` or `egg` *yes* fills in an unknown `animal_derived` as *yes* and refuses it recorded *no*. The **curated catalogue** (#233) records every flag of about 200 common ingredients this way; the cook's own ingredients can be filled from it by name (`recipeasy-ingredients fill-flags`), only where a flag is unknown.
-
-### Search text
-
-*Glossary: [Search text](../../CONTEXT.md#search-text)*
-
-Normalised the same way as a query: casefolded, every mark (accents, Hebrew niqqud and cantillation) and invisible format character dropped. A query matches each typed word as the start of a word, all of them; ranked by bm25 weighted towards the title, then tags, ingredients, notes and steps (a weighting, not a strict order).
-
-### Search filter
-
-*Glossary: [Search filter](../../CONTEXT.md#search-filter)*
-
-Optional lines count both ways ("without hazelnuts" drops a recipe that only offers them). Unknown never passes: a derived tag reading unknown, a missing time or complexity, a row whose derived tags are hidden for an exclusion or a derived tag, a row whose contents are incomplete (a recipe in its tree, even an optional sub-recipe, has no lines) for an exclusion, and a row that could not be resolved for any filter.
-
-### Derived tag
-
-*Glossary: [Derived tag](../../CONTEXT.md#derived-tag)*
-
-A recipe with no ingredient lines is unknown, and so is one using a sub-recipe with no lines (its contents are unknown, not empty), unless a recorded *yes* fails it. Optional lines count; a tag that fails only because of them is *no*, **optional only** ("contains optional tree nuts"). Kosher, Kosher for Passover and Halal assume suitably sourced ingredients. A tag is **implied** when a stricter tag that includes it reads *yes* (vegan implies vegetarian, dairy free and egg free; vegetarian implies pescatarian, fish free and shellfish free; Kosher for Passover implies Kosher): a list of the recipe's tags leaves it out, while its value, and filters on it, stay (#409). Stored on each resolved recipe whose derived tags are not hidden.
-
-### Kitniyot setting
-
-*Glossary: [Kitniyot setting](../../CONTEXT.md#kitniyot-setting)*
-
-Changing it rebuilds every resolved recipe.
