@@ -81,6 +81,18 @@ that line names.
   each resolution against the variant it ends up taking, by its word only where that variant sets its own yield unit.
   A variant's yield edit, or a retyped line, that would change such a reading is refused, naming the patch
   ([ADR-0007](../adr/0007-patch-format-v2.md), *Reading a typed multiple*).
+- <a id="base-changed"></a>**The base's version changed since** (v2 too, #287 Q4). An own detail does not follow the
+  base, but the cook is told when the base's value moves on. Each `set_meta` records in `base_was`, for each own
+  detail it sets (description, notes, tin size, `main_yield` for the yield group, `extra_yields`), what the base said
+  at that moment, as content, not a hash, so the warning can show both. The server writes it on every save and ignores
+  one a client sends: a detail new or changed records the base's value now; one sent back unchanged keeps what was
+  recorded, so an unrelated save never silences the warning; a detail given back to the base drops its entry. Only
+  the last `set_meta` setting a detail holds it, as only its value counts. The variant's view lists, worked out on
+  read, each own detail whose base value differs from what was recorded (`base_changes`: the field, what the base said
+  then and says now); nothing changes by itself. *Keep mine* (`POST …/variants/{id}/keep-own` with the details)
+  records the base's value now, so the warning goes; *use the original's* is a save without the variant's own value.
+  A detail stored with no record (test data from before it was recorded) never warns, and gets one only when it is
+  changed or kept: a "was" is never invented. The record travels in the patch, so an export carries it as stored.
 
 **Stale patches**
 
