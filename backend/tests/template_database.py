@@ -14,6 +14,24 @@ from recipeasy import db
 migrate_from_scratch = db.open_database
 
 
+def no_commit_flush(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make every connection `db.connect` opens commit without flushing to disk (`PRAGMA synchronous = OFF`).
+
+    The app keeps SQLite's default, a flush on every commit and on the checkpoint when the last connection closes, so
+    a commit survives a power cut. No test cuts the power, and on Windows each flush is slow: on the CI runner most of
+    the suite's time went to them (#553). Locks, renames, the write-ahead log and what is read back are all unchanged.
+    The backup's own copy, opened with `sqlite3.connect`, keeps its flushes.
+    """
+    real_connect = db.connect
+
+    def connect(*args, **kwargs) -> sqlite3.Connection:
+        conn = real_connect(*args, **kwargs)
+        conn.execute('PRAGMA synchronous = OFF')
+        return conn
+
+    monkeypatch.setattr(db, 'connect', connect)
+
+
 def copy_a_template(monkeypatch: pytest.MonkeyPatch, folder: Path) -> None:
     """Make `db.open_database` start a database that does not exist yet as a copy of a migrated one kept in `folder`.
 
