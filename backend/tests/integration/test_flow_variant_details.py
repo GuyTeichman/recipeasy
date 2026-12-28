@@ -1,0 +1,205 @@
+"""Create base → add a variant with its own notes, description and tin size → read, search, export, import (#287).
+
+Patch format v2 lets a variant's `set_meta` replace its base's description, notes and tin size (ADR-0007). This follows
+those texts into every place a cook reads them: the variant's view, its resolved recipe, search, a later base edit, and
+an export imported into a fresh library, whose stored patch is checked against the literal JSON. A variant using no v2
+field is stored as format version 1, so a Recipeasy from before v2 can still read it (Q1). Every recipe is invented.
+"""
+
+import io
+import json
+import sqlite3
+import zipfile
+
+import pytest
+from fastapi.testclient import TestClient
+from flows import get, ingredient, ok, post, put, replace_body, search
+
+from recipeasy import db
+from recipeasy.domain import patch
+from recipeasy.main import create_app
+
+CUPCAKE_META = {
+    'op': 'set_meta',
+    'description': None,
+    'tin_size': 'muffin tin',
+    'notes': 'Bake 18 minutes; cool on a wire rack.',
+}
+"""The cupcakes' own details: no description, their own tin, and notes with a word ("rack") the base never uses."""
+
+
+@pytest.fixture
+def sponge(client):
+    """Invented vanilla sponge baked as two 20 cm layers, its "Cupcakes" variant, and a v1-only "Quick" variant."""
+    butter = ingredient(client, 'Test unsalted butter')
+    flour = ingredient(client, 'Test cake flour')
+    base = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Invented vanilla sponge',
+            'description': 'A light sponge for layering.',
+            'yield_quantity': 2,
+            'yield_unit': 'layers',
+            'tin_size': '20 cm round',
+            'notes': 'Cool in the tin for 10 minutes.',
+            'lines': [
+                {'ingredient_id': butter['id'], 'quantity_text': '200 g', 'unit': 'g'},
+                {'ingredient_id': flour['id'], 'quantity_text': '200 g', 'unit': 'g'},
+            ],
+            'steps': [{'text': 'Cream, fold and bake 25 minutes.', 'input_lines': [0, 1]}],
+        },
+    )
+    variants = f'/api/recipes/{base["id"]}/variants'
+    cupcakes = post(client, variants, {'name': 'Cupcakes', 'operations': [CUPCAKE_META]})
+    quick = post(client, variants, {'name': 'Quick', 'operations': [{'op': 'set_meta', 'work_time_s': 600}]})
+    return {'base': base, 'cupcakes': cupcakes, 'quick': quick, 'variants': variants}
+
+
+def stored(data_dir, variant_id):
+    """The variant's row as stored: its patch format version and its operations."""
+    conn = sqlite3.connect(data_dir / db.DATABASE_FILENAME)
+    try:
+        row = conn.execute('SELECT format_version, operations FROM variant WHERE id = ?', (variant_id,)).fetchone()
+    finally:
+        conn.close()
+    return row[0], json.loads(row[1])
+
+
+def export_of(client) -> bytes:
+    response = client.get('/api/export')
+    assert response.status_code == 200, response.text
+    return response.content
+
+
+def details(view):
+    return (view['description'], view['tin_size'], view['notes'])
+
+
+def check_the_variant_reads_its_own_details(client, sponge):
+    """The cupcakes show their own texts everywhere; the base keeps its own."""
+    cupcakes = f'{sponge["variants"]}/{sponge["cupcakes"]["id"]}'
+    assert get(client, cupcakes)['operations'] == [CUPCAKE_META]
+    # Its description cleared, its tin and notes its own; the yield is still the base's (v2's yields come in PR 2).
+    view = get(client, f'{cupcakes}/view')
+    assert details(view) == (None, 'muffin tin', 'Bake 18 minutes; cool on a wire rack.')
+    assert view['yield_text'] == '2 layers'
+    resolved = get(client, f'{cupcakes}/resolved')
+    assert details(resolved) == (None, 'muffin tin', 'Bake 18 minutes; cool on a wire rack.')
+    base_view = get(client, f'/api/recipes/{sponge["base"]["id"]}/view')
+    assert details(base_view) == ('A light sponge for layering.', '20 cm round', 'Cool in the tin for 10 minutes.')
+    # A word only in the variant's notes finds the variant alone; one only in the base's notes, the base and Quick.
+    assert search(client, 'rack') == [('Invented vanilla sponge', 'Cupcakes')]
+    assert sorted(search(client, 'layering'), key=lambda hit: hit[1] or '') == [
+        ('Invented vanilla sponge', None),
+        ('Invented vanilla sponge', 'Quick'),
+    ]
+
+
+def test_a_variants_own_details_are_read_searched_exported_and_imported(client, data_dir, sponge, tmp_path):
+    # Q1: Cupcakes uses v2 fields and is stored as v2; Quick uses none and stays v1.
+    assert stored(data_dir, sponge['cupcakes']['id']) == (2, [CUPCAKE_META])
+    assert stored(data_dir, sponge['quick']['id']) == (1, [{'op': 'set_meta', 'work_time_s': 600}])
+    check_the_variant_reads_its_own_details(client, sponge)
+
+    # The base's notes change: the cupcakes keep their own (a copy, by the cook's choice); Quick follows the base.
+    base_path = f'/api/recipes/{sponge["base"]["id"]}'
+    put(client, base_path, replace_body(get(client, base_path), notes='Cool in the tin for 15 minutes.'))
+    cupcakes = f'{sponge["variants"]}/{sponge["cupcakes"]["id"]}'
+    assert get(client, f'{cupcakes}/view')['notes'] == 'Bake 18 minutes; cool on a wire rack.'
+    assert get(client, f'{sponge["variants"]}/{sponge["quick"]["id"]}/view')['notes'] == (
+        'Cool in the tin for 15 minutes.'
+    )
+    put(client, base_path, replace_body(get(client, base_path), notes='Cool in the tin for 10 minutes.'))
+
+    # The export carries each patch in the version it was stored in, operations exactly as stored.
+    exported = export_of(client)
+    with zipfile.ZipFile(io.BytesIO(exported)) as archive:
+        document = json.loads(archive.read('recipeasy.json'))
+    assert sorted((v['name'], v['format_version'], v['operations']) for v in document['variants']) == [
+        ('Cupcakes', 2, [CUPCAKE_META]),
+        ('Quick', 1, [{'op': 'set_meta', 'work_time_s': 600}]),
+    ]
+
+    # Imported into a fresh library, everything reads as before.
+    fresh_dir = tmp_path / 'fresh'
+    with TestClient(create_app(data_dir=fresh_dir)) as fresh:
+        ok(fresh.post('/api/export/import', files={'file': ('export.zip', exported, 'application/zip')}), 201)
+        assert stored(fresh_dir, sponge['cupcakes']['id']) == (2, [CUPCAKE_META])
+        assert stored(fresh_dir, sponge['quick']['id']) == (1, [{'op': 'set_meta', 'work_time_s': 600}])
+        check_the_variant_reads_its_own_details(fresh, sponge)
+
+        # Taking the variant's own details out of its patch stores it as v1 again.
+        put(fresh, cupcakes, {'name': 'Cupcakes', 'operations': [{'op': 'set_meta', 'complexity': 2}]})
+        assert stored(fresh_dir, sponge['cupcakes']['id']) == (1, [{'op': 'set_meta', 'complexity': 2}])
+        assert details(get(fresh, f'{cupcakes}/view')) == (
+            'A light sponge for layering.',
+            '20 cm round',
+            'Cool in the tin for 10 minutes.',
+        )
+        assert search(fresh, 'rack') == []
+
+
+def test_a_variants_own_text_past_its_cap_is_refused_naming_the_operation(client, sponge):
+    # The caps are the recipe's (#365): the notes 10,000 characters. Nothing is stored.
+    cupcakes = f'{sponge["variants"]}/{sponge["cupcakes"]["id"]}'
+    body = {'name': 'Cupcakes', 'operations': [CUPCAKE_META | {'notes': 'n' * 10_001}]}
+    detail = put(client, cupcakes, body, status=422)['detail']
+    assert [(error['loc'], error['msg']) for error in detail] == [
+        (['body', 'operations', 0, 'notes'], 'at most 10,000 characters for the notes, and this is 10,001: shorten it')
+    ]
+    assert get(client, cupcakes)['operations'] == [CUPCAKE_META]
+
+
+def test_a_v1_patch_carrying_a_v2_field_imports_as_unreadable_and_is_kept(client, data_dir, sponge, tmp_path):
+    # An export claiming v1 for a patch with notes is damaged: it is kept as stored, its variant needs review.
+    exported = export_of(client)
+    changed = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(exported)) as old, zipfile.ZipFile(changed, 'w') as new:
+        for name in old.namelist():
+            data = old.read(name)
+            if name == 'recipeasy.json':
+                document = json.loads(data)
+                cupcakes = next(v for v in document['variants'] if v['name'] == 'Cupcakes')
+                cupcakes['format_version'] = 1
+                data = json.dumps(document).encode()
+            new.writestr(name, data)
+    fresh_dir = tmp_path / 'fresh'
+    with TestClient(create_app(data_dir=fresh_dir)) as fresh:
+        ok(fresh.post('/api/export/import', files={'file': ('export.zip', changed.getvalue(), 'application/zip')}), 201)
+        assert stored(fresh_dir, sponge['cupcakes']['id']) == (1, [CUPCAKE_META])
+        listed = {v['name']: v for v in get(fresh, sponge['variants'])}
+        assert listed['Cupcakes']['status'] == 'unreadable'
+        assert listed['Cupcakes']['unreadable_reason'] == (
+            "variant 'Cupcakes' cannot be read: a format version 1 set_meta has no description"
+        )
+        assert listed['Quick']['status'] == 'ok'
+
+
+def test_an_export_with_a_v2_patch_imported_by_a_recipeasy_that_reads_only_v1_keeps_it(
+    client, sponge, tmp_path_factory, monkeypatch
+):
+    # Q1's point: the Quick variant (v1) stays readable by an older Recipeasy; Cupcakes (v2) is kept as stored and
+    # listed as unreadable, never dropped or rewritten. The older reader is this one with its versions capped at 1.
+    exported = export_of(client)
+    reads_up_to_2 = patch.upgrade
+
+    def reads_only_v1(operations, from_version, **options):
+        return reads_up_to_2(operations, from_version, **(options | {'to_version': 1}))
+
+    with monkeypatch.context() as older_reader:  # undone before the flows' own checks run
+        older_reader.setattr(patch, 'upgrade', reads_only_v1)
+        # Outside tmp_path: its rows are fresh by the older reader's rules, which the flows' rebuild check cannot know.
+        older_dir = tmp_path_factory.mktemp('older')
+        with TestClient(create_app(data_dir=older_dir)) as older:
+            ok(older.post('/api/export/import', files={'file': ('export.zip', exported, 'application/zip')}), 201)
+            assert stored(older_dir, sponge['cupcakes']['id']) == (2, [CUPCAKE_META])
+            assert stored(older_dir, sponge['quick']['id']) == (1, [{'op': 'set_meta', 'work_time_s': 600}])
+            listed = {v['name']: v for v in get(older, sponge['variants'])}
+            assert (listed['Cupcakes']['status'], listed['Cupcakes']['unreadable_reason']) == (
+                'unreadable',
+                "variant 'Cupcakes' cannot be read: patch format version 2 is newer than this Recipeasy knows (1); "
+                'upgrade Recipeasy to read it',
+            )
+            assert listed['Quick']['status'] == 'ok'
+            assert get(older, f'{sponge["variants"]}/{sponge["quick"]["id"]}/view')['work_time_s'] == 600
