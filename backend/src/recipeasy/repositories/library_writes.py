@@ -18,8 +18,12 @@ that changed no row (a save refused before writing, a tag that was already there
 every repository to it: one that writes the tables a resolved row reads outside a library write fails them.
 """
 
+# `library_write` drives the `LibraryWrite` it hands out: the underscore keeps its bookkeeping away from the writers
+# using it, not from the function beside it.
+# pyright: reportPrivateUsage=false
+
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 
 from recipeasy import db
@@ -85,7 +89,7 @@ def is_open(conn: sqlite3.Connection) -> bool:
 
 
 @contextmanager
-def library_write(conn: sqlite3.Connection) -> Iterator[LibraryWrite]:
+def library_write(conn: sqlite3.Connection) -> Generator[LibraryWrite]:
     """Run the block as one library write: a transaction whose end rebuilds the resolved rows it can have changed.
 
     Inside another library write it joins that one, which rebuilds once for both.

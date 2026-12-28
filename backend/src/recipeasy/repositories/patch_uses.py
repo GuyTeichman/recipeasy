@@ -40,7 +40,7 @@ def stored_patches(
         'SELECT v.id, v.name, v.format_version, v.operations, r.title FROM variant v '
         'JOIN recipe r ON r.id = v.base_recipe_id WHERE 1'
     )
-    params: list = []
+    params: list[str] = []
     if mentioning is not None:
         # An id is a uuid, which JSON writes as itself, so a patch naming it holds it as text.
         query += ' AND EXISTS (SELECT 1 FROM json_each(?) m WHERE instr(v.operations, m.value) > 0)'
@@ -48,7 +48,7 @@ def stored_patches(
     if base_recipe_id is not None:
         query += ' AND v.base_recipe_id = ?'
         params.append(base_recipe_id)
-    patches = []
+    patches: list[StoredPatch] = []
     for row in conn.execute(f'{query} ORDER BY v.rowid', params):
         read = parse_leniently(json.loads(row['operations']), row['format_version'])
         patches.append(
