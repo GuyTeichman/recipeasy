@@ -8,6 +8,32 @@ and join `[Unreleased]` when the release is prepared.
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-29
+
+### Added
+- A variant's own description, notes, tin size and yields now record what the original said when the variant set
+  them (#287), for the coming "the original changed since" warning; the API already lists such changes on a variant's
+  view and lets the cook keep their own (`keep-own`). An export from 0.10.1 holding such a variant shows that variant
+  as unreadable if restored onto 0.10.0.
+
+### Fixed
+- A reading that has just ended no longer shows as going on for a few more seconds (#565): an import looked at in
+  that moment said the model was still reading it, so its review kept "Reading on this PC…" up and its form out of
+  reach until it looked again 5 s later, and the recipe's review lost the focus it gives to what needs the cook.
+- A step's "Uses" list starts closed when editing a recipe, or a step in the variant editor ("Change step N"), showing
+  how many things the step uses ("Uses (3)"), so reaching the tags below the steps no longer takes a long scroll
+  (#576). It still opens on its own on a step with suggestions waiting in an import's review (again when one comes
+  back), or with an error.
+- Suggest tags offers the model on this PC as plainly as the import review does (#577): each model has its own
+  button, saying what it sends and what it costs, where before the only button was the default's and the other model
+  hid in a choice above it. A full batch's answer from the local model, one entry per recipe set out line by line,
+  is no longer taken for a model stuck repeating itself, and one that does run on stops after a minute or two.
+- The local model reads a PDF a browser saved from a long screenshot (#578): its last page, holding only the
+  screenshot's tail, was not taken for a scan, so the PDF was refused and the refusal named every page as "neither". A
+  page that is one picture and nothing else is now a scan however little of it the picture covers, and the review's
+  Original shows it as its picture. A PDF the local model does refuse names only the pages it is refused for, and says
+  when it mixes scans with pages of text.
+
 ## [0.10.0] - 2026-12-28
 
 ### Added
