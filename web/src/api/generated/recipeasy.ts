@@ -51,6 +51,7 @@ import type {
   ExportCheckOut,
   ExtractImportParams,
   ExtractionEstimate,
+  ExtractionRunningOut,
   GetImportPhotoParams,
   GetImportStepPhotoParams,
   GetImportSuggestedPhotoParams,
@@ -10081,7 +10082,7 @@ export const extractImport = async (
 export const getExtractImportMutationKey = () => ['extractImport'] as const;
 
 export const getExtractImportMutationOptions = <
-  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | ExtractionRunningOut | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -10119,7 +10120,7 @@ export const getExtractImportMutationOptions = <
 export type ExtractImportMutationResult = NonNullable<Awaited<ReturnType<typeof extractImport>>>;
 
 export type ExtractImportMutationError = ErrorType<
-  ErrorMessage | CodedMessage | HTTPValidationError
+  ErrorMessage | ExtractionRunningOut | CodedMessage | HTTPValidationError
 >;
 export type ExtractImportMutationVariables = { jobId: string; params: ExtractImportParams };
 
@@ -10142,7 +10143,7 @@ export type ExtractImportMutationVariables = { jobId: string; params: ExtractImp
  * @summary Extract Import
  */
 export const useExtractImport = <
-  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | ExtractionRunningOut | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -10189,7 +10190,7 @@ export const retryExtraction = async (
 export const getRetryExtractionMutationKey = () => ['retryExtraction'] as const;
 
 export const getRetryExtractionMutationOptions = <
-  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | ExtractionRunningOut | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -10229,7 +10230,7 @@ export type RetryExtractionMutationResult = NonNullable<
 >;
 
 export type RetryExtractionMutationError = ErrorType<
-  ErrorMessage | CodedMessage | HTTPValidationError
+  ErrorMessage | ExtractionRunningOut | CodedMessage | HTTPValidationError
 >;
 export type RetryExtractionMutationVariables = { jobId: string };
 
@@ -10242,7 +10243,7 @@ export type RetryExtractionMutationVariables = { jobId: string };
  * @summary Retry Extraction
  */
 export const useRetryExtraction = <
-  TError = ErrorType<ErrorMessage | CodedMessage | HTTPValidationError>,
+  TError = ErrorType<ErrorMessage | ExtractionRunningOut | CodedMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -14226,7 +14227,7 @@ export const suggestTypeTags = async (
 export const getSuggestTypeTagsMutationKey = () => ['suggestTypeTags'] as const;
 
 export const getSuggestTypeTagsMutationOptions = <
-  TError = ErrorType<CodedMessage | HTTPValidationError>,
+  TError = ErrorType<CodedMessage | ExtractionRunningOut | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -14265,7 +14266,9 @@ export type SuggestTypeTagsMutationResult = NonNullable<
   Awaited<ReturnType<typeof suggestTypeTags>>
 >;
 export type SuggestTypeTagsMutationBody = TagSuggestionsIn;
-export type SuggestTypeTagsMutationError = ErrorType<CodedMessage | HTTPValidationError>;
+export type SuggestTypeTagsMutationError = ErrorType<
+  CodedMessage | ExtractionRunningOut | HTTPValidationError
+>;
 export type SuggestTypeTagsMutationVariables = { data: TagSuggestionsIn };
 
 /**
@@ -14278,7 +14281,7 @@ export type SuggestTypeTagsMutationVariables = { data: TagSuggestionsIn };
  * @summary Suggest Type Tags
  */
 export const useSuggestTypeTags = <
-  TError = ErrorType<CodedMessage | HTTPValidationError>,
+  TError = ErrorType<CodedMessage | ExtractionRunningOut | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {

@@ -6,11 +6,13 @@
 import { apiError } from '../api/errors';
 import type {
   AcceptedTagsOut,
+  BusyOut,
   TagBatchOut,
   TagSuggestionEstimate,
   TagSuggestionsOut,
 } from '../api/generated/recipeasy.schemas';
 import { dollars } from '../import-review/extract';
+import { busyOf, busyText } from '../readers/busy';
 import { sentence } from '../recipe-form/draft';
 import { plural } from '../text';
 
@@ -137,16 +139,22 @@ export function callFailure(error: unknown): {
   message: string;
   goOn: boolean;
   code: string | null;
+  /** What holds the model, when the server says (#583). */
+  busy: BusyOut | null;
 } {
   const { code, reason } = apiError(error);
+  const busy = busyOf(error);
   return {
     message:
-      code === 'extraction_running'
-        ? 'The model is reading something else. Try again when it is done.'
-        : reason !== null
-          ? sentence(reason)
-          : 'No answer from the server, though it may have asked the model. Check that it is running before you ask again.',
+      busy !== null
+        ? busyText(busy)
+        : code === 'extraction_running'
+          ? 'The model is reading something else. Try again when it is done.'
+          : reason !== null
+            ? sentence(reason)
+            : 'No answer from the server, though it may have asked the model. Check that it is running before you ask again.',
     goOn: code === 'unusable_reply',
     code,
+    busy,
   };
 }

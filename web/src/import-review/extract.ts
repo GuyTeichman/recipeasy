@@ -16,6 +16,7 @@ import type {
   ModelUsageOut,
   ReadingOut,
 } from '../api/generated/recipeasy.schemas';
+import { busyOf, busyText } from '../readers/busy';
 import { modelNames, type Reader, readerName } from '../readers/readers';
 import { sentence } from '../recipe-form/draft';
 
@@ -125,8 +126,13 @@ export function retryText(
   return `Sends the original to Anthropic again.${cost ? ` ${cost}` : ''}`;
 }
 
-/** Why the reading failed, in the server's words when it gave any. */
-export function extractFailure(error: unknown): string {
+/**
+ * Why the reading failed, in the server's words when it gave any; what holds the model when it says
+ * (#583). `here` is the import of the page it is shown on.
+ */
+export function extractFailure(error: unknown, here?: string): string {
+  const busy = busyOf(error);
+  if (busy !== null) return busyText(busy, here);
   const { code, detail } = apiError(error);
   const refusal = code !== null ? REFUSALS[code] : undefined;
   if (refusal !== undefined) return refusal;

@@ -135,6 +135,7 @@ describe('suggested type tags', () => {
       message: "The model's answer could not be read.",
       goOn: true,
       code: 'unusable_reply',
+      busy: null,
     });
     expect(callFailure(error('over_budget', 'this month is spent')).goOn).toBe(false);
     // The server may have asked the model, and paid, before the answer was lost.
@@ -143,6 +144,33 @@ describe('suggested type tags', () => {
         'No answer from the server, though it may have asked the model. Check that it is running before you ask again.',
       goOn: false,
       code: null,
+      busy: null,
+    });
+  });
+
+  it('say what holds the model, and since when (#583), or what they always said', () => {
+    const busy = {
+      kind: 'import_reading',
+      import_id: 'imp-1',
+      title: 'Invented coconut sponge',
+      elapsed_s: 2 * 60 + 30,
+    } as const;
+    const refused = (extra: object) => ({
+      status: 409,
+      info: { code: 'extraction_running', detail: 'another extraction is running', ...extra },
+    });
+    expect(callFailure(refused({ busy }))).toEqual({
+      message:
+        'The model is reading “Invented coconut sponge”, started 2 minutes ago. Try again when it is done.',
+      goOn: false,
+      code: 'extraction_running',
+      busy,
+    });
+    expect(callFailure(refused({}))).toEqual({
+      message: 'The model is reading something else. Try again when it is done.',
+      goOn: false,
+      code: 'extraction_running',
+      busy: null,
     });
   });
 });
