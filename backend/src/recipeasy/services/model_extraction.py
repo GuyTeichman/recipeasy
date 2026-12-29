@@ -607,6 +607,9 @@ class Part:
     last: int | None = None
     tokens: int | None = None  # counted for a paid model; None for a local one
     note: str | None = None  # what the cook must know of what was sent (#442), in the app's own words
+    # The pages of a scan that were not sent (#585): beside every draft, as any of them may go on past them, or beside
+    # a reading that found none.
+    left_out: str | None = None
 
 
 def _parts(
@@ -663,6 +666,10 @@ DROPPED_CHARACTER = (
     'The PDF does not say what one of its characters is. It was taken for an icon, but may be a fraction: check for an '
     'ingredient with no amount.'
 )
+FIRST_PAGES = (
+    'Only pages 1–{last} of {total} were read: the recipe may go on after page {last}, so check it against the '
+    'original, or read it with Claude.'
+)
 UNREAD_PICTURES = (
     'Read from the text of the PDF: anything written only in its pictures is not here, and a small one may be a '
     'fraction. Check the amounts.'
@@ -673,27 +680,29 @@ def local_part(document: ModelDocument, data_dir: Path, *, max_scans: int) -> Pa
     """A PDF as a model takes it that reads only pictures and text (#442): the picture each page is, when every page is
     a scan, or its text, when every page has some. Read in the PDF worker; nothing is rendered.
 
-    Whole or not at all: DocumentRefusedError for a PDF of both kinds, with a page that is neither (blank ones aside)
-    or a scan whose picture cannot be read, and for more than `max_scans` scanned pages, since a part of a recipe would
-    pass for all of it. It names the pages it is refused for.
+    Whole or not at all, but for a scan of more than `max_scans` pages: its first `max_scans` are sent, and
+    `left_out` names the pages that are not (#585). DocumentRefusedError for a PDF of both kinds, with a page that is
+    neither (blank ones aside) or a scan whose picture cannot be read (of those to be sent). It names the pages it is
+    refused for.
     """
     try:
-        pages = pdf_pages.read_pages(document.data, data_dir, max_scans=max_scans + 1)
+        pages = pdf_pages.read_pages(document.data, data_dir, max_scans=max_scans)
     except pdf_pages.PdfPagesError as exc:
         raise DocumentRefusedError(f'{exc}, so the local model was sent nothing') from exc
     used = [(number, page) for number, page in enumerate(pages, 1) if not page.blank]
+    left_out = None
+    if len(used) > max_scans and all(page.scanned for _, page in used):
+        # Only a scan is cut: a mix of scans and text is refused below, whatever its length. The worker read the
+        # pictures of the first `max_scans` scans; the rest of the checks are of those alone.
+        used = used[:max_scans]
+        left_out = FIRST_PAGES.format(last=used[-1][0], total=len(pages))
     scans = [page.scan for _, page in used if page.scan is not None]
-    if len(scans) > max_scans:
-        raise DocumentRefusedError(
-            f'the local model takes at most {max_scans} scanned pages at once, and this PDF has more: read it with '
-            'Claude, or import it a recipe at a time'
-        )
     if used and len(scans) == len(used):
         try:
             pictures = tuple(photos.prepare(scan).data for scan in scans)
         except photos.PhotoError as exc:
             raise DocumentRefusedError(f'a scanned page could not be read: {exc}') from exc
-        return Part(dataclasses.replace(document, kind='scan', data=b'', pages=pictures))
+        return Part(dataclasses.replace(document, kind='scan', data=b'', pages=pictures), left_out=left_out)
     cut = sum(len(page.text) for _, page in used) >= pdf_pages.MAX_PAGE_TEXT  # far too long: `check` says so
     odd = next((number for number, page in used if page.odd), None)
     if odd is not None and not cut:
@@ -964,7 +973,7 @@ def _read_part(
 
     def on_reply(reply: ModelReply) -> tuple[ReadReply, Outcome]:
         read = _on_whole_pages(read_reply(reply, translated=part.document.translate), part)
-        read = _with_notes(read, reply.note, part.note)
+        read = _with_left_out(_with_notes(read, reply.note, part.note), part.left_out)
         by = _read_by(extractor.provider, reply)
         return dataclasses.replace(read, read_by=(by,) * len(read.drafts)), read.outcome
 
@@ -1004,6 +1013,16 @@ def _with_notes(read: ReadReply, *said: str | None) -> ReadReply:
         return read
     first = ' '.join(note for note in (read.notes[0], *said) if note)
     return dataclasses.replace(read, notes=(first, *read.notes[1:]))
+
+
+def _with_left_out(read: ReadReply, said: str | None) -> ReadReply:
+    """The reading with what was not sent (#585) beside each of its drafts, or after why it has none."""
+    if said is None:
+        return read
+    if read.outcome != 'ok':
+        problem = (read.problem or '').strip().rstrip('.')
+        return dataclasses.replace(read, problem=f'{problem}. {said}' if problem else said)
+    return dataclasses.replace(read, notes=tuple(f'{note} {said}' if note else said for note in read.notes))
 
 
 def _on_whole_pages(read: ReadReply, part: Part) -> ReadReply:

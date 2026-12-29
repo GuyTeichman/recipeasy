@@ -1559,7 +1559,13 @@ def remapped(data: bytes) -> bytes:
         ),
         (pdf_page(b'0 0 1 rg 20 20 200 200 re f'), 'page 1 is neither'),
         (blank_page(), 'no page with anything on it'),
-        (scanned_pdf(*['red'] * 11), 'at most 10 scanned pages'),
+        # Over 10 scans beside a page of text: refused as any such mix is, never cut to 10 (#585).
+        (joined(scanned_pdf(*['red'] * 11), pdf_page(words('200 g flour'))), 'are pictures and the rest text'),
+        # Over 10 scans, and one of the first 10 cannot be read: that one alone is named, not those past the 10th.
+        (
+            joined(scanned_pdf('red', 'red'), remapped(scanned_pdf('blue')), scanned_pdf(*['red'] * 9)),
+            'page 3 is a scan whose picture could not be read:',
+        ),
         (PDF, 'the local model was sent nothing'),
         (pdf_page(words(r'1\001 cups flour')), 'page 1 has a character this PDF does not give the meaning of'),
         # A scan with what the scanner recognised hidden in it, and a page number stamped on it.
@@ -1580,6 +1586,65 @@ def test_a_pdf_of_right_to_left_text_is_refused_since_its_numbers_may_have_moved
     assert is_right_to_left(' גרם(280) כוסות קמח2')  # as a browser's PDF of "2 כוסות קמח (280 גרם)" gives it
     assert not is_right_to_left('Challah (חלה): 500 g strong flour, 7 g yeast, 2 eggs and 60 g honey, mixed.')
     assert not is_right_to_left('200')
+
+
+def sized_scans(count: int) -> bytes:
+    """An invented scan of `count` pages, page n a picture 300 + n wide over all of it: each is told by its size."""
+    first, *rest = [Image.new('RGB', (300 + n, 400), 'red') for n in range(1, count + 1)]
+    out = io.BytesIO()
+    first.save(out, 'PDF', resolution=72, save_all=True, append_images=rest)
+    return out.getvalue()
+
+
+def left_out(last: int, total: int) -> str:
+    return (
+        f'Only pages 1–{last} of {total} were read: the recipe may go on after page {last}, so check it against the '
+        'original, or read it with Claude.'
+    )
+
+
+def test_a_scan_of_more_pages_than_a_local_model_takes_is_read_by_its_first_ten_and_the_draft_says_so(client, local):
+    # 12 scanned pages, the model takes 10 (#585): pages 1 to 10 are sent, in order, and 11 and 12 are not.
+    response = extract_pdf(client, sized_scans(12))
+    assert response.status_code == 200, response.text
+    [sent] = local.sent
+    assert sent.kind == 'scan'
+    assert [Image.open(io.BytesIO(page)).size for page in sent.pages] == [(300 + n, 400) for n in range(1, 11)]
+    job = response.json()
+    assert job['draft']['title'] == 'Invented honey cake'
+    assert job['draft_problem'] == left_out(10, 12)
+    # Stored with the draft: a reload shows it again.
+    assert client.get(f'/api/imports/{job["id"]}').json()['draft_problem'] == left_out(10, 12)
+
+
+def test_ten_scanned_pages_are_all_read_with_no_note(client, local):
+    response = extract_pdf(client, sized_scans(10))
+    assert len(local.sent[0].pages) == 10
+    assert response.json()['draft_problem'] is None
+
+
+def test_the_pages_left_out_are_named_by_their_place_in_the_pdf_blank_ones_counted(client, local):
+    # A blank page 1, then 11 scans: pages 2 to 11 are sent and page 12 is left out (#585).
+    response = extract_pdf(client, joined(blank_page(), sized_scans(11)))
+    assert [Image.open(io.BytesIO(page)).size[0] for page in local.sent[0].pages] == list(range(301, 311))
+    assert response.json()['draft_problem'] == left_out(11, 12)
+
+
+def test_every_recipe_read_from_a_scan_cut_to_ten_pages_says_so(client, local):
+    # Any of them may be the one that goes on past page 10, so each draft says what was left out.
+    local.replies = [ok(recipes(CARD, CARD | {'title': 'Invented rye bread'}))]
+    response = extract_pdf(client, sized_scans(14))
+    assert response.status_code == 200, response.text
+    found = [client.get(f'/api/imports/{item["id"]}').json() for item in client.get('/api/imports').json()]
+    assert sorted(each['draft']['title'] for each in found) == ['Invented honey cake', 'Invented rye bread']
+    assert [each['draft_problem'] for each in found] == [left_out(10, 14)] * 2
+
+
+def test_no_recipe_found_in_the_first_ten_pages_says_the_rest_were_not_read(client, local):
+    local.replies = [ok(NO_RECIPE)]
+    response = extract_pdf(client, sized_scans(11))
+    assert response.status_code == 200, response.text
+    assert response.json()['draft_problem'] == f'The model found no recipe in this file. {left_out(10, 11)}'
 
 
 def test_what_the_provider_says_of_its_reading_stands_beside_the_draft(client, local):

@@ -184,7 +184,9 @@ Claude's.
 
 - **every page is a scan**, one upright picture over nearly the whole page, or one that is all the page holds, however
   small, with all of it showing (the last page of a long screenshot a browser saved as a PDF): the pictures are sent, up
-  to 10. Text a scanner hid behind the picture is ignored;
+  to 10. Of a longer scan the first 10 are sent, and every recipe read from it says which pages were not ("Only pages
+  1–10 of 14 were read"), since a recipe may go on past them: check it against the original, or read it with Claude.
+  Text a scanner hid behind the picture is ignored;
 - **every page has text**: the text is sent, not the pictures. If the PDF has any picture, even a tiny one, the draft
   says that what is written only in them is missing, a fraction perhaps.
 

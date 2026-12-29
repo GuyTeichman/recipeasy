@@ -612,10 +612,12 @@ changes) can be saved as a variant of it rather than as a recipe of its own. The
   or hidden, not faded, no annotation but a link that draws nothing: the last page of a long screenshot a browser saved
   holds only its tail, #578); as text when every page has some; else refused unsent, naming the pages it is refused for
   (a page that is neither, scans beside pages of text, a scan whose picture cannot be read plainly, turned pages,
-  right-to-left text, whose order a PDF does not keep; over 10 scans or 40 000 characters). Text that is not seen (a
-  scanner's own, in render mode 3, with no opacity or under the picture) is never a page's text; white text is not told
-  apart. One character without a meaning on a line with a number or a unit refuses the PDF, since it is often a
-  fraction; elsewhere it is dropped, as an icon. Ingredient lines that copy the rows of a narrow column are joined where
+  right-to-left text, whose order a PDF does not keep; over 40 000 characters). Of a scan over 10 pages the first 10
+  are sent (the checks are of those), and each draft says which pages were not, or the reading that found none does
+  (#585): a recipe may go on past them, which the cook checks in the Original. Text that is not seen (a scanner's own,
+  in render mode 3, with no opacity or under the picture) is never a page's text; white text is not told apart. One
+  character without a meaning on a line with a number or a unit refuses the PDF, since it is often a fraction; elsewhere
+  it is dropped, as an icon. Ingredient lines that copy the rows of a narrow column are joined where
   one can't stand alone (`domain/wrapped_lines.py`), else left. A translated reading takes two passes: the document
   copied in its own language, then its text translated in numbered pieces with each ingredient's amount and unit held
   back. The answer must number the pieces 1 to n, each once, and repeat how each starts, or none of it is used (a small
