@@ -13,7 +13,9 @@ local draft, revision, conflict.
   also keeps each recipe as stored and the ingredient and unit lists, for a local draft (below), and the names of the
   derived tags, which every recipe's page shows. Nothing is chosen by hand: pinning a recipe was removed, since every
   recipe opens offline anyway, and what older versions stored of it is dropped when the app starts. Keeping every photo
-  could become a setting for the whole library later.
+  is becoming a setting of each device (#412). So far only the server's side is built: `GET /api/photos` lists every
+  recipe, variant and step photo (never an import's) at the URL the views link, with its size in bytes and the total,
+  and carries an ETag, so a refresh with nothing changed costs an empty 304.
 - It refreshes on start, when the server is back or the cook returns to the app (at most every 15 minutes), 30 seconds
   after the last of a run of saved changes, when the units change, and when the cook asks (Save for offline in the
   header's menu, #388); a refresh drops what the server no longer has, and a recipe the server answers as gone leaves it
