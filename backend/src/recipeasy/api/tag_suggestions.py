@@ -268,7 +268,8 @@ def _run_out(request: Request, conn: Connection, run: suggestions_repo.Run) -> T
     asking = min(run.batches_done + 1, len(run.batches)) if run.state == 'running' else None
     return TagRunOut(
         id=run.id, state=run.state, provider=run.provider, model=run.model, local=run.provider == 'ollama',
-        batches=len(run.batches), recipes=sum(len(b) for b in run.batches), batches_done=run.batches_done,
+        batches=len(run.batches), recipes=len({recipe_id for b in run.batches for recipe_id in b}),
+        batches_done=run.batches_done,
         asking=asking, stop_requested=run.stop_requested, skipped=run.skipped, failures=run.failures,
         waiting=busy_out(conn, waiting), error=run.error, error_code=run.error_code, started_at=run.started_at,
         finished_at=run.finished_at,

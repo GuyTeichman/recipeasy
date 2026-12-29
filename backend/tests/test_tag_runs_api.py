@@ -10,6 +10,7 @@ import json
 import sqlite3
 import threading
 import time
+import uuid
 import zipfile
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -493,7 +494,7 @@ def test_a_stop_of_the_server_marks_a_run_still_going_after_the_wait_interrupted
     assert model.calls == 1 and listed(client) == [(cake, [CAKES])]
 
 
-def test_stopping_the_server_stops_a_run_on_the_local_model_at_once(tmp_path):
+def test_stopping_the_server_cuts_a_run_on_the_local_model_off_at_once_as_interrupted(tmp_path):
     local = LocalModel()
     application = create_app(data_dir=tmp_path / 'data')
     application.state.readers = OnlyReader(local)
@@ -508,7 +509,9 @@ def test_stopping_the_server_stops_a_run_on_the_local_model_at_once(tmp_path):
         ended = suggestions_repo.latest_run(conn)
     finally:
         conn.close()
-    assert ended is not None and ended.state == 'stopped'
+    # Ended by the server's stop, not the cook's: interrupted, as the start-up would have it.
+    assert ended is not None
+    assert (ended.state, ended.error_code, ended.error) == ('failed', 'interrupted', tag_runs.INTERRUPTED_TEXT)
 
 
 # ---- the suggestions kept ----
@@ -608,3 +611,54 @@ def suggestions_repo_ids(app):
         return [row[0] for row in conn.execute('SELECT id FROM recipe ORDER BY title')]
     finally:
         conn.close()
+
+
+def test_a_run_just_claimed_is_never_taken_for_one_left_going_on(client, app, model, monkeypatch):
+    """Another device reads the run in the moment between its claim and its thread's start: it waits for the start,
+    and finds the run going on, not interrupted."""
+    cake = three(client)[0]
+    claim = suggestions_repo.claim_run
+    seen: list[dict] = []
+
+    def claim_then_read(conn, *args):
+        run_id = claim(conn, *args)
+        reader = threading.Thread(target=lambda: seen.append(TestClient(app).get(RUN).json()))
+        reader.start()
+        reader.join(0.5)  # without the lock it reads, and marks the run, in this time
+        return run_id
+
+    monkeypatch.setattr(suggestions_repo, 'claim_run', claim_then_read)
+    first = model.holds[1] = threading.Event()
+    started = start(client, [[cake]])
+    until(lambda: seen, 'the other device read the run')
+    assert seen[0]['id'] == started['id'] and seen[0]['state'] in ('queued', 'running')
+    first.set()
+    finish(app)
+    assert (run(client)['state'], listed(client)) == ('done', [(cake, [CAKES])])
+
+
+def test_a_run_counts_each_recipe_once(client, app):
+    cake, curd = three(client)[:2]
+    assert start(client, [[cake, curd], [cake]])['recipes'] == 2
+    finish(app)
+
+
+def test_claiming_a_run_keeps_the_latest_twenty_ended_and_any_whose_suggestions_wait(conn):
+    from recipeasy.domain.recipe import Recipe
+    from recipeasy.repositories import recipes as recipes_repo
+
+    recipe_id = recipes_repo.create_recipe(conn, Recipe(id=str(uuid.uuid4()), title='Invented pear tart'),
+                                           minted_ids=()).id  # fmt: skip
+    claimed = []
+    for n in range(1, 23):  # runs 1 to 22, each ended before the next
+        run_id = suggestions_repo.claim_run(conn, 'anthropic', 'invented-model', [[recipe_id]])
+        assert run_id is not None
+        if n == 1:  # its suggestion still waits
+            suggestions_repo.store_batch(conn, run_id, [suggestions_repo.Found(recipe_id, 1, [])], skipped=0)
+        suggestions_repo.end_run(conn, run_id, 'done')
+        claimed.append(run_id)
+    latest = suggestions_repo.claim_run(conn, 'anthropic', 'invented-model', [[recipe_id]])
+    kept = {row[0] for row in conn.execute('SELECT id FROM tag_suggestion_run')}
+    # The latest 20 are runs 4 to 22 and the new one; run 1 stays for its suggestion; runs 2 and 3 go.
+    assert kept == {claimed[0], *claimed[3:], latest}
+    assert len(kept) == 21

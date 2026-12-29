@@ -815,6 +815,7 @@ changes) can be saved as a variant of it rather than as a recipe of its own. The
   the recipes tagged, deleted or suggested for since the run was planned. Each batch's suggestions are stored the moment
   its reply is read, in a short transaction of their own. The page polls `GET .../run` (state, batches done of how
   many, the batch asked about, failures), so a reload or another device finds the run and its suggestions so far.
+  Claiming a run lets ended runs past the latest 20 go, but for one whose suggestions still wait.
 - **Stop** (`POST /api/tag-suggestions/run/stop`): the thread looks before each batch. On this PC the call in progress is
   cut off too: the run's call gets a copy of the provider with an HTTP client of its own (`CancellableExtractor`),
   which raises `CallCancelledError` at its next look at the answer, and Stop closes that client, which ends a request

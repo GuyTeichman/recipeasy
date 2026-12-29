@@ -71,6 +71,11 @@ class TagRuns:
         self._stop = threading.Event()
         self._cancel = threading.Event()
         self._closing = threading.Lock()  # one call's client, to close on stop
+        # Held from a claim until its thread runs, and by reconcile from its look to its mark: a run just claimed is
+        # never taken for one left going on with nothing running it.
+        self._claiming = threading.Lock()
+        # Set once the server stops: a run it ends is interrupted, not stopped by the cook.
+        self._shutting_down = threading.Event()
         self._close_call: Callable[[], None] | None = None
         # What the run waits for, when the model is in use by something else between two batches; read by GET /run.
         self.waiting: Busy | None = None
@@ -98,23 +103,24 @@ class TagRuns:
             raise ExtractionRunningError(busy=self._slot.holder())
         started = False  # once the thread runs, it gives the slot back
         try:
-            run_id = suggestions_repo.claim_run(conn, extractor.provider, text_model(extractor), batches)
-            if run_id is None:
-                raise RunGoingOnError('type tags are being suggested already')
-            stop, cancel = threading.Event(), threading.Event()
-            thread = threading.Thread(
-                target=self._run, args=(run_id, extractor, [list(b) for b in batches], budget, stop, cancel),
-                name=THREAD_NAME, daemon=True,
-            )  # fmt: skip
-            self._thread, self._run_id, self._stop, self._cancel, self.waiting = thread, run_id, stop, cancel, None
-            try:
-                thread.start()
-            except BaseException:
-                log.exception('tag run %s could not be started', run_id)
-                self._thread = self._run_id = None
-                suggestions_repo.end_run(conn, run_id, 'failed', code='failed', error=reading_jobs.FAILED_TEXT)
-                raise
-            started = True
+            with self._claiming:
+                run_id = suggestions_repo.claim_run(conn, extractor.provider, text_model(extractor), batches)
+                if run_id is None:
+                    raise RunGoingOnError('type tags are being suggested already')
+                stop, cancel = threading.Event(), threading.Event()
+                thread = threading.Thread(
+                    target=self._run, args=(run_id, extractor, [list(b) for b in batches], budget, stop, cancel),
+                    name=THREAD_NAME, daemon=True,
+                )  # fmt: skip
+                self._thread, self._run_id, self._stop, self._cancel, self.waiting = thread, run_id, stop, cancel, None
+                try:
+                    thread.start()
+                except BaseException:
+                    log.exception('tag run %s could not be started', run_id)
+                    self._thread = self._run_id = None
+                    suggestions_repo.end_run(conn, run_id, 'failed', code='failed', error=reading_jobs.FAILED_TEXT)
+                    raise
+                started = True
         finally:
             if not started:
                 self._slot.give_back()
@@ -151,11 +157,12 @@ class TagRuns:
     def reconcile(self, conn: sqlite3.Connection) -> suggestions_repo.Run | None:
         """The latest run, marked failed as interrupted first if it is said to go on but no thread of this server runs
         it (its end could not be written, or the server stopped mid-run)."""
-        run = suggestions_repo.latest_run(conn)
-        if run is None or not run.going_on or self.running(run.id):
-            return run
-        log.warning('tag run %s was left going on with nothing running it; marked as interrupted', run.id)
-        suggestions_repo.end_run(conn, run.id, 'failed', code=INTERRUPTED, error=INTERRUPTED_TEXT)
+        with self._claiming:  # not between a claim and its thread's start
+            run = suggestions_repo.latest_run(conn)
+            if run is None or not run.going_on or self.running(run.id):
+                return run
+            log.warning('tag run %s was left going on with nothing running it; marked as interrupted', run.id)
+            suggestions_repo.end_run(conn, run.id, 'failed', code=INTERRUPTED, error=INTERRUPTED_TEXT)
         return suggestions_repo.get_run(conn, run.id)
 
     def running(self, run_id: str) -> bool:
@@ -172,7 +179,9 @@ class TagRuns:
         return not thread.is_alive()
 
     def ask_to_stop(self) -> None:
-        """At shutdown, first: the run going on starts no batch more, and a local model's call ends now."""
+        """At shutdown, first: the run going on starts no batch more, and a local model's call ends now; it ends
+        failed, as interrupted, not as stopped by the cook."""
+        self._shutting_down.set()
         if self._thread is not None:
             self._stop_now()
 
@@ -180,6 +189,7 @@ class TagRuns:
         """At shutdown: stop the run, wait up to `timeout` for it, then mark it failed as interrupted. A Claude call
         still going is not waited for past that; its reservation is settled at start-up if it never comes back."""
         thread, run_id = self._thread, self._run_id
+        self._shutting_down.set()
         if thread is None or run_id is None:
             return
         self._stop_now()
@@ -241,7 +251,7 @@ class TagRuns:
             if held is None or stop.is_set():
                 if held is not None:
                     held.close()
-                _end(conn, run_id, 'stopped')
+                self._end_stopped(conn, run_id)
                 return
             with held:
                 call = self._call(extractor, cancel)
@@ -249,7 +259,7 @@ class TagRuns:
                     found = service.ask(conn, recipe_ids, call, budget=budget, waiting=False)
                 except CallCancelledError:
                     log.info('tag run %s: batch %d of %d was stopped mid-call; nothing of it is kept', run_id, n, total)
-                    _end(conn, run_id, 'stopped')
+                    self._end_stopped(conn, run_id)
                     return
                 except service.UnusableReplyError as exc:
                     suggestions_repo.batch_unusable(conn, run_id, str(exc))
@@ -271,6 +281,13 @@ class TagRuns:
                 stored = [suggestions_repo.Found(s.recipe.id, s.recipe.revision, s.tag_ids) for s in found.suggestions]
                 suggestions_repo.store_batch(conn, run_id, stored, skipped=len(found.skipped))
         _end(conn, run_id, 'done')
+
+    def _end_stopped(self, conn: sqlite3.Connection, run_id: str) -> None:
+        """End a run that was told to stop: by the cook, stopped; by the server stopping, interrupted."""
+        if self._shutting_down.is_set():
+            _end(conn, run_id, 'failed', code=INTERRUPTED, error=INTERRUPTED_TEXT)
+        else:
+            _end(conn, run_id, 'stopped')
 
     def _hold(self, n: int, total: int, stop: threading.Event, *, taken: bool) -> ExitStack | None:
         """Hold the model for batch `n`: the slot, then the file lock across processes. While something else has it,

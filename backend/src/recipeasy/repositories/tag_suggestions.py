@@ -23,6 +23,8 @@ _GOING_ON = "('queued', 'running')"
 MAX_ERROR = 1000
 MAX_CODE = 40
 MAX_MODEL = 200
+# The runs kept that have ended: older ones go when a run is claimed, but for one whose suggestions still wait.
+KEPT_RUNS = 20
 
 
 @dataclass(frozen=True)
@@ -87,18 +89,28 @@ def _run(row: sqlite3.Row) -> Run:
 
 
 def claim_run(conn: sqlite3.Connection, provider: Provider, model: str, batches: Sequence[Sequence[str]]) -> str | None:
-    """Claim a new run, `queued`, in one statement; its id, or None if one is queued or running already."""
+    """Claim a new run, `queued`, in one statement; its id, or None if one is queued or running already. Ended runs
+    past the latest `KEPT_RUNS` go then, but for those with suggestions still waiting."""
     run_id = str(uuid.uuid4())
     try:
-        cursor = conn.execute(
-            'INSERT INTO tag_suggestion_run (id, provider, model, state, batches, started_at) '
-            f"SELECT ?, ?, ?, 'queued', ?, {db.NOW} "
-            f'WHERE NOT EXISTS (SELECT 1 FROM tag_suggestion_run WHERE state IN {_GOING_ON})',
-            (run_id, provider, model[:MAX_MODEL], json.dumps([list(batch) for batch in batches])),
-        )
+        with db.transaction(conn):
+            cursor = conn.execute(
+                'INSERT INTO tag_suggestion_run (id, provider, model, state, batches, started_at) '
+                f"SELECT ?, ?, ?, 'queued', ?, {db.NOW} "
+                f'WHERE NOT EXISTS (SELECT 1 FROM tag_suggestion_run WHERE state IN {_GOING_ON})',
+                (run_id, provider, model[:MAX_MODEL], json.dumps([list(batch) for batch in batches])),
+            )
+            if cursor.rowcount != 1:
+                return None
+            conn.execute(
+                f'DELETE FROM tag_suggestion_run WHERE state NOT IN {_GOING_ON} '
+                'AND rowid NOT IN (SELECT rowid FROM tag_suggestion_run ORDER BY rowid DESC LIMIT ?) '
+                'AND id NOT IN (SELECT run_id FROM tag_suggestion)',
+                (KEPT_RUNS,),
+            )
     except sqlite3.IntegrityError:  # another connection claimed one in between: the index holds to one
         return None
-    return run_id if cursor.rowcount == 1 else None
+    return run_id
 
 
 def latest_run(conn: sqlite3.Connection) -> Run | None:
