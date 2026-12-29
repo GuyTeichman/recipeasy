@@ -753,8 +753,7 @@ changes) can be saved as a variant of it rather than as a recipe of its own. The
     `TimeoutStopSec=120`. On Windows, `Stop-ScheduledTask` ends the process at once, so a reading then is marked
     interrupted at the next start.
   - **An import gone mid-reading** (only past the API): nothing is stored, and the call's cost is still settled.
-  - **Tag suggestions** run in the background as well, as a run of batches (#584, *Suggesting type tags* below). The
-    older call inside the request (`POST /api/tag-suggestions`) stays only until the page moves onto runs.
+  - **Tag suggestions** run in the background as well, as a run of batches (#584, *Suggesting type tags* below).
 - **Who read it** *(#462)*: `import_job.read_provider` and `read_models` (migration 0032) hold what was used, not what
   is chosen: Claude's by the name its answer gives, or on this PC the model that read and those that then translated
   (`ModelReply.translated_by`; none when no translation could be used). They are written in the transaction that stores
@@ -789,7 +788,7 @@ changes) can be saved as a variant of it rather than as a recipe of its own. The
   their numbers, which the check took for a loop. Its reply limit there is the batch's instead, 200 tokens and 50 a
   recipe (a right answer takes 25 to 50), so one that runs on stops in a minute or two and says to try again or use
   another model. On `/suggest-tags` each reader has its own button and its own estimate, with what it sends and the
-  likely cost of the recipes not listed for review yet, as on the import review; one whose estimate fails says so on
+  likely cost of the recipes with no suggestion waiting, as on the import review; one whose estimate fails says so on
   its own row and hides no other.
 - **What is sent** (`domain/tag_suggestion.py`): per recipe a number, its title and the names of its ingredients and
   sub-recipes (a cake made only of sub-recipes has little else to go by), each cleaned and cut, at most 30; the type
@@ -797,8 +796,8 @@ changes) can be saved as a variant of it rather than as a recipe of its own. The
   prompt saying it is data. Nothing else, not even ids.
 - **What comes back** counts only as numbers that were sent: an unknown recipe or tag, or a second entry for a recipe,
   is dropped on its own. So is a tag above another one suggested, and any past three; the model may suggest none for a
-  recipe. A reply that is not the schema's JSON is a 502 `unusable_reply`, paid for. No suggestion is shown as just
-  that.
+  recipe. A reply that is not the schema's JSON is unusable, paid for, and said in the run's `failures`. No suggestion
+  is shown as just that.
 - **Batches.** `GET /api/tag-suggestions/estimate` splits the untagged recipes with no suggestion waiting into calls (at
   most 30 recipes and 15,000 characters each) with the likely cost of each, worked out locally: nothing is sent. A
   failed call loses only its own batch. After an unusable reply the run goes on, as the next batch may go well, but two
@@ -840,8 +839,18 @@ changes) can be saved as a variant of it rather than as a recipe of its own. The
   let go; a tag deleted, merged or no longer a type tag is dropped (`lost`); a recipe saved since is `changed`, and
   accepting it is refused until it is asked about again. Not library data: the export is unchanged (a test holds it to
   that), and a backup carries them as it carries the whole database. Before #584 nothing was stored: the page posted
-  each batch to `POST /api/tag-suggestions`, which still answers, unchanged, for the page in use until it moves onto
-  runs.
+  each batch to `POST /api/tag-suggestions` inside the request, and leaving the page lost them. That call is gone; a
+  page cached from before gets a 404 until it is reloaded.
+- **The page** (`/suggest-tags`, #584): it reads the run and the suggestions waiting when it opens, so leaving or
+  reloading it finds the run where it is. It polls `GET .../run` every 2 s only while the run is queued or running,
+  and reads the suggestions again as each batch is done. It says the batch asked about ("batch 2 of 5"), what the run
+  waits for ("Waiting for the model: …"), the failures and recipes skipped, and how it ended: done, stopped,
+  interrupted or failed with its reason after so many batches. Its Stop says what it does: "Stop now" on this PC,
+  "Stop after this batch" with Claude. Asking about the rest is a new run from the estimate, which leaves out what
+  waits. The cook's ticks and edits live on the page only (leaving with some warns); each row can be skipped, and
+  Clear all, off while a run goes on (a later batch would still store its own), lets them all go. A recipe `changed`
+  since says so and offers "Ask again", which lets its suggestion go and starts a run of it alone with the reader of
+  the last run.
 
 <a id="text-draft"></a>**Reading a recipe from plain text** *(decided in #173)*
 

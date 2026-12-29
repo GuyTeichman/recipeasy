@@ -36,7 +36,7 @@ class Pc:
                 text_model=settings.ollama_text_model,
                 host=settings.ollama_host,
                 timeout_s=60,
-                http_client=httpx.Client(transport=httpx.MockTransport(self._ollama)),
+                transport=httpx.MockTransport(self._ollama),  # a tag run's call has a client of its own (#584)
             )
         made = model_extraction.build_extractor(settings, 'anthropic')
         made._api_key = self.key  # noqa: SLF001
