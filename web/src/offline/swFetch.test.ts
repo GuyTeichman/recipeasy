@@ -71,8 +71,11 @@ describe('isGatewayError', () => {
 
 describe('deleteOldCaches', () => {
   it('drops the offline copies of other versions, and no other cache', async () => {
+    // v2: a variant view's base changes gained their shown texts (#287); a v1 copy lacks them.
+    expect(OFFLINE_CACHE).toBe('recipeasy-offline-v2');
     const names = new Set([
       'recipeasy-offline-v0',
+      'recipeasy-offline-v1',
       OFFLINE_CACHE,
       'recipeasy-offline-v99',
       'workbox-precache-v2-http://app.test/',
