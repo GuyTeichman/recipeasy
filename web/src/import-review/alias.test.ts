@@ -147,6 +147,21 @@ describe('withAlias', () => {
     });
   });
 
+  it('keeps a flag recorded Depends, so adding a name never turns it into a plain no (#234)', () => {
+    const chocolate: IngredientOut = {
+      ...stored,
+      id: 'i-dc',
+      name: 'Test dark chocolate',
+      aliases: [],
+      flags: { dairy: false, gluten: false },
+      depends: ['dairy'],
+    };
+    const body = withAlias(chocolate, 'Test bittersweet chocolate');
+    expect(body?.aliases).toEqual(['Test bittersweet chocolate']);
+    expect(body?.flags).toEqual({ dairy: false, gluten: false });
+    expect(body?.depends).toEqual(['dairy']);
+  });
+
   it('is null when the ingredient already has it (saved by an earlier try)', () => {
     expect(withAlias(stored, 'Beurre')).toBeNull();
     expect(withAlias(stored, 'butter')).toBeNull();

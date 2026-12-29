@@ -9,7 +9,7 @@ import { useCanWrite } from '../auth/session';
 import { EditLink } from '../offline/OfflineParts';
 import { DerivedTagList } from '../search/DerivedTags';
 import { derivedBadges } from '../search/results';
-import { dietSummary, fewOf, unrecordedFacts } from './diet';
+import { dietSummary, fewOf, labelChecks, unrecordedFacts, type LabelCheck } from './diet';
 
 /**
  * A recipe's (or variant's) diet and allergen tags in a few lines, every tag with its state behind
@@ -62,6 +62,7 @@ function Known({
   const detailsId = useId();
   const summary = dietSummary(derived, guide);
   const gaps = unrecordedFacts(derived, guide, unrecorded);
+  const checks = labelChecks(derived, guide);
   return (
     <>
       <div className="diet-summary">
@@ -93,6 +94,7 @@ function Known({
               {summary.canBe.length > 0 && (
                 <p className="muted">{fewOf(summary.canBe, 4, ' · ')} with suitable products</p>
               )}
+              {checks.length > 0 && <CheckLine checks={checks} />}
               {summary.sourced.length > 0 && (
                 <p className="muted">
                   {summary.sourced.join(' · ')}: {uncapitalised(guide.sourcing_note)}
@@ -119,6 +121,7 @@ function Known({
             badges={derivedBadges(derived, guide, true) ?? []}
             guide={guide}
           />
+          {checks.length > 0 && <ToCheck checks={checks} />}
           {gaps.length > 0 && <Gaps gaps={gaps} />}
           {/* As a sub-recipe with no lines leaves it: no ingredient to name. */}
           {gaps.length === 0 && derived.tags.some((tag) => tag.value === 'unknown') && (
@@ -127,6 +130,50 @@ function Known({
           <p className="muted derived-note">{guide.disclaimer}</p>
         </div>
       )}
+    </>
+  );
+}
+
+/**
+ * The one line naming what to check on the label (#234): each ingredient once, with the flags a
+ * yes rests on. It says what to check, never that the recipe is not what its tags say (rule 7).
+ */
+function CheckLine({ checks }: { checks: LabelCheck[] }) {
+  return (
+    <p className="check-line">
+      <strong>Check the label:</strong>{' '}
+      {checks.map((check, i) => (
+        <span key={check.ingredientId}>
+          {i > 0 && ', '}
+          {check.optional && 'optional '}
+          <bdi>{check.name}</bdi> ({check.flags.join(', ')})
+        </span>
+      ))}
+    </p>
+  );
+}
+
+/** In the details: each ingredient to check, a link to its page, and what rests on it. */
+function ToCheck({ checks }: { checks: LabelCheck[] }) {
+  const writable = useCanWrite();
+  return (
+    <>
+      <p>To check on the label:</p>
+      <ul className="diet-gaps" aria-label="To check on the label">
+        {checks.map((check) => (
+          <li key={check.ingredientId}>
+            {writable ? (
+              <EditLink to={`/ingredients/${check.ingredientId}`}>
+                <bdi>{check.name}</bdi>
+              </EditLink>
+            ) : (
+              <bdi>{check.name}</bdi>
+            )}
+            : {check.flags.join(', ')} — for {check.for.join(', ')}
+            {check.optional && ' (optional)'}
+          </li>
+        ))}
+      </ul>
     </>
   );
 }
