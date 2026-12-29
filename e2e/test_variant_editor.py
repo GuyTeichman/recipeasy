@@ -440,5 +440,6 @@ def test_a_variants_own_notes_survive_an_edit_of_its_time_in_the_editor(page: Pa
     assert changes == [
         {'field': 'notes', 'base_then': 'Cool on the tray.', 'base_now': 'Cool on the tray for an hour.'}
     ]
-    expect(page.get_by_text('Cool on a wire rack.')).to_be_visible()
-    expect(page.get_by_text('Cool on the tray.')).to_have_count(0)
+    # The page shows the variant's own notes; the original's, then and now, only in the warning above (#287 Q4).
+    expect(page.locator('p.notes')).to_have_text('Cool on a wire rack.')
+    expect(page.get_by_role('region', name=re.compile('you set for this variant'))).to_be_visible()
