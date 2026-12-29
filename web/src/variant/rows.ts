@@ -327,7 +327,8 @@ export function metaChanges(operations: readonly Operation[]): Set<RecipePath> {
   return new Set(
     operations
       .filter((op) => op.op === 'set_meta')
-      .flatMap((op) => Object.keys(op).filter((field) => field !== 'op'))
+      // base_was is what the base said when the variant set its own (#287), written by the server: no detail.
+      .flatMap((op) => Object.keys(op).filter((field) => field !== 'op' && field !== 'base_was'))
       .map((field) => ONE_DETAIL[field] ?? (field as RecipePath)),
   );
 }

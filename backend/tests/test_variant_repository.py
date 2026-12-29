@@ -112,7 +112,8 @@ def test_a_save_writes_the_lowest_format_version_that_holds_its_patch(conn):
     assert stored_version(conn, variant.id) == 2
     row = conn.execute('SELECT operations FROM variant WHERE id = ?', (variant.id,)).fetchone()
     assert json.loads(row['operations']) == [
-        {'op': 'set_meta', 'complexity': 2, 'notes': 'Bake as cupcakes, 18 minutes.'}
+        # The base had no notes when the variant set its own (#287 Q4): the server records that.
+        {'op': 'set_meta', 'complexity': 2, 'notes': 'Bake as cupcakes, 18 minutes.', 'base_was': {'notes': None}}
     ]
     # Taking the v2 field out writes v1 again.
     variant = repo.update_variant(conn, replace(variant, operations=(RemoveLine(op='remove_line', line_id=line_id),)))
@@ -135,7 +136,8 @@ def test_a_tag_merge_rewriting_a_patch_writes_the_version_it_needs(conn, sponge)
     assert (stored_version(conn, plain.id), stored_version(conn, own.id)) == (1, 2)
     assert repo.get_variant(conn, own.id).operations == (
         AddTag(op='add_tag', tag_id=outdoor.id),
-        SetMeta(op='set_meta', description=None),
+        # The merge keeps what the save recorded: the sponge had no description then (#287 Q4).
+        SetMeta.model_validate({'op': 'set_meta', 'description': None, 'base_was': {'description': None}}),
     )
 
 

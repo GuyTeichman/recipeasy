@@ -1889,6 +1889,39 @@ describe('suggested step inputs', () => {
     ]);
   });
 
+  it('opens "Uses" again when a suggestion comes back, as a step moves back above it (#576)', async () => {
+    const draft = {
+      title: 'Test sponge',
+      lines: [],
+      steps: [
+        { text: 'Heat the oven.' },
+        { text: 'Whisk the eggs.' },
+        {
+          text: 'Bake for 20 minutes.',
+          suggested_inputs: [{ steps: [1], mention: 'the eggs', confidence: 'medium' as const }],
+        },
+      ],
+    };
+    fakeApi(reviewRoutes({}, job({ draft })));
+    renderApp('/imports/j1');
+    await screen.findByLabelText('Title');
+    const bake = step(3);
+    const uses = bake.querySelector('details')!;
+    // Open for its suggestion; the cook closes it.
+    expect(uses).toHaveAttribute('open');
+    fireEvent.click(within(bake).getByText(/^Uses/));
+    await waitFor(() => expect(uses).not.toHaveAttribute('open'));
+
+    // Step 2 moved below the bake, its suggestion is gone; moved back, the suggestion is there again.
+    fireEvent.click(within(step(2)).getByRole('button', { name: 'Move step 2 down' }));
+    expect(within(step(2)).queryByRole('group', { name: /^Suggested/ })).toBeNull();
+    fireEvent.click(within(step(3)).getByRole('button', { name: 'Move step 3 up' }));
+
+    expect(step(3)).toBe(bake);
+    expect(within(bake).getByText('Uses (1 suggested)')).toBeInTheDocument();
+    await waitFor(() => expect(uses).toHaveAttribute('open'));
+  });
+
   it('shows why each was suggested, drops one unticked, and accepts those left (#484)', async () => {
     const draft = {
       title: 'Test sponge',

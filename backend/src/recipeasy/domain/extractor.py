@@ -25,13 +25,16 @@ FailureKind = Literal['unavailable', 'unreachable', 'busy', 'auth', 'failed']
 class ModelTask:
     """What to ask about a document other than to transcribe it (#288): the prompt, the reply's JSON schema, and the
     most tokens a reply may take, which is also what the cost caps reserve for one. `timeout_s` is a local model's
-    time limit for it, when shorter than a reading's (#484); None for the reading's."""
+    time limit for it, when shorter than a reading's (#484); None for the reading's. `alike_entries`: a right reply is
+    one entry after another alike but for their numbers (the type tags of each recipe), so a local model's reply is not
+    given up as stuck repeating itself; its short reply limit ends one that is."""
 
     system: str
     instruction: str
     schema: dict[str, Any]
     max_tokens: int
     timeout_s: float | None = None
+    alike_entries: bool = False
 
 
 @dataclass(frozen=True)

@@ -175,6 +175,7 @@ function veganView(): VariantView {
     photo_is_base: base.photo_url !== null,
     variant: { id: 'v-vegan', name: 'vegan', status: 'ok', source: null },
     stale_operations: [],
+    base_changes: [],
   };
 }
 

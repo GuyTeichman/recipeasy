@@ -1,6 +1,7 @@
 # ADR-0007: Patch format v2: a variant's own details and yields
 
-- **Status:** accepted (texts and yields built; the editor, the import proposal and the "changed since" warning to come)
+- **Status:** accepted (texts, yields and the "changed since" record built; the editor, the import proposal and the
+  page's warning to come)
 - **Date:** 2026-12-28 (planned and decided on #287; the texts built in its first PR, the yields in its second)
 
 ## Context
@@ -64,6 +65,12 @@ its coverage test are unchanged.
 - **v2 may grow in place only until the first release that contains it**, as v1 did. The texts and the yields are
   built in separate PRs (#287) that must ship in the same release; anything else v2 should hold (see the warning
   below) must land before that release too, or wait for v3.
+- **One exception, by the author's decision (2026-12-29):** v2 was first released in 0.10.0 without `base_was`, which
+  landed after it and ships in 0.10.1, still as v2 rather than v3, because the author is the app's only user. A 0.10.0
+  install meeting a `set_meta` with `base_was` (an export from 0.10.1 restored onto it) cannot read it: the variant is
+  kept as stored and listed as unreadable, and a lenient read (`parse_leniently`, for references) leaves only that
+  operation unread. **From here on the rule stands without exception: a released format changes only by a new
+  version.**
 
 **Yields and amounts.** A variant's yields are what any line choosing it, or switched to it, is taken against, by the
 existing order (multiple, measured-weight rule, main yield, extra yields), with the variant's measured weight as today.
@@ -118,32 +125,64 @@ marked unsure is not set either.
 
 **When the base changes a detail the variant set for itself** (Q4, the author's decision): the variant page **warns**
 that the base's version changed since. The variant keeps its own value, and nothing changes by itself. The change has
-to be noticed, not just visible. *Not built yet; how to detect it is proposed below and needs the author's approval.*
+to be noticed, not just visible.
 
-### Proposed (needs approval): detecting "the base's version changed since"
+### Detecting "the base's version changed since" (Q4: decided, content)
 
-What must be stored: for each detail a variant sets for itself, the base's value at the moment the variant set it (or
-the cook last confirmed it). Nothing stored today can tell it: the base row keeps only its current values and a
-revision number, with no history, and the variant's `updated_at` moves with every save of the variant.
+Nothing stored before could tell it: the base row keeps only its current values and a revision number, with no
+history, and the variant's `updated_at` moves with every save of the variant. So **`set_meta` gains an optional
+`base_was`** (a v2 element, added in 0.10.1 just after v2's first release, the one exception above; the author
+approved storing the base's **content**, not a hash, on #287):
 
-- **Recommended: a format element in v2, before its first release.** `set_meta` gains an optional `base_was`: an
-  object from each own detail it sets (`description`, `notes`, `tin_size`, and `yield` for the main yield group and
-  `extra_yields` together) to the base's value at that moment, in the field's own JSON shape (null when the base had
-  none). The warning is worked out on read: a detail is flagged when the base's value now differs from its `base_was`.
-  No schema change, no export document change (operations travel as stored), no new references. The server writes it
-  on save, never trusting a client's: a detail newly set or changed gets the base's current value; one sent back
-  unchanged keeps the stored `base_was`, so an unrelated save never silences the warning. The cook clears it with an
-  explicit "keep mine", which saves the current base value as `base_was`. Where two `set_meta`s set the same detail,
-  the last one's `base_was` counts, as its value does. `version_needed` treats `base_was` as a v2 field. Keeping the
-  stored `base_was` on an unchanged send-back relies on the client sending the detail back as it was: the variant
-  editor carries every stored `set_meta` field it does not edit, so a rebuild never drops one (#287 review). The page can then also show what the base
-  said before and says now. The cost is a copy of the base's text in the patch (at most 10,000 characters for notes),
-  exported with it. Because v2 is unreleased it can still go into v2; after the release it would be v3.
-- *Alternative:* a hash of the base's value instead of a copy: smaller, but the page could not show what changed.
-- *Rejected:* comparing the base's `updated_at` or revision with the variant's: any base edit (a step's typo) would
-  warn about the notes, which teaches the cook to ignore it.
-- *Rejected:* a table beside the variant (`variant_id`, field, base value): a schema change and a new export field for
-  the same information the patch can hold.
+```json
+{"op": "set_meta", "notes": "Bake 18 minutes; cool on a rack.", "tin_size": "muffin tin",
+ "base_was": {"notes": "Cool in the tin for 10 minutes.", "tin_size": "20 cm round"}}
+```
+
+- **Shape** (strict): an object keyed by the own details the *same* `set_meta` sets: `description`, `notes` and
+  `tin_size` (a string, or null when the base had none), `main_yield` for the yield group (`{quantity, unit, label}`,
+  all three keys, null where unused; never null itself) and `extra_yields` (a list of `{quantity, unit, note?, tin?}`,
+  `[]` for none). A key for a detail the operation does not set, an empty object, a null, or `base_was` alone is
+  refused. Its texts are copies of what the base held, so no blank rule or cap applies to them. `version_needed`
+  treats it as a v2 field, and `UPGRADES[1]` refuses it in a v1 `set_meta` (named after the cook's own v2 field when
+  there is one). It is no override: resolution, `meta_overrides` and the change counts (backend and web) skip it.
+- **The server writes it on every save** (`patch.record_base_was`, from `create_variant` and `update_variant`, so the
+  import of a draft as a variant too); **a value a client sends is dropped unread** at the API (`SetMetaIn`), not
+  refused, so a client that sends back what it read (the variant editor carries every stored `set_meta` field it does
+  not edit), even with a detail since taken out or a malformed record, still saves. The strict shape applies to the
+  stored and the imported form. For each own detail, on the last `set_meta` setting it (whose value counts; earlier
+  ones lose theirs):
+  - already recorded in the stored patch: that record is kept, whether the variant's own value is sent back unchanged
+    or **changed**. An unrelated save never silences the warning, and nor does rewording one's own value: the cook has
+    not said they saw the base's change, which has to be noticed (the author's Q4 decision; settled in the review of #573);
+  - new (no record yet) or, for a detail stored with none, changed (compared by value): the base's value now;
+  - named by **keep mine** (`POST /api/recipes/{id}/variants/{vid}/keep-own` with `{"details": [...]}`, a save of the
+    stored variant with those details refreshed): the base's value now; a detail the variant does not set is a 422;
+  - no longer set by the patch: no entry.
+- **Keep mine records the base's value when it is saved**, not the value the page showed the cook: a base edit between
+  the two would be taken as seen. Accepted: one user, and a variant's PUT has no concurrency guard either.
+- **No record is invented.** A v2 patch stored without `base_was` (none was released; test data or the frozen fixtures
+  may hold one) never warns, and an unchanged send-back records nothing for it; a detail of it gets a record (the
+  base's value at that moment) only when the cook changes or keeps it. The frozen fixtures stay as they are, and still import.
+- **The warning is worked out on read** (`patch.base_changes`): the variant's view (`GET …/view`) lists in
+  `base_changes` each own detail whose record differs from the base's value now, as `{field, base_then, base_now}`.
+  Only the last setter's record counts, as its value does.
+- **Exports**: the record travels inside the operations as stored, so the export document format is unchanged and an
+  import keeps it as it was (not re-recorded), warning the same in the new library.
+- **What is left**: the variant page's warning with *keep mine* and *use the original's* (the latter is an ordinary
+  save without the variant's own value), built with the variant editor once the author picks a mockup.
+
+Alternatives considered for Q4:
+
+- *A hash of the base's value* instead of a copy: smaller, but the page could not show what the base said before and
+  says now, so the cook could not choose. The copy costs at most the notes' cap (10,000 characters) per detail.
+- *Refusing a client's `base_was`*: would break a client sending back what it read; ignoring it costs nothing.
+- *A changed own value records the base's value now*: simpler, but rewording one's own notes would silence a pending
+  warning without the cook ever seeing what the base changed.
+- *Comparing the base's `updated_at` or revision with the variant's*: any base edit (a step's typo) would warn about
+  the notes, which teaches the cook to ignore it.
+- *A table beside the variant* (`variant_id`, field, base value): a schema change and a new export field for the same
+  information the patch can hold.
 
 ## Alternatives considered
 
@@ -159,7 +198,7 @@ revision number, with no history, and the variant's `updated_at` moves with ever
 ## Consequences
 
 A variant's own text and yields no longer follow later base edits: they are a copy, by the cook's choice, and (once
-the warning is built) the cook is told when the base's version moves on. Reading a variant's yields must go through
+the page shows the warning) the cook is told when the base's version moves on. Reading a variant's yields must go through
 the variant everywhere amounts are taken (`sub_recipe_amounts`, stored lines). The resolved rows are rebuilt once
 (`resolved.BUILD_VERSION`), since a variant's search text now holds its own description and notes. The variant
 editor and the import proposal keep these fields locked, or "not expressed", until their own PRs.

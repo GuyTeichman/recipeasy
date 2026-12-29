@@ -101,7 +101,8 @@ content.
 
 **Suggest tags**, on the "Not sorted yet" shelf and on Categories and tags, asks the model you pick which of your type tags fit
 the recipes that have none (#288). Opening the page sends nothing: it says how many recipes there are and the likely
-cost, worked out here. Pressing its button sends, in calls of at most 30 recipes each:
+cost, worked out here. Each model has its own button, Claude and the one on this PC, as on an import; pressing one
+sends, in calls of at most 30 recipes each:
 
 - each recipe's **title** and the **names of its ingredients and sub-recipes** (at most 30, each once), with a number,
   not its id;

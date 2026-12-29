@@ -28,9 +28,10 @@ import re
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import Annotated, Any, Literal, cast
+from typing import Annotated, Any, Literal, cast, get_args
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from recipeasy.domain.catalogue import Tag
 from recipeasy.domain.errors import InvalidFieldError
@@ -60,6 +61,8 @@ from recipeasy.domain.recipe import (
 
 __all__ = [
     'FORMAT_VERSION',
+    'OWN_DETAILS',
+    'OwnDetail',
     'REFERENCES',
     'UPGRADES',
     'YIELD_FIELDS',
@@ -67,7 +70,10 @@ __all__ = [
     'AddLine',
     'AddStep',
     'AddTag',
+    'BaseChange',
+    'BaseWas',
     'ExtraYieldBody',
+    'ExtraYieldWas',
     'LenientPatch',
     'LineBody',
     'NewLine',
@@ -88,17 +94,21 @@ __all__ = [
     'StaleReason',
     'StepBody',
     'SwitchSubVariant',
+    'YieldWas',
     'apply',
+    'base_changes',
     'check_own_yields',
     'dump_operations',
     'line_from_body',
     'meta_overrides',
+    'own_details',
     'own_yields',
     'parse_leniently',
     'parse_operations',
     'patch_refs',
     'sets_own_yields',
     'prepare_line_body',
+    'record_base_was',
     'upgrade',
     'version_needed',
 ]
@@ -114,8 +124,23 @@ YIELD_FIELDS = frozenset({*YIELD_GROUP, 'extra_yields'})
 
 _YIELD_RULE_FIELDS = YIELD_FIELDS | {'measured_weight_g'}
 
-V2_META_FIELDS = frozenset({'description', 'notes', 'tin_size', *YIELD_FIELDS})
-"""The `set_meta` fields v2 added (ADR-0007). v2 may still grow in place until the first release that contains it."""
+V2_META_FIELDS = frozenset({'description', 'notes', 'tin_size', *YIELD_FIELDS, 'base_was'})
+"""The `set_meta` fields v2 added (ADR-0007). v2 is released: from 0.10.1 on, a new field is a new version."""
+
+OwnDetail = Literal['description', 'notes', 'tin_size', 'main_yield', 'extra_yields']
+
+OWN_DETAILS: tuple[OwnDetail, ...] = get_args(OwnDetail)
+"""The details a variant can set for itself whose base's value its `set_meta` records in `base_was` (v2, #287 Q4),
+by their `base_was` key: the main yield group is one, `main_yield`."""
+
+_DETAIL_FIELDS: Mapping[str, tuple[str, ...]] = {
+    'description': ('description',),
+    'notes': ('notes',),
+    'tin_size': ('tin_size',),
+    'main_yield': YIELD_GROUP,
+    'extra_yields': ('extra_yields',),
+}
+"""Each own detail -> the `set_meta` fields that set it."""
 
 
 def _v1_to_v2(operations: list[Any]) -> list[Any]:
@@ -129,7 +154,8 @@ def _v1_to_v2(operations: list[Any]) -> list[Any]:
             continue  # not an operation at all: validation refuses it
         operation = cast(dict[str, Any], element)
         if operation.get('op') == 'set_meta':
-            if newer := sorted(V2_META_FIELDS & operation.keys()):
+            # Named by a field the cook set, not by the record beside it.
+            if newer := sorted(V2_META_FIELDS & operation.keys(), key=lambda name: (name == 'base_was', name)):
                 raise InvalidFieldError(
                     ('operations', index, newer[0]), f'a format version 1 set_meta has no {newer[0]}'
                 )
@@ -355,6 +381,50 @@ class ExtraYieldBody(_Model):
     tin: Text | None = None
 
 
+class YieldWas(_Model):
+    """The base's main yield as `base_was` records it: all three keys, null where unused (none at all: all null)."""
+
+    quantity: Annotated[float, Field(allow_inf_nan=False)] | None
+    unit: str | None
+    label: str | None
+
+
+class ExtraYieldWas(_Model):
+    """One of the base's extra yields as `base_was` records it."""
+
+    quantity: Annotated[float, Field(allow_inf_nan=False)]
+    unit: str
+    note: str | None = None
+    tin: str | None = None
+
+
+class BaseWas(_Model):
+    """What the base said, for each own detail its `set_meta` sets, when the variant set it (v2, #287 Q4).
+
+    Written by the server on save (`record_base_was`), never taken from a client; compared with the base on read
+    (`base_changes`), so the variant's page can warn that the base's version changed since. A key is given only for a
+    detail the same `set_meta` sets: a text (null when the base had none), the main yield group as one `main_yield`
+    object, the extra yields as a list ([] for none). A copy of what the base held, so its texts are not checked as a
+    variant's own are (no blank rule, no cap): the base's own rules held them.
+    """
+
+    description: str | None = None
+    notes: str | None = None
+    tin_size: str | None = None
+    # Null only as the default for "not given": a given null is refused, so the schema does not offer it.
+    main_yield: YieldWas | SkipJsonSchema[None] = None
+    # A JSON list, read as a tuple so the operation stays hashable; never null.
+    extra_yields: Annotated[tuple[ExtraYieldWas, ...], Field(strict=False)] = ()
+
+    @model_validator(mode='after')
+    def _records_something(self) -> 'BaseWas':
+        if not self.model_fields_set:
+            raise ValueError('base_was records at least one detail')
+        if 'main_yield' in self.model_fields_set and self.main_yield is None:
+            raise ValueError('main_yield is an object ({quantity, unit, label}, null where unused), never null')
+        return self
+
+
 class SetMeta(_Model):
     """Override the given metadata fields; one given as null clears it. Fields left out keep the base's value.
 
@@ -370,6 +440,9 @@ class SetMeta(_Model):
     replaces the base's whole list ([] for none) and is given whenever the main yield is, so a new batch never keeps
     extra yields that described the base's (#257); given alone, it keeps the base's main yield. The recipe's other
     yield rules are checked on save against the variant as resolved (`recipe.validate_yields`).
+
+    `base_was` (v2, #287 Q4) records, for each own detail this operation sets, what the base said then; it is no
+    override and changes nothing the variant resolves to (see `BaseWas`).
     """
 
     op: Literal['set_meta']
@@ -387,10 +460,18 @@ class SetMeta(_Model):
     yield_label: Text | None = None
     # A JSON list, read as a tuple so the operation stays hashable; never null.
     extra_yields: Annotated[tuple[ExtraYieldBody, ...], Field(max_length=MAX_EXTRA_YIELDS, strict=False)] = ()
+    # Null only as the default for "not given": a given null is refused, so the schema does not offer it.
+    base_was: Annotated[
+        BaseWas | SkipJsonSchema[None],
+        Field(
+            description='What the base said of each own detail this set_meta sets, when the variant set it: written '
+            'by the server on save; a value a client sends is ignored'
+        ),
+    ] = None
 
     @model_validator(mode='after')
     def _sets_something(self) -> 'SetMeta':
-        given = self.model_fields_set - {'op'}
+        given = self.model_fields_set - {'op', 'base_was'}
         if not given:
             raise ValueError(
                 'set_meta must set at least one of work_time_s, total_time_s, complexity, servings_low and '
@@ -411,6 +492,12 @@ class SetMeta(_Model):
             raise ValueError('set_meta sets servings_low and servings_high together (high null for one number)')
         if self.servings_high is not None and (self.servings_low is None or self.servings_high < self.servings_low):
             raise ValueError('servings_high needs a servings_low no greater than it')
+        if 'base_was' in self.model_fields_set:
+            if self.base_was is None:
+                raise ValueError('base_was is an object, never null')
+            for detail in self.base_was.model_fields_set:
+                if not given >= set(_DETAIL_FIELDS[detail]):
+                    raise ValueError(f'base_was records {detail} only beside the {detail} this set_meta sets')
         return self
 
 
@@ -739,6 +826,116 @@ def _at_set_meta(loc: tuple[str | int, ...], operations: Sequence[Operation]) ->
     return ('operations',)  # the base's own yields at fault, which no set_meta touches
 
 
+@dataclass(frozen=True)
+class BaseChange:
+    """An own detail of a variant whose base's value moved on since the variant set its own (#287 Q4).
+
+    `field` is the detail's `base_was` key (`OWN_DETAILS`); `base_then` and `base_now` are the base's value then and
+    now, in `base_was`'s JSON shape: a text or null, a `main_yield` object, a list of extra yields.
+    """
+
+    field: OwnDetail
+    base_then: Any
+    base_now: Any
+
+
+def own_details(operations: Sequence[Operation]) -> frozenset[str]:
+    """The own details (`OWN_DETAILS`) the operations' set_metas set, an explicit null included."""
+    return frozenset(detail for detail in OWN_DETAILS if _last_setter(operations, detail) is not None)
+
+
+def record_base_was(
+    operations: Sequence[Operation],
+    base: Recipe,
+    *,
+    kept: Sequence[Operation] = (),
+    keep_own: Collection[str] = (),
+) -> tuple[Operation, ...]:
+    """The operations with `base_was` written as a save writes it (#287 Q4); a `base_was` they came with is ignored.
+
+    For each own detail the patch sets, on the last set_meta setting it (whose value counts):
+
+    - one the stored patch (`kept`) already records keeps that record, whether its own value is sent back unchanged or
+      changed: neither an unrelated save nor rewording one's own value means the cook saw the base's change, which has
+      to be noticed (#287 Q4); only `keep_own` (the cook's "keep mine") refreshes it to the base's value now;
+    - one with no record yet records the base's value now if it is new or its value changed; a detail stored with none
+      (a patch saved before it was recorded) and sent back unchanged gets none, since a "was" is never invented;
+    - a detail the patch no longer sets has none.
+    """
+    records: dict[int, dict[str, Any]] = {}
+    for detail in OWN_DETAILS:
+        at = _last_setter(operations, detail)
+        if at is None:
+            continue
+        was = _base_value(base, detail)
+        if detail not in keep_own and (before := _last_setter(kept, detail)) is not None:
+            stored = cast(SetMeta, kept[before]).base_was
+            if stored is not None and detail in stored.model_fields_set:
+                was = stored.model_dump(mode='json')[detail]
+            elif _own_value(kept[before], detail) == _own_value(operations[at], detail):
+                continue
+        records.setdefault(at, {})[detail] = was
+    recorded: list[Operation] = []
+    for index, op in enumerate(operations):
+        if isinstance(op, SetMeta):
+            stored_form = {key: value for key, value in dump_operations([op])[0].items() if key != 'base_was'}
+            if index in records:
+                stored_form['base_was'] = records[index]
+            op = SetMeta.model_validate(stored_form)
+        recorded.append(op)
+    return tuple(recorded)
+
+
+def base_changes(operations: Sequence[Operation], base: Recipe) -> tuple[BaseChange, ...]:
+    """The own details whose base's value is no longer what the variant's `base_was` recorded, in `OWN_DETAILS` order.
+
+    Only the last set_meta setting a detail counts, as its value does; a detail with no `base_was` never warns.
+    """
+    changes: list[BaseChange] = []
+    for detail in OWN_DETAILS:
+        at = _last_setter(operations, detail)
+        if at is None:
+            continue
+        was = cast(SetMeta, operations[at]).base_was
+        if was is None or detail not in was.model_fields_set:
+            continue
+        then, now = was.model_dump(mode='json')[detail], _base_value(base, detail)
+        if then != now:
+            changes.append(BaseChange(detail, then, now))
+    return tuple(changes)
+
+
+def _last_setter(operations: Sequence[Operation], detail: str) -> int | None:
+    """The place of the last set_meta setting the own detail, or None."""
+    first_field = _DETAIL_FIELDS[detail][0]  # a group is given whole, so its first field stands for it
+    for index in reversed(range(len(operations))):
+        op = operations[index]
+        if isinstance(op, SetMeta) and first_field in op.model_fields_set:
+            return index
+    return None
+
+
+def _own_value(op: Operation, detail: str) -> tuple[Any, ...]:
+    """What a set_meta sets the own detail to, for comparing a sent-back one with the stored: by value, so an extra
+    yield's note sent as null where the stored one left it out is the same."""
+    return tuple(getattr(op, field) for field in _DETAIL_FIELDS[detail])
+
+
+def _base_value(base: Recipe, detail: str) -> Any:
+    """The base's value of the own detail, in `base_was`'s JSON shape (normalised through `BaseWas`)."""
+    match detail:
+        case 'main_yield':
+            value: Any = {'quantity': base.yield_quantity, 'unit': base.yield_unit, 'label': base.yield_label}
+        case 'extra_yields':
+            value = [
+                {'quantity': extra.quantity, 'unit': extra.unit, 'note': extra.note, 'tin': extra.tin}
+                for extra in base.extra_yields
+            ]
+        case _:
+            value = getattr(base, detail)
+    return BaseWas.model_validate({detail: value}).model_dump(mode='json')[detail]
+
+
 def count_changes(operations: Sequence[Operation], base_tag_ids: Collection[str]) -> int:
     """How many things these operations change, counted as the variant editor does (`countChanges` in rows.ts).
 
@@ -777,7 +974,7 @@ def _detail(field: str) -> str:
 
 def _set_fields(op: 'SetMeta') -> dict[str, Any]:
     """The fields one set_meta sets, as a `Recipe` holds them: only those it was given, an explicit null kept."""
-    fields = {name: getattr(op, name) for name in op.model_fields_set - {'op'}}
+    fields = {name: getattr(op, name) for name in op.model_fields_set - {'op', 'base_was'}}
     if 'extra_yields' in fields:
         fields['extra_yields'] = tuple(ExtraYield(**extra.model_dump()) for extra in op.extra_yields)
     return fields

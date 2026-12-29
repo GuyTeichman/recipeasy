@@ -1,8 +1,9 @@
 """The Untagged shelf → ask the model for type tags → tick, change and skip → the recipes on their shelves (#288).
 
-A fresh install has the starter taxonomy. Three invented recipes have no type tag; the mocked model (a local one,
-`serve_app.InventedModel`) answers with the numbers a call gives: recipes by title, type tags by name. Driven at phone
-size; what was stored is read back over the API.
+A fresh install has the starter taxonomy. Three invented recipes have no type tag. Claude is the default reader, as on
+the author's install, and the model on this PC (`serve_app.InventedModel`) is offered beside it with a button of its
+own (#577); it answers with the numbers a call gives: recipes by title, type tags by name. Driven at phone size; what
+was stored is read back over the API.
 """
 
 import json
@@ -38,13 +39,18 @@ def test_suggested_tags_are_reviewed_and_put_recipes_on_their_shelves(page: Page
         {'recipe': 3, 'tags': [number('Breads')]},
     ]
     reply.write_text(json.dumps({'suggestions': suggestions}), encoding='utf-8')
-    server = start(model_reply=reply)
+    server = start(model_reply=reply, claude_default=True)
     curd, mystery, toast = make(server, CURD), make(server, MYSTERY), make(server, TOAST)
 
     page.goto(f'{server.url}/')
     expect(page.locator('section.shelf h2')).to_have_text(['Not sorted yet 3'])
     page.get_by_role('link', name='Suggest tags').click()
     expect(page.get_by_text('3 recipes have no type tag.')).to_be_visible()
+    # Each reader has its button, the default first, with nothing to choose before: Claude's says where the recipes
+    # go and what it costs, the local one that nothing leaves this PC.
+    buttons = page.locator('.reader-row button')
+    expect(buttons).to_have_text(['Suggest tags with Claude', 'Suggest tags with the local model'])
+    expect(page.get_by_text('to Anthropic for')).to_be_visible()
     expect(page.get_by_text('Nothing leaves this PC')).to_be_visible()
     page.get_by_role('button', name='Suggest tags with the local model').click()
 
