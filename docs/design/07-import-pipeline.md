@@ -776,7 +776,9 @@ changes) can be saved as a variant of it rather than as a recipe of its own. The
 - **Through the same door.** Each call goes through the `Extractor`, with a `ModelTask` on the document in place of the
   transcription prompt: its own prompt, reply schema and reply limit (4,000 tokens, which is what the caps reserve). It
   takes the one extraction slot, is counted, reserved and settled in the `model_usage` ledger as an import's reading is,
-  with no `import_job_id`, and the per-import cap applies to each call.
+  with no `import_job_id`, and the per-import cap applies to each call. On this PC its reply is not checked for a
+  model stuck repeating itself (`ModelTask.alike_entries`, #577): a right one is an entry a recipe, alike but for
+  their numbers, which the check took for a loop; the reply limit ends one that runs on.
 - **What is sent** (`domain/tag_suggestion.py`): per recipe a number, its title and the names of its ingredients and
   sub-recipes (a cake made only of sub-recipes has little else to go by), each cleaned and cut, at most 30; the type
   tags, numbered, with the numbers of the tags directly above. As JSON inside the `<document>` delimiters, under a

@@ -9,12 +9,14 @@ finds the recipes on their shelves.
 import json
 import sqlite3
 
+import httpx
 import pytest
 from flows import get, ingredient, post, put, replace_body
 from model_fakes import FakeExtractor, OnlyReader
 from model_fakes import ok as reply
 
 from recipeasy.domain import tag_suggestion
+from recipeasy.providers.ollama import OllamaExtractor
 from recipeasy.starter_tags import STARTER_TAGS
 
 STARTER = {tag.name: tag.id for tag in STARTER_TAGS}
@@ -225,3 +227,90 @@ def test_an_invented_crumble_is_offered_crumbles_and_cobblers_and_lands_under_fr
     # On the Fruit desserts shelf, by the hierarchy; on no shelf of the first batch.
     assert under(client, 'Fruit desserts') == ['Invented apple crumble']
     assert under(client, 'Cakes') == []
+
+
+class Ollama:
+    """Ollama's chat endpoint as the app sees it, for the tag task: each loaf a bread, each curd a curd, by the numbers
+    the call gave them. It answers as a local model often writes JSON: two spaces deep, a few characters at a time."""
+
+    def __init__(self):
+        self.asked: list[dict] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        self.asked.append(body)
+        sent = body['messages'][1]['content'].split('<document>\n')[1].split('\n</document>')[0]
+        document = json.loads(sent)
+        tag = {name: n for n, name, _ in document['tags']}
+        suggestions = [
+            {'recipe': n, 'tags': [tag['Breads' if 'loaf' in title else 'Curds']]}
+            for n, title, _ in document['recipes']
+        ]
+        text = json.dumps({'suggestions': suggestions}, indent=2)
+        chunks = [{'message': {'content': text[at : at + 8]}, 'done': False} for at in range(0, len(text), 8)]
+        chunks.append({'done': True, 'done_reason': 'stop', 'prompt_eval_count': 3_000, 'eval_count': 700})
+        return httpx.Response(200, content='\n'.join(json.dumps(chunk) for chunk in chunks).encode())
+
+
+def test_a_full_batch_is_tagged_on_this_pc_for_nothing(client, app, data_dir):
+    # The cook's reader is the model on this PC; the real local provider runs, over a mock transport standing in for
+    # Ollama. Thirty untagged recipes are one full batch, whose right answer is thirty entries alike but for their
+    # numbers: it must be read, not taken for a model stuck repeating itself.
+    ollama = Ollama()
+    http = httpx.Client(transport=httpx.MockTransport(ollama))
+    app.state.readers = OnlyReader(
+        OllamaExtractor(
+            model='invented-eyes', text_model='invented-words', host='http://127.0.0.1:11434', timeout_s=120,
+            http_client=http,
+        )
+    )  # fmt: skip
+    butter = ingredient(client, 'Invented butter')
+    titles = [f'Invented {"loaf" if n % 2 else "curd"} {n:02}' for n in range(1, 31)]
+    made = [
+        post(
+            client, '/api/recipes',
+            {'title': title, 'lines': [{'ingredient_id': butter['id'], 'quantity': 50, 'unit': 'g'}], 'steps': []},
+        )
+        for title in titles
+    ]  # fmt: skip
+    ids = [recipe['id'] for recipe in made]
+
+    # On this PC: nothing to pay, no cap, one call for all thirty.
+    estimate = get(client, '/api/tag-suggestions/estimate', reader='ollama')
+    assert (estimate['provider'], estimate['model'], estimate['local']) == ('ollama', 'invented-words', True)
+    assert (estimate['likely_usd'], estimate['month_spent_usd'], estimate['monthly_cap_usd']) == (None, None, None)
+    assert estimate['over_cap'] is False
+    [batch] = estimate['batches']
+    assert sorted(batch['recipe_ids']) == sorted(ids)
+    assert batch['likely_usd'] is None
+    assert ollama.asked == []
+
+    suggested = post(client, '/api/tag-suggestions', {'recipe_ids': batch['recipe_ids'], 'reader': 'ollama'}, 200)
+    [asked] = ollama.asked
+    assert asked['model'] == 'invented-words'
+    assert asked['format'] == tag_suggestion.TASK.schema
+    by_title = {s['title']: s['tag_ids'] for s in suggested['suggestions']}
+    assert by_title == {
+        title: [STARTER['Breads' if 'loaf' in title else 'Curds']] for title in titles
+    }  # 15 loaves, 15 curds
+    assert suggested['skipped'] == []
+    # Free and on this PC: no row in the cost ledger.
+    assert ledger(data_dir) == []
+
+    accepted = post(
+        client,
+        '/api/tag-suggestions/accept',
+        {
+            'recipes': [
+                {'recipe_id': s['recipe_id'], 'revision': s['revision'], 'tag_ids': s['tag_ids']}
+                for s in suggested['suggestions']
+            ]
+        },
+        200,
+    )
+    assert [r['status'] for r in accepted['results']] == ['added'] * 30
+    assert tag_names(client, ids[0]) == ['Breads']  # Invented loaf 01
+    assert tag_names(client, ids[1]) == ['Curds']  # Invented curd 02
+    assert len(under(client, 'Breads')) == 15
+    assert len(under(client, 'Fillings')) == 15  # Curds is under Fillings
+    assert get(client, '/api/tag-suggestions/estimate', reader='ollama')['batches'] == []

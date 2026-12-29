@@ -626,6 +626,26 @@ def test_a_task_goes_with_its_own_prompt_schema_and_reply_limit():
     ]
 
 
+def test_a_full_batch_of_type_tags_written_out_line_by_line_is_read_whole():
+    # Thirty recipes, one tag each, set out with two spaces as models often write JSON: every entry is like the one
+    # before but for its numbers, as a right answer is. 2 054 characters, sent a few at a time as Ollama does.
+    text = json.dumps({'suggestions': [{'recipe': n, 'tags': [7 + n]} for n in range(1, 31)]}, indent=2)
+    pieces = [said(text[at : at + 8]) for at in range(0, len(text), 8)]
+    last = {'done': True, 'done_reason': 'stop', 'prompt_eval_count': 3_000, 'eval_count': 700}
+    document = ModelDocument('text', 'text/plain', text='<document>\n{}\n</document>', task=TASK)
+    out = extractor(Recorder(stream(*pieces, last))).extract(document)
+    assert (out.text, out.stop) == (text, 'end')
+    assert len(json.loads(out.text)['suggestions']) == 30
+
+
+def test_a_reading_that_lists_the_same_line_over_and_over_is_still_given_up():
+    # What a tag task may write is no loop; the same shape in a transcription still is one.
+    text = json.dumps({'recipes': [{'lines': [f'{n} g invented flour' for n in range(1, 400)]}]}, indent=2)
+    pieces = [said(text[at : at + 8]) for at in range(0, len(text), 8)]
+    with pytest.raises(ExtractionFailedError, match='stuck repeating itself'):
+        extractor(Recorder(stream(*pieces, {'done': True, 'done_reason': 'stop'}))).extract(TEXT)
+
+
 # ---- which models are here (#442) ----
 
 

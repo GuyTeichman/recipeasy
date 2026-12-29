@@ -119,8 +119,9 @@ class OllamaExtractor:
             limit = min(self._timeout_s, task.timeout_s or self._timeout_s)
             user = {'role': 'user', 'content': f'{document.text}\n\n{task.instruction}'}
             model, answer, stand_in = self._ask_text(
-                task.system, user, task.schema, task.max_tokens, self._clock() + limit, limit_s=limit
-            )
+                task.system, user, task.schema, task.max_tokens, self._clock() + limit, limit_s=limit,
+                loops=not task.alike_entries,
+            )  # fmt: skip
             return self._reply(answer.text, answer, model, note=stand_in)
         return self._read(document, deadline)
 
@@ -229,15 +230,17 @@ class OllamaExtractor:
         max_tokens: int,
         deadline: float,
         limit_s: float | None = None,
+        *,
+        loops: bool = True,
     ) -> tuple[str, _Answer, str | None]:
         """Ask the text model, or the image model if it is not installed: which answered, its answer, and a note."""
         try:
-            answer = self._ask(self.text_model, system, user, schema, max_tokens, deadline, limit_s)
+            answer = self._ask(self.text_model, system, user, schema, max_tokens, deadline, limit_s, loops=loops)
             return self.text_model, answer, None
         except _NotInstalled:
             if self.text_model == self.model:
                 raise
-        answer = self._ask(self.model, system, user, schema, max_tokens, deadline, limit_s)
+        answer = self._ask(self.model, system, user, schema, max_tokens, deadline, limit_s, loops=loops)
         note = (
             f'The text model {self.text_model} is not on this PC, so {self.model} read or translated the text instead; '
             f'`ollama pull {self.text_model}` installs it.'
@@ -293,9 +296,12 @@ class OllamaExtractor:
         max_tokens: int,
         deadline: float,
         limit_s: float | None = None,
+        *,
+        loops: bool = True,
     ) -> _Answer:
         """One request's answer, read as it is written, so that one that never ends is given up early. `limit_s` is the
-        time the deadline allows, if not the reading's."""
+        time the deadline allows, if not the reading's; without `loops`, one that repeats itself is not looked for, as
+        a right answer does (`ModelTask.alike_entries`)."""
         body = {
             'model': model,
             'stream': True,
@@ -317,7 +323,7 @@ class OllamaExtractor:
                 if response.status_code != 200:
                     response.read()
                     raise self._refusal(response, model)
-                return self._answer(response, deadline, slow, model)
+                return self._answer(response, deadline, slow, model, loops=loops)
         except httpx.TimeoutException as exc:
             raise slow from exc
         except httpx.HTTPError as exc:
@@ -325,7 +331,9 @@ class OllamaExtractor:
                 'unreachable', f'The local model could not be reached at {self._host}: is Ollama running?'
             ) from exc
 
-    def _answer(self, response: httpx.Response, deadline: float, slow: ExtractionFailedError, model: str) -> _Answer:
+    def _answer(
+        self, response: httpx.Response, deadline: float, slow: ExtractionFailedError, model: str, *, loops: bool
+    ) -> _Answer:
         parts: list[str] = []
         length = checked = 0
         thought = False
@@ -356,7 +364,7 @@ class OllamaExtractor:
                 length += len(content)
             if chunk.get('done') is True:
                 last = chunk
-            if length - checked >= 1_000:
+            if loops and length - checked >= 1_000:
                 checked = length
                 if local_reading.is_looping(''.join(parts)):
                     raise ExtractionFailedError(

@@ -89,8 +89,11 @@ OUTPUT_SCHEMA: dict[str, Any] = {
 }
 
 # A full batch's reply is about 600 tokens; the rest is room for the model to think. The caps reserve all of it for
-# each call, so it is kept well under a transcription's 16 000.
-TASK = ModelTask(system=SYSTEM_PROMPT, instruction=INSTRUCTION, schema=OUTPUT_SCHEMA, max_tokens=4_000)
+# each call, so it is kept well under a transcription's 16 000. Its entries are alike but for their numbers, as a stuck
+# model's are: 4 000 tokens is the limit on a local one that is.
+TASK = ModelTask(
+    system=SYSTEM_PROMPT, instruction=INSTRUCTION, schema=OUTPUT_SCHEMA, max_tokens=4_000, alike_entries=True
+)
 
 
 def typical_output_tokens(recipes: int) -> int:
