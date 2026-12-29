@@ -122,8 +122,9 @@ does: with the model on this PC "Stop now" cuts the call in progress off, and no
 after this batch" lets the call finish, since it is paid for anyway, keeps its suggestions and sends nothing more. An
 import you start between two batches goes first, and the run waits for it. If the server stops mid-run, the page says
 it was interrupted after so many batches and keeps what was suggested; asking about the rest starts a new run, which
-leaves out the recipes with a suggestion waiting. A recipe you save after its suggestion says so, and **Ask again**
-asks about it as it is now.
+leaves out the recipes with a suggestion waiting. A recipe you save after its suggestion says so: **Let go, to ask
+again** lets its suggestion go, and it is back among the recipes the buttons offer to ask about, at the cost they
+show. Nothing is sent without a button that says where and at what cost.
 
 With Claude each call is counted, capped and settled as below, with a reply of at most 4,000 tokens instead of
 16,000. It usually costs a few cents. What is reserved is the worst case, the default model's full reply and its

@@ -251,6 +251,23 @@ describe('a run (#584)', () => {
     expect(progressText(run({ state: 'queued', asking: null, batches_done: 0 }))).toBe('Starting…');
   });
 
+  it('says it waits for the model, and for what, rather than that it asks', () => {
+    const waiting = {
+      kind: 'import_reading',
+      import_id: 'imp-1',
+      title: 'Invented card',
+      elapsed_s: 30,
+    } as const;
+    expect(progressText(run({ waiting }))).toBe(
+      'Waiting for the model before batch 2 of 5: it is reading “Invented card”, started just now.',
+    );
+    expect(progressText(run({ waiting, batches: 1, asking: 1, batches_done: 0 }))).toBe(
+      'Waiting for the model: it is reading “Invented card”, started just now.',
+    );
+    // A stop asked for says so first.
+    expect(progressText(run({ waiting, stop_requested: true, local: true }))).toBe('Stopping…');
+  });
+
   it('says what a stop does with each reader', () => {
     expect(stopLabel(run())).toBe('Stop after this batch');
     expect(stopLabel(run({ local: true }))).toBe('Stop now');

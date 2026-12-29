@@ -333,6 +333,11 @@ def test_a_run_is_refused_unsent_when_this_month_has_no_room(client, app, model)
     app.state.budget = Budget(Decimal('0.02'), Decimal(3), 200_000)  # a call's worst case is over $0.02
     body = start(client, [[cake]], status=402)
     assert body['code'] == 'over_budget'
+    # 1 000 x $1 + 4 000 x $5 a million is $0.021, shown to the cent.
+    assert body['detail'] == (
+        'this month $0.00 of $0.02 is spent or reserved, and the first call could cost up to $0.02; '
+        'raise RECIPEASY_MODEL_MONTHLY_CAP_USD to go on'
+    )
     assert client.get(RUN).json() is None and model.calls == 0 and ledger(app) == []
 
 

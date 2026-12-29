@@ -100,6 +100,8 @@ class OllamaExtractor:
         self._clock = clock
         self._transport = transport  # a client of the copies' own goes over it; None for the real network
         self._cancel = cancel
+        # A client given without its transport: a copy's own would not go over it, so `cancellable` refuses.
+        self._client_alone = http_client is not None and transport is None
         self._client = http_client if http_client is not None else self._new_client()
 
     def _new_client(self) -> httpx.Client:
@@ -107,7 +109,15 @@ class OllamaExtractor:
         return httpx.Client(transport=self._transport, trust_env=False, follow_redirects=False)
 
     def cancellable(self, cancel: threading.Event) -> 'OllamaExtractor':
-        """A copy for one call, with a client of its own: `cancel` set stops its call, `close` cuts the client."""
+        """A copy for one call, with a client of its own: `cancel` set stops its call, `close` cuts the client.
+
+        RuntimeError when this one was given a client but not its transport: the copy's would reach the real network.
+        """
+        if self._client_alone:
+            raise RuntimeError(
+                'a call of its own needs the transport its client goes over: give OllamaExtractor transport=, '
+                'not only http_client='
+            )
         return OllamaExtractor(
             model=self.model, text_model=self.text_model, host=self._host, timeout_s=self._timeout_s,
             http_client=self._new_client(), transport=self._transport, clock=self._clock, cancel=cancel,

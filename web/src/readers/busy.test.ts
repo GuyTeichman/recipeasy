@@ -58,6 +58,10 @@ describe('busyText (#583)', () => {
     expect(busyText(run)).toBe(
       'The model is suggesting type tags, batch 2 of 5, started 1 minute ago. Try again when it is done.',
     );
+    // A run of one batch has no batch to name.
+    expect(busyText({ ...run, batch: 1, batches: 1 })).toBe(
+      'The model is suggesting type tags, started 1 minute ago. Try again when it is done.',
+    );
     // Without its count, or from a server that does not say it, as before.
     expect(busyText({ ...run, batches: null })).toBe(
       'The model is suggesting tags, started 1 minute ago. Try again when it is done.',
@@ -125,6 +129,10 @@ describe('waitingText (#584)', () => {
     const other = busy({ kind: 'other_process', import_id: null, title: null, elapsed_s: null });
     expect(waitingText(other)).toBe(
       'Waiting for the model: another program on this PC is using it.',
+    );
+    // Before which batch, when the run says.
+    expect(waitingText(other, ' before batch 3 of 5')).toBe(
+      'Waiting for the model before batch 3 of 5: another program on this PC is using it.',
     );
   });
 });

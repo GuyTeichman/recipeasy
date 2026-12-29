@@ -52,7 +52,9 @@ const titled = (busy: BusyOut, here?: string) =>
 /** A tag run in the background names its batch (#584); an older server, or a call, does not. */
 const tagWork = (busy: BusyOut) =>
   typeof busy.batch === 'number' && typeof busy.batches === 'number'
-    ? `suggesting type tags, batch ${busy.batch} of ${busy.batches}`
+    ? busy.batches > 1
+      ? `suggesting type tags, batch ${busy.batch} of ${busy.batches}`
+      : 'suggesting type tags'
     : 'suggesting tags';
 
 /**
@@ -71,17 +73,18 @@ export function busyText(busy: BusyOut, here?: string): string {
 }
 
 /**
- * What a tag run waits for between two batches (#584): "Waiting for the model: it is reading
- * “Invented sponge”, started 2 minutes ago." Nothing to try again: the run goes on by itself.
+ * What a tag run waits for between two batches (#584): "Waiting for the model before batch 3 of 5:
+ * it is reading “Invented sponge”, started 2 minutes ago." `before` names the batch, when there is
+ * one to name. Nothing to try again: the run goes on by itself.
  */
-export function waitingText(busy: BusyOut): string {
+export function waitingText(busy: BusyOut, before = ''): string {
   const what = {
     import_reading: () => `it is reading ${titled(busy)}`,
     tag_suggestions: () => `it is ${tagWork(busy)}`,
     batch_import: () => 'a batch import on this PC is using it',
     other_process: () => 'another program on this PC is using it',
   }[busy.kind]();
-  return `Waiting for the model: ${what}${since(busy)}.`;
+  return `Waiting for the model${before}: ${what}${since(busy)}.`;
 }
 
 /** The import to go to from the refusal: another one being read, never the page's own. */

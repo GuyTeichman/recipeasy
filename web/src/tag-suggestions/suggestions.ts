@@ -13,7 +13,7 @@ import type {
   TagRunOut,
   TagSuggestionEstimate,
 } from '../api/generated/recipeasy.schemas';
-import { busyOf, busyText } from '../readers/busy';
+import { busyOf, busyText, waitingText } from '../readers/busy';
 import { sentence } from '../recipe-form/draft';
 import { plural } from '../text';
 
@@ -175,12 +175,18 @@ export const stopLabel = (run: TagRunOut): string =>
 
 const batchOf = (run: TagRunOut) => `batch ${run.asking ?? run.batches_done + 1} of ${run.batches}`;
 
-/** What a run going on is doing: "Asking about batch 2 of 5… this can take a minute." */
+/**
+ * What a run going on is doing: "Asking about batch 2 of 5… this can take a minute.", or what it
+ * waits for between two batches.
+ */
 export function progressText(run: TagRunOut): string {
   if (run.stop_requested) {
     return run.local
       ? 'Stopping…'
       : `Stopping after ${run.batches === 1 ? 'this batch' : batchOf(run)}: it is paid for, so it is let finish and kept.`;
+  }
+  if (run.waiting !== null) {
+    return waitingText(run.waiting, run.batches === 1 ? '' : ` before ${batchOf(run)}`);
   }
   if (run.state === 'queued') return 'Starting…';
   const what = run.batches === 1 ? plural(run.recipes, 'recipe') : batchOf(run);

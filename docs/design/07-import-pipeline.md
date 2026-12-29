@@ -844,13 +844,15 @@ changes) can be saved as a variant of it rather than as a recipe of its own. The
 - **The page** (`/suggest-tags`, #584): it reads the run and the suggestions waiting when it opens, so leaving or
   reloading it finds the run where it is. It polls `GET .../run` every 2 s only while the run is queued or running,
   and reads the suggestions again as each batch is done. It says the batch asked about ("batch 2 of 5"), what the run
-  waits for ("Waiting for the model: …"), the failures and recipes skipped, and how it ended: done, stopped,
-  interrupted or failed with its reason after so many batches. Its Stop says what it does: "Stop now" on this PC,
+  waits for ("Waiting for the model before batch 3 of 5: …", with no timer then), the failures and recipes skipped,
+  and how it ended: done, stopped, interrupted or failed with its reason after so many batches. Its Stop says what it does: "Stop now" on this PC,
   "Stop after this batch" with Claude. Asking about the rest is a new run from the estimate, which leaves out what
-  waits. The cook's ticks and edits live on the page only (leaving with some warns); each row can be skipped, and
-  Clear all, off while a run goes on (a later batch would still store its own), lets them all go. A recipe `changed`
-  since says so and offers "Ask again", which lets its suggestion go and starts a run of it alone with the reader of
-  the last run.
+  waits; a start reads the estimates again, and a button is off while its price is read again, so no stale price is
+  shown or sent. The cook's ticks and edits live on the page only (leaving with some warns); each row can be skipped
+  (one request, however often it is pressed), and Clear all, off while a run goes on (a later batch would still store
+  its own), lets them all go. A recipe `changed` since says so and offers "Let go, to ask again": it only lets the
+  suggestion go, so the recipe is back in the estimate and asked about again through a priced button. Every paid
+  start goes through one.
 
 <a id="text-draft"></a>**Reading a recipe from plain text** *(decided in #173)*
 
