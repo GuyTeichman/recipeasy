@@ -2535,6 +2535,42 @@ export interface ModelUsageOut {
 }
 
 /**
+ * 'dish': a recipe's or a variant's own photo; 'step': a step's
+ */
+export type OfflinePhotoOutKind = (typeof OfflinePhotoOutKind)[keyof typeof OfflinePhotoOutKind];
+
+export const OfflinePhotoOutKind = {
+  dish: 'dish',
+  step: 'step',
+} as const;
+
+/**
+ * One photo of the library: where to GET it and how large it is.
+ */
+export interface OfflinePhotoOut {
+  /** Where to GET it: the same URL the recipe's views link, versioned by its stored file */
+  url: string;
+  /** The size of the stored file, as the URL serves it */
+  bytes: number;
+  /** 'dish': a recipe's or a variant's own photo; 'step': a step's */
+  kind: OfflinePhotoOutKind;
+  /** The recipe it belongs to; a variant's photo belongs to its base */
+  recipe_id: string;
+  /** When that recipe last changed, to fetch the newest first */
+  recipe_updated_at: string;
+}
+
+/**
+ * Every recipe, variant and step photo of the library; an import's photos are never listed.
+ */
+export interface OfflinePhotosOut {
+  /** The recipe changed last first; within a recipe its own photo, its variants' photos, then its steps' photos in order. A photo whose file is gone is left out */
+  photos: OfflinePhotoOut[];
+  /** The sum of the sizes */
+  total_bytes: number;
+}
+
+/**
  * The current password, and the new one: 12 to 256 characters, not the username.
  */
 export interface PasswordChangeIn {

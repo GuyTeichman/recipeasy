@@ -152,8 +152,12 @@ class StepPhotoOut(BaseModel):
     @classmethod
     def from_domain(cls, recipe_id: str, step_id: str, photo: StepPhoto) -> 'StepPhotoOut':
         """Describe a stored step photo, giving its URL rather than its stored path."""
-        url = f'/api/recipes/{recipe_id}/steps/{step_id}/photos/{photo.id}?v={photo_version(photo.path)}'
-        return cls(id=photo.id, url=url, caption=photo.caption)
+        return cls(id=photo.id, url=step_photo_url(recipe_id, step_id, photo.id, photo.path), caption=photo.caption)
+
+
+def step_photo_url(recipe_id: str, step_id: str, photo_id: str, stored: str) -> str:
+    """Where to GET a step photo stored as `stored`, versioned by that name."""
+    return f'/api/recipes/{recipe_id}/steps/{step_id}/photos/{photo_id}?v={photo_version(stored)}'
 
 
 class StepOut(BaseModel):
