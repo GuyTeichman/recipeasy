@@ -176,6 +176,7 @@ describe('the photo store beside the copy (#412)', () => {
   const photoStore = () => ({
     sync: vi.fn<() => Promise<void>>(async () => undefined),
     clear: vi.fn<() => Promise<void>>(async () => undefined),
+    yieldToCopy: vi.fn<() => Promise<void>>(async () => undefined),
   });
 
   it('is filled after each refresh of the copy', async () => {
@@ -200,7 +201,7 @@ describe('the photo store beside the copy (#412)', () => {
     expect(photos.sync).toHaveBeenCalledTimes(1);
   });
 
-  it('waits while the copy itself ran out of storage: recipes come before photos', async () => {
+  it('gives way while the copy itself ran out of storage: recipes come before photos', async () => {
     const photos = photoStore();
     localStorage.setItem(OFFLINE_STATE_KEY, JSON.stringify(EMPTY_STATE));
     reloadOfflineState();
@@ -216,6 +217,7 @@ describe('the photo store beside the copy (#412)', () => {
     await controller.idle();
     expect(getOfflineState().storageFull).toBe(true);
     expect(photos.sync).not.toHaveBeenCalled();
+    expect(photos.yieldToCopy).toHaveBeenCalledTimes(1);
   });
 
   it('is emptied on signing out', async () => {
@@ -224,6 +226,32 @@ describe('the photo store beside the copy (#412)', () => {
     await controller.idle();
     await controller.clear();
     expect(photos.clear).toHaveBeenCalledTimes(1);
+  });
+
+  it('is emptied on signing out even when emptying the copy fails', async () => {
+    const photos = photoStore();
+    const { cache, controller } = start(EMPTY_STATE, false, photos);
+    await controller.idle();
+    cache.keys = async () => {
+      throw new DOMException('The cache is gone', 'InvalidStateError');
+    };
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await controller.clear();
+    expect(photos.clear).toHaveBeenCalledTimes(1);
+    logged.mockRestore();
+  });
+
+  it('gives way when saving a viewed page runs out of storage', async () => {
+    const photos = photoStore();
+    const fresh = { ...EMPTY_STATE, syncedAt: clock, units: 'metric_weight' as const };
+    const { cache, controller } = start(fresh, true, photos);
+    await controller.idle();
+    // Only the saved list fits.
+    cache.quota = 1;
+    controller.viewed('r1', null);
+    await controller.idle();
+    expect(getOfflineState().storageFull).toBe(true);
+    expect(photos.yieldToCopy).toHaveBeenCalledTimes(1);
   });
 });
 

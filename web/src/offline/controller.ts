@@ -28,7 +28,7 @@ export interface OfflineEnv {
   units: () => DisplayPreference;
   now: () => number;
   /** The photo store, filled after each refresh of the copy, when this device keeps every photo (#412). */
-  photos?: Pick<PhotoStore, 'sync' | 'clear'>;
+  photos?: Pick<PhotoStore, 'sync' | 'clear' | 'yieldToCopy'>;
 }
 
 export interface OfflineController {
@@ -80,13 +80,13 @@ export function createOfflineController(env: OfflineEnv): OfflineController {
   // The photo store takes up where it was once on start, whether or not the copy is fresh enough to skip.
   let photosStarted = false;
   /**
-   * The photo store's fill, after the copy: recipes come before photos, so not while the copy ran
-   * out of storage. Not queued: it touches only its own cache, and a page save must not wait behind
+   * The photo store's fill, after the copy: recipes come before photos, so while the copy ran out
+   * of storage the store stops and says so ('copy-full'). Not queued: it touches only its own cache, and a page save must not wait behind
    * hundreds of photos.
    */
   const fillPhotos = (copyFull: boolean) => {
     photosStarted = true;
-    if (!copyFull) void env.photos?.sync();
+    void (copyFull ? env.photos?.yieldToCopy() : env.photos?.sync());
   };
 
   const refresh = (force: boolean) =>
@@ -125,7 +125,10 @@ export function createOfflineController(env: OfflineEnv): OfflineController {
     run(async () => {
       if (isOffline() || signedOut()) return;
       const { storageFull } = await savePage(await deps(), key);
-      if (storageFull) updateOfflineState((now) => ({ ...now, storageFull: true }));
+      if (storageFull) {
+        updateOfflineState((now) => ({ ...now, storageFull: true }));
+        void env.photos?.yieldToCopy();
+      }
     });
 
   let changeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -156,8 +159,12 @@ export function createOfflineController(env: OfflineEnv): OfflineController {
     clear() {
       clearTimeout(changeTimer);
       run(async () => {
-        await wipe(env.openCache);
-        await env.photos?.clear();
+        // The photos go even if emptying the copy fails: no library data on a signed-out device (#47).
+        try {
+          await wipe(env.openCache);
+        } finally {
+          await env.photos?.clear();
+        }
       });
       return queue;
     },

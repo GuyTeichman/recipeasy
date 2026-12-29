@@ -15,8 +15,8 @@ const OFFLINE_CACHE_PREFIX = 'recipeasy-offline-v';
 export const OFFLINE_CACHE = `${OFFLINE_CACHE_PREFIX}${OFFLINE_CACHE_VERSION}`;
 /**
  * The photos kept on this device when the cook chose to keep them all (#412), apart from the copy:
- * its name does not start with the copy's prefix, so a new version of the copy never drops them, and
- * their bytes never change (each URL names its stored file).
+ * its name does not start with the copy's prefix, so a new version of the copy never drops them
+ * (their URLs name their stored files, so no change to the API's answers touches them).
  */
 export const PHOTO_CACHE = 'recipeasy-photos-v1';
 /** Set on a response answered from the offline copy, so the page knows the server was not reached. */
@@ -45,8 +45,9 @@ export function isOfflinePath(pathname: string): boolean {
 }
 
 /**
- * A recipe's, a variant's or a step's photo at a versioned URL (`?v=<stored name>`), whose bytes
- * never change: the only answers the photo store holds and answers from.
+ * A recipe's, a variant's or a step's photo at a versioned URL (`?v=<stored name>`): the only
+ * answers the photo store holds and answers from. A stored name is random and new with every upload,
+ * so the views link a new URL once a photo is replaced.
  */
 const KEPT_PHOTO_PATH =
   /^\/api\/recipes\/[^/]+\/(photo|variants\/[^/]+\/photo|steps\/[^/]+\/photos\/[^/]+)$/;
@@ -147,8 +148,8 @@ interface ApiDeps extends Deps {
 
 /**
  * The worker's answer to an API path the offline copy may hold. A photo kept in the photo store is
- * answered from it first, even online (#412): its bytes never change, so this saves the transfer, and
- * it is not marked offline, since nothing was asked of the server. Everything else, and a photo not
+ * answered from it first, even online (#412), which saves the transfer: the views link a new URL
+ * whenever a photo is replaced, and the next fill drops the old one. It is not marked offline, since nothing was asked of the server. Everything else, and a photo not
  * kept, is network first.
  */
 export async function answerApi(request: Request, deps: ApiDeps): Promise<Response> {

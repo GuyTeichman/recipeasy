@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OfflinePhotosOut } from '../api/generated/recipeasy.schemas';
 import { FakeCache } from '../test/fakeCache';
-import { getPhotoSetting, reloadPhotoSetting, updatePhotoSetting } from './photoSetting';
+import {
+  followPhotoSettingInOtherTabs,
+  getPhotoSetting,
+  PHOTO_SETTING_KEY,
+  reloadPhotoSetting,
+  updatePhotoSetting,
+} from './photoSetting';
 import { PHOTO_LIST_URL, type WaitReason } from './photos';
 import { createPhotoStore, getPhotoProgress, type PhotoStoreEnv } from './photoStore';
 
@@ -34,7 +40,7 @@ function setup(more: Partial<PhotoStoreEnv> = {}) {
   const fetch = vi.fn<(url: string) => Promise<Response>>(async (url) => {
     asked.push(url);
     if (url === PHOTO_LIST_URL) return new Response(JSON.stringify(LIST));
-    return new Response('x');
+    return new Response('x', { headers: { 'content-type': 'image/jpeg' } });
   });
   const env: PhotoStoreEnv = {
     fetch,
@@ -118,7 +124,7 @@ describe('the photo store', () => {
             ),
           ),
         ]);
-        return new Response('x');
+        return new Response('x', { headers: { 'content-type': 'image/jpeg' } });
       },
     });
     const filling = store.turnOn();
@@ -213,5 +219,109 @@ describe('the photo store', () => {
     await Promise.all([store.sync(), store.sync(), store.sync()]);
     // The first run, then one more for the calls made while it ran.
     expect(asked.filter((url) => url === PHOTO_LIST_URL)).toHaveLength(2);
+  });
+
+  /** A fetch whose photo `held` waits until released (or the request is aborted). */
+  function holding(held: string, asked: string[]) {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const fetch = async (url: string, init?: RequestInit) => {
+      asked.push(url);
+      if (url === PHOTO_LIST_URL) return new Response(JSON.stringify(LIST));
+      if (url === held) {
+        await Promise.race([
+          gate,
+          new Promise((_, reject) =>
+            init?.signal?.addEventListener('abort', () =>
+              reject(new DOMException('', 'AbortError')),
+            ),
+          ),
+        ]);
+      }
+      return new Response('x', { headers: { 'content-type': 'image/jpeg' } });
+    };
+    return { fetch, release: () => release() };
+  }
+
+  it('turned off in another tab, stops and deletes here too, so nothing it was writing comes back', async () => {
+    const asked: string[] = [];
+    const { fetch, release } = holding(S, asked);
+    const { store, cache } = setup({ fetch });
+    const unfollow = followPhotoSettingInOtherTabs(() => void store.changedElsewhere());
+    const filling = store.turnOn();
+    await vi.waitFor(() => expect(asked).toContain(S));
+    // The other tab turns it off (and deletes the store there).
+    const off = JSON.stringify({ format: 1, on: false, paused: false, fullAtBytes: null });
+    localStorage.setItem(PHOTO_SETTING_KEY, off);
+    window.dispatchEvent(new StorageEvent('storage', { key: PHOTO_SETTING_KEY, newValue: off }));
+    await vi.waitFor(() => expect(getPhotoProgress().status).toBe('off'));
+    release();
+    await filling;
+    expect(cache()).toBeNull();
+    expect(getPhotoSetting().on).toBe(false);
+    unfollow();
+  });
+
+  it('gives way when the offline copy runs out of storage, and says why it waits', async () => {
+    const asked: string[] = [];
+    const { fetch } = holding(S, asked);
+    const { store } = setup({ fetch });
+    const filling = store.turnOn();
+    await vi.waitFor(() => expect(asked).toContain(S));
+    await store.yieldToCopy();
+    await filling;
+    expect(getPhotoProgress()).toMatchObject({ status: 'waiting', waiting: 'copy-full', kept: 1 });
+    // Kept on, to fill again once the copy fits.
+    expect(getPhotoSetting().on).toBe(true);
+  });
+
+  it('a Try again during a fill is not undone by what that fill found', async () => {
+    turnOn();
+    const cache = new FakeCache();
+    // The list and R fit; S does not, until the second run reads the list.
+    cache.quota = 2;
+    const asked: string[] = [];
+    const { fetch: held, release } = holding(S, asked);
+    let lists = 0;
+    const fetch = async (url: string, init?: RequestInit) => {
+      if (url === PHOTO_LIST_URL && ++lists === 2) cache.quota = Infinity;
+      return held(url, init);
+    };
+    const { store } = setup({ fetch, openCache: async () => cache.asCache() });
+    const filling = store.sync();
+    await vi.waitFor(() => expect(asked).toContain(S));
+    // The cook presses Try again while the first run is still under way; S then runs out.
+    const retried = store.retry();
+    release();
+    await Promise.all([filling, retried]);
+    expect(getPhotoSetting().fullAtBytes).toBeNull();
+    expect(getPhotoProgress()).toMatchObject({ status: 'done', kept: 2 });
+  });
+
+  it('turned on and off at once, ends off with no store', async () => {
+    const { store, cache } = setup();
+    const on = store.turnOn();
+    const off = store.turnOff();
+    await Promise.all([on, off]);
+    expect(cache()).toBeNull();
+    expect(getPhotoSetting().on).toBe(false);
+    expect(getPhotoProgress().status).toBe('off');
+  });
+
+  it('turned off, deletes the photos even when what they weigh cannot be read', async () => {
+    turnOn();
+    const broken = new FakeCache();
+    broken.entries.set(PHOTO_LIST_URL, new Response('not the list'));
+    const { store, cache } = setup({
+      openCache: async () => broken.asCache(),
+      deleteCache: async () => {
+        broken.entries.clear();
+        return true;
+      },
+    });
+    await expect(store.turnOff()).rejects.toBeInstanceOf(SyntaxError);
+    expect(broken.paths()).toEqual([]);
+    expect(cache()).toBeNull();
+    expect(getPhotoProgress().status).toBe('off');
   });
 });

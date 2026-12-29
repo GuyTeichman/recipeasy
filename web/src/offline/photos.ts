@@ -16,8 +16,11 @@ export const PHOTO_BATCH = 20;
 /** Photo requests in flight at once: enough to hide latency, few enough to leave the server room. */
 export const PHOTO_PARALLEL = 3;
 
-/** Why the caller says not to download now; PR 3's checks (Wi-Fi only, Data Saver, free space). */
-export type WaitReason = 'mobile-data' | 'data-saver' | 'low-storage';
+/**
+ * Why the store waits. The caller's checks say the first three (PR 3: Wi-Fi only, Data Saver, free
+ * space); 'copy-full': the offline copy ran out of storage, and recipes come before photos.
+ */
+export type WaitReason = 'mobile-data' | 'data-saver' | 'low-storage' | 'copy-full';
 
 export interface PhotoCount {
   kept: number;
@@ -133,21 +136,29 @@ async function keepPhoto(deps: PhotoSyncDeps, photo: OfflinePhotoOut): Promise<K
     return deps.signal.aborted ? 'stopped' : 'failed';
   }
   if (deps.signal.aborted) return 'stopped';
-  if (response.status === 401 || response.headers.has(OFFLINE_HEADER) || isGatewayError(response)) {
+  // Signed out, out of reach, or the server failing: stop, and let the next refresh try again.
+  if (response.status === 401 || response.status >= 500 || response.headers.has(OFFLINE_HEADER)) {
     return 'failed';
   }
-  // Deleted since the list was read, or a server error on this one: the next refresh sees.
+  // Deleted since the list was read: the next list leaves it out.
   if (!response.ok) return 'skipped';
+  // Anything but a photo (a proxy's page, a sign-in page) would be answered for good in its place.
+  const type = response.headers.get('content-type') ?? '';
+  if (!type.toLowerCase().startsWith('image/')) return 'failed';
   try {
     await deps.cache.put(photo.url, response);
   } catch (error) {
     if (isQuotaError(error)) return 'full';
-    throw error;
+    // The body broke off as it was written, or the run was aborted under it.
+    return deps.signal.aborted ? 'stopped' : 'failed';
   }
   return 'kept';
 }
 
-/** Download one batch, `parallel` at a time; the first reason to stop ends it once those under way are in. */
+/**
+ * Download one batch, `parallel` at a time. The first reason to stop keeps every worker from taking
+ * another photo; the batch settles only once those under way are done, so nothing writes after it.
+ */
 async function fillBatch(
   deps: PhotoSyncDeps,
   batch: readonly OfflinePhotoOut[],
@@ -161,7 +172,14 @@ async function fillBatch(
       else if (deps.paused()) stop = 'paused';
       if (stop !== null) return;
       const photo = batch[next++]!;
-      const kept = await keepPhoto(deps, photo);
+      let kept: Kept;
+      try {
+        kept = await keepPhoto(deps, photo);
+      } catch (error) {
+        // keepPhoto answers every failure it knows; anything else stops the batch, not the others mid-write.
+        console.error('Offline photos:', error);
+        kept = 'failed';
+      }
       if (kept === 'kept') {
         count.kept += 1;
         count.keptBytes += photo.bytes;
@@ -169,7 +187,7 @@ async function fillBatch(
       } else if (kept !== 'skipped') stop ??= kept;
     }
   };
-  await Promise.all(Array.from({ length: deps.parallel ?? PHOTO_PARALLEL }, worker));
+  await Promise.allSettled(Array.from({ length: deps.parallel ?? PHOTO_PARALLEL }, worker));
   return stop;
 }
 

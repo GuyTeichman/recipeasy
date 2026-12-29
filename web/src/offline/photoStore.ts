@@ -77,6 +77,7 @@ export interface PhotoStoreEnv {
 export interface PhotoStore {
   /** Bring the store in line with the server's list, if the setting is on. Settles once done. */
   sync: () => Promise<void>;
+  /** Turn the setting on and start filling; settles once that fill is done. */
   turnOn: () => Promise<void>;
   /** Stop, delete every kept photo; the bytes that freed. */
   turnOff: () => Promise<number>;
@@ -86,12 +87,31 @@ export interface PhotoStore {
   retry: () => Promise<void>;
   /** Signing out (#47): stop and delete the photos; the setting stays, to fill again after sign-in. */
   clear: () => Promise<void>;
+  /**
+   * The offline copy ran out of storage: recipes come before photos, so the fill stops and waits
+   * ('copy-full') until a refresh of the copy fits again.
+   */
+  yieldToCopy: () => Promise<void>;
+  /** Another tab changed the setting (photoSetting.ts already holds it): turned off there, stop and delete here too. */
+  changedElsewhere: () => Promise<void>;
 }
 
 export function createPhotoStore(env: PhotoStoreEnv): PhotoStore {
   let running: Promise<void> | null = null;
   let again = false;
   let abort = new AbortController();
+  /**
+   * Raised by every choice that resets `fullAtBytes` (turning on or off, Try again, sign-out), so a
+   * fill that started before one never writes its own finding over it.
+   */
+  let generation = 0;
+  /** Turning on and off, one after the other, so a quick off-on-off never ends on a half-deleted store. */
+  let switching: Promise<unknown> = Promise.resolve();
+  const serially = <T>(job: () => Promise<T>): Promise<T> => {
+    const done = switching.then(job);
+    switching = done.catch(() => undefined);
+    return done;
+  };
 
   const fillOnce = async () => {
     const setting = getPhotoSetting();
@@ -101,6 +121,7 @@ export function createPhotoStore(env: PhotoStoreEnv): PhotoStore {
     }
     if (!env.mayFill()) return;
     const { signal } = abort;
+    const started = generation;
     setProgress({ ...progress, status: 'filling', waiting: null });
     let result;
     try {
@@ -121,10 +142,12 @@ export function createPhotoStore(env: PhotoStoreEnv): PhotoStore {
       setProgress({ ...progress, status: 'failed' });
       return;
     }
-    // Turned off or signed out meanwhile: they set the state.
+    // Turned off, signed out or yielded to the copy meanwhile: they set the state.
     if (signal.aborted) return;
     const { outcome, count, fullAtBytes } = result;
-    updatePhotoSetting((now) => (now.fullAtBytes === fullAtBytes ? now : { ...now, fullAtBytes }));
+    if (generation === started && fullAtBytes !== setting.fullAtBytes) {
+      updatePhotoSetting((now) => ({ ...now, fullAtBytes }));
+    }
     setProgress({
       ...count,
       status: outcome.status === 'stopped' ? 'idle' : outcome.status,
@@ -156,20 +179,35 @@ export function createPhotoStore(env: PhotoStoreEnv): PhotoStore {
     abort = new AbortController();
   };
 
-  return {
-    sync,
-    turnOn() {
-      updatePhotoSetting(() => ({ on: true, paused: false, fullAtBytes: null }));
-      setProgress({ ...OFF, status: 'idle' });
-      return sync();
-    },
-    async turnOff() {
-      updatePhotoSetting(() => ({ on: false, paused: false, fullAtBytes: null }));
+  /** Stop and delete the whole store, whatever fails on the way; the bytes it held. */
+  const deleteAll = async () => {
+    generation += 1;
+    try {
       await stop();
-      const { keptBytes } = await keptCount(await env.openCache());
+      return (await keptCount(await env.openCache())).keptBytes;
+    } finally {
       await env.deleteCache();
       setProgress(OFF);
-      return keptBytes;
+    }
+  };
+
+  return {
+    sync,
+    async turnOn() {
+      // Wrapped, so the switch settles once on: the fill it starts may take minutes.
+      const { filled } = await serially(async () => {
+        generation += 1;
+        updatePhotoSetting(() => ({ on: true, paused: false, fullAtBytes: null }));
+        setProgress({ ...OFF, status: 'idle' });
+        return { filled: sync() };
+      });
+      await filled;
+    },
+    turnOff() {
+      return serially(() => {
+        updatePhotoSetting(() => ({ on: false, paused: false, fullAtBytes: null }));
+        return deleteAll();
+      });
     },
     pause() {
       updatePhotoSetting((now) => ({ ...now, paused: true }));
@@ -179,14 +217,34 @@ export function createPhotoStore(env: PhotoStoreEnv): PhotoStore {
       return sync();
     },
     retry() {
+      generation += 1;
       updatePhotoSetting((now) => ({ ...now, fullAtBytes: null }));
       return sync();
     },
     async clear() {
+      generation += 1;
+      try {
+        await stop();
+      } finally {
+        await env.deleteCache();
+        updatePhotoSetting((now) =>
+          now.fullAtBytes === null ? now : { ...now, fullAtBytes: null },
+        );
+        setProgress(firstProgress());
+      }
+    },
+    async yieldToCopy() {
+      if (!getPhotoSetting().on) return;
       await stop();
-      await env.deleteCache();
-      updatePhotoSetting((now) => (now.fullAtBytes === null ? now : { ...now, fullAtBytes: null }));
-      setProgress(firstProgress());
+      setProgress({ ...progress, status: 'waiting', waiting: 'copy-full' });
+    },
+    async changedElsewhere() {
+      if (getPhotoSetting().on) {
+        if (progress.status === 'off') setProgress({ ...OFF, status: 'idle' });
+        return;
+      }
+      // That tab deletes the store; this one stops and deletes too, so nothing it was writing comes back.
+      await serially(() => deleteAll().then(() => undefined));
     },
   };
 }

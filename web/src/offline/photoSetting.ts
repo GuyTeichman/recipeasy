@@ -84,3 +84,18 @@ export function reloadPhotoSetting() {
   current = load();
   for (const listener of listeners) listener();
 }
+
+/**
+ * Follow the setting as this app's other tabs and windows change it (they share localStorage):
+ * this tab's copy is read again, then `changed` is told, so a store turned off there stops here.
+ */
+export function followPhotoSettingInOtherTabs(changed: () => void): () => void {
+  const listener = (event: StorageEvent) => {
+    // A null key: the other tab cleared all of storage.
+    if (event.key !== PHOTO_SETTING_KEY && event.key !== null) return;
+    reloadPhotoSetting();
+    changed();
+  };
+  window.addEventListener('storage', listener);
+  return () => window.removeEventListener('storage', listener);
+}

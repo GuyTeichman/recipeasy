@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  followPhotoSettingInOtherTabs,
   getPhotoSetting,
   parsePhotoSetting,
   PHOTO_SETTING_KEY,
@@ -50,5 +51,21 @@ describe('the stored setting', () => {
     });
     reloadPhotoSetting();
     expect(getPhotoSetting().on).toBe(true);
+  });
+});
+
+describe('another tab', () => {
+  it("changing the setting reaches this tab, and only that key's changes do", () => {
+    const changed = vi.fn<() => void>();
+    const unfollow = followPhotoSettingInOtherTabs(changed);
+    const on = JSON.stringify({ format: 1, on: true, paused: true, fullAtBytes: null });
+    // What the other tab wrote, then the event this tab gets for it.
+    localStorage.setItem(PHOTO_SETTING_KEY, on);
+    window.dispatchEvent(new StorageEvent('storage', { key: 'recipeasy.other', newValue: '1' }));
+    expect(changed).not.toHaveBeenCalled();
+    window.dispatchEvent(new StorageEvent('storage', { key: PHOTO_SETTING_KEY, newValue: on }));
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(getPhotoSetting()).toEqual({ on: true, paused: true, fullAtBytes: null });
+    unfollow();
   });
 });

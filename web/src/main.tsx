@@ -11,6 +11,7 @@ import './index.css';
 import { askToBeClaimed } from './offline/claim';
 import { askServer, observeFetch, watchReachability } from './offline/connection';
 import { mayFill, noteChanged, refreshOfflineNow, startOffline } from './offline/controller';
+import { followPhotoSettingInOtherTabs } from './offline/photoSetting';
 import { startPhotoStore } from './offline/photoStore';
 import { OFFLINE_CACHE, PHOTO_CACHE } from './offline/swFetch';
 import { reloadWhenSafe } from './offline/update';
@@ -46,6 +47,8 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator && 'caches' in window) 
     // Always for now; Wi-Fi only, Data Saver and the free-space margin come with the setting's row.
     mayDownload: () => null,
   });
+  // Turned off in another tab: stop here too, so this tab does not fill what that one deleted.
+  followPhotoSettingInOtherTabs(() => void photos.changedElsewhere());
   startOffline({
     fetch: (url, init) => fetch(url, init),
     openCache: () => caches.open(OFFLINE_CACHE),

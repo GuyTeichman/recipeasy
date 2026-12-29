@@ -34,6 +34,10 @@ const TOTAL = 1050;
 // Dish photos first, the recipe changed last first (r2: its own, then its variant's), then step photos likewise.
 const FILL_ORDER = [C, D, A, E, B];
 
+/** A photo as the server sends it. */
+const image = (body: BodyInit = 'x') =>
+  new Response(body, { headers: { 'content-type': 'image/jpeg' } });
+
 const listOf = (photos: OfflinePhotoOut[]): OfflinePhotosOut => ({
   photos,
   total_bytes: photos.reduce((sum, p) => sum + p.bytes, 0),
@@ -60,7 +64,7 @@ function setup({ list = listOf(LIBRARY), etag = '"t1"', answer, listAnswer }: Se
       return new Response(JSON.stringify(list), { headers: { ETag: etag } });
     }
     if (answer) return answer(url);
-    return new Response(new Uint8Array(sizes.get(url) ?? 1));
+    return image(new Uint8Array(sizes.get(url) ?? 1));
   });
   const counts: PhotoCount[] = [];
   const deps = (more: Partial<PhotoSyncDeps> = {}): PhotoSyncDeps => ({
@@ -151,8 +155,7 @@ describe('syncPhotos', () => {
 
   it('skips a photo deleted since the list was read, and keeps the rest', async () => {
     const { cache, deps } = setup({
-      answer: (url) =>
-        url === C ? new Response('{}', { status: 404 }) : new Response(new Uint8Array(1)),
+      answer: (url) => (url === C ? new Response('{}', { status: 404 }) : image()),
     });
     const result = await syncPhotos(deps());
     expect(result.outcome).toEqual({ status: 'done' });
@@ -161,10 +164,47 @@ describe('syncPhotos', () => {
     expect(result.count).toEqual({ kept: 4, total: 5, keptBytes: 750, totalBytes: TOTAL });
   });
 
-  it('stops when the server goes out of reach mid-way, keeping what it had', async () => {
+  it('stops on a server error on a photo, keeping what it had', async () => {
+    const { cache, deps, photosAsked } = setup({
+      answer: (url) => (url === A ? new Response('oops', { status: 500 }) : image()),
+    });
+    const result = await syncPhotos(deps({ parallel: 1 }));
+    expect(result.outcome).toEqual({ status: 'failed' });
+    expect(photosAsked()).toEqual([C, D, A]);
+    expect(cache.paths()).toEqual([C, D, PHOTO_LIST_URL].sort());
+  });
+
+  it("never keeps an answer that is not a photo (a proxy's or a sign-in page), and stops", async () => {
     const { cache, deps, photosAsked } = setup({
       answer: (url) =>
-        url === A ? Promise.reject(new TypeError('Failed to fetch')) : new Response('x'),
+        url === A
+          ? new Response('<html>Sign in</html>', { headers: { 'content-type': 'text/html' } })
+          : image(),
+    });
+    const result = await syncPhotos(deps({ parallel: 1 }));
+    expect(result.outcome).toEqual({ status: 'failed' });
+    expect(photosAsked()).toEqual([C, D, A]);
+    expect(cache.paths()).toEqual([C, D, PHOTO_LIST_URL].sort());
+  });
+
+  it('stops when a photo breaks off mid-body, letting those under way finish first', async () => {
+    const broken = new ReadableStream({
+      start: (controller) => controller.error(new TypeError('Connection reset')),
+    });
+    const { cache, deps, photosAsked } = setup({
+      answer: (url) => (url === A ? image(broken) : image()),
+    });
+    // C, D and A go out side by side; A's body fails as it is written.
+    const result = await syncPhotos(deps());
+    expect(result.outcome).toEqual({ status: 'failed' });
+    expect(photosAsked()).toEqual([C, D, A]);
+    expect(cache.paths()).toEqual([C, D, PHOTO_LIST_URL].sort());
+    expect(result.count).toEqual({ kept: 2, total: 5, keptBytes: 350, totalBytes: TOTAL });
+  });
+
+  it('stops when the server goes out of reach mid-way, keeping what it had', async () => {
+    const { cache, deps, photosAsked } = setup({
+      answer: (url) => (url === A ? Promise.reject(new TypeError('Failed to fetch')) : image()),
     });
     const result = await syncPhotos(deps({ parallel: 1 }));
     expect(result.outcome).toEqual({ status: 'failed' });
@@ -242,7 +282,7 @@ describe('syncPhotos', () => {
     let pause = false;
     const answer = async () => {
       pause = true;
-      return new Response('x');
+      return image();
     };
     const paused = setup({ answer });
     const result = await syncPhotos(paused.deps({ paused: () => pause, parallel: 1 }));
@@ -256,7 +296,7 @@ describe('syncPhotos', () => {
     const { cache, deps, photosAsked } = setup({
       answer: (url) => {
         if (url === D) controller.abort();
-        return new Response('x');
+        return image();
       },
     });
     const result = await syncPhotos(deps({ signal: controller.signal, parallel: 1 }));
@@ -278,7 +318,7 @@ describe('syncPhotos', () => {
         most = Math.max(most, inFlight);
         await new Promise((resolve) => setTimeout(resolve, 2));
         inFlight -= 1;
-        return new Response('x');
+        return image();
       },
     });
     await syncPhotos(deps());
