@@ -532,3 +532,36 @@ def test_flags_that_fail_a_tag_only_together_are_named_together():
     assert derive([stock], kitniyot=True).tags['kosher'] == TagValue(
         'yes', check=(CheckedIngredient('s', 'Test stock', ('meat', 'dairy')),)
     )
+
+
+def test_two_ingredients_whose_depends_fail_kosher_only_together_are_both_named():
+    # Invented: a stock whose meat depends on the brand, a sauce whose fish does. Either alone keeps it kosher; meat
+    # with fish does not, so the yes rests on both products.
+    stock = depending('s', 'Test stock', 'meat', 'animal_derived')
+    sauce = depending('f', 'Test sauce', 'fish', 'animal_derived')
+    assert derive([stock, sauce], kitniyot=True).tags['kosher'] == TagValue(
+        'yes', check=(CheckedIngredient('s', 'Test stock', ('meat',)), CheckedIngredient('f', 'Test sauce', ('fish',)))
+    )
+
+
+def test_meat_in_one_ingredient_and_milk_in_another_are_both_named_for_kosher():
+    stock = depending('s', 'Test stock', 'meat', 'animal_derived')
+    derived = derive([stock, depending(*DARK)], kitniyot=True)
+    assert derived.tags['kosher'] == TagValue(
+        'yes', check=(CheckedIngredient('s', 'Test stock', ('meat',)), CHECK_DC_DAIRY)
+    )
+    # Kosher for Passover reads the same pairs, and the chocolate's kitniyot alone.
+    assert derived.tags['kosher_for_passover'] == TagValue(
+        'yes',
+        check=(
+            CheckedIngredient('s', 'Test stock', ('meat',)),
+            CheckedIngredient('dc', 'Dark chocolate', ('dairy', 'kitniyot')),
+        ),
+    )
+
+
+def test_only_the_ingredient_that_matters_is_named_for_kosher():
+    # Chicken is meat for certain; the chocolate's milk would break kosher beside it, the vinegar's grain would not.
+    vinegar = depending('v', 'White vinegar', 'chametz')
+    derived = derive([clean('meat', 'animal_derived'), depending(*DARK), vinegar], kitniyot=True)
+    assert derived.tags['kosher'] == TagValue('yes', check=(CHECK_DC_DAIRY,))

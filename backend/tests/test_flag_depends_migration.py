@@ -8,10 +8,12 @@ plan's first tier, white vinegar and the stocks), not read from the migration's 
 import io
 import json
 import shutil
+import sqlite3
 import uuid
 import zipfile
 from dataclasses import replace
 
+import pytest
 from fastapi.testclient import TestClient
 
 from recipeasy import db
@@ -163,3 +165,22 @@ def _with_schema(data: bytes, schema_version: int) -> bytes:
         for name, body in files.items():
             archive.writestr(name, body)
     return buffer.getvalue()
+
+
+def test_the_rebuilt_flag_table_keeps_its_keys_and_is_strict_without_rowid(conn):
+    foreign = sorted(
+        (row['from'], row['table'], row['to'], row['on_delete'])
+        for row in conn.execute('PRAGMA foreign_key_list(ingredient_flag)')
+    )
+    assert foreign == [('flag', 'flag', 'key', 'NO ACTION'), ('ingredient_id', 'ingredient', 'id', 'CASCADE')]
+    primary = sorted(
+        (row['pk'], row['name']) for row in conn.execute('PRAGMA table_info(ingredient_flag)') if row['pk']
+    )
+    assert primary == [(1, 'ingredient_id'), (2, 'flag')]
+    listed = conn.execute("SELECT strict, wr FROM pragma_table_list WHERE name = 'ingredient_flag'").fetchone()
+    assert (listed['strict'], listed['wr']) == (1, 1)
+    # And the value is checked: a fourth value is refused.
+    with pytest.raises(sqlite3.IntegrityError, match='CHECK'):
+        conn.execute(
+            "UPDATE ingredient_flag SET value = 'maybe' WHERE ingredient_id = ? AND flag = 'dairy'", (DARK_CHOCOLATE,)
+        )

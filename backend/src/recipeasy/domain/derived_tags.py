@@ -251,14 +251,22 @@ def _check(
 ) -> tuple[CheckedIngredient, ...]:
     """The ingredients whose depends flags would fail the rule, were they yes, with those flags: what a yes rests on.
 
-    Kosher reads dairy, but milk fails it only beside meat, so milk in the chocolate of a parve cake needs no check.
-    Flags that fail it only together (meat and dairy in one product) are all named.
+    A flag is named when it fails the rule alone, or together with another depends flag (its own ingredient's or
+    another's) that does not fail it alone: kosher fails on meat with dairy or fish, so a stock whose meat depends on
+    the brand and chocolate whose milk does are both named. Kosher reads dairy, but milk fails it only beside meat, so
+    milk in the chocolate of a parve cake needs no check. Every fail rule fails on one flag or a pair, so pairs suffice.
     """
+    candidates = _checked(ingredients, rule.definition.reads)
+    pool = {key for found in candidates for key in found.flags} - set(yes)
+
+    def matters(key: str) -> bool:
+        if rule.fails({*yes, key}):
+            return True
+        return any(rule.fails({*yes, key, other}) and not rule.fails({*yes, other}) for other in pool - {key})
+
     checked: list[CheckedIngredient] = []
-    for found in _checked(ingredients, rule.definition.reads):
-        failing = tuple(key for key in found.flags if rule.fails({*yes, key}))
-        if not failing and rule.fails({*yes, *found.flags}):
-            failing = found.flags
+    for found in candidates:
+        failing = tuple(key for key in found.flags if matters(key))
         if failing:
             checked.append(replace(found, flags=failing))
     return tuple(checked)
