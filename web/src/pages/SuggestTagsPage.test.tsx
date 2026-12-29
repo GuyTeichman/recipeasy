@@ -98,9 +98,10 @@ describe('suggest type tags', () => {
   it('says what is sent and its cost, and sends nothing before the button', async () => {
     const calls = serve();
     renderApp('/suggest-tags');
-    await screen.findByText(
-      /3 recipes have no type tag\. Sends their titles and the names of their ingredients/,
-    );
+    await screen.findByText('3 recipes have no type tag.');
+    expect(
+      screen.getByText(/^Sends their titles and the names of their ingredients/),
+    ).toBeInTheDocument();
     expect(screen.getByText('About $0.03. This month: $1.50 of $20.00.')).toBeInTheDocument();
     expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
   });
@@ -586,6 +587,35 @@ describe('choosing who suggests (#442)', () => {
     monthly_cap_usd: null,
   };
 
+  it('offers a button for each reader, as the import review does (#577)', async () => {
+    const calls = serve(
+      {},
+      {
+        'GET /api/readers': () => [200, { readers: [claude, local], installed: [] }],
+        'GET /api/tag-suggestions/estimate': (_body, query) => [
+          200,
+          query.get('reader') === 'ollama' ? LOCAL_ESTIMATE : ESTIMATE,
+        ],
+      },
+    );
+    renderApp('/suggest-tags');
+    // Both at once, each saying where the recipes go and what it costs: nothing to choose first.
+    expect(await screen.findByRole('button', { name: 'Suggest tags with Claude' })).toBeEnabled();
+    const here = await screen.findByRole('button', { name: 'Suggest tags with the local model' });
+    expect(here).toBeEnabled();
+    expect(screen.getByText(/to Anthropic for invented-model to read/)).toBeInTheDocument();
+    expect(screen.getByText(/Runs on this PC \(gemma\)/)).toBeInTheDocument();
+    expect(screen.getByText('About $0.03. This month: $1.50 of $20.00.')).toBeInTheDocument();
+    expect(screen.queryByRole('radio')).toBeNull();
+
+    fireEvent.click(here);
+    await row('Invented toast');
+    expect(posts(calls, '/api/tag-suggestions')).toEqual([
+      { recipe_ids: ['curd', 'mystery'], reader: 'ollama' },
+      { recipe_ids: ['toast'], reader: 'ollama' },
+    ]);
+  });
+
   it('goes on with the local model when Claude fails and the cook says so, asking about nothing twice', async () => {
     const calls = serve(
       {},
@@ -619,7 +649,7 @@ describe('choosing who suggests (#442)', () => {
     expect(alert).toHaveTextContent('The model on this PC can do it instead, for free.');
     expect(posts(calls, '/api/tag-suggestions')).toHaveLength(2); // nothing went to the other by itself
 
-    fireEvent.click(screen.getByRole('radio', { name: /^A model on this PC/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Use another model' }));
     fireEvent.click(
       await screen.findByRole('button', { name: 'Suggest tags with the local model' }),
     );
@@ -633,11 +663,11 @@ describe('choosing who suggests (#442)', () => {
   });
 
   it.each([
-    ['ollama', 'anthropic', 'the local model', /Nothing leaves this PC|on this PC/],
-    ['anthropic', 'ollama', 'Claude', /to Anthropic for/],
+    ['ollama', 'anthropic', 'the local model'],
+    ['anthropic', 'ollama', 'Claude'],
   ])(
-    'asks %s as the page says, though the default becomes %s on the way',
-    async (shown, later, name, says) => {
+    'asks %s as its button says, though the default becomes %s on the way',
+    async (shown, later, name) => {
       let now = shown;
       let fail = true;
       const calls = serve(
@@ -661,13 +691,9 @@ describe('choosing who suggests (#442)', () => {
       );
       renderApp('/suggest-tags');
       const button = await screen.findByRole('button', { name: `Suggest tags with ${name}` });
-      expect(screen.getByText(/no type tag\./)).toHaveTextContent(says);
-      const radio = shown === 'ollama' ? /^A model on this PC/ : /^Claude/;
-      expect(screen.getByRole('radio', { name: radio })).toBeChecked();
       fireEvent.click(button);
       const rest = await screen.findByRole('button', { name: 'Ask about the 1 left' });
       await settled();
-      expect(screen.getByRole('radio', { name: radio })).toBeChecked();
       fail = false;
       fireEvent.click(rest);
       await row('Invented toast');
@@ -696,7 +722,7 @@ describe('choosing who suggests (#442)', () => {
     expect(
       await screen.findByRole('button', { name: 'Suggest tags with the local model' }),
     ).toBeEnabled();
-    expect(await screen.findByRole('radio', { name: 'A model on this PC gemma' })).toBeChecked();
+    expect(screen.getByText(/^Runs on this PC \(gemma\)/)).toBeInTheDocument();
     expect(screen.queryByText(/llava/)).toBeNull();
   });
 
@@ -712,7 +738,10 @@ describe('choosing who suggests (#442)', () => {
       },
     );
     renderApp('/suggest-tags');
-    await screen.findByText('Not usable now: No credentials for Claude.');
-    expect(await screen.findByRole('button', { name: 'Suggest tags with Claude' })).toBeDisabled();
+    await screen.findByText('Claude cannot be used now: No credentials for Claude.');
+    expect(
+      await screen.findByRole('button', { name: 'Suggest tags with the local model' }),
+    ).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Suggest tags with Claude' })).toBeNull();
   });
 });

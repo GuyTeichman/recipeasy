@@ -27,7 +27,6 @@ import type {
 import { costText } from '../import-review/extract';
 import { sentence } from '../recipe-form/draft';
 import { Elapsed } from '../readers/Elapsed';
-import { ReaderChoice } from '../readers/ReaderChoice';
 import {
   ANOTHER_MAY_DO,
   forWork,
@@ -84,16 +83,21 @@ const focusLost = () => {
 export function SuggestTagsPage() {
   const queryClient = useQueryClient();
   const readers = useReaders();
-  /** The reader the cook chose here, or began a run with; null for the default. */
+  /** The reader the last run began with: what is left of it is asked of that one unless the cook says otherwise. */
   const [provider, setProvider] = useState<Reader['provider'] | null>(null);
-  const offered = (readers.data?.readers ?? []).map((each) => forWork(each, 'text'));
-  // Never from the cache: a cost and a list of recipes from an earlier visit would mislead.
-  const estimate = useEstimateTagSuggestions(provider === null ? undefined : { reader: provider }, {
-    query: { gcTime: 0 },
-  });
-  // The one the page's words are about, whatever the default has become since the list was read.
-  const shown = provider ?? estimate.data?.provider ?? offered[0]?.provider ?? null;
-  const reader = offered.find((each) => each.provider === shown);
+  const listed = (readers.data?.readers ?? []).map((each) => forWork(each, 'text'));
+  // Never from the cache: a cost and a list of recipes from an earlier visit would mislead. The
+  // default reader's: how many recipes there are, and whether any model is set up at all.
+  const estimate = useEstimateTagSuggestions(undefined, { query: { gcTime: 0 } });
+  // Each reader with a button of its own, as on the import review (#577); the default alone while
+  // the list is not there.
+  const offered: Reader[] =
+    listed.length > 0
+      ? listed
+      : estimate.data?.provider
+        ? [fromEstimate(estimate.data as TagSuggestionEstimate & { provider: Reader['provider'] })]
+        : [];
+  const reader = offered.find((each) => each.provider === provider);
   const tagList = useListTags();
   const tags = Array.isArray(tagList.data) ? tagList.data : NO_TAGS;
 
@@ -260,20 +264,6 @@ export function SuggestTagsPage() {
         A model suggests type tags you already have. Only what you tick is added.
       </p>
 
-      {asking === null && offered.length > 1 && reader !== undefined && (
-        <ReaderChoice
-          legend="Suggest with"
-          readers={offered}
-          chosen={reader.provider}
-          disabled={adding}
-          onChoose={(next) => {
-            // What is left is asked about anew, at the other reader's cost; the rows stay.
-            setProvider(next);
-            setLeft(null);
-            setFailures([]);
-          }}
-        />
-      )}
       {left === null ? (
         <Start
           estimate={
@@ -282,8 +272,9 @@ export function SuggestTagsPage() {
               batches: besides(estimate.data.batches, rows),
             }
           }
-          reviewing={rows.length > 0}
-          problem={reader?.problem ?? null}
+          readers={offered}
+          reviewed={rows}
+          disabled={adding}
           failed={estimate.isError || tagList.isError}
           ready={tagList.isSuccess}
           onStart={(batches, who) => void ask(batches, who)}
@@ -302,7 +293,17 @@ export function SuggestTagsPage() {
             setStopping(true);
             focusProgress();
           }}
-          onAsk={() => shown !== null && void ask(left, shown)}
+          onAsk={() => provider !== null && void ask(left, provider)}
+          onAnother={
+            offered.some((each) => each.provider !== provider && each.problem === null)
+              ? () => {
+                  // What is left is asked about anew, at the other reader's cost; the rows stay.
+                  setLeft(null);
+                  setFailures([]);
+                  setFocus({ on: () => [] });
+                }
+              : null
+          }
         />
       )}
 
@@ -389,23 +390,37 @@ export function SuggestTagsPage() {
   );
 }
 
-/** Before a run: what it would send, to whom, and its likely cost; or why there is nothing to ask. */
+/** The default reader as the estimate names it, for while the list of readers is not there. */
+function fromEstimate(estimate: TagSuggestionEstimate & { provider: Reader['provider'] }): Reader {
+  return {
+    provider: estimate.provider,
+    model: estimate.model ?? '',
+    text_model: null,
+    local: estimate.local === true,
+    problem: null,
+    picture_problem: null,
+    note: null,
+  };
+}
+
+/** Before a run: what it would send, and a button for each reader, saying to whom and at what cost; or why there is nothing to ask. */
 function Start({
   estimate,
-  reviewing,
-  problem,
+  readers,
+  reviewed,
+  disabled,
   failed,
   ready,
   onStart,
 }: {
+  /** The default reader's, without the recipes listed for review already. */
   estimate: TagSuggestionEstimate | undefined;
-  /** Whether some recipes are listed for review already, and so not among the estimate's. */
-  reviewing: boolean;
-  /** Why the chosen reader cannot be used now. */
-  problem: string | null;
+  readers: readonly Reader[];
+  /** The recipes listed for review already, and so not asked about again. */
+  reviewed: readonly Row[];
+  disabled: boolean;
   failed: boolean;
   ready: boolean;
-  /** With the reader the words above the button name. */
   onStart: (batches: readonly TagBatchOut[], who: Reader['provider']) => void;
 }) {
   if (failed) {
@@ -413,7 +428,7 @@ function Start({
   }
   if (estimate === undefined || !ready) return <p role="status">Loading…</p>;
   const recipes = recipesIn(estimate.batches);
-  if (recipes === 0 && reviewing) return null;
+  if (recipes === 0 && reviewed.length > 0) return null;
   if (recipes === 0) return <p>Every recipe has a type tag: there is nothing to suggest.</p>;
   const untagged = `${plural(recipes, 'recipe has', 'recipes have')} no type tag.`;
   if (estimate.type_tags === 0) {
@@ -423,8 +438,7 @@ function Start({
       </p>
     );
   }
-  const who = estimate.provider;
-  if (who === null) {
+  if (estimate.provider === null || readers.length === 0) {
     return (
       <p>
         {untagged} No model is set up to suggest any: set RECIPEASY_EXTRACT_PROVIDER, or tag them
@@ -432,13 +446,73 @@ function Start({
       </p>
     );
   }
-  const cost = costText(estimate);
   return (
     <div className="model-reading">
-      <p>
-        {untagged} {sentText(estimate)}
-      </p>
+      <p>{untagged}</p>
+      {readers.map((reader) => (
+        <ReaderOffer
+          key={reader.provider}
+          reader={reader}
+          known={estimate.provider === reader.provider ? estimate : undefined}
+          reviewed={reviewed}
+          disabled={disabled}
+          onStart={(batches) => onStart(batches, reader.provider)}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** One reader's button, with what it sends, where, and its likely cost: the import review's row (#577). */
+function ReaderOffer({
+  reader,
+  known,
+  reviewed,
+  disabled,
+  onStart,
+}: {
+  reader: Reader;
+  /** What the page read for the default reader, if this is it: shown until this one's own is read. */
+  known: TagSuggestionEstimate | undefined;
+  reviewed: readonly Row[];
+  disabled: boolean;
+  onStart: (batches: readonly TagBatchOut[]) => void;
+}) {
+  const usable = reader.problem === null;
+  // This reader's own, never the default of the moment's: what its button sends is what it says.
+  const own = useEstimateTagSuggestions(
+    { reader: reader.provider },
+    { query: { enabled: usable, gcTime: 0 } },
+  );
+  if (!usable) {
+    return (
+      <div className="reader-row">
+        <p className="muted">
+          {reader.local ? 'The model on this PC' : 'Claude'} cannot be used now: {reader.problem}.
+        </p>
+      </div>
+    );
+  }
+  const found = own.data ?? known;
+  if (found === undefined) {
+    return (
+      <div className="reader-row">
+        {own.isError ? (
+          <LoadError what={`what ${readerName(reader)} would be sent`} />
+        ) : (
+          <p role="status">Loading…</p>
+        )}
+      </div>
+    );
+  }
+  const estimate = { ...found, batches: besides(found.batches, reviewed) };
+  if (recipesIn(estimate.batches) === 0) return null;
+  const cost = costText(estimate);
+  return (
+    <div className="reader-row">
+      <p>{sentText(estimate)}</p>
       {cost !== '' && <p>{cost}</p>}
+      {reader.note !== null && <p className="muted">{reader.note}.</p>}
       {estimate.over_cap && (
         <p className="notice notice-error">
           This month&rsquo;s cap has no room for it: a call is only made if the most it could cost
@@ -448,10 +522,10 @@ function Start({
       <button
         className="button"
         type="button"
-        disabled={estimate.over_cap || problem !== null}
-        onClick={() => onStart(estimate.batches, who)}
+        disabled={disabled || estimate.over_cap}
+        onClick={() => onStart(estimate.batches)}
       >
-        Suggest tags with {readerName({ local: estimate.local === true })}
+        Suggest tags with {readerName(reader)}
       </button>
     </div>
   );
@@ -468,6 +542,7 @@ function Progress({
   status,
   onStop,
   onAsk,
+  onAnother,
 }: {
   asking: TagBatchOut | null;
   local: boolean;
@@ -479,6 +554,8 @@ function Progress({
   status: RefObject<HTMLParagraphElement | null>;
   onStop: () => void;
   onAsk: () => void;
+  /** Back to every reader's button, for what is left; null when there is no other to use. */
+  onAnother: (() => void) | null;
 }) {
   const waiting = recipesIn(left);
   const notes: ReactNode[] = failures.map((failure) => (
@@ -525,7 +602,12 @@ function Progress({
               </p>
               <button className="button" type="button" onClick={onAsk}>
                 Ask about the {waiting} left
-              </button>
+              </button>{' '}
+              {onAnother !== null && (
+                <button className="button quiet" type="button" onClick={onAnother}>
+                  Use another model
+                </button>
+              )}
             </>
           )}
     </div>
