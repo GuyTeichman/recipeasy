@@ -153,9 +153,14 @@ describe('syncPhotos', () => {
     expect(cache.paths()).toEqual([gone]);
   });
 
-  it('skips a photo deleted since the list was read, and keeps the rest', async () => {
+  it.each([
+    ['deleted since the list was read', 404],
+    ['gone', 410],
+    // One photo the server cannot read must not block all the rest.
+    ['failing on the server', 500],
+  ])('skips a photo %s (%i), and keeps the rest', async (_, status) => {
     const { cache, deps } = setup({
-      answer: (url) => (url === C ? new Response('{}', { status: 404 }) : image()),
+      answer: (url) => (url === C ? new Response('{}', { status }) : image()),
     });
     const result = await syncPhotos(deps());
     expect(result.outcome).toEqual({ status: 'done' });
@@ -164,9 +169,16 @@ describe('syncPhotos', () => {
     expect(result.count).toEqual({ kept: 4, total: 5, keptBytes: 750, totalBytes: TOTAL });
   });
 
-  it('stops on a server error on a photo, keeping what it had', async () => {
+  it.each([
+    ['nobody is signed in', 401, 'application/json'],
+    ['refused', 403, 'application/json'],
+    ['asked to slow down', 429, 'application/json'],
+    ['a proxy says the server is down', 502, 'text/plain'],
+    ['a proxy times out', 504, 'text/html'],
+  ])('stops when %s (%i), keeping what it had', async (_, status, type) => {
     const { cache, deps, photosAsked } = setup({
-      answer: (url) => (url === A ? new Response('oops', { status: 500 }) : image()),
+      answer: (url) =>
+        url === A ? new Response('no', { status, headers: { 'content-type': type } }) : image(),
     });
     const result = await syncPhotos(deps({ parallel: 1 }));
     expect(result.outcome).toEqual({ status: 'failed' });
@@ -187,15 +199,38 @@ describe('syncPhotos', () => {
     expect(cache.paths()).toEqual([C, D, PHOTO_LIST_URL].sort());
   });
 
-  it('stops when a photo breaks off mid-body, letting those under way finish first', async () => {
+  it('stops when a photo breaks off mid-body, but settles only once those under way are in', async () => {
     const broken = new ReadableStream({
       start: (controller) => controller.error(new TypeError('Connection reset')),
     });
+    let releaseD: () => void = () => undefined;
+    const dHeld = new Promise<void>((resolve) => (releaseD = resolve));
+    let aDone: () => void = () => undefined;
+    const aFailed = new Promise<void>((resolve) => (aDone = resolve));
     const { cache, deps, photosAsked } = setup({
-      answer: (url) => (url === A ? image(broken) : image()),
+      answer: async (url) => {
+        if (url === A) {
+          // A's body fails as it is written, a moment after its answer.
+          setTimeout(aDone, 5);
+          return image(broken);
+        }
+        if (url === D) await dHeld;
+        return image();
+      },
     });
-    // C, D and A go out side by side; A's body fails as it is written.
-    const result = await syncPhotos(deps());
+    // C, D and A go out side by side.
+    let settled = false;
+    const run = syncPhotos(deps()).then((result) => {
+      settled = true;
+      return result;
+    });
+    await aFailed;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(photosAsked()).toEqual([C, D, A]);
+    // A has failed; D is still under way, so the run has not ended.
+    expect(settled).toBe(false);
+    releaseD();
+    const result = await run;
     expect(result.outcome).toEqual({ status: 'failed' });
     expect(photosAsked()).toEqual([C, D, A]);
     expect(cache.paths()).toEqual([C, D, PHOTO_LIST_URL].sort());

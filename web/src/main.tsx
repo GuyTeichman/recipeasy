@@ -48,7 +48,9 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator && 'caches' in window) 
     mayDownload: () => null,
   });
   // Turned off in another tab: stop here too, so this tab does not fill what that one deleted.
-  followPhotoSettingInOtherTabs(() => void photos.changedElsewhere());
+  followPhotoSettingInOtherTabs(() => {
+    photos.changedElsewhere().catch((error: unknown) => console.error('Offline photos:', error));
+  });
   startOffline({
     fetch: (url, init) => fetch(url, init),
     openCache: () => caches.open(OFFLINE_CACHE),

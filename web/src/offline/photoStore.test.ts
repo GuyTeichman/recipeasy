@@ -9,7 +9,12 @@ import {
   updatePhotoSetting,
 } from './photoSetting';
 import { PHOTO_LIST_URL, type WaitReason } from './photos';
-import { createPhotoStore, getPhotoProgress, type PhotoStoreEnv } from './photoStore';
+import {
+  createPhotoStore,
+  getPhotoProgress,
+  type PhotoStore,
+  type PhotoStoreEnv,
+} from './photoStore';
 
 // An invented library of two dish photos, 300 + 200 bytes.
 const R = '/api/recipes/r1/photo?v=a.jpg';
@@ -323,5 +328,61 @@ describe('the photo store', () => {
     expect(broken.paths()).toEqual([]);
     expect(cache()).toBeNull();
     expect(getPhotoProgress().status).toBe('off');
+  });
+
+  it('deletes a store left behind while the setting is off (a tab closed mid-way through turning off)', async () => {
+    const { store, env, cache } = setup();
+    const left = await env.openCache();
+    await left.put(R, new Response('x', { headers: { 'content-type': 'image/jpeg' } }));
+    await store.sync();
+    expect(cache()).toBeNull();
+    expect(getPhotoProgress().status).toBe('off');
+  });
+
+  it('reads the setting again before filling: a tab back from the back/forward cache may hold an old one', async () => {
+    const { store, asked, cache } = setup();
+    await store.turnOn();
+    asked.length = 0;
+    // Another tab turned it off and deleted the store while this one was frozen; no event reached it.
+    localStorage.setItem(
+      PHOTO_SETTING_KEY,
+      JSON.stringify({ format: 1, on: false, paused: false, fullAtBytes: null }),
+    );
+    await store.sync();
+    expect(asked).toEqual([]);
+    expect(cache()).toBeNull();
+    expect(getPhotoSetting().on).toBe(false);
+  });
+
+  it('turned off and at once on again in another tab, keeps its photos', async () => {
+    const { store, cache } = setup();
+    await store.turnOn();
+    // The "off" event arrives late: this tab's copy says off, but by now the other tab stored on again.
+    updatePhotoSetting((now) => ({ ...now, on: false }));
+    localStorage.setItem(
+      PHOTO_SETTING_KEY,
+      JSON.stringify({ format: 1, on: true, paused: false, fullAtBytes: null }),
+    );
+    await store.changedElsewhere();
+    expect(cache()!.paths()).toEqual([PHOTO_LIST_URL, R, S].sort());
+    expect(getPhotoSetting().on).toBe(true);
+  });
+
+  it.each([
+    ['done', async (store: PhotoStore) => store.sync()],
+    [
+      'paused',
+      async (store: PhotoStore) => {
+        store.pause();
+        await store.sync();
+      },
+    ],
+  ])('leaves a store that is %s as it is when the copy runs out', async (status, before) => {
+    turnOn();
+    const { store } = setup();
+    await before(store);
+    expect(getPhotoProgress().status).toBe(status);
+    await store.yieldToCopy();
+    expect(getPhotoProgress().status).toBe(status);
   });
 });

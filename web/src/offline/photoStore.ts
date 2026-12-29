@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import {
   getPhotoSetting,
   type PhotoSetting,
+  reloadPhotoSetting,
   updatePhotoSetting,
   usePhotoSetting,
 } from './photoSetting';
@@ -114,8 +115,17 @@ export function createPhotoStore(env: PhotoStoreEnv): PhotoStore {
   };
 
   const fillOnce = async () => {
+    // Another tab may have turned it off unseen, while this one sat in the back/forward cache.
+    reloadPhotoSetting();
     const setting = getPhotoSetting();
     if (!setting.on) {
+      // Off, nothing may stay: a tab closed between storing off and deleting, or a delete that
+      // failed, would otherwise leave photos served for good.
+      try {
+        await env.deleteCache();
+      } catch (error) {
+        console.error('Offline photos:', error);
+      }
       setProgress(OFF);
       return;
     }
@@ -234,7 +244,9 @@ export function createPhotoStore(env: PhotoStoreEnv): PhotoStore {
       }
     },
     async yieldToCopy() {
-      if (!getPhotoSetting().on) return;
+      // A store that is done, paused or full is not filling; it stays as it says.
+      if (!getPhotoSetting().on || !['filling', 'idle', 'waiting'].includes(progress.status))
+        return;
       await stop();
       setProgress({ ...progress, status: 'waiting', waiting: 'copy-full' });
     },
@@ -244,7 +256,16 @@ export function createPhotoStore(env: PhotoStoreEnv): PhotoStore {
         return;
       }
       // That tab deletes the store; this one stops and deletes too, so nothing it was writing comes back.
-      await serially(() => deleteAll().then(() => undefined));
+      await serially(async () => {
+        await stop();
+        // Unless it was turned on again there meanwhile.
+        reloadPhotoSetting();
+        if (getPhotoSetting().on) {
+          setProgress({ ...OFF, status: 'idle' });
+          return;
+        }
+        await deleteAll();
+      });
     },
   };
 }

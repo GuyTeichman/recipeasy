@@ -41,16 +41,16 @@ export function parsePhotoSetting(raw: string | null): PhotoSetting {
   };
 }
 
-function load(): PhotoSetting {
+/** The stored setting; null when storage cannot be read (disabled, private mode). */
+function read(): PhotoSetting | null {
   try {
     return parsePhotoSetting(localStorage.getItem(PHOTO_SETTING_KEY));
   } catch {
-    // Storage can throw (disabled, private mode): off.
-    return PHOTOS_OFF;
+    return null;
   }
 }
 
-let current = load();
+let current = read() ?? PHOTOS_OFF;
 const listeners = new Set<() => void>();
 
 export function getPhotoSetting(): PhotoSetting {
@@ -79,9 +79,14 @@ export function usePhotoSetting(): PhotoSetting {
   return useSyncExternalStore(subscribe, getPhotoSetting);
 }
 
-/** Read the stored setting again, for tests that set localStorage first. */
+/**
+ * Read the stored setting again: another tab may have changed it unseen (this one was frozen in the
+ * back/forward cache), and tests set localStorage first. Unreadable storage keeps what this tab has.
+ */
 export function reloadPhotoSetting() {
-  current = load();
+  const stored = read();
+  if (stored === null || JSON.stringify(stored) === JSON.stringify(current)) return;
+  current = stored;
   for (const listener of listeners) listener();
 }
 

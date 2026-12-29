@@ -113,14 +113,16 @@ async function readList(deps: PhotoSyncDeps): Promise<OfflinePhotosOut | null> {
       if (!isQuotaError(error)) throw error;
     }
     return list;
-  } catch (error) {
-    if (isQuotaError(error)) throw error;
+  } catch {
     // An answer that is not the list.
     return null;
   }
 }
 
 type Kept = 'kept' | 'skipped' | 'full' | 'failed' | 'stopped' | 'paused';
+
+/** Answers to a photo that stop the fill rather than skip the photo. */
+const STOP_STATUSES = new Set([401, 403, 429]);
 
 /** Fetch one photo into the store. */
 async function keepPhoto(deps: PhotoSyncDeps, photo: OfflinePhotoOut): Promise<Kept> {
@@ -135,16 +137,27 @@ async function keepPhoto(deps: PhotoSyncDeps, photo: OfflinePhotoOut): Promise<K
   } catch {
     return deps.signal.aborted ? 'stopped' : 'failed';
   }
-  if (deps.signal.aborted) return 'stopped';
-  // Signed out, out of reach, or the server failing: stop, and let the next refresh try again.
-  if (response.status === 401 || response.status >= 500 || response.headers.has(OFFLINE_HEADER)) {
-    return 'failed';
+  // An answer not kept is not read either: its connection is let go at once.
+  const drop = (kept: Kept): Kept => {
+    void response.body?.cancel().catch(() => undefined);
+    return kept;
+  };
+  if (deps.signal.aborted) return drop('stopped');
+  // Signed out, refused, asked to slow down, or the server out of reach: stop, and let the next
+  // refresh try again.
+  if (
+    STOP_STATUSES.has(response.status) ||
+    isGatewayError(response) ||
+    response.headers.has(OFFLINE_HEADER)
+  ) {
+    return drop('failed');
   }
-  // Deleted since the list was read: the next list leaves it out.
-  if (!response.ok) return 'skipped';
+  // Deleted or gone since the list was read, or this one photo failing on the server: skipped, so
+  // it cannot block all the rest. The next list says again.
+  if (!response.ok) return drop('skipped');
   // Anything but a photo (a proxy's page, a sign-in page) would be answered for good in its place.
   const type = response.headers.get('content-type') ?? '';
-  if (!type.toLowerCase().startsWith('image/')) return 'failed';
+  if (!type.toLowerCase().startsWith('image/')) return drop('failed');
   try {
     await deps.cache.put(photo.url, response);
   } catch (error) {
