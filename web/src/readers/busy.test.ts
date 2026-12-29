@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BusyOut } from '../api/generated/recipeasy.schemas';
-import { busyImport, busyOf, busyText, startedAgo } from './busy';
+import { busyImport, busyOf, busyText, startedAgo, waitingText } from './busy';
 
 const busy = (fields: Partial<BusyOut> = {}): BusyOut => ({
   kind: 'import_reading',
@@ -43,6 +43,28 @@ describe('busyText (#583)', () => {
     const tags = busy({ kind: 'tag_suggestions', import_id: null, title: null, elapsed_s: 4 * 60 });
     expect(busyText(tags)).toBe(
       'The model is suggesting tags, started 4 minutes ago. Try again when it is done.',
+    );
+  });
+
+  it('names the batch of a tag run in the background (#584)', () => {
+    const run = busy({
+      kind: 'tag_suggestions',
+      import_id: null,
+      title: null,
+      elapsed_s: 60,
+      batch: 2,
+      batches: 5,
+    });
+    expect(busyText(run)).toBe(
+      'The model is suggesting type tags, batch 2 of 5, started 1 minute ago. Try again when it is done.',
+    );
+    // A run of one batch has no batch to name.
+    expect(busyText({ ...run, batch: 1, batches: 1 })).toBe(
+      'The model is suggesting type tags, started 1 minute ago. Try again when it is done.',
+    );
+    // Without its count, or from a server that does not say it, as before.
+    expect(busyText({ ...run, batches: null })).toBe(
+      'The model is suggesting tags, started 1 minute ago. Try again when it is done.',
     );
   });
 
@@ -89,5 +111,28 @@ describe('busyImport', () => {
     expect(busyImport(busy(), 'imp-1')).toBeNull();
     expect(busyImport(busy({ kind: 'tag_suggestions', import_id: null }))).toBeNull();
     expect(busyImport(null)).toBeNull();
+  });
+});
+
+describe('waitingText (#584)', () => {
+  it('says what a tag run waits for, in the words of a refusal but with nothing to try again', () => {
+    expect(waitingText(busy())).toBe(
+      'Waiting for the model: it is reading “Invented coconut sponge”, started 2 minutes ago.',
+    );
+    expect(waitingText(busy({ title: '  ', elapsed_s: null }))).toBe(
+      'Waiting for the model: it is reading another import.',
+    );
+    const batch = busy({ kind: 'batch_import', import_id: null, title: null, elapsed_s: 7 * 60 });
+    expect(waitingText(batch)).toBe(
+      'Waiting for the model: a batch import on this PC is using it, started 7 minutes ago.',
+    );
+    const other = busy({ kind: 'other_process', import_id: null, title: null, elapsed_s: null });
+    expect(waitingText(other)).toBe(
+      'Waiting for the model: another program on this PC is using it.',
+    );
+    // Before which batch, when the run says.
+    expect(waitingText(other, ' before batch 3 of 5')).toBe(
+      'Waiting for the model before batch 3 of 5: another program on this PC is using it.',
+    );
   });
 });

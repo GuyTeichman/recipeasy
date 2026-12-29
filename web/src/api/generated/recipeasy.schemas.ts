@@ -4281,52 +4281,6 @@ export interface TagSuggestionEstimate {
   over_cap: boolean;
 }
 
-/**
- * What the model suggests for one recipe. A suggestion only: nothing is stored.
- */
-export interface TagSuggestionOut {
-  /** A lowercase uuid */
-  recipe_id: string;
-  title: string;
-  /** The recipe as it was read: send it back to accept the tags */
-  revision: number;
-  /** Existing type tags, the most specific that fit; empty when the model suggested none */
-  tag_ids: string[];
-}
-
-/**
- * The reader to ask: the estimate's `provider`, as the cook was told
- */
-export type TagSuggestionsInReader =
-  (typeof TagSuggestionsInReader)[keyof typeof TagSuggestionsInReader];
-
-export const TagSuggestionsInReader = {
-  anthropic: 'anthropic',
-  ollama: 'ollama',
-} as const;
-
-/**
- * One batch of an estimate.
- */
-export interface TagSuggestionsIn {
-  /**
-   * @minItems 1
-   * @maxItems 30
-   */
-  recipe_ids: string[];
-  /** The reader to ask: the estimate's `provider`, as the cook was told */
-  reader: TagSuggestionsInReader;
-}
-
-/**
- * One call's suggestions.
- */
-export interface TagSuggestionsOut {
-  suggestions: TagSuggestionOut[];
-  /** Not sent: they have a type tag by now, or were deleted */
-  skipped: string[];
-}
-
 export type TagUpdateInKind = (typeof TagUpdateInKind)[keyof typeof TagUpdateInKind];
 
 export const TagUpdateInKind = {

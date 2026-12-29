@@ -793,11 +793,22 @@ def test_a_call_stopped_before_its_answer_begins_raises_cancelled_when_its_clien
     assert not base._client.is_closed  # only the call's own client: the reader's stays for the next
 
 
+def test_a_call_of_its_own_refuses_a_client_given_without_its_transport():
+    # The copy's client would go over the real network, to 127.0.0.1:11434: a test that gave only a client is told.
+    base = OllamaExtractor(
+        model='llava', host='http://127.0.0.1:11434', timeout_s=60, http_client=httpx.Client(transport=Closing(None))
+    )
+    with pytest.raises(RuntimeError, match='transport='):
+        base.cancellable(threading.Event())
+
+
 def test_a_call_already_stopped_sends_nothing():
     recorder = Recorder()
     cancel = threading.Event()
     cancel.set()
-    model = extractor(recorder).cancellable(cancel)
+    model = OllamaExtractor(
+        model='llava', host='http://127.0.0.1:11434', timeout_s=120, transport=httpx.MockTransport(recorder)
+    ).cancellable(cancel)
     with pytest.raises(CallCancelledError):
         model.extract(TAGS_DOC)
     assert recorder.requests == []

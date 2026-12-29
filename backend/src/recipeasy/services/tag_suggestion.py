@@ -5,9 +5,6 @@ a call that fails loses its own batch only, and the cook can stop between two. E
 does (`model_extraction`): one use of the model at a time, its input counted and its worst case reserved against the
 caps before it is sent, and settled after. What a run suggests waits in `tag_suggestion` until the cook accepts it
 (`repositories.recipes.add_type_tags`), skips it or clears them all; the estimate leaves those recipes out.
-
-`suggest` is the older way, one batch inside the request, which stores nothing but the ledger row: the web app in use
-before #584 calls it, and the web change that moves the page onto runs removes it.
 """
 
 import json
@@ -17,7 +14,6 @@ import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
-from pathlib import Path
 
 from recipeasy import db
 from recipeasy.domain import tag_suggestion as tagging
@@ -30,7 +26,7 @@ from recipeasy.repositories import recipes as recipes_repo
 from recipeasy.repositories import tag_suggestions as suggestions_repo
 from recipeasy.repositories import tags as tags_repo
 from recipeasy.services import model_budget
-from recipeasy.services.model_extraction import ExtractionSlot, Outcome, charged_call, one_at_a_time
+from recipeasy.services.model_extraction import Outcome, charged_call
 
 log = logging.getLogger(__name__)
 
@@ -153,37 +149,21 @@ def estimate(conn: sqlite3.Connection, extractor: Extractor | None, budget: mode
     return Estimate(batches, len(vocabulary.tags), over_cap)
 
 
-def suggest(
-    conn: sqlite3.Connection,
-    data_dir: Path,
-    recipe_ids: Sequence[str],
-    extractor: Extractor,
-    *,
-    slot: ExtractionSlot,
-    budget: model_budget.Budget,
-) -> Suggested:
-    """Ask the model for the type tags of one batch of recipes; nothing is stored but the call's cost.
-
-    A recipe with a type tag by now, or gone, is not sent; with none left, nothing is. Raises NoTypeTagsError,
-    UnusableReplyError, and what an import's reading does: ExtractionRunningError, DocumentRefusedError,
-    ExtractionFailedError, `model_budget.OverLimitError` and `BudgetExceededError`.
-    """
-    with one_at_a_time(slot, data_dir, SLOT_NAME, kind='tag_suggestions'):
-        return ask(conn, recipe_ids, extractor, budget=budget)
-
-
 def ask(
     conn: sqlite3.Connection,
     recipe_ids: Sequence[str],
     extractor: Extractor,
     *,
     budget: model_budget.Budget,
-    waiting: bool = True,
 ) -> Suggested:
-    """One batch's call, the model held already (`one_at_a_time`, or a run's thread); raises as `suggest` does, and
-    CallCancelledError for a call stopped while it ran (#584). Not `waiting`: a recipe with a suggestion waiting is not
-    sent either (a run's batch)."""
-    untagged, titles, vocabulary = _library(conn, waiting=waiting)
+    """One batch's call of a run, the model held already by its thread. A recipe with a type tag by now, gone, or with a
+    suggestion waiting is not sent; with none left, nothing is.
+
+    Raises NoTypeTagsError, UnusableReplyError, CallCancelledError for a call stopped while it ran (#584), and what an
+    import's reading does: DocumentRefusedError, ExtractionFailedError, `model_budget.OverLimitError` and
+    `BudgetExceededError`.
+    """
+    untagged, titles, vocabulary = _library(conn, waiting=False)
     wanted = set(recipe_ids)
     recipes = [recipe for recipe in untagged if recipe.id in wanted]
     sent = {recipe.id for recipe in recipes}

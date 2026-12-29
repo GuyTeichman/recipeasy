@@ -1,28 +1,29 @@
 import { type UseQueryResult, useQueries, useQueryClient } from '@tanstack/react-query';
-import {
-  type ReactNode,
-  type RefObject,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { apiError } from '../api/errors';
 import { LoadError } from '../api/LoadError';
 import {
   acceptTypeTags,
+  clearTagSuggestions,
   getEstimateTagSuggestionsQueryKey,
   getEstimateTagSuggestionsQueryOptions,
   getGetModelUsageQueryKey,
-  getListTagsQueryKey,
-  suggestTypeTags,
+  getGetTagRunQueryKey,
+  getListTagSuggestionsQueryKey,
+  skipTagSuggestion,
+  startTagRun,
+  stopTagRun,
   useEstimateTagSuggestions,
+  useGetTagRun,
   useListTags,
+  useListTagSuggestions,
 } from '../api/generated/recipeasy';
 import type {
+  PendingSuggestionsOut,
   TagBatchOut,
   TagNodeOut,
+  TagRunOut,
   TagSuggestionEstimate,
 } from '../api/generated/recipeasy.schemas';
 import { costText } from '../import-review/extract';
@@ -41,15 +42,17 @@ import { type TagChoice, tagChoices } from '../recipe-form/tagChoices';
 import { useUnsavedChangesWarning } from '../recipe-form/useUnsavedChangesWarning';
 import {
   afterAdding,
-  besides,
   callFailure,
   canTick,
-  leftCost,
+  endText,
+  going,
   MAX_TAGS,
+  progressText,
   recipesIn,
   type Row,
   rowsFrom,
   sentText,
+  stopLabel,
   toAdd,
   withKnownTags,
   withoutTag,
@@ -58,11 +61,10 @@ import {
 import { plural } from '../text';
 
 const NO_TAGS: TagNodeOut[] = [];
-/** A reply that cannot be used is paid for: after this many in a row the run stops. */
-const MAX_UNUSABLE = 2;
-const STOPPED = 'Stopped, as two answers in a row could not be used.';
+/** How often a run going on is read again, as the import review reads a reading. */
+export const POLL_MS = 2000;
 
-/** A call that failed, as said; with the import the model is reading instead, to go to (#583). */
+/** Something that failed, as said; with the import the model is reading instead, to go to (#583). */
 interface Failure {
   text: string;
   importId: string | null;
@@ -82,21 +84,27 @@ const focusLost = () => {
   return active === null || active === document.body || active.matches(':disabled');
 };
 
+/** What the server's answer to a skip, a clear or a stop says went wrong, in the cook's words. */
+const failedText = (error: unknown, what: string) => {
+  const { reason } = apiError(error);
+  return reason !== null
+    ? `${what} ${sentence(reason)}`
+    : `${what} No answer from the server: check that it is running, then try again.`;
+};
+
 /**
  * /suggest-tags: have the model suggest type tags for the recipes on the Untagged shelf (#288).
- * The page says what would be sent and its likely cost, and asks only when the button is pressed,
- * one batch after another, so a call that fails loses only its own. The cook then ticks, edits or
- * skips each recipe; nothing is stored before "Add tags".
+ * The page says what would be sent and its likely cost, and asks only when the button is pressed.
+ * The run goes on on the server, one batch after another (#584): leaving or reloading the page
+ * finds it where it is, and its suggestions wait there. The cook then ticks, edits or skips each
+ * recipe; the ticks and edits live on this page only, and nothing is added before "Add tags".
  */
 export function SuggestTagsPage() {
   const queryClient = useQueryClient();
   const readers = useReaders();
-  /** The reader the last run began with: what is left of it is asked of that one unless the cook says otherwise. */
-  const [provider, setProvider] = useState<Reader['provider'] | null>(null);
-  const listed = (readers.data?.readers ?? []).map((each) => forWork(each, 'text'));
+  const offered = (readers.data?.readers ?? []).map((each) => forWork(each, 'text'));
   // Each reader with a button of its own, as on the import review (#577), and its own estimate.
   // Never from the cache: a cost and a list of recipes from an earlier visit would mislead.
-  const offered = listed;
   const estimates = useQueries({
     queries: offered.map((each) =>
       getEstimateTagSuggestionsQueryOptions(
@@ -113,31 +121,32 @@ export function SuggestTagsPage() {
     },
   });
   const offers = useRef<HTMLDivElement>(null);
-  const reader = offered.find((each) => each.provider === provider);
   const tagList = useListTags();
   const tags = Array.isArray(tagList.data) ? tagList.data : NO_TAGS;
 
-  /** As suggested and edited; `rows` has only what the tags as last read still allow. */
-  const [reviewed, setRows] = useState<Row[]>([]);
+  // The run started last, read again every 2 s only while it is queued or running.
+  const runQuery = useGetTagRun({
+    query: {
+      staleTime: 0,
+      refetchInterval: (query) => (going(query.state.data) ? POLL_MS : false),
+    },
+  });
+  const run = runQuery.data ?? null;
+  const waitingList = useListTagSuggestions({ query: { staleTime: 0 } });
+  const waiting = waitingList.data?.suggestions;
+
+  /** What the cook did to each suggestion on this page, by recipe: ticks, edits, why one was not added. */
+  const [local, setLocal] = useState<Record<string, Row>>({});
   const known = typeTagIds(tags);
-  const rows = reviewed.map((row) => withKnownTags(row, known));
-  /** The batches a run has still to ask about; null before the first run. */
-  const [left, setLeft] = useState<TagBatchOut[] | null>(null);
-  const [asking, setAsking] = useState<TagBatchOut | null>(null);
-  const [stopping, setStopping] = useState(false);
-  const [failures, setFailures] = useState<Failure[]>([]);
-  const [skipped, setSkipped] = useState(0);
+  const rows = rowsFrom(waiting ?? [], local).map((row) => withKnownTags(row, known));
+  const [starting, setStarting] = useState(false);
+  const [startFailure, setStartFailure] = useState<Failure | null>(null);
   const [adding, setAdding] = useState(false);
   const [notice, setNotice] = useState('');
+  const [failure, setFailure] = useState('');
   const [addFailure, setAddFailure] = useState('');
-  const stop = useRef(false);
-  const here = useRef(true);
-  useEffect(() => {
-    here.current = true;
-    return () => {
-      here.current = false;
-    };
-  }, []);
+  /** A run this page saw going on: how it ended is said, though it ended well. */
+  const [watched, setWatched] = useState<string | null>(null);
 
   // Where the focus goes once the button that had it is gone, or disabled: the first there is, else
   // the page's heading. Only a lost focus is put back: the cook may have moved on meanwhile.
@@ -155,8 +164,6 @@ export function SuggestTagsPage() {
     const target = focus.on().find((element) => element && !element.matches(':disabled'));
     (target ?? heading.current)?.focus({ preventScroll: focus.still ?? false });
   }, [focus]);
-  // At the end of a run, without scrolling: the cook may be reading an earlier batch's rows.
-  const focusReview = () => setFocus({ on: () => [reviewHeading.current], still: true });
   const focusProgress = () => setFocus({ on: () => [progress.current] });
   const inRow = (recipeId: string | undefined, selector: string) => [
     ...(list.current?.querySelectorAll<HTMLElement>(
@@ -164,74 +171,162 @@ export function SuggestTagsPage() {
     ) ?? []),
   ];
 
-  useUnsavedChangesWarning(asking !== null || rows.some((row) => !row.closed));
+  // Leaving loses only what the cook ticked or changed here: the run and its suggestions stay.
+  useUnsavedChangesWarning(rows.some((row) => !row.closed && (row.ticked || row.edited)));
 
-  /** Ask `who`, for the whole run and for what is left of it: never whatever the default is by then. */
-  const ask = async (batches: readonly TagBatchOut[], who: Reader['provider']) => {
-    setProvider(who);
-    const asked = offered.find((each) => each.provider === who);
-    const failed: TagBatchOut[] = [];
-    let queue = [...batches];
-    let unusable = 0; // in a row
-    focusProgress();
-    stop.current = false;
-    setStopping(false);
-    setFailures([]);
-    setNotice('');
-    while (queue.length > 0 && !stop.current) {
-      const [batch, ...rest] = queue as [TagBatchOut, ...TagBatchOut[]];
-      setAsking(batch);
-      setLeft([...rest, ...failed]);
-      try {
-        const out = await suggestTypeTags({
-          recipe_ids: batch.recipe_ids,
-          reader: who,
-        });
-        if (!here.current) return; // the cook left: no further call is made
-        // A tag made since the list was read: its name is needed before it is shown.
-        const listed = typeTagIds(queryClient.getQueryData(getListTagsQueryKey()));
-        if (out.suggestions.some((found) => found.tag_ids.some((id) => !listed.has(id)))) {
-          await tagList.refetch();
-          if (!here.current) return;
-        }
-        unusable = 0;
-        setRows((current) => [...current, ...rowsFrom(out)]);
-        setSkipped((count) => count + out.skipped.length);
-        queue = rest;
-      } catch (error) {
-        if (!here.current) return;
-        const { message, goOn, code, busy } = callFailure(error);
-        const instead =
-          asked !== undefined && code !== null && ANOTHER_MAY_DO.has(code)
-            ? insteadText(asked, offered)
-            : null;
-        const said = instead === null ? message : `${message} ${instead}`;
-        const failure = { text: said, importId: busyImport(busy) };
-        setFailures((current) =>
-          current.some((was) => was.text === said) ? current : [...current, failure],
-        );
-        if (!goOn) break;
-        failed.push(batch);
-        queue = rest;
-        unusable += 1;
-        if (unusable === MAX_UNUSABLE && queue.length > 0) {
-          setFailures((current) => [...current, { text: STOPPED, importId: null }]);
-          break;
-        }
-      }
+  // Each batch done brings its suggestions; the end of the run, a new estimate and spend.
+  const runId = run?.id;
+  const done = run?.batches_done;
+  const isGoing = going(run);
+  // Not on opening: the list is read then anyway.
+  const progressSeen = useRef<string | null>(null);
+  useEffect(() => {
+    if (runId === undefined) return;
+    const now = `${runId} ${done} ${isGoing}`;
+    const before = progressSeen.current;
+    progressSeen.current = now;
+    if (before === null || before === now) return;
+    void queryClient.invalidateQueries({ queryKey: getListTagSuggestionsQueryKey() });
+  }, [queryClient, runId, done, isGoing]);
+  // A run seen going on: how it ends is said, and why an earlier start was refused is not.
+  if (isGoing && runId !== undefined && watched !== runId) {
+    setWatched(runId);
+    setStartFailure(null);
+  }
+  const wasGoing = useRef<string | null>(null);
+  useEffect(() => {
+    if (isGoing && runId !== undefined) {
+      wasGoing.current = runId;
+      return;
     }
-    // The ones never asked about first, so that asking again does not begin with what failed.
-    setLeft([...queue, ...failed]);
-    setAsking(null);
-    focusReview();
+    if (wasGoing.current === null) return;
+    wasGoing.current = null;
     void queryClient.invalidateQueries({ queryKey: getEstimateTagSuggestionsQueryKey() });
     void queryClient.invalidateQueries({ queryKey: getGetModelUsageQueryKey() });
+    // At the end of a run, without scrolling: the cook may be reading an earlier batch's rows.
+    setFocus({ on: () => [reviewHeading.current, progress.current], still: true });
+  }, [queryClient, isGoing, runId]);
+
+  // A tag made since the tags were read: its name is needed before it is shown.
+  const lastLooked = useRef<unknown>(null);
+  useEffect(() => {
+    if (waiting === undefined || !tagList.isSuccess || lastLooked.current === waiting) return;
+    lastLooked.current = waiting;
+    const listed = typeTagIds(tagList.data);
+    if (waiting.some((found) => found.tag_ids.some((id) => !listed.has(id)))) {
+      void tagList.refetch();
+    }
+  }, [waiting, tagList]);
+
+  /** The run as a start or a stop answered it: a poll under way was read before, and is dropped. */
+  const setRun = async (to: TagRunOut) => {
+    await queryClient.cancelQueries({ queryKey: getGetTagRunQueryKey() });
+    queryClient.setQueryData(getGetTagRunQueryKey(), to);
+  };
+  const setWaiting = (to: (was: PendingSuggestionsOut) => PendingSuggestionsOut) =>
+    queryClient.setQueryData<PendingSuggestionsOut>(getListTagSuggestionsQueryKey(), (was) =>
+      was === undefined ? was : to(was),
+    );
+  const forget = async (ids: readonly string[]) => {
+    const gone = new Set(ids);
+    // A read under way would answer with them still there.
+    await queryClient.cancelQueries({ queryKey: getListTagSuggestionsQueryKey() });
+    setWaiting((was) => ({
+      suggestions: was.suggestions.filter((found) => !gone.has(found.recipe_id)),
+    }));
+    setLocal((was) =>
+      Object.fromEntries(Object.entries(was).filter(([recipeId]) => !gone.has(recipeId))),
+    );
   };
 
-  const change = (recipeId: string, to: (row: Row) => Row) =>
-    setRows((current) =>
-      current.map((row) => (row.recipeId === recipeId ? to(withKnownTags(row, known)) : row)),
-    );
+  /** Start a run over `batches` with `who`: never whatever the default is by then. */
+  const begin = async (batches: readonly (readonly string[])[], who: Reader['provider']) => {
+    setStarting(true);
+    setStartFailure(null);
+    setNotice('');
+    setFailure('');
+    try {
+      await setRun(await startTagRun({ reader: who, batches: batches.map((batch) => [...batch]) }));
+      // What it priced is being asked about: a price shown later is read again.
+      void queryClient.invalidateQueries({ queryKey: getEstimateTagSuggestionsQueryKey() });
+      focusProgress();
+    } catch (error) {
+      const { message, code, busy } = callFailure(error);
+      const asked = offered.find((each) => each.provider === who);
+      const instead =
+        asked !== undefined && code !== null && ANOTHER_MAY_DO.has(code)
+          ? insteadText(asked, offered)
+          : null;
+      setStartFailure({
+        text: instead === null ? message : `${message} ${instead}`,
+        importId: busyImport(busy),
+      });
+      // Another tab or device may have started one: it is shown.
+      if (code === 'run_going_on') void runQuery.refetch();
+      setFocus({ on: () => [offers.current?.querySelector<HTMLElement>('[role="alert"]')] });
+    }
+    setStarting(false);
+  };
+
+  const stop = async () => {
+    setFailure('');
+    try {
+      await setRun(await stopTagRun());
+    } catch (error) {
+      setFailure(failedText(error, 'The run was not stopped.'));
+    }
+    focusProgress();
+  };
+
+  const change = (recipeId: string, to: (row: Row) => Row) => {
+    const row = rows.find((each) => each.recipeId === recipeId);
+    if (row !== undefined) setLocal((was) => ({ ...was, [recipeId]: to(row) }));
+  };
+
+  /** The recipes whose suggestion is being let go: a second press sends nothing more. */
+  const leaving = useRef(new Set<string>());
+  const [letGo, setLetGo] = useState<ReadonlySet<string>>(new Set());
+  /**
+   * Let one suggestion go, on the server too, adding nothing. Its recipe is back in the estimate:
+   * asked about again only through a priced offer, never from here.
+   */
+  const skip = async (row: Row, at: number) => {
+    if (leaving.current.has(row.recipeId)) return;
+    leaving.current.add(row.recipeId);
+    setLetGo(new Set(leaving.current));
+    const next = (rows[at + 1] ?? rows[at - 1])?.recipeId;
+    setFailure('');
+    try {
+      await skipTagSuggestion(row.recipeId);
+      await forget([row.recipeId]);
+      setFocus({ on: () => inRow(next, '.suggest-skip') });
+      void queryClient.invalidateQueries({ queryKey: getEstimateTagSuggestionsQueryKey() });
+    } catch (error) {
+      setFailure(failedText(error, 'It was not let go.'));
+    } finally {
+      leaving.current.delete(row.recipeId);
+      setLetGo(new Set(leaving.current));
+    }
+  };
+
+  const clearAll = async () => {
+    // Those the server keeps: a row only saying why nothing was added is gone there already.
+    const held = waiting?.length ?? 0;
+    if (!window.confirm(`Let go of all ${plural(held, 'suggestion')}? No tag is added.`)) return;
+    setFailure('');
+    try {
+      await clearTagSuggestions();
+    } catch (error) {
+      setFailure(failedText(error, 'Nothing was cleared.'));
+      return;
+    }
+    queryClient.setQueryData<PendingSuggestionsOut>(getListTagSuggestionsQueryKey(), {
+      suggestions: [],
+    });
+    setLocal({});
+    setFocus({ on: () => [] });
+    void queryClient.invalidateQueries({ queryKey: getEstimateTagSuggestionsQueryKey() });
+  };
 
   const chosen = toAdd(rows);
   const add = async () => {
@@ -248,7 +343,10 @@ export function SuggestTagsPage() {
       });
       const added = results.filter((result) => result.status === 'added').length;
       const refused = results.length - added;
-      setRows((current) => afterAdding(current, results));
+      const after = afterAdding(rows, results);
+      setLocal(Object.fromEntries(after.map((row) => [row.recipeId, row])));
+      // The server let the added ones go: they leave the list now, not at its next reading.
+      await forget(results.filter((result) => result.status === 'added').map((r) => r.recipe_id));
       setNotice(
         `Type tags added to ${plural(added, 'recipe')}.` +
           (refused > 0 ? ` Not to ${refused}: see why below.` : ''),
@@ -270,6 +368,17 @@ export function SuggestTagsPage() {
 
   const untickedReady = rows.filter((row) => canTick(row) && !row.ticked).length;
   const choices = tagChoices(tags).filter(({ tag }) => tag.kind === 'type');
+  // An ended run is said when this page saw it go on, or when it did not end well.
+  const shownRun =
+    run !== null &&
+    (isGoing ||
+      watched === run.id ||
+      run.state !== 'done' ||
+      run.failures.length > 0 ||
+      run.skipped > 0)
+      ? run
+      : null;
+  const rest = shownRun !== null && !isGoing && shownRun.state !== 'done';
 
   return (
     <>
@@ -283,13 +392,19 @@ export function SuggestTagsPage() {
         A model suggests type tags you already have. Only what you tick is added.
       </p>
 
-      {left === null ? (
+      {shownRun !== null && (
+        <RunStatus run={shownRun} readers={offered} status={progress} onStop={() => void stop()} />
+      )}
+
+      {!isGoing && (
         <Start
           readers={offered}
           estimates={estimates}
           bare={bare.data}
-          reviewed={rows}
-          disabled={adding}
+          waiting={rows.length}
+          rest={rest}
+          disabled={adding || starting}
+          failure={startFailure}
           failed={
             tagList.isError
               ? 'the recipes with no type tag'
@@ -297,41 +412,19 @@ export function SuggestTagsPage() {
                 ? 'the models that suggest tags'
                 : bare.isError
                   ? 'the recipes with no type tag'
-                  : null
+                  : runQuery.isError || waitingList.isError
+                    ? 'the tags suggested so far'
+                    : null
           }
-          ready={tagList.isSuccess && readers.isSuccess}
+          ready={
+            tagList.isSuccess && readers.isSuccess && runQuery.isSuccess && waitingList.isSuccess
+          }
           offers={offers}
-          onStart={(batches, who) => void ask(batches, who)}
-        />
-      ) : (
-        <Progress
-          asking={asking}
-          local={reader?.local ?? false}
-          left={left}
-          stopping={stopping}
-          failures={failures}
-          skipped={skipped}
-          status={progress}
-          onStop={() => {
-            stop.current = true;
-            setStopping(true);
-            focusProgress();
-          }}
-          onAsk={() => provider !== null && void ask(left, provider)}
-          onAnother={
-            offered.some((each) => each.provider !== provider && each.problem === null)
-              ? () => {
-                  // What is left is asked about anew, at the other reader's cost; the rows stay.
-                  setLeft(null);
-                  setFailures([]);
-                  // On the first button there is; on the heading while they load.
-                  setFocus({
-                    on: () => [
-                      offers.current?.querySelector<HTMLButtonElement>('button:not(:disabled)'),
-                    ],
-                  });
-                }
-              : null
+          onStart={(batches, who) =>
+            void begin(
+              batches.map((batch) => batch.recipe_ids),
+              who,
+            )
           }
         />
       )}
@@ -339,6 +432,11 @@ export function SuggestTagsPage() {
       <p role="status" className="live-status">
         {notice}
       </p>
+      {failure !== '' && (
+        <p role="alert" className="notice notice-error">
+          {failure}
+        </p>
+      )}
 
       {rows.length > 0 && (
         <section aria-labelledby="review-heading" className="suggest-review">
@@ -352,11 +450,14 @@ export function SuggestTagsPage() {
                 className="button"
                 disabled={adding}
                 onClick={() => {
-                  setRows((current) =>
-                    current.map((row) =>
-                      canTick(withKnownTags(row, known)) ? { ...row, ticked: true } : row,
+                  setLocal((was) => ({
+                    ...was,
+                    ...Object.fromEntries(
+                      rows
+                        .filter((row) => canTick(row) && !row.ticked)
+                        .map((row) => [row.recipeId, { ...row, ticked: true }]),
                     ),
-                  );
+                  }));
                   setFocus({ on: () => [addButton.current] });
                 }}
               >
@@ -370,7 +471,7 @@ export function SuggestTagsPage() {
                 key={row.recipeId}
                 row={row}
                 choices={choices}
-                busy={adding}
+                busy={adding || letGo.has(row.recipeId)}
                 onChange={(to) => change(row.recipeId, to)}
                 onRemove={(tagId) => {
                   const chip = row.tagIds.indexOf(tagId);
@@ -382,11 +483,7 @@ export function SuggestTagsPage() {
                     },
                   });
                 }}
-                onSkip={() => {
-                  const next = (rows[at + 1] ?? rows[at - 1])?.recipeId;
-                  setRows((current) => current.filter((r) => r.recipeId !== row.recipeId));
-                  setFocus({ on: () => inRow(next, '.suggest-skip') });
-                }}
+                onSkip={() => void skip(row, at)}
               />
             ))}
           </ul>
@@ -406,35 +503,107 @@ export function SuggestTagsPage() {
               {chosen.length === 0
                 ? 'Tick a recipe to add its tags'
                 : `Add tags to ${plural(chosen.length, 'recipe')}`}
+            </button>{' '}
+            {/* While a run goes on, a later batch would still store its own: one at a time. */}
+            <button
+              type="button"
+              className="button quiet"
+              disabled={adding || isGoing}
+              title={isGoing ? 'Once the run has ended' : undefined}
+              onClick={() => void clearAll()}
+            >
+              Clear all
             </button>
           </div>
         </section>
       )}
-      {left !== null && left.length === 0 && asking === null && rows.length === 0 && (
-        <p>
-          Nothing left to review. <Link to="/">See the shelves</Link>
-        </p>
-      )}
+      {/* Once a run has ended well, or the last of them were added, here. */}
+      {!isGoing &&
+        rows.length === 0 &&
+        waiting !== undefined &&
+        (shownRun?.state === 'done' || notice !== '') && (
+          <p>
+            Nothing left to review. <Link to="/">See the shelves</Link>
+          </p>
+        )}
     </>
   );
 }
 
-/** One reader's estimate as the page has it: read, failed, or on its way. */
-type Estimated = Pick<UseQueryResult<TagSuggestionEstimate>, 'data' | 'isError'>;
-
-/** What the batches are likely to cost together; null for a local model, or when one is not known. */
-function likelyOf(batches: readonly TagBatchOut[]): number | null {
-  if (batches.some((batch) => batch.likely_usd === null)) return null;
-  return batches.reduce((sum, batch) => sum + (batch.likely_usd ?? 0), 0);
+/** A run going on, or how it ended: its batch, what it waits for, what went wrong, and its Stop. */
+function RunStatus({
+  run,
+  readers,
+  status,
+  onStop,
+}: {
+  run: TagRunOut;
+  readers: readonly Reader[];
+  /** The line that says what is being asked, for the focus of a button that goes. */
+  status: RefObject<HTMLParagraphElement | null>;
+  onStop: () => void;
+}) {
+  const on = going(run);
+  const asked = readers.find((each) => each.provider === run.provider) ?? { local: run.local };
+  const instead =
+    run.error_code !== null && ANOTHER_MAY_DO.has(run.error_code)
+      ? insteadText(asked, readers)
+      : null;
+  const waitingFor = on && run.waiting !== null ? run.waiting : null;
+  const importId = busyImport(waitingFor);
+  return (
+    <div className="model-reading">
+      <p role="status" className="live-status" ref={status} tabIndex={-1}>
+        {on ? progressText(run) : endText(run)}
+      </p>
+      {on && run.state === 'running' && waitingFor === null && (
+        <p>
+          <Elapsed key={`${run.id}-${run.asking}`} />
+        </p>
+      )}
+      {importId !== null && (
+        <p>
+          <Link to={`/imports/${encodeURIComponent(importId)}`}>Open the import being read</Link>
+        </p>
+      )}
+      {run.error !== null && (
+        <p role="alert" className="notice notice-error">
+          {sentence(run.error)}
+          {instead !== null && ` ${instead}`}
+        </p>
+      )}
+      {run.failures.map((text) => (
+        <p key={text} className="notice notice-error">
+          {sentence(text)}
+        </p>
+      ))}
+      {run.skipped > 0 && (
+        <p className="muted">
+          {plural(run.skipped, 'recipe was', 'recipes were')} tagged, deleted or suggested for
+          meanwhile, and not sent.
+        </p>
+      )}
+      {on && (
+        <button className="button" type="button" disabled={run.stop_requested} onClick={onStop}>
+          {stopLabel(run)}
+        </button>
+      )}
+    </div>
+  );
 }
+
+/** One reader's estimate as the page has it: read, failed, or on its way. */
+type Estimated = Pick<UseQueryResult<TagSuggestionEstimate>, 'data' | 'isError' | 'isFetching'>;
 
 /** Before a run: what it would send, and a button for each reader, saying to whom and at what cost; or why there is nothing to ask. */
 function Start({
   readers,
   estimates,
   bare,
-  reviewed,
+  waiting,
+  rest,
   disabled,
+  failure,
   failed,
   ready,
   offers,
@@ -445,9 +614,13 @@ function Start({
   estimates: readonly Estimated[];
   /** With no reader to ask: the server's own, for how many recipes there are. */
   bare: TagSuggestionEstimate | undefined;
-  /** The recipes listed for review already, and so not asked about again. */
-  reviewed: readonly Row[];
+  /** How many suggestions wait for review: their recipes are not in the estimate, nor asked again. */
+  waiting: number;
+  /** A run ended before it asked about everything: the buttons ask about the rest. */
+  rest: boolean;
   disabled: boolean;
+  /** Why the last run asked for was not started. */
+  failure: Failure | null;
   /** The readers or the tags could not be loaded. */
   failed: string | null;
   ready: boolean;
@@ -460,14 +633,18 @@ function Start({
   // reader whose estimate came, so that one that failed hides no other (#577).
   const found = estimates.find((each) => each.data !== undefined)?.data ?? bare;
   const usable = readers.filter((reader) => reader.problem === null);
-  const waiting = usable.some((reader) => estimates[readers.indexOf(reader)]?.isError !== true);
-  if (found === undefined && waiting) return <p role="status">Loading…</p>;
+  const loading = usable.some((reader) => estimates[readers.indexOf(reader)]?.isError !== true);
+  if (found === undefined && loading) return <p role="status">Loading…</p>;
   let untagged = '';
   if (found !== undefined) {
-    const recipes = recipesIn(besides(found.batches, reviewed));
-    if (recipes === 0 && reviewed.length > 0) return null;
+    // The server leaves out the recipes with a suggestion waiting: they are not asked about again.
+    const recipes = recipesIn(found.batches);
+    if (recipes === 0 && waiting > 0) return null;
     if (recipes === 0) return <p>Every recipe has a type tag: there is nothing to suggest.</p>;
-    untagged = `${plural(recipes, 'recipe has', 'recipes have')} no type tag.`;
+    untagged =
+      waiting > 0
+        ? `${plural(recipes, 'more recipe has', 'more recipes have')} no type tag.`
+        : `${plural(recipes, 'recipe has', 'recipes have')} no type tag.`;
     if (found.type_tags === 0) {
       return (
         <p>
@@ -487,12 +664,25 @@ function Start({
   return (
     <div className="model-reading" ref={offers}>
       {untagged !== '' && <p>{untagged}</p>}
+      {failure !== null && (
+        <p role="alert" className="notice notice-error" tabIndex={-1}>
+          {failure.text}
+          {failure.importId !== null && (
+            <>
+              {' '}
+              <Link to={`/imports/${encodeURIComponent(failure.importId)}`}>
+                Open the import being read
+              </Link>
+            </>
+          )}
+        </p>
+      )}
       {readers.map((reader, at) => (
         <ReaderOffer
           key={reader.provider}
           reader={reader}
-          estimate={estimates[at] ?? { data: undefined, isError: false }}
-          reviewed={reviewed}
+          estimate={estimates[at] ?? { data: undefined, isError: false, isFetching: false }}
+          rest={rest}
           disabled={disabled}
           onStart={(batches) => onStart(batches, reader.provider)}
         />
@@ -504,15 +694,15 @@ function Start({
 /** One reader's button, with what it sends, where, and its likely cost: the import review's row (#577). */
 function ReaderOffer({
   reader,
-  estimate: own,
-  reviewed,
+  estimate,
+  rest,
   disabled,
   onStart,
 }: {
   reader: Reader;
   /** This reader's own, never the default of the moment's: what its button sends is what it says. */
   estimate: Estimated;
-  reviewed: readonly Row[];
+  rest: boolean;
   disabled: boolean;
   onStart: (batches: readonly TagBatchOut[]) => void;
 }) {
@@ -525,10 +715,11 @@ function ReaderOffer({
       </div>
     );
   }
-  if (own.data === undefined) {
+  const own = estimate.data;
+  if (own === undefined) {
     return (
       <div className="reader-row">
-        {own.isError ? (
+        {estimate.isError ? (
           <LoadError inline what={`what ${readerName(reader)} would be sent`} />
         ) : (
           <p role="status">Loading…</p>
@@ -536,18 +727,14 @@ function ReaderOffer({
       </div>
     );
   }
-  const batches = besides(own.data.batches, reviewed);
-  if (recipesIn(batches) === 0) return null;
-  // The recipes left only: those listed for review already are not asked about again, nor paid for.
-  const likely_usd = own.data.likely_usd === null ? null : likelyOf(batches);
-  const estimate = { ...own.data, batches, likely_usd };
-  const cost = costText(estimate);
+  if (recipesIn(own.batches) === 0) return null;
+  const cost = costText(own);
   return (
     <div className="reader-row">
-      <p>{sentText(estimate)}</p>
+      <p>{sentText(own)}</p>
       {cost !== '' && <p>{cost}</p>}
       {reader.note !== null && <p className="muted">{reader.note}.</p>}
-      {estimate.over_cap && (
+      {own.over_cap && (
         <p className="notice notice-error">
           This month&rsquo;s cap has no room for it: a call is only made if the most it could cost
           fits. Raise RECIPEASY_MODEL_MONTHLY_CAP_USD, or wait for next month.
@@ -556,102 +743,12 @@ function ReaderOffer({
       <button
         className="button"
         type="button"
-        disabled={disabled || estimate.over_cap}
-        onClick={() => onStart(estimate.batches)}
+        // A price being read again may change: never start on the one before.
+        disabled={disabled || own.over_cap || estimate.isFetching}
+        onClick={() => onStart(own.batches)}
       >
-        Suggest tags with {readerName(reader)}
+        {rest ? 'Ask about the rest with' : 'Suggest tags with'} {readerName(reader)}
       </button>
-    </div>
-  );
-}
-
-/** During and after a run: what is being asked, what went wrong, and what is still to ask. */
-function Progress({
-  asking,
-  local,
-  left,
-  stopping,
-  failures,
-  skipped,
-  status,
-  onStop,
-  onAsk,
-  onAnother,
-}: {
-  asking: TagBatchOut | null;
-  local: boolean;
-  left: readonly TagBatchOut[];
-  stopping: boolean;
-  failures: readonly Failure[];
-  skipped: number;
-  /** The line that says what is being asked, for the focus of a button that goes. */
-  status: RefObject<HTMLParagraphElement | null>;
-  onStop: () => void;
-  onAsk: () => void;
-  /** Back to every reader's button, for what is left; null when there is no other to use. */
-  onAnother: (() => void) | null;
-}) {
-  const waiting = recipesIn(left);
-  const notes: ReactNode[] = failures.map((failure) => (
-    <p key={failure.text} role="alert" className="notice notice-error">
-      {failure.text}
-      {failure.importId !== null && (
-        <>
-          {' '}
-          <Link to={`/imports/${encodeURIComponent(failure.importId)}`}>
-            Open the import being read
-          </Link>
-        </>
-      )}
-    </p>
-  ));
-  if (skipped > 0) {
-    notes.push(
-      <p key="skipped" className="muted">
-        {plural(skipped, 'recipe was', 'recipes were')} tagged or deleted meanwhile, and not sent.
-      </p>,
-    );
-  }
-  if (asking === null && waiting === 0 && notes.length === 0) return null;
-  return (
-    <div className="model-reading">
-      <p role="status" className="live-status" ref={status} tabIndex={-1}>
-        {asking !== null &&
-          `Asking about ${plural(asking.recipe_ids.length, 'recipe')}… this can take ${
-            local ? 'several minutes' : 'a minute'
-          }.${
-            waiting === 0
-              ? ''
-              : ` ${waiting} more ${stopping ? 'will not be asked about' : 'to go'}.`
-          }`}
-      </p>
-      {asking !== null && (
-        <p>
-          <Elapsed key={asking.recipe_ids[0]} />
-        </p>
-      )}
-      {notes}
-      {asking !== null
-        ? waiting > 0 && (
-            <button className="button" type="button" disabled={stopping} onClick={onStop}>
-              Stop after these
-            </button>
-          )
-        : waiting > 0 && (
-            <>
-              <p>
-                {plural(waiting, 'recipe')} left to ask about.{leftCost(left)}
-              </p>
-              <button className="button" type="button" onClick={onAsk}>
-                Ask about the {waiting} left
-              </button>{' '}
-              {onAnother !== null && (
-                <button className="button quiet" type="button" onClick={onAnother}>
-                  Use another model
-                </button>
-              )}
-            </>
-          )}
     </div>
   );
 }
@@ -675,13 +772,18 @@ function SuggestionRow({
   return (
     <li aria-label={row.title} data-recipe={row.recipeId}>
       <div className="suggest-title">
-        {/* In a tab of its own: leaving this page drops the suggestions. */}
+        {/* In a tab of its own: leaving this page drops what the cook ticked and changed. */}
         <a href={`/recipes/${row.recipeId}`} dir="auto" target="_blank" rel="noreferrer">
           {row.title}
         </a>
       </div>
       {row.problem !== null && <p className="notice notice-error">{row.problem}</p>}
-      {row.problem === null && row.lost && (
+      {row.changed && (
+        <p className="notice notice-error">
+          Changed since this was suggested: let it go, and ask about it again with the rest.
+        </p>
+      )}
+      {row.problem === null && !row.changed && row.lost && (
         <p className="notice notice-error">
           A tag for it is not among your type tags now: it may have been deleted or merged.
         </p>
@@ -698,7 +800,7 @@ function SuggestionRow({
                 type="button"
                 className="chip-remove"
                 aria-label={`Remove ${tag.name}`}
-                disabled={busy || row.closed}
+                disabled={busy || row.closed || row.changed}
                 onClick={() => onRemove(tag.id)}
               >
                 ✕
@@ -706,7 +808,7 @@ function SuggestionRow({
             </li>
           ))}
         </ul>
-      ) : row.closed ? null : (
+      ) : row.closed || row.changed ? null : (
         <p className="muted">
           {row.lost
             ? 'No tag is left: choose another.'
@@ -716,7 +818,7 @@ function SuggestionRow({
         </p>
       )}
       <div className="suggest-row-actions">
-        {!row.closed && (
+        {!row.closed && !row.changed && (
           <>
             <label className="suggest-tick">
               <input
@@ -751,7 +853,7 @@ function SuggestionRow({
           </>
         )}
         <button type="button" className="button suggest-skip" disabled={busy} onClick={onSkip}>
-          {row.closed ? 'Dismiss' : 'Skip'}
+          {row.closed ? 'Dismiss' : row.changed ? 'Let go, to ask again' : 'Skip'}
         </button>
       </div>
     </li>

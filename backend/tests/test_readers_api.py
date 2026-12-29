@@ -130,8 +130,10 @@ def test_without_the_picture_model_the_text_model_still_reads_text_and_suggests_
 
     recipe = client.post('/api/recipes', json={'title': 'Invented toast'}).json()['id']
     pc.reply = '{"suggestions": []}'
-    asked = client.post('/api/tag-suggestions', json={'recipe_ids': [recipe], 'reader': 'ollama'})
-    assert asked.json().get('code') in (None, 'unusable_reply'), asked.text  # answered, by the text model
+    asked = client.post('/api/tag-suggestions/runs', json={'batches': [[recipe]], 'reader': 'ollama'})
+    assert asked.status_code == 202, asked.text
+    assert client.app.state.tag_runs.wait(10)
+    assert client.get('/api/tag-suggestions/run').json()['state'] == 'done'  # answered, by the text model
     assert set(pc.read_by) == {WORDS}
 
     refused = client.post(f'/api/imports/{photo(client)}/extract', params={'reader': 'ollama'})
@@ -146,13 +148,13 @@ def test_a_reading_or_a_tag_run_must_say_which_reader(client, pc):
     recipe = client.post('/api/recipes', json={'title': 'Invented toast'}).json()['id']
     for response in (
         client.post(f'/api/imports/{job}/extract'),
-        client.post('/api/tag-suggestions', json={'recipe_ids': [recipe]}),
-        client.post('/api/tag-suggestions', json={'recipe_ids': [recipe], 'reader': None}),
+        client.post('/api/tag-suggestions/runs', json={'batches': [[recipe]]}),
+        client.post('/api/tag-suggestions/runs', json={'batches': [[recipe]], 'reader': None}),
     ):
         assert response.status_code == 422 and 'reader' in response.text
     for old_page in (
         client.post(f'/api/imports/{job}/extract'),
-        client.post('/api/tag-suggestions', json={'recipe_ids': [recipe]}),
+        client.post('/api/tag-suggestions/runs', json={'batches': [[recipe]]}),
     ):  # open since before readers could be chosen: it shows a message that is one text
         assert old_page.json() == {
             'detail': 'This page is older than the server: reload it, then try again',

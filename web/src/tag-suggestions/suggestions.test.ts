@@ -1,13 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import type { TagSuggestionEstimate } from '../api/generated/recipeasy.schemas';
+import type {
+  PendingSuggestionOut,
+  TagRunOut,
+  TagSuggestionEstimate,
+} from '../api/generated/recipeasy.schemas';
 import {
   afterAdding,
   callFailure,
   canTick,
-  leftCost,
+  endText,
+  going,
+  progressText,
   type Row,
   rowsFrom,
   sentText,
+  stopLabel,
   toAdd,
   withKnownTags,
   withoutTag,
@@ -24,6 +31,36 @@ const row = (fields: Partial<Row> = {}): Row => ({
   problem: null,
   lost: false,
   closed: false,
+  changed: false,
+  ...fields,
+});
+const pending = (fields: Partial<PendingSuggestionOut> = {}): PendingSuggestionOut => ({
+  recipe_id: 'r1',
+  title: 'Invented curd',
+  revision: 3,
+  tag_ids: ['curds'],
+  changed: false,
+  lost: false,
+  ...fields,
+});
+const run = (fields: Partial<TagRunOut> = {}): TagRunOut => ({
+  id: 'run-1',
+  state: 'running',
+  provider: 'anthropic',
+  model: 'invented-model',
+  local: false,
+  batches: 5,
+  recipes: 120,
+  batches_done: 1,
+  asking: 2,
+  stop_requested: false,
+  skipped: 0,
+  failures: [],
+  waiting: null,
+  error: null,
+  error_code: null,
+  started_at: '2026-12-29T09:00:00Z',
+  finished_at: null,
   ...fields,
 });
 const estimate = (fields: Partial<TagSuggestionEstimate> = {}): TagSuggestionEstimate => ({
@@ -43,17 +80,42 @@ const estimate = (fields: Partial<TagSuggestionEstimate> = {}): TagSuggestionEst
 });
 
 describe('suggested type tags', () => {
-  it('start unticked', () => {
-    const out = {
-      suggestions: [
-        { recipe_id: 'r1', title: 'Invented curd', revision: 3, tag_ids: ['curds'] },
-        { recipe_id: 'r2', title: 'Invented mystery', revision: 1, tag_ids: [] },
-      ],
-      skipped: [],
-    };
-    expect(rowsFrom(out)).toEqual([
+  it('start unticked, as the server keeps them', () => {
+    const waiting = [
+      pending(),
+      pending({ recipe_id: 'r2', title: 'Invented mystery', revision: 1, tag_ids: [] }),
+    ];
+    expect(rowsFrom(waiting, {})).toEqual([
       row(),
       row({ recipeId: 'r2', title: 'Invented mystery', revision: 1, tagIds: [] }),
+    ]);
+  });
+
+  it("keep the cook's ticks and edits while the suggestion is the one they were made on", () => {
+    const edited = row({ tagIds: ['fillings'], ticked: true, edited: true });
+    expect(rowsFrom([pending()], { r1: edited })).toEqual([edited]);
+    // Asked again since, it is a new suggestion: the old edits go.
+    expect(rowsFrom([pending({ revision: 4 })], { r1: edited })).toEqual([row({ revision: 4 })]);
+  });
+
+  it('say a recipe changed since, which cannot be ticked, and a tag lost', () => {
+    const [changed] = rowsFrom([pending({ changed: true })], { r1: row({ ticked: true }) });
+    expect(changed).toEqual(row({ changed: true }));
+    expect(canTick(changed!)).toBe(false);
+    expect(rowsFrom([pending({ lost: true, tag_ids: [] })], {})).toEqual([
+      row({ lost: true, tagIds: [] }),
+    ]);
+  });
+
+  it('keep a row the server no longer has only while it says why its tags were not added', () => {
+    const gone = row({
+      recipeId: 'r9',
+      problem: 'This recipe was deleted, so nothing was added.',
+      closed: true,
+    });
+    expect(rowsFrom([pending()], { r9: gone, r8: row({ recipeId: 'r8', ticked: true }) })).toEqual([
+      row(),
+      gone,
     ]);
   });
 
@@ -100,6 +162,7 @@ describe('suggested type tags', () => {
       row({ recipeId: 'c', ticked: true }),
       row({ recipeId: 'd' }),
       row({ recipeId: 'e', ticked: true, closed: true }),
+      row({ recipeId: 'f', ticked: true, changed: true }),
     ];
     expect(toAdd(rows).map((r) => r.recipeId)).toEqual(['a', 'b', 'c']);
     const after = afterAdding(rows, [
@@ -112,11 +175,12 @@ describe('suggested type tags', () => {
       ['c', false, false], // another tag can still be chosen
       ['d', false, false],
       ['e', true, true],
+      ['f', true, false],
     ]);
     expect(after[0]!.problem).toMatch(/changed since the model read it/);
   });
 
-  it('say what is sent, to whom, and what is left to pay', () => {
+  it('say what is sent, and to whom', () => {
     expect(sentText(estimate())).toBe(
       'Sends their titles and the names of their ingredients and sub-recipes, and the names of your 50 type tags, to Anthropic for invented-model to read. No notes, methods, sources or photos are sent.',
     );
@@ -124,25 +188,18 @@ describe('suggested type tags', () => {
       /^Sends its title and the names of its ingredients and sub-recipes, and /,
     );
     expect(sentText(estimate({ local: true }))).toMatch(/^Runs on this PC .* Nothing leaves/);
-    expect(leftCost(estimate().batches)).toBe(' About $0.04.'); // 3.1 cents, rounded up
-    expect(leftCost([{ recipe_ids: ['a'], likely_usd: 0.004 }])).toBe(' Under $0.01.');
-    expect(leftCost([{ recipe_ids: ['a'], likely_usd: null }])).toBe('');
   });
 
-  it('go on after an unusable reply only', () => {
+  it('say why a run was not started', () => {
     const error = (code: string, detail: string) => ({ info: { code, detail } });
-    expect(callFailure(error('unusable_reply', "the model's answer could not be read"))).toEqual({
-      message: "The model's answer could not be read.",
-      goOn: true,
-      code: 'unusable_reply',
+    expect(callFailure(error('run_going_on', 'type tags are being suggested already'))).toEqual({
+      message: 'Type tags are being suggested already.',
+      code: 'run_going_on',
       busy: null,
     });
-    expect(callFailure(error('over_budget', 'this month is spent')).goOn).toBe(false);
-    // The server may have asked the model, and paid, before the answer was lost.
     expect(callFailure(new TypeError('failed'))).toEqual({
       message:
-        'No answer from the server, though it may have asked the model. Check that it is running before you ask again.',
-      goOn: false,
+        'No answer from the server, though it may have started the run. Check that it is running, then reload this page.',
       code: null,
       busy: null,
     });
@@ -162,15 +219,83 @@ describe('suggested type tags', () => {
     expect(callFailure(refused({ busy }))).toEqual({
       message:
         'The model is reading “Invented coconut sponge”, started 2 minutes ago. Try again when it is done.',
-      goOn: false,
       code: 'extraction_running',
       busy,
     });
     expect(callFailure(refused({}))).toEqual({
       message: 'The model is reading something else. Try again when it is done.',
-      goOn: false,
       code: 'extraction_running',
       busy: null,
     });
+  });
+});
+
+describe('a run (#584)', () => {
+  it('is going on while queued or running only', () => {
+    expect(going(run())).toBe(true);
+    expect(going(run({ state: 'queued', asking: null }))).toBe(true);
+    for (const state of ['done', 'stopped', 'failed'] as const)
+      expect(going(run({ state }))).toBe(false);
+    expect(going(null)).toBe(false);
+    expect(going(undefined)).toBe(false);
+  });
+
+  it('says the batch it asks about, and how long that can take', () => {
+    expect(progressText(run())).toBe('Asking about batch 2 of 5… this can take a minute.');
+    expect(progressText(run({ local: true }))).toBe(
+      'Asking about batch 2 of 5… this can take several minutes.',
+    );
+    expect(progressText(run({ batches: 1, recipes: 3, asking: 1, batches_done: 0 }))).toBe(
+      'Asking about 3 recipes… this can take a minute.',
+    );
+    expect(progressText(run({ state: 'queued', asking: null, batches_done: 0 }))).toBe('Starting…');
+  });
+
+  it('says it waits for the model, and for what, rather than that it asks', () => {
+    const waiting = {
+      kind: 'import_reading',
+      import_id: 'imp-1',
+      title: 'Invented card',
+      elapsed_s: 30,
+    } as const;
+    expect(progressText(run({ waiting }))).toBe(
+      'Waiting for the model before batch 2 of 5: it is reading “Invented card”, started just now.',
+    );
+    expect(progressText(run({ waiting, batches: 1, asking: 1, batches_done: 0 }))).toBe(
+      'Waiting for the model: it is reading “Invented card”, started just now.',
+    );
+    // A stop asked for says so first.
+    expect(progressText(run({ waiting, stop_requested: true, local: true }))).toBe('Stopping…');
+  });
+
+  it('says what a stop does with each reader', () => {
+    expect(stopLabel(run())).toBe('Stop after this batch');
+    expect(stopLabel(run({ local: true }))).toBe('Stop now');
+    expect(progressText(run({ stop_requested: true }))).toBe(
+      'Stopping after batch 2 of 5: it is paid for, so it is let finish and kept.',
+    );
+    expect(progressText(run({ stop_requested: true, local: true }))).toBe('Stopping…');
+  });
+
+  it('says how it ended, after how many batches', () => {
+    expect(endText(run({ state: 'done', batches_done: 5, asking: null }))).toBe(
+      'Done: all 5 batches asked about.',
+    );
+    expect(endText(run({ state: 'done', batches: 1, batches_done: 1, asking: null }))).toBe(
+      'Done.',
+    );
+    expect(endText(run({ state: 'stopped', batches_done: 2, asking: null }))).toBe(
+      'Stopped after 2 of 5 batches.',
+    );
+    const failed = { state: 'failed', asking: null, batches_done: 3 } as const;
+    expect(endText(run({ ...failed, error_code: 'interrupted' }))).toBe(
+      'Interrupted after 3 of 5 batches.',
+    );
+    expect(endText(run({ ...failed, error_code: 'over_budget' }))).toBe(
+      'Ended after 3 of 5 batches.',
+    );
+    expect(endText(run({ ...failed, batches: 1, batches_done: 0, error_code: 'model_auth' }))).toBe(
+      'Ended.',
+    );
   });
 });

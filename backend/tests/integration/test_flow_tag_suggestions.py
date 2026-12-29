@@ -48,6 +48,20 @@ def ledger(data_dir):
         return [dict(row) for row in conn.execute('SELECT * FROM model_usage')]
 
 
+def suggested_in_a_run(client, app, recipe_ids, reader):
+    """Ask about one batch in a run (#584), as the page does, and wait for it: its suggestions as they wait, and how
+    many recipes it skipped."""
+    started = post(client, '/api/tag-suggestions/runs', {'reader': reader, 'batches': [recipe_ids]}, 202)
+    assert started['batches'] == 1
+    assert app.state.tag_runs.wait(10), 'the run did not end'
+    ended = get(client, '/api/tag-suggestions/run')
+    assert (ended['state'], ended['batches_done'], ended['failures']) == ('done', 1, [])
+    waiting = get(client, '/api/tag-suggestions')['suggestions']
+    keys = ('recipe_id', 'title', 'revision', 'tag_ids')
+    assert not any(s['changed'] or s['lost'] for s in waiting)
+    return {'suggestions': [{key: s[key] for key in keys} for s in waiting], 'skipped': ended['skipped']}
+
+
 def tag_names(client, recipe_id):
     return sorted(tag['name'] for tag in get(client, f'/api/recipes/{recipe_id}')['tags'])
 
@@ -56,7 +70,7 @@ def under(client, tag):
     return sorted(hit['title'] for hit in get(client, '/api/search', tag=[STARTER[tag]]))
 
 
-def test_untagged_recipes_are_read_reviewed_and_shelved(client, model, data_dir):
+def test_untagged_recipes_are_read_reviewed_and_shelved(client, app, model, data_dir):
     lemon = ingredient(client, 'Invented lemon')
     white = ingredient(client, 'Invented egg white')
     butter = ingredient(client, 'Invented butter')
@@ -112,9 +126,7 @@ def test_untagged_recipes_are_read_reviewed_and_shelved(client, model, data_dir)
         return model_extract(document)
 
     model.extract = extract
-    suggested = post(
-        client, '/api/tag-suggestions', {'recipe_ids': batch['recipe_ids'], 'reader': estimate['provider']}, 200
-    )
+    suggested = suggested_in_a_run(client, app, batch['recipe_ids'], estimate['provider'])
     assert suggested == {
         'suggestions': [
             {'recipe_id': curd['id'], 'title': 'Invented lemon curd', 'revision': 1, 'tag_ids': [STARTER['Curds']]},
@@ -126,7 +138,7 @@ def test_untagged_recipes_are_read_reviewed_and_shelved(client, model, data_dir)
                 'tag_ids': [STARTER['Swiss meringue buttercream']],
             },
         ],
-        'skipped': [],
+        'skipped': 0,
     }
     [document] = model.sent
     assert document.task == tag_suggestion.TASK
@@ -146,7 +158,7 @@ def test_untagged_recipes_are_read_reviewed_and_shelved(client, model, data_dir)
     assert (row['input_tokens'], row['output_tokens']) == (2_000, 300)
     assert get(client, '/api/model-usage')['month_spent_usd'] == 0.0035
 
-    # Nothing is stored yet.
+    # Nothing is added to a recipe yet: the suggestions wait for the cook.
     assert tag_names(client, curd['id']) == ['French']
     assert tag_names(client, mystery['id']) == tag_names(client, smbc['id']) == []
 
@@ -166,6 +178,10 @@ def test_untagged_recipes_are_read_reviewed_and_shelved(client, model, data_dir)
     assert accepted == {
         'results': [{'recipe_id': curd['id'], 'status': 'added'}, {'recipe_id': mystery['id'], 'status': 'added'}]
     }
+    # Accepting let their suggestions go; skipping lets the SMBC's go, adding nothing.
+    assert [w['recipe_id'] for w in get(client, '/api/tag-suggestions')['suggestions']] == [smbc['id']]
+    assert client.delete(f'/api/tag-suggestions/{smbc["id"]}').status_code == 204
+    assert get(client, '/api/tag-suggestions')['suggestions'] == []
 
     # The curd keeps its cuisine and everything else; only its tags and revision differ. Not its time of change:
     # tagging a hundred old recipes must not put them first on the newest-first shelves.
@@ -189,7 +205,7 @@ def test_untagged_recipes_are_read_reviewed_and_shelved(client, model, data_dir)
     assert put(client, f'/api/recipes/{curd["id"]}', body)['revision'] == 3
 
 
-def test_an_invented_crumble_is_offered_crumbles_and_cobblers_and_lands_under_fruit_desserts(client, model):
+def test_an_invented_crumble_is_offered_crumbles_and_cobblers_and_lands_under_fruit_desserts(client, app, model):
     # The second starter batch (#497) is among the type tags the model is sent: Crumbles & cobblers, under Fruit
     # desserts, each by its number. The model is faked: it answers with the number the call gave that name.
     apple = ingredient(client, 'Invented apple')
@@ -212,7 +228,7 @@ def test_an_invented_crumble_is_offered_crumbles_and_cobblers_and_lands_under_fr
         return model_extract(document)
 
     model.extract = extract
-    suggested = post(client, '/api/tag-suggestions', {'recipe_ids': batch['recipe_ids'], 'reader': 'anthropic'}, 200)
+    suggested = suggested_in_a_run(client, app, batch['recipe_ids'], 'anthropic')
     assert suggested['suggestions'] == [
         {
             'recipe_id': crumble['id'],
@@ -260,11 +276,10 @@ def test_a_full_batch_is_tagged_on_this_pc_for_nothing(client, app, data_dir):
     # Ollama. Thirty untagged recipes are one full batch, whose right answer is thirty entries alike but for their
     # numbers: it must be read, not taken for a model stuck repeating itself.
     ollama = Ollama()
-    http = httpx.Client(transport=httpx.MockTransport(ollama))
     app.state.readers = OnlyReader(
         OllamaExtractor(
             model='invented-eyes', text_model='invented-words', host='http://127.0.0.1:11434', timeout_s=120,
-            http_client=http,
+            transport=httpx.MockTransport(ollama),  # a run's call has a client of its own, over it
         )
     )  # fmt: skip
     butter = ingredient(client, 'Invented butter')
@@ -288,7 +303,7 @@ def test_a_full_batch_is_tagged_on_this_pc_for_nothing(client, app, data_dir):
     assert batch['likely_usd'] is None
     assert ollama.asked == []
 
-    suggested = post(client, '/api/tag-suggestions', {'recipe_ids': batch['recipe_ids'], 'reader': 'ollama'}, 200)
+    suggested = suggested_in_a_run(client, app, batch['recipe_ids'], 'ollama')
     [asked] = ollama.asked
     assert asked['model'] == 'invented-words'
     assert asked['format'] == tag_suggestion.TASK.schema
@@ -297,7 +312,7 @@ def test_a_full_batch_is_tagged_on_this_pc_for_nothing(client, app, data_dir):
     assert by_title == {
         title: [STARTER['Breads' if 'loaf' in title else 'Curds']] for title in titles
     }  # 15 loaves, 15 curds
-    assert suggested['skipped'] == []
+    assert suggested['skipped'] == 0
     # Free and on this PC: no row in the cost ledger.
     assert ledger(data_dir) == []
 

@@ -1,18 +1,23 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { QueryClient } from '@tanstack/react-query';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getGetTagRunQueryKey } from '../api/generated/recipeasy';
 import type {
+  PendingSuggestionOut,
   TagNodeOut,
+  TagRunOut,
   TagSuggestionEstimate,
-  TagSuggestionOut,
 } from '../api/generated/recipeasy.schemas';
 import { setSession } from '../auth/session';
 import { reportReachable } from '../offline/connection';
 import { createQueryClient } from '../queryClient';
-import { type Answer, fakeApi, type Routes } from '../test/fakeApi';
-import { justAfter } from '../test/justAfter';
+import { fakeApi, type Routes } from '../test/fakeApi';
 import { renderApp } from '../test/render';
+import { POLL_MS } from './SuggestTagsPage';
 
-// Suggesting type tags for untagged recipes (#288), with invented recipes and a small hierarchy.
+// Suggesting type tags for untagged recipes (#288) as a run on the server (#584), with invented
+// recipes and a small hierarchy. The server is faked: a run goes on only when a test says a batch
+// is done, and the page sees it at its next poll, every 2 s.
 
 const tag = (id: string, name: string, parents: string[] = [], kind = 'type'): TagNodeOut => ({
   id,
@@ -40,36 +45,18 @@ const ESTIMATE: TagSuggestionEstimate = {
   monthly_cap_usd: 20,
   over_cap: false,
 };
-const FOUND: Record<string, TagSuggestionOut> = {
-  curd: { recipe_id: 'curd', title: 'Invented curd', revision: 4, tag_ids: ['curds'] },
-  mystery: { recipe_id: 'mystery', title: 'Invented mystery', revision: 1, tag_ids: [] },
-  toast: { recipe_id: 'toast', title: 'Invented toast', revision: 2, tag_ids: ['breads'] },
-  bun: { recipe_id: 'bun', title: 'Invented bun', revision: 1, tag_ids: ['breads'] },
+const suggestion = (
+  recipe_id: string,
+  title: string,
+  revision: number,
+  tag_ids: string[],
+): PendingSuggestionOut => ({ recipe_id, title, revision, tag_ids, changed: false, lost: false });
+const FOUND: Record<string, PendingSuggestionOut> = {
+  curd: suggestion('curd', 'Invented curd', 4, ['curds']),
+  mystery: suggestion('mystery', 'Invented mystery', 1, []),
+  toast: suggestion('toast', 'Invented toast', 2, ['breads']),
 };
-const FOUR = ['curd', 'mystery', 'toast', 'bun'].map((id) => ({
-  recipe_ids: [id],
-  likely_usd: 0.01,
-}));
-const UNUSABLE: Answer = [
-  502,
-  { code: 'unusable_reply', detail: "The model's answer could not be read" },
-];
-const suggest = (body: unknown): Answer => [
-  200,
-  {
-    suggestions: (body as { recipe_ids: string[] }).recipe_ids.map((id) => FOUND[id]),
-    skipped: [],
-  },
-];
-const added = (body: unknown): Answer => [
-  200,
-  {
-    results: (body as { recipes: { recipe_id: string }[] }).recipes.map(({ recipe_id }) => ({
-      recipe_id,
-      status: 'added',
-    })),
-  },
-];
+const found = (id: string) => FOUND[id]!;
 
 const CLAUDE = {
   provider: 'anthropic',
@@ -82,37 +69,188 @@ const CLAUDE = {
   note: null,
 };
 const LOCAL = { ...CLAUDE, provider: 'ollama', model: 'llava', local: true, default: false };
+const LOCAL_ESTIMATE = {
+  ...ESTIMATE,
+  provider: 'ollama',
+  model: 'gemma',
+  local: true,
+  batches: ESTIMATE.batches.map((batch) => ({ ...batch, likely_usd: null })),
+  likely_usd: null,
+  month_spent_usd: null,
+  monthly_cap_usd: null,
+};
 
-/** The one reader the estimate names, or none when it names none. */
-function serve(estimate: Partial<TagSuggestionEstimate> = {}, extra: Routes = {}) {
+/** A run as GET /run answers it: by default the third of five batches being asked about. */
+const running = (fields: Partial<TagRunOut> = {}): TagRunOut => ({
+  id: 'run-old',
+  state: 'running',
+  provider: 'anthropic',
+  model: 'invented-model',
+  local: false,
+  batches: 5,
+  recipes: 120,
+  batches_done: 2,
+  asking: 3,
+  stop_requested: false,
+  skipped: 0,
+  failures: [],
+  waiting: null,
+  error: null,
+  error_code: null,
+  started_at: '2026-12-29T09:00:00Z',
+  finished_at: null,
+  ...fields,
+});
+
+/**
+ * The server's side of a run: what it has stored, and the run as GET /run answers it. `next()`
+ * ends the batch being asked about, storing its suggestions; `end()` ends the run as the server would.
+ */
+function fakeServer(begin: { run?: TagRunOut | null; waiting?: PendingSuggestionOut[] } = {}) {
+  const state = {
+    run: begin.run ?? null,
+    waiting: [...(begin.waiting ?? [])],
+    planned: [] as string[][],
+  };
+  const sorted = () => [...state.waiting].sort((a, b) => a.title.localeCompare(b.title));
+  const routes: Routes = {
+    'GET /api/tag-suggestions/run': () => [200, state.run],
+    'GET /api/tag-suggestions': () => [200, { suggestions: sorted() }],
+    'POST /api/tag-suggestions/runs': (body) => {
+      const { reader, batches } = body as { reader: string; batches: string[][] };
+      state.planned = batches;
+      state.run = running({
+        id: `run-${batches.flat().join('-')}`,
+        provider: reader as TagRunOut['provider'],
+        model: reader === 'ollama' ? 'gemma' : 'invented-model',
+        local: reader === 'ollama',
+        batches: batches.length,
+        recipes: batches.flat().length,
+        batches_done: 0,
+        asking: 1,
+      });
+      return [202, state.run];
+    },
+    'POST /api/tag-suggestions/run/stop': () => {
+      state.run = { ...state.run!, stop_requested: true };
+      return [200, state.run];
+    },
+    'DELETE /api/tag-suggestions': () => {
+      state.waiting = [];
+      return [204, null];
+    },
+    'POST /api/tag-suggestions/accept': (body) => {
+      const { recipes } = body as { recipes: { recipe_id: string }[] };
+      state.waiting = state.waiting.filter(
+        (w) => !recipes.some((r) => r.recipe_id === w.recipe_id),
+      );
+      return [200, { results: recipes.map(({ recipe_id }) => ({ recipe_id, status: 'added' })) }];
+    },
+  };
+  for (const id of Object.keys(FOUND)) {
+    routes[`DELETE /api/tag-suggestions/${id}`] = () => {
+      state.waiting = state.waiting.filter((w) => w.recipe_id !== id);
+      return [204, null];
+    };
+  }
+  const end = (fields: Partial<TagRunOut>) => {
+    state.run = {
+      ...state.run!,
+      asking: null,
+      waiting: null,
+      finished_at: '2026-12-29T09:05:00Z',
+      ...fields,
+    };
+  };
+  const next = () => {
+    const run = state.run!;
+    state.waiting.push(...(state.planned[run.batches_done] ?? []).map(found));
+    const batchesDone = run.batches_done + 1;
+    if (batchesDone === run.batches) end({ batches_done: batchesDone, state: 'done' });
+    else if (run.stop_requested) end({ batches_done: batchesDone, state: 'stopped' });
+    else state.run = { ...run, batches_done: batchesDone, asking: batchesDone + 1 };
+  };
+  return { state, routes, next, end };
+}
+
+type Server = ReturnType<typeof fakeServer>;
+
+/** The one reader the estimate names (or both), and the server's side of a run. */
+function serve(
+  server: Server,
+  estimate: Partial<TagSuggestionEstimate> = {},
+  extra: Routes = {},
+  both = false,
+) {
   const provider = 'provider' in estimate ? estimate.provider : ESTIMATE.provider;
-  const readers = provider === null ? [] : [provider === 'ollama' ? LOCAL : CLAUDE];
+  const readers = both
+    ? [CLAUDE, LOCAL]
+    : provider === null
+      ? []
+      : [provider === 'ollama' ? LOCAL : CLAUDE];
   return fakeApi({
     'GET /api/tags': () => [200, TAGS],
     'GET /api/readers': () => [200, { readers, installed: [] }],
-    'GET /api/tag-suggestions/estimate': () => [200, { ...ESTIMATE, ...estimate }],
-    'POST /api/tag-suggestions': suggest,
-    'POST /api/tag-suggestions/accept': added,
+    'GET /api/tag-suggestions/estimate': (_body, query) => {
+      // The server leaves out the recipes with a suggestion waiting.
+      const own = both && query.get('reader') === 'ollama' ? LOCAL_ESTIMATE : ESTIMATE;
+      const waiting = new Set(server.state.waiting.map((w) => w.recipe_id));
+      const batches = (estimate.batches ?? own.batches)
+        .map((batch) => ({
+          ...batch,
+          recipe_ids: batch.recipe_ids.filter((id) => !waiting.has(id)),
+        }))
+        .filter((batch) => batch.recipe_ids.length > 0);
+      return [200, { ...own, ...estimate, batches }];
+    },
+    ...server.routes,
     ...extra,
   });
 }
 const posts = (calls: ReturnType<typeof fakeApi>, path: string) =>
   calls.filter((call) => call.method === 'POST' && call.path === path).map((call) => call.body);
-const start = async () =>
-  fireEvent.click(await screen.findByRole('button', { name: 'Suggest tags with Claude' }));
+const deletes = (calls: ReturnType<typeof fakeApi>) =>
+  calls.filter((call) => call.method === 'DELETE').map((call) => call.path);
+const reads = (calls: ReturnType<typeof fakeApi>, path: string) =>
+  calls.filter((call) => call.method === 'GET' && call.path === path).length;
+/** Press a reader's button once its price is read: it is off while it is read again. */
+const start = async (name = 'Suggest tags with Claude') => {
+  const button = await screen.findByRole('button', { name });
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
+};
 const row = (title: string) => screen.findByRole('listitem', { name: title });
-/** Let what follows an answer happen. */
-const settled = () => act(() => new Promise((done) => setTimeout(done, 50)));
+/**
+ * The page's next look at the run, 2 s on. The clock stops moving on with real time meanwhile: an
+ * advance's end moves on with it, so on a busy machine (CI's coverage run) the advance never ends.
+ */
+const poll = async () => {
+  vi.setTimerTickMode('manual');
+  try {
+    await act(() => vi.advanceTimersByTimeAsync(POLL_MS));
+  } finally {
+    vi.setTimerTickMode('interval', ADVANCE_MS);
+  }
+};
+/** How often the faked clock moves on with real time between polls: fake-timers' own default. */
+const ADVANCE_MS = 20;
 const tick = (item: HTMLElement) =>
   within(item).getByRole('checkbox', { name: 'Add to this recipe' });
+const done = (fields: Partial<TagRunOut> = {}) =>
+  running({ state: 'done', batches_done: 5, asking: null, ...fields });
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: ADVANCE_MS });
+});
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
 describe('suggest type tags', () => {
   it('says what is sent and its cost, and sends nothing before the button', async () => {
-    const calls = serve();
+    const calls = serve(fakeServer());
     renderApp('/suggest-tags');
     await screen.findByText('3 recipes have no type tag.');
     expect(
@@ -122,26 +260,56 @@ describe('suggest type tags', () => {
     expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
   });
 
-  it('asks batch by batch, and adds only what the cook ticked, as edited', async () => {
-    const calls = serve();
+  it('starts a run of the batches priced, shows each as it arrives, and stops polling at the end', async () => {
+    const server = fakeServer();
+    const calls = serve(server);
     renderApp('/suggest-tags');
     await start();
+    expect(posts(calls, '/api/tag-suggestions/runs')).toEqual([
+      { reader: 'anthropic', batches: [['curd', 'mystery'], ['toast']] },
+    ]);
+    expect(
+      await screen.findByText('Asking about batch 1 of 2… this can take a minute.'),
+    ).toBeInTheDocument();
+    // The offers go while it runs: one run at a time.
+    expect(screen.queryByRole('button', { name: /Suggest tags with/ })).toBeNull();
+
+    server.next();
+    await poll();
+    await row('Invented curd');
+    expect(
+      await screen.findByText('Asking about batch 2 of 2… this can take a minute.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('listitem', { name: 'Invented toast' })).toBeNull();
+
+    server.next();
+    await poll();
+    await row('Invented toast');
+    expect(await screen.findByText('Done: all 2 batches asked about.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Stop/ })).toBeNull();
+    // Ended: it is not read again.
+    const seen = reads(calls, '/api/tag-suggestions/run');
+    await poll();
+    await poll();
+    expect(reads(calls, '/api/tag-suggestions/run')).toBe(seen);
+  });
+
+  it('adds only what the cook ticked, as edited', async () => {
+    const server = fakeServer({
+      run: done(),
+      waiting: [found('curd'), found('mystery'), found('toast')],
+    });
+    const calls = serve(server);
+    renderApp('/suggest-tags');
     const curd = await row('Invented curd');
     const mystery = await row('Invented mystery');
     const toast = await row('Invented toast');
-    expect(posts(calls, '/api/tag-suggestions')).toEqual([
-      { recipe_ids: ['curd', 'mystery'], reader: 'anthropic' },
-      { recipe_ids: ['toast'], reader: 'anthropic' },
-    ]);
     expect(within(curd).getByText('under Fillings')).toBeInTheDocument();
     expect(within(mystery).getByText('The model suggested no tag for it.')).toBeInTheDocument();
-    // Nothing is ticked for the cook, and nothing stored.
     expect(tick(curd)).not.toBeChecked();
     expect(tick(mystery)).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Tick a recipe to add its tags' })).toBeDisabled();
-    expect(posts(calls, '/api/tag-suggestions/accept')).toEqual([]);
 
-    // Accept one, choose for one (existing type tags only), skip one.
     fireEvent.click(tick(curd));
     const other = within(mystery).getByRole('combobox', { name: /Another type tag/ });
     expect(
@@ -152,6 +320,10 @@ describe('suggest type tags', () => {
     fireEvent.change(other, { target: { value: 'fillings' } });
     expect(tick(mystery)).toBeChecked();
     fireEvent.click(within(toast).getByRole('button', { name: 'Skip' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('listitem', { name: 'Invented toast' })).toBeNull(),
+    );
+    expect(deletes(calls)).toEqual(['/api/tag-suggestions/toast']);
     fireEvent.click(screen.getByRole('button', { name: 'Add tags to 2 recipes' }));
 
     await screen.findByText('Type tags added to 2 recipes.');
@@ -163,148 +335,396 @@ describe('suggest type tags', () => {
         ],
       },
     ]);
-    expect(await screen.findByText(/Nothing left to review/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('listitem')).toBeNull());
   });
 
   it('ticks every recipe that has a tag at once', async () => {
-    serve();
+    serve(fakeServer({ run: done(), waiting: [found('curd'), found('mystery'), found('toast')] }));
     renderApp('/suggest-tags');
-    await start();
     await row('Invented toast');
     fireEvent.click(screen.getByRole('button', { name: 'Tick all 2 with tags' }));
     expect(screen.getByRole('button', { name: 'Add tags to 2 recipes' })).toBeEnabled();
     expect(tick(await row('Invented mystery'))).not.toBeChecked();
   });
 
-  it('says which recipe was not tagged, and keeps it from being tried again as it was', async () => {
+  it('says which recipe was not tagged, and keeps it until dismissed', async () => {
+    const server = fakeServer({ waiting: [found('curd'), found('toast')] });
     serve(
+      server,
       {},
       {
-        'POST /api/tag-suggestions/accept': () => [
-          200,
+        'POST /api/tag-suggestions/accept': () => {
+          // The curd was deleted meanwhile, and its suggestion with it.
+          server.state.waiting = [];
+          return [
+            200,
+            {
+              results: [
+                { recipe_id: 'curd', status: 'gone' },
+                { recipe_id: 'toast', status: 'added' },
+              ],
+            },
+          ];
+        },
+      },
+    );
+    renderApp('/suggest-tags');
+    await row('Invented toast');
+    fireEvent.click(screen.getByRole('button', { name: 'Tick all 2 with tags' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add tags to 2 recipes' }));
+    await screen.findByText('Type tags added to 1 recipe. Not to 1: see why below.');
+    const curd = await row('Invented curd');
+    expect(
+      within(curd).getByText('This recipe was deleted, so nothing was added.'),
+    ).toBeInTheDocument();
+    expect(within(curd).queryByRole('checkbox')).toBeNull();
+    await waitFor(() =>
+      expect(screen.queryByRole('listitem', { name: 'Invented toast' })).toBeNull(),
+    );
+    fireEvent.click(within(curd).getByRole('button', { name: 'Dismiss' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('listitem', { name: 'Invented curd' })).toBeNull(),
+    );
+  });
+
+  it('lets a recipe changed since go, to be asked about again through a priced offer only', async () => {
+    const server = fakeServer({
+      run: done(),
+      waiting: [{ ...found('curd'), changed: true }, found('toast')],
+    });
+    const calls = serve(server, {
+      batches: [{ recipe_ids: ['curd'], likely_usd: 0.01 }],
+      likely_usd: 0.01,
+    });
+    renderApp('/suggest-tags');
+    const curd = await row('Invented curd');
+    expect(within(curd).getByText(/^Changed since this was suggested/)).toBeInTheDocument();
+    expect(within(curd).queryByRole('checkbox')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Tick all 1 with tags' })).toBeInTheDocument();
+    // Waiting, the curd is not in the estimate: nothing to offer.
+    expect(screen.queryByRole('button', { name: /Suggest tags with/ })).toBeNull();
+
+    const letGo = within(curd).getByRole('button', { name: 'Let go, to ask again' });
+    fireEvent.click(letGo);
+    fireEvent.click(letGo); // twice, quickly: one request
+    await waitFor(() =>
+      expect(screen.queryByRole('listitem', { name: 'Invented curd' })).toBeNull(),
+    );
+    expect(deletes(calls)).toEqual(['/api/tag-suggestions/curd']);
+    // Back in the estimate, priced: only its button asks, and nothing was sent before it.
+    expect(
+      await screen.findByText('About $0.01. This month: $1.50 of $20.00.'),
+    ).toBeInTheDocument();
+    expect(posts(calls, '/api/tag-suggestions/runs')).toEqual([]);
+    await start();
+    expect(posts(calls, '/api/tag-suggestions/runs')).toEqual([
+      { reader: 'anthropic', batches: [['curd']] },
+    ]);
+  });
+
+  it('sends one skip for a double click', async () => {
+    const calls = serve(fakeServer({ run: done(), waiting: [found('curd'), found('toast')] }));
+    renderApp('/suggest-tags');
+    const skip = within(await row('Invented curd')).getByRole('button', { name: 'Skip' });
+    fireEvent.click(skip);
+    fireEvent.click(skip);
+    await waitFor(() =>
+      expect(screen.queryByRole('listitem', { name: 'Invented curd' })).toBeNull(),
+    );
+    expect(deletes(calls)).toEqual(['/api/tag-suggestions/curd']);
+  });
+
+  it('offers no start on a price being read again, and reads it again once a run starts', async () => {
+    let answer: () => void = () => {};
+    let hold = false;
+    const server = fakeServer({ run: done(), waiting: [found('curd')] });
+    const calls = serve(server);
+    renderApp('/suggest-tags');
+    const button = await screen.findByRole('button', { name: 'Suggest tags with Claude' });
+    expect(button).toBeEnabled();
+    // From here an estimate is answered only when the test says.
+    hold = true;
+    vi.stubGlobal(
+      'fetch',
+      ((real) => async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (hold && String(input).includes('/estimate')) {
+          await new Promise<void>((done) => (answer = done));
+        }
+        return real(input, init);
+      })(globalThis.fetch),
+    );
+    fireEvent.click(within(await row('Invented curd')).getByRole('button', { name: 'Skip' }));
+    // The skip makes the price stale: the button waits for the new one.
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Suggest tags with Claude' })).toBeDisabled(),
+    );
+    hold = false;
+    act(() => answer());
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Suggest tags with Claude' })).toBeEnabled(),
+    );
+    const before = reads(calls, '/api/tag-suggestions/estimate');
+    await start();
+    await screen.findByText(/^Asking about/);
+    await waitFor(() =>
+      expect(reads(calls, '/api/tag-suggestions/estimate')).toBeGreaterThan(before),
+    );
+  });
+
+  it('forgets why a start was refused once a run is seen going on', async () => {
+    const server = fakeServer();
+    serve(
+      server,
+      {},
+      {
+        'POST /api/tag-suggestions/runs': () => {
+          server.state.run = running(); // started from another tab
+          return [409, { code: 'run_going_on', detail: 'type tags are being suggested already' }];
+        },
+      },
+    );
+    renderApp('/suggest-tags');
+    await start();
+    expect(await screen.findByText(/^Asking about batch 3 of 5/)).toBeInTheDocument();
+    server.end({ state: 'done', batches_done: 5 });
+    await poll();
+    await screen.findByText('Done: all 5 batches asked about.');
+    expect(screen.queryByText('Type tags are being suggested already.')).toBeNull();
+  });
+
+  it('clears every suggestion when asked, but not while a run goes on', async () => {
+    const server = fakeServer({ waiting: [found('curd'), found('mystery')] });
+    const calls = serve(server);
+    const asked = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderApp('/suggest-tags');
+    await row('Invented curd');
+    // Two wait already: the estimate is of the rest.
+    expect(await screen.findByText('1 more recipe has no type tag.')).toBeInTheDocument();
+    await start();
+    await screen.findByText(/^Asking about/);
+    expect(screen.getByRole('button', { name: 'Clear all' })).toBeDisabled();
+    server.next();
+    await poll();
+    await row('Invented toast');
+    const clear = screen.getByRole('button', { name: 'Clear all' });
+    await waitFor(() => expect(clear).toBeEnabled());
+    fireEvent.click(clear);
+    expect(asked).toHaveBeenCalledWith('Let go of all 3 suggestions? No tag is added.');
+    await waitFor(() => expect(screen.queryByRole('listitem')).toBeNull());
+    expect(deletes(calls)).toEqual(['/api/tag-suggestions']);
+  });
+
+  it('picks the run up where it is when the page opens, with its suggestions so far', async () => {
+    const server = fakeServer({ run: running(), waiting: [found('curd')] });
+    const calls = serve(server);
+    renderApp('/suggest-tags');
+    expect(
+      await screen.findByText('Asking about batch 3 of 5… this can take a minute.'),
+    ).toBeInTheDocument();
+    await row('Invented curd');
+    expect(screen.queryByRole('button', { name: /Suggest tags with/ })).toBeNull();
+    expect(posts(calls, '/api/tag-suggestions/runs')).toEqual([]);
+    server.state.run = { ...server.state.run!, batches_done: 3, asking: 4 };
+    await poll();
+    expect(await screen.findByText(/^Asking about batch 4 of 5/)).toBeInTheDocument();
+  });
+
+  it('says what the run waits for, with the import to go to, and no time running', async () => {
+    const busy = {
+      kind: 'import_reading' as const,
+      import_id: 'imp-1',
+      title: 'Invented coconut sponge',
+      elapsed_s: 150,
+    };
+    serve(fakeServer({ run: running({ waiting: busy }) }));
+    const { container } = renderApp('/suggest-tags');
+    const status = await screen.findByText(
+      'Waiting for the model before batch 3 of 5: it is reading “Invented coconut sponge”, started 2 minutes ago.',
+    );
+    expect(status).toHaveAttribute('role', 'status');
+    expect(screen.queryByText(/^Asking about/)).toBeNull();
+    expect(container.querySelector('.elapsed')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Open the import being read' })).toHaveAttribute(
+      'href',
+      '/imports/imp-1',
+    );
+  });
+
+  it.each([
+    ['Claude', false, 'Stop after this batch', /^Stopping after batch 3 of 5: it is paid for/],
+    ['the local model', true, 'Stop now', /^Stopping…$/],
+  ])('with %s, Stop says what it does', async (_, local, label, stopping) => {
+    const server = fakeServer({
+      run: running({ local, provider: local ? 'ollama' : 'anthropic' }),
+    });
+    // A look at the run is under way as Stop is pressed: read before the stop, it answers after.
+    let held: (() => void) | null = null;
+    const calls = serve(
+      server,
+      {},
+      {
+        'GET /api/tag-suggestions/run': () => {
+          const answer: [number, unknown] = [200, server.state.run];
+          if (held === null) return answer;
+          return new Promise((answered) => (held = () => answered(answer)));
+        },
+      },
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderApp('/suggest-tags', client);
+    const button = await screen.findByRole('button', { name: label });
+    held = () => {};
+    await poll();
+    fireEvent.click(button);
+    expect(await screen.findByText(stopping)).toBeInTheDocument();
+    const answer = held as () => void;
+    held = null;
+    answer();
+    await waitFor(() => expect(client.isFetching({ queryKey: getGetTagRunQueryKey() })).toBe(0));
+    // That older answer does not undo the stop.
+    expect(screen.getByText(stopping)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: label })).toBeDisabled();
+    expect(posts(calls, '/api/tag-suggestions/run/stop')).toHaveLength(1);
+    // On this PC the call is cut off; Claude's batch is let finish.
+    server.end({ state: 'stopped', batches_done: local ? 2 : 3 });
+    await poll();
+    expect(
+      await screen.findByText(`Stopped after ${local ? 2 : 3} of 5 batches.`),
+    ).toBeInTheDocument();
+    // What is left is asked about in a new run, priced again.
+    const rest = await screen.findByRole('button', { name: 'Ask about the rest with Claude' });
+    await waitFor(() => expect(rest).toBeEnabled());
+  });
+
+  it('says a run the server stopped was interrupted, and asks about the rest in a new run', async () => {
+    const server = fakeServer({
+      run: running({
+        state: 'failed',
+        asking: null,
+        batches_done: 3,
+        error_code: 'interrupted',
+        error:
+          'The server stopped during this run. What was suggested before it stopped is kept; ask about the rest again.',
+      }),
+      waiting: [found('curd'), found('mystery')],
+    });
+    const calls = serve(server);
+    renderApp('/suggest-tags');
+    expect(await screen.findByText('Interrupted after 3 of 5 batches.')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      /What was suggested before it stopped is kept/,
+    );
+    await row('Invented curd');
+    // The estimate leaves out the two waiting: only the toast is left.
+    expect(await screen.findByText('1 more recipe has no type tag.')).toBeInTheDocument();
+    await start('Ask about the rest with Claude');
+    expect(posts(calls, '/api/tag-suggestions/runs')).toEqual([
+      { reader: 'anthropic', batches: [['toast']] },
+    ]);
+  });
+
+  it.each([
+    ['unusable_replies', 'Stopped, as two answers in a row could not be used.', false],
+    ['over_budget', 'this month $19.99 of $20.00 is spent', true],
+    ['model_auth', 'the account is out of credits', true],
+  ])('says a run that ended with %s, and why', async (code, error, instead) => {
+    serve(
+      fakeServer({
+        run: running({
+          state: 'failed',
+          asking: null,
+          batches_done: 2,
+          error_code: code,
+          error,
+          failures: code === 'unusable_replies' ? ["The model's answer could not be read"] : [],
+        }),
+      }),
+      {},
+      {},
+      true,
+    );
+    renderApp('/suggest-tags');
+    expect(await screen.findByText('Ended after 2 of 5 batches.')).toBeInTheDocument();
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent(error.charAt(0).toUpperCase() + error.slice(1));
+    // Claude's own failures: the model on this PC may do it instead.
+    expect(alert.textContent?.includes('The model on this PC can do it instead')).toBe(instead);
+    // Each answer it could not use, said once.
+    expect(screen.queryByText("The model's answer could not be read.") !== null).toBe(
+      code === 'unusable_replies',
+    );
+  });
+
+  it('says which recipes were not sent, and an answer it could not use', async () => {
+    serve(
+      fakeServer({ run: done({ skipped: 2, failures: ["The model's answer could not be read"] }) }),
+    );
+    renderApp('/suggest-tags');
+    expect(await screen.findByText('Done: all 5 batches asked about.')).toBeInTheDocument();
+    expect(
+      screen.getByText('2 recipes were tagged, deleted or suggested for meanwhile, and not sent.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText("The model's answer could not be read.")).toBeInTheDocument();
+  });
+
+  it('says nothing of a run that ended well before the page opened', async () => {
+    serve(fakeServer({ run: done() }));
+    renderApp('/suggest-tags');
+    await screen.findByText('3 recipes have no type tag.');
+    expect(screen.queryByText(/^Done/)).toBeNull();
+  });
+
+  it('says why a run was not started, with what holds the model', async () => {
+    serve(
+      fakeServer(),
+      {},
+      {
+        'POST /api/tag-suggestions/runs': () => [
+          409,
           {
-            results: [
-              { recipe_id: 'curd', status: 'changed' },
-              { recipe_id: 'toast', status: 'added' },
-            ],
+            code: 'extraction_running',
+            detail: 'another extraction is running',
+            busy: {
+              kind: 'import_reading',
+              import_id: 'imp-1',
+              title: 'Invented card',
+              elapsed_s: 30,
+            },
           },
         ],
       },
     );
     renderApp('/suggest-tags');
     await start();
-    await row('Invented toast');
-    fireEvent.click(screen.getByRole('button', { name: 'Tick all 2 with tags' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add tags to 2 recipes' }));
-    await screen.findByText('Type tags added to 1 recipe. Not to 1: see why below.');
-    const curd = await row('Invented curd');
-    expect(within(curd).getByText(/was changed since the model read it/)).toBeInTheDocument();
-    expect(within(curd).queryByRole('checkbox')).toBeNull();
-    expect(screen.queryByRole('listitem', { name: 'Invented toast' })).toBeNull();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The model is reading “Invented card”, started just now. Try again when it is done.',
+    );
+    expect(screen.getByRole('button', { name: 'Suggest tags with Claude' })).toBeEnabled();
   });
 
-  it('keeps the other suggestions when one batch cannot be read, and offers the rest again', async () => {
-    let bad = true;
-    const calls = serve(
-      {},
-      {
-        'POST /api/tag-suggestions': (body) =>
-          bad && (body as { recipe_ids: string[] }).recipe_ids.includes('curd')
-            ? [502, { code: 'unusable_reply', detail: "The model's answer could not be read" }]
-            : suggest(body),
-      },
-    );
-    renderApp('/suggest-tags');
-    await start();
-    await row('Invented toast');
-    expect(await screen.findByText("The model's answer could not be read.")).toBeInTheDocument();
-    expect(screen.getByText('2 recipes left to ask about. About $0.02.')).toBeInTheDocument();
-    bad = false;
-    fireEvent.click(screen.getByRole('button', { name: 'Ask about the 2 left' }));
-    await row('Invented curd');
-    expect(posts(calls, '/api/tag-suggestions').at(-1)).toEqual({
-      recipe_ids: ['curd', 'mystery'],
-      reader: 'anthropic',
-    });
-    expect(posts(calls, '/api/tag-suggestions')).toHaveLength(3);
-    expect(await row('Invented toast')).toBeInTheDocument();
-  });
-
-  it('stops after two unusable replies in a row, and asks about the unasked first', async () => {
-    let bad = true;
-    const calls = serve(
-      { batches: FOUR },
-      { 'POST /api/tag-suggestions': (body) => (bad ? UNUSABLE : suggest(body)) },
-    );
-    renderApp('/suggest-tags');
-    await start();
-    const again = await screen.findByRole('button', { name: 'Ask about the 4 left' });
-    expect(posts(calls, '/api/tag-suggestions')).toHaveLength(2); // two are paid for, not four
-    expect(
-      screen.getByText(/Stopped, as two answers in a row could not be used/),
-    ).toBeInTheDocument();
-    bad = false;
-    fireEvent.click(again);
-    await row('Invented mystery');
-    await waitFor(() =>
-      expect(posts(calls, '/api/tag-suggestions').slice(2)).toEqual(
-        ['toast', 'bun', 'curd', 'mystery'].map((id) => ({
-          recipe_ids: [id],
-          reader: 'anthropic',
-        })),
-      ),
-    );
-    expect(await row('Invented mystery')).toBeInTheDocument();
-    expect(screen.queryByText(/Stopped/)).toBeNull();
-  });
-
-  it('goes on after one unusable reply when the next is good, however many there are', async () => {
-    const calls = serve(
-      { batches: FOUR },
-      {
-        'POST /api/tag-suggestions': (body) =>
-          ['curd', 'toast'].includes((body as { recipe_ids: string[] }).recipe_ids[0]!)
-            ? UNUSABLE
-            : suggest(body),
-      },
-    );
-    renderApp('/suggest-tags');
-    await start();
-    await row('Invented bun');
-    await row('Invented mystery');
-    expect(await screen.findByRole('button', { name: 'Ask about the 2 left' })).toBeInTheDocument();
-    expect(posts(calls, '/api/tag-suggestions')).toHaveLength(4);
-    expect(screen.queryByText(/Stopped/)).toBeNull();
-  });
-
-  it('sends no further batch once the page is left', async () => {
-    let answer: (value: Answer) => void = () => {};
-    const calls = serve(
-      {},
-      {
-        'GET /api/recipes': () => [200, []],
-        'POST /api/tag-suggestions': () => new Promise<Answer>((done) => (answer = done)),
-      },
-    );
+  it('leaving the page does not stop the run, and warns only of what was ticked', async () => {
+    const server = fakeServer({ run: running(), waiting: [found('curd')] });
+    const calls = serve(server, {}, { 'GET /api/recipes': () => [200, []] });
     const asked = vi.spyOn(window, 'confirm').mockReturnValue(true);
-    renderApp('/suggest-tags');
-    await start();
-    await screen.findByRole('button', { name: 'Stop after these' });
+    const { router } = renderApp('/suggest-tags');
+    await row('Invented curd');
+    fireEvent.click(screen.getByRole('link', { name: '← Recipes' }));
+    await screen.findByRole('heading', { name: 'Recipes' });
+    expect(asked).not.toHaveBeenCalled();
+    expect(posts(calls, '/api/tag-suggestions/run/stop')).toEqual([]);
+
+    await act(() => router.navigate('/suggest-tags'));
+    fireEvent.click(tick(await row('Invented curd')));
     fireEvent.click(screen.getByRole('link', { name: '← Recipes' }));
     await screen.findByRole('heading', { name: 'Recipes' });
     expect(asked).toHaveBeenCalledTimes(1);
-    await act(async () => {
-      answer(suggest({ recipe_ids: ['curd', 'mystery'] }));
-      await new Promise((done) => setTimeout(done, 50));
-    });
-    expect(posts(calls, '/api/tag-suggestions')).toEqual([
-      { recipe_ids: ['curd', 'mystery'], reader: 'anthropic' },
-    ]);
   });
 
   it('drops a tag deleted in another tab, says so, and adds only its replacement', async () => {
     let tags = TAGS;
+    const server = fakeServer({ waiting: [found('curd'), found('toast')] });
     const calls = serve(
+      server,
       {},
       {
         'GET /api/tags': () => [200, tags],
@@ -324,7 +744,6 @@ describe('suggest type tags', () => {
       },
     );
     renderApp('/suggest-tags');
-    await start();
     await row('Invented toast');
     const curd = await row('Invented curd');
     fireEvent.click(tick(curd));
@@ -333,10 +752,7 @@ describe('suggest type tags', () => {
     await within(curd).findByText(/One of its tags was deleted, merged/);
     await waitFor(() => expect(within(curd).queryByText('Curds')).toBeNull());
     expect(within(curd).getByText('No tag is left: choose another.')).toBeInTheDocument();
-    expect(within(curd).queryByText('The model suggested no tag for it.')).toBeNull();
     expect(tick(curd)).toBeDisabled();
-    // Only the toast has a tag left to tick.
-    expect(screen.getByRole('button', { name: 'Tick all 1 with tags' })).toBeInTheDocument();
 
     fireEvent.change(within(curd).getByRole('combobox'), { target: { value: 'fillings' } });
     expect(within(curd).queryByText(/was deleted, merged/)).toBeNull();
@@ -345,20 +761,17 @@ describe('suggest type tags', () => {
     expect(posts(calls, '/api/tag-suggestions/accept').at(-1)).toEqual({
       recipes: [{ recipe_id: 'curd', revision: 4, tag_ids: ['fillings'] }],
     });
-    expect(screen.queryByRole('listitem', { name: 'Invented curd' })).toBeNull();
   });
 
   it('says so when the tag list loses a suggested tag before anything is added', async () => {
     let tags = TAGS;
-    serve({}, { 'GET /api/tags': () => [200, tags] });
+    serve(fakeServer({ waiting: [found('curd')] }), {}, { 'GET /api/tags': () => [200, tags] });
     const queryClient = createQueryClient();
     renderApp('/suggest-tags', queryClient);
-    await start();
-    await row('Invented toast');
     const curd = await row('Invented curd');
     fireEvent.click(tick(curd));
     tags = TAGS.filter((t) => t.id !== 'curds');
-    await act(() => queryClient.invalidateQueries());
+    await act(() => queryClient.invalidateQueries({ queryKey: ['/api/tags'] }));
     expect(
       await within(curd).findByText(/tag for it is not among your type tags now/),
     ).toBeInTheDocument();
@@ -367,140 +780,54 @@ describe('suggest type tags', () => {
 
   it('shows a tag made during the run, reading the tags again for it', async () => {
     let tags = TAGS;
-    serve(
-      {},
-      {
-        'GET /api/tags': () => [200, tags],
-        'POST /api/tag-suggestions': (body) => {
-          if ((body as { recipe_ids: string[] }).recipe_ids.includes('curd')) return suggest(body);
-          tags = [...TAGS, tag('toasts', 'Toasts', ['breads'])];
-          return [200, { suggestions: [{ ...FOUND.toast, tag_ids: ['toasts'] }], skipped: [] }];
-        },
-      },
-    );
+    const server = fakeServer({ run: running() });
+    serve(server, {}, { 'GET /api/tags': () => [200, tags] });
     renderApp('/suggest-tags');
-    await start();
+    await screen.findByText(/^Asking about batch 3/);
+    tags = [...TAGS, tag('toasts', 'Toasts', ['breads'])];
+    server.state.waiting.push({ ...found('toast'), tag_ids: ['toasts'] });
+    server.state.run = { ...server.state.run!, batches_done: 3, asking: 4 };
+    await poll();
     const toast = await row('Invented toast');
-    expect(within(toast).getByText('Toasts')).toBeInTheDocument();
+    expect(await within(toast).findByText('Toasts')).toBeInTheDocument();
     expect(within(toast).queryByText(/suggested no tag|not among/)).toBeNull();
     expect(tick(toast)).toBeEnabled();
   });
 
   it('keeps the focus on the page as buttons go', async () => {
-    let answer: (value: Answer) => void = () => {};
-    const status = () => screen.getByText(/^Asking about/);
+    const server = fakeServer();
+    serve(server);
     const press = (button: HTMLElement) => {
       button.focus();
       fireEvent.click(button);
     };
-    serve(
-      {},
-      {
-        'POST /api/tag-suggestions': () => new Promise<Answer>((done) => (answer = done)),
-        'POST /api/tag-suggestions/accept': (body) => {
-          const { recipes } = body as { recipes: { recipe_id: string }[] };
-          return [
-            200,
-            {
-              results: recipes.map(({ recipe_id }) => ({
-                recipe_id,
-                status: recipe_id === 'curd' ? 'changed' : 'added',
-              })),
-            },
-          ];
-        },
-      },
-    );
     renderApp('/suggest-tags');
     press(await screen.findByRole('button', { name: 'Suggest tags with Claude' }));
-    expect(status()).toHaveFocus();
-    press(await screen.findByRole('button', { name: 'Stop after these' }));
-    expect(status()).toHaveFocus();
-    act(() =>
-      answer([
-        200,
-        {
-          suggestions: [{ ...FOUND.curd, tag_ids: ['curds', 'breads'] }, FOUND.mystery],
-          skipped: [],
-        },
-      ]),
-    );
-    press(await screen.findByRole('button', { name: 'Ask about the 1 left' }));
-    expect(status()).toHaveFocus();
-    const focused = vi.spyOn(HTMLElement.prototype, 'focus');
-    act(() => answer(suggest({ recipe_ids: ['toast'] })));
-    const toast = await row('Invented toast');
-    // The run is over and its status gone: on to the review.
-    await waitFor(() =>
-      expect(screen.getByRole('heading', { name: 'To review (3)' })).toHaveFocus(),
-    );
-    // Without scrolling: the cook may be reading an earlier batch's rows further down.
-    expect(focused).toHaveBeenLastCalledWith({ preventScroll: true });
-    focused.mockRestore();
-
-    // × goes to the next tag, then to the list of others.
-    const curd = await row('Invented curd');
-    press(within(curd).getByRole('button', { name: 'Remove Curds' }));
-    expect(within(curd).getByRole('button', { name: 'Remove Breads' })).toHaveFocus();
-    press(within(curd).getByRole('button', { name: 'Remove Breads' }));
-    expect(within(curd).getByRole('combobox')).toHaveFocus();
-    fireEvent.change(within(curd).getByRole('combobox'), { target: { value: 'fillings' } });
+    await waitFor(() => expect(screen.getByText(/^Asking about/)).toHaveFocus());
+    press(await screen.findByRole('button', { name: 'Stop after this batch' }));
+    await waitFor(() => expect(screen.getByText(/^Stopping after/)).toHaveFocus());
+    server.next();
+    await poll();
+    // The run is over: its line, which had the focus, says how it ended, and keeps it.
+    await waitFor(() => expect(screen.getByText('Stopped after 1 of 2 batches.')).toHaveFocus());
 
     // Skip goes to the next recipe's.
-    press(within(await row('Invented mystery')).getByRole('button', { name: 'Skip' }));
-    expect(within(toast).getByRole('button', { name: 'Skip' })).toHaveFocus();
-
-    // "Tick all" goes when all are ticked; Add is what is left to press.
-    press(screen.getByRole('button', { name: 'Tick all 1 with tags' }));
-    const add = screen.getByRole('button', { name: 'Add tags to 2 recipes' });
-    expect(add).toHaveFocus();
-    press(add);
+    press(within(await row('Invented curd')).getByRole('button', { name: 'Skip' }));
     await waitFor(() =>
-      expect(screen.getByRole('heading', { name: 'To review (1)' })).toHaveFocus(),
+      expect(
+        within(screen.getByRole('listitem', { name: 'Invented mystery' })).getByRole('button', {
+          name: 'Skip',
+        }),
+      ).toHaveFocus(),
     );
-    // The last one: nothing is left to review, so to the top of the page.
-    press(within(curd).getByRole('button', { name: 'Dismiss' }));
-    expect(screen.getByRole('heading', { name: 'Suggest type tags' })).toHaveFocus();
   });
 
-  it('is on the review the moment a run ends, not on the page', async () => {
-    serve();
-    renderApp('/suggest-tags');
-    await start();
-    expect(screen.getByText(/^Asking about/)).toHaveFocus();
-    const review = () => screen.queryByRole('heading', { name: 'To review (3)' });
-    const focused = await justAfter(
-      () => review() !== null && screen.queryByText(/^Asking about/) === null,
-      () => document.activeElement,
-    );
-    expect(focused).toBe(review());
-  });
-
-  it('leaves the focus where the cook moved it while tags were added', async () => {
-    let answer: (value: Answer) => void = () => {};
-    serve(
-      {},
-      {
-        'POST /api/tag-suggestions/accept': () => new Promise<Answer>((done) => (answer = done)),
-      },
-    );
-    renderApp('/suggest-tags');
-    await start();
-    await row('Invented toast');
-    fireEvent.click(tick(await row('Invented curd')));
-    fireEvent.click(screen.getByRole('button', { name: 'Add tags to 1 recipe' }));
-    const back = screen.getByRole('link', { name: '← Recipes' });
-    back.focus();
-    act(() => answer(added({ recipes: [{ recipe_id: 'curd' }] })));
-    await screen.findByText('Type tags added to 1 recipe.');
-    expect(back).toHaveFocus();
-  });
-
-  it('makes no further call once the cap refuses one', async () => {
+  it('makes no call once the cap refuses the run', async () => {
     const calls = serve(
+      fakeServer(),
       {},
       {
-        'POST /api/tag-suggestions': () => [
+        'POST /api/tag-suggestions/runs': () => [
           402,
           { code: 'over_budget', detail: 'this month $19.99 of $20.00 is spent' },
         ],
@@ -508,24 +835,10 @@ describe('suggest type tags', () => {
     );
     renderApp('/suggest-tags');
     await start();
-    await screen.findByText('This month $19.99 of $20.00 is spent.');
-    expect(screen.getByRole('button', { name: 'Ask about the 3 left' })).toBeInTheDocument();
-    expect(posts(calls, '/api/tag-suggestions')).toHaveLength(1);
-  });
-
-  it('stops after the batch under way when asked to', async () => {
-    let answer: (value: Answer) => void = () => {};
-    const calls = serve(
-      {},
-      { 'POST /api/tag-suggestions': () => new Promise<Answer>((done) => (answer = done)) },
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This month $19.99 of $20.00 is spent.',
     );
-    renderApp('/suggest-tags');
-    await start();
-    fireEvent.click(await screen.findByRole('button', { name: 'Stop after these' }));
-    act(() => answer(suggest({ recipe_ids: ['curd', 'mystery'] })));
-    await row('Invented curd');
-    expect(await screen.findByText(/1 recipe left to ask about/)).toBeInTheDocument();
-    expect(posts(calls, '/api/tag-suggestions')).toHaveLength(1);
+    expect(posts(calls, '/api/tag-suggestions/runs')).toHaveLength(1);
   });
 
   it.each([
@@ -533,21 +846,21 @@ describe('suggest type tags', () => {
     ['no type tags', { type_tags: 0 }, /no type tags to suggest from/],
     ['nothing untagged', { batches: [] }, /Every recipe has a type tag/],
   ])('with %s says so and offers no button', async (_, estimate, words) => {
-    serve(estimate);
+    serve(fakeServer(), estimate);
     renderApp('/suggest-tags');
     await screen.findByText(words);
     expect(screen.queryByRole('button', { name: /Suggest tags/ })).toBeNull();
   });
 
   it('with the cap reached says so and cannot start', async () => {
-    serve({ over_cap: true });
+    serve(fakeServer(), { over_cap: true });
     renderApp('/suggest-tags');
     await screen.findByText(/cap has no room for it/);
     expect(screen.getByRole('button', { name: 'Suggest tags with Claude' })).toBeDisabled();
   });
 
   it('with a local model says nothing leaves the PC, and names no cost', async () => {
-    serve({
+    serve(fakeServer(), {
       provider: 'ollama',
       local: true,
       likely_usd: null,
@@ -560,7 +873,7 @@ describe('suggest type tags', () => {
   });
 
   it('is off while offline', async () => {
-    serve();
+    serve(fakeServer());
     renderApp('/suggest-tags');
     const button = await screen.findByRole('button', { name: 'Suggest tags with Claude' });
     act(() => reportReachable(false));
@@ -568,12 +881,13 @@ describe('suggest type tags', () => {
   });
 
   it('is not for a reader', async () => {
+    vi.useRealTimers(); // the sign-in page's own waits: nothing here is polled
     setSession({
       auth_required: true,
       user: { id: 'u', username: 'Ezra', role: 'reader' },
       csrf_token: 'x',
     } as Parameters<typeof setSession>[0]);
-    const calls = serve();
+    const calls = serve(fakeServer());
     renderApp('/suggest-tags');
     await screen.findByRole('heading', { name: 'For owners only' });
     expect(calls.some((call) => call.path.startsWith('/api/tag-suggestions'))).toBe(false);
@@ -581,88 +895,30 @@ describe('suggest type tags', () => {
 });
 
 describe('choosing who suggests (#442)', () => {
-  const claude = CLAUDE;
-  const local = LOCAL;
-  const LOCAL_ESTIMATE = {
-    ...ESTIMATE,
-    provider: 'ollama',
-    model: 'gemma',
-    local: true,
-    batches: ESTIMATE.batches.map((batch) => ({ ...batch, likely_usd: null })),
-    likely_usd: null,
-    month_spent_usd: null,
-    monthly_cap_usd: null,
-  };
-
   it('offers a button for each reader, as the import review does (#577)', async () => {
-    const calls = serve(
-      {},
-      {
-        'GET /api/readers': () => [200, { readers: [claude, local], installed: [] }],
-        'GET /api/tag-suggestions/estimate': (_body, query) => [
-          200,
-          query.get('reader') === 'ollama' ? LOCAL_ESTIMATE : ESTIMATE,
-        ],
-      },
-    );
+    const calls = serve(fakeServer(), {}, {}, true);
     renderApp('/suggest-tags');
-    // Both at once, each saying where the recipes go and what it costs: nothing to choose first.
     expect(await screen.findByRole('button', { name: 'Suggest tags with Claude' })).toBeEnabled();
     const here = await screen.findByRole('button', { name: 'Suggest tags with the local model' });
     expect(here).toBeEnabled();
     expect(screen.getByText(/to Anthropic for invented-model to read/)).toBeInTheDocument();
     expect(screen.getByText(/Runs on this PC \(gemma\)/)).toBeInTheDocument();
-    expect(screen.getByText('About $0.03. This month: $1.50 of $20.00.')).toBeInTheDocument();
     expect(screen.queryByRole('radio')).toBeNull();
 
     fireEvent.click(here);
-    await row('Invented toast');
-    expect(posts(calls, '/api/tag-suggestions')).toEqual([
-      { recipe_ids: ['curd', 'mystery'], reader: 'ollama' },
-      { recipe_ids: ['toast'], reader: 'ollama' },
+    await screen.findByText('Asking about batch 1 of 2… this can take several minutes.');
+    expect(screen.getByRole('button', { name: 'Stop now' })).toBeInTheDocument();
+    expect(posts(calls, '/api/tag-suggestions/runs')).toEqual([
+      { reader: 'ollama', batches: [['curd', 'mystery'], ['toast']] },
     ]);
-  });
-
-  it('asks for what is left with another model at the cost of what is left only, its button focused', async () => {
-    serve(
-      {},
-      {
-        'GET /api/readers': () => [200, { readers: [local, claude], installed: [] }],
-        'GET /api/tag-suggestions/estimate': (_body, query) => [
-          200,
-          query.get('reader') === 'ollama' ? LOCAL_ESTIMATE : ESTIMATE,
-        ],
-        'POST /api/tag-suggestions': (body) => {
-          const { recipe_ids } = body as { recipe_ids: string[] };
-          return recipe_ids.includes('toast') ? UNUSABLE : suggest(body);
-        },
-      },
-    );
-    renderApp('/suggest-tags');
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'Suggest tags with the local model' }),
-    );
-    await row('Invented curd');
-    fireEvent.click(await screen.findByRole('button', { name: 'Use another model' }));
-    // The curd and the mystery are listed already: only the toast's batch, $0.01, is left.
-    const claudeButton = await screen.findByRole('button', { name: 'Suggest tags with Claude' });
-    expect(screen.getByText('About $0.01. This month: $1.50 of $20.00.')).toBeInTheDocument();
-    expect(screen.queryByText(/About \$0\.03/)).toBeNull();
-    expect(screen.getByText('1 recipe has no type tag.')).toBeInTheDocument();
-    await waitFor(() =>
-      expect(
-        screen.getByRole('button', { name: 'Suggest tags with the local model' }),
-      ).toHaveFocus(),
-    );
-    expect(claudeButton).toBeEnabled();
   });
 
   it("offers a working model when another's estimate fails, saying so on that one's row only", async () => {
     const asked: (string | null)[] = [];
     serve(
+      fakeServer(),
       {},
       {
-        'GET /api/readers': () => [200, { readers: [claude, local], installed: [] }],
         'GET /api/tag-suggestions/estimate': (_body, query) => {
           asked.push(query.get('reader'));
           return query.get('reader') === 'ollama'
@@ -670,6 +926,7 @@ describe('choosing who suggests (#442)', () => {
             : [500, { detail: 'broken' }];
         },
       },
+      true,
     );
     renderApp('/suggest-tags');
     expect(
@@ -678,113 +935,24 @@ describe('choosing who suggests (#442)', () => {
     expect(screen.getByText('3 recipes have no type tag.')).toBeInTheDocument();
     expect(await screen.findByText(/Could not load what Claude would be sent/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Suggest tags with Claude' })).toBeNull();
-    // Each reader's own estimate only: none for whichever is the default of the moment.
     expect(asked).not.toContain(null);
   });
 
-  it('goes on with the local model when Claude fails and the cook says so, asking about nothing twice', async () => {
-    const calls = serve(
-      {},
-      {
-        'GET /api/readers': () => [
-          200,
-          {
-            readers: [claude, local],
-            installed: [
-              { name: 'gemma', size_gb: 8.1 },
-              { name: 'llava', size_gb: null },
-            ],
-          },
-        ],
-        'GET /api/tag-suggestions/estimate': (_body, query) => [
-          200,
-          query.get('reader') === 'ollama' ? LOCAL_ESTIMATE : ESTIMATE,
-        ],
-        'POST /api/tag-suggestions': (body) => {
-          const { recipe_ids, reader } = body as { recipe_ids: string[]; reader?: string };
-          return reader === 'ollama' || recipe_ids.includes('curd')
-            ? suggest(body)
-            : [502, { code: 'model_auth', detail: 'the account is out of credits' }];
-        },
-      },
-    );
-    renderApp('/suggest-tags');
-    await start();
-    const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('The account is out of credits.');
-    expect(alert).toHaveTextContent('The model on this PC can do it instead, for free.');
-    expect(posts(calls, '/api/tag-suggestions')).toHaveLength(2); // nothing went to the other by itself
-
-    fireEvent.click(screen.getByRole('button', { name: 'Use another model' }));
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'Suggest tags with the local model' }),
-    );
-    await row('Invented toast');
-    expect(posts(calls, '/api/tag-suggestions').at(-1)).toEqual({
-      recipe_ids: ['toast'],
-      reader: 'ollama',
-    });
-    expect(posts(calls, '/api/tag-suggestions')).toHaveLength(3);
-    expect(screen.getAllByRole('listitem', { name: 'Invented curd' })).toHaveLength(1);
-  });
-
-  it.each([
-    ['ollama', 'anthropic', 'the local model'],
-    ['anthropic', 'ollama', 'Claude'],
-  ])(
-    'asks %s as its button says, though the default becomes %s on the way',
-    async (shown, later, name) => {
-      let now = shown;
-      let fail = true;
-      const calls = serve(
-        {},
-        {
-          // The list was read before the default changed for the first time, elsewhere.
-          'GET /api/readers': () => [
-            200,
-            { readers: now === 'ollama' ? [claude, local] : [local, claude], installed: [] },
-          ],
-          'GET /api/tag-suggestions/estimate': (_body, query) => [
-            200,
-            (query.get('reader') ?? now) === 'ollama' ? LOCAL_ESTIMATE : ESTIMATE,
-          ],
-          'POST /api/tag-suggestions': (body) => {
-            now = later; // changed in another tab, between two batches
-            const { recipe_ids } = body as { recipe_ids: string[] };
-            return recipe_ids.includes('toast') && fail ? UNUSABLE : suggest(body);
-          },
-        },
-      );
-      renderApp('/suggest-tags');
-      const button = await screen.findByRole('button', { name: `Suggest tags with ${name}` });
-      fireEvent.click(button);
-      const rest = await screen.findByRole('button', { name: 'Ask about the 1 left' });
-      await settled();
-      fail = false;
-      fireEvent.click(rest);
-      await row('Invented toast');
-      expect(posts(calls, '/api/tag-suggestions')).toEqual([
-        { recipe_ids: ['curd', 'mystery'], reader: shown },
-        { recipe_ids: ['toast'], reader: shown },
-        { recipe_ids: ['toast'], reader: shown },
-      ]);
-    },
-  );
-
   it('offers the local model without its model for pictures, which tags do not need', async () => {
     const text = {
-      ...local,
+      ...LOCAL,
       text_model: 'gemma',
       picture_problem: 'The model llava is not on this PC',
     };
     serve(
+      fakeServer(),
       {},
       {
         'GET /api/tag-suggestions/estimate': (_body, query) => [
           200,
           query.get('reader') === 'ollama' ? LOCAL_ESTIMATE : ESTIMATE,
         ],
-        'GET /api/readers': () => [200, { readers: [text, claude], installed: [] }],
+        'GET /api/readers': () => [200, { readers: [text, CLAUDE], installed: [] }],
       },
     );
     renderApp('/suggest-tags');
@@ -796,13 +964,18 @@ describe('choosing who suggests (#442)', () => {
   });
 
   it('offers no run with one that cannot be used', async () => {
-    const down = { ...claude, problem: 'No credentials for Claude' };
+    const down = { ...CLAUDE, problem: 'No credentials for Claude' };
     serve(
+      fakeServer(),
       {},
       {
         'GET /api/readers': () => [
           200,
-          { readers: [down, local], installed: [{ name: 'llava', size_gb: null }] },
+          { readers: [down, LOCAL], installed: [{ name: 'llava', size_gb: null }] },
+        ],
+        'GET /api/tag-suggestions/estimate': (_body, query) => [
+          200,
+          query.get('reader') === 'ollama' ? LOCAL_ESTIMATE : ESTIMATE,
         ],
       },
     );

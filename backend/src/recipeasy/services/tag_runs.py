@@ -256,7 +256,7 @@ class TagRuns:
             with held:
                 call = self._call(extractor, cancel)
                 try:
-                    found = service.ask(conn, recipe_ids, call, budget=budget, waiting=False)
+                    found = service.ask(conn, recipe_ids, call, budget=budget)
                 except CallCancelledError:
                     log.info('tag run %s: batch %d of %d was stopped mid-call; nothing of it is kept', run_id, n, total)
                     self._end_stopped(conn, run_id)

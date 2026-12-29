@@ -1,6 +1,5 @@
 """REST endpoints for suggesting type tags (#288): what a run costs, the run in the background (#584), the suggestions
-it leaves, and adding the accepted ones. `POST /api/tag-suggestions` (one batch inside the request) is the older way,
-kept for the web app in use until it moves onto runs."""
+it leaves, and adding the accepted ones."""
 
 from typing import Annotated, Literal
 
@@ -9,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from recipeasy import db
 from recipeasy.api.auth import Owner
-from recipeasy.api.deps import Connection, DataDir
+from recipeasy.api.deps import Connection
 from recipeasy.api.errors import CodedError, CodedMessage, Responses
 from recipeasy.api.model_errors import (
     BusyOut,
@@ -84,83 +83,6 @@ def estimate_tag_suggestions(request: Request, conn: Connection, reader: ReaderC
         month_spent_usd=float(model_budget.month_spent_usd(conn)) if paid else None,
         monthly_cap_usd=float(budget.monthly_cap_usd) if paid else None,
         over_cap=found.over_cap,
-    )
-
-
-class TagSuggestionsIn(BaseModel):
-    """One batch of an estimate."""
-
-    model_config = ConfigDict(extra='forbid')
-
-    recipe_ids: Annotated[list[Id], Field(min_length=1, max_length=BATCH_RECIPES)]
-    reader: Provider = Field(description="The reader to ask: the estimate's `provider`, as the cook was told")
-
-
-class TagSuggestionOut(BaseModel):
-    """What the model suggests for one recipe. A suggestion only: nothing is stored."""
-
-    recipe_id: Id
-    title: str
-    revision: int = Field(description='The recipe as it was read: send it back to accept the tags')
-    tag_ids: list[Id] = Field(
-        description='Existing type tags, the most specific that fit; empty when the model suggested none'
-    )
-
-
-class TagSuggestionsOut(BaseModel):
-    """One call's suggestions."""
-
-    suggestions: list[TagSuggestionOut]
-    skipped: list[Id] = Field(description='Not sent: they have a type tag by now, or were deleted')
-
-
-_SUGGEST_ERRORS: Responses = {
-    402: {'model': CodedMessage, 'description': "`over_budget`: it could pass this month's cap; nothing was sent"},
-    409: {
-        'model': ExtractionRunningOut | CodedMessage,
-        'description': '`extraction_running`: the model is in use (`busy` says by what, and since when); '
-        '`no_type_tags`: there is nothing to suggest from',
-    },
-    502: {
-        'model': CodedMessage,
-        'description': '`unusable_reply`: the model answered, and was paid, but nothing in it can be used (another '
-        'batch may still go well); `model_unreachable`, `model_auth` or `model_failed`',
-    },
-    503: {'model': CodedMessage, 'description': '`extraction_off`, or `model_busy` (with Retry-After)'},
-}
-
-
-@router.post('', dependencies=[Owner], responses=_SUGGEST_ERRORS, deprecated=True)
-def suggest_type_tags(
-    request: Request, conn: Connection, data_dir: DataDir, body: TagSuggestionsIn
-) -> TagSuggestionsOut:
-    """Have the model of `reader` suggest type tags for one batch of untagged recipes. Stores nothing. The older way,
-    for the web app in use before runs (#584): `POST /api/tag-suggestions/runs` replaces it, and it goes with that page.
-
-    What is sent is each recipe's title and the names of its ingredients and sub-recipes, and the names of the type tags
-    and how they are arranged; nothing else. Runs only when asked, one at a time with the reading of imports, under the
-    same cost caps. A refusal of the document or the per-call cap is a 422 with the code `document_refused` or
-    `over_import_cap`.
-    """
-    extractor = reader_for(request, conn, body.reader)
-    try:
-        with model_call_errors(conn):
-            found = service.suggest(
-                conn, data_dir, body.recipe_ids, extractor, slot=request.app.state.extraction,
-                budget=request.app.state.budget,
-            )  # fmt: skip
-    except service.NoTypeTagsError as exc:
-        raise CodedError(409, 'no_type_tags', str(exc)) from exc
-    except service.UnusableReplyError as exc:
-        raise CodedError(502, 'unusable_reply', str(exc)) from exc
-    return TagSuggestionsOut(
-        suggestions=[
-            TagSuggestionOut(
-                recipe_id=s.recipe.id, title=s.recipe.title, revision=s.recipe.revision, tag_ids=list(s.tag_ids)
-            )
-            for s in found.suggestions
-        ],
-        skipped=found.skipped,
     )
 
 
@@ -292,8 +214,10 @@ def start_tag_run(request: Request, conn: Connection, body: TagRunIn) -> TagRunO
     """Start suggesting type tags for these batches in the background, a call each, one after another; answers at once.
 
     Poll `GET /api/tag-suggestions/run`; each batch's suggestions wait in `GET /api/tag-suggestions` as they arrive.
-    What is sent is as `POST /api/tag-suggestions` says, under the same caps, one use of the model at a time:
-    between two batches an import may be read first, and the run waits for it. Nothing is sent when it is refused.
+    What is sent is each recipe's title and the names of its ingredients and sub-recipes, and the names of the type
+    tags and how they are arranged; nothing else. Under the same caps as the reading of imports, one use of the model
+    at a time: between two batches an import may be read first, and the run waits for it. Nothing is sent when it is
+    refused. A batch the per-call cap or the model refuses ends the run, with `over_import_cap` or `document_refused`.
     """
     extractor = reader_for(request, conn, body.reader)
     try:
