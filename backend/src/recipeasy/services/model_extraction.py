@@ -709,17 +709,17 @@ def local_part(document: ModelDocument, data_dir: Path, *, max_scans: int) -> Pa
         if not used:
             why = 'it has no page with anything on it'
         elif neither:
-            why = f'{_pages(neither)} is neither'
-        else:
-            why = f'{_pages(scanned)} is a scan and the rest text'
+            why = _pages(neither, 'is neither', 'are neither')
+        else:  # a picture, not a scan: it may be a small one alone on its page
+            why = _pages(scanned, 'is a picture and the rest text', 'are pictures and the rest text')
         raise DocumentRefusedError(
             f'the local model reads a PDF whose pages are all scans or all text, and here {why}: read it with Claude, '
             'or import a photo of each page'
         )
     if unread:
         raise DocumentRefusedError(
-            f'{_pages(unread)} is a scan whose picture could not be read: read it with Claude, or import a photo of '
-            'each page'
+            _pages(unread, 'is a scan whose picture', 'are scans whose pictures')
+            + ' could not be read: read it with Claude, or import a photo of each page'
         )
     written = '\n\n'.join(page.text for _, page in used)
     if is_right_to_left(written):
@@ -735,9 +735,13 @@ def local_part(document: ModelDocument, data_dir: Path, *, max_scans: int) -> Pa
     return Part(dataclasses.replace(document, kind='text', media_type='text/plain', data=b'', text=text), note=note)
 
 
-def _pages(numbers: list[int]) -> str:
-    """'page 1, 2, 3', and of more than five only the first five 'and more'."""
-    return f'page {", ".join(str(n) for n in numbers[:5])}{" and more" * (len(numbers) > 5)}'
+def _pages(numbers: list[int], one: str, many: str) -> str:
+    """'page 3 is …', 'pages 1 and 2 are …', and of more than five 'pages 1, 2, 3, 4, 5 and more are …'."""
+    if len(numbers) == 1:
+        return f'page {numbers[0]} {one}'
+    named = [str(n) for n in numbers[:5]]
+    listed = f'{", ".join(named)} and more' if len(numbers) > 5 else f'{", ".join(named[:-1])} and {named[-1]}'
+    return f'pages {listed} {many}'
 
 
 def is_right_to_left(text: str) -> bool:

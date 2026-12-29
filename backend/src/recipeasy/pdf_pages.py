@@ -321,6 +321,7 @@ def _work(args: list[str]) -> dict:
 
 
 _WHOLE_PAGE = 0.85  # of the page's area: a scan leaves at most a thin margin
+_WHOLE_SHOWS = 0.99  # of a picture's own area on the page: all of it, but for rounding at the page's edge
 _FEW_CHARS = 200  # words over a picture of the whole page: a stamped number, not the page's text
 _FEW_UNSEEN = 40  # characters not seen on a page of text: a label or a tag, not a page a scanner read
 _FEW_ICONS = 10  # characters with no meaning on a page, before they are its font's and no longer icons
@@ -340,8 +341,9 @@ def _read_all(pages, folder: Path, max_scans: int) -> list[dict]:  # noqa: ANN00
     listed, scans, room = [], 0, MAX_PAGE_TEXT
     for index, page in enumerate(pages):
         ink: list[tuple[int, bool]] = []
+        clips: list[bool] = []
         try:
-            drawn = _drawn(page, ink) if page.get('/Contents') is not None else []
+            drawn = _drawn(page, ink, clips) if page.get('/Contents') is not None else []
         except Exception:  # noqa: BLE001 (anything odd in an untrusted file: not a scan)
             drawn = None
         box = page.cropbox
@@ -355,8 +357,14 @@ def _read_all(pages, folder: Path, max_scans: int) -> list[dict]:  # noqa: ANN00
         on_page = [n for n, share in enumerate(shares) if share > 0]
         # A picture that is all the page shows is a picture of the page, however little of it it covers: the last page
         # of a long screenshot a browser saved holds only its tail. The share tells a scan from a photo beside text, and
-        # here there is none, seen or hidden, nor any other ink.
-        alone = not ink and not unseen and not faded and not _annotated(page)
+        # here there is none, seen or hidden, nor any other ink. All of the picture shows, too: none of it is off the
+        # page or clipped away, since the model is sent all of it.
+        alone = (
+            drawn is not None
+            and len(on_page) == 1
+            and shares[on_page[0]] >= _WHOLE_SHOWS * _area(drawn[on_page[0]][1]) / area
+            and not (ink or unseen or faded or clips or _annotated(page))
+        )
         is_scan = (
             drawn is not None
             and len(on_page) == 1
@@ -475,12 +483,17 @@ def _may_fade(page) -> bool:  # noqa: ANN001
 
 
 def _annotated(page) -> bool:  # noqa: ANN001
-    """Whether the page has an annotation that may draw: any but a link, which only marks where to click."""
+    """Whether the page has an annotation that may draw: any but a link with no appearance of its own, which only marks
+    where to click."""
     try:
-        annots = _resolved(page.get('/Annots'), [])
-        return any(_resolved(annot.get_object().get('/Subtype'), None) != '/Link' for annot in annots)
+        annots = [annot.get_object() for annot in _resolved(page.get('/Annots'), [])]
+        return any(annot.get('/Subtype') != '/Link' or annot.get('/AP') is not None for annot in annots)
     except Exception:  # noqa: BLE001 (anything odd in an untrusted file: it may)
         return True
+
+
+def _area(rect: tuple[float, float, float, float]) -> float:
+    return (rect[2] - rect[0]) * (rect[3] - rect[1])
 
 
 def _share(rect: tuple[float, float, float, float], box, area: float) -> float:  # noqa: ANN001
@@ -558,16 +571,17 @@ def _placements(page) -> list | None:  # noqa: ANN001 (a pypdf PageObject: pypdf
     ]
 
 
-def _drawn(page, ink: list[tuple[int, bool]]) -> list | None:  # noqa: ANN001
+def _drawn(page, ink: list[tuple[int, bool]], clips: list[bool] | None = None) -> list | None:  # noqa: ANN001
     """Every image the page draws, as `_placements` but on it or off, turned or not. `ink` is given, for each other
-    thing drawn that shows (text, a line, a fill), how many images came before it and whether it is text."""
+    thing drawn that shows (text, a line, a fill), how many images came before it and whether it is text; `clips`, one
+    entry for each clipping path set."""
     content = _content(page)
     if content is None:
         return None
     resources = page.get('/Resources')
     found: list = []
     own = resources.get_object() if resources is not None else None
-    return found if _follow(content, own, _IDENTITY, 0, found, [0], ink) else None
+    return found if _follow(content, own, _IDENTITY, 0, found, [0], ink, [] if clips is None else clips) else None
 
 
 _SHOWS_TEXT = frozenset({b'Tj', b'TJ', b"'", b'"'})
@@ -583,9 +597,10 @@ def _follow(
     found: list,
     forms: list[int],
     ink: list[tuple[int, bool]],
+    clips: list[bool],
 ) -> bool:
-    """Walk one content stream from matrix `ctm`, adding each image it draws to `found`, and to `ink` each
-    other thing it draws (`_drawn`); False to give the page up."""
+    """Walk one content stream from matrix `ctm`, adding each image it draws to `found`, to `ink` each other thing it
+    draws and to `clips` each clipping path it sets (`_drawn`); False to give the page up."""
     from pypdf.generic import ContentStream, DecodedStreamObject  # noqa: PLC0415
 
     stream = DecodedStreamObject()
@@ -606,6 +621,8 @@ def _follow(
             unseen = len(operands) == 1 and operands[0] in _UNSEEN
         elif operator in _PAINTS or (operator in _SHOWS_TEXT and not unseen):
             ink.append((len(found), operator in _SHOWS_TEXT))
+        elif operator in (b'W', b'W*'):
+            clips.append(True)
         elif operator == b'Do':
             if len(operands) != 1:
                 return False
@@ -633,7 +650,7 @@ def _follow(
                     return False
                 own = xobject.get('/Resources')
                 own = own.get_object() if own is not None else None
-                if not _follow(inner, own, _times(form_matrix, matrix), depth + 1, found, forms, ink):
+                if not _follow(inner, own, _times(form_matrix, matrix), depth + 1, found, forms, ink, clips):
                     return False
             # anything else (a PostScript XObject) draws no image
     return True

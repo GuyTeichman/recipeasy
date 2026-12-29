@@ -1541,10 +1541,22 @@ def remapped(data: bytes) -> bytes:
 @pytest.mark.parametrize(
     ('data', 'why'),
     [
-        (joined(pdf_page(words('200 g flour')), scanned_pdf('red')), 'and here page 2 is a scan and the rest text'),
+        (joined(pdf_page(words('200 g flour')), scanned_pdf('red')), 'and here page 2 is a picture and the rest text'),
+        (
+            joined(scanned_pdf('red', 'blue'), pdf_page(words('200 g flour'))),
+            'and here pages 1 and 2 are pictures and the rest text',
+        ),
         # Only the page that is neither is named, not the scans beside it.
         (joined(scanned_pdf('red', 'blue'), pdf_page(b'0 0 1 rg 20 20 200 200 re f')), 'and here page 3 is neither'),
+        (
+            joined(*[pdf_page(b'0 0 1 rg 20 20 200 200 re f')] * 7),
+            'and here pages 1, 2, 3, 4, 5 and more are neither:',
+        ),
         (joined(scanned_pdf('red'), remapped(scanned_pdf('blue'))), 'page 2 is a scan whose picture could not be read'),
+        (
+            joined(remapped(scanned_pdf('red')), remapped(scanned_pdf('blue')), remapped(scanned_pdf('green'))),
+            'pages 1, 2 and 3 are scans whose pictures could not be read',
+        ),
         (pdf_page(b'0 0 1 rg 20 20 200 200 re f'), 'page 1 is neither'),
         (blank_page(), 'no page with anything on it'),
         (scanned_pdf(*['red'] * 11), 'at most 10 scanned pages'),

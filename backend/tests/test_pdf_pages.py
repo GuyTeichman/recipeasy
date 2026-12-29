@@ -940,18 +940,33 @@ def faded(data: bytes) -> bytes:
     return out.getvalue()
 
 
-def noted(data: bytes) -> bytes:
-    """The PDF with a note on its first page (a FreeText annotation, which draws its own words)."""
+def noted(data: bytes, subtype: str = '/FreeText', *, appearance: bool = False) -> bytes:
+    """The PDF with an annotation on its first page: by default a note (FreeText, which draws its own words); with
+    `appearance`, one that draws words of its own in an appearance stream."""
     writer = PdfWriter()
     writer.append(io.BytesIO(data))
     note = DictionaryObject(
         {
             NameObject('/Type'): NameObject('/Annot'),
-            NameObject('/Subtype'): NameObject('/FreeText'),
+            NameObject('/Subtype'): NameObject(subtype),
             NameObject('/Rect'): ArrayObject([NumberObject(n) for n in (20, 20, 280, 120)]),
             NameObject('/Contents'): TextStringObject('200 g invented flour'),
         }
     )
+    if appearance:
+        drawn = DecodedStreamObject()
+        drawn.set_data(b'BT /F1 11 Tf 2 50 Td (200 g invented flour) Tj ET')
+        drawn.update(
+            {
+                NameObject('/Type'): NameObject('/XObject'),
+                NameObject('/Subtype'): NameObject('/Form'),
+                NameObject('/BBox'): ArrayObject([NumberObject(n) for n in (0, 0, 260, 100)]),
+                NameObject('/Resources'): DictionaryObject(
+                    {NameObject('/Font'): DictionaryObject({NameObject('/F1'): plain_font()})}
+                ),
+            }
+        )
+        note[NameObject('/AP')] = DictionaryObject({NameObject('/N'): writer._add_object(drawn)})  # noqa: SLF001
     writer.pages[0][NameObject('/Annots')] = ArrayObject([writer._add_object(note)])  # noqa: SLF001
     out = io.BytesIO()
     writer.write(out)
@@ -973,11 +988,21 @@ HALF = b'q 300 0 0 200 0 200 cm /Im0 Do Q '
         drawing(b'q 0 200 -300 0 300 200 cm /Im0 Do Q'),  # on its side
         drawing(HALF + b'q 100 0 0 100 0 0 cm /Im1 Do Q', copies=2),  # two pictures
         noted(drawing(HALF)),  # a note's words beside it
+        noted(drawing(HALF), '/Link', appearance=True),  # a link that draws words of its own
+        drawing(b'q 300 0 0 400 0 380 cm /Im0 Do Q'),  # mostly off the page: 5% of the picture shows
+        drawing(b'q 0 390 300 10 re W n ' + HALF + b'Q'),  # clipped to a sliver
+        drawing(b'q 0 390 300 10 re W* n ' + HALF + b'Q'),
     ],
 )
 def test_a_small_picture_with_anything_else_on_its_page_is_no_scan(tmp_path, data):
     [page] = read(data, tmp_path)
     assert (page.scanned, page.scan) == (False, None)
+
+
+def test_a_small_picture_alone_but_for_a_plain_link_is_a_scan(tmp_path):
+    # A link only marks where to click; a browser's PDF may keep one where the screenshot was.
+    [page] = read(noted(drawing(HALF), '/Link'), tmp_path)
+    assert (page.scanned, image_size(page.scan)) == (True, (300, 400))
 
 
 def test_a_text_page_under_a_picture_that_lets_it_show_keeps_its_text(tmp_path):
