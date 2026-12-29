@@ -64,7 +64,7 @@ class ExtractionRunningOut(BaseModel):
 
 
 # The most characters of an import's title a refusal names.
-MAX_TITLE = 120
+BUSY_TITLE_CHARS = 120
 
 
 def busy_out(conn: sqlite3.Connection | None, busy: model_extraction.Busy | None) -> BusyOut | None:
@@ -74,8 +74,8 @@ def busy_out(conn: sqlite3.Connection | None, busy: model_extraction.Busy | None
     title = None
     if busy.import_id is not None and conn is not None:
         title = imports_repo.job_title(conn, busy.import_id)
-    if title is not None and len(title) > MAX_TITLE:  # a sentence, not a page: a long file name or title is cut
-        title = title[:MAX_TITLE].rstrip() + '…'
+    if title is not None and len(title) > BUSY_TITLE_CHARS:  # a sentence, not a page: a long file name or title is cut
+        title = title[:BUSY_TITLE_CHARS].rstrip() + '…'
     return BusyOut(kind=busy.kind, import_id=busy.import_id, title=title, elapsed_s=busy.elapsed_s)
 
 
