@@ -256,9 +256,10 @@ function showOtherLabel(lines: number, steps: number): string {
 }
 
 /**
- * A step's "Uses" disclosure. It opens on its own when the step uses something, has suggestions
- * waiting or an error, and otherwise stays as the user left it: unticking the last item does not
- * snap it shut. `onOpen` is called each time the cook opens it.
+ * A step's "Uses" disclosure. It starts closed, its summary counting what the step uses, so a saved
+ * recipe's steps stay short (#576): every step of one uses something. It opens on its own when the
+ * step has suggestions waiting (an import's review) or an error, and otherwise stays as the cook
+ * left it: unticking the last item does not snap it shut. `onOpen` is called each time it opens.
  */
 function StepInputs({
   count,
@@ -273,7 +274,7 @@ function StepInputs({
   onOpen: () => void;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(count > 0 || waiting > 0);
+  const [open, setOpen] = useState(waiting > 0);
   const said = [count > 0 ? String(count) : '', waiting > 0 ? `${waiting} suggested` : ''].filter(
     Boolean,
   );
