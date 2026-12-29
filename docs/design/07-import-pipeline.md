@@ -1025,7 +1025,11 @@ model call. The text is data, never instructions.
   so a tick never moves it (the focus stays on it, and an unticked one never hides behind the disclosure); the groups
   are worked out again when "Uses" is opened and when suggestions are accepted or cleared, never when one is unticked. A
   line with no ingredient picked is named as the import read it (its name, or while it has no amount its words, "zest of
-  2 lemons"), and a blank one as the list numbers it ("Ingredient 7").
+  2 lemons"), and a blank one as the list numbers it ("Ingredient 7"). "Uses" starts closed, its summary counting what
+  the step uses ("Uses (3)"), so a saved recipe's steps stay short *(#576)*, in the recipe form and the variant
+  editor's "Change step N" alike; it opens on its own only when the step has suggestions waiting (again when more are
+  waiting, as one comes back with a step moved back above it) or an error, and otherwise stays as the cook left it
+  (unticking the last box never shuts it).
 - **How the steps use the ingredients** *(#484; `usageNotes`)*. Each ingredient, and each step but the last, should be
   used once, or in parts that make the whole. Above the review's method, a note names what breaks that: the ingredients
   no step uses yet (not an optional or a blank line), the steps no later step uses, what two steps use whole ("200 g
