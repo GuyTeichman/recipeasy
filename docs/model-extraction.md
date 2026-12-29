@@ -182,19 +182,21 @@ Claude's.
 
 **PDFs.** A PDF is never rendered. The isolated worker that splits long PDFs reads it, and it goes in one of two ways:
 
-- **every page is a scan**, one upright picture over nearly the whole page: the pictures are sent, up to 10. Text a
-  scanner hid behind the picture is ignored;
+- **every page is a scan**, one upright picture over nearly the whole page, or one that is all the page holds, however
+  small, with all of it showing (the last page of a long screenshot a browser saved as a PDF): the pictures are sent, up
+  to 10. Text a scanner hid behind the picture is ignored;
 - **every page has text**: the text is sent, not the pictures. If the PDF has any picture, even a tiny one, the draft
   says that what is written only in them is missing, a fraction perhaps.
 
-Blank pages are left out. Anything else is refused with a reason and nothing is sent: a PDF that is partly scans and
-partly text, a page that is neither, a turned scan. Text a scanner recognised, hidden behind or under the picture, never
-counts as a page's text, so a scan with a page number stamped on it, or made of several strips, is refused too. So is a
-PDF with a character it gives no meaning for on a line with a number or a unit, because that is often a fraction, and
-"1½ cups" would read "1 cups". Elsewhere such a character is taken for an icon and left out, as is one before a label
-and its number, such as a clock before "Prep 20 minutes". A PDF whose text is in Hebrew or another right-to-left script
-is refused as well, because a PDF doesn't keep the order of such text and its amounts could end up on the wrong
-ingredient. Import the web page by its address, or photos of the pages. A scan in Hebrew is fine.
+Blank pages are left out. Anything else is refused with a reason, naming the pages it is refused for, and nothing is
+sent: a PDF that is partly scans and partly text, a page that is neither, a turned scan, a scan whose picture cannot be
+read plainly. Text a scanner recognised, hidden behind or under the picture, never counts as a page's text, so a scan
+with a page number stamped on it, or made of several strips, is refused too. So is a PDF with a character it gives no
+meaning for on a line with a number or a unit, because that is often a fraction, and "1½ cups" would read "1 cups".
+Elsewhere such a character is taken for an icon and left out, as is one before a label and its number, such as a clock
+before "Prep 20 minutes". A PDF whose text is in Hebrew or another right-to-left script is refused as well, because a
+PDF doesn't keep the order of such text and its amounts could end up on the wrong ingredient. Import the web page by its
+address, or photos of the pages. A scan in Hebrew is fine.
 
 Some fractions in a text PDF can still be lost with nothing to show for it: one drawn as lines, one whose font gives it
 the wrong character, or a small ½ set as separate figures that come out as "1 2". One that comes out as 11/2, which 1½

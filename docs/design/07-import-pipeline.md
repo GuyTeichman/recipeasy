@@ -607,25 +607,29 @@ changes) can be saved as a variant of it rather than as a recipe of its own. The
   so its reply goes through the same parser. Pictures go to one model (`RECIPEASY_OLLAMA_MODEL`) and text to another
   (`RECIPEASY_OLLAMA_TEXT_MODEL`), or both to one; a text model not installed is stood in for by the image model, which
   the draft says. A PDF is read by the isolated pypdf worker, never rendered: as the picture each page is when every
-  page is one upright image over at least 85% of it with nothing visible drawn over it, as text when every page has
-  some, else refused unsent (mixed, turned, right-to-left text, whose order a PDF does not keep; over 10 scans or 40 000
-  characters). Text that is not seen (a scanner's own, in render mode 3, with no opacity or under the picture) is never
-  a page's text; white text is not told apart. One character without a meaning on a line with a number or a unit refuses
-  the PDF, since it is often a fraction; elsewhere it is dropped, as an icon. Ingredient lines that copy the rows of a
-  narrow column are joined where one can't stand alone (`domain/wrapped_lines.py`), else left. A translated reading
-  takes two passes: the document copied in its own language, then its text translated in numbered pieces with each
-  ingredient's amount and unit held back. The answer must number the pieces 1 to n, each once, and repeat how each
-  starts, or none of it is used (a small model merges lines, which moves every later name to another amount); it is
-  asked for once more in halves. Then `domain/translated_measures.py` compares the numbers of each piece, in digits or
-  words, with the unit after each and in order within a kind (amounts, times, temperatures, lengths). A piece with fewer
-  sentences than its original, or far shorter, is refused too, since a small model drops whole sentences. Every refused
-  piece is asked for once more, sentence by sentence: not at first, because that makes three times the pieces to number
-  and copy, and whole paragraphs read better. A piece that still differs, an ingredient whose egg size does, or one not
-  in Latin script keeps its original and is marked unsure. Names are not checked. An amount or step that rests on a
-  small fraction in a picture, with no weight beside it, is always marked unsure, because no model tried could tell ⅓
-  from ½; in text, one over 1 such as 11/2 is, since a PDF makes that of 1½. The answer is streamed, so that one
-  repeating itself is stopped early; one that is all thinking, or that does not arrive whole, is an error. The time
-  limit holds for the whole reading. A model on Ollama's own servers (`:cloud`, `-cloud`) is refused in the settings.
+  page is one upright, solid image over at least 85% of it with nothing visible drawn over it, or one that is all the
+  page holds however little of it it covers, all of it showing (none off the page or clipped; no other ink, no text seen
+  or hidden, not faded, no annotation but a link that draws nothing: the last page of a long screenshot a browser saved
+  holds only its tail, #578); as text when every page has some; else refused unsent, naming the pages it is refused for
+  (a page that is neither, scans beside pages of text, a scan whose picture cannot be read plainly, turned pages,
+  right-to-left text, whose order a PDF does not keep; over 10 scans or 40 000 characters). Text that is not seen (a
+  scanner's own, in render mode 3, with no opacity or under the picture) is never a page's text; white text is not told
+  apart. One character without a meaning on a line with a number or a unit refuses the PDF, since it is often a
+  fraction; elsewhere it is dropped, as an icon. Ingredient lines that copy the rows of a narrow column are joined where
+  one can't stand alone (`domain/wrapped_lines.py`), else left. A translated reading takes two passes: the document
+  copied in its own language, then its text translated in numbered pieces with each ingredient's amount and unit held
+  back. The answer must number the pieces 1 to n, each once, and repeat how each starts, or none of it is used (a small
+  model merges lines, which moves every later name to another amount); it is asked for once more in halves. Then
+  `domain/translated_measures.py` compares the numbers of each piece, in digits or words, with the unit after each and
+  in order within a kind (amounts, times, temperatures, lengths). A piece with fewer sentences than its original, or far
+  shorter, is refused too, since a small model drops whole sentences. Every refused piece is asked for once more,
+  sentence by sentence: not at first, because that makes three times the pieces to number and copy, and whole paragraphs
+  read better. A piece that still differs, an ingredient whose egg size does, or one not in Latin script keeps its
+  original and is marked unsure. Names are not checked. An amount or step that rests on a small fraction in a picture,
+  with no weight beside it, is always marked unsure, because no model tried could tell ⅓ from ½; in text, one over 1
+  such as 11/2 is, since a PDF makes that of 1½. The answer is streamed, so that one repeating itself is stopped early;
+  one that is all thinking, or that does not arrive whole, is an error. The time limit holds for the whole reading. A
+  model on Ollama's own servers (`:cloud`, `-cloud`) is refused in the settings.
 - **What is sent**: the original exactly, and nothing else. A photo as stored (re-encoded, metadata stripped), a PDF as
   uploaded (with whatever metadata it carries, such as an author or the program that made it: the app never opens a PDF
   to strip it; one too long for a request, over 100 pages or `RECIPEASY_MODEL_MAX_INPUT_TOKENS`, goes to a paid model in

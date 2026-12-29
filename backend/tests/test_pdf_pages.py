@@ -18,6 +18,7 @@ from pypdf.generic import (
     NumberObject,
     PdfObject,
     StreamObject,
+    TextStringObject,
 )
 
 from recipeasy import pdf_pages
@@ -769,7 +770,7 @@ def test_a_scan_with_the_text_a_scanner_recognised_unseen_is_still_a_scan(tmp_pa
     [
         WHOLE + WORDS,  # words over the picture, which alone would lack them
         WHOLE + b'1 1 1 rg 0 0 300 100 re f',  # part of it painted over
-        b'q 300 0 0 200 0 200 cm /Im0 Do Q',  # half the page
+        WORDS + b'q 300 0 0 200 0 200 cm /Im0 Do Q',  # half the page, beside words
         b'q 0 400 -300 0 300 0 cm /Im0 Do Q',  # turned on its side
         b'q 300 0 0 200 0 200 cm /Im0 Do Q q 300 0 0 200 0 0 cm /Im1 Do Q',  # in two strips
     ],
@@ -893,6 +894,115 @@ def masked(data: bytes) -> bytes:
     out = io.BytesIO()
     writer.write(out)
     return out.getvalue()
+
+
+# A long screenshot a browser saved as a PDF (letter pages, 612 x 792 pt): cut into pages that each draw a piece of it
+# with a margin, 576 x 745 pt of 612 x 792 (0.885 of the page), and a last page drawing only its tail, 576 x 150 pt
+# (0.178). Nothing else is drawn on any page.
+PIECE = b'q 576 0 0 745 18 24 cm /Im0 Do Q'
+TAIL = b'q 576 0 0 150 18 618 cm /Im0 Do Q'
+
+
+def letter(content: bytes) -> bytes:
+    return drawing(content, width=612, height=792)
+
+
+def test_a_page_that_is_one_picture_and_nothing_else_is_a_scan_however_little_of_it_it_covers(tmp_path):
+    data = joined(*[letter(PIECE)] * 5, letter(TAIL))
+    pages = read(data, tmp_path)
+    assert [(page.scanned, page.text, page.blank) for page in pages] == [(True, '', False)] * 6
+    assert [image_size(page.scan) for page in pages] == [(300, 400)] * 6
+    # The Original (#344) says the same of the tail, and shows its picture.
+    assert image_size(pdf_pages.page_scan(data, 6, tmp_path)) == (300, 400)
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    'content',
+    [
+        b'q 300 0 0 200 0 200 cm /Im0 Do Q',  # half the page
+        b'q 40 0 0 30 20 350 cm /Im0 Do Q',  # a logo on a page of nothing else: what there is to read, it holds
+    ],
+)
+def test_a_small_picture_alone_on_its_page_is_a_scan(tmp_path, content):
+    [page] = read(with_font(drawing(content)), tmp_path)
+    assert (page.scanned, image_size(page.scan), page.text) == (True, (300, 400), '')
+
+
+def faded(data: bytes) -> bytes:
+    """The PDF with a graphics state on its first page that draws at 10% opacity, as a watermark is drawn."""
+    writer = PdfWriter()
+    writer.append(io.BytesIO(data))
+    state = DictionaryObject({NameObject('/ca'): FloatObject(0.1)})
+    writer.pages[0]['/Resources'][NameObject('/ExtGState')] = DictionaryObject({NameObject('/Gs1'): state})
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def noted(data: bytes, subtype: str = '/FreeText', *, appearance: bool = False) -> bytes:
+    """The PDF with an annotation on its first page: by default a note (FreeText, which draws its own words); with
+    `appearance`, one that draws words of its own in an appearance stream."""
+    writer = PdfWriter()
+    writer.append(io.BytesIO(data))
+    note = DictionaryObject(
+        {
+            NameObject('/Type'): NameObject('/Annot'),
+            NameObject('/Subtype'): NameObject(subtype),
+            NameObject('/Rect'): ArrayObject([NumberObject(n) for n in (20, 20, 280, 120)]),
+            NameObject('/Contents'): TextStringObject('200 g invented flour'),
+        }
+    )
+    if appearance:
+        drawn = DecodedStreamObject()
+        drawn.set_data(b'BT /F1 11 Tf 2 50 Td (200 g invented flour) Tj ET')
+        drawn.update(
+            {
+                NameObject('/Type'): NameObject('/XObject'),
+                NameObject('/Subtype'): NameObject('/Form'),
+                NameObject('/BBox'): ArrayObject([NumberObject(n) for n in (0, 0, 260, 100)]),
+                NameObject('/Resources'): DictionaryObject(
+                    {NameObject('/Font'): DictionaryObject({NameObject('/F1'): plain_font()})}
+                ),
+            }
+        )
+        note[NameObject('/AP')] = DictionaryObject({NameObject('/N'): writer._add_object(drawn)})  # noqa: SLF001
+    writer.pages[0][NameObject('/Annots')] = ArrayObject([writer._add_object(note)])  # noqa: SLF001
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+HALF = b'q 300 0 0 200 0 200 cm /Im0 Do Q '
+
+
+@pytest.mark.parametrize(
+    'data',
+    [
+        with_font(drawing(HALF + HIDDEN)),  # what a scanner recognised hidden on it: the 85% rule decides
+        with_font(drawing(HIDDEN + HALF)),
+        drawing(HALF + b'0 0 1 rg 20 20 200 100 re f'),  # a drawing beside it
+        faded(drawing(b'q /Gs1 gs ' + HALF + b'Q')),  # faded, as a watermark is
+        masked(drawing(HALF)),  # what lies under it may show
+        turned(drawing(HALF)),
+        drawing(b'q 0 200 -300 0 300 200 cm /Im0 Do Q'),  # on its side
+        drawing(HALF + b'q 100 0 0 100 0 0 cm /Im1 Do Q', copies=2),  # two pictures
+        noted(drawing(HALF)),  # a note's words beside it
+        noted(drawing(HALF), '/Link', appearance=True),  # a link that draws words of its own
+        drawing(b'q 300 0 0 400 0 380 cm /Im0 Do Q'),  # mostly off the page: 5% of the picture shows
+        drawing(b'q 0 390 300 10 re W n ' + HALF + b'Q'),  # clipped to a sliver
+        drawing(b'q 0 390 300 10 re W* n ' + HALF + b'Q'),
+    ],
+)
+def test_a_small_picture_with_anything_else_on_its_page_is_no_scan(tmp_path, data):
+    [page] = read(data, tmp_path)
+    assert (page.scanned, page.scan) == (False, None)
+
+
+def test_a_small_picture_alone_but_for_a_plain_link_is_a_scan(tmp_path):
+    # A link only marks where to click; a browser's PDF may keep one where the screenshot was.
+    [page] = read(noted(drawing(HALF), '/Link'), tmp_path)
+    assert (page.scanned, image_size(page.scan)) == (True, (300, 400))
 
 
 def test_a_text_page_under_a_picture_that_lets_it_show_keeps_its_text(tmp_path):

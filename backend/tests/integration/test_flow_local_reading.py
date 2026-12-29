@@ -1,4 +1,5 @@
-"""A scanned Hebrew recipe (PDF) read on this PC (#442): its page as a picture, copied, translated, checked, saved.
+"""A scanned Hebrew recipe (PDF) read on this PC (#442): its page as a picture, copied, translated, checked, saved;
+and the same card as a long screenshot a browser saved as a PDF, its pages pictures of pieces of it (#578).
 
 The real local provider runs, over a mock transport standing in for Ollama: the image model copies the invented card in
 Hebrew, then the text model translates the pieces it is sent. One translation changes an amount, as a small model does:
@@ -12,6 +13,7 @@ import json
 import httpx
 import pytest
 from flows import EGG, FLOUR, form_line, get, post, review_body
+from invented_pdfs import screenshot_pages
 from model_fakes import OnlyReader
 from PIL import Image
 from reading import read as read_import
@@ -94,10 +96,25 @@ def ollama(app):
     return server
 
 
-def test_a_hebrew_scan_read_on_this_pc_saves_as_the_english_recipe_with_its_own_amounts(client, ollama):
-    scan = io.BytesIO()
-    Image.new('RGB', (600, 800), (250, 240, 230)).save(scan, 'PDF', resolution=72)
-    response = client.post('/api/imports/file', files={'file': ('invented.pdf', scan.getvalue(), 'application/pdf')})
+def scan() -> bytes:
+    """One scanned page: a picture of it, over all of it."""
+    out = io.BytesIO()
+    Image.new('RGB', (600, 800), (250, 240, 230)).save(out, 'PDF', resolution=72)
+    return out.getvalue()
+
+
+@pytest.mark.parametrize(
+    ('pdf', 'sizes'),
+    [
+        (scan, [(600, 800)]),
+        # A long screenshot of the card a browser saved as a PDF: letter pages each drawing a piece of it, the last
+        # only its tail, 0.178 of the page and no other ink. Every page is read as the picture it is (#578).
+        (lambda: screenshot_pages(745, 745, 150), [(576, 745), (576, 745), (576, 150)]),
+    ],
+    ids=['scan', 'screenshot'],
+)
+def test_a_hebrew_scan_read_on_this_pc_saves_as_the_english_recipe_with_its_own_amounts(client, ollama, pdf, sizes):
+    response = client.post('/api/imports/file', files={'file': ('invented.pdf', pdf(), 'application/pdf')})
     assert response.status_code == 201, response.text
     job = response.json()
     assert job['extraction']['local'] is True
@@ -110,9 +127,12 @@ def test_a_hebrew_scan_read_on_this_pc_saves_as_the_english_recipe_with_its_own_
 
     reading, translating, again, steps = ollama.asked
     assert '<document>\n1: שוקולד 70%\n</document>' in again['messages'][1]['content']  # only what was refused
-    [picture] = reading['messages'][1]['images']
-    with Image.open(io.BytesIO(base64.b64decode(picture))) as image:
-        assert image.size == (600, 800)  # the page's own picture
+    pictures = reading['messages'][1]['images']
+    assert [Image.open(io.BytesIO(base64.b64decode(picture))).size for picture in pictures] == sizes  # its own
+    # The review's Original (#344) shows each page as the same picture.
+    original = get(client, f'/api/imports/{job["id"]}/pages')['pages']
+    assert [page['kind'] for page in original] == ['scan'] * len(sizes)
+    assert client.get(original[-1]['picture_url']).status_code == 200
     assert (reading['model'], translating['model']) == ('invented-eyes', 'invented-words')
     assert 'images' not in translating['messages'][1]
     # Then the text model is asked what each step uses, over the draft read (#484): its lines and steps by id.
