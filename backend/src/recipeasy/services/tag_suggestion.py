@@ -171,7 +171,7 @@ def suggest(
     if outcome != 'ok':
         problem = _PROBLEMS[outcome]
         if outcome == 'truncated' and extractor.local:
-            # Its reply limit is the batch's: one that ran on may go well again, and Claude does not run on as often.
-            problem += ': try again, or suggest with Claude'
+            # Its reply limit is the batch's: one that ran on may go well again, or another model may do better.
+            problem += ': try again, or use another model'
         raise UnusableReplyError(problem)
     return Suggested([Suggestion(recipe, ids) for recipe, ids in zip(recipes, found, strict=True)], skipped)

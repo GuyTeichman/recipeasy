@@ -125,13 +125,13 @@ def test_a_local_model_has_a_reply_limit_for_its_batch_and_claude_the_whole_one(
     assert claude.sent[0].task == tagging.TASK
 
 
-def test_a_local_answer_that_did_not_finish_says_to_try_again_or_use_claude(client, app):
+def test_a_local_answer_that_did_not_finish_says_to_try_again_or_use_another_model(client, app):
     cut = replace(ok('{"suggestions": [{"rec'), stop='max_tokens')
     app.state.readers = OnlyReader(FakeExtractor(provider='ollama', local=True, replies=[cut]))
     response = suggest(client, make(client))
     assert (response.status_code, response.json()['code']) == (502, 'unusable_reply')
     assert response.json()['detail'] == (
-        'The model did not finish its answer, so none of it was used: try again, or suggest with Claude'
+        'The model did not finish its answer, so none of it was used: try again, or use another model'
     )
 
 

@@ -1,4 +1,4 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { type UseQueryResult, useQueries, useQueryClient } from '@tanstack/react-query';
 import {
   type ReactNode,
   type RefObject,
@@ -13,6 +13,7 @@ import { LoadError } from '../api/LoadError';
 import {
   acceptTypeTags,
   getEstimateTagSuggestionsQueryKey,
+  getEstimateTagSuggestionsQueryOptions,
   getGetModelUsageQueryKey,
   getListTagsQueryKey,
   suggestTypeTags,
@@ -86,17 +87,25 @@ export function SuggestTagsPage() {
   /** The reader the last run began with: what is left of it is asked of that one unless the cook says otherwise. */
   const [provider, setProvider] = useState<Reader['provider'] | null>(null);
   const listed = (readers.data?.readers ?? []).map((each) => forWork(each, 'text'));
-  // Never from the cache: a cost and a list of recipes from an earlier visit would mislead. The
-  // default reader's: how many recipes there are, and whether any model is set up at all.
-  const estimate = useEstimateTagSuggestions(undefined, { query: { gcTime: 0 } });
-  // Each reader with a button of its own, as on the import review (#577); the default alone while
-  // the list is not there.
-  const offered: Reader[] =
-    listed.length > 0
-      ? listed
-      : estimate.data?.provider
-        ? [fromEstimate(estimate.data as TagSuggestionEstimate & { provider: Reader['provider'] })]
-        : [];
+  // Each reader with a button of its own, as on the import review (#577), and its own estimate.
+  // Never from the cache: a cost and a list of recipes from an earlier visit would mislead.
+  const offered = listed;
+  const estimates = useQueries({
+    queries: offered.map((each) =>
+      getEstimateTagSuggestionsQueryOptions(
+        { reader: each.provider },
+        { query: { enabled: each.problem === null, gcTime: 0 } },
+      ),
+    ),
+  });
+  // With no reader that can be asked, the server's own says how many recipes there are.
+  const bare = useEstimateTagSuggestions(undefined, {
+    query: {
+      enabled: readers.isSuccess && !offered.some((each) => each.problem === null),
+      gcTime: 0,
+    },
+  });
+  const offers = useRef<HTMLDivElement>(null);
   const reader = offered.find((each) => each.provider === provider);
   const tagList = useListTags();
   const tags = Array.isArray(tagList.data) ? tagList.data : NO_TAGS;
@@ -266,17 +275,22 @@ export function SuggestTagsPage() {
 
       {left === null ? (
         <Start
-          estimate={
-            estimate.data && {
-              ...estimate.data,
-              batches: besides(estimate.data.batches, rows),
-            }
-          }
           readers={offered}
+          estimates={estimates}
+          bare={bare.data}
           reviewed={rows}
           disabled={adding}
-          failed={estimate.isError || tagList.isError}
-          ready={tagList.isSuccess}
+          failed={
+            tagList.isError
+              ? 'the recipes with no type tag'
+              : readers.isError
+                ? 'the models that suggest tags'
+                : bare.isError
+                  ? 'the recipes with no type tag'
+                  : null
+          }
+          ready={tagList.isSuccess && readers.isSuccess}
+          offers={offers}
           onStart={(batches, who) => void ask(batches, who)}
         />
       ) : (
@@ -300,7 +314,12 @@ export function SuggestTagsPage() {
                   // What is left is asked about anew, at the other reader's cost; the rows stay.
                   setLeft(null);
                   setFailures([]);
-                  setFocus({ on: () => [] });
+                  // On the first button there is; on the heading while they load.
+                  setFocus({
+                    on: () => [
+                      offers.current?.querySelector<HTMLButtonElement>('button:not(:disabled)'),
+                    ],
+                  });
                 }
               : null
           }
@@ -390,55 +409,64 @@ export function SuggestTagsPage() {
   );
 }
 
-/** The default reader as the estimate names it, for while the list of readers is not there. */
-function fromEstimate(estimate: TagSuggestionEstimate & { provider: Reader['provider'] }): Reader {
-  return {
-    provider: estimate.provider,
-    model: estimate.model ?? '',
-    text_model: null,
-    local: estimate.local === true,
-    problem: null,
-    picture_problem: null,
-    note: null,
-  };
+/** One reader's estimate as the page has it: read, failed, or on its way. */
+type Estimated = Pick<UseQueryResult<TagSuggestionEstimate>, 'data' | 'isError'>;
+
+/** What the batches are likely to cost together; null for a local model, or when one is not known. */
+function likelyOf(batches: readonly TagBatchOut[]): number | null {
+  if (batches.some((batch) => batch.likely_usd === null)) return null;
+  return batches.reduce((sum, batch) => sum + (batch.likely_usd ?? 0), 0);
 }
 
 /** Before a run: what it would send, and a button for each reader, saying to whom and at what cost; or why there is nothing to ask. */
 function Start({
-  estimate,
   readers,
+  estimates,
+  bare,
   reviewed,
   disabled,
   failed,
   ready,
+  offers,
   onStart,
 }: {
-  /** The default reader's, without the recipes listed for review already. */
-  estimate: TagSuggestionEstimate | undefined;
   readers: readonly Reader[];
+  /** Each reader's own, in the same order. */
+  estimates: readonly Estimated[];
+  /** With no reader to ask: the server's own, for how many recipes there are. */
+  bare: TagSuggestionEstimate | undefined;
   /** The recipes listed for review already, and so not asked about again. */
   reviewed: readonly Row[];
   disabled: boolean;
-  failed: boolean;
+  /** The readers or the tags could not be loaded. */
+  failed: string | null;
   ready: boolean;
+  offers: RefObject<HTMLDivElement | null>;
   onStart: (batches: readonly TagBatchOut[], who: Reader['provider']) => void;
 }) {
-  if (failed) {
-    return <LoadError what="the recipes with no type tag" />;
+  if (failed !== null) return <LoadError what={failed} />;
+  if (!ready) return <p role="status">Loading…</p>;
+  // How many recipes there are and how many type tags is the same whoever reads them: from any
+  // reader whose estimate came, so that one that failed hides no other (#577).
+  const found = estimates.find((each) => each.data !== undefined)?.data ?? bare;
+  const usable = readers.filter((reader) => reader.problem === null);
+  const waiting = usable.some((reader) => estimates[readers.indexOf(reader)]?.isError !== true);
+  if (found === undefined && waiting) return <p role="status">Loading…</p>;
+  let untagged = '';
+  if (found !== undefined) {
+    const recipes = recipesIn(besides(found.batches, reviewed));
+    if (recipes === 0 && reviewed.length > 0) return null;
+    if (recipes === 0) return <p>Every recipe has a type tag: there is nothing to suggest.</p>;
+    untagged = `${plural(recipes, 'recipe has', 'recipes have')} no type tag.`;
+    if (found.type_tags === 0) {
+      return (
+        <p>
+          {untagged} There are no type tags to suggest from: add one to a recipe in its form first.
+        </p>
+      );
+    }
   }
-  if (estimate === undefined || !ready) return <p role="status">Loading…</p>;
-  const recipes = recipesIn(estimate.batches);
-  if (recipes === 0 && reviewed.length > 0) return null;
-  if (recipes === 0) return <p>Every recipe has a type tag: there is nothing to suggest.</p>;
-  const untagged = `${plural(recipes, 'recipe has', 'recipes have')} no type tag.`;
-  if (estimate.type_tags === 0) {
-    return (
-      <p>
-        {untagged} There are no type tags to suggest from: add one to a recipe in its form first.
-      </p>
-    );
-  }
-  if (estimate.provider === null || readers.length === 0) {
+  if (readers.length === 0) {
     return (
       <p>
         {untagged} No model is set up to suggest any: set RECIPEASY_EXTRACT_PROVIDER, or tag them
@@ -447,13 +475,13 @@ function Start({
     );
   }
   return (
-    <div className="model-reading">
-      <p>{untagged}</p>
-      {readers.map((reader) => (
+    <div className="model-reading" ref={offers}>
+      {untagged !== '' && <p>{untagged}</p>}
+      {readers.map((reader, at) => (
         <ReaderOffer
           key={reader.provider}
           reader={reader}
-          known={estimate.provider === reader.provider ? estimate : undefined}
+          estimate={estimates[at] ?? { data: undefined, isError: false }}
           reviewed={reviewed}
           disabled={disabled}
           onStart={(batches) => onStart(batches, reader.provider)}
@@ -466,25 +494,19 @@ function Start({
 /** One reader's button, with what it sends, where, and its likely cost: the import review's row (#577). */
 function ReaderOffer({
   reader,
-  known,
+  estimate: own,
   reviewed,
   disabled,
   onStart,
 }: {
   reader: Reader;
-  /** What the page read for the default reader, if this is it: shown until this one's own is read. */
-  known: TagSuggestionEstimate | undefined;
+  /** This reader's own, never the default of the moment's: what its button sends is what it says. */
+  estimate: Estimated;
   reviewed: readonly Row[];
   disabled: boolean;
   onStart: (batches: readonly TagBatchOut[]) => void;
 }) {
-  const usable = reader.problem === null;
-  // This reader's own, never the default of the moment's: what its button sends is what it says.
-  const own = useEstimateTagSuggestions(
-    { reader: reader.provider },
-    { query: { enabled: usable, gcTime: 0 } },
-  );
-  if (!usable) {
+  if (reader.problem !== null) {
     return (
       <div className="reader-row">
         <p className="muted">
@@ -493,20 +515,22 @@ function ReaderOffer({
       </div>
     );
   }
-  const found = own.data ?? known;
-  if (found === undefined) {
+  if (own.data === undefined) {
     return (
       <div className="reader-row">
         {own.isError ? (
-          <LoadError what={`what ${readerName(reader)} would be sent`} />
+          <LoadError inline what={`what ${readerName(reader)} would be sent`} />
         ) : (
           <p role="status">Loading…</p>
         )}
       </div>
     );
   }
-  const estimate = { ...found, batches: besides(found.batches, reviewed) };
-  if (recipesIn(estimate.batches) === 0) return null;
+  const batches = besides(own.data.batches, reviewed);
+  if (recipesIn(batches) === 0) return null;
+  // The recipes left only: those listed for review already are not asked about again, nor paid for.
+  const likely_usd = own.data.likely_usd === null ? null : likelyOf(batches);
+  const estimate = { ...own.data, batches, likely_usd };
   const cost = costText(estimate);
   return (
     <div className="reader-row">

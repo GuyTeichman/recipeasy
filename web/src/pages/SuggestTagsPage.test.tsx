@@ -71,9 +71,25 @@ const added = (body: unknown): Answer => [
   },
 ];
 
+const CLAUDE = {
+  provider: 'anthropic',
+  model: 'invented-model',
+  text_model: null,
+  local: false,
+  default: true,
+  problem: null,
+  picture_problem: null,
+  note: null,
+};
+const LOCAL = { ...CLAUDE, provider: 'ollama', model: 'llava', local: true, default: false };
+
+/** The one reader the estimate names, or none when it names none. */
 function serve(estimate: Partial<TagSuggestionEstimate> = {}, extra: Routes = {}) {
+  const provider = 'provider' in estimate ? estimate.provider : ESTIMATE.provider;
+  const readers = provider === null ? [] : [provider === 'ollama' ? LOCAL : CLAUDE];
   return fakeApi({
     'GET /api/tags': () => [200, TAGS],
+    'GET /api/readers': () => [200, { readers, installed: [] }],
     'GET /api/tag-suggestions/estimate': () => [200, { ...ESTIMATE, ...estimate }],
     'POST /api/tag-suggestions': suggest,
     'POST /api/tag-suggestions/accept': added,
@@ -565,17 +581,8 @@ describe('suggest type tags', () => {
 });
 
 describe('choosing who suggests (#442)', () => {
-  const claude = {
-    provider: 'anthropic',
-    model: 'invented-model',
-    text_model: null,
-    local: false,
-    default: true,
-    problem: null,
-    picture_problem: null,
-    note: null,
-  };
-  const local = { ...claude, provider: 'ollama', model: 'llava', local: true, default: false };
+  const claude = CLAUDE;
+  const local = LOCAL;
   const LOCAL_ESTIMATE = {
     ...ESTIMATE,
     provider: 'ollama',
@@ -614,6 +621,65 @@ describe('choosing who suggests (#442)', () => {
       { recipe_ids: ['curd', 'mystery'], reader: 'ollama' },
       { recipe_ids: ['toast'], reader: 'ollama' },
     ]);
+  });
+
+  it('asks for what is left with another model at the cost of what is left only, its button focused', async () => {
+    serve(
+      {},
+      {
+        'GET /api/readers': () => [200, { readers: [local, claude], installed: [] }],
+        'GET /api/tag-suggestions/estimate': (_body, query) => [
+          200,
+          query.get('reader') === 'ollama' ? LOCAL_ESTIMATE : ESTIMATE,
+        ],
+        'POST /api/tag-suggestions': (body) => {
+          const { recipe_ids } = body as { recipe_ids: string[] };
+          return recipe_ids.includes('toast') ? UNUSABLE : suggest(body);
+        },
+      },
+    );
+    renderApp('/suggest-tags');
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Suggest tags with the local model' }),
+    );
+    await row('Invented curd');
+    fireEvent.click(await screen.findByRole('button', { name: 'Use another model' }));
+    // The curd and the mystery are listed already: only the toast's batch, $0.01, is left.
+    const claudeButton = await screen.findByRole('button', { name: 'Suggest tags with Claude' });
+    expect(screen.getByText('About $0.01. This month: $1.50 of $20.00.')).toBeInTheDocument();
+    expect(screen.queryByText(/About \$0\.03/)).toBeNull();
+    expect(screen.getByText('1 recipe has no type tag.')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Suggest tags with the local model' }),
+      ).toHaveFocus(),
+    );
+    expect(claudeButton).toBeEnabled();
+  });
+
+  it("offers a working model when another's estimate fails, saying so on that one's row only", async () => {
+    const asked: (string | null)[] = [];
+    serve(
+      {},
+      {
+        'GET /api/readers': () => [200, { readers: [claude, local], installed: [] }],
+        'GET /api/tag-suggestions/estimate': (_body, query) => {
+          asked.push(query.get('reader'));
+          return query.get('reader') === 'ollama'
+            ? [200, LOCAL_ESTIMATE]
+            : [500, { detail: 'broken' }];
+        },
+      },
+    );
+    renderApp('/suggest-tags');
+    expect(
+      await screen.findByRole('button', { name: 'Suggest tags with the local model' }),
+    ).toBeEnabled();
+    expect(screen.getByText('3 recipes have no type tag.')).toBeInTheDocument();
+    expect(await screen.findByText(/Could not load what Claude would be sent/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Suggest tags with Claude' })).toBeNull();
+    // Each reader's own estimate only: none for whichever is the default of the moment.
+    expect(asked).not.toContain(null);
   });
 
   it('goes on with the local model when Claude fails and the cook says so, asking about nothing twice', async () => {
@@ -714,7 +780,10 @@ describe('choosing who suggests (#442)', () => {
     serve(
       {},
       {
-        'GET /api/tag-suggestions/estimate': () => [200, LOCAL_ESTIMATE],
+        'GET /api/tag-suggestions/estimate': (_body, query) => [
+          200,
+          query.get('reader') === 'ollama' ? LOCAL_ESTIMATE : ESTIMATE,
+        ],
         'GET /api/readers': () => [200, { readers: [text, claude], installed: [] }],
       },
     );

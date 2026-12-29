@@ -780,7 +780,9 @@ changes) can be saved as a variant of it rather than as a recipe of its own. The
   model stuck repeating itself (`ModelTask.alike_entries`, #577): a right one is an entry a recipe, alike but for
   their numbers, which the check took for a loop. Its reply limit there is the batch's instead, 200 tokens and 50 a
   recipe (a right answer takes 25 to 50), so one that runs on stops in a minute or two and says to try again or use
-  Claude. On `/suggest-tags` each reader has its own button with what it sends and costs, as on the import review.
+  another model. On `/suggest-tags` each reader has its own button and its own estimate, with what it sends and the
+  likely cost of the recipes not listed for review yet, as on the import review; one whose estimate fails says so on
+  its own row and hides no other.
 - **What is sent** (`domain/tag_suggestion.py`): per recipe a number, its title and the names of its ingredients and
   sub-recipes (a cake made only of sub-recipes has little else to go by), each cleaned and cut, at most 30; the type
   tags, numbered, with the numbers of the tags directly above. As JSON inside the `<document>` delimiters, under a
