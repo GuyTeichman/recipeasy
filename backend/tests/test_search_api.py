@@ -54,7 +54,9 @@ def library(client):
 def test_a_hit_carries_its_ids_names_times_tags_and_derived_tags(client, library):
     hits = search(client, 'toffee')
     apples, sticky = library['apples'], library['sticky']
-    unknown = [{'key': key, 'value': 'unknown', 'optional_only': False, 'implied': False} for key in TAG_KEYS]
+    unknown = [
+        {'key': key, 'value': 'unknown', 'optional_only': False, 'implied': False, 'check': []} for key in TAG_KEYS
+    ]
     tag = apples['tags'][0]
     assert hits == [
         {
@@ -68,7 +70,7 @@ def test_a_hit_carries_its_ids_names_times_tags_and_derived_tags(client, library
             'problem': None,
             'tags': [{'id': tag['id'], 'name': 'Bonfire night', 'kind': 'occasion'}],
             # Toffee sauce has no flags recorded: every tag unknown, never yes.
-            'derived_tags': {'tags': unknown, 'kosher_label': 'unknown'},
+            'derived_tags': {'tags': unknown, 'kosher_label': 'unknown', 'kosher_label_check': []},
             'matched_alias': None,  # found by its title (#268)
         },
         {
@@ -81,7 +83,7 @@ def test_a_hit_carries_its_ids_names_times_tags_and_derived_tags(client, library
             'complexity': 2,
             'problem': None,
             'tags': [{'id': tag['id'], 'name': 'Bonfire night', 'kind': 'occasion'}],
-            'derived_tags': {'tags': unknown, 'kosher_label': 'unknown'},
+            'derived_tags': {'tags': unknown, 'kosher_label': 'unknown', 'kosher_label_check': []},
             'matched_alias': None,  # found by its title (#268)
         },
     ]

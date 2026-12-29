@@ -8757,6 +8757,40 @@
         "title": "CategoryReplace",
         "description": "The full replacement for a stored category (PUT): `parent_id` is required, null for a top-level category."
       },
+      "CheckedIngredientOut": {
+        "properties": {
+          "ingredient_id": {
+            "type": "string",
+            "title": "Ingredient Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "flags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Flags",
+            "description": "Its flags recorded 'Depends' that would change the tag, in the guide's order"
+          },
+          "optional": {
+            "type": "boolean",
+            "title": "Optional",
+            "description": "Used only on optional lines"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ingredient_id",
+          "name",
+          "flags",
+          "optional"
+        ],
+        "title": "CheckedIngredientOut",
+        "description": "An ingredient a yes tag (or the kosher label) holds for only with a suitable product: check its brand (#234)."
+      },
       "ChosenRecipe": {
         "properties": {
           "recipe_id": {
@@ -9122,6 +9156,14 @@
             "type": "boolean",
             "title": "Implied",
             "description": "A stricter tag that implies this one reads yes (vegan, for vegetarian), so a list of the recipe's tags leaves this one out. Its value holds all the same"
+          },
+          "check": {
+            "items": {
+              "$ref": "#/components/schemas/CheckedIngredientOut"
+            },
+            "type": "array",
+            "title": "Check",
+            "description": "For a yes: the ingredients it holds for only with a suitable product, each once, in order of first use, sub-recipes included (#234). Empty for no and unknown"
           }
         },
         "type": "object",
@@ -9154,6 +9196,14 @@
             ],
             "title": "Kosher Label",
             "description": "Meat, dairy, parve, meat and dairy, or unknown"
+          },
+          "kosher_label_check": {
+            "items": {
+              "$ref": "#/components/schemas/CheckedIngredientOut"
+            },
+            "type": "array",
+            "title": "Kosher Label Check",
+            "description": "The ingredients the label holds for only with a suitable product (#234): for parve, those whose meat or dairy depends on the product"
           }
         },
         "type": "object",
@@ -11842,6 +11892,14 @@
             "title": "Flags",
             "description": "Diet/allergen flags recorded as yes (true) or no (false); absent = unknown"
           },
+          "depends": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Depends",
+            "description": "Flags recorded no only with a suitable product (shown as 'Depends'): milk in dark chocolate. Each must also be in `flags` as false, which every tag reads it as; a recipe's yes tags name the ingredient for the cook to check the brand. Left out, they are plain no"
+          },
           "leavening": {
             "type": "boolean",
             "title": "Leavening",
@@ -11988,6 +12046,14 @@
             },
             "type": "object",
             "title": "Flags"
+          },
+          "depends": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Depends",
+            "description": "Flags recorded no only with a suitable product (shown as 'Depends'): milk in dark chocolate. Each must also be in `flags` as false, which every tag reads it as; a recipe's yes tags name the ingredient for the cook to check the brand. Left out, they are plain no"
           },
           "leavening": {
             "type": "boolean",
@@ -12138,6 +12204,14 @@
             },
             "type": "object",
             "title": "Flags"
+          },
+          "depends": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Depends",
+            "description": "Flags recorded no only with a suitable product (shown as 'Depends'): milk in dark chocolate. Each must also be in `flags` as false, which every tag reads it as; a recipe's yes tags name the ingredient for the cook to check the brand. Left out, they are plain no"
           },
           "leavening": {
             "type": "boolean",

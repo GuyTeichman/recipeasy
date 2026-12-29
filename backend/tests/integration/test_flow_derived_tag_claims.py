@@ -7,9 +7,11 @@ of either.
 """
 
 import pytest
+from fastapi.testclient import TestClient
 from flows import ALL_UNKNOWN, form_line, get, ingredient, post, put, review_body, search, tags_of
 
 from recipeasy.domain.derived_tags import FLAG_KEYS, TAG_KEYS
+from recipeasy.main import create_app
 
 TEXT = """Invented amaranth bars
 
@@ -267,3 +269,103 @@ def test_vegetarian_is_listed_beside_an_unknown_vegan(client):
     # The unknown vegan hides neither dairy free nor egg free; the vegetarian yes covers the other two.
     listed = shown_as(view_tags(client, recipe['id']), 'dairy_free', 'egg_free', 'fish_free', 'shellfish_free')
     assert listed == ['yes', 'yes', None, None]
+
+
+# ---- "Depends" (#234): a yes that holds only with a suitable product names it ----
+
+
+def checks_of(derived):
+    """Each tag with a check list, as {key: [(ingredient name, flags, optional)]}."""
+    return {
+        tag['key']: [(c['name'], c['flags'], c['optional']) for c in tag['check']]
+        for tag in derived['tags']
+        if tag['check']
+    }
+
+
+def test_depends_reads_no_and_names_what_to_check_through_a_sub_recipe_a_variant_and_a_restore(client, tmp_path):
+    # The cook records, in the ingredient form, the chocolate's milk, soy and kitniyot and the spread's milk as
+    # depending on the product; butter is dairy, flour gluten and chametz. Every other flag is no.
+    animal = ['animal_derived', 'dairy']
+    chocolate = ingredient(
+        client, 'Test dark chocolate', flags=all_no(), depends=['dairy', 'soy', 'animal_derived', 'kitniyot']
+    )
+    assert (chocolate['flags']['dairy'], chocolate['depends']) == (
+        False,
+        ['animal_derived', 'dairy', 'soy', 'kitniyot'],
+    )
+    spread = ingredient(client, 'Test spread', flags=all_no(), depends=['dairy', 'animal_derived'])
+    butter = ingredient(client, 'Test butter', flags=all_no() | {'dairy': True, 'animal_derived': True})
+    flour = ingredient(client, 'Test flour', flags=all_no() | {'gluten': True, 'chametz': True})
+    # Ganache: the chocolate alone. The cake: flour, the chocolate again, butter, then the ganache.
+    ganache = post(
+        client,
+        '/api/recipes',
+        {'title': 'Invented ganache', 'lines': [{'ingredient_id': chocolate['id'], 'quantity': 100, 'unit': 'g'}]},
+    )
+    cake = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Invented chocolate cake',
+            'lines': [
+                {'ingredient_id': flour['id'], 'quantity': 200, 'unit': 'g'},
+                {'ingredient_id': chocolate['id'], 'quantity': 50, 'unit': 'g'},
+                {'ingredient_id': butter['id'], 'quantity': 100, 'unit': 'g'},
+                {'sub_recipe_id': ganache['id'], 'quantity_text': '1', 'unit': 'x'},
+            ],
+        },
+    )
+
+    # The cake: butter makes it dairy (meat no everywhere), so dairy free and vegan are no and name nothing. Soy free
+    # is yes on the chocolate's suitable product: named once, though used directly and in the ganache. Kosher reads
+    # dairy, but milk breaks it only beside meat: nothing to check. The flour fails gluten free and Passover.
+    base = view_tags(client, cake['id'])
+    assert tags_of(base) == dict.fromkeys(TAG_KEYS, 'yes') | {
+        'vegan': 'no',
+        'dairy_free': 'no',
+        'gluten_free': 'no',
+        'kosher_for_passover': 'no',
+    }
+    assert checks_of(base) == {'soy_free': [('Test dark chocolate', ['soy'], False)]}
+    assert (base['kosher_label'], base['kosher_label_check']) == ('dairy', [])
+    assert search(client, derived=['dairy_free']) == [('Invented ganache', None)]
+
+    # A variant swaps the butter for the spread: dairy free and vegan now hold, each with both to check, in order of
+    # first use, and the label is parve, with both too.
+    butter_line = cake['lines'][2]['id']
+    swap = {
+        'op': 'replace_line',
+        'line_id': butter_line,
+        'line': {'ingredient_id': spread['id'], 'quantity': 100, 'unit': 'g'},
+    }
+    variant = post(client, f'/api/recipes/{cake["id"]}/variants', {'name': 'Dairy-free', 'operations': [swap]})
+    swapped = view_tags(client, cake['id'], variant['id'])
+    assert tags_of(swapped) == dict.fromkeys(TAG_KEYS, 'yes') | {'gluten_free': 'no', 'kosher_for_passover': 'no'}
+    both_dairy = [('Test dark chocolate', ['dairy'], False), ('Test spread', ['dairy'], False)]
+    assert checks_of(swapped) == {
+        'vegan': [('Test dark chocolate', animal, False), ('Test spread', animal, False)],
+        'dairy_free': both_dairy,
+        'soy_free': [('Test dark chocolate', ['soy'], False)],
+    }
+    assert swapped['kosher_label'] == 'parve'
+    assert [(c['name'], c['flags'], c['optional']) for c in swapped['kosher_label_check']] == both_dairy
+    # The filter finds what it found before depends existed (best case); the card carries the same check.
+    assert search(client, derived=['dairy_free']) == [
+        ('Invented chocolate cake', 'Dairy-free'),
+        ('Invented ganache', None),
+    ]
+    [hit] = [h for h in get(client, '/api/search', derived=['dairy_free']) if h['variant_name'] == 'Dairy-free']
+    assert hit['derived_tags'] == swapped
+    # The variants list shows each variant's own tags, checks and all.
+    listed = get(client, f'/api/recipes/{cake["id"]}/variants')
+    assert listed[0]['derived_tags'] == swapped
+
+    # Exported and imported into an empty library: the depends values and the checks come back as they were.
+    data = client.get('/api/export').content
+    with TestClient(create_app(data_dir=tmp_path / 'restored')) as other:
+        response = other.post('/api/export/import', files={'file': ('export.zip', data, 'application/zip')})
+        assert response.status_code == 201, response.text
+        assert get(other, f'/api/ingredients/{spread["id"]}')['depends'] == ['animal_derived', 'dairy']
+        assert view_tags(other, cake['id'], variant['id']) == swapped
+        assert view_tags(other, cake['id']) == base
