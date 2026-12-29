@@ -23,6 +23,11 @@ Python), plus a phone-friendly UI that may work offline. It has one user.
   "Offline copy and local drafts" section. Since #50 the backend also serves the built front end
   (`web/dist`) itself, still as static files.)*
 
+  *(Note, 2026-12-29: for the offline copy to scale and convert units with no connection (#413), the
+  web app will turn amounts into text itself, from facts the server prepares, with the rules mirrored
+  in TypeScript and kept in step by a shared generated corpus: [ADR-0008](0008-scaling-on-the-device.md).
+  Every other domain rule, and the server's answer whenever it can be reached, stays in Python.)*
+
 ### Why React over SvelteKit
 
 Nearly all front-end code is AI-written and the author reviews logic and the end product rather

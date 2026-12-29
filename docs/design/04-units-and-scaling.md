@@ -334,6 +334,12 @@ from the normalised value.
   "2 cans" ×2 is "2 cans" of "4 cans". Portions of one line or step that add up to
   more than the whole (past 1 %) are flagged on save and in the view, not refused; an amount of a range is measured
   against its high end.
+- <a id="where-worked-out"></a>**Where it is worked out.** The server scales, converts and words every amount
+  (`domain/scaling.py`, `display.py`, `recipe_display.py`); a client shows the text it is sent. For the offline copy,
+  the web app is to word amounts itself from a scalable copy the server prepares (everything above that does not depend
+  on the factor or the units, already worked out), with `display.py`'s rules mirrored in TypeScript and kept in step by
+  a generated corpus both sides run: decided in [ADR-0008](../adr/0008-scaling-on-the-device.md) (#413), not built yet.
+  Online the server's answer is the one shown.
 
 <a id="shopping-list"></a>**Shopping list** (#66)
 

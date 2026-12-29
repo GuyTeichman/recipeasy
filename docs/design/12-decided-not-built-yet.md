@@ -16,3 +16,16 @@ in the PR that builds it.
   iOS, in Safari rather than the Home Screen app (`matchMedia('(display-mode: standalone)')` false): "Add the app to
   the Home Screen so Safari keeps the photos", since Safari deletes a site's storage after 7 days without a visit and
   Home Screen apps are exempt. Check both against WebKit's current storage policy when building them.
+- **Scaling and units offline** (#413, decided 2026-12-29; [ADR-0008](../adr/0008-scaling-on-the-device.md)). Offline,
+  the recipe page's scale and units controls work as online, for every recipe and variant: any factor, a target yield or
+  weight, every unit setting and a sub-recipe at its share (shopping lists stay as last loaded, #415). The server
+  publishes a **scalable copy** of each recipe and variant (its tree resolved at factor 1, with every fact the text
+  needs already looked up, the region's weight per item or why it is unknown included, and the scaling rules version),
+  and the offline copy keeps one for every recipe. The device multiplies and words the amounts with a TypeScript mirror
+  of `display.py`, used only offline for a page the copy does not hold; online the server's answer is shown. The page
+  reads as the server's would, with no note saying the device worked it out. A copy made for other scaling rules, or
+  one the shadow check marked (online, the device's answer differed from the server's: logged, no banner), falls back
+  to today's behaviour: the controls offer only what the copy holds. A generated parity corpus, run by pytest and
+  Vitest, keeps the two in step; only its fingerprint is committed, beside the rules version, and it also guards the
+  web app's existing hand copies of unit rules ([Offline copy](11-offline-copy-and-local-drafts.md#offline-copy),
+  [Units and scaling](04-units-and-scaling.md#where-worked-out)).
