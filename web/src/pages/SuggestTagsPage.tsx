@@ -218,7 +218,11 @@ export function SuggestTagsPage() {
     }
   }, [waiting, tagList]);
 
-  const setRun = (to: TagRunOut) => queryClient.setQueryData(getGetTagRunQueryKey(), to);
+  /** The run as a start or a stop answered it: a poll under way was read before, and is dropped. */
+  const setRun = async (to: TagRunOut) => {
+    await queryClient.cancelQueries({ queryKey: getGetTagRunQueryKey() });
+    queryClient.setQueryData(getGetTagRunQueryKey(), to);
+  };
   const setWaiting = (to: (was: PendingSuggestionsOut) => PendingSuggestionsOut) =>
     queryClient.setQueryData<PendingSuggestionsOut>(getListTagSuggestionsQueryKey(), (was) =>
       was === undefined ? was : to(was),
@@ -242,7 +246,7 @@ export function SuggestTagsPage() {
     setNotice('');
     setFailure('');
     try {
-      setRun(await startTagRun({ reader: who, batches: batches.map((batch) => [...batch]) }));
+      await setRun(await startTagRun({ reader: who, batches: batches.map((batch) => [...batch]) }));
       // What it priced is being asked about: a price shown later is read again.
       void queryClient.invalidateQueries({ queryKey: getEstimateTagSuggestionsQueryKey() });
       focusProgress();
@@ -267,7 +271,7 @@ export function SuggestTagsPage() {
   const stop = async () => {
     setFailure('');
     try {
-      setRun(await stopTagRun());
+      await setRun(await stopTagRun());
     } catch (error) {
       setFailure(failedText(error, 'The run was not stopped.'));
     }

@@ -1,5 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getGetTagRunQueryKey } from '../api/generated/recipeasy';
 import type {
   PendingSuggestionOut,
   TagNodeOut,
@@ -218,15 +220,27 @@ const start = async (name = 'Suggest tags with Claude') => {
   fireEvent.click(button);
 };
 const row = (title: string) => screen.findByRole('listitem', { name: title });
-/** The page's next look at the run, 2 s on. */
-const poll = () => act(() => vi.advanceTimersByTimeAsync(POLL_MS));
+/**
+ * The page's next look at the run, 2 s on. The clock stops moving on with real time meanwhile: an
+ * advance's end moves on with it, so on a busy machine (CI's coverage run) the advance never ends.
+ */
+const poll = async () => {
+  vi.setTimerTickMode('manual');
+  try {
+    await act(() => vi.advanceTimersByTimeAsync(POLL_MS));
+  } finally {
+    vi.setTimerTickMode('interval', ADVANCE_MS);
+  }
+};
+/** How often the faked clock moves on with real time between polls: fake-timers' own default. */
+const ADVANCE_MS = 20;
 const tick = (item: HTMLElement) =>
   within(item).getByRole('checkbox', { name: 'Add to this recipe' });
 const done = (fields: Partial<TagRunOut> = {}) =>
   running({ state: 'done', batches_done: 5, asking: null, ...fields });
 
 beforeEach(() => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: ADVANCE_MS });
 });
 
 afterEach(() => {
@@ -543,10 +557,32 @@ describe('suggest type tags', () => {
     const server = fakeServer({
       run: running({ local, provider: local ? 'ollama' : 'anthropic' }),
     });
-    const calls = serve(server);
-    renderApp('/suggest-tags');
-    fireEvent.click(await screen.findByRole('button', { name: label }));
+    // A look at the run is under way as Stop is pressed: read before the stop, it answers after.
+    let held: (() => void) | null = null;
+    const calls = serve(
+      server,
+      {},
+      {
+        'GET /api/tag-suggestions/run': () => {
+          const answer: [number, unknown] = [200, server.state.run];
+          if (held === null) return answer;
+          return new Promise((answered) => (held = () => answered(answer)));
+        },
+      },
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderApp('/suggest-tags', client);
+    const button = await screen.findByRole('button', { name: label });
+    held = () => {};
+    await poll();
+    fireEvent.click(button);
     expect(await screen.findByText(stopping)).toBeInTheDocument();
+    const answer = held as () => void;
+    held = null;
+    answer();
+    await waitFor(() => expect(client.isFetching({ queryKey: getGetTagRunQueryKey() })).toBe(0));
+    // That older answer does not undo the stop.
+    expect(screen.getByText(stopping)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: label })).toBeDisabled();
     expect(posts(calls, '/api/tag-suggestions/run/stop')).toHaveLength(1);
     // On this PC the call is cut off; Claude's batch is let finish.
