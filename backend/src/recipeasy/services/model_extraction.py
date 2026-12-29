@@ -267,6 +267,7 @@ class ReadReply:
     refused_photos: tuple[tuple[int, str, str], ...] = ()
     raw: str | None = None
     problem: str | None = None
+    left_out: str | None = None  # of a reading with no draft, the pages it was not sent (#585), said after `problem`
 
 
 def read_reply(reply: ModelReply, *, translated: bool = False) -> ReadReply:
@@ -1020,9 +1021,16 @@ def _with_left_out(read: ReadReply, said: str | None) -> ReadReply:
     if said is None:
         return read
     if read.outcome != 'ok':
-        problem = (read.problem or '').strip().rstrip('.')
-        return dataclasses.replace(read, problem=f'{problem}. {said}' if problem else said)
+        return dataclasses.replace(read, left_out=said)
     return dataclasses.replace(read, notes=tuple(f'{note} {said}' if note else said for note in read.notes))
+
+
+def _after(problem: str | None, said: str | None) -> str | None:
+    """`said` after `problem` as a sentence of its own; either alone if the other is None."""
+    text = (problem or '').strip()
+    if said is None or not text:
+        return said or problem
+    return f'{text.rstrip(".")}. {said}'
 
 
 def _on_whole_pages(read: ReadReply, part: Part) -> ReadReply:
@@ -1207,14 +1215,17 @@ def _store(
         if imports_repo.draft_state(conn, job.id) != before:
             raise ChangedError(f'import {job.id} changed while the model read it; its reading was not stored')
         if read.outcome != 'ok':
+            problem = _after(read.problem, read.left_out)
             if read.raw is not None and not has_draft:
-                imports_repo.attach_raw(conn, job.id, read.raw, read.problem or '')
+                imports_repo.attach_raw(conn, job.id, read.raw, problem or '')
             elif has_draft:
                 imports_repo.note_problem(conn, job.id, read.problem or '')
+                if read.left_out is not None:  # once: the draft kept may say it already, read from the same pages
+                    imports_repo.note_problem(conn, job.id, read.left_out)
             else:
-                imports_repo.attach_problem(conn, job.id, read.problem or '')
+                imports_repo.attach_problem(conn, job.id, problem or '')
             imports_repo.record_model_outcome(conn, job.id, read.outcome)
-            return Extracted(read.outcome, [job.id], read.problem)
+            return Extracted(read.outcome, [job.id], problem)
         discarded = imports_repo.discard_siblings_in_review(conn, job.id)
         saved = {fold(title) for title in imports_repo.saved_sibling_titles(conn, job.id)}
         ids: list[str | None] = [job.id]

@@ -1647,6 +1647,28 @@ def test_no_recipe_found_in_the_first_ten_pages_says_the_rest_were_not_read(clie
     assert response.json()['draft_problem'] == f'The model found no recipe in this file. {left_out(10, 11)}'
 
 
+def test_a_later_reading_of_the_whole_recipe_takes_the_note_of_pages_left_out_away(client, local):
+    job = upload(client, sized_scans(12), 'card.pdf', 'application/pdf')
+    first = client.post(f'/api/imports/{job["id"]}/extract?reader=anthropic').json()
+    assert first['draft_problem'] == left_out(10, 12)
+    # Read again, and this time whole (as Claude would): the draft it leaves says nothing of pages left out.
+    local.max_scan_pages = 12
+    local.replies = [ok(card(title='Read again'))]
+    again = client.post(f'/api/imports/{job["id"]}/extract?reader=anthropic&replace=true').json()
+    assert (again['draft']['title'], again['draft_problem']) == ('Read again', None)
+    assert client.get(f'/api/imports/{job["id"]}').json()['draft_problem'] is None
+
+
+def test_reading_a_cut_scan_again_and_finding_nothing_says_the_pages_left_out_once(client, local):
+    job = upload(client, sized_scans(12), 'card.pdf', 'application/pdf')
+    client.post(f'/api/imports/{job["id"]}/extract?reader=anthropic')
+    local.replies = [ok(NO_RECIPE)]
+    again = client.post(f'/api/imports/{job["id"]}/extract?reader=anthropic&replace=true').json()
+    # The draft read first stays, with its note, and why the second reading left nothing: pages named once.
+    assert again['draft']['title'] == 'Invented honey cake'
+    assert again['draft_problem'] == f'{left_out(10, 12)} The model found no recipe in this file'
+
+
 def test_what_the_provider_says_of_its_reading_stands_beside_the_draft(client, local):
     local.replies = [ok(note='The text model invented is not on this PC.')]
     response = extract_pdf(client, scanned_pdf('red'))
