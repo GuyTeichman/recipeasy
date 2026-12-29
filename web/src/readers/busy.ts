@@ -40,27 +40,48 @@ export function startedAgo(seconds: number): string {
   return `started ${hours} hour${hours === 1 ? '' : 's'} ago`;
 }
 
+const since = (busy: BusyOut) => (busy.elapsed_s === null ? '' : `, ${startedAgo(busy.elapsed_s)}`);
+
+const titled = (busy: BusyOut, here?: string) =>
+  busy.import_id !== null && busy.import_id === here
+    ? 'this import'
+    : busy.title !== null && busy.title.trim() !== ''
+      ? `“${busy.title}”`
+      : 'another import';
+
+/** A tag run in the background names its batch (#584); an older server, or a call, does not. */
+const tagWork = (busy: BusyOut) =>
+  typeof busy.batch === 'number' && typeof busy.batches === 'number'
+    ? `suggesting type tags, batch ${busy.batch} of ${busy.batches}`
+    : 'suggesting tags';
+
 /**
  * The refusal in the cook's words: "The model is suggesting tags, started 4 minutes ago. Try again
  * when it is done." `here` is the import of the page it is shown on. A title is plain text, shown as
  * text: nothing in it is read as markup.
  */
 export function busyText(busy: BusyOut, here?: string): string {
-  const since = busy.elapsed_s === null ? '' : `, ${startedAgo(busy.elapsed_s)}`;
   const what = {
-    import_reading: () =>
-      `The model is reading ${
-        busy.import_id !== null && busy.import_id === here
-          ? 'this import'
-          : busy.title !== null && busy.title.trim() !== ''
-            ? `“${busy.title}”`
-            : 'another import'
-      }`,
-    tag_suggestions: () => 'The model is suggesting tags',
+    import_reading: () => `The model is reading ${titled(busy, here)}`,
+    tag_suggestions: () => `The model is ${tagWork(busy)}`,
     batch_import: () => 'A batch import on this PC is using the model',
     other_process: () => 'Another program on this PC is using the model',
   }[busy.kind]();
-  return `${what}${since}. Try again when it is done.`;
+  return `${what}${since(busy)}. Try again when it is done.`;
+}
+
+/**
+ * What a tag run waits for between two batches (#584): "Waiting for the model: it is reading
+ * “Invented sponge”, started 2 minutes ago." Nothing to try again: the run goes on by itself.
+ */
+export function waitingText(busy: BusyOut): string {
+  const what = {
+    import_reading: () => `it is reading ${titled(busy)}`,
+    tag_suggestions: () => `it is ${tagWork(busy)}`,
+    batch_import: () => 'a batch import on this PC is using it',
+    other_process: () => 'another program on this PC is using it',
+  }[busy.kind]();
+  return `Waiting for the model: ${what}${since(busy)}.`;
 }
 
 /** The import to go to from the refusal: another one being read, never the page's own. */

@@ -113,14 +113,24 @@ It never sends amounts, methods, notes, sources, photos or other tags, nor a rec
 title where a recipe sent uses it as a sub-recipe. Titles and
 names go inside the same `<document>` delimiters, as data. Of the reply only the numbers sent count, so the model can
 name no new tag and no other recipe; a tag above another suggested one is dropped, and at most three are kept. It may
-suggest none. Suggestions are not stored: they are on the page until you add them or leave.
+suggest none.
+
+The calls run on the server, one batch after another (#584): you can leave the page, reload it or open it on another
+device, and it finds the run where it is and the suggestions so far. Each batch's suggestions are kept on the server
+until you add them, skip them or clear them all; your ticks and changes stay on the page only. **Stop** says what it
+does: with the model on this PC "Stop now" cuts the call in progress off, and nothing of it is kept; with Claude "Stop
+after this batch" lets the call finish, since it is paid for anyway, keeps its suggestions and sends nothing more. An
+import you start between two batches goes first, and the run waits for it. If the server stops mid-run, the page says
+it was interrupted after so many batches and keeps what was suggested; asking about the rest starts a new run, which
+leaves out the recipes with a suggestion waiting. A recipe you save after its suggestion says so, and **Ask again**
+asks about it as it is now.
 
 With Claude each call is counted, capped and settled as below, with a reply of at most 4,000 tokens instead of
 16,000. It usually costs a few cents. What is reserved is the worst case, the default model's full reply and its
 fallback's: for a call at the size limit (15,000 characters of recipes, about 17,300 with the starter type tags and the
 instruction) about $0.22 at 4 characters a token, as in English, and about $0.34 if every character were a token. More
 type tags of your own add to that; the per-import cap applies to each call and is the firm limit. A call that fails
-loses only its own recipes, which you can ask about again; after two answers in a row that cannot be used, the page
+loses only its own recipes, which you can ask about again; after two answers in a row that cannot be used, the run
 stops asking.
 
 ## Turning it on: Claude
