@@ -29,7 +29,7 @@ from recipeasy.api.errors import (
     ErrorMessage,
     Responses,
 )
-from recipeasy.api.model_errors import ReaderChoice, ReaderNamed, model_call_errors, reader_for
+from recipeasy.api.model_errors import ExtractionRunningOut, ReaderChoice, ReaderNamed, model_call_errors, reader_for
 from recipeasy.api.recipe_fields import Id
 from recipeasy.api.recipe_photos import (
     PHOTO_MULTIPART_OVERHEAD,
@@ -547,8 +547,9 @@ def create_import_from_text(request: Request, conn: Connection, data_dir: DataDi
 _EXTRACT_ERRORS: Responses = {
     404: {'model': ErrorMessage, 'description': 'No such import'},
     409: {
-        'model': CodedMessage | ErrorMessage,
-        'description': '`extraction_running`: a reading is running, of this import or another; `has_draft`: the import '
+        'model': ExtractionRunningOut | CodedMessage | ErrorMessage,
+        'description': '`extraction_running`: the model is in use, by a reading of this import or another, or else '
+        '(`busy` says what, and since when); `has_draft`: the import '
         'has a draft and `replace` was not set; `is_sibling`: it was found in another import, read that one again; no '
         'code: the import is saved, or holds a draft from a newer Recipeasy',
     },
@@ -557,7 +558,7 @@ _EXTRACT_ERRORS: Responses = {
 }
 _RETRY_ERRORS: Responses = _EXTRACT_ERRORS | {
     409: {
-        'model': CodedMessage | ErrorMessage,
+        'model': ExtractionRunningOut | CodedMessage | ErrorMessage,
         'description': '`not_failed`: the last reading did not fail; else as `POST .../extract`',
     },
 }
@@ -643,7 +644,7 @@ def _start_reading(
     request: Request, conn: Connection, job_id: str, extractor: Extractor, *, replace: bool, retry: bool
 ) -> ReadingOut:
     try:
-        with model_call_errors():
+        with model_call_errors(conn):
             started = request.app.state.readings.start(
                 conn, job_id, extractor, replace=replace, budget=request.app.state.budget, retry=retry
             )

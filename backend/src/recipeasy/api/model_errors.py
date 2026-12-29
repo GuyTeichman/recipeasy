@@ -4,12 +4,14 @@ import logging
 import sqlite3
 from collections.abc import Generator
 from contextlib import contextmanager
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import Query, Request
+from pydantic import BaseModel, Field
 
 from recipeasy.api.errors import CodedError
 from recipeasy.domain.extractor import DocumentRefusedError, ExtractionFailedError, Extractor, Provider
+from recipeasy.repositories import imports as imports_repo
 from recipeasy.services import model_budget, model_extraction
 
 log = logging.getLogger(__name__)
@@ -39,10 +41,43 @@ def reader_for(request: Request, conn: sqlite3.Connection, provider: Provider | 
     return extractor
 
 
+class BusyOut(BaseModel):
+    """What holds the model, and for how long so far (#583)."""
+
+    kind: Literal['import_reading', 'tag_suggestions', 'batch_import', 'other_process'] = Field(
+        description='`import_reading`: an import is being read (`import_id`); `tag_suggestions`: tags are being '
+        'suggested; `batch_import`: a batch import run on this PC; `other_process`: another program on this PC'
+    )
+    import_id: str | None = Field(description='The import being read, for `import_reading`')
+    title: str | None = Field(
+        description="That import's title as the list of imports shows it; plain text from the import, untrusted"
+    )
+    elapsed_s: int | None = Field(description='How many seconds it has held the model; null when that is not known')
+
+
+class ExtractionRunningOut(BaseModel):
+    """A 409 `extraction_running`: the model is in use, by what (`busy`, null if it let go meanwhile) and since when."""
+
+    detail: str
+    code: Literal['extraction_running']
+    busy: BusyOut | None
+
+
+def busy_out(conn: sqlite3.Connection | None, busy: model_extraction.Busy | None) -> BusyOut | None:
+    """What the 409 says holds the model; an import's title looked up when there is a connection to look in."""
+    if busy is None:
+        return None
+    title = None
+    if busy.import_id is not None and conn is not None:
+        title = imports_repo.job_title(conn, busy.import_id)
+    return BusyOut(kind=busy.kind, import_id=busy.import_id, title=title, elapsed_s=busy.elapsed_s)
+
+
 @contextmanager
-def model_call_errors() -> Generator[None]:
+def model_call_errors(conn: sqlite3.Connection | None = None) -> Generator[None]:
     """Turn what a model call raises into a CodedError: 402 `over_budget`, 422 `over_import_cap` or
-    `document_refused`, 409 `extraction_running`, 503 `model_busy` (with Retry-After), 502 for the other failures."""
+    `document_refused`, 409 `extraction_running` (with `busy`, an import's title read from `conn`), 503 `model_busy`
+    (with Retry-After), 502 for the other failures."""
     try:
         yield
     except model_budget.BudgetExceededError as exc:
@@ -50,7 +85,9 @@ def model_call_errors() -> Generator[None]:
     except model_budget.OverLimitError as exc:
         raise CodedError(422, 'over_import_cap', str(exc)) from exc
     except model_extraction.ExtractionRunningError as exc:
-        raise CodedError(409, 'extraction_running', str(exc)) from exc
+        busy = busy_out(conn, exc.busy)
+        extra = {'busy': None if busy is None else busy.model_dump(mode='json')}
+        raise CodedError(409, 'extraction_running', str(exc), extra=extra) from exc
     except DocumentRefusedError as exc:
         raise CodedError(422, 'document_refused', str(exc)) from exc
     except ExtractionFailedError as exc:

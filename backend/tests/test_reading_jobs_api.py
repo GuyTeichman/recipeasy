@@ -20,7 +20,7 @@ from reading import failed, finish, read, start
 from recipeasy import db, locks
 from recipeasy.main import create_app
 from recipeasy.repositories import imports as imports_repo
-from recipeasy.services import model_extraction, reading_jobs
+from recipeasy.services import model_extraction, reading_jobs, tag_suggestion
 
 
 @pytest.fixture
@@ -184,10 +184,40 @@ def test_a_second_request_while_it_reads_is_refused_and_follows_the_running_one(
     assert (again.status_code, again.json()['code']) == (409, 'extraction_running')
     elsewhere = client.post(f'/api/imports/{other["id"]}/extract?reader=anthropic')
     assert (elsewhere.status_code, elsewhere.json()['code']) == (409, 'extraction_running')
+    # What holds the model (#583): the first import's reading, by the name it has so far.
+    busy = elsewhere.json()['busy']
+    assert (busy['kind'], busy['import_id'], busy['title']) == ('import_reading', job['id'], 'card.png')
+    assert isinstance(busy['elapsed_s'], int) and busy['elapsed_s'] >= 0
     assert client.get(f'/api/imports/{other["id"]}/reading').json()['state'] is None  # nothing claimed
     gate.set()
     finish(client)
     assert len(extractor.sent) == 1
+
+
+def test_a_reading_asked_for_while_tags_are_suggested_is_refused_saying_so(client, app, extractor):
+    """#583: the model suggesting tags for 4 minutes; nothing is claimed or sent."""
+    job = upload(client)
+    slot = app.state.extraction
+    times = [20.0]
+    slot.clock = lambda: times[0]
+    with slot.hold(tag_suggestion.SLOT_NAME, kind='tag_suggestions'):
+        times[0] = 20.0 + 4 * 60
+        refused = client.post(f'/api/imports/{job["id"]}/extract?reader=anthropic')
+    body = refused.json()
+    assert (refused.status_code, body['code']) == (409, 'extraction_running')
+    assert body['busy'] == {'kind': 'tag_suggestions', 'import_id': None, 'title': None, 'elapsed_s': 240}
+    assert client.get(f'/api/imports/{job["id"]}/reading').json()['state'] is None
+    assert extractor.sent == []
+
+
+def test_a_reading_started_while_a_batch_run_holds_the_model_fails_saying_so(client, extractor, data_dir):
+    """The slot is the server's, so the reading starts; the lock file a batch run holds is met in its thread (#583)."""
+    job = upload(client)
+    with model_extraction.across_processes(data_dir, program='batch'):
+        reading = failed(client, f'/api/imports/{job["id"]}/extract?reader=anthropic')
+    assert (reading['state'], reading['error_code']) == ('failed', 'extraction_running')
+    assert reading['error'] == 'a batch import on this PC is using the model; try again when it finishes'
+    assert extractor.sent == []
 
 
 def test_the_claim_is_atomic_two_requests_at_once_start_one_reading(client, extractor):

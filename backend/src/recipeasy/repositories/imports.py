@@ -290,6 +290,17 @@ def list_jobs(conn: sqlite3.Connection) -> list[JobSummary]:
     ]
 
 
+def job_title(conn: sqlite3.Connection, job_id: str) -> str | None:
+    """The job's title as the list shows it (`JobSummary.title`); None if it has none, or there is no such job."""
+    row = conn.execute(
+        'SELECT original_name, source_url, final_url, '
+        "CASE WHEN draft_version = ? THEN json_extract(draft, '$.title') END AS draft_title "
+        'FROM import_job WHERE id = ?',
+        (DRAFT_VERSION, job_id),
+    ).fetchone()
+    return None if row is None else _title(row)
+
+
 def _title(row: sqlite3.Row) -> str | None:
     if isinstance(row['draft_title'], str) and row['draft_title'].strip():
         return row['draft_title']

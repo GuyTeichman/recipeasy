@@ -4,16 +4,20 @@ import json
 import sqlite3
 import uuid
 from dataclasses import replace
+from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
+from images import encode
 from model_fakes import FakeExtractor, OnlyReader, ok, unreachable
+from PIL import Image
 
 from recipeasy.api.recipe_requests import RecipeReplace
 from recipeasy.domain import tag_suggestion as tagging
 from recipeasy.domain.extractor import ExtractionFailedError
 from recipeasy.main import create_app
+from recipeasy.services import model_extraction
 from recipeasy.services.model_budget import Budget
 from recipeasy.starter_tags import STARTER_TAGS
 
@@ -60,6 +64,10 @@ def edit(client, recipe_id, **changes):
     body = {key: recipe[key] for key in RecipeReplace.model_fields if key in recipe}
     response = client.put(f'/api/recipes/{recipe_id}', json=body | changes)
     assert response.status_code == 200, response.text
+
+
+def png() -> bytes:
+    return encode(Image.new('RGB', (64, 48), 'white'), 'PNG')
 
 
 def suggest(client, *ids):
@@ -294,6 +302,43 @@ def test_one_use_of_the_model_at_a_time(client, app, model):
     with app.state.extraction.hold('an import'):
         response = suggest(client, recipe)
     assert (response.status_code, response.json()['code']) == (409, 'extraction_running')
+    assert model.sent == []
+
+
+def test_the_refusal_says_which_import_holds_the_model_and_since_when(client, app, model):
+    """#583: its title (here the file's name: it has no draft yet) and how long, beside the code older pages read."""
+    recipe = make(client)
+    upload = client.post('/api/imports/file', files={'file': ('invented card.png', png(), 'image/png')})
+    job_id = upload.json()['id']
+    slot = app.state.extraction
+    times = [500.0]
+    slot.clock = lambda: times[0]
+    with slot.hold(job_id):
+        times[0] = 500.0 + 2 * 60 + 30  # 2 min 30 s on
+        response = suggest(client, recipe)
+    body = response.json()
+    assert (response.status_code, body['code']) == (409, 'extraction_running')
+    assert body['busy'] == {
+        'kind': 'import_reading',
+        'import_id': job_id,
+        'title': 'invented card.png',
+        'elapsed_s': 150,
+    }
+    assert body['detail']  # the words older pages show
+    assert model.sent == []
+
+
+def test_the_refusal_while_a_batch_run_holds_the_model_says_so(client, app, model, monkeypatch):
+    recipe = make(client)
+    times = [datetime(2026, 12, 29, 9, 0, 0, tzinfo=UTC)]
+    monkeypatch.setattr(model_extraction, 'wall_clock', lambda: times[0])
+    with model_extraction.across_processes(app.state.data_dir, program='batch'):  # as `recipeasy-batch` takes it
+        times[0] = datetime(2026, 12, 29, 9, 7, 0, tzinfo=UTC)
+        response = suggest(client, recipe)
+    body = response.json()
+    assert (response.status_code, body['code']) == (409, 'extraction_running')
+    assert body['busy'] == {'kind': 'batch_import', 'import_id': None, 'title': None, 'elapsed_s': 420}
+    assert body['detail'] == 'a batch import on this PC is using the model; try again when it finishes'
     assert model.sent == []
 
 
