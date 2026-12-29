@@ -25,6 +25,21 @@ afterEach(() => vi.restoreAllMocks());
 /** Let the answers already given be drawn. */
 const settledFetches = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
 
+/**
+ * Move the faked clock on by `ms`. Under `shouldAdvanceTime` the clock also moves on with real time
+ * every 20 ms, and each such tick moves the advance's end on with it, so on a busy machine (CI's
+ * coverage run) the advance never ends: the clock stops following real time meanwhile (as in #596).
+ */
+const advance = async (ms: number) => {
+  vi.setTimerTickMode('manual');
+  try {
+    await act(() => vi.advanceTimersByTimeAsync(ms));
+  } finally {
+    // fake-timers' own default, as `shouldAdvanceTime` set it.
+    vi.setTimerTickMode('interval', 20);
+  }
+};
+
 /** An ingredient the review created by name: nothing else known. */
 function bare(id: string, name: string): IngredientOut {
   return {
@@ -513,13 +528,9 @@ describe('Save recipe in the review', () => {
       );
       const { router } = renderApp('/imports/j1');
       fireEvent.click(await screen.findByRole('button', { name: 'Save recipe' }));
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(4_000);
-      });
+      await advance(4_000);
       expect(router.state.location.pathname).toBe('/imports/j1');
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(1_500);
-      });
+      await advance(1_500);
       await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-new'));
     } finally {
       vi.useRealTimers();
