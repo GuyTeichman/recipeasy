@@ -13,10 +13,14 @@ local draft, revision, conflict.
   also keeps each recipe as stored and the ingredient and unit lists, for a local draft (below), and the names of the
   derived tags, which every recipe's page shows. Nothing is chosen by hand: pinning a recipe was removed, since every
   recipe opens offline anyway, and what older versions stored of it is dropped when the app starts. Keeping every photo
-  is becoming a setting of each device (#412). `GET /api/photos` lists every recipe, variant and step photo (never an
+  is a setting of each device (#412): *Photos offline*, in Settings' group *This device*, which owners and readers
+  both have; its photos are the device's **kept photos**. `GET /api/photos` lists every recipe, variant and step photo (never an
   import's) at the URL the views link, with its size in bytes and the total, and carries an ETag, so a refresh with
-  nothing changed costs an empty 304. The device's photo store is built too (`web/src/offline/photos.ts`,
-  `photoStore.ts`), but nothing turns it on yet: the Settings row comes next. Its setting is kept on the device under
+  nothing changed costs an empty 304. The device's photo store (`web/src/offline/photos.ts`, `photoStore.ts`)
+  keeps them. Off (the default), the row shows how many photos there are, what they weigh and the free space the browser
+  reports, before anything downloads; turning it on asks first only when they would take more than 80% of that free
+  space, or the device is on mobile data and would download on it, and asks the browser to keep the app's storage
+  (`navigator.storage.persist()`, which it may refuse). Its setting is kept on the device under
   its own key and stays after sign-out, which deletes the photos. Turned on, it keeps every listed photo in its own
   cache, `recipeasy-photos-v1`, which a new version of the copy never drops; the worker answers a photo it holds from
   there even online. That is safe because a photo's URL carries its stored file's name, random and new with every
@@ -29,8 +33,17 @@ local draft, revision, conflict.
   (remembered on the device, and followed by the app's other tabs, as is turning it off), asks its caller before every
   20 photos whether it may download now, and stops on running out of storage; after that it tries again only once the
   library shrinks or the cook asks. Recipes come before photos: while the copy itself is out of storage, the fill stops
-  and waits. The free-space margin (stop with 50 MB left, for drafts) must come with the Settings switch, since
-  nothing else keeps photos from filling the device. Turning it off deletes the whole cache.
+  and waits. Before each batch it also waits (`deviceChecks.ts`) while the
+  browser asks to save data (Data Saver), with less than 50 MB free (kept for drafts, whose photos matter more), and,
+  when the cook chose *Download on Wi-Fi only*, while the browser says the device is on mobile data. Only Chrome on
+  Android (and ChromeOS) names the connection (`navigator.connection.type`); elsewhere the row says the browser can't
+  tell, and photos download on any connection. A storage estimate that never answers counts as unknown after 5
+  seconds. Waiting, or stopped with the server out of reach, it carries on by itself when the network changes or the
+  server is back. The row shows the download's progress with Pause and Resume, what is kept when done (the counts when
+  some could not be downloaded), why it waits, and Try again when the server was out of reach or storage ran out.
+  Turning it off deletes the whole cache and says how much that freed. Offline, a recipe page whose photo this device
+  did not keep shows the plate where the photo goes, with "Photo not on this device". The group also has an *Offline
+  copy* row: how old the copy is, and *Save for offline now*, as in the header's menu.
 - It refreshes on start, when the server is back or the cook returns to the app (at most every 15 minutes), 30 seconds
   after the last of a run of saved changes, when the units change, and when the cook asks (Save for offline in the
   header's menu, #388); a refresh drops what the server no longer has, and a recipe the server answers as gone leaves it
