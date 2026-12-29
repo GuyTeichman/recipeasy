@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { VariantOut } from '../api/generated/recipeasy.schemas';
-import { alsoGivenBack, detailTexts, givenBack, ownValue } from './baseChanges';
+import { alsoGivenBack, givenBack, isNone, ownValue } from './baseChanges';
 
 type Ops = VariantOut['operations'];
 
@@ -50,29 +50,16 @@ describe('ownValue', () => {
   });
 });
 
-describe('detailTexts', () => {
-  it('shows a text as it is, and none as an empty list', () => {
-    expect(detailTexts('Cool on a rack.')).toEqual(['Cool on a rack.']);
-    expect(detailTexts(null)).toEqual([]);
-  });
-
-  it('shows a main yield as its amount and unit, else its label', () => {
-    expect(detailTexts({ quantity: 24, unit: 'cupcakes', label: null })).toEqual(['24 cupcakes']);
-    expect(detailTexts({ quantity: 2.5, unit: 'loaves', label: null })).toEqual(['2.5 loaves']);
-    expect(detailTexts({ quantity: null, unit: null, label: 'one big tray' })).toEqual([
-      'one big tray',
-    ]);
-    expect(detailTexts({ quantity: null, unit: null, label: null })).toEqual([]);
-  });
-
-  it('shows each extra yield on its own, with its note and tin beside it', () => {
-    expect(
-      detailTexts([
-        { quantity: 1.25, unit: 'l', note: 'to fill', tin: 'loaf tin' },
-        { quantity: 30, unit: 'cupcakes' },
-      ]),
-    ).toEqual(['1.25 l (to fill; loaf tin)', '30 cupcakes']);
-    expect(detailTexts([])).toEqual([]);
+describe('isNone', () => {
+  it('tells a value of none from one that says something', () => {
+    expect(isNone(undefined)).toBe(true);
+    expect(isNone(null)).toBe(true);
+    expect(isNone('Cool on a rack.')).toBe(false);
+    expect(isNone({ quantity: null, unit: null, label: null })).toBe(true);
+    expect(isNone({ quantity: null, unit: null, label: 'one big tray' })).toBe(false);
+    expect(isNone({ quantity: 24, unit: 'cupcakes', label: null })).toBe(false);
+    expect(isNone([])).toBe(true);
+    expect(isNone([{ quantity: 900, unit: 'g' }])).toBe(false);
   });
 });
 

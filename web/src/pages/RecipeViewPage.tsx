@@ -359,6 +359,7 @@ export function RecipeViewPage() {
           baseTitle={recipe.title}
           changes={asVariant.base_changes}
           variant={variant.data}
+          scaled={recipe.factor !== 1}
           onAllResolved={() => focusHeading(heading.current)}
         />
       )}

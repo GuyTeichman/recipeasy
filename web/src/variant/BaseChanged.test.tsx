@@ -51,20 +51,37 @@ const NOTES: BaseChangeOut = {
   field: 'notes',
   base_then: 'Cool in the tin for 10 minutes.',
   base_now: 'Cool in the tin for 15 minutes, then turn out.',
+  own_shown: ['Bake 18 minutes; cool on a wire rack.'],
+  then_shown: ['Cool in the tin for 10 minutes.'],
+  now_shown: ['Cool in the tin for 15 minutes, then turn out.'],
 };
-const TIN: BaseChangeOut = { field: 'tin_size', base_then: '20 cm round', base_now: null };
+const TIN: BaseChangeOut = {
+  field: 'tin_size',
+  base_then: '20 cm round',
+  base_now: null,
+  own_shown: ['muffin tin'],
+  then_shown: ['20 cm round'],
+  now_shown: [],
+};
 const MAIN: BaseChangeOut = {
   field: 'main_yield',
   base_then: { quantity: 2, unit: 'layers', label: null },
   base_now: { quantity: 3, unit: 'layers', label: null },
+  own_shown: ['24 cupcakes'],
+  then_shown: ['2 layers'],
+  now_shown: ['3 layers'],
 };
 const EXTRA: BaseChangeOut = {
   field: 'extra_yields',
   base_then: [],
   base_now: [
     { quantity: 900, unit: 'g', note: null, tin: null },
-    { quantity: 1.5, unit: 'l', note: 'to fill', tin: 'loaf tin' },
+    { quantity: 1500, unit: 'ml', note: 'to fill', tin: 'loaf tin' },
   ],
+  // As the server words them for the page: 1500 ml is shown as 1.5 l.
+  own_shown: ['1.2 kg (batter)'],
+  then_shown: [],
+  now_shown: ['900 g', '1.5 l (to fill; loaf tin)'],
 };
 
 function sponge(): RecipeOut {
@@ -182,7 +199,7 @@ describe('the warning that the original changed a detail the variant set for its
     expect(detail('Notes')).not.toHaveTextContent('go back with');
   });
 
-  it('says nothing of other yields going back when the variant has none of its own', async () => {
+  it('says the variant’s own “none” goes back too, when it has no other yields of its own', async () => {
     const ops = structuredClone(cupcakeOps);
     const meta = ops[1] as { extra_yields?: unknown[] };
     meta.extra_yields = [];
@@ -190,8 +207,9 @@ describe('the warning that the original changed a detail the variant set for its
     renderApp('/recipes/r1/variants/v1');
     await screen.findByText('Yield', { selector: 'summary' });
     await settled();
-    expect(compared('Yield')[0]).toEqual(['Yours', '24 cupcakes']);
-    expect(detail('Yield')).not.toHaveTextContent('go back with');
+    expect(detail('Yield')).toHaveTextContent(
+      'Your “no other yields” goes back with it: the original’s other yields apply again.',
+    );
   });
 
   it('says one detail in the singular', async () => {
@@ -375,5 +393,83 @@ describe('the warning that the original changed a detail the variant set for its
     await waitFor(() =>
       expect(within(banner()).getByText('Tin size', { selector: 'summary' })).toHaveFocus(),
     );
+  });
+
+  it('says the yields are unscaled when the page is scaled', async () => {
+    api(
+      { now: [NOTES, MAIN] },
+      {
+        'GET /api/recipes/r1/variants/v1/view': () => [
+          200,
+          { ...cupcakesView([NOTES, MAIN]), factor: 2, yield_text: '48 cupcakes' },
+        ],
+      },
+    );
+    renderApp('/recipes/r1/variants/v1?factor=2');
+    await screen.findByText('Yield', { selector: 'summary' });
+    expect(banner()).toHaveTextContent(
+      'Your own versions are still shown. Check each one. Yields here are unscaled.',
+    );
+    expect(compared('Yield')[0]).toEqual(['Yours', '24 cupcakes']);
+  });
+
+  it('says nothing of scaling when no yield is listed', async () => {
+    api(
+      { now: [NOTES] },
+      {
+        'GET /api/recipes/r1/variants/v1/view': () => [
+          200,
+          { ...cupcakesView([NOTES]), factor: 2 },
+        ],
+      },
+    );
+    renderApp('/recipes/r1/variants/v1?factor=2');
+    await screen.findByText('Notes', { selector: 'summary' });
+    expect(banner()).not.toHaveTextContent('unscaled');
+  });
+
+  it('builds the next action from what the server saved, even when reading the variant again fails', async () => {
+    const changes = { now: [NOTES, TIN] };
+    let reads = 0;
+    const calls = api(changes, {
+      'GET /api/recipes/r1/variants/v1': () => {
+        reads += 1;
+        return reads === 1 ? [200, cupcakes()] : [500, 'Internal Server Error'];
+      },
+      'PUT /api/recipes/r1/variants/v1': (body) => {
+        const sent = body as { operations: VariantOut['operations'] };
+        changes.now = changes.now.filter((c) => c.field !== 'tin_size');
+        return [200, cupcakes(sent.operations)];
+      },
+    });
+    renderApp('/recipes/r1/variants/v1');
+    await screen.findByText('Tin size', { selector: 'summary' });
+
+    fireEvent.click(within(detail('Tin size')).getByRole('button', { name: 'Use the original’s' }));
+    await waitFor(() => expect(screen.queryByText('Tin size', { selector: 'summary' })).toBeNull());
+    expect(reads).toBeGreaterThan(1); // the variant was read again, and that failed
+
+    fireEvent.click(within(detail('Notes')).getByRole('button', { name: 'Use the original’s' }));
+    await waitFor(() => expect(calls.filter((call) => call.method === 'PUT')).toHaveLength(2));
+    const second = calls.filter((call) => call.method === 'PUT')[1]!;
+    // From the saved patch: the tin stays given back; only the notes go now.
+    expect(second.body).toEqual({
+      name: 'Cupcakes',
+      operations: [
+        { op: 'remove_line', line_id: 'l-jam' },
+        {
+          op: 'set_meta',
+          work_time_s: 1200,
+          yield_quantity: 24,
+          yield_unit: 'cupcakes',
+          yield_label: null,
+          extra_yields: [{ quantity: 1.2, unit: 'kg', note: 'batter', tin: null }],
+          base_was: {
+            main_yield: { quantity: 2, unit: 'layers', label: null },
+            extra_yields: [],
+          },
+        },
+      ],
+    });
   });
 });

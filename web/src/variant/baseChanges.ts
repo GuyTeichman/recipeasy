@@ -1,14 +1,8 @@
 /**
  * A variant's own details whose value on the base changed since it set them (#287 Q4): what the
- * variant says for each, the texts to compare, and its patch with one given back to the base. Pure.
+ * variant says for each, and its patch with one given back to the base. Pure.
  */
-import type {
-  BaseChangeOut,
-  BaseChangeOutField,
-  ExtraYieldWas,
-  YieldWas,
-} from '../api/generated/recipeasy.schemas';
-import { yieldWithAside } from '../recipe/format';
+import type { BaseChangeOut, BaseChangeOutField } from '../api/generated/recipeasy.schemas';
 import type { Operation } from './patch';
 
 export type OwnDetail = BaseChangeOutField;
@@ -60,25 +54,12 @@ export function ownValue(
   }
 }
 
-/** "24", "2.5", "1.25": at most two decimals, as the backend writes a yield's amount. */
-const amount = (value: number) => String(Math.round(value * 100) / 100);
-
-/**
- * A detail's value as lines of text, as the recipe page words it: a text as it is, a main yield as
- * "24 cupcakes" (else its label), each extra yield with its note and tin beside it. None is [].
- */
-export function detailTexts(value: DetailValue | undefined): string[] {
-  if (value === null || value === undefined) return [];
-  if (typeof value === 'string') return [value];
-  if (Array.isArray(value)) {
-    return value.map((extra: ExtraYieldWas) =>
-      yieldWithAside(`${amount(extra.quantity)} ${extra.unit}`, extra.note, extra.tin),
-    );
-  }
-  const main: YieldWas = value;
-  if (main.quantity !== null && main.unit !== null)
-    return [`${amount(main.quantity)} ${main.unit}`];
-  return main.label === null ? [] : [main.label];
+/** Whether a value is none: no text, a main yield with no amount and no label, no extra yields. */
+export function isNone(value: DetailValue | undefined): boolean {
+  if (value === null || value === undefined) return true;
+  if (typeof value === 'string') return false;
+  if (Array.isArray(value)) return value.length === 0;
+  return (value.quantity === null || value.unit === null) && value.label === null;
 }
 
 /**

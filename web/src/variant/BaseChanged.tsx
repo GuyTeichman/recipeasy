@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { describeError } from '../api/errors';
-import { keepOwnDetails, updateVariant } from '../api/generated/recipeasy';
+import { getGetVariantQueryKey, keepOwnDetails, updateVariant } from '../api/generated/recipeasy';
 import type { BaseChangeOut, VariantOut } from '../api/generated/recipeasy.schemas';
 import { useCanWrite } from '../auth/session';
 import { useOffline } from '../offline/connection';
@@ -9,20 +9,27 @@ import { plural } from '../text';
 import {
   alsoGivenBack,
   DETAIL_LABELS,
-  type DetailValue,
-  detailTexts,
   givenBack,
+  isNone,
   type OwnDetail,
   ownValue,
 } from './baseChanges';
 
 type Action = 'keep' | 'give-back';
 
-/** What giving back a yield takes with it, said beside its button. */
-const GOES_WITH: Partial<Record<OwnDetail, string>> = {
-  main_yield: 'Your other yields go back with it.',
-  extra_yields: 'Your yield goes back with them.',
+/** What giving back a yield takes with it, said beside its button: the cook's own, or their own none. */
+const GOES_WITH: Partial<Record<OwnDetail, { some: string; none: string }>> = {
+  main_yield: {
+    some: 'Your other yields go back with it.',
+    none: 'Your “no other yields” goes back with it: the original’s other yields apply again.',
+  },
+  extra_yields: {
+    some: 'Your yield goes back with them.',
+    none: 'Your “no yield” goes back with them: the original’s yield applies again.',
+  },
 };
+
+const YIELDS: ReadonlySet<OwnDetail> = new Set(['main_yield', 'extra_yields']);
 
 /**
  * The warning on a variant's page that its base changed a detail the variant set for itself (#287
@@ -35,6 +42,7 @@ export function BaseChanged({
   baseTitle,
   changes,
   variant,
+  scaled,
   onAllResolved,
 }: {
   recipeId: string;
@@ -43,6 +51,8 @@ export function BaseChanged({
   changes: readonly BaseChangeOut[];
   /** The variant as stored, for its own values and to save it; undefined while it loads. */
   variant: VariantOut | undefined;
+  /** Whether the page is scaled: the banner's yields are not, and it says so. */
+  scaled: boolean;
   /** Called once the last detail is resolved and the banner goes: the page moves focus on. */
   onAllResolved: () => void;
 }) {
@@ -63,15 +73,17 @@ export function BaseChanged({
     setBusy({ detail, action });
     setErrors((current) => ({ ...current, [detail]: undefined }));
     try {
-      if (action === 'keep') {
-        await keepOwnDetails(recipeId, variant.id, { details: [detail] });
-      } else {
-        // The stored patch less this detail; the source left out, so the server keeps it.
-        await updateVariant(recipeId, variant.id, {
-          name: variant.name,
-          operations: givenBack(variant.operations, detail),
-        });
-      }
+      const saved =
+        action === 'keep'
+          ? await keepOwnDetails(recipeId, variant.id, { details: [detail] })
+          : // The stored patch less this detail; the source left out, so the server keeps it.
+            await updateVariant(recipeId, variant.id, {
+              name: variant.name,
+              operations: givenBack(variant.operations, detail),
+            });
+      // What the server saved, at once: should the refetch fail, the next action still starts from it,
+      // never from the copy this one changed.
+      queryClient.setQueryData(getGetVariantQueryKey(recipeId, variant.id), saved);
     } catch (error) {
       const what = action === 'keep' ? 'keep yours' : 'use the original’s';
       setErrors((current) => ({ ...current, [detail]: describeError(error, { action: what }) }));
@@ -95,18 +107,20 @@ export function BaseChanged({
       <h2 id="base-changed-heading" tabIndex={-1} ref={heading}>
         <bdi>{baseTitle}</bdi> changed {plural(changes.length, 'detail')} you set for this variant
       </h2>
-      <p>Your own versions are still shown. Check each one.</p>
+      <p>
+        Your own versions are still shown. Check each one.
+        {scaled &&
+          changes.some((change) => YIELDS.has(change.field)) &&
+          ' Yields here are unscaled.'}
+      </p>
       {changes.map((change, index) => {
         const field = change.field;
-        const own = variant === undefined ? undefined : ownValue(variant.operations, field);
-        // Said only when something of the cook's own goes too: no own extra yields, nothing to say.
+        // What else of the cook's own goes back with it, its own none included.
         const also = variant === undefined ? null : alsoGivenBack(variant.operations, field);
+        const alsoOwn =
+          also === null || variant === undefined ? undefined : ownValue(variant.operations, also);
         const goesWith =
-          variant !== undefined &&
-          also !== null &&
-          detailTexts(ownValue(variant.operations, also)).length > 0
-            ? GOES_WITH[field]
-            : undefined;
+          alsoOwn === undefined ? undefined : GOES_WITH[field]?.[isNone(alsoOwn) ? 'none' : 'some'];
         const error = errors[field];
         const mine = busy?.detail === field ? busy.action : null;
         return (
@@ -121,11 +135,11 @@ export function BaseChanged({
             <summary>{DETAIL_LABELS[field]}</summary>
             <dl className="base-compare">
               <dt>Yours</dt>
-              <Value field={field} value={own} loading={variant === undefined} />
+              <Value field={field} lines={change.own_shown} />
               <dt>Original then</dt>
-              <Value field={field} value={change.base_then} />
+              <Value field={field} lines={change.then_shown} />
               <dt>Original now</dt>
-              <Value field={field} value={change.base_now} />
+              <Value field={field} lines={change.now_shown} />
             </dl>
             {writable && (
               <>
@@ -163,31 +177,24 @@ export function BaseChanged({
   );
 }
 
-/** One side of the comparison: a text as it is, a list for extra yields, "None" for none. */
-function Value({
-  field,
-  value,
-  loading = false,
-}: {
-  field: OwnDetail;
-  value: DetailValue | undefined;
-  loading?: boolean;
-}) {
-  if (loading) return <dd className="muted">Loading…</dd>;
-  const texts = detailTexts(value);
-  if (texts.length === 0) return <dd className="muted">None</dd>;
+/**
+ * One side of the comparison, as the server words it for the page (`own_shown`, …): a text as it is,
+ * a list for extra yields, "None" for none.
+ */
+function Value({ field, lines }: { field: OwnDetail; lines: readonly string[] }) {
+  if (lines.length === 0) return <dd className="muted">None</dd>;
   if (field === 'extra_yields') {
     return (
       <dd>
         <ul>
-          {texts.map((text, index) => (
+          {lines.map((line, index) => (
             <li key={index} dir="auto">
-              {text}
+              {line}
             </li>
           ))}
         </ul>
       </dd>
     );
   }
-  return <dd dir="auto">{texts[0]}</dd>;
+  return <dd dir="auto">{lines[0]}</dd>;
 }
