@@ -13,6 +13,7 @@ import {
   prefillFromCategory,
   recipeEffects,
   validateIngredient,
+  withDepends,
   withFlag,
   type IngredientDraft,
 } from './draft';
@@ -33,6 +34,7 @@ function duckEgg(): IngredientOut {
       eu: { m: { weight_g: 63, source: null }, l: { weight_g: 73, source: 'Scale' } },
     },
     flags: { egg: true, animal_derived: true, gluten: false },
+    depends: [],
     leavening: true,
     measured_as: 'count',
     display_as_count: true,
@@ -57,10 +59,26 @@ describe('draftFromIngredient and ingredientRequest', () => {
         eu: { m: { weight_g: 63, source: null }, l: { weight_g: 73, source: 'Scale' } },
       },
       flags: { egg: true, animal_derived: true, gluten: false },
+      depends: [],
       leavening: true,
       measured_as: 'count',
       plural_name: 'Duck eggs (test)',
     });
+  });
+
+  it('keep a flag recorded Depends, so a load and a save never turn it into a plain no (#234)', () => {
+    // An invented dark chocolate: dairy and soy depend on the brand, gluten is no whatever it is.
+    const stored: IngredientOut = {
+      ...duckEgg(),
+      flags: { dairy: false, soy: false, gluten: false, animal_derived: false },
+      depends: ['dairy', 'soy'],
+    };
+    const draft = draftFromIngredient(stored);
+    expect(flagValue(draft.flags, 'dairy', draft.depends)).toBe('depends');
+    expect(flagValue(draft.flags, 'gluten', draft.depends)).toBe('no');
+    const body = ingredientRequest(draft);
+    expect(body.flags).toEqual({ animal_derived: false, dairy: false, gluten: false, soy: false });
+    expect(body.depends).toEqual(['dairy', 'soy']);
   });
 
   it('keep a density source with no density, and empty fields as empty', () => {
@@ -89,6 +107,7 @@ describe('draftFromIngredient and ingredientRequest', () => {
       item_weights: {},
       regional_item_weights: {},
       flags: {},
+      depends: [],
       leavening: false,
       measured_as: 'weigh',
       plural_name: null,
@@ -125,6 +144,7 @@ describe('draftFromIngredient and ingredientRequest', () => {
       item_weights: {},
       regional_item_weights: {},
       flags: {},
+      depends: [],
       leavening: false,
       measured_as: 'weigh',
       plural_name: null,
@@ -154,6 +174,31 @@ describe('draftFromIngredient and ingredientRequest', () => {
 });
 
 describe('flags', () => {
+  it('can be Depends: sent as no in flags, and named in depends (#234)', () => {
+    const flags = { dairy: true, gluten: false };
+    // Choosing Depends records the flag false, and lists it in depends.
+    expect(withFlag(flags, 'dairy', 'depends')).toEqual({ dairy: false, gluten: false });
+    expect(withDepends([], 'dairy', 'depends')).toEqual(['dairy']);
+    expect(withDepends(['soy'], 'dairy', 'depends')).toEqual(['dairy', 'soy']);
+    // Any other choice takes it off the list, whatever it was.
+    for (const value of ['yes', 'no', 'unknown'] as const) {
+      expect(withDepends(['dairy', 'soy'], 'dairy', value)).toEqual(['soy']);
+    }
+    // Depends only while the flag reads no: a stray name beside yes or unknown is not shown as it.
+    expect(flagValue({ dairy: false }, 'dairy', ['dairy'])).toBe('depends');
+    expect(flagValue({ dairy: true }, 'dairy', ['dairy'])).toBe('yes');
+    expect(flagValue({}, 'dairy', ['dairy'])).toBe('unknown');
+    const draft = {
+      ...emptyIngredientDraft(),
+      name: 'Test carob chips',
+      flags: withFlag({}, 'dairy', 'depends'),
+      depends: withDepends([], 'dairy', 'depends'),
+    };
+    const body = ingredientRequest(draft);
+    expect(body.flags).toEqual({ dairy: false });
+    expect(body.depends).toEqual(['dairy']);
+  });
+
   it('are yes, no or unknown, and unknown is sent as absent', () => {
     const flags = { dairy: true, gluten: false };
     expect(flagValue(flags, 'dairy')).toBe('yes');
@@ -306,6 +351,26 @@ describe('mapIngredientErrors', () => {
     });
   });
 
+  it('places a refused Depends on its flag (#234)', () => {
+    const chocolate = {
+      ...submitted,
+      flags: { dairy: false, soy: false, animal_derived: false },
+      depends: ['animal_derived', 'dairy', 'soy'],
+    };
+    const errors = mapIngredientErrors(
+      [
+        { loc: ['body', 'depends', 2], msg: 'Value error, soy is listed twice', type: 'x' },
+        { loc: ['body', 'depends', 0], msg: 'animal_derived is not recorded no', type: 'x' },
+      ],
+      chocolate,
+    );
+    // Keys read as words, as a flag's own error does.
+    expect(errors).toEqual({
+      'flags.soy': 'Soy is listed twice.',
+      'flags.animal_derived': 'Animal derived is not recorded no.',
+    });
+  });
+
   it('keeps an error with no matching input at the top of the form', () => {
     const errors = mapIngredientErrors(
       [
@@ -357,6 +422,13 @@ describe('recipeEffects', () => {
     const roundAbout = withFlag(withFlag(initial.flags, 'egg', 'unknown'), 'egg', 'yes');
     expect(JSON.stringify(roundAbout)).toBe(JSON.stringify(initial.flags));
     expect(recipeEffects(initial, { ...initial, flags: roundAbout })).toEqual([]);
+  });
+
+  it('says the tags are worked out again when a no becomes Depends (#234)', () => {
+    const chocolate = { ...initial, flags: { ...initial.flags, dairy: false } };
+    expect(
+      recipeEffects(chocolate, { ...chocolate, depends: withDepends([], 'dairy', 'depends') }),
+    ).toEqual(['their diet and allergen tags are worked out again']);
   });
 
   it('names what saving redoes in the recipes that use the ingredient', () => {

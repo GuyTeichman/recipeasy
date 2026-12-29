@@ -224,8 +224,15 @@
 
 .result-variant-of,
 .result-facts,
-.result-contains {
+.result-contains,
+.result-check {
   font-size: 0.875rem;
+}
+
+/* Under a diet filter, what its yes rests on (#234). */
+.result-check {
+  margin: 0.125rem 0 0;
+  color: var(--flag-ink);
 }
 
 .result-tags {
@@ -344,6 +351,23 @@
 .diet-gaps {
   margin: 0.25rem 0;
   padding-inline-start: 1.25rem;
+}
+
+/* What to check on the label (#234): the notice-warning colours, lighter than a notice box. */
+.diet-card .check-line {
+  width: fit-content;
+  max-width: 100%;
+  padding: 0.125rem 0.5rem;
+  border-inline-start: 3px solid var(--flag-border);
+  border-radius: 0.25rem;
+  color: var(--flag-ink);
+  background: var(--flag-bg);
+}
+
+/* A yes that rests on a product choice: its mark, explained in the legend. */
+.derived-badge .check-mark {
+  font-weight: 700;
+  color: var(--flag-ink);
 }
 
 .derived-legend {

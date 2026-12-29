@@ -101,6 +101,7 @@ export function NewIngredients({
           ...draftFromIngredient(now),
           categoryId: card.draft.categoryId,
           flags: card.draft.flags,
+          depends: card.draft.depends,
         };
         const found = validateIngredient(sent);
         if (Object.keys(found).length > 0) {
@@ -230,6 +231,7 @@ function NewIngredientCard({
       id={`${id}-flags-${flag.key}`}
       flag={flag}
       flags={draft.flags}
+      depends={draft.depends}
       rows={rows}
       error={errors[`flags.${flag.key}`]}
       onChoose={(value) =>

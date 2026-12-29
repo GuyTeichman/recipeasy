@@ -3,7 +3,7 @@ import type {
   DerivedTagsOut,
   UnrecordedFlagsOut,
 } from '../api/generated/recipeasy.schemas';
-import { type DerivedBadge, derivedBadges } from '../search/results';
+import { type DerivedBadge, derivedBadges, KOSHER_LABELS } from '../search/results';
 
 /**
  * What a recipe's page and a search result say of its diet and allergen tags in a few lines, worked out from the derived
@@ -221,4 +221,94 @@ export function dietDifference(
       ...(lost.has('halal') ? ['not halal'] : []),
     ],
   };
+}
+
+/** An ingredient a yes tag or the kosher label holds for only with a suitable product (#234). */
+export interface LabelCheck {
+  ingredientId: string;
+  name: string;
+  /** Its flags recorded Depends that a yes rests on, in words, in the guide's order. */
+  flags: string[];
+  /** Used only on optional lines, wherever it is to be checked. */
+  optional: boolean;
+  /** What rests on it: the yes tags' labels, then the kosher label's word. */
+  for: string[];
+}
+
+/**
+ * Each ingredient to check on the label, once, with every flag a yes rests on: what the recipe
+ * page's check line and its details say. Only a tag that reads yes and that the guide describes
+ * counts, so nothing is said of a tag the page does not show as yes (rule 7); and the kosher
+ * label's checks only for a known label. Empty for a copy kept offline from before.
+ */
+export function labelChecks(derived: DerivedTagsOut, guide: DerivedTagGuideOut): LabelCheck[] {
+  const found = new Map<string, LabelCheck & { keys: Set<string> }>();
+  const add = (checks: DerivedTagsOut['kosher_label_check'], what: string) => {
+    for (const check of checks ?? []) {
+      let entry = found.get(check.ingredient_id);
+      if (entry === undefined) {
+        entry = {
+          ingredientId: check.ingredient_id,
+          name: check.name,
+          flags: [],
+          optional: true,
+          for: [],
+          keys: new Set(),
+        };
+        found.set(check.ingredient_id, entry);
+      }
+      for (const key of check.flags) entry.keys.add(key);
+      entry.optional &&= check.optional;
+      if (!entry.for.includes(what)) entry.for.push(what);
+    }
+  };
+  const badges = new Map((derivedBadges(derived, guide, true) ?? []).map((b) => [b.key, b]));
+  for (const tag of derived.tags) {
+    const badge = badges.get(tag.key);
+    if (badge?.value === 'yes') add(tag.check, badge.label);
+  }
+  if (derived.kosher_label !== 'unknown') {
+    add(derived.kosher_label_check, KOSHER_LABELS[derived.kosher_label] ?? derived.kosher_label);
+  }
+  const order = guide.flags.map((flag) => flag.key);
+  const place = (key: string) => (order.indexOf(key) + order.length + 1) % (order.length + 1);
+  const words = (key: string) =>
+    guide.flags.find((flag) => flag.key === key)?.label.toLowerCase() ?? key.replaceAll('_', ' ');
+  return [...found.values()].map(({ keys, ...entry }) => ({
+    ...entry,
+    flags: [...keys].sort((a, b) => place(a) - place(b)).map(words),
+  }));
+}
+
+/** A search result's check line for one diet filter on: "Dairy free · check: dark chocolate". */
+export interface CheckLine {
+  key: string;
+  label: string;
+  /** Each ingredient to check, marked when it is used only on optional lines. */
+  items: { ingredientId: string; name: string; optional: boolean }[];
+}
+
+/**
+ * For each diet filter on, the ingredients its yes rests on (#234). Without a filter there is no
+ * line: a result names no tag that reads yes, so it has none to qualify. Hidden tags, or no guide
+ * (no caveat to go with them), say nothing.
+ */
+export function checkLines(
+  derived: DerivedTagsOut | null,
+  guide: DerivedTagGuideOut | undefined,
+  filters: readonly string[],
+): CheckLine[] {
+  if (derived === null || guide === undefined) return [];
+  const badges = new Map((derivedBadges(derived, guide, true) ?? []).map((b) => [b.key, b]));
+  return filters.flatMap((key) => {
+    const badge = badges.get(key);
+    const tag = derived.tags.find((t) => t.key === key);
+    const items = (tag?.check ?? []).map((check) => ({
+      ingredientId: check.ingredient_id,
+      name: check.name,
+      optional: check.optional,
+    }));
+    if (badge?.value !== 'yes' || items.length === 0) return [];
+    return [{ key, label: badge.label, items }];
+  });
 }

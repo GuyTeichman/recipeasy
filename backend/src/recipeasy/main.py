@@ -19,6 +19,7 @@ from recipeasy.api import (
     catalogue,
     derived_tags,
     ingredient_lines,
+    offline_photos,
     quantity_text,
     recipe_photos,
     recipe_view,
@@ -180,6 +181,7 @@ def create_app(
     app.include_router(tags.router)
     app.include_router(recipes.router)
     app.include_router(recipe_photos.router)
+    app.include_router(offline_photos.router)
     app.include_router(recipe_view.router)
     app.include_router(units.router)
     app.include_router(quantity_checks_api.router)
