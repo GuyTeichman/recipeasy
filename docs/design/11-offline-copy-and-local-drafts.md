@@ -57,9 +57,11 @@ local draft, revision, conflict.
   answer, never on the copy.
 - Offline nothing is saved to the server: *New recipe* and *Edit* open a local draft instead (below), and setting a
   region or deleting a recipe or variant waits for the server. Other units, and scales the copy does not hold, need the
-  server too. It never holds import originals, an ingredient's own page, settings or search (nor its "Did you mean");
-  what search shows before anything is typed, recently opened and changed recipes, comes from the recipe and variant
-  lists it keeps, so that shows offline (#392).
+  server too, for now: working them out on the device from a scalable copy of each recipe is decided
+  ([ADR-0008](../adr/0008-scaling-on-the-device.md), #413) and listed in [Decided, not built
+  yet](12-decided-not-built-yet.md). It never holds import originals, an ingredient's own page, settings or search
+  (nor its "Did you mean"); what search shows before anything is typed, recently opened and changed recipes, comes
+  from the recipe and variant lists it keeps, so that shows offline (#392).
 - A new version of the app never reloads the page under an open editor.
 - The copy's cache is named by a version (`web/src/offline/swFetch.ts`), raised by hand when an answer it keeps changes
   shape: the old copy is dropped and filled again from the server (#363).
