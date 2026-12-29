@@ -1,5 +1,6 @@
 """A scanned Hebrew recipe (PDF) read on this PC (#442): its page as a picture, copied, translated, checked, saved;
-and the same card as a long screenshot a browser saved as a PDF, its pages pictures of pieces of it (#578).
+and the same card as a long screenshot a browser saved as a PDF, its pages pictures of pieces of it (#578); and as a
+scan of 12 pages, more than the local model takes, read by its first 10 with a note saying so (#585).
 
 The real local provider runs, over a mock transport standing in for Ollama: the image model copies the invented card in
 Hebrew, then the text model translates the pieces it is sent. One translation changes an amount, as a small model does:
@@ -96,24 +97,36 @@ def ollama(app):
     return server
 
 
-def scan() -> bytes:
-    """One scanned page: a picture of it, over all of it."""
+def scan(pages: int = 1) -> bytes:
+    """A scan: each page a picture of it, over all of it; page n is 600 + n - 1 wide, to tell them apart."""
+    first, *rest = [Image.new('RGB', (600 + n, 800), (250, 240, 230)) for n in range(pages)]
     out = io.BytesIO()
-    Image.new('RGB', (600, 800), (250, 240, 230)).save(out, 'PDF', resolution=72)
+    first.save(out, 'PDF', resolution=72, save_all=True, append_images=rest)
     return out.getvalue()
 
 
+# What the draft says of a scan cut to the 10 pages the local model takes (#585).
+FIRST_TEN = (
+    'Only pages 1–10 of 12 were read: the recipe may go on after page 10, so check it against the original, or read it '
+    'with Claude.'
+)
+
+
 @pytest.mark.parametrize(
-    ('pdf', 'sizes'),
+    ('pdf', 'sizes', 'pages', 'note'),
     [
-        (scan, [(600, 800)]),
+        (scan, [(600, 800)], 1, None),
         # A long screenshot of the card a browser saved as a PDF: letter pages each drawing a piece of it, the last
         # only its tail, 0.178 of the page and no other ink. Every page is read as the picture it is (#578).
-        (lambda: screenshot_pages(745, 745, 150), [(576, 745), (576, 745), (576, 150)]),
+        (lambda: screenshot_pages(745, 745, 150), [(576, 745), (576, 745), (576, 150)], 3, None),
+        # 12 scanned pages: the first 10 are sent, in order, and the draft says the last two were not read (#585).
+        (lambda: scan(12), [(600 + n, 800) for n in range(10)], 12, FIRST_TEN),
     ],
-    ids=['scan', 'screenshot'],
+    ids=['scan', 'screenshot', 'twelve-page scan'],
 )
-def test_a_hebrew_scan_read_on_this_pc_saves_as_the_english_recipe_with_its_own_amounts(client, ollama, pdf, sizes):
+def test_a_hebrew_scan_read_on_this_pc_saves_as_the_english_recipe_with_its_own_amounts(
+    client, ollama, pdf, sizes, pages, note
+):
     response = client.post('/api/imports/file', files={'file': ('invented.pdf', pdf(), 'application/pdf')})
     assert response.status_code == 201, response.text
     job = response.json()
@@ -130,9 +143,15 @@ def test_a_hebrew_scan_read_on_this_pc_saves_as_the_english_recipe_with_its_own_
     pictures = reading['messages'][1]['images']
     assert [Image.open(io.BytesIO(base64.b64decode(picture))).size for picture in pictures] == sizes  # its own
     # The review's Original (#344) shows each page as the same picture.
+    # Every page, those past the 10 read too, for the cook to check the draft against.
     original = get(client, f'/api/imports/{job["id"]}/pages')['pages']
-    assert [page['kind'] for page in original] == ['scan'] * len(sizes)
+    assert [page['kind'] for page in original] == ['scan'] * pages
     assert client.get(original[-1]['picture_url']).status_code == 200
+    # What was left out is said beside the draft (after what the translation says), and is still there when the review
+    # is opened again. A PDF read whole says nothing of pages.
+    for problem in (read['draft_problem'], get(client, f'/api/imports/{job["id"]}')['draft_problem']):
+        assert problem.startswith('1 of 6 texts were left in Hebrew')
+        assert problem.endswith(note) if note else 'Only pages' not in problem
     assert (reading['model'], translating['model']) == ('invented-eyes', 'invented-words')
     assert 'images' not in translating['messages'][1]
     # Then the text model is asked what each step uses, over the draft read (#484): its lines and steps by id.

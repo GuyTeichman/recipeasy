@@ -13,6 +13,7 @@ import {
   IMPORTS,
   job,
   LEMON_AT,
+  lemonDraft,
   lemonProposal,
   routes,
   spongeDraft,
@@ -281,6 +282,27 @@ describe('an import with its variants', () => {
     fakeApi(routes({ 'GET /api/imports/j-base': () => [200, { ...BASE_JOB, draft }] }));
     renderApp('/imports/j-base');
     expect(await screen.findByText('1 thing needs you')).toBeVisible();
+  });
+
+  it('shows what the reading says beside each draft, on its card, before anything is saved', async () => {
+    // A scan cut to the pages the local model takes (#585): each draft says so, the recipe and every variant.
+    const said =
+      'Only pages 1–10 of 14 were read: the recipe may go on after page 10, so check it against the original, or read it with Claude.';
+    fakeApi(
+      routes({
+        'GET /api/imports/j-base': () => [200, { ...BASE_JOB, draft_problem: said }],
+        'GET /api/imports/j-lemon': () => [
+          200,
+          { ...job('j-lemon', lemonDraft()), draft_problem: said },
+        ],
+      }),
+    );
+    renderApp('/imports/j-base');
+    const recipe = await screen.findByRole('region', { name: 'The recipe' });
+    expect(within(recipe).getByText(said)).toHaveClass('notice-warning');
+    expect(await within(await card(LEMON)).findByText(said)).toHaveClass('notice-warning');
+    // A draft with nothing said shows no note.
+    expect(within(await card(COCOA)).queryByText(/were read/)).toBeNull();
   });
 
   it('holds the save when a variant’s draft cannot be loaded', async () => {

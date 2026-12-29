@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { type RefObject, useId, useLayoutEffect, useRef, useState } from 'react';
 import { getGetImportQueryOptions } from '../api/generated/recipeasy';
 import type { ImportJobOut, UnitOut, VariantProposalOut } from '../api/generated/recipeasy.schemas';
-import { type RecipeDraft, titleProblem } from '../recipe-form/draft';
+import { type RecipeDraft, sentence, titleProblem } from '../recipe-form/draft';
 import { isolated } from '../text';
 import { RowBadge, type RowMark, WasLine } from '../variant/ChangeRows';
 import { useVariantNames } from '../variant/useVariantNames';
@@ -175,6 +175,8 @@ export function VariantCard({
         )}
       </div>
       {!item.ticked && <p className="muted small">Not saved now: it stays in review.</p>}
+      {/* What the reading says of this draft (pages of a scan left out, #585), as its review would show it. */}
+      {job?.draft_problem && <p className="notice notice-warning">{sentence(job.draft_problem)}</p>}
       {item.failed !== null && need && (
         <p role="alert" className="notice notice-error">
           {need[0]!.toUpperCase() + need.slice(1)}.
