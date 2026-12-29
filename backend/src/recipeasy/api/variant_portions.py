@@ -8,9 +8,10 @@ and stored as the body: an amount in that line's unit, which the patch then need
 the input changes; what is stored, and what a GET returns, is the format as ADR-0003 has it.
 """
 
+import inspect
 import math
 from collections.abc import Callable
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, model_validator
 
@@ -106,6 +107,31 @@ class AddStepIn(AddStep):
     step: NewStepIn  # pyright: ignore[reportIncompatibleVariableOverride] - narrowed as StepBodyIn.portions is
 
 
+class SetMetaIn(SetMeta):
+    """A set_meta as sent: `base_was` is the server's own record (#287 Q4), so one a client sends is dropped unread.
+
+    Dropped before validation, so a stale or malformed copy (one sent back with a detail it records since taken out of
+    the operation) is never refused; the save writes the record itself (`patch.record_base_was`).
+    """
+
+    # The request schema keeps SetMeta's own explanation (the servings pair, the yield group, the text caps), not this
+    # class's docstring, with a sentence on base_was added.
+    model_config = ConfigDict(
+        json_schema_extra={
+            'description': f'{inspect.cleandoc(SetMeta.__doc__ or "")}\n\nA `base_was` sent is dropped unread: the '
+            'server writes it on save (#287).'
+        }
+    )
+
+    @model_validator(mode='before')
+    @classmethod
+    def _drop_base_was(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        sent = cast(dict[str, Any], data)
+        return {key: value for key, value in sent.items() if key != 'base_was'}
+
+
 OperationIn = Annotated[
     ReplaceLine
     | AddLine
@@ -117,10 +143,11 @@ OperationIn = Annotated[
     | RemoveStep
     | AddTag
     | RemoveTag
-    | SetMeta,
+    | SetMetaIn,
     Field(discriminator='op'),
 ]
-"""One operation as sent: the stored format, but a step body's portions may be typed text."""
+"""One operation as sent: the stored format, but a step body's portions may be typed text, and a set_meta's
+`base_was` is dropped."""
 
 _STORED_STEP_OPS = {'replace_step': ReplaceStep, 'add_step': AddStep}
 
@@ -141,6 +168,8 @@ def stored_operations(
                 op = _read_portions(op, ('operations', index, 'step', 'portions'), base, stored, library)
             else:
                 op = _STORED_STEP_OPS[op.op].model_validate(op.model_dump(exclude_unset=True))
+        elif isinstance(op, SetMetaIn):
+            op = SetMeta.model_validate(op.model_dump(mode='json', exclude_unset=True))
         stored.append(op)
     return tuple(stored)
 

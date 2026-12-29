@@ -47,7 +47,16 @@ from recipeasy.api.recipe_view import Factor, RecipeView, YieldAmount, build_vie
 from recipeasy.api.tags import TagOut
 from recipeasy.api.variant_portions import OperationIn, stored_operations
 from recipeasy.domain.display import DisplayPreference
-from recipeasy.domain.patch import Operation, StaleOperation, StaleReason, count_changes
+from recipeasy.domain.patch import (
+    ExtraYieldWas,
+    Operation,
+    OwnDetail,
+    StaleOperation,
+    StaleReason,
+    YieldWas,
+    base_changes,
+    count_changes,
+)
 from recipeasy.domain.recipe import Recipe
 from recipeasy.domain.resolved import Problem
 from recipeasy.domain.variant import Variant, VariantStatus
@@ -229,6 +238,28 @@ class StaleOperationOut(BaseModel):
     reason: StaleReason
 
 
+BaseValue = str | YieldWas | list[ExtraYieldWas] | None
+"""An own detail's value on the base: a text or null, the main yield group, or the list of extra yields."""
+
+
+class BaseChangeOut(BaseModel):
+    """A detail the variant set for itself whose value on the base changed since (#287): the variant keeps its own."""
+
+    field: OwnDetail = Field(
+        description="The detail: 'main_yield' is the yield quantity, unit and label together, 'extra_yields' the list"
+    )
+    base_then: BaseValue = Field(description='What the base said when the variant set its own (or the cook kept it)')
+    base_now: BaseValue = Field(description='What the base says now')
+
+
+class KeepOwnIn(BaseModel):
+    """The details whose own value the cook keeps, the base's change since seen."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    details: list[OwnDetail] = Field(min_length=1, description='Each one a detail the variant sets for itself')
+
+
 class VariantRef(BaseModel):
     """Which variant a view shows."""
 
@@ -250,6 +281,12 @@ class VariantView(RecipeView):
     variant: VariantRef
     stale_operations: list[StaleOperationOut] = Field(
         description='Its operations that do not apply to the base as it is now, worked out live; the rest are applied'
+    )
+    base_changes: list[BaseChangeOut] = Field(
+        description='The details the variant sets for itself (its description, notes, tin size, main yield or extra '
+        "yields) whose value on the base changed since it set them or the cook last kept them ('keep-own'), worked "
+        'out live from what its patch recorded (`set_meta.base_was`). Nothing changes by itself: the variant keeps its '
+        "own until the cook keeps it or gives the detail back to the base's"
     )
 
 
@@ -455,7 +492,25 @@ def view_variant(
             StaleOperationOut(index=s.index, operation=s.operation, missing_id=s.missing_id, reason=s.reason)
             for s in stale
         ],
+        base_changes=[
+            BaseChangeOut.model_validate({'field': c.field, 'base_then': c.base_then, 'base_now': c.base_now})
+            for c in base_changes(variant.operations, recipe)
+        ],
     )
+
+
+@router.post('/{variant_id}/keep-own', dependencies=[Owner], responses=NOT_FOUND | CONFLICT, **_AS_STORED)
+def keep_own_details(conn: Connection, recipe_id: str, variant_id: str, body: KeepOwnIn) -> VariantOut:
+    """Keep the variant's own value of each detail named, its base's change since seen: its warning is cleared.
+
+    The base's value now is recorded as what it said (`set_meta.base_was`); nothing else of the variant changes. To
+    take the base's value instead, save the variant without its own (PUT). 422 at a detail the variant does not set
+    for itself; 409 if it was written by a newer Recipeasy.
+    """
+    with db.transaction(conn):
+        stored = repo.get_variant(conn, variant_id, base_recipe_id=recipe_id)
+        updated = repo.update_variant(conn, stored, keep_own=body.details)
+    return VariantOut.from_domain(updated)
 
 
 @router.get('/{variant_id}/resolved', dependencies=[Reader], responses=NOT_FOUND | CONFLICT)

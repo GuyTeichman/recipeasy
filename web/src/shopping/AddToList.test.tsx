@@ -29,6 +29,7 @@ function api(view: (query: URLSearchParams) => Answer = () => [200, scones()]) {
         ...scones(),
         photo_is_base: false,
         stale_operations: [],
+        base_changes: [],
         variant: { id: NUTTY, name: 'Nutty scones', status: 'ok', source: null },
       },
     ],

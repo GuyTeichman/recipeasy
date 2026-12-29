@@ -278,13 +278,15 @@ def test_a_variants_own_description_may_be_its_bases_longer_one_or_its_own_store
     operations[0]['line']['prep_note'] = operations[0]['line']['prep_note'].strip()
     own = {'op': 'set_meta', 'description': words(5001)}  # the base's, as stored
     kept = put(client, variant_path, {'name': 'Hazelnut', 'operations': [*operations, own]})
-    assert kept['operations'][-1] == own
+    # The server records the base's description beside it (#287 Q4): the same text, uncapped, as the base holds it.
+    assert kept['operations'][-1] == own | {'base_was': {'description': words(5001)}}
     index = len(operations)
     longer = {'name': 'Hazelnut', 'operations': [*operations, {'op': 'set_meta', 'description': words(5002)}]}
     too_long(client, put, variant_path, longer, ['operations', index, 'description'], 5000, 5002, 'the description')
 
     # The base shortens its own: the variant's copy, stored now, still saves as it is; changed, it must be shortened.
     put(client, path, replace_body(get(client, path), description='A short invented description.'))
-    assert put(client, variant_path, {'name': 'Hazelnut', 'operations': [*operations, own]})['operations'][-1] == own
+    sent_back = put(client, variant_path, {'name': 'Hazelnut', 'operations': [*operations, own]})
+    assert sent_back['operations'][-1] == own | {'base_was': {'description': words(5001)}}  # unchanged: kept
     assert get(client, f'{variant_path}/resolved')['description'] == words(5001)
     too_long(client, put, variant_path, longer, ['operations', index, 'description'], 5000, 5002, 'the description')

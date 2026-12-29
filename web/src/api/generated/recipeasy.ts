@@ -72,6 +72,7 @@ import type {
   IngredientIn,
   IngredientOut,
   IngredientReplace,
+  KeepOwnIn,
   KitchenRegionSetting,
   KitniyotSetting,
   ListReadersParams,
@@ -7075,6 +7076,110 @@ export function useViewVariant<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getKeepOwnDetailsUrl = (recipeId: string, variantId: string) => {
+  return `/api/recipes/${recipeId}/variants/${variantId}/keep-own`;
+};
+
+/**
+ * Keep the variant's own value of each detail named, its base's change since seen: its warning is cleared.
+ *
+ * The base's value now is recorded as what it said (`set_meta.base_was`); nothing else of the variant changes. To
+ * take the base's value instead, save the variant without its own (PUT). 422 at a detail the variant does not set
+ * for itself; 409 if it was written by a newer Recipeasy.
+ * @summary Keep Own Details
+ */
+export const keepOwnDetails = async (
+  recipeId: string,
+  variantId: string,
+  keepOwnIn: KeepOwnIn,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<VariantOut> => {
+  return apiFetch<VariantOut>(getKeepOwnDetailsUrl(recipeId, variantId), {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(keepOwnIn),
+  });
+};
+
+export const getKeepOwnDetailsMutationKey = () => ['keepOwnDetails'] as const;
+
+export const getKeepOwnDetailsMutationOptions = <
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof keepOwnDetails>>,
+    TError,
+    KeepOwnDetailsMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof keepOwnDetails>>,
+  TError,
+  KeepOwnDetailsMutationVariables,
+  TContext
+> => {
+  const mutationKey = getKeepOwnDetailsMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof keepOwnDetails>>,
+    KeepOwnDetailsMutationVariables
+  > = (props) => {
+    const { recipeId, variantId, data } = props ?? {};
+
+    return keepOwnDetails(recipeId, variantId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type KeepOwnDetailsMutationResult = NonNullable<Awaited<ReturnType<typeof keepOwnDetails>>>;
+export type KeepOwnDetailsMutationBody = KeepOwnIn;
+export type KeepOwnDetailsMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
+export type KeepOwnDetailsMutationVariables = {
+  recipeId: string;
+  variantId: string;
+  data: KeepOwnIn;
+};
+
+/**
+ * Keep the variant's own value of each detail named, its base's change since seen: its warning is cleared.
+ *
+ * The base's value now is recorded as what it said (`set_meta.base_was`); nothing else of the variant changes. To
+ * take the base's value instead, save the variant without its own (PUT). 422 at a detail the variant does not set
+ * for itself; 409 if it was written by a newer Recipeasy.
+ * @summary Keep Own Details
+ */
+export const useKeepOwnDetails = <
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof keepOwnDetails>>,
+      TError,
+      KeepOwnDetailsMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof keepOwnDetails>>,
+  TError,
+  KeepOwnDetailsMutationVariables,
+  TContext
+> => {
+  return useMutation(getKeepOwnDetailsMutationOptions(options), queryClient);
+};
 
 export const getGetResolvedVariantUrl = (recipeId: string, variantId: string) => {
   return `/api/recipes/${recipeId}/variants/${variantId}/resolved`;

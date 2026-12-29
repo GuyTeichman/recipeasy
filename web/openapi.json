@@ -3726,6 +3726,88 @@
         }
       }
     },
+    "/api/recipes/{recipe_id}/variants/{variant_id}/keep-own": {
+      "post": {
+        "tags": [
+          "variants"
+        ],
+        "summary": "Keep Own Details",
+        "description": "Keep the variant's own value of each detail named, its base's change since seen: its warning is cleared.\n\nThe base's value now is recorded as what it said (`set_meta.base_was`); nothing else of the variant changes. To\ntake the base's value instead, save the variant without its own (PUT). 422 at a detail the variant does not set\nfor itself; 409 if it was written by a newer Recipeasy.",
+        "operationId": "keep_own_details",
+        "parameters": [
+          {
+            "name": "recipe_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recipe Id"
+            }
+          },
+          {
+            "name": "variant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Variant Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeepOwnIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariantOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/recipes/{recipe_id}/variants/{variant_id}/resolved": {
       "get": {
         "tags": [
@@ -8157,6 +8239,72 @@
         "title": "BackupStatusOut",
         "description": "How the backups are doing. Any state but `ok` is worth a banner."
       },
+      "BaseChangeOut": {
+        "properties": {
+          "field": {
+            "type": "string",
+            "enum": [
+              "description",
+              "notes",
+              "tin_size",
+              "main_yield",
+              "extra_yields"
+            ],
+            "title": "Field",
+            "description": "The detail: 'main_yield' is the yield quantity, unit and label together, 'extra_yields' the list"
+          },
+          "base_then": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "$ref": "#/components/schemas/YieldWas"
+              },
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ExtraYieldWas"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Then",
+            "description": "What the base said when the variant set its own (or the cook kept it)"
+          },
+          "base_now": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "$ref": "#/components/schemas/YieldWas"
+              },
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ExtraYieldWas"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Now",
+            "description": "What the base says now"
+          }
+        },
+        "type": "object",
+        "required": [
+          "field",
+          "base_then",
+          "base_now"
+        ],
+        "title": "BaseChangeOut",
+        "description": "A detail the variant set for itself whose value on the base changed since (#287): the variant keeps its own."
+      },
       "BaseLineOut": {
         "properties": {
           "id": {
@@ -8274,6 +8422,59 @@
         ],
         "title": "BaseUnreadLineOut",
         "description": "A line of a base still in review that the comparison is without, until it is fixed in the base's review."
+      },
+      "BaseWas": {
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "tin_size": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tin Size"
+          },
+          "main_yield": {
+            "$ref": "#/components/schemas/YieldWas",
+            "title": "Main Yield"
+          },
+          "extra_yields": {
+            "items": {
+              "$ref": "#/components/schemas/ExtraYieldWas"
+            },
+            "type": "array",
+            "title": "Extra Yields",
+            "default": []
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "BaseWas",
+        "description": "What the base said, for each own detail its `set_meta` sets, when the variant set it (v2, #287 Q4).\n\nWritten by the server on save (`record_base_was`), never taken from a client; compared with the base on read\n(`base_changes`), so the variant's page can warn that the base's version changed since. A key is given only for a\ndetail the same `set_meta` sets: a text (null when the base had none), the main yield group as one `main_yield`\nobject, the extra yields as a list ([] for none). A copy of what the base held, so its texts are not checked as a\nvariant's own are (no blank rule, no cap): the base's own rules held them."
       },
       "Body_add_step_photo": {
         "properties": {
@@ -10289,6 +10490,48 @@
         "title": "ExtraYieldView",
         "description": "One of a recipe's extra yields as shown: scaled with the recipe, with its own flags."
       },
+      "ExtraYieldWas": {
+        "properties": {
+          "quantity": {
+            "type": "number",
+            "title": "Quantity"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "tin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tin"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "quantity",
+          "unit"
+        ],
+        "title": "ExtraYieldWas",
+        "description": "One of the base's extra yields as `base_was` records it."
+      },
       "ExtractionEstimate": {
         "properties": {
           "likely_usd": {
@@ -11916,6 +12159,33 @@
         ],
         "title": "ItemWeightModel",
         "description": "The weight of one item of a size, and where the figure came from."
+      },
+      "KeepOwnIn": {
+        "properties": {
+          "details": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "description",
+                "notes",
+                "tin_size",
+                "main_yield",
+                "extra_yields"
+              ]
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Details",
+            "description": "Each one a detail the variant sets for itself"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "details"
+        ],
+        "title": "KeepOwnIn",
+        "description": "The details whose own value the cook keeps, the base's change since seen."
       },
       "KitchenRegionSetting": {
         "properties": {
@@ -16278,7 +16548,7 @@
                   "$ref": "#/components/schemas/RemoveTag"
                 },
                 {
-                  "$ref": "#/components/schemas/SetMeta"
+                  "$ref": "#/components/schemas/SetMetaIn"
                 }
               ],
               "discriminator": {
@@ -16293,7 +16563,7 @@
                   "replace_line": "#/components/schemas/ReplaceLine",
                   "replace_step": "#/components/schemas/ReplaceStepIn",
                   "rescale_line": "#/components/schemas/RescaleLine",
-                  "set_meta": "#/components/schemas/SetMeta",
+                  "set_meta": "#/components/schemas/SetMetaIn",
                   "switch_sub_variant": "#/components/schemas/SwitchSubVariant"
                 }
               }
@@ -16389,7 +16659,7 @@
                       "$ref": "#/components/schemas/RemoveTag"
                     },
                     {
-                      "$ref": "#/components/schemas/SetMeta"
+                      "$ref": "#/components/schemas/SetMetaIn"
                     }
                   ],
                   "discriminator": {
@@ -16404,7 +16674,7 @@
                       "replace_line": "#/components/schemas/ReplaceLine",
                       "replace_step": "#/components/schemas/ReplaceStepIn",
                       "rescale_line": "#/components/schemas/RescaleLine",
-                      "set_meta": "#/components/schemas/SetMeta",
+                      "set_meta": "#/components/schemas/SetMetaIn",
                       "switch_sub_variant": "#/components/schemas/SwitchSubVariant"
                     }
                   }
@@ -16978,6 +17248,11 @@
             "maxItems": 5,
             "title": "Extra Yields",
             "default": []
+          },
+          "base_was": {
+            "$ref": "#/components/schemas/BaseWas",
+            "title": "Base Was",
+            "description": "What the base said of each own detail this set_meta sets, when the variant set it: written by the server on save; a value a client sends is ignored"
           }
         },
         "additionalProperties": false,
@@ -16986,7 +17261,181 @@
           "op"
         ],
         "title": "SetMeta",
-        "description": "Override the given metadata fields; one given as null clears it. Fields left out keep the base's value.\n\nServings are set as a pair: `servings_low` and `servings_high` both given (high null for one\nnumber, both null to clear), so a variant's range is never half its own and half its base's.\nNo photo: a variant's own photo is a column of its row, outside the patch (#176, ADR-0003).\nThe description, notes and tin size (v2, ADR-0007) replace the base's whole text; none is blank. Their\nlength caps are save rules (`recipe_checks.check_patch_texts`), not the format's, so a later cap never makes a\nstored patch unreadable.\n\nThe main yield (v2) is a group, as the servings are: `yield_quantity`, `yield_unit` and `yield_label` all given,\na quantity and unit with the label null, a label with the other two null, or all three null. `extra_yields`\nreplaces the base's whole list ([] for none) and is given whenever the main yield is, so a new batch never keeps\nextra yields that described the base's (#257); given alone, it keeps the base's main yield. The recipe's other\nyield rules are checked on save against the variant as resolved (`recipe.validate_yields`)."
+        "description": "Override the given metadata fields; one given as null clears it. Fields left out keep the base's value.\n\nServings are set as a pair: `servings_low` and `servings_high` both given (high null for one\nnumber, both null to clear), so a variant's range is never half its own and half its base's.\nNo photo: a variant's own photo is a column of its row, outside the patch (#176, ADR-0003).\nThe description, notes and tin size (v2, ADR-0007) replace the base's whole text; none is blank. Their\nlength caps are save rules (`recipe_checks.check_patch_texts`), not the format's, so a later cap never makes a\nstored patch unreadable.\n\nThe main yield (v2) is a group, as the servings are: `yield_quantity`, `yield_unit` and `yield_label` all given,\na quantity and unit with the label null, a label with the other two null, or all three null. `extra_yields`\nreplaces the base's whole list ([] for none) and is given whenever the main yield is, so a new batch never keeps\nextra yields that described the base's (#257); given alone, it keeps the base's main yield. The recipe's other\nyield rules are checked on save against the variant as resolved (`recipe.validate_yields`).\n\n`base_was` (v2, #287 Q4) records, for each own detail this operation sets, what the base said then; it is no\noverride and changes nothing the variant resolves to (see `BaseWas`)."
+      },
+      "SetMetaIn": {
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "set_meta",
+            "title": "Op"
+          },
+          "work_time_s": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 31622400.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Time S"
+          },
+          "total_time_s": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 31622400.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Time S"
+          },
+          "complexity": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Complexity"
+          },
+          "servings_low": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Servings Low"
+          },
+          "servings_high": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Servings High"
+          },
+          "measured_weight_g": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured Weight G"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "tin_size": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tin Size"
+          },
+          "yield_quantity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yield Quantity"
+          },
+          "yield_unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yield Unit"
+          },
+          "yield_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yield Label"
+          },
+          "extra_yields": {
+            "items": {
+              "$ref": "#/components/schemas/ExtraYieldBody"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "title": "Extra Yields",
+            "default": []
+          },
+          "base_was": {
+            "$ref": "#/components/schemas/BaseWas",
+            "title": "Base Was",
+            "description": "What the base said of each own detail this set_meta sets, when the variant set it: written by the server on save; a value a client sends is ignored"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "op"
+        ],
+        "title": "SetMetaIn",
+        "description": "Override the given metadata fields; one given as null clears it. Fields left out keep the base's value.\n\nServings are set as a pair: `servings_low` and `servings_high` both given (high null for one\nnumber, both null to clear), so a variant's range is never half its own and half its base's.\nNo photo: a variant's own photo is a column of its row, outside the patch (#176, ADR-0003).\nThe description, notes and tin size (v2, ADR-0007) replace the base's whole text; none is blank. Their\nlength caps are save rules (`recipe_checks.check_patch_texts`), not the format's, so a later cap never makes a\nstored patch unreadable.\n\nThe main yield (v2) is a group, as the servings are: `yield_quantity`, `yield_unit` and `yield_label` all given,\na quantity and unit with the label null, a label with the other two null, or all three null. `extra_yields`\nreplaces the base's whole list ([] for none) and is given whenever the main yield is, so a new batch never keeps\nextra yields that described the base's (#257); given alone, it keeps the base's main yield. The recipe's other\nyield rules are checked on save against the variant as resolved (`recipe.validate_yields`).\n\n`base_was` (v2, #287 Q4) records, for each own detail this operation sets, what the base said then; it is no\noverride and changes nothing the variant resolves to (see `BaseWas`).\n\nA `base_was` sent is dropped unread: the server writes it on save (#287)."
       },
       "ShareView": {
         "properties": {
@@ -19772,7 +20221,7 @@
                   "$ref": "#/components/schemas/RemoveTag"
                 },
                 {
-                  "$ref": "#/components/schemas/SetMeta"
+                  "$ref": "#/components/schemas/SetMetaIn"
                 }
               ],
               "discriminator": {
@@ -19787,7 +20236,7 @@
                   "replace_line": "#/components/schemas/ReplaceLine",
                   "replace_step": "#/components/schemas/ReplaceStepIn",
                   "rescale_line": "#/components/schemas/RescaleLine",
-                  "set_meta": "#/components/schemas/SetMeta",
+                  "set_meta": "#/components/schemas/SetMetaIn",
                   "switch_sub_variant": "#/components/schemas/SwitchSubVariant"
                 }
               }
@@ -20419,7 +20868,7 @@
                   "$ref": "#/components/schemas/RemoveTag"
                 },
                 {
-                  "$ref": "#/components/schemas/SetMeta"
+                  "$ref": "#/components/schemas/SetMetaIn"
                 }
               ],
               "discriminator": {
@@ -20434,7 +20883,7 @@
                   "replace_line": "#/components/schemas/ReplaceLine",
                   "replace_step": "#/components/schemas/ReplaceStepIn",
                   "rescale_line": "#/components/schemas/RescaleLine",
-                  "set_meta": "#/components/schemas/SetMeta",
+                  "set_meta": "#/components/schemas/SetMetaIn",
                   "switch_sub_variant": "#/components/schemas/SwitchSubVariant"
                 }
               }
@@ -20900,6 +21349,14 @@
             "type": "array",
             "title": "Stale Operations",
             "description": "Its operations that do not apply to the base as it is now, worked out live; the rest are applied"
+          },
+          "base_changes": {
+            "items": {
+              "$ref": "#/components/schemas/BaseChangeOut"
+            },
+            "type": "array",
+            "title": "Base Changes",
+            "description": "The details the variant sets for itself (its description, notes, tin size, main yield or extra yields) whose value on the base changed since it set them or the cook last kept them ('keep-own'), worked out live from what its patch recorded (`set_meta.base_was`). Nothing changes by itself: the variant keeps its own until the cook keeps it or gives the detail back to the base's"
           }
         },
         "type": "object",
@@ -20939,7 +21396,8 @@
           "steps",
           "photo_is_base",
           "variant",
-          "stale_operations"
+          "stale_operations",
+          "base_changes"
         ],
         "title": "VariantView",
         "description": "The variant resolved, shown as the recipe view shows a recipe; `id` and `title` are its base's.\n\n`photo_url` is the variant's own photo, or its base's when it has none."
@@ -20999,7 +21457,7 @@
                       "$ref": "#/components/schemas/RemoveTag"
                     },
                     {
-                      "$ref": "#/components/schemas/SetMeta"
+                      "$ref": "#/components/schemas/SetMetaIn"
                     }
                   ],
                   "discriminator": {
@@ -21014,7 +21472,7 @@
                       "replace_line": "#/components/schemas/ReplaceLine",
                       "replace_step": "#/components/schemas/ReplaceStepIn",
                       "rescale_line": "#/components/schemas/RescaleLine",
-                      "set_meta": "#/components/schemas/SetMeta",
+                      "set_meta": "#/components/schemas/SetMetaIn",
                       "switch_sub_variant": "#/components/schemas/SwitchSubVariant"
                     }
                   }
@@ -21057,6 +21515,52 @@
         ],
         "title": "VariationIn",
         "description": "One import to save as a variant of the base."
+      },
+      "YieldWas": {
+        "properties": {
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "quantity",
+          "unit",
+          "label"
+        ],
+        "title": "YieldWas",
+        "description": "The base's main yield as `base_was` records it: all three keys, null where unused (none at all: all null)."
       }
     }
   }

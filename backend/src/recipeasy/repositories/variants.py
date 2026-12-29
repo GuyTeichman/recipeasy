@@ -36,11 +36,13 @@ from recipeasy.domain.patch import (
     SwitchSubVariant,
     dump_operations,
     line_from_body,
+    own_details,
     parse_operations,
     prepare_line_body,
+    record_base_was,
     version_needed,
 )
-from recipeasy.domain.recipe import check_name_length
+from recipeasy.domain.recipe import Recipe, check_name_length
 from recipeasy.domain.variant import Variant, VariantStatus, clean_source, status_for
 from recipeasy.repositories import library_writes, patch_uses, recipe_checks, sub_recipe_amounts, variant_review
 
@@ -99,7 +101,9 @@ def create_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
         base_title = _base_title(conn, variant.base_recipe_id)
         key = _checked_name_key(conn, variant, base_title)
         recipe_checks.check_patch_texts(conn, variant)
-        operations = _prepared(conn, variant, base_title)
+        operations = record_base_was(
+            _prepared(conn, variant, base_title), _own_detail_base(conn, variant.base_recipe_id)
+        )
         recipe_checks.check_variant_yields(conn, variant, operations)
         status = _status(conn, variant, operations)
         conn.execute(
@@ -165,11 +169,15 @@ def _insert_restored(conn: sqlite3.Connection, variant: Variant, format_version:
     )
 
 
-def update_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
+def update_variant(conn: sqlite3.Connection, variant: Variant, *, keep_own: Sequence[str] = ()) -> Variant:
     """Replace a stored variant's name, operations and source; return it as stored. Its base never changes.
 
     Its status is worked out again from the patch, so fixing the operations a base edit broke clears it.
     InvalidFieldError at the first operation it would newly break (`variant_review.check_save`): nothing is stored then.
+
+    Each own detail's `base_was` is written as `patch.record_base_was` says: kept when the detail is sent back
+    unchanged, the base's value now when it is new or changed, or named in `keep_own` (the cook's "keep mine", #287
+    Q4), which must name details the patch sets (InvalidFieldError at `details.<i>` if not).
     """
     with library_writes.library_write(conn) as write:
         write.recipes(variant.base_recipe_id)  # its row, and those of recipes whose lines or patches choose it
@@ -180,7 +188,13 @@ def update_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
         base_title = _base_title(conn, variant.base_recipe_id)
         key = _checked_name_key(conn, variant, base_title, before=stored.name)
         recipe_checks.check_patch_texts(conn, variant, kept=stored.operations, kept_source=stored.source)
-        operations = _prepared(conn, variant, base_title, kept=stored.operations)
+        _check_keep_own(variant, keep_own)
+        operations = record_base_was(
+            _prepared(conn, variant, base_title, kept=stored.operations),
+            _own_detail_base(conn, variant.base_recipe_id),
+            kept=stored.operations,
+            keep_own=keep_own,
+        )
         recipe_checks.check_variant_yields(conn, variant, operations, kept=stored.operations)
         sub_recipe_amounts.check_variant_yields_still_serve_users(
             conn, variant.id, variant.name, stored.operations, operations
@@ -262,6 +276,35 @@ def set_variant_photo(
         if previous != photo:
             conn.execute(f'UPDATE variant SET photo = ?, updated_at = {db.NOW} WHERE id = ?', (photo, variant_id))
         return previous
+
+
+def _check_keep_own(variant: Variant, keep_own: Sequence[str]) -> None:
+    """Refuse a "keep mine" for a detail the variant does not set for itself: it has no own value to keep."""
+    own = own_details(variant.operations)
+    for index, detail in enumerate(keep_own):
+        if detail not in own:
+            raise InvalidFieldError(
+                ('details', index), f'variant {variant.name!r} does not set its own {detail}: there is nothing to keep'
+            )
+
+
+def _own_detail_base(conn: sqlite3.Connection, recipe_id: str) -> Recipe:
+    """The stored base with the details a variant can set for itself (`patch.OWN_DETAILS`), for its `base_was`."""
+    row = conn.execute(
+        'SELECT title, description, notes, tin_size, yield_quantity, yield_unit, yield_label FROM recipe WHERE id = ?',
+        (recipe_id,),
+    ).fetchone()
+    return Recipe(
+        id=recipe_id,
+        title=row['title'],
+        description=row['description'],
+        notes=row['notes'],
+        tin_size=row['tin_size'],
+        yield_quantity=row['yield_quantity'],
+        yield_unit=row['yield_unit'],
+        yield_label=row['yield_label'],
+        extra_yields=sub_recipe_amounts.extra_yields_of(conn, [recipe_id]).get(recipe_id, ()),
+    )
 
 
 def _readable(row: sqlite3.Row) -> bool:
