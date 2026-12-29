@@ -29,7 +29,7 @@ def wait_until_answered_offline(page: Page, path: str, seconds: float = 15) -> N
         """async ([path, ms]) => {
             const workers = navigator.serviceWorker;
             const until = performance.now() + ms;
-            const copy = () => caches.open('recipeasy-offline-v1');
+            const copy = () => caches.open('recipeasy-offline-v2');
             const saved = async () => Boolean(await (await copy()).match(path, {ignoreVary: true}));
             while (performance.now() < until) {
                 if (workers.controller !== null && await saved()) return null;
@@ -53,14 +53,14 @@ def test_an_offline_copy_of_another_version_is_dropped(page: Page, server):
     # On a page of the same origin with no app on it, so the old copy is there before the worker is.
     page.goto(f'{server.url}/api/health')
     page.evaluate("""async () => {
-        await (await caches.open('recipeasy-offline-v0')).put('/api/recipes', new Response('{"another": "shape"}'));
+        await (await caches.open('recipeasy-offline-v1')).put('/api/recipes', new Response('{"another": "shape"}'));
         await caches.open('not-the-offline-copy');
     }""")
     page.goto(server.url)
     wait_until_answered_offline(page, '/api/recipes')
     names = page.evaluate('() => caches.keys()')
-    assert 'recipeasy-offline-v0' not in names
-    assert {'recipeasy-offline-v1', 'not-the-offline-copy'} <= set(names)
+    assert 'recipeasy-offline-v1' not in names
+    assert {'recipeasy-offline-v2', 'not-the-offline-copy'} <= set(names)
 
 
 def test_a_page_the_worker_missed_is_answered_offline_without_another_load(page: Page, server):

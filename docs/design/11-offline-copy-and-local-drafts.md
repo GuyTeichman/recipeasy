@@ -13,7 +13,41 @@ local draft, revision, conflict.
   also keeps each recipe as stored and the ingredient and unit lists, for a local draft (below), and the names of the
   derived tags, which every recipe's page shows. Nothing is chosen by hand: pinning a recipe was removed, since every
   recipe opens offline anyway, and what older versions stored of it is dropped when the app starts. Keeping every photo
-  could become a setting for the whole library later.
+  is a setting of each device (#412): *Photos offline*, in Settings' group *This device*, which owners and readers
+  both have; its photos are the device's **kept photos**. `GET /api/photos` lists every recipe, variant and step photo (never an
+  import's) at the URL the views link, with its size in bytes and the total, and carries an ETag, so a refresh with
+  nothing changed costs an empty 304. The device's photo store (`web/src/offline/photos.ts`, `photoStore.ts`)
+  keeps them. Off (the default), the row shows how many photos there are, what they weigh and the free space the browser
+  reports, before anything downloads; turning it on asks first only when they would take more than 80% of that free
+  space or leave less than 50 MB of it, or the device is on mobile data and would download on it (with the size not
+  known yet, only that), and asks the browser to keep the app's storage
+  (`navigator.storage.persist()`, which it may refuse). Its setting is kept on the device under
+  its own key and stays after sign-out, which deletes the photos. Turned on, it keeps every listed photo in its own
+  cache, `recipeasy-photos-v1`, which a new version of the copy never drops; the worker answers a photo it holds from
+  there even online. That is safe because a photo's URL carries its stored file's name, random and new with every
+  upload: a replaced photo gets a new URL in the views, and the old one leaves the store at the next fill (the server
+  itself answers an old URL with today's photo). After each refresh of the copy (and once on start, so a fill cut short
+  by a reload carries on) it reads the list (with its ETag), deletes kept photos no longer listed, and downloads the
+  missing ones: dish photos first, then step photos, each from the recipe changed last, three at a time, outside the
+  browser's HTTP cache. Only an image is kept: any other answer (a proxy's or a sign-in page), a server error or a lost
+  connection stops the fill until the next refresh; a photo deleted meanwhile (404) is skipped. It can be paused
+  (remembered on the device, and followed by the app's other tabs, as is turning it off), asks its caller before every
+  20 photos whether it may download now, and stops on running out of storage; after that it tries again only once the
+  library shrinks or the cook asks. Recipes come before photos: while the copy itself is out of storage, the fill stops
+  and waits. Before each batch it also waits (`deviceChecks.ts`) while the
+  browser asks to save data (Data Saver), when the next batch would leave less than 50 MB free (kept for drafts, whose
+  photos matter more), and,
+  when the cook chose *Download on Wi-Fi only*, while the browser says the device is on mobile data. Only Chrome on
+  Android (and ChromeOS) names the connection (`navigator.connection.type`); elsewhere the row says the browser can't
+  tell, and photos download on any connection. A storage estimate that never answers counts as unknown after 5
+  seconds. Stopped (the server out of reach, say) it tries again by itself when the network changes or the server is
+  back; waiting, only when what it waits for may be over (off mobile data, Data Saver off, the margin free again), so
+  a change of speed alone fetches nothing. The row shows the download's progress with Pause and Resume, what is kept when done (the counts when
+  some could not be downloaded), why it waits, and Try again when it stopped or storage ran out. The storage notices it does not have yet are in
+  [Decided, not built yet](12-decided-not-built-yet.md).
+  Turning it off deletes the whole cache and says how much that freed. Offline, a recipe page whose photo this device
+  did not keep shows the plate where the photo goes, with "Photo not on this device". The group also has an *Offline
+  copy* row: how old the copy is, and *Save for offline now*, as in the header's menu.
 - It refreshes on start, when the server is back or the cook returns to the app (at most every 15 minutes), 30 seconds
   after the last of a run of saved changes, when the units change, and when the cook asks (Save for offline in the
   header's menu, #388); a refresh drops what the server no longer has, and a recipe the server answers as gone leaves it

@@ -9,10 +9,16 @@
  * another meaning, or a new one a page cannot do without. The old copy is then dropped when the new
  * worker takes over, and filled again from the server. (e2e/test_offline_draft.py names it too.)
  */
-const OFFLINE_CACHE_VERSION = 1;
+const OFFLINE_CACHE_VERSION = 2;
 const OFFLINE_CACHE_PREFIX = 'recipeasy-offline-v';
 /** The one cache the offline copy lives in. */
 export const OFFLINE_CACHE = `${OFFLINE_CACHE_PREFIX}${OFFLINE_CACHE_VERSION}`;
+/**
+ * The photos kept on this device when the cook chose to keep them all (#412), apart from the copy:
+ * its name does not start with the copy's prefix, so a new version of the copy never drops them
+ * (their URLs name their stored files, so no change to the API's answers touches them).
+ */
+export const PHOTO_CACHE = 'recipeasy-photos-v1';
 /** Set on a response answered from the offline copy, so the page knows the server was not reached. */
 export const OFFLINE_HEADER = 'X-Recipeasy-Offline';
 /** How long the network gets before a saved copy is shown instead; the network still finishes. */
@@ -36,6 +42,18 @@ const OFFLINE_PATHS =
 
 export function isOfflinePath(pathname: string): boolean {
   return OFFLINE_PATHS.test(pathname);
+}
+
+/**
+ * A recipe's, a variant's or a step's photo at a versioned URL (`?v=<stored name>`): the only
+ * answers the photo store holds and answers from. A stored name is random and new with every upload,
+ * so the views link a new URL once a photo is replaced.
+ */
+const KEPT_PHOTO_PATH =
+  /^\/api\/recipes\/[^/]+\/(photo|variants\/[^/]+\/photo|steps\/[^/]+\/photos\/[^/]+)$/;
+
+export function isKeptPhotoUrl(url: URL): boolean {
+  return KEPT_PHOTO_PATH.test(url.pathname) && url.searchParams.has('v');
 }
 
 /**
@@ -121,4 +139,23 @@ export async function networkThenCache(request: Request, deps: Deps): Promise<Re
   } catch {
     return Response.error();
   }
+}
+
+interface ApiDeps extends Deps {
+  /** The photo store, if this device keeps one: never created just to look in it. */
+  photos: () => Promise<Cache | undefined>;
+}
+
+/**
+ * The worker's answer to an API path the offline copy may hold. A photo kept in the photo store is
+ * answered from it first, even online (#412), which saves the transfer: the views link a new URL
+ * whenever a photo is replaced, and the next fill drops the old one. It is not marked offline, since nothing was asked of the server. Everything else, and a photo not
+ * kept, is network first.
+ */
+export async function answerApi(request: Request, deps: ApiDeps): Promise<Response> {
+  if (!request.headers.has(SYNC_HEADER) && isKeptPhotoUrl(new URL(request.url))) {
+    const kept = await (await deps.photos())?.match(request);
+    if (kept !== undefined) return kept;
+  }
+  return networkThenCache(request, deps);
 }

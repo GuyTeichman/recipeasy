@@ -56,8 +56,10 @@ from recipeasy.domain.patch import (
     YieldWas,
     base_changes,
     count_changes,
+    own_value,
 )
 from recipeasy.domain.recipe import Recipe
+from recipeasy.domain.recipe_display import detail_lines
 from recipeasy.domain.resolved import Problem
 from recipeasy.domain.variant import Variant, VariantStatus
 from recipeasy.repositories import recipes as recipe_repo
@@ -250,6 +252,12 @@ class BaseChangeOut(BaseModel):
     )
     base_then: BaseValue = Field(description='What the base said when the variant set its own (or the cook kept it)')
     base_now: BaseValue = Field(description='What the base says now')
+    own_shown: list[str] = Field(
+        description="The variant's own value as the recipe page shows it, unscaled: a text as it is, a yield rounded "
+        "as the page rounds it ('1.5 l'), one line per extra yield with its note and tin; [] for none"
+    )
+    then_shown: list[str] = Field(description='`base_then` shown as `own_shown` is')
+    now_shown: list[str] = Field(description='`base_now` shown as `own_shown` is')
 
 
 class KeepOwnIn(BaseModel):
@@ -493,7 +501,16 @@ def view_variant(
             for s in stale
         ],
         base_changes=[
-            BaseChangeOut.model_validate({'field': c.field, 'base_then': c.base_then, 'base_now': c.base_now})
+            BaseChangeOut.model_validate(
+                {
+                    'field': c.field,
+                    'base_then': c.base_then,
+                    'base_now': c.base_now,
+                    'own_shown': detail_lines(c.field, own_value(variant.operations, c.field)),
+                    'then_shown': detail_lines(c.field, c.base_then),
+                    'now_shown': detail_lines(c.field, c.base_now),
+                }
+            )
             for c in base_changes(variant.operations, recipe)
         ],
     )
