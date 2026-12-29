@@ -10,8 +10,9 @@ import { followOtherTabs, setSession } from './auth/session';
 import './index.css';
 import { askToBeClaimed } from './offline/claim';
 import { askServer, observeFetch, watchReachability } from './offline/connection';
-import { noteChanged, refreshOfflineNow, startOffline } from './offline/controller';
-import { OFFLINE_CACHE } from './offline/swFetch';
+import { mayFill, noteChanged, refreshOfflineNow, startOffline } from './offline/controller';
+import { startPhotoStore } from './offline/photoStore';
+import { OFFLINE_CACHE, PHOTO_CACHE } from './offline/swFetch';
 import { reloadWhenSafe } from './offline/update';
 import { createQueryClient, refetchOnReconnect } from './queryClient';
 import { readUnitPreference } from './recipe/useUnitPreference';
@@ -36,11 +37,21 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator && 'caches' in window) 
   });
   // Ask the browser not to clear the copy under storage pressure; it may still say no.
   void navigator.storage?.persist?.();
+  // Every photo of the library, when the cook chose to keep them on this device (#412; off by default).
+  const photos = startPhotoStore({
+    fetch: (url, init) => fetch(url, init),
+    openCache: () => caches.open(PHOTO_CACHE),
+    deleteCache: () => caches.delete(PHOTO_CACHE),
+    mayFill,
+    // Always for now; Wi-Fi only, Data Saver and the free-space margin come with the setting's row.
+    mayDownload: () => null,
+  });
   startOffline({
     fetch: (url, init) => fetch(url, init),
     openCache: () => caches.open(OFFLINE_CACHE),
     units: readUnitPreference,
     now: Date.now,
+    photos,
   });
 }
 

@@ -5,6 +5,7 @@ import { getSession } from '../auth/session';
 import { isOffline, onConnectionChange } from './connection';
 import { EMPTY_STATE, type PageKey, pruneDeleted, recordView } from './policy';
 import { getOfflineState, updateOfflineState } from './store';
+import type { PhotoStore } from './photoStore';
 import { savePage, syncAll, Unreachable } from './sync';
 
 /**
@@ -26,6 +27,8 @@ export interface OfflineEnv {
   openCache: () => Promise<Cache>;
   units: () => DisplayPreference;
   now: () => number;
+  /** The photo store, filled after each refresh of the copy, when this device keeps every photo (#412). */
+  photos?: Pick<PhotoStore, 'sync' | 'clear'>;
 }
 
 export interface OfflineController {
@@ -44,6 +47,11 @@ export interface OfflineController {
 function signedOut(): boolean {
   const session = getSession();
   return session.authRequired && session.user === null;
+}
+
+/** Whether the copy (or the photo store) may be filled now: online, and someone signed in. */
+export function mayFill(): boolean {
+  return !isOffline() && !signedOut();
 }
 
 /** Empty the copy: its recent pages and stamps, and every saved response. */
@@ -69,6 +77,18 @@ export function createOfflineController(env: OfflineEnv): OfflineController {
     state: getOfflineState(),
   });
 
+  // The photo store takes up where it was once on start, whether or not the copy is fresh enough to skip.
+  let photosStarted = false;
+  /**
+   * The photo store's fill, after the copy: recipes come before photos, so not while the copy ran
+   * out of storage. Not queued: it touches only its own cache, and a page save must not wait behind
+   * hundreds of photos.
+   */
+  const fillPhotos = (copyFull: boolean) => {
+    photosStarted = true;
+    if (!copyFull) void env.photos?.sync();
+  };
+
   const refresh = (force: boolean) =>
     run(async () => {
       if (isOffline() || signedOut()) return;
@@ -81,7 +101,10 @@ export function createOfflineController(env: OfflineEnv): OfflineController {
         env.now() - state.syncedAt < SYNC_INTERVAL_MS &&
         state.units === env.units() &&
         (await input.cache.match(getListRecipesUrl())) !== undefined;
-      if (fresh && !force) return;
+      if (fresh && !force) {
+        if (!photosStarted) fillPhotos(state.storageFull);
+        return;
+      }
       const result = await syncAll(input);
       const { recipeIds, variantIds, storageFull } = result;
       // Folded into the state as it is now: the cook may have viewed something meanwhile.
@@ -95,6 +118,7 @@ export function createOfflineController(env: OfflineEnv): OfflineController {
               storageFull,
             },
       );
+      fillPhotos(storageFull);
     });
 
   const save = (key: PageKey) =>
@@ -131,7 +155,10 @@ export function createOfflineController(env: OfflineEnv): OfflineController {
     },
     clear() {
       clearTimeout(changeTimer);
-      run(() => wipe(env.openCache));
+      run(async () => {
+        await wipe(env.openCache);
+        await env.photos?.clear();
+      });
       return queue;
     },
     refreshNow() {

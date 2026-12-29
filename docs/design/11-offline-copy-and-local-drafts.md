@@ -13,9 +13,19 @@ local draft, revision, conflict.
   also keeps each recipe as stored and the ingredient and unit lists, for a local draft (below), and the names of the
   derived tags, which every recipe's page shows. Nothing is chosen by hand: pinning a recipe was removed, since every
   recipe opens offline anyway, and what older versions stored of it is dropped when the app starts. Keeping every photo
-  is becoming a setting of each device (#412). So far only the server's side is built: `GET /api/photos` lists every
-  recipe, variant and step photo (never an import's) at the URL the views link, with its size in bytes and the total,
-  and carries an ETag, so a refresh with nothing changed costs an empty 304.
+  is becoming a setting of each device (#412). `GET /api/photos` lists every recipe, variant and step photo (never an
+  import's) at the URL the views link, with its size in bytes and the total, and carries an ETag, so a refresh with
+  nothing changed costs an empty 304. The device's photo store is built too (`web/src/offline/photos.ts`,
+  `photoStore.ts`), but nothing turns it on yet: the Settings row comes next. Its setting is kept on the device under
+  its own key and stays after sign-out, which deletes the photos. Turned on, it keeps every listed photo in its own
+  cache, `recipeasy-photos-v1`, which a new version of the copy never drops; the worker answers a photo it holds from
+  there even online, since a versioned URL's bytes never change. After each refresh of the copy (and once on start, so
+  a fill cut short by a reload carries on), unless the copy itself ran out of storage, it reads the list (with its
+  ETag), deletes kept photos no longer listed, and downloads the missing ones: dish photos first, then step photos,
+  each from the recipe changed last, three at a time, outside the browser's HTTP cache. It can be paused (remembered
+  on the device), asks its caller before every 20 photos whether it may download now, and stops on losing the server
+  or running out of storage; after that it tries again only once the library shrinks or the cook asks. Turning it off
+  deletes the whole cache.
 - It refreshes on start, when the server is back or the cook returns to the app (at most every 15 minutes), 30 seconds
   after the last of a run of saved changes, when the units change, and when the cook asks (Save for offline in the
   header's menu, #388); a refresh drops what the server no longer has, and a recipe the server answers as gone leaves it

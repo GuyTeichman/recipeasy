@@ -1,0 +1,86 @@
+import { useSyncExternalStore } from 'react';
+
+/**
+ * Whether this device keeps every photo of the library for offline use (#412), and where its photo
+ * store stands: paused by the cook, or out of storage. Kept on this device only, under its own key,
+ * apart from the offline copy's bookkeeping: signing out deletes the photos but not this choice, so
+ * they download again after the next sign-in.
+ */
+export const PHOTO_SETTING_KEY = 'recipeasy.offlinePhotos';
+const FORMAT = 1;
+
+export interface PhotoSetting {
+  on: boolean;
+  /** The cook paused the download; it stays paused across visits until resumed. */
+  paused: boolean;
+  /**
+   * The library's size in bytes when storage ran out, or null. No automatic refresh tries again
+   * until the library is smaller than that, or the cook asks: else every visit would hit the wall.
+   */
+  fullAtBytes: number | null;
+}
+
+export const PHOTOS_OFF: PhotoSetting = { on: false, paused: false, fullAtBytes: null };
+
+/** The stored setting; anything unreadable, or from a newer format, means off. */
+export function parsePhotoSetting(raw: string | null): PhotoSetting {
+  let value: unknown;
+  try {
+    value = raw === null ? null : JSON.parse(raw);
+  } catch {
+    return PHOTOS_OFF;
+  }
+  if (typeof value !== 'object' || value === null) return PHOTOS_OFF;
+  const stored = value as Record<string, unknown>;
+  if (stored.format !== FORMAT || typeof stored.on !== 'boolean') return PHOTOS_OFF;
+  const full = stored.fullAtBytes;
+  return {
+    on: stored.on,
+    paused: stored.paused === true,
+    fullAtBytes: typeof full === 'number' && Number.isFinite(full) && full >= 0 ? full : null,
+  };
+}
+
+function load(): PhotoSetting {
+  try {
+    return parsePhotoSetting(localStorage.getItem(PHOTO_SETTING_KEY));
+  } catch {
+    // Storage can throw (disabled, private mode): off.
+    return PHOTOS_OFF;
+  }
+}
+
+let current = load();
+const listeners = new Set<() => void>();
+
+export function getPhotoSetting(): PhotoSetting {
+  return current;
+}
+
+/** Apply a change, store it and tell the subscribers. */
+export function updatePhotoSetting(change: (setting: PhotoSetting) => PhotoSetting) {
+  const next = change(current);
+  if (next === current) return;
+  current = next;
+  try {
+    localStorage.setItem(PHOTO_SETTING_KEY, JSON.stringify({ format: FORMAT, ...next }));
+  } catch {
+    // Not remembered across visits, but still applied for this one.
+  }
+  for (const listener of listeners) listener();
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function usePhotoSetting(): PhotoSetting {
+  return useSyncExternalStore(subscribe, getPhotoSetting);
+}
+
+/** Read the stored setting again, for tests that set localStorage first. */
+export function reloadPhotoSetting() {
+  current = load();
+  for (const listener of listeners) listener();
+}

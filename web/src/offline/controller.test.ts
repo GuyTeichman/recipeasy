@@ -5,6 +5,7 @@ import {
   CHANGE_DELAY_MS,
   createOfflineController,
   type OfflineController,
+  type OfflineEnv,
   SYNC_INTERVAL_MS,
 } from './controller';
 import { FakeCache } from '../test/fakeCache';
@@ -29,7 +30,7 @@ let controller: OfflineController | undefined;
 let clock = 1_000_000;
 
 /** Start a controller on a stored state; `saved`: the cache already holds a copy (its list). */
-function start(stored = EMPTY_STATE, saved = false) {
+function start(stored = EMPTY_STATE, saved = false, photos?: OfflineEnv['photos']) {
   localStorage.setItem(OFFLINE_STATE_KEY, JSON.stringify(stored));
   reloadOfflineState();
   const cache = new FakeCache();
@@ -46,6 +47,7 @@ function start(stored = EMPTY_STATE, saved = false) {
     openCache: async () => cache.asCache(),
     units: () => 'metric_weight',
     now: () => clock,
+    photos,
   });
   return { cache, asked, controller };
 }
@@ -167,6 +169,61 @@ describe('the offline controller', () => {
     await controller.idle();
     expect(asked).toContain('/api/recipes');
     expect(cache.paths()).toContain('/api/recipes');
+  });
+});
+
+describe('the photo store beside the copy (#412)', () => {
+  const photoStore = () => ({
+    sync: vi.fn<() => Promise<void>>(async () => undefined),
+    clear: vi.fn<() => Promise<void>>(async () => undefined),
+  });
+
+  it('is filled after each refresh of the copy', async () => {
+    const photos = photoStore();
+    const { controller } = start(EMPTY_STATE, false, photos);
+    await controller.idle();
+    expect(photos.sync).toHaveBeenCalledTimes(1);
+    await controller.refreshNow();
+    expect(photos.sync).toHaveBeenCalledTimes(2);
+  });
+
+  it('takes up where it was on start, even when the copy is fresh enough to skip', async () => {
+    const photos = photoStore();
+    const fresh = { ...EMPTY_STATE, syncedAt: clock, units: 'metric_weight' as const };
+    const { asked, controller } = start(fresh, true, photos);
+    await controller.idle();
+    expect(asked).toEqual([]);
+    expect(photos.sync).toHaveBeenCalledTimes(1);
+    // Later skipped refreshes leave it be.
+    document.dispatchEvent(new Event('visibilitychange'));
+    await controller.idle();
+    expect(photos.sync).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits while the copy itself ran out of storage: recipes come before photos', async () => {
+    const photos = photoStore();
+    localStorage.setItem(OFFLINE_STATE_KEY, JSON.stringify(EMPTY_STATE));
+    reloadOfflineState();
+    const cache = new FakeCache();
+    cache.quota = 0;
+    controller = createOfflineController({
+      fetch: async (url) => new Response(JSON.stringify(LIBRARY[url] ?? {})),
+      openCache: async () => cache.asCache(),
+      units: () => 'metric_weight',
+      now: () => clock,
+      photos,
+    });
+    await controller.idle();
+    expect(getOfflineState().storageFull).toBe(true);
+    expect(photos.sync).not.toHaveBeenCalled();
+  });
+
+  it('is emptied on signing out', async () => {
+    const photos = photoStore();
+    const { controller } = start(EMPTY_STATE, false, photos);
+    await controller.idle();
+    await controller.clear();
+    expect(photos.clear).toHaveBeenCalledTimes(1);
   });
 });
 
