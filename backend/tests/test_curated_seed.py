@@ -246,3 +246,37 @@ def test_applying_never_overwrites_a_value_recorded_since_the_plan(v24):
     curated_seed.apply_fills(v24, plan.fills)
     assert stored_flags(v24, tahini.id)['kitniyot'] is False
     assert stored_flags(v24, tahini.id)['sesame'] is True
+
+
+# ---- "Depends" (#234) ----
+
+
+def test_the_plan_fills_the_curated_depends_and_applying_writes_them(v24):
+    # The cook's own chips, saved before the curated catalogue under its alias: 0026 skips the curated Chocolate chips
+    # whole, and 0036 never touches the cook's entry. Fill-flags matches it by the alias.
+    chips = own(v24, 'Test bittersweet chips', aliases=('chocolate chunks',), flags={'dairy': True})
+    db.migrate(v24)
+    fill = {f.ingredient_id: f for f in curated_seed.plan_fills(v24).fills}[chips.id]
+    assert fill.curated == 'Chocolate chips'
+    # Its dairy is the cook's yes, and saving it filled animal_derived yes: of the curated depends, soy and kitniyot
+    # are unknown, so filled, as depends.
+    assert fill.depends == {'soy', 'kitniyot'}
+    assert (fill.flags['soy'], fill.flags['gluten']) == (False, False) and 'dairy' not in fill.flags
+    curated_seed.apply_fills(v24, [fill])
+    stored = repo.get_ingredient(v24, chips.id)
+    assert stored.depends == {'soy', 'kitniyot'}
+    assert (stored.flags['dairy'], stored.flags['animal_derived'], stored.flags['gluten']) == (True, True, False)
+
+
+def test_mark_depends_changes_only_a_curated_no(v24):
+    db.migrate(v24)
+    edit(v24, DARK_CHOCOLATE, name='Test bittersweet')
+    v24.execute("UPDATE ingredient_flag SET value = 'no' WHERE value = 'depends'")
+    curated_seed.mark_depends(v24)
+    assert repo.get_ingredient(v24, DARK_CHOCOLATE).depends == frozenset()  # renamed: nothing
+    assert repo.get_ingredient(v24, BY_NAME['Chocolate chips'].id).depends == {
+        'animal_derived',
+        'dairy',
+        'soy',
+        'kitniyot',
+    }

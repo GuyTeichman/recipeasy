@@ -7,6 +7,7 @@ Expected values are worked out by hand from the design doc's flag definitions an
 import re
 import shutil
 from collections import Counter
+from dataclasses import replace
 
 import pytest
 
@@ -264,3 +265,57 @@ def test_a_stored_category_finds_its_mapping_by_id_unless_renamed_then_by_name()
     assert implied_flags(vegetables.id, 'Vegetables') == CATEGORY_FLAGS['vegetables']
     assert implied_flags('3c1b8a8e-0000-4000-8000-000000000000', 'VEGETABLES') == CATEGORY_FLAGS['vegetables']
     assert implied_flags(vegetables.id, 'Odds and ends') == {}
+
+
+# ---- "Depends" (#234): the no values that hold only with a suitable product ----
+
+FINING = {'slaughter_byproduct', 'egg', 'dairy', 'animal_derived'}  # isinglass, gelatin, egg white, casein
+STOCK = {'gluten', 'chametz', 'soy', 'kitniyot'}  # wheat, soy and maltodextrin in stock cubes
+CHOCOLATE = {'dairy', 'animal_derived', 'soy', 'kitniyot'}  # milk solids, soy lecithin
+APPROVED = {
+    # The plan's first tier, as the author approved it on #234.
+    'Dark chocolate': CHOCOLATE,
+    'Chocolate chips': CHOCOLATE,
+    'Powdered sugar': {'kitniyot'},  # cornstarch
+    'Baking powder': {'kitniyot'},  # cornstarch
+    'Margarine': {'dairy', 'animal_derived'},  # whey or buttermilk
+    'Tamari': {'gluten', 'chametz'},  # often without wheat
+    'Cheddar': {'slaughter_byproduct'},  # animal rennet
+    'Mozzarella': {'slaughter_byproduct'},
+    'Feta': {'slaughter_byproduct'},
+    'Red wine': FINING,
+    'White wine': FINING,
+    'Beer': {'slaughter_byproduct', 'animal_derived'},  # isinglass
+    # And from the second, white vinegar and stocks; not sugar's bone char.
+    'White vinegar': {'chametz'},  # grain-distilled
+    'Chicken stock': STOCK,
+    'Vegetable stock': STOCK | {'dairy', 'animal_derived'},
+}
+
+
+def test_exactly_the_approved_entries_depend_on_the_product():
+    assert {entry.name: set(entry.depends) for entry in INGREDIENTS if entry.depends} == APPROVED
+    # 4 + 4 + 1 + 1 + 2 + 2 + 3 × 1 + 2 × 4 + 2, then 1 + 4 + 6.
+    assert sum(len(entry.depends) for entry in INGREDIENTS) == 38
+
+
+@pytest.mark.parametrize('entry', [e for e in INGREDIENTS if e.depends], ids=lambda e: e.name)
+def test_a_depends_flag_is_a_no_and_an_animal_one_comes_with_animal_derived(entry):
+    assert all(entry.flags[key] is False for key in entry.depends)
+    assert {key: entry.values[key] for key in entry.depends} == dict.fromkeys(entry.depends, 'depends')
+    if entry.depends & set(ANIMAL):
+        assert 'animal_derived' in entry.depends or entry.flags['animal_derived'] is True
+
+
+def test_values_reads_yes_no_or_depends_per_recorded_flag():
+    chocolate = BY_NAME['Dark chocolate'].values
+    assert (chocolate['dairy'], chocolate['gluten'], chocolate['soy']) == ('depends', 'no', 'depends')
+    assert BY_NAME['Butter'].values['dairy'] == 'yes'
+    assert 'soy' not in BY_NAME['Margarine'].values  # unknown: no value
+
+
+def test_depends_on_a_flag_that_is_not_no_is_refused():
+    with pytest.raises(ValueError, match='dairy'):
+        replace(BY_NAME['Butter'], depends=frozenset({'dairy'}))
+    with pytest.raises(ValueError, match='soy'):
+        replace(BY_NAME['Margarine'], depends=frozenset({'soy'}))

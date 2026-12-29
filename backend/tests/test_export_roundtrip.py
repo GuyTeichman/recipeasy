@@ -101,7 +101,7 @@ def test_the_export_holds_the_library_by_value(source):
         'variants',
         'files',
     ]
-    assert (doc['format'], doc['format_version'], doc['schema_version']) == ('recipeasy-export', 1, 35)
+    assert (doc['format'], doc['format_version'], doc['schema_version']) == ('recipeasy-export', 1, 36)
     assert doc['settings'] == {'kitniyot': 'off', 'kitchen_region': 'eu'}
 
     ingredients = {i['name']: i for i in doc['ingredients']}
@@ -648,3 +648,49 @@ def test_an_alias_written_with_spaces_around_it_imports_without_them(tmp_path):
         )
         assert response.status_code == 201, response.text
         assert ok(client.get(f'/api/recipes/{cake["id"]}'))['aliases'] == ['Wacky cake']
+
+
+# ---- "Depends" (#234) ----
+
+
+def test_a_depends_flag_goes_out_and_comes_back(tmp_path):
+    # The export format stays at version 1: a flag's value may now be "depends" as well as "yes" and "no".
+    with TestClient(create_app(data_dir=tmp_path / 'source')) as client:
+        body = {'name': 'Test carob chips', 'flags': {'dairy': False, 'soy': False, 'gluten': False}}
+        chips = ok(client.post('/api/ingredients', json=body | {'depends': ['soy', 'dairy']}), 201)
+        data = client.get('/api/export').content
+    doc, _ = read_export(data)
+    assert doc['format_version'] == 1
+    exported = {i['id']: i for i in doc['ingredients']}
+    assert exported[chips['id']]['flags'] == {'dairy': 'depends', 'gluten': 'no', 'soy': 'depends'}
+
+    with TestClient(create_app(data_dir=tmp_path / 'target')) as client:
+        response = client.post('/api/export/import', files={'file': ('export.zip', data, 'application/zip')})
+        assert response.status_code == 201, response.text
+        back = ok(client.get(f'/api/ingredients/{chips["id"]}'))
+        assert (back['flags'], back['depends']) == ({'dairy': False, 'soy': False, 'gluten': False}, ['dairy', 'soy'])
+
+
+def test_depends_beside_animal_derived_no_imports_and_an_unknown_value_is_refused(tmp_path):
+    with TestClient(create_app(data_dir=tmp_path / 'source')) as client:
+        chips = ok(client.post('/api/ingredients', json={'name': 'Test carob chips'}), 201)
+        data = client.get('/api/export').content
+
+    def flags_of(values):
+        def change(doc):
+            next(i for i in doc['ingredients'] if i['id'] == chips['id'])['flags'] = values
+
+        return change
+
+    with TestClient(create_app(data_dir=tmp_path / 'target')) as client:
+        archive = rewritten(data, flags_of({'dairy': 'maybe'}))
+        response = client.post('/api/export/import', files={'file': ('export.zip', archive, 'application/zip')})
+        assert response.status_code == 422
+        index = [i['id'] for i in read_export(data)[0]['ingredients']].index(chips['id'])
+        assert f'ingredients.{index}.flags.dairy' in response.text
+        # Depends reads no, so dairy depends beside animal_derived no breaks no save rule.
+        archive = rewritten(data, flags_of({'dairy': 'depends', 'animal_derived': 'no'}))
+        response = client.post('/api/export/import', files={'file': ('export.zip', archive, 'application/zip')})
+        assert response.status_code == 201, response.text
+        back = ok(client.get(f'/api/ingredients/{chips["id"]}'))
+        assert (back['flags'], back['depends']) == ({'dairy': False, 'animal_derived': False}, ['dairy'])

@@ -226,10 +226,10 @@ def _insert_owned_rows(conn: sqlite3.Connection, ingredient: Ingredient) -> None
             for (size, region), w in ingredient.item_weights.items()
         ],
     )
-    # Only recorded values become rows; an unknown flag has no row (rule 7).
+    # Only recorded values become rows; an unknown flag has no row (rule 7). A depends flag reads no (#234).
     conn.executemany(
         'INSERT INTO ingredient_flag (ingredient_id, flag, value) VALUES (?, ?, ?)',
-        [(ingredient.id, key, 'yes' if value else 'no') for key, value in ingredient.flags.items()],
+        [(ingredient.id, key, ingredient.flag_value(key)) for key in ingredient.flags],
     )
 
 
@@ -330,6 +330,7 @@ def _load_ingredients(conn: sqlite3.Connection, where: str, params: tuple[object
             },
             aliases=tuple(a['alias'] for a in aliases.get(row['id'], [])),
             flags={f['flag']: f['value'] == 'yes' for f in flags.get(row['id'], [])},
+            depends=frozenset(f['flag'] for f in flags.get(row['id'], []) if f['value'] == 'depends'),
             leavening=bool(row['leavening']),
             measured_as=row['measured_as'],
             plural_name=row['plural_name'],

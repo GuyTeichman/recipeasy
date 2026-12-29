@@ -73,3 +73,25 @@ def test_it_refuses_a_data_dir_with_no_database(tmp_path, capsys):
     assert ingredients_cli.main(['fill-flags', '--data-dir', str(tmp_path / 'nowhere')]) == 1
     assert 'no Recipeasy database' in capsys.readouterr().err
     assert not (tmp_path / 'nowhere').exists()
+
+
+def test_a_curated_depends_value_is_listed_and_written_as_depends(data_dir, capsys):
+    # #234: the cook's own chips, under a curated alias, get the curated values, depends among them.
+    conn = db.open_database(data_dir)
+    try:
+        repo.delete_ingredient(conn, repo.find_ingredient(conn, 'Chocolate chips').id)
+        repo.create_ingredient(conn, Ingredient(str(uuid.uuid4()), 'Chocolate chunks'))
+    finally:
+        conn.close()
+    assert ingredients_cli.main(['fill-flags', '--data-dir', str(data_dir)]) == 0
+    depends = ('animal_derived', 'dairy', 'soy', 'kitniyot')
+    no = ', '.join(key for key in FLAG_KEYS if key not in depends)
+    assert (
+        f'  Chocolate chunks (as Chocolate chips): no: {no}; depends: {", ".join(depends)}' in capsys.readouterr().out
+    )
+    assert ingredients_cli.main(['fill-flags', '--apply', '--data-dir', str(data_dir)]) == 0
+    conn = db.open_database(data_dir)
+    try:
+        assert repo.find_ingredient(conn, 'Chocolate chunks').depends == set(depends)
+    finally:
+        conn.close()

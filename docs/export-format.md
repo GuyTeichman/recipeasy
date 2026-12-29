@@ -115,7 +115,7 @@ no type tag), none listed twice in a list:
 | `display_as_count` | boolean | Read, never written: what `measured_as` `count` replaced, true being `count` and false `weigh`. Given beside a `measured_as` it disagrees with, the export is refused. |
 | `plural_name` | string \| null | The plural a counted line shows ("loaves of bread"), as stored; at most 200 characters, and not another ingredient's name or alias. Null, or left out (an export from before it), reads the plural by rule. |
 | `aliases` | list of strings | Other names it is looked up by. |
-| `flags` | object | Flag key → `"yes"` or `"no"`. **A flag with no entry is unknown**, never no. Keys: `meat`, `fish`, `shellfish`, `slaughter_byproduct`, `animal_derived`, `dairy`, `egg`, `gluten`, `peanut`, `tree_nut`, `soy`, `sesame`, `alcohol`, `not_kosher`, `not_halal`, `chametz`, `kitniyot`. An animal flag recorded yes makes an unknown `animal_derived` yes on import, as a save does. |
+| `flags` | object | Flag key → `"yes"`, `"no"` or `"depends"`: no, but only with a suitable product, so recipes using it say to check the brand (#234; an export from before it has none, and its curated values are marked on import, below). **A flag with no entry is unknown**, never no. Keys: `meat`, `fish`, `shellfish`, `slaughter_byproduct`, `animal_derived`, `dairy`, `egg`, `gluten`, `peanut`, `tree_nut`, `soy`, `sesame`, `alcohol`, `not_kosher`, `not_halal`, `chametz`, `kitniyot`. An animal flag recorded yes makes an unknown `animal_derived` yes on import, as a save does. |
 | `item_weights` | list | `{size, region, weight_g, source}`: grams per item of a size. `region` null means every region; `"us"` or `"eu"` that region's recipes only. At most one per size and region. No entry: the weight is unknown. |
 | `created_at`, `updated_at` | timestamp | |
 
@@ -248,7 +248,10 @@ with an upgrade step in the same PR. A migration that seeds catalogue data or ta
 export's catalogue and tags replace the target's, which would otherwise lose the seed). The starter tags are two:
 an export from before schema 29 imports with its own tags as they were, plus every starter tag whose name it does
 not use, linked only to other starter tags; one from before schema 33 gets 0033's second batch the same way, its
-links to a first-batch tag made only while that tag is as seeded and the hierarchy's caps allow. `backend/tests/fixtures/export/`
+links to a first-batch tag made only while that tag is as seeded and the hierarchy's caps allow. One from before schema
+36 gets 0036's step (#234): its curated ingredients' *no* values that depend on the product become `"depends"`, on an
+entry still under its seeded id and name; `"depends"` itself was an optional value added, so the format stays at
+version 1 (an older Recipeasy refuses an export holding it, naming the flag). `backend/tests/fixtures/export/`
 holds one frozen export per format version, made from invented recipes and never edited; every build imports each
 and checks explicit values, so forgetting fails CI. A new format version adds its own fixture.
 

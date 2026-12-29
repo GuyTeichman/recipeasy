@@ -13,7 +13,8 @@ unreadable variant) keeps one with its title only (`unresolvable`). Either way i
 and its derived tags are hidden, never guessed.
 
 Each row whose derived tags show also stores them (#35): every derived tag's value and its kosher label,
-computed with the kitniyot setting as stored. A row whose derived tags are hidden stores none, so search
+computed with the kitniyot setting as stored, and what each yes (and the label) holds for only with a suitable product:
+its check list (#234). A row whose derived tags are hidden stores none, so search
 can never fall back to the base's.
 
 `BUILD_VERSION` names what the rows hold. Bump it whenever the rules or the stored columns change: at
@@ -23,12 +24,12 @@ existing database are first filled.
 
 import json
 import sqlite3
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 
 from recipeasy import db
 from recipeasy.domain.catalogue import Tag
-from recipeasy.domain.derived_tags import FLAG_KEYS, TAG_KEYS, DerivedTags, KosherLabel, TagValue
+from recipeasy.domain.derived_tags import FLAG_KEYS, TAG_KEYS, CheckedIngredient, DerivedTags, KosherLabel, TagValue
 from recipeasy.domain.errors import UnreadableError
 from recipeasy.domain.names import name_key
 from recipeasy.domain.patch import patch_refs
@@ -48,6 +49,7 @@ __all__ = [
     'rebuild',
     'rebuild_all',
     'stored_build_version',
+    'stored_checks',
     'stored_derived_tags',
     'unrecorded_flags',
     'variant_entries',
@@ -56,9 +58,12 @@ __all__ = [
 # 2: derived diet and allergen tags (#35); 3: full-text search text (#36); 4: contents_complete for exclusions (#132);
 # 5: recipe aliases in the search text (#268); 6: the names of the sub-recipe variants used in it (#447);
 # 7: a variant's own description and notes (patch format v2, #287); 8: a variant's own yields, and the lines
-# choosing it read against them (#287)
-BUILD_VERSION = 8
+# choosing it read against them (#287); 9: the check lists of flags that depend on the product (#234)
+BUILD_VERSION = 9
 """The build of the resolved rows this code writes; a stored one that differs is rebuilt at start-up."""
+
+KOSHER_LABEL_CHECK = 'kosher_label'
+"""The `tag` of a check row that belongs to the kosher label rather than to a derived tag."""
 
 
 def rebuild_all(conn: sqlite3.Connection) -> int:
@@ -118,7 +123,27 @@ def derived_tags(conn: sqlite3.Connection, recipe_id: str, variant_id: str | Non
     stored = conn.execute(
         'SELECT tag, value, optional_only FROM resolved_derived_tag WHERE resolved_id = ?', (row['id'],)
     ).fetchall()
-    return stored_derived_tags(row['kosher_label'], stored)
+    return stored_derived_tags(row['kosher_label'], stored, stored_checks(conn, [row['id']]).get(row['id'], {}))
+
+
+def stored_checks(
+    conn: sqlite3.Connection, resolved_ids: Collection[int]
+) -> dict[int, dict[str, tuple[CheckedIngredient, ...]]]:
+    """The stored check lists (#234) of these resolved rows: by row, then tag key (or 'kosher_label'), in order."""
+    rows = conn.execute(
+        'SELECT c.resolved_id, c.tag, c.ingredient_id, i.name, c.flags, ri.optional '
+        'FROM resolved_derived_tag_check c JOIN ingredient i ON i.id = c.ingredient_id '
+        'JOIN resolved_ingredient ri ON ri.resolved_id = c.resolved_id AND ri.ingredient_id = c.ingredient_id '
+        'WHERE c.resolved_id IN (SELECT value FROM json_each(?)) ORDER BY c.resolved_id, c.tag, c.position',
+        (json.dumps(sorted(resolved_ids)),),
+    )
+    checks: dict[int, dict[str, list[CheckedIngredient]]] = {}
+    for row in rows:
+        found = CheckedIngredient(
+            row['ingredient_id'], row['name'], tuple(json.loads(row['flags'])), bool(row['optional'])
+        )
+        checks.setdefault(row['resolved_id'], {}).setdefault(row['tag'], []).append(found)
+    return {resolved_id: {tag: tuple(found) for tag, found in by_tag.items()} for resolved_id, by_tag in checks.items()}
 
 
 @dataclass(frozen=True)
@@ -151,11 +176,24 @@ def unrecorded_flags(conn: sqlite3.Connection, recipe_id: str, variant_id: str |
     )
 
 
-def stored_derived_tags(kosher_label: KosherLabel, stored: Iterable[sqlite3.Row]) -> DerivedTags:
-    """Derived tags from a row's kosher label and its `resolved_derived_tag` rows (tag, value, optional_only)."""
-    values = {found['tag']: TagValue(found['value'], bool(found['optional_only'])) for found in stored}
+def stored_derived_tags(
+    kosher_label: KosherLabel,
+    stored: Iterable[sqlite3.Row],
+    checks: Mapping[str, tuple[CheckedIngredient, ...]] | None = None,
+) -> DerivedTags:
+    """Derived tags from a row's kosher label, its `resolved_derived_tag` rows (tag, value, optional_only) and its
+    check lists by tag (`stored_checks`)."""
+    checks = checks or {}
+    values = {
+        found['tag']: TagValue(found['value'], bool(found['optional_only']), checks.get(found['tag'], ()))
+        for found in stored
+    }
     # In the definitions' order; a tag with no stored row (one added since the build) reads unknown.
-    return DerivedTags({key: values.get(key, TagValue('unknown')) for key in TAG_KEYS}, kosher_label)
+    return DerivedTags(
+        {key: values.get(key, TagValue('unknown')) for key in TAG_KEYS},
+        kosher_label,
+        checks.get(KOSHER_LABEL_CHECK, ()),
+    )
 
 
 @dataclass(frozen=True)
@@ -377,3 +415,16 @@ def _insert(conn: sqlite3.Connection, row: ResolvedRow) -> None:
             'INSERT INTO resolved_derived_tag (resolved_id, tag, value, optional_only) VALUES (?, ?, ?, ?)',
             [(resolved_id, key, found.value, int(found.optional_only)) for key, found in row.derived.tags.items()],
         )
+        checks = [(key, found.check) for key, found in row.derived.tags.items()]
+        checks.append((KOSHER_LABEL_CHECK, row.derived.kosher_label_check))
+        check_rows = [
+            (resolved_id, key, found.ingredient_id, position, json.dumps(found.flags))
+            for key, checked in checks
+            for position, found in enumerate(checked)
+        ]
+        if check_rows:  # most rows have none
+            conn.executemany(
+                'INSERT INTO resolved_derived_tag_check (resolved_id, tag, ingredient_id, position, flags) '
+                'VALUES (?, ?, ?, ?, ?)',
+                check_rows,
+            )

@@ -14,6 +14,7 @@ from recipeasy.domain.derived_tags import (
     FLAG_KEYS,
     IMPLIES,
     TAG_KEYS,
+    CheckedIngredient,
     DerivedTags,
     FlaggedIngredient,
     TagValue,
@@ -425,3 +426,142 @@ def test_an_optional_only_no_hides_nothing():
     tags = derive([clean(), clean('animal_derived', optional=True)], kitniyot=True)
     assert tags.tags['vegan'] == TagValue('no', optional_only=True)
     assert tags.implied == BY_VEGETARIAN | {'kosher'}
+
+
+# ---- "Depends" (#234): no with a suitable product, and the check list naming it ----
+
+
+def depending(ingredient_id: str, name: str, *depends: str, yes: tuple[str, ...] = (), optional: bool = False):
+    """An ingredient with every flag recorded: `yes` yes, the rest no, the `depends` ones no only with a suitable
+    product of it (they read no, and are named on the check list)."""
+    flags = {key: key in yes for key in FLAG_KEYS}
+    return FlaggedIngredient(
+        flags, optional=optional, ingredient_id=ingredient_id, name=name, depends=frozenset(depends)
+    )
+
+
+DARK = ('dc', 'Dark chocolate', 'dairy', 'animal_derived', 'soy', 'kitniyot')
+CHECK_DC_DAIRY = CheckedIngredient('dc', 'Dark chocolate', ('dairy',))
+
+
+def test_depends_reads_as_no_for_every_tag_and_the_label():
+    # Dark chocolate whose milk and soy depend on the brand, wheat flour and olive oil: worked out with plain no.
+    mixed = [depending(*DARK), clean('gluten', 'chametz'), clean()]
+    plain = [clean(), clean('gluten', 'chametz'), clean()]
+    for kitniyot in (True, False):
+        with_depends = derive(mixed, kitniyot=kitniyot)
+        without = derive(plain, kitniyot=kitniyot)
+        assert values(with_depends) == values(without)
+        assert with_depends.kosher_label == without.kosher_label == 'parve'
+
+
+def test_a_yes_tag_names_the_ingredients_it_needs_a_suitable_product_of():
+    derived = derive([depending(*DARK), clean('gluten', 'chametz'), clean()], kitniyot=True)
+    tags = derived.tags
+    assert tags['dairy_free'] == TagValue('yes', check=(CHECK_DC_DAIRY,))
+    assert tags['soy_free'] == TagValue('yes', check=(CheckedIngredient('dc', 'Dark chocolate', ('soy',)),))
+    # Vegan reads both of its animal flags that depend, in the flags' order.
+    assert tags['vegan'] == TagValue(
+        'yes', check=(CheckedIngredient('dc', 'Dark chocolate', ('animal_derived', 'dairy')),)
+    )
+    # Vegetarian reads none of them; the flour makes gluten free and Passover no, and a no names no check.
+    assert tags['vegetarian'] == TagValue('yes')
+    assert tags['gluten_free'] == TagValue('no')
+    assert tags['kosher_for_passover'] == TagValue('no')
+    # Kosher reads dairy, but milk in the chocolate fails it only beside meat: nothing to check here.
+    assert tags['kosher'] == TagValue('yes')
+    # Parve needs dairy no everywhere: milk in the chocolate would make it dairy.
+    assert derived.kosher_label == 'parve'
+    assert derived.kosher_label_check == (CHECK_DC_DAIRY,)
+
+
+def test_a_tag_a_recorded_fact_already_rules_out_has_no_check():
+    derived = derive([depending(*DARK), clean('dairy', 'animal_derived')], kitniyot=True)  # with butter
+    assert derived.tags['dairy_free'] == TagValue('no')
+    assert derived.tags['vegan'] == TagValue('no')
+    assert derived.tags['soy_free'] == TagValue('yes', check=(CheckedIngredient('dc', 'Dark chocolate', ('soy',)),))
+    # Dairy: no ingredient's meat depends on the product.
+    assert (derived.kosher_label, derived.kosher_label_check) == ('dairy', ())
+
+
+def test_an_unknown_tag_has_no_check():
+    derived = derive([depending(*DARK), partly()], kitniyot=True)  # an ingredient nobody classified
+    assert derived.tags['dairy_free'] == TagValue('unknown')
+    assert (derived.kosher_label, derived.kosher_label_check) == ('unknown', ())
+
+
+def test_an_optional_ingredient_is_checked_and_marked_optional():
+    margarine = depending('m', 'Margarine', 'dairy', 'animal_derived', optional=True)
+    derived = derive([clean(), margarine], kitniyot=True)
+    check = (CheckedIngredient('m', 'Margarine', ('dairy',), optional=True),)
+    assert derived.tags['dairy_free'] == TagValue('yes', check=check)
+
+
+def test_each_ingredient_is_named_once_in_first_use_order():
+    vinegar = depending('v', 'White vinegar', 'chametz')
+    chips = depending('cc', 'Chocolate chips', 'dairy', 'animal_derived', 'soy', 'kitniyot')
+    derived = derive([depending(*DARK), clean(), chips, vinegar], kitniyot=True)
+    assert [found.ingredient_id for found in derived.tags['dairy_free'].check] == ['dc', 'cc']
+    assert derived.tags['kosher_for_passover'].check == (
+        CheckedIngredient('dc', 'Dark chocolate', ('kitniyot',)),
+        CheckedIngredient('cc', 'Chocolate chips', ('kitniyot',)),
+        CheckedIngredient('v', 'White vinegar', ('chametz',)),
+    )
+
+
+def test_kitniyot_is_checked_for_passover_only_while_the_setting_is_on():
+    sugar = depending('ps', 'Powdered sugar', 'kitniyot')
+    on = derive([sugar], kitniyot=True)
+    assert on.tags['kosher_for_passover'] == TagValue(
+        'yes', check=(CheckedIngredient('ps', 'Powdered sugar', ('kitniyot',)),)
+    )
+    off = derive([sugar], kitniyot=False)
+    assert off.tags['kosher_for_passover'] == TagValue('yes')
+    assert on.tags['halal'] == off.tags['halal'] == TagValue('yes')
+
+
+def test_beside_meat_milk_in_the_chocolate_is_checked_for_kosher_and_the_meat_label():
+    derived = derive([depending(*DARK), clean('meat', 'animal_derived')], kitniyot=True)
+    assert derived.tags['kosher'] == TagValue('yes', check=(CHECK_DC_DAIRY,))
+    assert (derived.kosher_label, derived.kosher_label_check) == ('meat', (CHECK_DC_DAIRY,))
+
+
+def test_flags_that_fail_a_tag_only_together_are_named_together():
+    # Invented: a stock whose meat and milk both depend on the brand. Either alone keeps it kosher; both do not.
+    stock = depending('s', 'Test stock', 'meat', 'dairy', 'animal_derived')
+    assert derive([stock], kitniyot=True).tags['kosher'] == TagValue(
+        'yes', check=(CheckedIngredient('s', 'Test stock', ('meat', 'dairy')),)
+    )
+
+
+def test_two_ingredients_whose_depends_fail_kosher_only_together_are_both_named():
+    # Invented: a stock whose meat depends on the brand, a sauce whose fish does. Either alone keeps it kosher; meat
+    # with fish does not, so the yes rests on both products.
+    stock = depending('s', 'Test stock', 'meat', 'animal_derived')
+    sauce = depending('f', 'Test sauce', 'fish', 'animal_derived')
+    assert derive([stock, sauce], kitniyot=True).tags['kosher'] == TagValue(
+        'yes', check=(CheckedIngredient('s', 'Test stock', ('meat',)), CheckedIngredient('f', 'Test sauce', ('fish',)))
+    )
+
+
+def test_meat_in_one_ingredient_and_milk_in_another_are_both_named_for_kosher():
+    stock = depending('s', 'Test stock', 'meat', 'animal_derived')
+    derived = derive([stock, depending(*DARK)], kitniyot=True)
+    assert derived.tags['kosher'] == TagValue(
+        'yes', check=(CheckedIngredient('s', 'Test stock', ('meat',)), CHECK_DC_DAIRY)
+    )
+    # Kosher for Passover reads the same pairs, and the chocolate's kitniyot alone.
+    assert derived.tags['kosher_for_passover'] == TagValue(
+        'yes',
+        check=(
+            CheckedIngredient('s', 'Test stock', ('meat',)),
+            CheckedIngredient('dc', 'Dark chocolate', ('dairy', 'kitniyot')),
+        ),
+    )
+
+
+def test_only_the_ingredient_that_matters_is_named_for_kosher():
+    # Chicken is meat for certain; the chocolate's milk would break kosher beside it, the vinegar's grain would not.
+    vinegar = depending('v', 'White vinegar', 'chametz')
+    derived = derive([clean('meat', 'animal_derived'), depending(*DARK), vinegar], kitniyot=True)
+    assert derived.tags['kosher'] == TagValue('yes', check=(CHECK_DC_DAIRY,))

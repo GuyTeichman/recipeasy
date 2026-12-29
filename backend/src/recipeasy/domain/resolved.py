@@ -80,7 +80,7 @@ def resolved_row(
     complete = _contents_known(tree)
     derived = None
     if not tree.derived_tags_hidden:
-        flagged = [FlaggedIngredient(_flags(ingredient, found.ingredient_id), found.optional) for found in ingredients]
+        flagged = [_flagged(ingredient, found) for found in ingredients]
         derived = derive(flagged, kitniyot=kitniyot, complete=complete)
     return ResolvedRow(
         recipe_id=recipe.id,
@@ -140,9 +140,14 @@ def _search_text(
     )
 
 
-def _flags(ingredient: Callable[[str], Ingredient | None], ingredient_id: str) -> dict[str, bool]:
-    found = ingredient(ingredient_id)
-    return {} if found is None else dict(found.flags)  # an ingredient not found: every flag unknown
+def _flagged(ingredient: Callable[[str], Ingredient | None], used: 'ResolvedIngredient') -> FlaggedIngredient:
+    """A flattened ingredient as `derive` reads it: its flags, those that depend on the product (#234), its name."""
+    found = ingredient(used.ingredient_id)
+    if found is None:  # an ingredient not found: every flag unknown
+        return FlaggedIngredient({}, used.optional, ingredient_id=used.ingredient_id)
+    return FlaggedIngredient(
+        dict(found.flags), used.optional, ingredient_id=found.id, name=found.name, depends=found.depends
+    )
 
 
 def _contents_known(tree: ResolvedTree) -> bool:

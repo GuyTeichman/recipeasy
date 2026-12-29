@@ -56,7 +56,7 @@ def test_create_ingredient_returns_it_with_a_new_id(client):
     created = response.json()
     assert str(uuid.UUID(created['id'])) == created['id']  # a lowercase uuid
     # display_as_count, which 'count' replaced (#169), is still given for an older client.
-    assert created == {'id': created['id'], **body, 'display_as_count': True}
+    assert created == {'id': created['id'], **body, 'depends': [], 'display_as_count': True}
     assert client.get(f'/api/ingredients/{created["id"]}').json() == created
 
 
@@ -73,6 +73,7 @@ def test_minimal_ingredient_defaults_to_unknown(client):
         'item_weights': {},
         'regional_item_weights': {},
         'flags': {},
+        'depends': [],
         'leavening': False,
         'measured_as': 'weigh',  # weighed unless said otherwise
         'display_as_count': False,
@@ -108,6 +109,7 @@ FULL_PUT = {
     'item_weights': {},
     'regional_item_weights': {},
     'flags': {},
+    'depends': [],
     'leavening': False,
     'measured_as': 'weigh',
     'display_as_count': False,
@@ -130,6 +132,7 @@ def test_update_replaces_the_ingredient_with_the_full_body(client):
         'item_weights': {'l': {'weight_g': 1.0, 'source': 'invented'}},
         'regional_item_weights': {'us': {'m': {'weight_g': 0.9, 'source': 'invented US'}}},
         'flags': {},
+        'depends': [],
         'leavening': True,
         'measured_as': 'count',
         'display_as_count': True,
@@ -506,8 +509,43 @@ def test_put_bodies_require_every_field_and_post_bodies_only_the_name(client):
     put = _body_schema(spec, '/api/ingredients/{ingredient_id}', 'put')
     assert set(put['properties']) == ingredient_fields
     # One of measured_as and the older display_as_count is required, which a schema cannot say: checked on save.
-    assert set(put['required']) == ingredient_fields - {'measured_as', 'display_as_count'}
+    # Depends (#234) is not required, so a client from before it still saves: what it leaves out is a plain no.
+    assert set(put['required']) == ingredient_fields - {'measured_as', 'display_as_count', 'depends'}
     assert _body_schema(spec, '/api/ingredients', 'post')['required'] == ['name']
     category_put = _body_schema(spec, '/api/ingredient-categories/{category_id}', 'put')
     assert set(category_put['required']) == {'name', 'parent_id'}
     assert _body_schema(spec, '/api/ingredient-categories', 'post')['required'] == ['name']
+
+
+# ---- "Depends" (#234) ----
+
+
+def test_an_ingredient_records_depends_beside_its_flags(client):
+    created = post_ingredient(
+        client, name='Test dark chocolate', flags={'dairy': False, 'soy': False}, depends=['dairy']
+    )
+    assert (created['flags'], created['depends']) == ({'dairy': False, 'soy': False}, ['dairy'])
+    assert client.get(f'/api/ingredients/{created["id"]}').json()['depends'] == ['dairy']
+    # A PUT from a client that does not send it records a plain no: the reminder goes, no tag changes.
+    body = {key: value for key, value in created.items() if key not in ('id', 'depends')}
+    response = client.put(f'/api/ingredients/{created["id"]}', json=body)
+    assert response.status_code == 200, response.text
+    assert (response.json()['flags'], response.json()['depends']) == ({'dairy': False, 'soy': False}, [])
+
+
+def test_an_ingredient_with_none_lists_no_depends(client):
+    assert post_ingredient(client, name='Test plain flour', flags={'gluten': True})['depends'] == []
+
+
+@pytest.mark.parametrize('flags', [{'dairy': True, 'soy': False}, {'soy': False}], ids=['yes', 'unknown'])
+def test_depends_on_a_flag_not_recorded_no_is_refused(client, flags):
+    response = client.post('/api/ingredients', json={'name': 'Test chips', 'flags': flags, 'depends': ['soy', 'dairy']})
+    assert response.status_code == 422
+    assert response.json()['detail'][0]['loc'] == ['body', 'depends', 1]
+
+
+def test_depends_listed_twice_is_refused(client):
+    body = {'name': 'Test chips', 'flags': {'dairy': False}, 'depends': ['dairy', 'dairy']}
+    response = client.post('/api/ingredients', json=body)
+    assert response.status_code == 422
+    assert response.json()['detail'][0]['loc'] == ['body', 'depends', 1]

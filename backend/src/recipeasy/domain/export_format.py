@@ -161,7 +161,8 @@ class IngredientDoc(_Model):
     # The plural a counted line shows (#124); null, or left out by an export from before it: read by rule.
     plural_name: Annotated[Name, Field(max_length=MAX_PLURAL)] | None = None
     aliases: list[Name] = Field(default_factory=list)
-    flags: dict[str, Literal['yes', 'no']] = Field(default_factory=dict)  # no entry = unknown
+    # No entry = unknown. 'depends' (#234): no with a suitable product only; an export from before it has none.
+    flags: dict[str, Literal['yes', 'no', 'depends']] = Field(default_factory=dict)
     item_weights: list[ItemWeightDoc] = Field(default_factory=list[ItemWeightDoc])
     created_at: Timestamp
     updated_at: Timestamp

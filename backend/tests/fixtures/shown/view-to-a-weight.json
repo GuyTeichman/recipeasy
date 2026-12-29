@@ -23,24 +23,24 @@
   "tags": [],
   "derived_tags": {
     "tags": [
-      {"key": "vegetarian", "value": "unknown", "optional_only": false, "implied": false},
-      {"key": "pescatarian", "value": "unknown", "optional_only": false, "implied": false},
-      {"key": "vegan", "value": "no", "optional_only": false, "implied": false},
-      {"key": "gluten_free", "value": "no", "optional_only": false, "implied": false},
-      {"key": "dairy_free", "value": "unknown", "optional_only": false, "implied": false},
-      {"key": "egg_free", "value": "no", "optional_only": false, "implied": false},
-      {"key": "peanut_free", "value": "unknown", "optional_only": false, "implied": false},
-      {"key": "tree_nut_free", "value": "unknown", "optional_only": false, "implied": false},
-      {"key": "soy_free", "value": "unknown", "optional_only": false, "implied": false},
-      {"key": "sesame_free", "value": "unknown", "optional_only": false, "implied": false},
-      {"key": "fish_free", "value": "unknown", "optional_only": false, "implied": false},
-      {"key": "shellfish_free", "value": "unknown", "optional_only": false, "implied": false},
-      {"key": "alcohol_free", "value": "unknown", "optional_only": false, "implied": false},
-      {"key": "kosher", "value": "unknown", "optional_only": false, "implied": false},
-      {"key": "kosher_for_passover", "value": "unknown", "optional_only": false, "implied": false},
-      {"key": "halal", "value": "unknown", "optional_only": false, "implied": false}
+      {"key": "vegetarian", "value": "unknown", "optional_only": false, "implied": false, "check": []},
+      {"key": "pescatarian", "value": "unknown", "optional_only": false, "implied": false, "check": []},
+      {"key": "vegan", "value": "no", "optional_only": false, "implied": false, "check": []},
+      {"key": "gluten_free", "value": "no", "optional_only": false, "implied": false, "check": []},
+      {"key": "dairy_free", "value": "unknown", "optional_only": false, "implied": false, "check": []},
+      {"key": "egg_free", "value": "no", "optional_only": false, "implied": false, "check": []},
+      {"key": "peanut_free", "value": "unknown", "optional_only": false, "implied": false, "check": []},
+      {"key": "tree_nut_free", "value": "unknown", "optional_only": false, "implied": false, "check": []},
+      {"key": "soy_free", "value": "unknown", "optional_only": false, "implied": false, "check": []},
+      {"key": "sesame_free", "value": "unknown", "optional_only": false, "implied": false, "check": []},
+      {"key": "fish_free", "value": "unknown", "optional_only": false, "implied": false, "check": []},
+      {"key": "shellfish_free", "value": "unknown", "optional_only": false, "implied": false, "check": []},
+      {"key": "alcohol_free", "value": "unknown", "optional_only": false, "implied": false, "check": []},
+      {"key": "kosher", "value": "unknown", "optional_only": false, "implied": false, "check": []},
+      {"key": "kosher_for_passover", "value": "unknown", "optional_only": false, "implied": false, "check": []},
+      {"key": "halal", "value": "unknown", "optional_only": false, "implied": false, "check": []}
     ],
-    "kosher_label": "unknown"
+    "kosher_label": "unknown", "kosher_label_check": []
   },
   "unrecorded_flags": [
     {

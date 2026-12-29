@@ -5,7 +5,14 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from recipeasy.api.auth import Owner, Reader
 from recipeasy.api.deps import Connection
-from recipeasy.domain.derived_tags import FLAG_KEYS, DerivedTags, KosherLabel, Value, tag_definitions
+from recipeasy.domain.derived_tags import (
+    FLAG_KEYS,
+    CheckedIngredient,
+    DerivedTags,
+    KosherLabel,
+    Value,
+    tag_definitions,
+)
 from recipeasy.repositories import settings
 
 router = APIRouter(prefix='/api', tags=['derived tags'])
@@ -13,9 +20,24 @@ router = APIRouter(prefix='/api', tags=['derived tags'])
 DISCLAIMER = (
     'Diet and allergen tags are worked out from how each ingredient is classified, and show what the recipe can be '
     'with suitable products: check that the brands you buy are, including traces and cross-contamination. A tag '
-    'reads "unknown" until every ingredient it depends on is classified.'
+    'reads "unknown" until every ingredient it depends on is classified. Where a tag says to check an ingredient, it '
+    'holds only with a suitable product of it.'
 )
 SOURCING_NOTE = 'Assumes suitably sourced ingredients.'
+
+
+class CheckedIngredientOut(BaseModel):
+    """An ingredient a yes tag (or the kosher label) holds for only with a suitable product: check its brand (#234)."""
+
+    ingredient_id: str
+    name: str
+    flags: list[str] = Field(description="Its flags recorded 'Depends' that would change the tag, in the guide's order")
+    optional: bool = Field(description='Used only on optional lines')
+
+    @classmethod
+    def from_domain(cls, found: CheckedIngredient) -> 'CheckedIngredientOut':
+        """Describe a checked ingredient."""
+        return cls(ingredient_id=found.ingredient_id, name=found.name, flags=list(found.flags), optional=found.optional)
 
 
 class DerivedTagOut(BaseModel):
@@ -28,6 +50,12 @@ class DerivedTagOut(BaseModel):
         description='A stricter tag that implies this one reads yes (vegan, for vegetarian), so a list of the '
         "recipe's tags leaves this one out. Its value holds all the same"
     )
+    # A default, so a client's stored copy from before #234 (and its tests) still reads as this shape.
+    check: list[CheckedIngredientOut] = Field(
+        default_factory=list[CheckedIngredientOut],
+        description='For a yes: the ingredients it holds for only with a suitable product, each once, in order of '
+        'first use, sub-recipes included (#234). Empty for no and unknown',
+    )
 
 
 class DerivedTagsOut(BaseModel):
@@ -35,6 +63,11 @@ class DerivedTagsOut(BaseModel):
 
     tags: list[DerivedTagOut]
     kosher_label: KosherLabel = Field(description='Meat, dairy, parve, meat and dairy, or unknown')
+    kosher_label_check: list[CheckedIngredientOut] = Field(
+        default_factory=list[CheckedIngredientOut],
+        description='The ingredients the label holds for only with a suitable product (#234): for parve, those whose '
+        'meat or dairy depends on the product',
+    )
 
     @classmethod
     def from_domain(cls, derived: DerivedTags | None) -> 'DerivedTagsOut | None':
@@ -43,10 +76,20 @@ class DerivedTagsOut(BaseModel):
             return None
         implied = derived.implied
         tags = [
-            DerivedTagOut(key=key, value=found.value, optional_only=found.optional_only, implied=key in implied)
+            DerivedTagOut(
+                key=key,
+                value=found.value,
+                optional_only=found.optional_only,
+                implied=key in implied,
+                check=[CheckedIngredientOut.from_domain(checked) for checked in found.check],
+            )
             for key, found in derived.tags.items()
         ]
-        return cls(tags=tags, kosher_label=derived.kosher_label)
+        return cls(
+            tags=tags,
+            kosher_label=derived.kosher_label,
+            kosher_label_check=[CheckedIngredientOut.from_domain(checked) for checked in derived.kosher_label_check],
+        )
 
 
 class DerivedTagDefinitionOut(BaseModel):

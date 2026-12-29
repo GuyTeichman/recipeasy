@@ -66,3 +66,26 @@ def test_a_category_implies_flags_only_through_the_form_never_on_save(client):
     # A category of the cook's own implies nothing.
     mine = post(client, '/api/ingredient-categories', {'name': 'Test odds and ends'})
     assert mine['implied_flags'] == {}
+
+
+def test_the_catalogues_dark_chocolate_reads_dairy_free_with_a_check(client):
+    # #234: a fresh install's dark chocolate records its milk, soy and kitniyot as depending on the product. Bark of
+    # dark chocolate and salt (every flag no) is dairy free and vegan, naming the chocolate to check.
+    lines = [
+        {'ingredient_id': catalogue_id(client, 'dark chocolate'), 'quantity': 200, 'unit': 'g'},
+        {'ingredient_id': catalogue_id(client, 'salt'), 'quantity': 1, 'unit': 'g'},
+    ]
+    recipe = post(client, '/api/recipes', {'title': 'Invented chocolate bark', 'lines': lines})
+    derived = get(client, f'/api/recipes/{recipe["id"]}/view')['derived_tags']
+    checks = {tag['key']: [(c['name'], c['flags']) for c in tag['check']] for tag in derived['tags'] if tag['check']}
+    assert checks == {
+        'vegan': [('Dark chocolate', ['animal_derived', 'dairy'])],
+        'dairy_free': [('Dark chocolate', ['dairy'])],
+        'soy_free': [('Dark chocolate', ['soy'])],
+        'kosher_for_passover': [('Dark chocolate', ['kitniyot'])],  # the kitniyot setting is on in a fresh install
+    }
+    assert tags_of(derived)['dairy_free'] == 'yes'
+    assert (derived['kosher_label'], [c['name'] for c in derived['kosher_label_check']]) == (
+        'parve',
+        ['Dark chocolate'],
+    )

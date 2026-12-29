@@ -40,7 +40,7 @@ from recipeasy.domain.resolved import Problem
 from recipeasy.domain.search import COLUMN_WEIGHTS, match_expression, matched_alias, normalise, terms
 from recipeasy.domain.spelling import suggestions
 from recipeasy.repositories.recipes import aliases_of
-from recipeasy.repositories.resolved import stored_derived_tags
+from recipeasy.repositories.resolved import stored_checks, stored_derived_tags
 
 __all__ = ['Filters', 'SearchHit', 'rebuild_index', 'search', 'suggestion']
 
@@ -174,6 +174,7 @@ def search(conn: sqlite3.Connection, query: str, filters: Filters = Filters()) -
             (ids,),
         ):
             derived_rows.setdefault(found['resolved_id'], []).append(found)
+        checks = stored_checks(conn, [row['id'] for row in rows])
         aliases = aliases_of(conn, {row['recipe_id'] for row in rows}) if expression is not None else {}
     # bm25 is lower for a better match; ties (and an unranked listing) fall back to the title order.
     rows.sort(
@@ -200,7 +201,7 @@ def search(conn: sqlite3.Connection, query: str, filters: Filters = Filters()) -
             # The kosher label is stored exactly when derived tags show; none means hidden.
             derived=None
             if row['kosher_label'] is None
-            else stored_derived_tags(row['kosher_label'], derived_rows.get(row['id'], ())),
+            else stored_derived_tags(row['kosher_label'], derived_rows.get(row['id'], ()), checks.get(row['id'])),
             matched_alias=matched_alias(query, (row['title'], row['variant_name']), aliases.get(row['recipe_id'], ())),
         )
         for row in rows

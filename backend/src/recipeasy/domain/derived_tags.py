@@ -10,12 +10,16 @@ flags recorded *yes* anywhere in the recipe. Its value is:
   recipe's contents are fully known (``complete``: a sub-recipe with no lines has unknown contents).
 - **unknown** otherwise, including a recipe with no ingredients. Never a guess (AGENTS.md rule 7).
 
+A flag recorded *depends* (#234) is *no* with a suitable product only: it counts as *no* for every tag and the kosher
+label, and a tag that reads *yes* lists, as its ``check``, each ingredient whose suitable product it rests on: one
+whose *depends* flags it reads would fail it if they were *yes*. A *no* or *unknown* tag lists none.
+
 Pure: no database, no web framework. The caller flattens the resolved tree into ingredients
 (``domain.resolved``) and passes the kitniyot setting.
 """
 
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Literal
 
@@ -23,6 +27,7 @@ __all__ = [
     'FLAG_KEYS',
     'IMPLIES',
     'TAG_KEYS',
+    'CheckedIngredient',
     'DerivedTags',
     'FlaggedIngredient',
     'KosherLabel',
@@ -79,26 +84,50 @@ _KOSHER = ('meat', 'fish', 'shellfish', 'dairy', 'not_kosher')
 
 @dataclass(frozen=True)
 class FlaggedIngredient:
-    """One ingredient of a resolved recipe: its recorded flags (a missing key is unknown), and whether optional."""
+    """One ingredient of a resolved recipe: its recorded flags (a missing key is unknown), and whether optional.
+
+    `depends` are the flags recorded no only with a suitable product (#234); each also reads False in `flags`.
+    """
 
     flags: Mapping[str, bool]
+    optional: bool = False
+    ingredient_id: str = ''
+    name: str = ''
+    depends: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True)
+class CheckedIngredient:
+    """An ingredient a yes tag (or the kosher label) holds only with a suitable product of, and the flags to check."""
+
+    ingredient_id: str
+    name: str
+    flags: tuple[str, ...]  # its depends flags the tag reads, in ``FLAG_KEYS`` order
     optional: bool = False
 
 
 @dataclass(frozen=True)
 class TagValue:
-    """A derived tag's value; ``optional_only`` when it is no only because of optional ingredients."""
+    """A derived tag's value; ``optional_only`` when it is no only because of optional ingredients.
+
+    ``check``: for a yes, the ingredients it holds for only with a suitable product, in order of first use (#234).
+    """
 
     value: Value
     optional_only: bool = False
+    check: tuple[CheckedIngredient, ...] = ()
 
 
 @dataclass(frozen=True)
 class DerivedTags:
-    """Every derived tag of one resolved recipe, in ``TAG_KEYS`` order, and its meat/dairy/parve label."""
+    """Every derived tag of one resolved recipe, in ``TAG_KEYS`` order, and its meat/dairy/parve label.
+
+    ``kosher_label_check``: the ingredients the label holds for only with a suitable product (#234).
+    """
 
     tags: Mapping[str, TagValue]
     kosher_label: KosherLabel
+    kosher_label_check: tuple[CheckedIngredient, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, 'tags', MappingProxyType(dict(self.tags)))
@@ -204,10 +233,53 @@ def derive(ingredients: Sequence[FlaggedIngredient], *, kitniyot: bool, complete
         if rule.fails(yes_anywhere):
             tags[rule.definition.key] = TagValue('no', optional_only=not rule.fails(yes_required))
         elif known and all(flag in found.flags for found in ingredients for flag in rule.definition.reads):
-            tags[rule.definition.key] = TagValue('yes')
+            tags[rule.definition.key] = TagValue('yes', check=_check(ingredients, rule, yes_anywhere))
         else:
             tags[rule.definition.key] = TagValue('unknown')
-    return DerivedTags(tags, _kosher_label(ingredients, yes_anywhere, known))
+    label = _kosher_label(ingredients, yes_anywhere, known)
+    return DerivedTags(tags, label, _checked(ingredients, _LABEL_READS[label]))
+
+
+# The flags each kosher label needs recorded no everywhere, so a depends one would change it (#234).
+_LABEL_READS: Mapping[KosherLabel, tuple[str, ...]] = MappingProxyType(
+    {'parve': ('meat', 'dairy'), 'meat': ('dairy',), 'dairy': ('meat',), 'meat_and_dairy': (), 'unknown': ()}
+)
+
+
+def _check(
+    ingredients: Sequence[FlaggedIngredient], rule: _Rule, yes: Collection[str]
+) -> tuple[CheckedIngredient, ...]:
+    """The ingredients whose depends flags would fail the rule, were they yes, with those flags: what a yes rests on.
+
+    A flag is named when it fails the rule alone, or together with another depends flag (its own ingredient's or
+    another's) that does not fail it alone: kosher fails on meat with dairy or fish, so a stock whose meat depends on
+    the brand and chocolate whose milk does are both named. Kosher reads dairy, but milk fails it only beside meat, so
+    milk in the chocolate of a parve cake needs no check. Every fail rule fails on one flag or a pair, so pairs suffice.
+    """
+    candidates = _checked(ingredients, rule.definition.reads)
+    pool = {key for found in candidates for key in found.flags} - set(yes)
+
+    def matters(key: str) -> bool:
+        if rule.fails({*yes, key}):
+            return True
+        return any(rule.fails({*yes, key, other}) and not rule.fails({*yes, other}) for other in pool - {key})
+
+    checked: list[CheckedIngredient] = []
+    for found in candidates:
+        failing = tuple(key for key in found.flags if matters(key))
+        if failing:
+            checked.append(replace(found, flags=failing))
+    return tuple(checked)
+
+
+def _checked(ingredients: Sequence[FlaggedIngredient], reads: Collection[str]) -> tuple[CheckedIngredient, ...]:
+    """Each ingredient with a depends flag among `reads`, with those flags; in the order given (first use)."""
+    checked: list[CheckedIngredient] = []
+    for found in ingredients:
+        flags = tuple(key for key in FLAG_KEYS if key in found.depends and key in reads)
+        if flags:
+            checked.append(CheckedIngredient(found.ingredient_id, found.name, flags, found.optional))
+    return tuple(checked)
 
 
 def _recorded_yes(ingredients: Sequence[FlaggedIngredient]) -> frozenset[str]:

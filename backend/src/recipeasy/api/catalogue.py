@@ -20,6 +20,7 @@ from recipeasy.domain.catalogue import (
     MeasuredAs,
     Region,
 )
+from recipeasy.domain.derived_tags import FLAG_KEYS
 from recipeasy.domain.errors import InvalidFieldError, NotFoundError
 from recipeasy.domain.limits import MAX_PLURAL
 from recipeasy.domain.names import name_key
@@ -53,6 +54,12 @@ MEASURED_AS = (
     "grams ('¾ tsp (3 g)') when its density is known"
 )
 DISPLAY_AS_COUNT = "Deprecated: measured_as 'count'. Refused when it disagrees with `measured_as`"
+
+DEPENDS = (
+    "Flags recorded no only with a suitable product (shown as 'Depends'): milk in dark chocolate. Each must also be "
+    "in `flags` as false, which every tag reads it as; a recipe's yes tags name the ingredient for the cook to check "
+    'the brand. Left out, they are plain no'
+)
 
 PLURAL_NAME = (
     "The plural a counted line shows ('loaves of bread'), exactly as stored; null reads it by the English rules "
@@ -89,6 +96,7 @@ class IngredientIn(BaseModel):
     flags: dict[str, bool] = Field(
         default_factory=dict, description='Diet/allergen flags recorded as yes (true) or no (false); absent = unknown'
     )
+    depends: list[str] = Field(default_factory=list, description=DEPENDS)
     leavening: bool = False
     measured_as: MeasuredAs | None = Field(
         default=None, description=f"{MEASURED_AS}. Left out: 'count' if `display_as_count` is true, else 'weigh'"
@@ -123,6 +131,7 @@ class IngredientIn(BaseModel):
             for region, sizes in self.regional_item_weights.items()
             for size, w in sizes.items()
         }
+        self._check_depends()
         return Ingredient(
             id=ingredient_id,
             name=self.name,
@@ -136,7 +145,16 @@ class IngredientIn(BaseModel):
             leavening=self.leavening,
             measured_as=self.measured(),
             plural_name=self.plural_name,
+            depends=frozenset(self.depends),
         )
+
+    def _check_depends(self) -> None:
+        """Refuse a depends flag listed twice or not recorded no in `flags`, pointing at its place in the list."""
+        for index, key in enumerate(self.depends):
+            if key in self.depends[:index]:
+                raise InvalidFieldError(('depends', index), f'{key} is listed twice')
+            if self.flags.get(key) is not False:
+                raise InvalidFieldError(('depends', index), f'{key} must be recorded no (false) in flags')
 
 
 class IngredientReplace(IngredientIn):
@@ -196,11 +214,17 @@ class IngredientOut(IngredientReplace):
                 if (weights := _weights_of(ingredient, region))
             },
             flags=dict(ingredient.flags),
+            depends=sorted(ingredient.depends, key=_flag_order),
             leavening=ingredient.leavening,
             measured_as=ingredient.measured_as,
             display_as_count=ingredient.display_as_count,
             plural_name=ingredient.plural_name,
         )
+
+
+def _flag_order(key: str) -> tuple[int, str]:
+    """The design doc's order of flags, then any other (a test's own) by key."""
+    return (FLAG_KEYS.index(key), '') if key in FLAG_KEYS else (len(FLAG_KEYS), key)
 
 
 def _regions_of(ingredient: Ingredient) -> set[Region]:

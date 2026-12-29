@@ -507,6 +507,18 @@ export interface CategoryReplace {
 }
 
 /**
+ * An ingredient a yes tag (or the kosher label) holds for only with a suitable product: check its brand (#234).
+ */
+export interface CheckedIngredientOut {
+  ingredient_id: string;
+  name: string;
+  /** Its flags recorded 'Depends' that would change the tag, in the guide's order */
+  flags: string[];
+  /** Used only on optional lines */
+  optional: boolean;
+}
+
+/**
  * A recipe, or one of its variants, on a list across several, scaled on its own.
  */
 export interface ChosenRecipe {
@@ -920,6 +932,8 @@ export interface DerivedTagOut {
   optional_only: boolean;
   /** A stricter tag that implies this one reads yes (vegan, for vegetarian), so a list of the recipe's tags leaves this one out. Its value holds all the same */
   implied: boolean;
+  /** For a yes: the ingredients it holds for only with a suitable product, each once, in order of first use, sub-recipes included (#234). Empty for no and unknown */
+  check?: CheckedIngredientOut[];
 }
 
 /**
@@ -943,6 +957,8 @@ export interface DerivedTagsOut {
   tags: DerivedTagOut[];
   /** Meat, dairy, parve, meat and dairy, or unknown */
   kosher_label: DerivedTagsOutKosherLabel;
+  /** The ingredients the label holds for only with a suitable product (#234): for parve, those whose meat or dairy depends on the product */
+  kosher_label_check?: CheckedIngredientOut[];
 }
 
 /**
@@ -2077,6 +2093,8 @@ export interface IngredientIn {
   regional_item_weights?: Partial<Record<'us' | 'eu', Partial<Record<ItemSize, ItemWeightModel>>>>;
   /** Diet/allergen flags recorded as yes (true) or no (false); absent = unknown */
   flags?: IngredientInFlags;
+  /** Flags recorded no only with a suitable product (shown as 'Depends'): milk in dark chocolate. Each must also be in `flags` as false, which every tag reads it as; a recipe's yes tags name the ingredient for the cook to check the brand. Left out, they are plain no */
+  depends?: string[];
   leavening?: boolean;
   /** How a baker measures it, which the default display (metric weight) follows: 'weigh' in grams (flour, honey), 'pour' in millilitres (milk, oil), or 'count' (eggs: a line entered as a count shown count first, with its grams after the name, '3 large eggs (150 g)'). Under 1 tbsp, any of them shows the nearest spoon with its grams ('¾ tsp (3 g)') when its density is known. Left out: 'count' if `display_as_count` is true, else 'weigh' */
   measured_as?: MeasuredAs | null;
@@ -2106,6 +2124,8 @@ export interface IngredientOut {
   /** Grams per item by region ('us', 'eu'), then size: a US large egg is 50 g, an EU one 60 g. A recipe's counted items take its region's weight, else the one in `item_weights`; never another region's */
   regional_item_weights: Partial<Record<'us' | 'eu', Partial<Record<ItemSize, ItemWeightModel>>>>;
   flags: IngredientOutFlags;
+  /** Flags recorded no only with a suitable product (shown as 'Depends'): milk in dark chocolate. Each must also be in `flags` as false, which every tag reads it as; a recipe's yes tags name the ingredient for the cook to check the brand. Left out, they are plain no */
+  depends?: string[];
   leavening: boolean;
   /** How a baker measures it, which the default display (metric weight) follows: 'weigh' in grams (flour, honey), 'pour' in millilitres (milk, oil), or 'count' (eggs: a line entered as a count shown count first, with its grams after the name, '3 large eggs (150 g)'). Under 1 tbsp, any of them shows the nearest spoon with its grams ('¾ tsp (3 g)') when its density is known */
   measured_as: MeasuredAs;
@@ -2140,6 +2160,8 @@ export interface IngredientReplace {
   /** Grams per item by region ('us', 'eu'), then size: a US large egg is 50 g, an EU one 60 g. A recipe's counted items take its region's weight, else the one in `item_weights`; never another region's */
   regional_item_weights: Partial<Record<'us' | 'eu', Partial<Record<ItemSize, ItemWeightModel>>>>;
   flags: IngredientReplaceFlags;
+  /** Flags recorded no only with a suitable product (shown as 'Depends'): milk in dark chocolate. Each must also be in `flags` as false, which every tag reads it as; a recipe's yes tags name the ingredient for the cook to check the brand. Left out, they are plain no */
+  depends?: string[];
   leavening: boolean;
   /** How a baker measures it, which the default display (metric weight) follows: 'weigh' in grams (flour, honey), 'pour' in millilitres (milk, oil), or 'count' (eggs: a line entered as a count shown count first, with its grams after the name, '3 large eggs (150 g)'). Under 1 tbsp, any of them shows the nearest spoon with its grams ('¾ tsp (3 g)') when its density is known. Left out: 'count' if `display_as_count` is true, else 'weigh' */
   measured_as?: MeasuredAs | null;

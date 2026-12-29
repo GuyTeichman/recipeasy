@@ -137,7 +137,11 @@ def test_the_import_catch_up_does_exactly_what_the_migration_does(tmp_path):
 
     db.migrate(migrated)
     curated_seed.seed_curated(caught_up)
-    assert snapshot(migrated) == snapshot(caught_up)
+    # The migrations after 0026 run too; 0036 then marks some nos 'depends' (#234), which its own test compares with
+    # its catch-up step (tests/test_flag_depends_migration.py). Read as 0026 left them, they agree.
+    as_0026_left_them = snapshot(migrated)
+    as_0026_left_them['flags'] = sorted((i, f, 'no' if v == 'depends' else v) for i, f, v in as_0026_left_them['flags'])
+    assert as_0026_left_them == snapshot(caught_up)
     migrated.close()
     caught_up.close()
 

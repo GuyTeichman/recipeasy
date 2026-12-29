@@ -38,11 +38,12 @@ def _plural(count: int, word: str) -> str:
     return f'{count} {word}' if count == 1 else f'{count} {word}s'
 
 
-def _described(flags: dict[str, bool]) -> str:
-    """'yes: kitniyot; no: meat, fish', in the flag list's order."""
+def _described(fill: curated_seed.Fill) -> str:
+    """'yes: kitniyot; no: meat, fish; depends: dairy', in the flag list's order (depends: #234)."""
+    values = {key: 'yes' if value else 'depends' if key in fill.depends else 'no' for key, value in fill.flags.items()}
     parts = []
-    for label, value in (('yes', True), ('no', False)):
-        keys = [key for key in FLAG_KEYS if flags.get(key) is value]
+    for label in ('yes', 'no', 'depends'):
+        keys = [key for key in FLAG_KEYS if values.get(key) == label]
         if keys:
             parts.append(f'{label}: {", ".join(keys)}')
     return '; '.join(parts)
@@ -51,7 +52,7 @@ def _described(flags: dict[str, bool]) -> str:
 def _fill_flags(conn: sqlite3.Connection, *, apply: bool, out) -> None:
     plan = curated_seed.plan_fills(conn)
     for fill in plan.fills:
-        print(f'  {fill.name} (as {fill.curated}): {_described(dict(fill.flags))}', file=out)
+        print(f'  {fill.name} (as {fill.curated}): {_described(fill)}', file=out)
     for found in plan.ambiguous:
         print(f'  {found.name}: matches {", ".join(found.matches)}; left alone', file=out)
     total = sum(len(fill.flags) for fill in plan.fills)

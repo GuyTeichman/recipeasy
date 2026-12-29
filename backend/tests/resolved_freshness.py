@@ -15,7 +15,7 @@ RowKey = tuple[str, str | None]
 
 
 def stored_rows(conn: sqlite3.Connection) -> dict[RowKey, dict[str, Any]]:
-    """Every resolved row's columns, ingredients, tags and derived tags, by (recipe id, variant id)."""
+    """Every resolved row's columns, ingredients, tags, derived tags and checks, by (recipe id, variant id)."""
     found: dict[RowKey, dict[str, Any]] = {}
     with db.read_snapshot(conn):
         for row in conn.execute('SELECT * FROM resolved_recipe'):
@@ -33,6 +33,13 @@ def stored_rows(conn: sqlite3.Connection) -> dict[RowKey, dict[str, Any]]:
                 tuple(r)
                 for r in conn.execute(
                     'SELECT tag, value, optional_only FROM resolved_derived_tag WHERE resolved_id = ?', (row['id'],)
+                )
+            )
+            columns['checks'] = sorted(  # the check lists of depends flags (#234)
+                tuple(r)
+                for r in conn.execute(
+                    'SELECT tag, ingredient_id, position, flags FROM resolved_derived_tag_check WHERE resolved_id = ?',
+                    (row['id'],),
                 )
             )
             key = (row['recipe_id'], row['variant_id'])
