@@ -15,7 +15,7 @@ import type {
   VariantListEntryOut,
 } from '../api/generated/recipeasy.schemas';
 import { useOffline } from '../offline/connection';
-import { containsLine } from '../diet/diet';
+import { checkLines, containsLine } from '../diet/diet';
 import { formatDuration } from '../recipe/format';
 import { groupHits, moreVariantsLabel, otherVariants, type HitGroup } from '../search/results';
 import { BEST_CASE, focusAddFilter } from '../search/filters';
@@ -223,13 +223,18 @@ function Results({
           {variants.isError && (
             <p className="muted">The other variants of these recipes could not be loaded.</p>
           )}
-          <GroupedResults groups={groups} variants={variants.data} guide={guideData} />
+          <GroupedResults
+            groups={groups}
+            variants={variants.data}
+            guide={guideData}
+            diets={state.derived}
+          />
         </>
       ) : (
         <ul className="result-list">
           {hits.map((hit) => (
             <li key={hit.variant_id ?? hit.recipe_id}>
-              <ResultCard hit={hit} guide={guideData} />
+              <ResultCard hit={hit} guide={guideData} diets={state.derived} />
             </li>
           ))}
         </ul>
@@ -258,10 +263,12 @@ function GroupedResults({
   groups,
   variants,
   guide,
+  diets,
 }: {
   groups: HitGroup[];
   variants?: VariantListEntryOut[];
   guide?: DerivedTagGuideOut;
+  diets: readonly string[];
 }) {
   return (
     <ul className="result-list grouped">
@@ -271,6 +278,7 @@ function GroupedResults({
             group={group}
             others={variants === undefined ? [] : otherVariants(group, variants)}
             guide={guide}
+            diets={diets}
           />
         </li>
       ))}
@@ -283,10 +291,12 @@ function ResultGroup({
   group,
   others,
   guide,
+  diets,
 }: {
   group: HitGroup;
   others: VariantListEntryOut[];
   guide?: DerivedTagGuideOut;
+  diets: readonly string[];
 }) {
   const [open, setOpen] = useState(false);
   const othersId = useId();
@@ -294,7 +304,7 @@ function ResultGroup({
   return (
     <>
       {group.base ? (
-        <ResultCard hit={group.base} guide={guide} />
+        <ResultCard hit={group.base} guide={guide} diets={diets} />
       ) : (
         <p className="result-group-base">
           <Link to={`/recipes/${group.recipeId}`} dir="auto">
@@ -307,7 +317,7 @@ function ResultGroup({
         <ul className="result-variants" aria-label={`Matching variants of ${group.title}`}>
           {group.variants.map((hit) => (
             <li key={hit.variant_id}>
-              <ResultCard hit={hit} guide={guide} />
+              <ResultCard hit={hit} guide={guide} diets={diets} />
             </li>
           ))}
         </ul>
@@ -354,12 +364,22 @@ const PROBLEMS = {
 } as const;
 
 /** One hit: its name, links, times and tags. Recipe text is shown as text, never as markup. */
-function ResultCard({ hit, guide }: { hit: SearchHitOut; guide?: DerivedTagGuideOut }) {
+function ResultCard({
+  hit,
+  guide,
+  diets,
+}: {
+  hit: SearchHitOut;
+  guide?: DerivedTagGuideOut;
+  /** The diet filters on: for each, what its yes rests on (#234). */
+  diets: readonly string[];
+}) {
   const isVariant = hit.variant_id !== null;
   const href = isVariant
     ? `/recipes/${hit.recipe_id}/variants/${hit.variant_id}`
     : `/recipes/${hit.recipe_id}`;
   const contains = containsLine(hit.derived_tags, guide);
+  const checks = checkLines(hit.derived_tags, guide, diets);
   const facts = [
     hit.work_time_s !== null ? `Work ${formatDuration(hit.work_time_s)}` : null,
     hit.total_time_s !== null ? `Total ${formatDuration(hit.total_time_s)}` : null,
@@ -395,6 +415,17 @@ function ResultCard({ hit, guide }: { hit: SearchHitOut; guide?: DerivedTagGuide
         </ul>
       )}
       {contains !== null && <p className="muted result-contains">{contains}</p>}
+      {checks.map((line) => (
+        <p key={line.key} className="result-check">
+          {line.label} · check:{' '}
+          {line.names.map((name, i) => (
+            <span key={i}>
+              {i > 0 && ', '}
+              <bdi>{name}</bdi>
+            </span>
+          ))}
+        </p>
+      ))}
     </article>
   );
 }

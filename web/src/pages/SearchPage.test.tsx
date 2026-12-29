@@ -456,6 +456,84 @@ describe('search page', () => {
       expect(screen.getAllByText(BEST_CASE)).toHaveLength(1);
     });
 
+    it('names what a diet filter’s yes rests on, only while the filter is on (#234)', async () => {
+      // Invented brownies: dark chocolate and margarine recorded dairy Depends; soy too for the chocolate.
+      const chocolate = { ingredient_id: 'i-dc', name: 'dark chocolate', optional: false };
+      const margarine = {
+        ingredient_id: 'i-mg',
+        name: 'margarine',
+        flags: ['dairy'],
+        optional: false,
+      };
+      const tags = derived('yes', { gluten_free: 'no' }).tags.map((tag) => ({
+        ...tag,
+        check:
+          tag.key === 'dairy_free' || tag.key === 'vegan'
+            ? [{ ...chocolate, flags: ['dairy'] }, margarine]
+            : tag.key === 'soy_free'
+              ? [{ ...chocolate, flags: ['soy'] }]
+              : [],
+      }));
+      const brownies = hit({
+        recipe_id: 'brownies',
+        title: 'Olive-oil brownies',
+        derived_tags: { tags, kosher_label: 'parve' },
+      });
+      // A Hebrew-named one: its name is isolated, so it keeps its own direction.
+      const hebrew = hit({
+        recipe_id: 'he',
+        title: 'עוגת שוקולד',
+        derived_tags: {
+          tags: derived('yes').tags.map((tag) => ({
+            ...tag,
+            check:
+              tag.key === 'dairy_free'
+                ? [
+                    {
+                      ingredient_id: 'i-he',
+                      name: 'שוקולד מריר',
+                      flags: ['dairy'],
+                      optional: false,
+                    },
+                  ]
+                : [],
+          })),
+          kosher_label: 'parve',
+        },
+      });
+      stubSearch([brownies, hebrew, { ...SOUP, derived_tags: derived('yes') }]);
+      const { router } = renderApp('/search?derived=dairy_free');
+      const card = (name: string) =>
+        screen.getByRole('link', { name }).closest('article')! as HTMLElement;
+      await screen.findByText('Contains: gluten');
+      expect(card('Olive-oil brownies').querySelector('.result-check')).toHaveTextContent(
+        'Dairy free · check: dark chocolate, margarine',
+      );
+      const he = card('עוגת שוקולד').querySelector('.result-check')!;
+      expect(he).toHaveTextContent('Dairy free · check: שוקולד מריר');
+      expect(within(he as HTMLElement).getByText('שוקולד מריר').tagName).toBe('BDI');
+      // Nothing rests on a check for the soup: no line.
+      expect(card('Leek soup').querySelector('.result-check')).toBeNull();
+
+      // Two diet filters: a line for each that has something to check.
+      await act(() => router.navigate('/search?derived=dairy_free&derived=soy_free'));
+      await waitFor(() =>
+        expect(
+          [...card('Olive-oil brownies').querySelectorAll('.result-check')].map(
+            (p) => p.textContent,
+          ),
+        ).toEqual([
+          'Dairy free · check: dark chocolate, margarine',
+          'Soy free · check: dark chocolate',
+        ]),
+      );
+
+      // Without a diet filter a card names no yes tag, so no check line either.
+      await act(() => router.navigate('/search?q=brownies'));
+      await waitFor(() => expect(document.querySelector('.result-check')).toBeNull());
+      expect(screen.queryByText(/check:/)).not.toBeInTheDocument();
+    });
+
     it('hides every derived tag, and says so, when the tag guide cannot be loaded', async () => {
       stubSearch([{ ...POUND, derived_tags: derived('no') }], [500, { detail: 'boom' }]);
       renderApp('/search?q=cake');

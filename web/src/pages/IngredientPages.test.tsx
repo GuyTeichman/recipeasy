@@ -142,8 +142,9 @@ describe('ingredient list', () => {
   });
 
   it('counts the flags each ingredient leaves unknown, and filters to those with any', async () => {
-    // The guide lists six flags. Butter records all six; tahini records two of them (and a flag
-    // the guide does not list, which counts for nothing); the plain one records none.
+    // The guide lists six flags. Butter records all six; tahini records two of them, its soy as
+    // Depends, which is recorded (#234) (and a flag the guide does not list, which counts for
+    // nothing); the plain one records none.
     const butter: IngredientOut = {
       ...quailEgg(),
       id: 'i-butter',
@@ -164,6 +165,7 @@ describe('ingredient list', () => {
       name: 'Tahini',
       aliases: [],
       flags: { gluten: false, soy: false, legacy_flag: true },
+      depends: ['soy'],
     };
     const plain: IngredientOut = {
       ...quailEgg(),
@@ -364,7 +366,7 @@ describe('edit ingredient page', () => {
     choose('Dairy', 'No');
     fireEvent.click(saveButton());
     await waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(2));
-    const second = calls.filter((c) => c.method === 'PUT')[1].body as IngredientReplace;
+    const second = calls.filter((c) => c.method === 'PUT')[1]!.body as IngredientReplace;
     expect(second.depends).toEqual(['soy']);
     expect(second.flags.dairy).toBe(false);
   });
