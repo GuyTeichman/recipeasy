@@ -210,6 +210,17 @@ def test_a_reading_asked_for_while_tags_are_suggested_is_refused_saying_so(clien
     assert extractor.sent == []
 
 
+def test_an_import_found_being_read_when_claimed_is_refused_naming_it(client, extractor, monkeypatch):
+    """The slot was free, yet the import's reading is going on (a race with another request): it says so (#583)."""
+    job = upload(client)
+    monkeypatch.setattr(imports_repo, 'claim_reading', lambda *args, **kwargs: False)
+    refused = client.post(f'/api/imports/{job["id"]}/extract?reader=anthropic')
+    body = refused.json()
+    assert (refused.status_code, body['code']) == (409, 'extraction_running')
+    assert body['busy'] == {'kind': 'import_reading', 'import_id': job['id'], 'title': 'card.png', 'elapsed_s': None}
+    assert extractor.sent == []
+
+
 def test_a_reading_started_while_a_batch_run_holds_the_model_fails_saying_so(client, extractor, data_dir):
     """The slot is the server's, so the reading starts; the lock file a batch run holds is met in its thread (#583)."""
     job = upload(client)

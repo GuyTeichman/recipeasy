@@ -444,5 +444,6 @@ A model action refused while another holds the model (409 `extraction_running`) 
 code and message (#583): `busy` is `import_reading` (with the import's id and title), `tag_suggestions`,
 `batch_import` or `other_process`, with how many seconds it has held it (`elapsed_s`). The server's own holder is
 timed on a monotonic clock; a process holding the lock writes `.recipeasy-extraction.holder` beside it (which
-program, and its start on the wall clock) and removes it when it lets go, so the server can tell a batch import
-from another program. A holder that wrote none (an older version) is another program, of no known start.
+program, and its start on the wall clock; any leftover is removed first) and removes it when it lets go, so the
+server can tell a batch import (`recipeasy-batch-import`) from another program. A holder that wrote none (an older
+version), or one that says it began over a day ago, is another program, of no known start.

@@ -3,6 +3,7 @@
 Clocks are set by hand, so every elapsed time below is worked out from them: no test waits.
 """
 
+import json
 from datetime import UTC, datetime
 
 import pytest
@@ -100,3 +101,36 @@ def test_a_batch_runs_slot_writes_its_program_through_one_at_a_time(data_dir, wa
         with pytest.raises(ExtractionRunningError) as refused, model_extraction.across_processes(data_dir):
             pass
     assert refused.value.busy == Busy('batch_import', import_id=None, elapsed_s=60)
+
+
+def test_a_leftover_holder_file_is_removed_when_the_lock_is_taken(data_dir, wall, monkeypatch):
+    """A crash's file said 'batch'; the new holder could not write its own, so it must not be taken for a batch run."""
+    data_dir.mkdir(parents=True, exist_ok=True)
+    leftover = {'program': 'batch', 'started_at': '2026-12-29T09:59:00+00:00'}
+    (data_dir / model_extraction.HOLDER_FILENAME).write_text(json.dumps(leftover), encoding='utf-8')
+    monkeypatch.setattr(model_extraction, '_write_holder', lambda data_dir, program: None)  # as if the write failed
+    with model_extraction.across_processes(data_dir):
+        assert not (data_dir / model_extraction.HOLDER_FILENAME).exists()
+        with pytest.raises(ExtractionRunningError) as refused, model_extraction.across_processes(data_dir):
+            pass
+    assert refused.value.busy == Busy('other_process', import_id=None, elapsed_s=None)
+
+
+@pytest.mark.parametrize(
+    ('started', 'busy'),
+    [
+        ('2026-12-28T10:00:00+00:00', Busy('batch_import', import_id=None, elapsed_s=86_400)),  # a day exactly
+        (
+            '2026-12-28T09:59:59+00:00',
+            Busy('other_process', import_id=None, elapsed_s=None),
+        ),  # a second over: a leftover
+    ],
+)
+def test_a_holder_that_says_it_began_over_a_day_ago_is_not_believed(data_dir, wall, started, busy):
+    data_dir.mkdir(parents=True, exist_ok=True)
+    record = {'program': 'batch', 'started_at': started}
+    (data_dir / model_extraction.HOLDER_FILENAME).write_text(json.dumps(record), encoding='utf-8')
+    with locks.exclusive_file(data_dir / model_extraction.LOCK_FILENAME):
+        with pytest.raises(ExtractionRunningError) as refused, model_extraction.across_processes(data_dir):
+            pass
+    assert refused.value.busy == busy

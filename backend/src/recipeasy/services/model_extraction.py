@@ -72,7 +72,7 @@ UNREADABLE_BUG = 'The model output could not be read'
 
 
 # What holds the model (#583): an import's reading, tag suggestions, or another process on this data dir: a batch
-# import (`recipeasy-batch`), or one that does not say (a server, or an older batch run).
+# import (`recipeasy-batch-import`), or one that does not say (a server, or an older batch run).
 BusyKind = Literal['import_reading', 'tag_suggestions', 'batch_import', 'other_process']
 # Which program holds the lock file, as it writes it beside the lock.
 Program = Literal['server', 'batch']
@@ -228,6 +228,7 @@ def across_processes(data_dir: Path, *, program: Program = 'server') -> Generato
     what holds it as far as its holder file tells (`other_holder`)."""
     try:
         with locks.exclusive_file(data_dir / LOCK_FILENAME):
+            _remove_holder(data_dir)  # a leftover (a crash's) must not speak for this holder if the write fails
             _write_holder(data_dir, program)
             try:
                 yield
@@ -255,10 +256,14 @@ def _remove_holder(data_dir: Path) -> None:
         log.warning('could not remove %s', data_dir / HOLDER_FILENAME, exc_info=True)
 
 
+# Longer than any model call holds the lock: a holder file older than this is a leftover, not believed.
+MAX_HELD_S = 24 * 60 * 60
+
+
 def other_holder(data_dir: Path) -> Busy:
     """What another process holding the lock says it is: a batch import, or another program, with how long it has
     held it. A holder that wrote nothing readable (an older version, a crash's leftover) is another program, of no known
-    start."""
+    start; so is one that says it began over a day ago (`MAX_HELD_S`)."""
     unknown = Busy('other_process')
     try:
         record = json.loads((data_dir / HOLDER_FILENAME).read_text(encoding='utf-8'))
@@ -269,6 +274,8 @@ def other_holder(data_dir: Path) -> Busy:
     if started.tzinfo is None:
         return unknown
     elapsed = max(0, math.floor((wall_clock() - started).total_seconds()))
+    if elapsed > MAX_HELD_S:  # no model call takes a day: a leftover the holder could not replace, not its record
+        return unknown
     return Busy('batch_import' if program == 'batch' else 'other_process', None, elapsed)
 
 

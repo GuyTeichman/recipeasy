@@ -598,7 +598,9 @@ function Progress({
       {failure.importId !== null && (
         <>
           {' '}
-          <Link to={`/imports/${failure.importId}`}>Open the import being read</Link>
+          <Link to={`/imports/${encodeURIComponent(failure.importId)}`}>
+            Open the import being read
+          </Link>
         </>
       )}
     </p>

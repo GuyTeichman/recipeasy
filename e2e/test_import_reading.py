@@ -2,6 +2,7 @@
 reload, and shows the draft once the reading ends; a failed one says why, with "Try again"."""
 
 import json
+import re
 import time
 
 from PIL import Image
@@ -58,7 +59,11 @@ def test_the_review_follows_a_reading_through_a_reload_and_shows_its_draft(page:
     page.goto(f'{server.url}/suggest-tags')
     page.get_by_role('button', name='Suggest tags with the local model').click()
     busy = page.get_by_role('alert')
-    expect(busy).to_contain_text('The model is reading “card.png”, started just now. Try again when it is done.')
+    # However long the reading has gone on by then: under a minute as a rule, a minute or more on a slow runner.
+    started = r'started (just now|\d+ minutes? ago)'
+    expect(busy).to_contain_text(
+        re.compile(rf'The model is reading “card\.png”, {started}\. Try again when it is done\.')
+    )
     busy.get_by_role('link', name='Open the import being read').click()
     expect(page).to_have_url(f'{server.url}/imports/{job["id"]}')
     expect(status).to_be_visible()

@@ -236,7 +236,9 @@ export function ModelReading({
           <p>{shownFailure.message}</p>
           {refusal?.busyWith && (
             <p>
-              <Link to={`/imports/${refusal.busyWith}`}>Open the import being read</Link>
+              <Link to={`/imports/${encodeURIComponent(refusal.busyWith)}`}>
+                Open the import being read
+              </Link>
             </p>
           )}
           {instead !== null && <p>{instead}</p>}

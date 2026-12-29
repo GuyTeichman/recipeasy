@@ -63,6 +63,10 @@ class ExtractionRunningOut(BaseModel):
     busy: BusyOut | None
 
 
+# The most characters of an import's title a refusal names.
+MAX_TITLE = 120
+
+
 def busy_out(conn: sqlite3.Connection | None, busy: model_extraction.Busy | None) -> BusyOut | None:
     """What the 409 says holds the model; an import's title looked up when there is a connection to look in."""
     if busy is None:
@@ -70,6 +74,8 @@ def busy_out(conn: sqlite3.Connection | None, busy: model_extraction.Busy | None
     title = None
     if busy.import_id is not None and conn is not None:
         title = imports_repo.job_title(conn, busy.import_id)
+    if title is not None and len(title) > MAX_TITLE:  # a sentence, not a page: a long file name or title is cut
+        title = title[:MAX_TITLE].rstrip() + '…'
     return BusyOut(kind=busy.kind, import_id=busy.import_id, title=title, elapsed_s=busy.elapsed_s)
 
 

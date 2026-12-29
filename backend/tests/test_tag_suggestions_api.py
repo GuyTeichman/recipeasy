@@ -328,11 +328,21 @@ def test_the_refusal_says_which_import_holds_the_model_and_since_when(client, ap
     assert model.sent == []
 
 
+def test_a_long_title_is_cut_in_the_refusal(client, app):
+    recipe = make(client)
+    name = 'Invented ' + 'a' * 130 + '.png'  # 143 characters
+    job_id = client.post('/api/imports/file', files={'file': (name, png(), 'image/png')}).json()['id']
+    with app.state.extraction.hold(job_id):
+        response = suggest(client, recipe)
+    # The first 120: 'Invented ' (9) and 111 a's, then an ellipsis.
+    assert response.json()['busy']['title'] == 'Invented ' + 'a' * 111 + '…'
+
+
 def test_the_refusal_while_a_batch_run_holds_the_model_says_so(client, app, model, monkeypatch):
     recipe = make(client)
     times = [datetime(2026, 12, 29, 9, 0, 0, tzinfo=UTC)]
     monkeypatch.setattr(model_extraction, 'wall_clock', lambda: times[0])
-    with model_extraction.across_processes(app.state.data_dir, program='batch'):  # as `recipeasy-batch` takes it
+    with model_extraction.across_processes(app.state.data_dir, program='batch'):  # as `recipeasy-batch-import` takes it
         times[0] = datetime(2026, 12, 29, 9, 7, 0, tzinfo=UTC)
         response = suggest(client, recipe)
     body = response.json()
