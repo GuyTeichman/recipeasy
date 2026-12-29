@@ -292,18 +292,20 @@ describe('syncPhotos', () => {
     expect(result.count.kept).toBe(0);
   });
 
-  it('asks again between batches, and stops at the batch it is told to', async () => {
+  it('asks again between batches, with what each weighs, and stops at the batch it is told to', async () => {
     // One more step photo than a batch holds, for r1.
     const many = Array.from({ length: PHOTO_BATCH + 1 }, (_, i) =>
       photo(`/api/recipes/r1/steps/s1/photos/p${i}?v=${i}.jpg`, 10, 'step', 'r1', R1),
     );
     const { deps, photosAsked } = setup({ list: listOf(many) });
     const answers: (WaitReason | null)[] = [null, 'low-storage'];
-    const mayDownload = vi.fn<() => Promise<WaitReason | null>>(
+    const mayDownload = vi.fn<(batchBytes: number) => Promise<WaitReason | null>>(
       async () => answers.shift() ?? null,
     );
     const result = await syncPhotos(deps({ mayDownload }));
     expect(result.outcome).toEqual({ status: 'waiting', reason: 'low-storage' });
+    // The first batch: 20 photos of 10 bytes; the second: the one left.
+    expect(mayDownload.mock.calls).toEqual([[200], [10]]);
     expect(photosAsked()).toHaveLength(PHOTO_BATCH);
     expect(result.count).toEqual({
       kept: PHOTO_BATCH,

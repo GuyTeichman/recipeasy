@@ -14,6 +14,7 @@ import {
   getPhotoProgress,
   type PhotoStore,
   type PhotoStoreEnv,
+  resumeWhenAble,
 } from './photoStore';
 
 // An invented library of two dish photos, 300 + 200 bytes.
@@ -384,5 +385,124 @@ describe('the photo store', () => {
     expect(getPhotoProgress().status).toBe(status);
     await store.yieldToCopy();
     expect(getPhotoProgress().status).toBe(status);
+  });
+});
+
+describe('Wi-Fi only (#412)', () => {
+  it('is a choice of its own: turning the photos on and off keeps it', async () => {
+    const { store } = setup();
+    await store.setWifiOnly(true);
+    await store.turnOn();
+    expect(getPhotoSetting()).toMatchObject({ on: true, wifiOnly: true });
+    await store.turnOff();
+    expect(getPhotoSetting()).toMatchObject({ on: false, wifiOnly: true });
+  });
+
+  it('turned off while the photos wait for Wi-Fi, downloads them at once', async () => {
+    turnOn();
+    const { store } = setup({
+      mayDownload: () => (getPhotoSetting().wifiOnly ? 'mobile-data' : null),
+    });
+    await store.setWifiOnly(true);
+    await store.sync();
+    expect(getPhotoProgress()).toMatchObject({ status: 'waiting', waiting: 'mobile-data' });
+    await store.setWifiOnly(false);
+    expect(getPhotoProgress()).toMatchObject({ status: 'done', kept: 2, total: 2 });
+  });
+});
+
+describe('carrying on by itself (#412)', () => {
+  /** A stand-in for the connection's events: `fire` is a change of network, or the server back. */
+  function events() {
+    let listener: (() => void) | null = null;
+    return {
+      watch: (changed: () => void) => {
+        listener = changed;
+        return () => (listener = null);
+      },
+      fire: () => listener?.(),
+      watching: () => listener !== null,
+    };
+  }
+
+  it('carries on when the connection changes, after waiting for Wi-Fi', async () => {
+    turnOn();
+    let reason: WaitReason | null = 'mobile-data';
+    const { store } = setup({ mayDownload: () => reason });
+    const connection = events();
+    const stop = resumeWhenAble(store, connection.watch, () => true);
+    await store.sync();
+    expect(getPhotoProgress().status).toBe('waiting');
+    // On Wi-Fi now.
+    reason = null;
+    connection.fire();
+    await vi.waitFor(() => expect(getPhotoProgress()).toMatchObject({ status: 'done', kept: 2 }));
+    stop();
+    expect(connection.watching()).toBe(false);
+  });
+
+  it('carries on when the server is back, after failing to reach it', async () => {
+    turnOn();
+    let down = true;
+    const { store, asked } = setup({
+      fetch: async (url: string) => {
+        asked.push(url);
+        if (down) throw new TypeError('Failed to fetch');
+        if (url === PHOTO_LIST_URL) return new Response(JSON.stringify(LIST));
+        return new Response('x', { headers: { 'content-type': 'image/jpeg' } });
+      },
+    });
+    const connection = events();
+    resumeWhenAble(store, connection.watch, () => true);
+    await store.sync();
+    expect(getPhotoProgress().status).toBe('failed');
+    down = false;
+    connection.fire();
+    await vi.waitFor(() => expect(getPhotoProgress()).toMatchObject({ status: 'done', kept: 2 }));
+  });
+
+  it('does not start a fill for a change of connection when nothing waits', async () => {
+    turnOn();
+    const { store, asked } = setup();
+    const connection = events();
+    resumeWhenAble(store, connection.watch, () => true);
+    await store.sync();
+    asked.length = 0;
+    connection.fire();
+    await store.sync().then(() => undefined);
+    // Only the sync asked here: the change of connection asked for nothing.
+    expect(asked).toEqual([PHOTO_LIST_URL]);
+  });
+
+  it('does not start a fill for a change that leaves the wait as it was (only the speed changed)', async () => {
+    turnOn();
+    const { store, asked } = setup({ mayDownload: () => 'mobile-data' });
+    const connection = events();
+    const reasons: WaitReason[] = [];
+    resumeWhenAble(store, connection.watch, (reason) => {
+      reasons.push(reason);
+      return false;
+    });
+    await store.sync();
+    asked.length = 0;
+    connection.fire();
+    await vi.waitFor(() => expect(reasons).toEqual(['mobile-data']));
+    await Promise.resolve();
+    expect(asked).toEqual([]);
+    expect(getPhotoProgress()).toMatchObject({ status: 'waiting', waiting: 'mobile-data' });
+  });
+
+  it('leaves a store that gave way to a full offline copy for the copy to restart', async () => {
+    let mayFill = false;
+    const { store, asked } = setup({ mayFill: () => mayFill });
+    const connection = events();
+    resumeWhenAble(store, connection.watch, () => true);
+    // On, and not filled yet (offline when turned on): then the copy runs out of storage.
+    await store.turnOn();
+    await store.yieldToCopy();
+    mayFill = true;
+    expect(getPhotoProgress()).toMatchObject({ status: 'waiting', waiting: 'copy-full' });
+    connection.fire();
+    expect(asked).toEqual([]);
   });
 });

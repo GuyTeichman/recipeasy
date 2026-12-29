@@ -44,8 +44,11 @@ export interface PhotoSyncDeps {
   /** Aborted when the cook turns the setting off, or signs out. */
   signal: AbortSignal;
   paused: () => boolean;
-  /** Null: downloading may go ahead now; else why it waits. Asked before each batch. */
-  mayDownload: () => Promise<WaitReason | null> | WaitReason | null;
+  /**
+   * Null: downloading may go ahead now; else why it waits. Asked before each batch, with the bytes
+   * that batch will add, so a free-space check can leave its margin after it.
+   */
+  mayDownload: (batchBytes: number) => Promise<WaitReason | null> | WaitReason | null;
   /** The library's size when storage last ran out (`PhotoSetting.fullAtBytes`). */
   fullAtBytes: number | null;
   progress: (count: PhotoCount) => void;
@@ -251,9 +254,10 @@ export async function syncPhotos(deps: PhotoSyncDeps): Promise<PhotoSyncResult> 
   for (let start = 0; start < missing.length; start += PHOTO_BATCH) {
     if (deps.signal.aborted) return result({ status: 'stopped' });
     if (deps.paused()) return result({ status: 'paused' });
-    const reason = await deps.mayDownload();
+    const batch = missing.slice(start, start + PHOTO_BATCH);
+    const reason = await deps.mayDownload(batch.reduce((sum, photo) => sum + photo.bytes, 0));
     if (reason !== null) return result({ status: 'waiting', reason });
-    const stop = await fillBatch(deps, missing.slice(start, start + PHOTO_BATCH), count);
+    const stop = await fillBatch(deps, batch, count);
     if (stop === 'full') fullAtBytes = list.total_bytes;
     if (stop !== null) return result({ status: stop });
   }

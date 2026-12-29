@@ -71,8 +71,8 @@ export interface PhotoStoreEnv {
   deleteCache: () => Promise<boolean>;
   /** Whether a fill may start at all: online, and someone signed in where sign-in is needed. */
   mayFill: () => boolean;
-  /** Whether it may download now, asked before each batch (PR 3: Wi-Fi only, Data Saver, free space). */
-  mayDownload: () => Promise<WaitReason | null> | WaitReason | null;
+  /** Whether it may download now, asked before each batch (Wi-Fi only, Data Saver, free space: deviceChecks.ts). */
+  mayDownload: (batchBytes: number) => Promise<WaitReason | null> | WaitReason | null;
 }
 
 export interface PhotoStore {
@@ -84,8 +84,10 @@ export interface PhotoStore {
   turnOff: () => Promise<number>;
   pause: () => void;
   resume: () => Promise<void>;
-  /** Try again after storage ran out. */
+  /** Try again after storage ran out, or the server was out of reach. */
   retry: () => Promise<void>;
+  /** Download on Wi-Fi only, or on any connection: turned off while waiting for Wi-Fi, it carries on. */
+  setWifiOnly: (on: boolean) => Promise<void>;
   /** Signing out (#47): stop and delete the photos; the setting stays, to fill again after sign-in. */
   clear: () => Promise<void>;
   /**
@@ -207,7 +209,7 @@ export function createPhotoStore(env: PhotoStoreEnv): PhotoStore {
       // Wrapped, so the switch settles once on: the fill it starts may take minutes.
       const { filled } = await serially(async () => {
         generation += 1;
-        updatePhotoSetting(() => ({ on: true, paused: false, fullAtBytes: null }));
+        updatePhotoSetting((now) => ({ ...now, on: true, paused: false, fullAtBytes: null }));
         setProgress({ ...OFF, status: 'idle' });
         return { filled: sync() };
       });
@@ -215,7 +217,7 @@ export function createPhotoStore(env: PhotoStoreEnv): PhotoStore {
     },
     turnOff() {
       return serially(() => {
-        updatePhotoSetting(() => ({ on: false, paused: false, fullAtBytes: null }));
+        updatePhotoSetting((now) => ({ ...now, on: false, paused: false, fullAtBytes: null }));
         return deleteAll();
       });
     },
@@ -230,6 +232,11 @@ export function createPhotoStore(env: PhotoStoreEnv): PhotoStore {
       generation += 1;
       updatePhotoSetting((now) => ({ ...now, fullAtBytes: null }));
       return sync();
+    },
+    setWifiOnly(on) {
+      updatePhotoSetting((now) => ({ ...now, wifiOnly: on }));
+      const { status, waiting } = progress;
+      return !on && status === 'waiting' && waiting === 'mobile-data' ? sync() : Promise.resolve();
     },
     async clear() {
       generation += 1;
@@ -270,22 +277,64 @@ export function createPhotoStore(env: PhotoStoreEnv): PhotoStore {
   };
 }
 
+/**
+ * Carry on by itself after waiting or failing (#412): `watch` calls back on a change of network
+ * (`navigator.connection`'s change) or of reachability (back online, the server answering again).
+ * A failed fill tries again; a waiting one only when `mayHaveCleared` says its reason may be over
+ * (off mobile data, Data Saver off, room again), so a change of speed alone fetches nothing. A full
+ * offline copy is left to the copy's own refresh. Returns a function that stops watching.
+ */
+export function resumeWhenAble(
+  store: Pick<PhotoStore, 'sync'>,
+  watch: (changed: () => void) => () => void,
+  mayHaveCleared: (reason: WaitReason) => Promise<boolean> | boolean,
+): () => void {
+  return watch(() => {
+    const { status, waiting } = progress;
+    if (status === 'failed') void store.sync();
+    else if (status === 'waiting' && waiting !== null && waiting !== 'copy-full') {
+      void Promise.resolve(mayHaveCleared(waiting)).then((cleared) => {
+        // Still waiting for the same reason: a fill may have started meanwhile.
+        const now = progress;
+        if (cleared && now.status === 'waiting' && now.waiting === waiting) void store.sync();
+      });
+    }
+  });
+}
+
 let active: PhotoStore | null = null;
 
 /** Start the photo store for this page (main.tsx); without a service worker there is none. */
 export function startPhotoStore(env: PhotoStoreEnv): PhotoStore {
+  // A new store knows only the setting until its first fill.
+  setProgress(firstProgress());
   active = createPhotoStore(env);
   return active;
 }
 
 /**
- * The Settings row's actions (PR 3). Without a store on this page (no service worker) only the
+ * The Settings row's actions. Without a store on this page (no service worker) only the
  * choice is recorded; nothing is downloaded, since nothing could answer from it.
  */
 export function keepPhotosOffline(on: boolean): Promise<number | void> {
   if (active !== null) return on ? active.turnOn() : active.turnOff();
-  updatePhotoSetting(() => ({ on, paused: false, fullAtBytes: null }));
+  updatePhotoSetting((now) => ({ ...now, on, paused: false, fullAtBytes: null }));
   return Promise.resolve();
+}
+
+/** Whether this page has a photo store: not without a service worker (plain http), nor in tests. */
+export function photoStoreStarted(): boolean {
+  return active !== null;
+}
+
+/** Forget this page's photo store, for tests. */
+export function stopPhotoStore() {
+  active = null;
+}
+
+export async function photosOnWifiOnly(on: boolean) {
+  if (active !== null) await active.setWifiOnly(on);
+  else updatePhotoSetting((now) => ({ ...now, wifiOnly: on }));
 }
 
 export function pausePhotos() {

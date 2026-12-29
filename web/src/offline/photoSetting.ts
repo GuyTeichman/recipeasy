@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 
 /**
  * Whether this device keeps every photo of the library for offline use (#412), and where its photo
- * store stands: paused by the cook, or out of storage. Kept on this device only, under its own key,
+ * store stands: paused by the cook, or out of storage; and whether it downloads on Wi-Fi only. Kept on this device only, under its own key,
  * apart from the offline copy's bookkeeping: signing out deletes the photos but not this choice, so
  * they download again after the next sign-in.
  */
@@ -18,9 +18,20 @@ export interface PhotoSetting {
    * until the library is smaller than that, or the cook asks: else every visit would hit the wall.
    */
   fullAtBytes: number | null;
+  /**
+   * Download only off mobile data. Followed only where the browser says which connection it is on
+   * (Chrome on Android); elsewhere photos download on any connection. Absent from a value stored
+   * before it: off.
+   */
+  wifiOnly: boolean;
 }
 
-export const PHOTOS_OFF: PhotoSetting = { on: false, paused: false, fullAtBytes: null };
+export const PHOTOS_OFF: PhotoSetting = {
+  on: false,
+  paused: false,
+  fullAtBytes: null,
+  wifiOnly: false,
+};
 
 /** The stored setting; anything unreadable, or from a newer format, means off. */
 export function parsePhotoSetting(raw: string | null): PhotoSetting {
@@ -38,6 +49,7 @@ export function parsePhotoSetting(raw: string | null): PhotoSetting {
     on: stored.on,
     paused: stored.paused === true,
     fullAtBytes: typeof full === 'number' && Number.isFinite(full) && full >= 0 ? full : null,
+    wifiOnly: stored.wifiOnly === true,
   };
 }
 

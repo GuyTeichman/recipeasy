@@ -70,12 +70,12 @@ const LOCAL = {
 };
 
 describe('the groups (#389)', () => {
-  it('puts an owner’s settings in four groups, a row each', async () => {
+  it('puts an owner’s settings in five groups, a row each', async () => {
     signedIn(DANA);
     fakeApi({});
     renderApp('/settings');
     const groups = (await screen.findAllByRole('heading', { level: 2 })).map((h) => h.textContent);
-    expect(groups).toEqual(['Kitchen', 'Library', 'Imports and backups', 'You']);
+    expect(groups).toEqual(['Kitchen', 'Library', 'Imports and backups', 'This device', 'You']);
     expect(await rows('Kitchen')).toEqual(['Eggs you buy', 'Kitniyot at Passover']);
     expect(await rows('Library')).toEqual([
       'Ingredients',
@@ -87,10 +87,12 @@ describe('the groups (#389)', () => {
       'Reading imports with a model',
       'Translating imports',
     ]);
+    // No photo row without a service worker, as in tests (#412).
+    expect(await rows('This device')).toEqual(['Offline copy']);
     expect(await rows('You')).toEqual(['Account', 'Password', 'Accounts']);
   });
 
-  it('has the four groups as its only named regions, not each row', async () => {
+  it('has the five groups as its only named regions, not each row', async () => {
     signedIn(DANA);
     fakeApi({});
     renderApp('/settings');
@@ -102,6 +104,7 @@ describe('the groups (#389)', () => {
       'kitchen-heading',
       'library-heading',
       'imports-heading',
+      'device-heading',
       'you-heading',
     ]);
   });
@@ -124,7 +127,8 @@ describe('the groups (#389)', () => {
     expect(await rows('You')).toEqual(['Account', 'Password']);
     expect(await rows('Library')).toEqual(['Ingredients']);
     const groups = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
-    expect(groups).toEqual(['Library', 'You']);
+    // What this device keeps offline is the reader's own choice too (#412).
+    expect(groups).toEqual(['Library', 'This device', 'You']);
     expect(calls.filter((call) => call.path.startsWith('/api/settings'))).toEqual([]);
     expect(calls.filter((call) => call.path.startsWith('/api/backup'))).toEqual([]);
   });

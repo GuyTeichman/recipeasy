@@ -96,6 +96,26 @@
   background: var(--tint);
 }
 
+/* Offline, a photo this device did not keep (#412): the plate in the photo's square, and why under it. */
+.recipe-photo-missing {
+  flex: none;
+  width: 76px;
+  margin: 0;
+  text-align: center;
+}
+
+.recipe-photo-missing .photo-placeholder {
+  width: 76px;
+  height: 76px;
+  border-radius: 0.625rem;
+}
+
+.recipe-photo-missing figcaption {
+  margin-top: 0.25rem;
+  font-size: 0.75rem;
+  line-height: 1.2;
+}
+
 /* What the cook does not need while cooking: under the method. */
 .about-recipe {
   margin: 1.5rem 0 0;

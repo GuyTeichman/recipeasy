@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { reportReachable } from '../offline/connection';
 import { RecipePhotoButton } from './RecipePhoto';
 
 const URL = '/api/recipes/r1/photo?v=abc';
@@ -50,6 +51,22 @@ describe('RecipePhotoButton', () => {
     expect(container).toBeEmptyDOMElement();
     rerender(<RecipePhotoButton url={URL} title="Rye crackers" />);
     fireEvent.error(thumbnail().querySelector('img')!);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('offline, says where a photo that failed to load is: not on this device (#412)', () => {
+    act(() => reportReachable(false));
+    const { container } = render(<RecipePhotoButton url={URL} title="Rye crackers" />);
+    fireEvent.error(thumbnail().querySelector('img')!);
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(container).toHaveTextContent('Photo not on this device');
+    // The plate stands where the photo goes, hidden from a screen reader: the words say it.
+    expect(container.querySelector('.photo-placeholder')).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('offline, shows nothing for a recipe with no photo at all (#412)', () => {
+    act(() => reportReachable(false));
+    const { container } = render(<RecipePhotoButton url={null} title="Rye crackers" />);
     expect(container).toBeEmptyDOMElement();
   });
 });
