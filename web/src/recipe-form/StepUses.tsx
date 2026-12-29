@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import type { UnitOut } from '../api/generated/recipeasy.schemas';
 import { listed, plural } from '../text';
 import { Aside } from './Aside';
@@ -10,7 +10,11 @@ import { type Place, placesOf, stepUsers, usesGroups } from './usage';
 /** What the page shows first in a step's "Uses" (an import's suggestions, #484), and how many. */
 export interface UsesHint {
   content: ReactNode;
-  /** Suggestions still waiting: they open "Uses" when the step is first shown. */
+  /**
+   * Suggestions still waiting: they open "Uses" when the step is first shown, and again whenever
+   * more are waiting than before (one comes back as a step moves back above it). "Uses" is
+   * otherwise closed at first (#576).
+   */
   waiting: number;
   /** The lines and steps shown as suggestions, by key: not listed again below them. */
   shown: readonly string[];
@@ -258,8 +262,9 @@ function showOtherLabel(lines: number, steps: number): string {
 /**
  * A step's "Uses" disclosure. It starts closed, its summary counting what the step uses, so a saved
  * recipe's steps stay short (#576): every step of one uses something. It opens on its own when the
- * step has suggestions waiting (an import's review) or an error, and otherwise stays as the cook
- * left it: unticking the last item does not snap it shut. `onOpen` is called each time it opens.
+ * step has suggestions waiting (an import's review; again when more are waiting) or an error, and
+ * otherwise stays as the cook left it: unticking the last item does not snap it shut. `onOpen` is
+ * called each time it opens, by the cook or on its own.
  */
 function StepInputs({
   count,
@@ -275,6 +280,14 @@ function StepInputs({
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(waiting > 0);
+  // More suggestions waiting than before (one back as a step moves back above): opened for them.
+  const [seenWaiting, setSeenWaiting] = useState(waiting);
+  if (waiting !== seenWaiting) {
+    setSeenWaiting(waiting);
+    if (waiting > seenWaiting) setOpen(true);
+  }
+  // Whether the page shows it open: opened on its own, the state is already open by its toggle.
+  const shown = useRef(false);
   const said = [count > 0 ? String(count) : '', waiting > 0 ? `${waiting} suggested` : ''].filter(
     Boolean,
   );
@@ -284,7 +297,8 @@ function StepInputs({
       open={open || hasError}
       onToggle={(event) => {
         const now = event.currentTarget.open;
-        if (now && !open) onOpen();
+        if (now && !shown.current) onOpen();
+        shown.current = now;
         setOpen(now);
       }}
     >
