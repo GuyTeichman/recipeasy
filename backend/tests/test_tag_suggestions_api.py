@@ -3,6 +3,7 @@
 import json
 import sqlite3
 import uuid
+from dataclasses import replace
 from decimal import Decimal
 
 import pytest
@@ -10,6 +11,7 @@ from fastapi.testclient import TestClient
 from model_fakes import FakeExtractor, OnlyReader, ok, unreachable
 
 from recipeasy.api.recipe_requests import RecipeReplace
+from recipeasy.domain import tag_suggestion as tagging
 from recipeasy.domain.extractor import ExtractionFailedError
 from recipeasy.main import create_app
 from recipeasy.services.model_budget import Budget
@@ -104,6 +106,33 @@ def test_a_local_model_costs_nothing_and_leaves_no_ledger_row(client, app):
     assert suggest(client, recipe).json()['suggestions'][0]['tag_ids'] == []  # nothing suggested, said as that
     assert app.state.readers.get(None).counted == []
     assert rows(app) == []
+
+
+def test_a_local_model_has_a_reply_limit_for_its_batch_and_claude_the_whole_one(client, app):
+    # A right answer is some 25 to 50 tokens a recipe; a model on this PC that runs on stops at 200 + 50 a recipe,
+    # a minute or two, not at the 4 000 Claude has (it thinks first, and the caps reserve them).
+    here = FakeExtractor(provider='ollama', local=True, replies=[reply((1, []), (2, []), (3, []))])
+    app.state.readers = OnlyReader(here)
+    ids = [make(client, f'Invented toast {n}') for n in range(3)]
+    suggest(client, *ids)
+    [sent] = here.sent
+    assert sent.task.max_tokens == 350  # 200 + 3 x 50
+    assert (sent.task.system, sent.task.schema) == (tagging.TASK.system, tagging.TASK.schema)
+
+    claude = FakeExtractor(replies=[reply((1, []))])
+    app.state.readers = OnlyReader(claude)
+    suggest(client, make(client, 'Invented bun'))
+    assert claude.sent[0].task == tagging.TASK
+
+
+def test_a_local_answer_that_did_not_finish_says_to_try_again_or_use_another_model(client, app):
+    cut = replace(ok('{"suggestions": [{"rec'), stop='max_tokens')
+    app.state.readers = OnlyReader(FakeExtractor(provider='ollama', local=True, replies=[cut]))
+    response = suggest(client, make(client))
+    assert (response.status_code, response.json()['code']) == (502, 'unusable_reply')
+    assert response.json()['detail'] == (
+        'The model did not finish its answer, so none of it was used: try again, or use another model'
+    )
 
 
 def test_the_model_named_is_the_one_that_takes_text(client, app):
