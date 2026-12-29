@@ -2820,6 +2820,61 @@
         }
       }
     },
+    "/api/photos": {
+      "get": {
+        "tags": [
+          "recipes"
+        ],
+        "summary": "List Offline Photos",
+        "description": "List every photo of the library with its size, for keeping them all offline.\n\nCarries an ETag; sent back in If-None-Match while nothing changed, the answer is an empty 304.",
+        "operationId": "list_offline_photos",
+        "parameters": [
+          {
+            "name": "if-none-match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The ETag of the list already held",
+              "title": "If-None-Match"
+            },
+            "description": "The ETag of the list already held"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfflinePhotosOut"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Unchanged since the list whose ETag was sent in If-None-Match"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/recipes/{recipe_id}/view": {
       "get": {
         "tags": [
@@ -13742,6 +13797,73 @@
         ],
         "title": "OfferedRecipeOut",
         "description": "The title of a recipe, or of an import in review, that a draft's line is offered."
+      },
+      "OfflinePhotoOut": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url",
+            "description": "Where to GET it: the same URL the recipe's views link, versioned by its stored file"
+          },
+          "bytes": {
+            "type": "integer",
+            "title": "Bytes",
+            "description": "The size of the stored file, as the URL serves it"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "dish",
+              "step"
+            ],
+            "title": "Kind",
+            "description": "'dish': a recipe's or a variant's own photo; 'step': a step's"
+          },
+          "recipe_id": {
+            "type": "string",
+            "title": "Recipe Id",
+            "description": "The recipe it belongs to; a variant's photo belongs to its base"
+          },
+          "recipe_updated_at": {
+            "type": "string",
+            "title": "Recipe Updated At",
+            "description": "When that recipe or one of its variants last changed, to fetch the newest first"
+          }
+        },
+        "type": "object",
+        "required": [
+          "url",
+          "bytes",
+          "kind",
+          "recipe_id",
+          "recipe_updated_at"
+        ],
+        "title": "OfflinePhotoOut",
+        "description": "One photo of the library: where to GET it and how large it is."
+      },
+      "OfflinePhotosOut": {
+        "properties": {
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/OfflinePhotoOut"
+            },
+            "type": "array",
+            "title": "Photos",
+            "description": "The recipe changed last first; within a recipe its own photo, its variants' photos, then its steps' photos in order. A photo whose file is gone is left out"
+          },
+          "total_bytes": {
+            "type": "integer",
+            "title": "Total Bytes",
+            "description": "The sum of the sizes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "photos",
+          "total_bytes"
+        ],
+        "title": "OfflinePhotosOut",
+        "description": "Every recipe, variant and step photo of the library; an import's photos are never listed."
       },
       "OffsiteStatusOut": {
         "properties": {
