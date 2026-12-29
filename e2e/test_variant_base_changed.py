@@ -3,7 +3,8 @@
 Create a base → a variant with its own notes and yield → edit the base's notes → the variant's page shows the banner,
 comparing the variant's notes with the base's then and now → "Keep mine" clears it, and a reload keeps it cleared →
 edit the base's notes and yield again → the banner lists both → "Use the original's" on the notes: the page shows the
-base's notes, the yield is still the variant's own and still warned, and a reload shows the same.
+base's notes, the yield is still the variant's own and still warned, and a reload shows the same → "Use the original's"
+on the yield: the banner goes, the page makes the base's 3 layers, and the variant's patch is empty.
 """
 
 import re
@@ -123,3 +124,14 @@ def test_the_original_changing_a_variants_own_notes_is_warned_kept_and_given_bac
     expect(page.locator('section.base-changed summary')).to_have_text(['Yield'])
     expect(page.locator('p.notes')).to_have_text('Cool in the tin for 20 minutes.')
     expect(page.locator('.recipe-meta')).to_contain_text(re.compile(r'^24 cupcakes'))
+
+    # The yield given back too (open, the first listed): its set_meta then sets nothing, so the patch has no
+    # operation left.
+    detail(page, 'Yield').get_by_role('button', name='Use the original’s').click()
+    expect(page.locator('section.base-changed')).to_have_count(0)
+    expect(page.get_by_role('heading', level=1, name='Cupcakes')).to_be_focused()
+    expect(page.locator('.recipe-meta')).to_contain_text(re.compile(r'^3 layers'))
+    assert server.api.get(f'/api{variant}').json()['operations'] == []
+    page.reload()
+    expect(page.get_by_role('heading', level=1, name='Cupcakes')).to_be_visible()
+    expect(page.locator('section.base-changed')).to_have_count(0)

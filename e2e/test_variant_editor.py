@@ -438,8 +438,22 @@ def test_a_variants_own_notes_survive_an_edit_of_its_time_in_the_editor(page: Pa
     ]
     changes = server.api.get(f'/api{variant}/view').json()['base_changes']
     assert changes == [
-        {'field': 'notes', 'base_then': 'Cool on the tray.', 'base_now': 'Cool on the tray for an hour.'}
+        {
+            'field': 'notes',
+            'base_then': 'Cool on the tray.',
+            'base_now': 'Cool on the tray for an hour.',
+            'own_shown': ['Cool on a wire rack.'],
+            'then_shown': ['Cool on the tray.'],
+            'now_shown': ['Cool on the tray for an hour.'],
+        }
     ]
     # The page shows the variant's own notes; the original's, then and now, only in the warning above (#287 Q4).
     expect(page.locator('p.notes')).to_have_text('Cool on a wire rack.')
     expect(page.get_by_role('region', name=re.compile('you set for this variant'))).to_be_visible()
+    # Nowhere else on the page: the base's old text is shown only in the warning's comparison.
+    outside = page.evaluate(
+        "() => { const page = document.body.cloneNode(true); page.querySelector('section.base-changed')?.remove();"
+        ' return page.textContent; }'
+    )
+    assert 'Cool on the tray.' not in outside
+    assert 'Cool on a wire rack.' in outside
