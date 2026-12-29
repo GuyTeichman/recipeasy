@@ -65,6 +65,12 @@ its coverage test are unchanged.
 - **v2 may grow in place only until the first release that contains it**, as v1 did. The texts and the yields are
   built in separate PRs (#287) that must ship in the same release; anything else v2 should hold (see the warning
   below) must land before that release too, or wait for v3.
+- **One exception, by the author's decision (2026-12-29):** v2 was first released in 0.10.0 without `base_was`, which
+  landed after it and ships in 0.10.1, still as v2 rather than v3, because the author is the app's only user. A 0.10.0
+  install meeting a `set_meta` with `base_was` (an export from 0.10.1 restored onto it) cannot read it: the variant is
+  kept as stored and listed as unreadable, and a lenient read (`parse_leniently`, for references) leaves only that
+  operation unread. **From here on the rule stands without exception: a released format changes only by a new
+  version.**
 
 **Yields and amounts.** A variant's yields are what any line choosing it, or switched to it, is taken against, by the
 existing order (multiple, measured-weight rule, main yield, extra yields), with the variant's measured weight as today.
@@ -125,8 +131,8 @@ to be noticed, not just visible.
 
 Nothing stored before could tell it: the base row keeps only its current values and a revision number, with no
 history, and the variant's `updated_at` moves with every save of the variant. So **`set_meta` gains an optional
-`base_was`** (a v2 element, added before v2's first release; the author approved storing the base's **content**, not a
-hash, on #287):
+`base_was`** (a v2 element, added in 0.10.1 just after v2's first release, the one exception above; the author
+approved storing the base's **content**, not a hash, on #287):
 
 ```json
 {"op": "set_meta", "notes": "Bake 18 minutes; cool on a rack.", "tin_size": "muffin tin",

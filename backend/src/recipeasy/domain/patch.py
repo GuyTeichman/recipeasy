@@ -125,7 +125,7 @@ YIELD_FIELDS = frozenset({*YIELD_GROUP, 'extra_yields'})
 _YIELD_RULE_FIELDS = YIELD_FIELDS | {'measured_weight_g'}
 
 V2_META_FIELDS = frozenset({'description', 'notes', 'tin_size', *YIELD_FIELDS, 'base_was'})
-"""The `set_meta` fields v2 added (ADR-0007). v2 may still grow in place until the first release that contains it."""
+"""The `set_meta` fields v2 added (ADR-0007). v2 is released: from 0.10.1 on, a new field is a new version."""
 
 OwnDetail = Literal['description', 'notes', 'tin_size', 'main_yield', 'extra_yields']
 
