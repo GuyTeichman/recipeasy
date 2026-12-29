@@ -749,11 +749,12 @@ changes) can be saved as a variant of it rather than as a recipe of its own. The
     undoes its claim the same way. A normal stop waits for a reading up to 20 s, then marks it interrupted: what it
     reads later is not stored (the store checks it is still running, in the same transaction), though a reply that
     arrives is kept for a retry. The waits of a stop are lined up (`main.STOP_WAITS_S`): open requests 10 s (uvicorn's
-    `timeout_graceful_shutdown`), a reading 20 s, a backup 60 s, together under the service's `TimeoutStopSec=120`. On
-    Windows, `Stop-ScheduledTask` ends the process at once, so a reading then is marked interrupted at the next start.
+    `timeout_graceful_shutdown`), a reading or a tag run 20 s, a backup 60 s, together under the service's
+    `TimeoutStopSec=120`. On Windows, `Stop-ScheduledTask` ends the process at once, so a reading then is marked
+    interrupted at the next start.
   - **An import gone mid-reading** (only past the API): nothing is stored, and the call's cost is still settled.
-  - **Not here yet:** tag suggestions (`api/tag_suggestions.py`) still run inside their request: they are short, and can
-    follow.
+  - **Tag suggestions** run in the background as well, as a run of batches (#584, *Suggesting type tags* below). The
+    older call inside the request (`POST /api/tag-suggestions`) stays only until the page moves onto runs.
 - **Who read it** *(#462)*: `import_job.read_provider` and `read_models` (migration 0032) hold what was used, not what
   is chosen: Claude's by the name its answer gives, or on this PC the model that read and those that then translated
   (`ModelReply.translated_by`; none when no translation could be used). They are written in the transaction that stores
@@ -773,7 +774,7 @@ changes) can be saved as a variant of it rather than as a recipe of its own. The
   provider refused it, failed before any output or was never connected to (#361). A local model has no caps.
   `docs/model-extraction.md` is the user's account of all this.
 
-<a id="tag-suggestion"></a>**Suggesting type tags** *(built in #288)*
+<a id="tag-suggestion"></a>**Suggesting type tags** *(built in #288; a background run since #584)*
 
 - **What it is for.** Most recipes saved before the type tag hierarchy have no type tag, so they sit on the Untagged
   shelf (shown as "Not sorted yet"). On `/suggest-tags` (opened from that shelf and from Categories and tags; owners
@@ -798,12 +799,32 @@ changes) can be saved as a variant of it rather than as a recipe of its own. The
   is dropped on its own. So is a tag above another one suggested, and any past three; the model may suggest none for a
   recipe. A reply that is not the schema's JSON is a 502 `unusable_reply`, paid for. No suggestion is shown as just
   that.
-- **Batches.** `GET /api/tag-suggestions/estimate` splits the untagged recipes into calls (at most 30 recipes and 15,000
-  characters each) with the likely cost of each, worked out locally: nothing is sent. The page posts them one by one to
-  `POST /api/tag-suggestions`, so a failed call loses only its own batch, and the cook can stop between two. After an
-  unusable reply the run goes on, as the next batch may go well, but two in a row stop it, since each is paid for; any
-  other failure (the cap, the key, a time-out) stops it at once. What was not read can be asked about again, the batches
-  never asked about first. Nothing is retried on its own.
+- **Batches.** `GET /api/tag-suggestions/estimate` splits the untagged recipes with no suggestion waiting into calls (at
+  most 30 recipes and 15,000 characters each) with the likely cost of each, worked out locally: nothing is sent. A
+  failed call loses only its own batch. After an unusable reply the run goes on, as the next batch may go well, but two
+  in a row end it (`unusable_replies`), since each is paid for; any other failure (the cap, the key, a time-out) ends it
+  at once, keeping what was read. What was not read can be asked about again. Nothing is retried on its own.
+- **A run in the background** *(#584)*. `POST /api/tag-suggestions/runs` sends the estimate's batches and answers 202
+  at once; refused, nothing sent, with 409 `extraction_running` (and `busy`) while the model is in use, 409
+  `run_going_on`, 409 `no_type_tags`, 402 `over_budget` when the first call's worst case has no room this month (the
+  estimate's `over_cap` rule), 503 `extraction_off`. One run at a time, claimed with one INSERT under the extraction
+  slot (`tag_suggestion_run`, migration 0037). `services/tag_runs.TagRuns` runs it in a thread of its own beside
+  `ReadingJobs`. It holds the slot and the file lock for each batch, not the whole run, named in the slot with its batch
+  (`busy.batch` of `busy.batches`). Between two batches it lets go: a reading started then goes first, and the run
+  waits for it (`GET /api/tag-suggestions/run`'s `waiting`); one asked for mid-batch gets the usual 409. A batch skips
+  the recipes tagged, deleted or suggested for since the run was planned. Each batch's suggestions are stored the moment
+  its reply is read, in a short transaction of their own. The page polls `GET .../run` (state, batches done of how
+  many, the batch asked about, failures), so a reload or another device finds the run and its suggestions so far.
+- **Stop** (`POST /api/tag-suggestions/run/stop`): the thread looks before each batch. On this PC the call in progress is
+  cut off too: the run's call gets a copy of the provider with an HTTP client of its own (`CancellableExtractor`),
+  which raises `CallCancelledError` at its next look at the answer, and Stop closes that client, which ends a request
+  still waiting for its answer to begin. Nothing of that batch is kept, and it cost nothing. Claude's call is let
+  finish: cutting it off would still be charged, and the ledger would keep the worst case. Its suggestions are kept,
+  and nothing more is sent. A stop of the server asks the run to stop, then shares the reading's 20 s wait (only one of
+  them can hold the model), and marks it interrupted after.
+- **Interrupted.** At start-up a run left queued or running is marked failed, `interrupted`, beside the readings; so is
+  one found going on with no thread of this server running it, when it is next read (`TagRuns.reconcile`). Its
+  suggestions stay. A paid call left unsettled is settled by `settle_abandoned`, as any call is.
 - **Accepting** (`POST /api/tag-suggestions/accept`) adds existing type tags and changes nothing else of a recipe but
   its revision. Its `updated_at` stays, as when a tag is merged or deleted: tagging old recipes in bulk must not put
   them first on the newest-first shelves (nothing else reads it to notice a change: the offline copy fetches every
@@ -811,9 +832,15 @@ changes) can be saved as a variant of it rather than as a recipe of its own. The
   since, deleted, or given a tag that is gone is left alone and reported, and the others get theirs; one that has all
   its tags already counts as added, with nothing written, so a retry after a lost answer is told the truth. All in one
   transaction with one rebuild of the resolved rows.
-- **Nothing is stored before that**: no table, no export change. Leaving the page drops the suggestions, after a
-  warning, and sends no further batch. A tag deleted or merged meanwhile is dropped from the suggestions and said so;
-  one made during a run is read before its suggestion is shown.
+- **What waits** (`tag_suggestion`, migration 0037): one suggestion a recipe, the revision it was read at and its tag
+  ids, until the cook accepts it (accepting lets it go in the same transaction), skips it
+  (`DELETE /api/tag-suggestions/{recipe_id}`) or clears them all (`DELETE /api/tag-suggestions`). Its recipe deleted,
+  it goes too. `GET /api/tag-suggestions` lists them by title: one whose recipe has a type tag by now is left out and
+  let go; a tag deleted, merged or no longer a type tag is dropped (`lost`); a recipe saved since is `changed`, and
+  accepting it is refused until it is asked about again. Not library data: the export is unchanged (a test holds it to
+  that), and a backup carries them as it carries the whole database. Before #584 nothing was stored: the page posted
+  each batch to `POST /api/tag-suggestions`, which still answers, unchanged, for the page in use until it moves onto
+  runs.
 
 <a id="text-draft"></a>**Reading a recipe from plain text** *(decided in #173)*
 
