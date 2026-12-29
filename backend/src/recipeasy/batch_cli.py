@@ -223,8 +223,8 @@ class DatabaseLibrary(Library):
         if extract and self.extractor is None:
             raise batch_import.StopRun('model extraction is off: set RECIPEASY_EXTRACT_PROVIDER to use --extract')
         # One extraction at a time in this process; the run is sequential, so it is never contended here. Across
-        # processes (the server) extract_job's lock file keeps it to one.
-        self.slot = model_extraction.ExtractionSlot()
+        # processes (the server) extract_job's lock file keeps it to one, and says a batch run holds it (#583).
+        self.slot = model_extraction.ExtractionSlot(program='batch')
         # The cloud's caps, the same as the server's: each call is reserved against them before it is sent.
         self.budget = model_budget.Budget.from_settings(settings)
         self.fetch_page = fetch_page

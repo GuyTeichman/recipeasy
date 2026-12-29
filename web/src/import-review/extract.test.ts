@@ -112,6 +112,33 @@ describe('extractFailure, by code', () => {
   });
 });
 
+describe('extractFailure while the model is busy (#583)', () => {
+  const refused = (busy: unknown) =>
+    failure(409, { code: 'extraction_running', detail: 'another extraction is running', busy });
+
+  it('says what holds the model and since when', () => {
+    const tags = { kind: 'tag_suggestions', import_id: null, title: null, elapsed_s: 4 * 60 + 1 };
+    expect(extractFailure(refused(tags))).toBe(
+      'The model is suggesting tags, started 4 minutes ago. Try again when it is done.',
+    );
+    const other = {
+      kind: 'import_reading',
+      import_id: 'imp-2',
+      title: 'Invented scones',
+      elapsed_s: 61,
+    };
+    expect(extractFailure(refused(other), 'imp-1')).toBe(
+      'The model is reading “Invented scones”, started 1 minute ago. Try again when it is done.',
+    );
+  });
+
+  it('says what it always did when the server does not say', () => {
+    expect(extractFailure(refused(null))).toBe(
+      'Another reading is running. Try again when it is done.',
+    );
+  });
+});
+
 describe('a reading run on the server (#360)', () => {
   it('goes on while queued or running, and not once it ended or never ran', () => {
     expect(

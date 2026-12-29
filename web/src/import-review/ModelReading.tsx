@@ -12,6 +12,7 @@ import {
 } from '../api/generated/recipeasy';
 import { apiError } from '../api/errors';
 import type { ImportJobOut, ReadingOut } from '../api/generated/recipeasy.schemas';
+import { busyImport, busyOf } from '../readers/busy';
 import { Elapsed } from '../readers/Elapsed';
 import { sentence } from '../recipe-form/draft';
 import {
@@ -69,6 +70,8 @@ export function ModelReading({
     message: string;
     reader: Reader;
     code: string | null;
+    /** The other import the model is reading (#583), to go to. */
+    busyWith?: string | null;
   } | null>(null);
   // A request on its way, before the server has said it started.
   const [asking, setAsking] = useState(false);
@@ -156,12 +159,15 @@ export function ModelReading({
         // No answer: it may have started all the same. Whether it did, the server says next.
         queryClient.removeQueries({ queryKey: readingKey });
         const before = job.reading.started_at;
-        if (reader !== null) setLost({ message: extractFailure(error), reader, before });
+        if (reader !== null) setLost({ message: extractFailure(error, job.id), reader, before });
         return;
       }
       setReading(false);
       setReplaceable(false);
-      if (reader !== null) setRefusal({ message: extractFailure(error), reader, code });
+      if (reader !== null) {
+        const busyWith = busyImport(busyOf(error), job.id);
+        setRefusal({ message: extractFailure(error, job.id), reader, code, busyWith });
+      }
       // The server may know better than this page (a draft, another reading): look again.
       void queryClient.invalidateQueries({ queryKey: importKey });
     } finally {
@@ -228,6 +234,13 @@ export function ModelReading({
       {shownFailure && (
         <div role="alert" className="notice notice-error">
           <p>{shownFailure.message}</p>
+          {refusal?.busyWith && (
+            <p>
+              <Link to={`/imports/${encodeURIComponent(refusal.busyWith)}`}>
+                Open the import being read
+              </Link>
+            </p>
+          )}
           {instead !== null && <p>{instead}</p>}
           {failed !== null && refusal === null && (
             <RetryRow jobId={job.id} reading={failed} reader={readWith} onRetry={tryAgain} />

@@ -133,7 +133,7 @@ def suggest(
     UnusableReplyError, and what an import's reading does: ExtractionRunningError, DocumentRefusedError,
     ExtractionFailedError, `model_budget.OverLimitError` and `BudgetExceededError`.
     """
-    with one_at_a_time(slot, data_dir, SLOT_NAME):
+    with one_at_a_time(slot, data_dir, SLOT_NAME, kind='tag_suggestions'):
         untagged, titles, vocabulary = _library(conn)
         wanted = set(recipe_ids)
         recipes = [recipe for recipe in untagged if recipe.id in wanted]

@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from recipeasy.api.auth import Owner
 from recipeasy.api.deps import Connection, DataDir
 from recipeasy.api.errors import CodedError, CodedMessage, Responses
-from recipeasy.api.model_errors import ReaderChoice, model_call_errors, reader_for
+from recipeasy.api.model_errors import ExtractionRunningOut, ReaderChoice, model_call_errors, reader_for
 from recipeasy.api.recipe_fields import Id, Revision
 from recipeasy.domain.extractor import Provider, text_model
 from recipeasy.domain.tag_suggestion import BATCH_RECIPES
@@ -103,8 +103,9 @@ class TagSuggestionsOut(BaseModel):
 _SUGGEST_ERRORS: Responses = {
     402: {'model': CodedMessage, 'description': "`over_budget`: it could pass this month's cap; nothing was sent"},
     409: {
-        'model': CodedMessage,
-        'description': '`extraction_running`: the model is in use; `no_type_tags`: there is nothing to suggest from',
+        'model': ExtractionRunningOut | CodedMessage,
+        'description': '`extraction_running`: the model is in use (`busy` says by what, and since when); '
+        '`no_type_tags`: there is nothing to suggest from',
     },
     502: {
         'model': CodedMessage,
@@ -128,7 +129,7 @@ def suggest_type_tags(
     """
     extractor = reader_for(request, conn, body.reader)
     try:
-        with model_call_errors():
+        with model_call_errors(conn):
             found = service.suggest(
                 conn, data_dir, body.recipe_ids, extractor, slot=request.app.state.extraction,
                 budget=request.app.state.budget,

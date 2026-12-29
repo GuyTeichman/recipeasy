@@ -27,6 +27,7 @@ import type {
 } from '../api/generated/recipeasy.schemas';
 import { costText } from '../import-review/extract';
 import { sentence } from '../recipe-form/draft';
+import { busyImport } from '../readers/busy';
 import { Elapsed } from '../readers/Elapsed';
 import {
   ANOTHER_MAY_DO,
@@ -60,6 +61,12 @@ const NO_TAGS: TagNodeOut[] = [];
 /** A reply that cannot be used is paid for: after this many in a row the run stops. */
 const MAX_UNUSABLE = 2;
 const STOPPED = 'Stopped, as two answers in a row could not be used.';
+
+/** A call that failed, as said; with the import the model is reading instead, to go to (#583). */
+interface Failure {
+  text: string;
+  importId: string | null;
+}
 const MAX_ADDED_AT_ONCE = 1000; // the server's limit (api/tag_suggestions.py)
 
 const typeTagIds = (tags: unknown): Set<string> =>
@@ -118,7 +125,7 @@ export function SuggestTagsPage() {
   const [left, setLeft] = useState<TagBatchOut[] | null>(null);
   const [asking, setAsking] = useState<TagBatchOut | null>(null);
   const [stopping, setStopping] = useState(false);
-  const [failures, setFailures] = useState<string[]>([]);
+  const [failures, setFailures] = useState<Failure[]>([]);
   const [skipped, setSkipped] = useState(0);
   const [adding, setAdding] = useState(false);
   const [notice, setNotice] = useState('');
@@ -193,19 +200,22 @@ export function SuggestTagsPage() {
         queue = rest;
       } catch (error) {
         if (!here.current) return;
-        const { message, goOn, code } = callFailure(error);
+        const { message, goOn, code, busy } = callFailure(error);
         const instead =
           asked !== undefined && code !== null && ANOTHER_MAY_DO.has(code)
             ? insteadText(asked, offered)
             : null;
         const said = instead === null ? message : `${message} ${instead}`;
-        setFailures((current) => (current.includes(said) ? current : [...current, said]));
+        const failure = { text: said, importId: busyImport(busy) };
+        setFailures((current) =>
+          current.some((was) => was.text === said) ? current : [...current, failure],
+        );
         if (!goOn) break;
         failed.push(batch);
         queue = rest;
         unusable += 1;
         if (unusable === MAX_UNUSABLE && queue.length > 0) {
-          setFailures((current) => [...current, STOPPED]);
+          setFailures((current) => [...current, { text: STOPPED, importId: null }]);
           break;
         }
       }
@@ -572,7 +582,7 @@ function Progress({
   local: boolean;
   left: readonly TagBatchOut[];
   stopping: boolean;
-  failures: readonly string[];
+  failures: readonly Failure[];
   skipped: number;
   /** The line that says what is being asked, for the focus of a button that goes. */
   status: RefObject<HTMLParagraphElement | null>;
@@ -583,8 +593,16 @@ function Progress({
 }) {
   const waiting = recipesIn(left);
   const notes: ReactNode[] = failures.map((failure) => (
-    <p key={failure} role="alert" className="notice notice-error">
-      {failure}
+    <p key={failure.text} role="alert" className="notice notice-error">
+      {failure.text}
+      {failure.importId !== null && (
+        <>
+          {' '}
+          <Link to={`/imports/${encodeURIComponent(failure.importId)}`}>
+            Open the import being read
+          </Link>
+        </>
+      )}
     </p>
   ));
   if (skipped > 0) {

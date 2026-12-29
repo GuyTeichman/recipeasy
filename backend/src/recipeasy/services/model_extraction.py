@@ -25,6 +25,7 @@ import unicodedata
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, cast
 
@@ -70,8 +71,32 @@ UNREADABLE = 'The model output could not be read: {}'
 UNREADABLE_BUG = 'The model output could not be read'
 
 
+# What holds the model (#583): an import's reading, tag suggestions, or another process on this data dir: a batch
+# import (`recipeasy-batch-import`), or one that does not say (a server, or an older batch run).
+BusyKind = Literal['import_reading', 'tag_suggestions', 'batch_import', 'other_process']
+# Which program holds the lock file, as it writes it beside the lock.
+Program = Literal['server', 'batch']
+
+RUNNING = 'another extraction is running; try again when it finishes'
+BATCH_RUNNING = 'a batch import on this PC is using the model; try again when it finishes'
+OTHER_RUNNING = 'another program on this PC is using the model; try again when it finishes'
+
+
+@dataclass(frozen=True)
+class Busy:
+    """What holds the model, and for how many whole seconds so far (None when it is not known)."""
+
+    kind: BusyKind
+    import_id: str | None = None
+    elapsed_s: int | None = None
+
+
 class ExtractionRunningError(ConflictError):
-    """Another extraction is running; this one was not started."""
+    """Another extraction is running; this one was not started. `busy` says what holds the model, if it is known."""
+
+    def __init__(self, message: str = RUNNING, busy: Busy | None = None) -> None:
+        super().__init__(message)
+        self.busy = busy
 
 
 class HasDraftError(ConflictError):
@@ -119,40 +144,62 @@ def build_extractor(settings: Settings, provider: Provider) -> Extractor:
     )
 
 
-class ExtractionSlot:
-    """At most one extraction at a time on this server, and which job it is for."""
+@dataclass(frozen=True)
+class _Held:
+    job_id: str
+    kind: BusyKind
+    since: float  # on the slot's monotonic clock
 
-    def __init__(self) -> None:
+
+class ExtractionSlot:
+    """At most one extraction at a time on this server, which job it is for, and since when (#583).
+
+    `program` is what the lock file across processes says holds it: a batch run makes its own slot with 'batch'."""
+
+    def __init__(self, *, program: Program = 'server', clock: Callable[[], float] = time.monotonic) -> None:
         self._lock = threading.Lock()
+        self.program: Program = program
+        self.clock = clock
         self.job_id: str | None = None
+        self._held: _Held | None = None
         # Held for a background reading (#360) that has claimed its import: that reading's state, its end stored a
         # moment before its thread gives the slot back, then says whether the model is still at it (#565).
         self.reading = False
 
     @contextmanager
-    def hold(self, job_id: str) -> Generator[None]:
+    def hold(self, job_id: str, *, kind: BusyKind = 'import_reading') -> Generator[None]:
         """Run the block as the one extraction; ExtractionRunningError at once if another is running."""
-        if not self.take(job_id):
-            raise ExtractionRunningError('another extraction is running; try again when it finishes')
+        if not self.take(job_id, kind=kind):
+            raise ExtractionRunningError(busy=self.holder())
         try:
             yield
         finally:
             self.give_back()
 
-    def take(self, job_id: str) -> bool:
+    def take(self, job_id: str, *, kind: BusyKind = 'import_reading') -> bool:
         """Take the slot for `job_id` if it is free; False at once if not. A background reading (#360) takes it in the
         request and gives it back from its own thread, so it is a plain lock, which any thread may release."""
         if not self._lock.acquire(blocking=False):
             return False
         self.reading = False
         self.job_id = job_id
+        self._held = _Held(job_id, kind, self.clock())
         return True
 
     def give_back(self) -> None:
         """Free the slot `take` took."""
+        self._held = None
         self.job_id = None
         self.reading = False
         self._lock.release()
+
+    def holder(self) -> Busy | None:
+        """What holds the slot now, and for how long; None while it is free. A look that may be a moment old."""
+        held = self._held  # one read: the record is replaced whole, never changed
+        if held is None:
+            return None
+        elapsed = max(0, math.floor(self.clock() - held.since))
+        return Busy(held.kind, held.job_id if held.kind == 'import_reading' else None, elapsed)
 
     def busy_with(self, job_id: str) -> bool:
         """Whether the slot alone says the model is at `job_id`: held for it, and not by a claimed reading."""
@@ -164,24 +211,81 @@ class ExtractionSlot:
 
 
 LOCK_FILENAME = '.recipeasy-extraction.lock'
+# Written beside the lock by whoever holds it (#583): which program, since when, so that another can say so. Read only
+# while the lock is held; removed when it is let go. Not data: nothing else reads it, and a backup leaves it out.
+HOLDER_FILENAME = '.recipeasy-extraction.holder'
+
+
+def wall_clock() -> datetime:
+    """Now, in UTC: the one clock two processes share."""
+    return datetime.now(UTC)
 
 
 @contextmanager
-def across_processes(data_dir: Path) -> Generator[None]:
+def across_processes(data_dir: Path, *, program: Program = 'server') -> Generator[None]:
     """One extraction at a time on this data dir, whatever process runs it (the server, a batch run): an OS lock
-    on a file in the data dir, let go if the process dies. ExtractionRunningError at once if another holds it."""
+    on a file in the data dir, let go if the process dies. ExtractionRunningError at once if another holds it, saying
+    what holds it as far as its holder file tells (`other_holder`)."""
     try:
         with locks.exclusive_file(data_dir / LOCK_FILENAME):
-            yield
+            _remove_holder(data_dir)  # a leftover (a crash's) must not speak for this holder if the write fails
+            _write_holder(data_dir, program)
+            try:
+                yield
+            finally:
+                _remove_holder(data_dir)
     except locks.LockHeldError as exc:
-        raise ExtractionRunningError('another extraction is running; try again when it finishes') from exc
+        busy = other_holder(data_dir)
+        message = BATCH_RUNNING if busy.kind == 'batch_import' else OTHER_RUNNING
+        raise ExtractionRunningError(message, busy) from exc
+
+
+def _write_holder(data_dir: Path, program: Program) -> None:
+    record = json.dumps({'program': program, 'started_at': wall_clock().isoformat()})
+    path = data_dir / HOLDER_FILENAME
+    try:
+        path.write_text(record, encoding='utf-8')
+    except OSError:  # only what a refusal says is lost: the lock itself is held
+        log.warning('could not write %s', path, exc_info=True)
+
+
+def _remove_holder(data_dir: Path) -> None:
+    try:
+        (data_dir / HOLDER_FILENAME).unlink(missing_ok=True)
+    except OSError:
+        log.warning('could not remove %s', data_dir / HOLDER_FILENAME, exc_info=True)
+
+
+# Longer than any model call holds the lock: a holder file older than this is a leftover, not believed.
+MAX_HELD_S = 24 * 60 * 60
+
+
+def other_holder(data_dir: Path) -> Busy:
+    """What another process holding the lock says it is: a batch import, or another program, with how long it has
+    held it. A holder that wrote nothing readable (an older version, a crash's leftover) is another program, of no known
+    start; so is one that says it began over a day ago (`MAX_HELD_S`)."""
+    unknown = Busy('other_process')
+    try:
+        record = json.loads((data_dir / HOLDER_FILENAME).read_text(encoding='utf-8'))
+        started = datetime.fromisoformat(record['started_at'])
+        program = record['program']
+    except (OSError, ValueError, TypeError, KeyError):
+        return unknown
+    if started.tzinfo is None:
+        return unknown
+    elapsed = max(0, math.floor((wall_clock() - started).total_seconds()))
+    if elapsed > MAX_HELD_S:  # no model call takes a day: a leftover the holder could not replace, not its record
+        return unknown
+    return Busy('batch_import' if program == 'batch' else 'other_process', None, elapsed)
 
 
 @contextmanager
-def one_at_a_time(slot: ExtractionSlot, data_dir: Path, what: str) -> Generator[None]:
+def one_at_a_time(
+    slot: ExtractionSlot, data_dir: Path, what: str, *, kind: BusyKind = 'import_reading'
+) -> Generator[None]:
     """Run the block as the one use of the model, on this server and across processes on this data dir; `what` is the
-    import being read, or a name for a call about none. ExtractionRunningError at once if another runs."""
-    with slot.hold(what), across_processes(data_dir):
+    import being read, or a name for a call about none, of `kind`. ExtractionRunningError at once if another runs."""
+    with slot.hold(what, kind=kind), across_processes(data_dir, program=slot.program):
         yield
 
 

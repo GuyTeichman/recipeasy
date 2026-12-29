@@ -442,6 +442,32 @@ export interface BodyPutVariantPhoto {
 }
 
 /**
+ * `import_reading`: an import is being read (`import_id`); `tag_suggestions`: tags are being suggested; `batch_import`: a batch import run on this PC; `other_process`: another program on this PC
+ */
+export type BusyOutKind = (typeof BusyOutKind)[keyof typeof BusyOutKind];
+
+export const BusyOutKind = {
+  import_reading: 'import_reading',
+  tag_suggestions: 'tag_suggestions',
+  batch_import: 'batch_import',
+  other_process: 'other_process',
+} as const;
+
+/**
+ * What holds the model, and for how long so far (#583).
+ */
+export interface BusyOut {
+  /** `import_reading`: an import is being read (`import_id`); `tag_suggestions`: tags are being suggested; `batch_import`: a batch import run on this PC; `other_process`: another program on this PC */
+  kind: BusyOutKind;
+  /** The import being read, for `import_reading` */
+  import_id: string | null;
+  /** That import's title as the list of imports shows it; plain text from the import, untrusted */
+  title: string | null;
+  /** How many seconds it has held the model; null when that is not known */
+  elapsed_s: number | null;
+}
+
+/**
  * An ingredient category as written by a client.
  */
 export interface CategoryIn {
@@ -1526,6 +1552,15 @@ export interface ExtractionOut {
   local: boolean | null;
   /** True: a reading translates the recipe into English (#294, the setting); null when off */
   translate: boolean | null;
+}
+
+/**
+ * A 409 `extraction_running`: the model is in use, by what (`busy`, null if it let go meanwhile) and since when.
+ */
+export interface ExtractionRunningOut {
+  detail: string;
+  code: 'extraction_running';
+  busy: BusyOut | null;
 }
 
 /**

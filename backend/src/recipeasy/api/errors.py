@@ -5,6 +5,7 @@ import email.message
 import logging
 import math
 import sqlite3
+from collections.abc import Mapping
 from typing import Any, Literal, overload
 
 from fastapi import FastAPI, Request
@@ -72,9 +73,18 @@ IMPORT_READING: Responses = {
 class CodedError(Exception):
     """An HTTP error with a machine-readable `code` beside its message, and any headers (Retry-After)."""
 
-    def __init__(self, status: int, code: str, detail: str, *, headers: dict[str, str] | None = None) -> None:
+    def __init__(
+        self,
+        status: int,
+        code: str,
+        detail: str,
+        *,
+        headers: dict[str, str] | None = None,
+        extra: Mapping[str, JsonValue] | None = None,
+    ) -> None:
         super().__init__(detail)
         self.status, self.code, self.detail, self.headers = status, code, detail, headers
+        self.extra = extra or {}  # further fields of the body, beside `detail` and `code` (`busy`, #583)
 
 
 class IdTakenOut(BaseModel):
@@ -228,7 +238,7 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(CodedError)
     async def _coded(request: Request, exc: CodedError) -> JSONResponse:
         return JSONResponse(
-            status_code=exc.status, content={'detail': exc.detail, 'code': exc.code}, headers=exc.headers
+            status_code=exc.status, content={'detail': exc.detail, 'code': exc.code, **exc.extra}, headers=exc.headers
         )
 
     @app.exception_handler(IdTakenError)

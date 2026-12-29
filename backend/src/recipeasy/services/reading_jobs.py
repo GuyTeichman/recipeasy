@@ -112,13 +112,15 @@ class ReadingJobs:
             raise NotFailedError(f'the last reading of import {job_id} did not fail; there is nothing to try again')
         model_extraction.check_readable(job, replace=replace)
         if not self._slot.take(job_id):
-            raise model_extraction.ExtractionRunningError('another extraction is running; try again when it finishes')
+            raise model_extraction.ExtractionRunningError(busy=self._slot.holder())
         started = False  # once the thread runs, it gives the slot back
         try:
             if not imports_repo.claim_reading(conn, job_id, extractor.provider, replace=replace, retry=retry):
                 if retry:
                     raise NotFailedError(f'the last reading of import {job_id} did not fail; nothing to try again')
-                raise model_extraction.ExtractionRunningError('this import is being read already')
+                raise model_extraction.ExtractionRunningError(
+                    'this import is being read already', model_extraction.Busy('import_reading', job_id)
+                )
             self._slot.reading = True  # its state says from now on whether it goes on (`busy_with`)
             thread = threading.Thread(
                 target=self._run, args=(job_id, extractor, replace, budget), name='recipeasy-reading', daemon=True

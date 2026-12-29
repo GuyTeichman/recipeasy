@@ -5254,11 +5254,14 @@
             }
           },
           "409": {
-            "description": "`extraction_running`: a reading is running, of this import or another; `has_draft`: the import has a draft and `replace` was not set; `is_sibling`: it was found in another import, read that one again; no code: the import is saved, or holds a draft from a newer Recipeasy",
+            "description": "`extraction_running`: the model is in use, by a reading of this import or another, or else (`busy` says what, and since when); `has_draft`: the import has a draft and `replace` was not set; `is_sibling`: it was found in another import, read that one again; no code: the import is saved, or holds a draft from a newer Recipeasy",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ExtractionRunningOut"
+                    },
                     {
                       "$ref": "#/components/schemas/CodedMessage"
                     },
@@ -5350,6 +5353,9 @@
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ExtractionRunningOut"
+                    },
                     {
                       "$ref": "#/components/schemas/CodedMessage"
                     },
@@ -7513,11 +7519,19 @@
             }
           },
           "409": {
-            "description": "`extraction_running`: the model is in use; `no_type_tags`: there is nothing to suggest from",
+            "description": "`extraction_running`: the model is in use (`busy` says by what, and since when); `no_type_tags`: there is nothing to suggest from",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CodedMessage"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ExtractionRunningOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CodedMessage"
+                    }
+                  ],
+                  "title": "Response 409 Suggest Type Tags"
                 }
               }
             }
@@ -8584,6 +8598,66 @@
           "file"
         ],
         "title": "Body_put_variant_photo"
+      },
+      "BusyOut": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "import_reading",
+              "tag_suggestions",
+              "batch_import",
+              "other_process"
+            ],
+            "title": "Kind",
+            "description": "`import_reading`: an import is being read (`import_id`); `tag_suggestions`: tags are being suggested; `batch_import`: a batch import run on this PC; `other_process`: another program on this PC"
+          },
+          "import_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Import Id",
+            "description": "The import being read, for `import_reading`"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title",
+            "description": "That import's title as the list of imports shows it; plain text from the import, untrusted"
+          },
+          "elapsed_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elapsed S",
+            "description": "How many seconds it has held the model; null when that is not known"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "import_id",
+          "title",
+          "elapsed_s"
+        ],
+        "title": "BusyOut",
+        "description": "What holds the model, and for how long so far (#583)."
       },
       "CategoryIn": {
         "properties": {
@@ -10653,6 +10727,37 @@
         ],
         "title": "ExtractionOut",
         "description": "Model extraction for this import (#45): off, or the default reader (`GET /api/readers` has them all), and whether\none is reading it now."
+      },
+      "ExtractionRunningOut": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          },
+          "code": {
+            "type": "string",
+            "const": "extraction_running",
+            "title": "Code"
+          },
+          "busy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BusyOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail",
+          "code",
+          "busy"
+        ],
+        "title": "ExtractionRunningOut",
+        "description": "A 409 `extraction_running`: the model is in use, by what (`busy`, null if it let go meanwhile) and since when."
       },
       "FlagOut": {
         "properties": {
