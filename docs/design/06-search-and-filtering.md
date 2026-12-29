@@ -13,8 +13,8 @@ Search reads only the resolved recipe table, so a base and each of its variants 
 
 <a id="derived-tag"></a>**Derived tags**
 
-<a id="flag"></a>Decided in #11. Each tag is computed from per-ingredient **flags**. A flag is recorded as *yes* or
-*no*; no record means unknown.
+<a id="flag"></a>Decided in #11. Each tag is computed from per-ingredient **flags**. A flag is recorded as *yes*, *no*
+or *depends* (below); no record means unknown.
 
 **Flags record the best case** (the author's decision on #233), as [hard rule
 7](../../AGENTS.md#hard-rules-do-not-violate-without-the-authors-explicit-sign-off) states it:
@@ -32,6 +32,22 @@ certification and traces. In detail:
   lecithin).
 - A flag with no clear best case is left unknown, never guessed (the kosher status of gelatin; seeds whose kitniyot
   status authorities dispute).
+- <a id="depends"></a>**Depends** (#234, migration 0036). A *no* that holds only with a suitable product, where
+  products differ and checking the label is worth saying: milk in dark chocolate. It is the same claim as the
+  best-case *no*, plus a reminder, so every tag, every filter and the kosher label read it exactly as *no*: no tag
+  value and no search result changes. What it adds is a **check list**: a tag that reads *yes* names each ingredient
+  (through sub-recipes, after a variant's patch, each once, in order of first use, optional ones marked) whose
+  *depends* flags it reads would fail it if they were *yes*, with those flags ("Dairy free: check dark chocolate").
+  Kosher reads dairy, but milk fails it only beside meat, so a parve cake's chocolate needs no kosher check; the
+  meat/dairy/parve label names the ingredients whose *depends* meat or dairy would change it. A *no* or *unknown* tag
+  names none: a recorded fact already rules it out, or the gaps list says what to record. A "Dairy free" filter still
+  finds recipes that need a check (the best case). Only mark several flags of one ingredient *depends* when one
+  product is free of all of them at once; otherwise the flag stays unknown (glucose syrup is wheat or corn). The cook
+  records it as a fourth choice in the ingredient form, labelled "Depends" (the screens come in #234's later PRs).
+  Stored as `'depends'` in `ingredient_flag`; the API keeps `flags` boolean (*depends* reads `false`) and lists these
+  flags in `depends` beside it, and a recipe's `derived_tags` carry each tag's `check` and the label's
+  `kosher_label_check`. Traces, cross-contact and kosher or
+  halal certification are not marked *depends*: the disclaimer and the sourcing note cover them.
 
 | Flag | *Yes* for |
 |---|---|
@@ -105,6 +121,12 @@ Further rules:
   whose name or alias the cook already has) and fills a flag of a seeded entry only while it is unknown and the entry
   still has its seeded name: never a value the cook recorded. `recipeasy-ingredients fill-flags` does the same for the
   cook's own ingredients, matched by name or alias: it previews what it would fill, and writes only with `--apply`.
+  Migration 0036 (#234) then marked the curated *no* values that depend on the product *depends*, on entries still under
+  their seeded id and name (even a *no* the cook confirmed by hand, which reads the same; the cook can set it back):
+  milk and soy lecithin in dark chocolate and chocolate chips, cornstarch in powdered sugar and baking powder, whey in
+  margarine, wheat in tamari, animal rennet in cheddar, mozzarella and feta, fining in wine and beer, grain in white
+  vinegar, and wheat, soy and maltodextrin (and milk) in stocks. Not bone-char sugar: it would put a check on nearly
+  every vegan bake. `fill-flags` writes a curated *depends* as *depends* where it fills.
 - **A category's implied flags** (#233). Each curated category names the flags every ingredient in it has, for the best
   case (dairy: dairy and animal-derived yes, meat no; vegetables: no for what no vegetable has, kitniyot and soy left
   out for corn and edamame; seasonings and condiments, too broad, imply nothing). A cook's own ingredient filed there
@@ -114,7 +136,8 @@ Further rules:
   in when the cook picks the category, only where the flag is still unknown and the cook has not set it, and says so
   ("Filled in from the category: check and change if needed"); picking another category replaces only what the last pick
   filled and the cook left alone. It is form help only: the server infers nothing on save.
-- **Stored and served.** Each resolved recipe whose derived tags show stores every tag's value and its kosher label; one
+- **Stored and served.** Each resolved recipe whose derived tags show stores every tag's value and its kosher label (and
+  their check lists, #234); one
   whose tags are hidden (a patch in its tree needs review, or a tree that cannot be resolved) stores none. The recipe
   and variant views return them (`derived_tags`, null when hidden), and `GET /api/derived-tags` lists the tags, the
   flags they read, the disclaimer and the sourcing note.
