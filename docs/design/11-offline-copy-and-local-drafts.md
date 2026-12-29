@@ -13,9 +13,24 @@ local draft, revision, conflict.
   also keeps each recipe as stored and the ingredient and unit lists, for a local draft (below), and the names of the
   derived tags, which every recipe's page shows. Nothing is chosen by hand: pinning a recipe was removed, since every
   recipe opens offline anyway, and what older versions stored of it is dropped when the app starts. Keeping every photo
-  is becoming a setting of each device (#412). So far only the server's side is built: `GET /api/photos` lists every
-  recipe, variant and step photo (never an import's) at the URL the views link, with its size in bytes and the total,
-  and carries an ETag, so a refresh with nothing changed costs an empty 304.
+  is becoming a setting of each device (#412). `GET /api/photos` lists every recipe, variant and step photo (never an
+  import's) at the URL the views link, with its size in bytes and the total, and carries an ETag, so a refresh with
+  nothing changed costs an empty 304. The device's photo store is built too (`web/src/offline/photos.ts`,
+  `photoStore.ts`), but nothing turns it on yet: the Settings row comes next. Its setting is kept on the device under
+  its own key and stays after sign-out, which deletes the photos. Turned on, it keeps every listed photo in its own
+  cache, `recipeasy-photos-v1`, which a new version of the copy never drops; the worker answers a photo it holds from
+  there even online. That is safe because a photo's URL carries its stored file's name, random and new with every
+  upload: a replaced photo gets a new URL in the views, and the old one leaves the store at the next fill (the server
+  itself answers an old URL with today's photo). After each refresh of the copy (and once on start, so a fill cut short
+  by a reload carries on) it reads the list (with its ETag), deletes kept photos no longer listed, and downloads the
+  missing ones: dish photos first, then step photos, each from the recipe changed last, three at a time, outside the
+  browser's HTTP cache. Only an image is kept: any other answer (a proxy's or a sign-in page), a server error or a lost
+  connection stops the fill until the next refresh; a photo deleted meanwhile (404) is skipped. It can be paused
+  (remembered on the device, and followed by the app's other tabs, as is turning it off), asks its caller before every
+  20 photos whether it may download now, and stops on running out of storage; after that it tries again only once the
+  library shrinks or the cook asks. Recipes come before photos: while the copy itself is out of storage, the fill stops
+  and waits. The free-space margin (stop with 50 MB left, for drafts) must come with the Settings switch, since
+  nothing else keeps photos from filling the device. Turning it off deletes the whole cache.
 - It refreshes on start, when the server is back or the cook returns to the app (at most every 15 minutes), 30 seconds
   after the last of a run of saved changes, when the units change, and when the cook asks (Save for offline in the
   header's menu, #388); a refresh drops what the server no longer has, and a recipe the server answers as gone leaves it
