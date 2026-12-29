@@ -99,8 +99,12 @@ export function BaseChanged({
       {changes.map((change, index) => {
         const field = change.field;
         const own = variant === undefined ? undefined : ownValue(variant.operations, field);
+        // Said only when something of the cook's own goes too: no own extra yields, nothing to say.
+        const also = variant === undefined ? null : alsoGivenBack(variant.operations, field);
         const goesWith =
-          variant !== undefined && alsoGivenBack(variant.operations, field) !== null
+          variant !== undefined &&
+          also !== null &&
+          detailTexts(ownValue(variant.operations, also)).length > 0
             ? GOES_WITH[field]
             : undefined;
         const error = errors[field];

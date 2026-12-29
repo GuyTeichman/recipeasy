@@ -182,6 +182,18 @@ describe('the warning that the original changed a detail the variant set for its
     expect(detail('Notes')).not.toHaveTextContent('go back with');
   });
 
+  it('says nothing of other yields going back when the variant has none of its own', async () => {
+    const ops = structuredClone(cupcakeOps);
+    const meta = ops[1] as { extra_yields?: unknown[] };
+    meta.extra_yields = [];
+    api({ now: [MAIN] }, { 'GET /api/recipes/r1/variants/v1': () => [200, cupcakes(ops)] });
+    renderApp('/recipes/r1/variants/v1');
+    await screen.findByText('Yield', { selector: 'summary' });
+    await settled();
+    expect(compared('Yield')[0]).toEqual(['Yours', '24 cupcakes']);
+    expect(detail('Yield')).not.toHaveTextContent('go back with');
+  });
+
   it('says one detail in the singular', async () => {
     api({ now: [NOTES] });
     renderApp('/recipes/r1/variants/v1');
