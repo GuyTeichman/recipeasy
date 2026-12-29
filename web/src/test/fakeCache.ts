@@ -21,11 +21,12 @@ export class FakeCache {
 
   async put(request: RequestInfo | URL, response: Response): Promise<void> {
     const key = FakeCache.key(request);
+    // Read the body now, as a real cache does, so the caller cannot use it twice.
+    const body = await response.arrayBuffer();
+    // Checked as it is written, after the body: puts made side by side (#412) each see the others.
     if (!this.entries.has(key) && this.entries.size >= this.quota) {
       throw new DOMException('Storage is full', 'QuotaExceededError');
     }
-    // Read the body now, as a real cache does, so the caller cannot use it twice.
-    const body = await response.arrayBuffer();
     this.entries.set(
       key,
       new Response(body, { status: response.status, headers: response.headers }),

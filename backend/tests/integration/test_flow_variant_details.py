@@ -425,6 +425,10 @@ def test_a_base_edit_of_a_detail_the_variant_set_warns_until_the_cook_keeps_thei
             'field': 'notes',
             'base_then': 'Cool in the tin for 10 minutes.',
             'base_now': 'Cool in the tin for 15 minutes.',
+            # As the page shows them, the variant's own beside the base's then and now.
+            'own_shown': ['Bake 18 minutes; cool on a wire rack.'],
+            'then_shown': ['Cool in the tin for 10 minutes.'],
+            'now_shown': ['Cool in the tin for 15 minutes.'],
         }
     ]
     view = get(client, f'{cupcakes}/view')
@@ -455,7 +459,10 @@ def test_a_base_edit_of_a_detail_the_variant_set_warns_until_the_cook_keeps_thei
     # Rewording its own notes is not seeing the base's change: the warning stays, what the base said then unchanged.
     reworded = CUPCAKE_META | {'complexity': 2, 'notes': 'Bake 20 minutes; cool on a wire rack.'}
     put(client, cupcakes, {'name': 'Cupcake batch', 'operations': [reworded]})
-    assert get(client, f'{cupcakes}/view')['base_changes'] == warned
+    # Its own value shown is the reworded one.
+    assert get(client, f'{cupcakes}/view')['base_changes'] == [
+        warned[0] | {'own_shown': ['Bake 20 minutes; cool on a wire rack.']}
+    ]
     put(client, cupcakes, {'name': 'Cupcake batch', 'operations': [CUPCAKE_META | {'complexity': 2}]})
     assert get(client, f'{cupcakes}/view')['base_changes'] == warned
 
@@ -482,7 +489,14 @@ def test_a_base_edit_of_a_detail_the_variant_set_warns_until_the_cook_keeps_thei
     # The base's tin changes: warned. "Use the original's" is a save without the variant's own tin: nothing to warn.
     put(client, base_path, replace_body(get(client, base_path), tin_size='22 cm round'))
     assert get(client, f'{cupcakes}/view')['base_changes'] == [
-        {'field': 'tin_size', 'base_then': '20 cm round', 'base_now': '22 cm round'}
+        {
+            'field': 'tin_size',
+            'base_then': '20 cm round',
+            'base_now': '22 cm round',
+            'own_shown': ['muffin tin'],
+            'then_shown': ['20 cm round'],
+            'now_shown': ['22 cm round'],
+        }
     ]
     own_tin_dropped = {key: value for key, value in CUPCAKE_META.items() if key != 'tin_size'}
     # As a client would: the operation as read, its tin taken out, its base_was (which still records the tin) left in.
@@ -502,3 +516,34 @@ def test_a_base_edit_of_a_detail_the_variant_set_warns_until_the_cook_keeps_thei
             }
         ],
     )
+
+
+def test_the_warning_shows_each_yield_as_the_page_does(client, sponge):
+    cupcakes = f'{sponge["variants"]}/{sponge["cupcakes"]["id"]}'
+    base_path = f'/api/recipes/{sponge["base"]["id"]}'
+    put(client, cupcakes, {'name': 'Cupcakes', 'operations': [CUPCAKE_YIELDS]})
+    # The base now makes 1500 ml, or 900 g to fill a loaf tin: both written as the recipe page writes them.
+    extra = [{'quantity': 900, 'unit': 'g', 'note': 'to fill', 'tin': 'loaf tin'}]
+    put(
+        client,
+        base_path,
+        replace_body(get(client, base_path), yield_quantity=1500, yield_unit='ml', extra_yields=extra),
+    )
+    assert get(client, f'{cupcakes}/view')['base_changes'] == [
+        {
+            'field': 'main_yield',
+            'base_then': {'quantity': 2, 'unit': 'layers', 'label': None},
+            'base_now': {'quantity': 1500, 'unit': 'ml', 'label': None},
+            'own_shown': ['24 cupcakes'],
+            'then_shown': ['2 layers'],
+            'now_shown': ['1.5 l'],
+        },
+        {
+            'field': 'extra_yields',
+            'base_then': [],
+            'base_now': extra,
+            'own_shown': [],
+            'then_shown': [],
+            'now_shown': ['900 g (to fill; loaf tin)'],
+        },
+    ]

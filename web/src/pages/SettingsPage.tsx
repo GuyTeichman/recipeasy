@@ -25,6 +25,7 @@ import { useCanWrite, useSession } from '../auth/session';
 import { download } from '../download';
 import { BackupServerDetails, BackupSettings } from '../backup/BackupSettings';
 import { KitniyotSettings } from '../diet/KitniyotSettings';
+import { ThisDevice } from '../offline/DeviceSettings';
 import { EditLink } from '../offline/OfflineParts';
 import { ReaderServerDetails, ReaderSettings } from '../readers/ReaderSettings';
 import { REGION_LABELS } from '../recipe/format';
@@ -41,9 +42,9 @@ const CHOICES: { value: Choice; label: string; hint: string }[] = [
 ];
 
 /**
- * App-wide settings in four groups (#389): Kitchen (the eggs the cook buys, the kitniyot custom),
- * Library (ingredients, categories and tags, export and import), Imports and backups, and You (the
- * account, and for an owner the other accounts). Names only whoever runs the server needs are
+ * App-wide settings in five groups (#389): Kitchen (the eggs the cook buys, the kitniyot custom),
+ * Library (ingredients, categories and tags, export and import), Imports and backups, This device
+ * (what it keeps for offline, #412), and You (the account, and for an owner the other accounts). Names only whoever runs the server needs are
  * folded away in each group's "Details for whoever runs the server".
  */
 export function SettingsPage() {
@@ -100,6 +101,7 @@ export function SettingsPage() {
           </ServerDetails>
         </SettingsGroup>
       )}
+      <ThisDevice />
       <You owner={owner} />
     </>
   );

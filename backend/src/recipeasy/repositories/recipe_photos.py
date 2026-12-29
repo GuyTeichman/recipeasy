@@ -6,7 +6,8 @@ deleted takes its photos with it.
 
 import sqlite3
 from collections.abc import Sequence
-from typing import cast
+from dataclasses import dataclass
+from typing import Literal, cast
 
 from recipeasy import db
 from recipeasy.domain.errors import InvalidFieldError, LimitReachedError, NotFoundError
@@ -38,6 +39,50 @@ def photo_paths(conn: sqlite3.Connection) -> set[str]:
         + ('UNION SELECT path FROM import_step_photo' if step_photos.fetchone() else '')
     )
     return {row[0] for row in rows}
+
+
+@dataclass(frozen=True)
+class LibraryPhoto:
+    """A photo of the library a cook may want offline: a recipe's, a variant's own, or a step's (#412)."""
+
+    kind: Literal['dish', 'step']
+    recipe_id: str  # the variant's base for a variant's photo
+    recipe_updated_at: str
+    path: str
+    variant_id: str | None = None
+    step_id: str | None = None
+    photo_id: str | None = None
+
+
+def library_photos(conn: sqlite3.Connection) -> list[LibraryPhoto]:
+    """Every recipe, variant and step photo (never an import's), the recipe changed last first (a change to one of its
+    variants counts); within a recipe its own photo, its variants' photos, then its steps' photos in step and photo
+    order. `recipe_updated_at` is that time: the later of the recipe's and its variants' `updated_at`."""
+    # A variant's photo stamps only the variant's row, so the recipe's own time alone would leave it far down the list.
+    rows = conn.execute(
+        'WITH changed AS (SELECT r.id, max(r.updated_at, coalesce(max(v.updated_at), r.updated_at)) AS at '
+        'FROM recipe r LEFT JOIN variant v ON v.base_recipe_id = r.id GROUP BY r.id) '
+        "SELECT 'dish' AS kind, r.id AS recipe_id, c.at AS updated_at, r.photo AS path, NULL AS variant_id, "
+        "NULL AS step_id, NULL AS photo_id, 0 AS part, '' AS variant_order, 0 AS step_position, 0 AS photo_position "
+        'FROM recipe r JOIN changed c ON c.id = r.id WHERE r.photo IS NOT NULL '
+        "UNION ALL SELECT 'dish', v.base_recipe_id, c.at, v.photo, v.id, NULL, NULL, 1, v.created_at || v.id, 0, 0 "
+        'FROM variant v JOIN changed c ON c.id = v.base_recipe_id WHERE v.photo IS NOT NULL '
+        "UNION ALL SELECT 'step', s.recipe_id, c.at, p.path, NULL, s.id, p.id, 2, '', s.position, p.position "
+        'FROM step_photo p JOIN step s ON s.id = p.step_id JOIN changed c ON c.id = s.recipe_id '
+        'ORDER BY updated_at DESC, recipe_id, part, variant_order, step_position, photo_position'
+    )
+    return [
+        LibraryPhoto(
+            kind=row['kind'],
+            recipe_id=row['recipe_id'],
+            recipe_updated_at=row['updated_at'],
+            path=row['path'],
+            variant_id=row['variant_id'],
+            step_id=row['step_id'],
+            photo_id=row['photo_id'],
+        )
+        for row in rows
+    ]
 
 
 def set_photo(

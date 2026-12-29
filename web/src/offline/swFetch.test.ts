@@ -1,12 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import { FakeCache } from '../test/fakeCache';
 import {
+  answerApi,
   deleteOldCaches,
   isGatewayError,
+  isKeptPhotoUrl,
   isOfflinePath,
   networkThenCache,
   OFFLINE_CACHE,
   OFFLINE_HEADER,
+  PHOTO_CACHE,
   SYNC_HEADER,
 } from './swFetch';
 
@@ -53,6 +56,21 @@ describe('isOfflinePath', () => {
   });
 });
 
+describe('isKeptPhotoUrl', () => {
+  it.each([
+    ['/api/recipes/r1/photo?v=a.jpg', true],
+    ['/api/recipes/r1/variants/v1/photo?v=a.jpg', true],
+    ['/api/recipes/r1/steps/s1/photos/p1?v=a.jpg', true],
+    // Unversioned: its bytes could change, so it is never answered from the store.
+    ['/api/recipes/r1/photo', false],
+    ['/api/recipes/r1/view?v=a', false],
+    ['/api/photos', false],
+    ['/api/imports/j1/photo?v=a.jpg', false],
+  ])('%s: %s', (path, expected) => {
+    expect(isKeptPhotoUrl(new URL(path, 'http://app.test'))).toBe(expected);
+  });
+});
+
 describe('isGatewayError', () => {
   it.each([
     [502, 'text/plain', true],
@@ -71,17 +89,26 @@ describe('isGatewayError', () => {
 
 describe('deleteOldCaches', () => {
   it('drops the offline copies of other versions, and no other cache', async () => {
+    // v2: a variant view's base changes gained their shown texts (#287); a v1 copy lacks them.
+    expect(OFFLINE_CACHE).toBe('recipeasy-offline-v2');
     const names = new Set([
       'recipeasy-offline-v0',
+      'recipeasy-offline-v1',
       OFFLINE_CACHE,
       'recipeasy-offline-v99',
+      PHOTO_CACHE,
       'workbox-precache-v2-http://app.test/',
     ]);
     await deleteOldCaches({
       keys: async () => [...names],
       delete: async (name) => names.delete(name),
     });
-    expect([...names]).toEqual([OFFLINE_CACHE, 'workbox-precache-v2-http://app.test/']);
+    // The kept photos are not a version of the copy: they outlive a new one (#412).
+    expect([...names]).toEqual([
+      OFFLINE_CACHE,
+      PHOTO_CACHE,
+      'workbox-precache-v2-http://app.test/',
+    ]);
   });
 });
 
@@ -215,5 +242,69 @@ describe('networkThenCache', () => {
       deps(() => slow),
     );
     expect(await response.json()).toEqual({ ok: 1 });
+  });
+});
+
+describe('answerApi', () => {
+  const PHOTO = '/api/recipes/r1/photo?v=a.jpg';
+
+  function routes({ kept, saved }: { kept?: string; saved?: string } = {}) {
+    const photos = new FakeCache();
+    if (kept) photos.entries.set(PHOTO, new Response(kept));
+    const copy = new FakeCache();
+    if (saved) copy.entries.set(PHOTO, new Response(saved));
+    const fetch = vi.fn<(r: Request) => Promise<Response>>(
+      async () => new Response('from the server'),
+    );
+    return {
+      fetch,
+      deps: (withPhotos = true) => ({
+        fetch,
+        cache: async () => copy.asCache(),
+        photos: async () => (withPhotos ? photos.asCache() : undefined),
+        timeoutMs: 50,
+      }),
+    };
+  }
+
+  it('answers a kept photo from the device, even online, unmarked', async () => {
+    const { fetch, deps } = routes({ kept: 'kept bytes', saved: 'copy bytes' });
+    const response = await answerApi(request(PHOTO), deps());
+    expect(await response.text()).toBe('kept bytes');
+    expect(response.headers.has(OFFLINE_HEADER)).toBe(false);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('asks the network first for a photo not kept, as before', async () => {
+    const { fetch, deps } = routes({ saved: 'copy bytes' });
+    const response = await answerApi(request(PHOTO), deps());
+    expect(await response.text()).toBe('from the server');
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to the offline copy when no photo store exists', async () => {
+    const { deps } = routes({ saved: 'copy bytes' });
+    const offline = vi.fn<(r: Request) => Promise<Response>>(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    const response = await answerApi(request(PHOTO), { ...deps(false), fetch: offline });
+    expect(await response.text()).toBe('copy bytes');
+    expect(response.headers.get(OFFLINE_HEADER)).toBe('1');
+  });
+
+  it('never answers anything but a versioned photo from the photo store', async () => {
+    const { fetch, deps } = routes();
+    await answerApi(request(VIEW), deps());
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("passes the page's own refresh to the network, even for a kept photo", async () => {
+    const { fetch, deps } = routes({ kept: 'kept bytes' });
+    const sync = new Request(new URL(PHOTO, 'http://app.test'), {
+      headers: { [SYNC_HEADER]: '1' },
+    });
+    const response = await answerApi(sync, deps());
+    expect(await response.text()).toBe('from the server');
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 });

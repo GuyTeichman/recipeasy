@@ -9,9 +9,22 @@ import { handleSessionChanges } from './auth/device';
 import { followOtherTabs, setSession } from './auth/session';
 import './index.css';
 import { askToBeClaimed } from './offline/claim';
-import { askServer, observeFetch, watchReachability } from './offline/connection';
-import { noteChanged, refreshOfflineNow, startOffline } from './offline/controller';
-import { OFFLINE_CACHE } from './offline/swFetch';
+import {
+  askServer,
+  onConnectionChange,
+  observeFetch,
+  watchReachability,
+} from './offline/connection';
+import { mayFill, noteChanged, refreshOfflineNow, startOffline } from './offline/controller';
+import {
+  browserDevice,
+  mayDownloadPhotos,
+  onNetworkChange,
+  waitMayHaveCleared,
+} from './offline/deviceChecks';
+import { followPhotoSettingInOtherTabs } from './offline/photoSetting';
+import { resumeWhenAble, startPhotoStore } from './offline/photoStore';
+import { OFFLINE_CACHE, PHOTO_CACHE } from './offline/swFetch';
 import { reloadWhenSafe } from './offline/update';
 import { createQueryClient, refetchOnReconnect } from './queryClient';
 import { readUnitPreference } from './recipe/useUnitPreference';
@@ -36,11 +49,38 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator && 'caches' in window) 
   });
   // Ask the browser not to clear the copy under storage pressure; it may still say no.
   void navigator.storage?.persist?.();
+  // Every photo of the library, when the cook chose to keep them on this device (#412; off by default).
+  const photos = startPhotoStore({
+    fetch: (url, init) => fetch(url, init),
+    openCache: () => caches.open(PHOTO_CACHE),
+    deleteCache: () => caches.delete(PHOTO_CACHE),
+    mayFill,
+    // Wi-Fi only (where the browser tells), Data Saver, and 50 MB left free for drafts.
+    mayDownload: (batchBytes) => mayDownloadPhotos(browserDevice(), batchBytes),
+  });
+  // Waiting for Wi-Fi, or stopped with the server out of reach: carry on once that changes.
+  resumeWhenAble(
+    photos,
+    (changed) => {
+      const stopNetwork = onNetworkChange(changed);
+      const stopReach = onConnectionChange(changed);
+      return () => {
+        stopNetwork();
+        stopReach();
+      };
+    },
+    (reason) => waitMayHaveCleared(browserDevice(), reason),
+  );
+  // Turned off in another tab: stop here too, so this tab does not fill what that one deleted.
+  followPhotoSettingInOtherTabs(() => {
+    photos.changedElsewhere().catch((error: unknown) => console.error('Offline photos:', error));
+  });
   startOffline({
     fetch: (url, init) => fetch(url, init),
     openCache: () => caches.open(OFFLINE_CACHE),
     units: readUnitPreference,
     now: Date.now,
+    photos,
   });
 }
 

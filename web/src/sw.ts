@@ -8,7 +8,13 @@ import {
 } from 'workbox-precaching';
 import { NavigationRoute, registerRoute } from 'workbox-routing';
 import { CLAIM_PAGES } from './offline/claim';
-import { deleteOldCaches, isOfflinePath, networkThenCache, OFFLINE_CACHE } from './offline/swFetch';
+import {
+  answerApi,
+  deleteOldCaches,
+  isOfflinePath,
+  OFFLINE_CACHE,
+  PHOTO_CACHE,
+} from './offline/swFetch';
 
 declare const self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST: (PrecacheEntry | string)[];
@@ -33,15 +39,18 @@ registerRoute(
   }),
 );
 
-// Recipes read from the server, or from the offline copy when it cannot be reached. Everything
-// else (saves, imports, search, settings) goes straight to the network, untouched.
+// Recipes read from the server, or from the offline copy when it cannot be reached; a photo the
+// photo store keeps, from the device (#412). Everything else (saves, imports, search, settings)
+// goes straight to the network, untouched.
 registerRoute(
   ({ url, request, sameOrigin }) =>
     sameOrigin && request.method === 'GET' && isOfflinePath(url.pathname),
   ({ request, event }) =>
-    networkThenCache(request, {
+    answerApi(request, {
       fetch: (r) => fetch(r),
       cache: () => caches.open(OFFLINE_CACHE),
+      // Looked in without creating it: a device that keeps no photos has none.
+      photos: async () => ((await caches.has(PHOTO_CACHE)) ? caches.open(PHOTO_CACHE) : undefined),
       waitUntil: (work) => event.waitUntil(work),
     }),
 );

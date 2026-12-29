@@ -14,6 +14,7 @@ import {
 import { type Mark, type MetaField, variantChanges, withRemoved } from '../variant/changes';
 import { MarkBadge } from '../variant/MarkBadge';
 import { DeleteVariant, NeedsReview } from '../variant/VariantParts';
+import { BaseChanged } from '../variant/BaseChanged';
 import { VariantLine } from '../variant/VariantLine';
 import { type PhotoNotSaved, VariantPhotoNotSaved } from '../variant/VariantPhoto';
 import { AboutRecipe, SourceText } from '../recipe/AboutRecipe';
@@ -82,6 +83,7 @@ export function RecipeViewPage() {
   const [units, setUnits] = useUnitPreference();
   const saved = useSaveNotice();
   const [photoNoticeDone, setPhotoNoticeDone] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
   useWakeLock();
   const params = viewParams(scale, units);
   // Keep showing the recipe while a new scale or unit loads, instead of flashing "Loading"; but
@@ -319,7 +321,9 @@ export function RecipeViewPage() {
           caption={asVariant?.photo_is_base ? 'Photo of the original recipe' : null}
         />
         <div className="recipe-title">
-          <h1 dir="auto">{title}</h1>
+          <h1 dir="auto" ref={heading}>
+            {title}
+          </h1>
           <MetaLine recipe={recipe} />
         </div>
       </header>
@@ -347,6 +351,18 @@ export function RecipeViewPage() {
         baseTags={base?.derived_tags ?? null}
         current={asVariant?.variant}
       />
+      {asVariant && (
+        <BaseChanged
+          // Another variant starts its own.
+          key={`base-changed ${page}`}
+          recipeId={recipe.id}
+          baseTitle={recipe.title}
+          changes={asVariant.base_changes}
+          variant={variant.data}
+          scaled={recipe.factor !== 1}
+          onAllResolved={() => focusHeading(heading.current)}
+        />
+      )}
       <DietCard
         key={`diet ${page}`}
         recipe={recipe}
@@ -416,6 +432,13 @@ export function RecipeViewPage() {
       )}
     </article>
   );
+}
+
+/** Focus the page's title, as a new page does (usePageHeading): where a resolved banner leaves the cook. */
+function focusHeading(heading: HTMLHeadingElement | null) {
+  if (heading === null) return;
+  if (!heading.hasAttribute('tabindex')) heading.tabIndex = -1;
+  heading.focus();
 }
 
 /** What it makes, how long it takes and whom it serves, whichever are known, under the title. */
