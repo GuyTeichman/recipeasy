@@ -418,10 +418,11 @@ function ResultCard({
       {checks.map((line) => (
         <p key={line.key} className="result-check">
           {line.label} · check:{' '}
-          {line.names.map((name, i) => (
-            <span key={i}>
+          {line.items.map((item, i) => (
+            <span key={item.ingredientId}>
               {i > 0 && ', '}
-              <bdi>{name}</bdi>
+              {item.optional && 'optional '}
+              <bdi>{item.name}</bdi>
             </span>
           ))}
         </p>

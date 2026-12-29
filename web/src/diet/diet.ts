@@ -284,7 +284,8 @@ export function labelChecks(derived: DerivedTagsOut, guide: DerivedTagGuideOut):
 export interface CheckLine {
   key: string;
   label: string;
-  names: string[];
+  /** Each ingredient to check, marked when it is used only on optional lines. */
+  items: { ingredientId: string; name: string; optional: boolean }[];
 }
 
 /**
@@ -302,8 +303,12 @@ export function checkLines(
   return filters.flatMap((key) => {
     const badge = badges.get(key);
     const tag = derived.tags.find((t) => t.key === key);
-    const names = (tag?.check ?? []).map((check) => check.name);
-    if (badge?.value !== 'yes' || names.length === 0) return [];
-    return [{ key, label: badge.label, names }];
+    const items = (tag?.check ?? []).map((check) => ({
+      ingredientId: check.ingredient_id,
+      name: check.name,
+      optional: check.optional,
+    }));
+    if (badge?.value !== 'yes' || items.length === 0) return [];
+    return [{ key, label: badge.label, items }];
   });
 }

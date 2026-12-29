@@ -405,7 +405,7 @@ export function IngredientForm({
           <p className="field-hint">
             Unknown until you record it. Record the best case, what a suitable product is (dark
             chocolate can be dairy free), and check the brand you buy. Choose Depends where only
-            some brands are free of it: it counts as no, and recipes using it say to check the
+            some brands are free of it: it counts as no, and recipes using it may say to check the
             label. A recipe’s diet tags read unknown while any of its ingredients has an unknown
             flag they need.
           </p>

@@ -493,7 +493,7 @@ describe('search page', () => {
                       ingredient_id: 'i-he',
                       name: 'שוקולד מריר',
                       flags: ['dairy'],
-                      optional: false,
+                      optional: true, // only on an optional line: said, as the recipe card says it
                     },
                   ]
                 : [],
@@ -510,7 +510,7 @@ describe('search page', () => {
         'Dairy free · check: dark chocolate, margarine',
       );
       const he = card('עוגת שוקולד').querySelector('.result-check')!;
-      expect(he).toHaveTextContent('Dairy free · check: שוקולד מריר');
+      expect(he).toHaveTextContent('Dairy free · check: optional שוקולד מריר');
       expect(within(he as HTMLElement).getByText('שוקולד מריר').tagName).toBe('BDI');
       // Nothing rests on a check for the soup: no line.
       expect(card('Leek soup').querySelector('.result-check')).toBeNull();

@@ -17,7 +17,7 @@ const FLAG_CHOICES: { value: FlagValue; label: string }[] = [
 ];
 
 /** What Depends does, said beside a flag chosen as it. */
-export const DEPENDS_HINT = 'Counts as no; recipes using it say to check the label.';
+export const DEPENDS_HINT = 'Counts as no; recipes using it may say to check the label.';
 
 /** The category select's options: none, the categories, and a chosen one the list lacks. */
 export function CategoryOptions({

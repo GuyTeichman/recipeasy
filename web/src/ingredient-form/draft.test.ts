@@ -354,14 +354,21 @@ describe('mapIngredientErrors', () => {
   it('places a refused Depends on its flag (#234)', () => {
     const chocolate = {
       ...submitted,
-      flags: { dairy: false, soy: false },
-      depends: ['dairy', 'soy'],
+      flags: { dairy: false, soy: false, animal_derived: false },
+      depends: ['animal_derived', 'dairy', 'soy'],
     };
     const errors = mapIngredientErrors(
-      [{ loc: ['body', 'depends', 1], msg: 'Value error, soy is listed twice', type: 'x' }],
+      [
+        { loc: ['body', 'depends', 2], msg: 'Value error, soy is listed twice', type: 'x' },
+        { loc: ['body', 'depends', 0], msg: 'animal_derived is not recorded no', type: 'x' },
+      ],
       chocolate,
     );
-    expect(errors).toEqual({ 'flags.soy': 'Soy is listed twice.' });
+    // Keys read as words, as a flag's own error does.
+    expect(errors).toEqual({
+      'flags.soy': 'Soy is listed twice.',
+      'flags.animal_derived': 'Animal derived is not recorded no.',
+    });
   });
 
   it('keeps an error with no matching input at the top of the form', () => {

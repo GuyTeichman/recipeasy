@@ -401,7 +401,11 @@ export function mapIngredientErrors(
       } else if (section === 'depends' && typeof rest[0] === 'number') {
         // Depends is a choice on the flag's own control: said there.
         const key = submitted.depends[rest[0]];
-        path = key === undefined ? null : `flags.${key}`;
+        if (key !== undefined) {
+          // Named by key, as for flags: read as words beside the flag.
+          add(`flags.${key}`, message.replaceAll('_', ' '));
+          continue;
+        }
       }
     }
     add(path ?? FORM_ERROR, message);

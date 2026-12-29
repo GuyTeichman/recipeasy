@@ -316,7 +316,7 @@ describe('edit ingredient page', () => {
 
     choose('Soy', 'Depends');
     expect(flagGroup('Soy')).toHaveAccessibleDescription(
-      'Counts as no; recipes using it say to check the label.',
+      'Counts as no; recipes using it may say to check the label.',
     );
     expect(screen.getByText(/Saving also updates every recipe/)).toHaveTextContent(
       'their diet and allergen tags are worked out again',

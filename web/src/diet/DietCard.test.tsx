@@ -165,13 +165,26 @@ describe('labelChecks', () => {
 });
 
 describe('checkLines', () => {
+  const CHOC = { ingredientId: 'i-dc', name: 'dark chocolate', optional: false };
+  const MARG = { ingredientId: 'i-mg', name: 'margarine', optional: false };
+
   it('names, for each diet filter on, what its yes rests on', () => {
     expect(checkLines(brownies(), GUIDE, ['dairy_free'])).toEqual([
-      { key: 'dairy_free', label: 'Dairy free', names: ['dark chocolate', 'margarine'] },
+      { key: 'dairy_free', label: 'Dairy free', items: [CHOC, MARG] },
     ]);
     expect(checkLines(brownies(), GUIDE, ['soy_free', 'vegan'])).toEqual([
-      { key: 'soy_free', label: 'Soy free', names: ['dark chocolate'] },
-      { key: 'vegan', label: 'Vegan', names: ['dark chocolate', 'margarine'] },
+      { key: 'soy_free', label: 'Soy free', items: [CHOC] },
+      { key: 'vegan', label: 'Vegan', items: [CHOC, MARG] },
+    ]);
+  });
+
+  it('marks an ingredient used only on optional lines, as the recipe card does', () => {
+    const cake = brownies();
+    const tags = cake.tags.map((tag) =>
+      tag.key === 'dairy_free' ? { ...tag, check: [{ ...MARGARINE, optional: true }] } : tag,
+    );
+    expect(checkLines({ ...cake, tags }, GUIDE, ['dairy_free'])).toEqual([
+      { key: 'dairy_free', label: 'Dairy free', items: [{ ...MARG, optional: true }] },
     ]);
   });
 

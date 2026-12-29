@@ -238,7 +238,7 @@ describe('the New ingredients step', () => {
     fireEvent.change(within(paste).getByLabelText('Category'), { target: { value: 'c-spreads' } });
     choose(paste, 'Dairy', 'Depends');
     expect(within(paste).getByRole('group', { name: 'Dairy' })).toHaveAccessibleDescription(
-      'Counts as no; recipes using it say to check the label.',
+      'Counts as no; recipes using it may say to check the label.',
     );
     fireEvent.click(screen.getByRole('button', { name: 'Save details' }));
 

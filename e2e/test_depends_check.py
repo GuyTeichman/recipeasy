@@ -36,7 +36,7 @@ def test_depends_set_in_the_form_names_the_ingredient_to_check_and_survives_anot
     page.goto(f'{server.url}/ingredients/{chocolate["id"]}')
     expect(flag(page, 'Dairy', 'No')).to_be_checked()
     flag(page, 'Dairy', 'Depends').check()
-    expect(page.get_by_text('Counts as no; recipes using it say to check the label.')).to_be_visible()
+    expect(page.get_by_text('Counts as no; recipes using it may say to check the label.')).to_be_visible()
     page.get_by_role('button', name='Save changes').click()
     expect(page.get_by_text('Saved.', exact=True)).to_be_visible()
     stored = api.get(f'/api/ingredients/{chocolate["id"]}').json()
