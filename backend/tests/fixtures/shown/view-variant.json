@@ -339,5 +339,5 @@
   ],
   "photo_is_base": true,
   "variant": {"id": "party", "name": "Party", "status": "ok", "source": null},
-  "stale_operations": []
+  "stale_operations": [], "base_changes": []
 }

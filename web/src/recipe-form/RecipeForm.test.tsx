@@ -318,6 +318,10 @@ describe('RecipeForm', () => {
     renderForm(flapjack());
     const step1 = screen.getByRole('listitem', { name: 'Step 1' });
     const uses = step1.querySelector('details');
+    // Closed at first (#576): the cook opens it.
+    expect(uses).not.toHaveAttribute('open');
+    fireEvent.click(within(step1).getByText('Uses (1)'));
+    expect(uses).toHaveAttribute('open');
 
     fireEvent.click(within(step1).getByRole('checkbox', { name: /golden syrup/ }));
 
@@ -394,6 +398,7 @@ describe('RecipeForm', () => {
   it("keeps an input unticked from the step's own where it was, with the focus (#484)", () => {
     renderForm(flapjack());
     const step1 = within(screen.getByRole('listitem', { name: 'Step 1' }));
+    fireEvent.click(step1.getByText(/^Uses/));
     const own = step1.getByRole('group', { name: 'In this step' });
     const syrup = within(own).getByRole('checkbox', { name: /golden syrup/ });
     syrup.focus();

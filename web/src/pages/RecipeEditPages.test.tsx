@@ -193,6 +193,50 @@ describe('edit recipe page', () => {
     ]);
   });
 
+  it('starts every step\'s "Uses" closed, with its count, so the steps stay short (#576)', async () => {
+    // An invented two-step soda bread: step 1 uses both lines, step 2 uses step 1.
+    const bread = sodaBread();
+    const recipe: RecipeOut = {
+      ...bread,
+      lines: [
+        ...bread.lines,
+        lineOut({
+          id: 'l-milk',
+          quantity_text: '400 ml',
+          quantity: 400,
+          unit: 'ml',
+          ingredient_id: 'i-milk',
+          ingredient_name: 'buttermilk',
+        }),
+      ],
+      steps: [
+        stepOut({ id: 's-mix', text: 'Mix to a dough.', input_line_ids: ['l-flour', 'l-milk'] }),
+        stepOut({ id: 's-bake', text: 'Bake.', input_step_ids: ['s-mix'] }),
+      ],
+    };
+    fakeApi({
+      'GET /api/units': () => [200, UNITS],
+      'GET /api/recipes': () => [200, []],
+      'GET /api/recipes/r-soda': () => [200, recipe],
+    });
+    renderApp('/recipes/r-soda/edit');
+
+    const step1 = within(await screen.findByRole('listitem', { name: 'Step 1' }));
+    const step2 = within(screen.getByRole('listitem', { name: 'Step 2' }));
+    const uses1 = step1.getByText('Uses (2)').closest('details')!;
+    const uses2 = step2.getByText('Uses (1)').closest('details')!;
+    expect(uses1).not.toHaveAttribute('open');
+    expect(uses2).not.toHaveAttribute('open');
+
+    // Opened by the cook, it lists what the step uses, ticked; the other step stays closed.
+    fireEvent.click(step1.getByText('Uses (2)'));
+    await waitFor(() => expect(uses1).toHaveAttribute('open'));
+    const own = step1.getByRole('group', { name: 'In this step' });
+    expect(within(own).getByRole('checkbox', { name: /wholemeal flour/ })).toBeChecked();
+    expect(within(own).getByRole('checkbox', { name: /buttermilk/ })).toBeChecked();
+    expect(uses2).not.toHaveAttribute('open');
+  });
+
   it('says once, on the saved recipe, what the method uses more than all of', async () => {
     const saved: RecipeOut = {
       ...sodaBread(),
