@@ -8,7 +8,7 @@ import io
 
 from PIL import Image
 from pypdf import PdfWriter
-from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject, RectangleObject
 
 
 def _written(writer: PdfWriter) -> bytes:
@@ -49,6 +49,26 @@ def scanned_page(size: tuple[int, int] = (300, 400), mode: str = 'RGB') -> bytes
     out = io.BytesIO()
     image.save(out, 'PDF', resolution=72)
     return out.getvalue()
+
+
+def screenshot_pages(*heights: int) -> bytes:
+    """A long screenshot as a browser saves it to PDF: cut into US-letter pages (612 x 792 pt), each drawing its piece,
+    576 pt wide and `heights` tall (one pixel a point), from the top margin down, and nothing else. A last short height
+    is the screenshot's tail: 576 x 150 covers 0.178 of the page, where a scan covers 0.85 or more."""
+    writer = PdfWriter()
+    for shade, height in enumerate(heights):
+        piece = Image.new('RGB', (576, height), (239, 230 - 20 * shade, 216))
+        out = io.BytesIO()
+        piece.save(out, 'PDF', resolution=72)
+        writer.append(io.BytesIO(out.getvalue()))
+        page = writer.pages[-1]
+        [name] = list(page['/Resources']['/XObject'])
+        page.mediabox = RectangleObject((0, 0, 612, 792))
+        page.cropbox = RectangleObject((0, 0, 612, 792))
+        content = DecodedStreamObject()
+        content.set_data(f'q 576 0 0 {height} 18 {792 - 24 - height} cm {name} Do Q'.encode())
+        page[NameObject('/Contents')] = writer._add_object(content)  # noqa: SLF001
+    return _written(writer)
 
 
 def blank_page() -> bytes:

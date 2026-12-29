@@ -353,11 +353,15 @@ def _read_all(pages, folder: Path, max_scans: int) -> list[dict]:  # noqa: ANN00
         text, odd, dropped = _legible(text)
         words = [before for before, is_text in ink if is_text]
         on_page = [n for n, share in enumerate(shares) if share > 0]
+        # A picture that is all the page shows is a picture of the page, however little of it it covers: the last page
+        # of a long screenshot a browser saved holds only its tail. The share tells a scan from a photo beside text, and
+        # here there is none, seen or hidden, nor any other ink.
+        alone = not ink and not unseen and not faded and not _annotated(page)
         is_scan = (
             drawn is not None
             and len(on_page) == 1
             and drawn[on_page[0]][2]
-            and shares[on_page[0]] >= _WHOLE_PAGE
+            and (shares[on_page[0]] >= _WHOLE_PAGE or alone)
             and solid[on_page[0]]
             and not (faded and words)
             and int(page.get('/Rotate', 0) or 0) % 360 == 0
@@ -468,6 +472,15 @@ def _may_fade(page) -> bool:  # noqa: ANN001
     except Exception:  # noqa: BLE001 (anything odd in an untrusted file: it may)
         return True
     return False
+
+
+def _annotated(page) -> bool:  # noqa: ANN001
+    """Whether the page has an annotation that may draw: any but a link, which only marks where to click."""
+    try:
+        annots = _resolved(page.get('/Annots'), [])
+        return any(_resolved(annot.get_object().get('/Subtype'), None) != '/Link' for annot in annots)
+    except Exception:  # noqa: BLE001 (anything odd in an untrusted file: it may)
+        return True
 
 
 def _share(rect: tuple[float, float, float, float], box, area: float) -> float:  # noqa: ANN001
