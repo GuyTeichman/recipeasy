@@ -96,7 +96,9 @@ that line names.
   changed or kept: a "was" is never invented. The record travels in the patch, so an export carries it as stored.
   The variant's page shows them in one banner under its title ("<Base> changed 2 details you set for this
   variant"), each detail opening to compare the variant's own value with the base's then and now, with *Keep mine*
-  and *Use the original's*. The latter saves the stored patch with that detail taken out and nothing else changed;
+  and *Use the original's*. The view sends each value as the page would show it, unscaled (`own_shown`, `then_shown`,
+  `now_shown`: a yield rounded as the page rounds it, "1.5 l" for 1500 ml), and the banner says so on a scaled page.
+  *Use the original's* saves the stored patch with that detail taken out and nothing else changed;
   the main and extra yields go back together while the variant sets its own main yield, since that needs its own
   extra yields.
 
