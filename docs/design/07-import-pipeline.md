@@ -473,7 +473,8 @@ changes) can be saved as a variant of it rather than as a recipe of its own. The
   it (on by default), its changes as *was* and *now*, and "Edit this variant". One button saves the recipe and the
   ticked variants (`save-with-variations`), or the recipe alone with none ticked (`save`, the body its review would
   send); one left out stays in review. It is held, with the first reason beside it leading to the place, while the
-  recipe or a ticked variant needs something.
+  recipe or a ticked variant needs something. What the reading says beside each draft (`draft_problem`: pages of a
+  scan left out, #585, text it cut, …) is shown on that draft's card, as its review shows it, so none is saved unseen.
   - *What is asked.* Only a pairing the server guessed (`certain` false, a base line or step with a draft one) in a
     changes-only draft: *instead of*, or *as well*, sent as the cook's pairing. When the base has lines in more than one
     group, the question names the base line's ("in Icing", "in no group"), as does the list for pairing by hand, so two

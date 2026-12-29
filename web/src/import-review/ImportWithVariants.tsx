@@ -10,7 +10,7 @@ import {
 } from '../api/generated/recipeasy';
 import type { ImportJobOut, ScalingFlagOut, UnitOut } from '../api/generated/recipeasy.schemas';
 import type { SavedState } from '../pages/RecipeViewPage';
-import { toRequest } from '../recipe-form/draft';
+import { sentence, toRequest } from '../recipe-form/draft';
 import type { TakenNames } from '../recipe-form/names';
 import { withTagKinds } from '../recipe-form/tagChoices';
 import { useKnownTags } from '../recipe-form/useKnownTags';
@@ -348,6 +348,10 @@ export function ImportWithVariants({
             Review <span className="sr-only">the recipe</span>
           </Link>
         </div>
+        {/* What the reading says of this draft, as its review shows it: seen before the save below. */}
+        {job.draft_problem && (
+          <p className="notice notice-warning">{sentence(job.draft_problem)}</p>
+        )}
         {baseErrors === 0 && refused.length > 0 && (
           <ul className="small">
             {refused.map((problem, i) => (
