@@ -98,14 +98,19 @@ export interface IngredientDraft {
   weights: WeightDraft[];
   /** Recorded flags only: true is yes, false is no, and a missing key is unknown (rule 7). */
   flags: Record<string, boolean>;
+  /**
+   * The flags recorded Depends (#234): no only with a suitable product, so recipes using it say to
+   * check the label. Each is also false in `flags`; sorted, so the same list always compares equal.
+   */
+  depends: string[];
   leavening: boolean;
   measuredAs: MeasuredAs;
   /** As typed; blank sends null, which reads the plural by rule. */
   pluralName: string;
 }
 
-/** A flag as the form shows it. */
-export type FlagValue = 'yes' | 'no' | 'unknown';
+/** A flag as the form shows it; Depends is a no that holds only with a suitable product (#234). */
+export type FlagValue = 'yes' | 'no' | 'depends' | 'unknown';
 
 export function emptyIngredientDraft(): IngredientDraft {
   return {
@@ -117,6 +122,7 @@ export function emptyIngredientDraft(): IngredientDraft {
     defaultItemSize: null,
     weights: [],
     flags: {},
+    depends: [],
     leavening: false,
     measuredAs: 'weigh',
     pluralName: '',
@@ -166,18 +172,25 @@ export function draftFromIngredient(ingredient: IngredientOut): IngredientDraft 
       ...REGIONS.flatMap((region) => weightsOf(region, ingredient.regional_item_weights[region])),
     ],
     flags: sortedFlags(ingredient.flags),
+    depends: [...(ingredient.depends ?? [])].sort(),
     leavening: ingredient.leavening,
     measuredAs: ingredient.measured_as,
     pluralName: ingredient.plural_name ?? '',
   };
 }
 
-export function flagValue(flags: Record<string, boolean>, key: string): FlagValue {
+/** A flag's value: Depends only where it is also recorded no, as the server keeps it. */
+export function flagValue(
+  flags: Record<string, boolean>,
+  key: string,
+  depends: readonly string[] = [],
+): FlagValue {
   const value = flags[key];
+  if (value === false && depends.includes(key)) return 'depends';
   return value === undefined ? 'unknown' : value ? 'yes' : 'no';
 }
 
-/** The flags with one changed; unknown removes the key, so it is sent as absent. */
+/** The flags with one changed; unknown removes the key, so it is sent as absent; Depends is no. */
 export function withFlag(
   flags: Record<string, boolean>,
   key: string,
@@ -187,6 +200,12 @@ export function withFlag(
   if (value === 'unknown') delete next[key];
   else next[key] = value === 'yes';
   return sortedFlags(next);
+}
+
+/** The flags recorded Depends with one flag's choice applied: listed only while it is Depends. */
+export function withDepends(depends: readonly string[], key: string, value: FlagValue): string[] {
+  const rest = depends.filter((k) => k !== key);
+  return (value === 'depends' ? [...rest, key] : rest).sort();
 }
 
 /**
@@ -324,6 +343,8 @@ export function ingredientRequest(draft: IngredientDraft): IngredientReplace {
     item_weights: itemWeights,
     regional_item_weights: regional,
     flags: { ...draft.flags },
+    // Always sent: left out, the server stores a plain no and the reminder to check is lost.
+    depends: [...draft.depends],
     leavening: draft.leavening,
     measured_as: draft.measuredAs,
     plural_name: draft.pluralName.trim() === '' ? null : draft.pluralName,
@@ -377,6 +398,10 @@ export function mapIngredientErrors(
         // The server names flags by key ("animal_derived"); read as words beside the flag.
         add(path, message.replaceAll('_', ' '));
         continue;
+      } else if (section === 'depends' && typeof rest[0] === 'number') {
+        // Depends is a choice on the flag's own control: said there.
+        const key = submitted.depends[rest[0]];
+        path = key === undefined ? null : `flags.${key}`;
       }
     }
     add(path ?? FORM_ERROR, message);
@@ -404,7 +429,7 @@ export function recipeEffects(initial: IngredientDraft, draft: IngredientDraft):
   const effects: string[] = [];
   if (differ('density_g_per_ml', 'default_item_size', 'item_weights', 'regional_item_weights'))
     effects.push('their grams are recalculated');
-  if (differ('flags')) effects.push('their diet and allergen tags are worked out again');
+  if (differ('flags', 'depends')) effects.push('their diet and allergen tags are worked out again');
   if (differ('name', 'aliases')) effects.push('search finds them by the new names');
   if (differ('plural_name')) effects.push('their counted lines show the new plural');
   return effects;

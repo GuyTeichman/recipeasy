@@ -4,7 +4,13 @@
  */
 import { useState } from 'react';
 import type { CategoryOut, FlagOut } from '../api/generated/recipeasy.schemas';
-import { prefillFromCategory, withFlag, type FlagValue, type IngredientDraft } from './draft';
+import {
+  prefillFromCategory,
+  withDepends,
+  withFlag,
+  type FlagValue,
+  type IngredientDraft,
+} from './draft';
 
 /**
  * What one form remembers between picks: the flags the last category pick filled in that the cook
@@ -26,7 +32,11 @@ export function useFlagPicks(categories: CategoryOut[] | undefined) {
   const chooseFlag = (draft: IngredientDraft, key: string, value: FlagValue): IngredientDraft => {
     setPrefilled((keys) => keys.filter((k) => k !== key));
     setChosen((keys) => [...keys, key]);
-    return { ...draft, flags: withFlag(draft.flags, key, value) };
+    return {
+      ...draft,
+      flags: withFlag(draft.flags, key, value),
+      depends: withDepends(draft.depends, key, value),
+    };
   };
   return { prefilled, pickCategory, chooseFlag };
 }

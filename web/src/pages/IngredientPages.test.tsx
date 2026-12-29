@@ -30,6 +30,7 @@ function quailEgg(): IngredientOut {
     },
     // `legacy_flag` is not in the guide's list: it must survive a save all the same.
     flags: { egg: true, animal_derived: true, gluten: false, legacy_flag: true },
+    depends: [],
     leavening: false,
     measured_as: 'count',
     display_as_count: true,
@@ -87,7 +88,7 @@ function editApi(stored: IngredientOut, extra: Routes = {}) {
 }
 
 const flagGroup = (label: string) => screen.getByRole('group', { name: label });
-const choose = (flag: string, value: 'Yes' | 'No' | 'Unknown') =>
+const choose = (flag: string, value: 'Yes' | 'No' | 'Depends' | 'Unknown') =>
   fireEvent.click(within(flagGroup(flag)).getByRole('radio', { name: value }));
 const saveButton = () => screen.getByRole('button', { name: 'Save changes' });
 
@@ -226,6 +227,7 @@ describe('edit ingredient page', () => {
         eu: { m: { weight_g: 11.5, source: '' } },
       },
       flags: { egg: true, animal_derived: true, gluten: false, legacy_flag: true },
+      depends: [],
       leavening: false,
       measured_as: 'count',
       plural_name: 'test quail eggs',
@@ -297,6 +299,74 @@ describe('edit ingredient page', () => {
       soy: false,
       legacy_flag: true,
     });
+  });
+
+  it('offers Depends beside yes, no and unknown, and sends it as no plus depends (#234)', async () => {
+    const stored = quailEgg();
+    const calls = editApi(stored, { 'PUT /api/ingredients/i-quail': () => [200, stored] });
+    renderApp('/ingredients/i-quail');
+    await screen.findByRole('group', { name: 'Soy' });
+    expect(
+      within(flagGroup('Soy'))
+        .getAllByRole('radio')
+        .map((radio) => radio.closest('label')?.textContent),
+    ).toEqual(['Yes', 'No', 'Depends', 'Unknown']);
+
+    choose('Soy', 'Depends');
+    expect(flagGroup('Soy')).toHaveAccessibleDescription(
+      'Counts as no; recipes using it say to check the label.',
+    );
+    expect(screen.getByText(/Saving also updates every recipe/)).toHaveTextContent(
+      'their diet and allergen tags are worked out again',
+    );
+    fireEvent.click(saveButton());
+
+    await screen.findByText('Saved.');
+    const body = putBody(calls);
+    expect(body.flags).toEqual({
+      egg: true,
+      animal_derived: true,
+      gluten: false,
+      soy: false,
+      legacy_flag: true,
+    });
+    expect(body.depends).toEqual(['soy']);
+  });
+
+  it('keeps a flag recorded Depends when the ingredient is saved again (#234)', async () => {
+    // An invented dark chocolate: dairy and soy depend on the brand.
+    const stored: IngredientOut = {
+      ...quailEgg(),
+      flags: { dairy: false, soy: false, gluten: false, animal_derived: false },
+      depends: ['dairy', 'soy'],
+    };
+    const calls = editApi(stored, {
+      'PUT /api/ingredients/i-quail': (body) => [200, { ...stored, ...(body as object) }],
+    });
+    renderApp('/ingredients/i-quail');
+    await screen.findByRole('group', { name: 'Dairy' });
+    expect(within(flagGroup('Dairy')).getByRole('radio', { name: 'Depends' })).toBeChecked();
+    expect(within(flagGroup('Gluten')).getByRole('radio', { name: 'No' })).toBeChecked();
+
+    // An unrelated edit: the Depends flags go back as they came.
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Test dark chocolate' } });
+    fireEvent.click(saveButton());
+    await screen.findByText('Saved.');
+    expect(putBody(calls).flags).toEqual({
+      dairy: false,
+      soy: false,
+      gluten: false,
+      animal_derived: false,
+    });
+    expect(putBody(calls).depends).toEqual(['dairy', 'soy']);
+
+    // Dairy set to a plain No is no longer Depends; soy stays.
+    choose('Dairy', 'No');
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(2));
+    const second = calls.filter((c) => c.method === 'PUT')[1].body as IngredientReplace;
+    expect(second.depends).toEqual(['soy']);
+    expect(second.flags.dairy).toBe(false);
   });
 
   it('explains that an animal flag fills in animal-derived, and says so after the save', async () => {
@@ -598,6 +668,7 @@ describe('new ingredient page', () => {
       item_weights: { each: { weight_g: 12, source: null } },
       regional_item_weights: {},
       flags: { gluten: false },
+      depends: [],
       leavening: false,
       measured_as: 'weigh',
       plural_name: null,

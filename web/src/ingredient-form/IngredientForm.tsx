@@ -404,8 +404,10 @@ export function IngredientForm({
           <h2 id="flags-heading">Diet and allergen flags</h2>
           <p className="field-hint">
             Unknown until you record it. Record the best case, what a suitable product is (dark
-            chocolate can be dairy free), and check the brand you buy. A recipe’s diet tags read
-            unknown while any of its ingredients has an unknown flag they need.
+            chocolate can be dairy free), and check the brand you buy. Choose Depends where only
+            some brands are free of it: it counts as no, and recipes using it say to check the
+            label. A recipe’s diet tags read unknown while any of its ingredients has an unknown
+            flag they need.
           </p>
           {prefilled.length > 0 && (
             <p role="status" className="field-hint">
@@ -428,6 +430,7 @@ export function IngredientForm({
                 id={inputId(`flags.${flag.key}`)}
                 flag={flag}
                 flags={draft.flags}
+                depends={draft.depends}
                 rows={flagRows}
                 error={errors[`flags.${flag.key}`]}
                 onChoose={(value) =>

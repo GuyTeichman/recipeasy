@@ -38,6 +38,7 @@ function bare(id: string, name: string): IngredientOut {
     item_weights: {},
     regional_item_weights: {},
     flags: {},
+    depends: [],
     leavening: false,
     measured_as: 'weigh',
     display_as_count: false,
@@ -113,7 +114,7 @@ const echo =
   (body: unknown): [number, unknown] => [200, { ...stored, ...(body as object) }];
 
 const card = (name: string) => screen.getByRole('listitem', { name: new RegExp(`^${name}`) });
-const choose = (where: HTMLElement, flag: string, value: 'Yes' | 'No' | 'Unknown') =>
+const choose = (where: HTMLElement, flag: string, value: 'Yes' | 'No' | 'Depends' | 'Unknown') =>
   fireEvent.click(
     within(within(where).getByRole('group', { name: flag })).getByRole('radio', { name: value }),
   );
@@ -226,6 +227,27 @@ describe('the New ingredients step', () => {
       ...body(PASTE),
       category_id: 'c-seeds',
       flags: { animal_derived: false, dairy: false, egg: false, gluten: true, meat: false },
+    });
+  });
+
+  it('saves a flag chosen as Depends as the ingredient page does: no, and named in depends (#234)', async () => {
+    const calls = fakeApi(stepRoutes([PASTE], { 'PUT /api/ingredients/i-paste': echo(PASTE) }));
+    const { router } = renderApp('/imports/j1/new-ingredients');
+    const paste = await screen.findByRole('listitem', { name: /^Test zorble paste/ });
+    await within(paste).findByRole('option', { name: 'Spreads' });
+    fireEvent.change(within(paste).getByLabelText('Category'), { target: { value: 'c-spreads' } });
+    choose(paste, 'Dairy', 'Depends');
+    expect(within(paste).getByRole('group', { name: 'Dairy' })).toHaveAccessibleDescription(
+      'Counts as no; recipes using it say to check the label.',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Save details' }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-new'));
+    expect(puts(calls)[0]!.body).toEqual({
+      ...body(PASTE),
+      category_id: 'c-spreads',
+      flags: { dairy: false },
+      depends: ['dairy'],
     });
   });
 
