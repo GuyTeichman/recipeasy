@@ -336,9 +336,10 @@ from the normalised value.
   against its high end.
 - <a id="where-worked-out"></a>**Where it is worked out.** The server scales, converts and words every amount
   (`domain/scaling.py`, `display.py`, `recipe_display.py`); a client shows the text it is sent. For the offline copy,
-  the web app is to word amounts itself from a scalable copy the server prepares (everything above that does not depend
-  on the factor or the units, already worked out), with `display.py`'s rules mirrored in TypeScript and kept in step by
-  a generated corpus both sides run: decided in [ADR-0008](../adr/0008-scaling-on-the-device.md) (#413), not built yet.
+  the web app is to scale and word amounts itself from a scalable copy the server prepares (everything except
+  multiplying and wording amounts, already worked out), with `display.py`'s rules, the factor for a target yield or
+  weight and the flags that depend on the factor (`scaling.py`) mirrored in TypeScript and kept in step by a generated
+  corpus both sides run: decided in [ADR-0008](../adr/0008-scaling-on-the-device.md) (#413), not built yet.
   Online the server's answer is the one shown.
 
 <a id="shopping-list"></a>**Shopping list** (#66)

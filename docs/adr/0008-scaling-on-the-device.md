@@ -14,7 +14,8 @@ Until now only the server works out an amount and its text. `api/recipe_view.py`
 gets and never re-implements the rules", `web/src/recipe/format.ts` says the same from the client's side, and
 [ADR-0001](0001-python-backend-sqlite.md) puts all domain logic in Python. A few small rule copies already exist in the
 web app, copied by hand and guarded by nothing: `GRAMS_PER` in `recipe/scale.ts`, `fold_unit`'s twin in
-`recipe-form/amountSwitch.ts`, the unit labels in `recipe-form/amountText.ts` and `import-review/alias.ts`.
+`recipe-form/amountSwitch.ts`, the unit labels in `recipe-form/amountText.ts`, and the server's unit lookup key
+(case, accents, dots and Hebrew quotes folded) in `import-review/alias.ts`.
 
 Two facts about the code shape the choice (measured on #413):
 
@@ -33,7 +34,7 @@ server's exactly, rule 7 included.
 
 ## Decision
 
-The author's answers on #413, in the plan's order:
+The author's answers, in the order of the author's decision on #413:
 
 1. **Scope.** Offline, the recipe page's scale and units controls work as online: any factor, a target yield, a target
    weight, every unit setting, a sub-recipe at its share, and variant pages. Shopping lists stay out (#415 keeps the last
@@ -52,18 +53,21 @@ The author's answers on #413, in the plan's order:
    - The web app gets one formatting module, loaded only when needed, that mirrors `display.py` (rounding, the kg and l
      switch, the fraction grids, spoons, pouring or weighing, imperial, ranges, two-unit amounts, free text, multiples,
      servings, yields) and the parts of `recipe_display`, `translation` and `portions` that turn amounts into text,
-     plus the multiply step, the whole-number checks, the flags' order and the factor for a target yield or weight.
-     Variant resolution, reading typed text (`ranges`), choosing a region's weight, temperatures and step checks stay
+     plus the parts of `scaling.py` that depend on the factor: the multiply step, the flags that depend on it (leavening,
+     tin, steps, counts and counted yields that stop being whole), the flags' order, and the factor for a target yield
+     or weight. It is about 1,250–1,500 lines, about 8–10 KB gzipped, loaded lazily (dynamic import) the first time a
+     page needs it, so the app's first load does not grow. Variant resolution, reading typed text (`ranges`), choosing a region's weight, temperatures and step checks stay
      Python only: the server has already done them.
 3. **A mismatch falls back quietly and is logged** (the shadow check, under *Keeping the two in step*). The page then
    says what the offline copy can and cannot do, as today, with no banner announcing the mismatch: it is a developer's
    signal, and a single user has nobody else to tell.
 4. **The shared cases are generated on each run; only their fingerprint is committed.** No multi-megabyte JSON in every
    display PR's diff.
-5. **Every recipe and variant gets a scalable copy**, not only the kept pages: "every recipe opens offline" is already
-   the copy's principle, and scaling only some would surprise. About 3–6 MB more on a device holding 500 recipes.
-6. **The same generated cases guard the hand copies** that exist today (`GRAMS_PER`, `amountSwitch.ts`, `amountText.ts`,
-   `alias.ts`).
+5. **Every recipe and variant the offline copy holds gets a scalable copy**, not only the kept pages: "every recipe
+   opens offline" is already the copy's principle, and scaling only some would surprise. About 3–6 MB more on a device
+   holding 500 recipes.
+6. **The same generated cases guard the hand copies** of unit rules that exist today (`GRAMS_PER`, `amountSwitch.ts`,
+   `amountText.ts`). `alias.ts`'s lookup key is not an amount rule, so it is outside this decision.
 7. **No line saying the page was worked out on this device.** A page the device works out reads exactly as the server's
    would, so it gets no note of its own; the offline banner still says the app is offline and how old the copy is. The
    fallback, when the device cannot work the page out, still says so (below).
@@ -72,8 +76,8 @@ The author's answers on #413, in the plan's order:
 
 **When the device does not work a page out.** A scalable copy made for other scaling rules than the app's (an old copy
 read by a newer app, or the reverse), one the shadow check marked, or a page with no scalable copy: the page then
-behaves as today, its controls offering only what the copy holds and saying the rest needs a connection. Skew lasts at
-most one refresh, since the service worker updates the app and the copy together once online.
+behaves as today, its controls offering only what the copy holds and saying the rest needs a connection. Skew lasts
+until both the app and the copy have refreshed, which the service worker does together once online.
 
 **Rule 7 holds on the device too.** Every "unknown" (a region's weight, a density, a sub-recipe's factor) comes from
 the server's facts and is never decided on the device: a volume with no density stays as typed with its note, a count
@@ -84,11 +88,14 @@ server's own words.
 ### Keeping the two in step
 
 This decision reverses "a client shows the strings it gets and never re-implements the rules": the rules for turning an
-amount into text now live in Python and in TypeScript. The guards against the two drifting apart:
+amount into text, the factor for a target yield or weight, and the flags that depend on the factor now live in Python
+and in TypeScript. The guards against the two drifting apart:
 
 - **A parity corpus, generated, run by both sides.** A console script (beside `recipeasy-openapi`) writes cases that
-  Vitest replays; the `web` job generates them before its tests, so a change to `display.py` that changes what a page
-  reads fails CI until the TypeScript side matches. They come from three sources:
+  Vitest replays; `npm test` runs the generator through uv first, locally and in the `web` job, so a change to
+  `display.py` that changes what a page reads fails until the TypeScript side matches. Generation sorts its cases and
+  does not depend on which pytest worker or which OS produced them, so two runs on the same code write the same
+  bytes. They come from three sources:
   - *Page cases*: about 30 invented recipe trees built through the real domain operations (one per variant resolved
     through its real patch), covering the regions, eggs with only regional weights, missing densities, poured and
     counted ingredients, spoon-grid edges, readable and unreadable ranges, "1 lb 2 oz", free-text units, multiples,
@@ -100,13 +107,19 @@ amount into text now live in Python and in TypeScript. The guards against the tw
     the formatting functions, so each edge case a Python test was written for (0.125, ⅝ tsp, 15 ml exactly, 15.9 oz to
     1 lb) reaches the TypeScript side by itself, and the set grows with each new Python test.
   - *A seeded random sweep* of a few thousand lines, weighted towards rounding boundaries.
-- **A fingerprint tied to the rules version.** A hash of the generated cases is committed beside `SCALING_RULES`, and a
-  Python test fails when the cases change while the version does not. So a change to what the rules say also raises the
-  version, and a scalable copy on a phone is never formatted by rules it was not made for.
+- **A fingerprint tied to the rules version.** Beside `SCALING_RULES` a committed table maps each rules version to
+  a fingerprint, and the rows of past versions are frozen. The fingerprint is a hash of the outputs for a fixed set of
+  inputs, the page cases and the seeded sweep, each keyed by its input. The recorded cases are left out, because they
+  grow whenever a Python test is added. A Python test checks that the current fingerprint matches the row of the
+  current `SCALING_RULES`. A change to what the rules say for those inputs therefore fails until the version is raised
+  and a new row added. Rewriting a past row to silence it is caught in review, since the row is frozen. So a scalable
+  copy on a phone is never formatted by rules it was not made for.
 - **The shadow check.** Online, each loaded page whose scalable copy is cached is also worked out on the device and
-  compared with the server's answer. On a difference that recipe's copy is marked unusable on this device until the
-  next refresh (offline it falls back) and the difference is logged to the console. This catches drift on the author's
-  own recipes, which the invented corpus cannot.
+  compared with the server's answer. On a difference the device logs it to the console and marks that recipe's copy
+  unusable on this device (offline it falls back). The mark is keyed on the copy's content hash, the
+  `SCALING_RULES` version and the app's build, and lasts until one of the three changes. A refresh that fetches the
+  same copy, made by the same rules, for the same app, does not clear it, so the device never shows an answer it
+  already found wrong. This catches drift on the author's own recipes, which the invented corpus cannot.
 - **Hand tests on the TypeScript side** with values worked out from the design doc's arithmetic, not from Python's
   output: the corpus checks parity, these check meaning.
 - **A display change is not done until the TypeScript side matches**, reviewed as one change.
@@ -140,13 +153,14 @@ Measured on #413 (sizes of a local build; the web bundle is 287 KB gzipped):
 
 ## Consequences
 
-- Turning amounts into text lives in two languages. A change to `display.py`, or to the amount parts of
-  `recipe_display`, `translation` or `portions`, that changes what a page reads fails the `web` job until the
+- Turning amounts into text, the factor for a target yield or weight, and the flags that depend on the factor
+  (`scaling.py`) live in two languages. A change to `display.py`, to those parts of `scaling.py`, or to the amount
+  parts of `recipe_display`, `translation` or `portions`, that changes what a page reads fails the `web` job until the
   TypeScript side matches, and raises `SCALING_RULES`. Everything else (temperatures, step checks, typed-text reading,
   regions, densities, variant rules) stays Python only.
 - A new recipe or line field that changes what a page reads goes into the scalable copy as well as the view.
 - The device stores one more answer per recipe and variant (about the size of its default view) and a refresh makes one
-  more request for each.
+  more request for each. The app's code grows by about 8–10 KB gzipped, loaded only when a page needs it.
 - When it is built, the view endpoint's docstring and `format.ts` say where the copy is,
   [Units and scaling](../design/04-units-and-scaling.md) says where an amount's text is worked out, the offline copy's
   section loses "other units, and scales the copy does not hold, need the server", and the offline cache's version is

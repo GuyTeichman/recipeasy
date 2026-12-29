@@ -24,8 +24,9 @@ Python), plus a phone-friendly UI that may work offline. It has one user.
   (`web/dist`) itself, still as static files.)*
 
   *(Note, 2026-12-29: for the offline copy to scale and convert units with no connection (#413), the
-  web app will turn amounts into text itself, from facts the server prepares, with the rules mirrored
-  in TypeScript and kept in step by a shared generated corpus: [ADR-0008](0008-scaling-on-the-device.md).
+  web app will scale and word amounts itself, from facts the server prepares: the formatting rules,
+  the factor for a target yield or weight and the flags that depend on the factor, mirrored in
+  TypeScript and kept in step by a shared generated corpus: [ADR-0008](0008-scaling-on-the-device.md).
   Every other domain rule, and the server's answer whenever it can be reached, stays in Python.)*
 
 ### Why React over SvelteKit
