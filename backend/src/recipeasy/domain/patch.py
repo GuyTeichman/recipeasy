@@ -102,6 +102,7 @@ __all__ = [
     'line_from_body',
     'meta_overrides',
     'own_details',
+    'own_value',
     'own_yields',
     'parse_leniently',
     'parse_operations',
@@ -903,6 +904,24 @@ def base_changes(operations: Sequence[Operation], base: Recipe) -> tuple[BaseCha
         if then != now:
             changes.append(BaseChange(detail, then, now))
     return tuple(changes)
+
+
+def own_value(operations: Sequence[Operation], detail: str) -> Any:
+    """The variant's own value of the detail, from the last set_meta setting it, in `base_was`'s JSON shape (as
+    `base_changes` gives the base's), so the warning can show it beside them; None when no set_meta sets it."""
+    at = _last_setter(operations, detail)
+    if at is None:
+        return None
+    stored = dump_operations([operations[at]])[0]
+    if detail == 'main_yield':
+        value: Any = {
+            'quantity': stored.get('yield_quantity'),
+            'unit': stored.get('yield_unit'),
+            'label': stored.get('yield_label'),
+        }
+    else:
+        value = stored.get(detail)
+    return BaseWas.model_validate({detail: value}).model_dump(mode='json')[detail]
 
 
 def _last_setter(operations: Sequence[Operation], detail: str) -> int | None:

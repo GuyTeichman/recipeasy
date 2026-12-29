@@ -9,6 +9,7 @@ kitchen's own eggs. The shopping list shows its totals by the same rules (`line_
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 from recipeasy.domain.catalogue import Ingredient, ItemSize, MeasuredAs, Region
 from recipeasy.domain.display import (
@@ -54,6 +55,7 @@ __all__ = [
     'ShownStep',
     'ShownSubRecipe',
     'ShownTranslation',
+    'detail_lines',
     'line_amount',
     'shown_contents',
     'shown_recipe',
@@ -477,6 +479,32 @@ def yield_text_of(recipe: Recipe) -> str | None:
     if recipe.yield_quantity is None or recipe.yield_unit is None:
         return recipe.yield_label
     return display_yield(recipe.yield_quantity, recipe.yield_unit)
+
+
+def detail_lines(detail: str, value: Any) -> tuple[str, ...]:
+    """An own detail's value (#287 Q4), in `base_was`'s JSON shape, as the recipe page shows it, unscaled: a text as
+    it is (a blank one as none), the main yield as `display_yield` writes it ('1.5 l') or its label, each extra yield
+    with what it is for and its tin beside it ('1.5 l (to fill; loaf tin)', as the page's `yieldWithAside`). None is
+    ()."""
+    if value is None:
+        return ()
+    if detail == 'main_yield':
+        quantity, unit, label = value['quantity'], value['unit'], value['label']
+        if quantity is None or unit is None:
+            return () if label is None else (label,)
+        return (display_yield(quantity, unit),)
+    if detail == 'extra_yields':
+        return tuple(
+            _with_aside(display_yield(extra['quantity'], extra['unit']), extra.get('note'), extra.get('tin'))
+            for extra in value
+        )
+    return (value,) if value.strip() else ()
+
+
+def _with_aside(text: str, *aside: str | None) -> str:
+    """'18 cupcakes (to frost; muffin tin)': the parts given, blank ones left out."""
+    said = '; '.join(part for part in aside if part and part.strip())
+    return f'{text} ({said})' if said else text
 
 
 def _weight_text(grams: float | None) -> str | None:

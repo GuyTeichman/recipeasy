@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { useOffline } from '../offline/connection';
 import { Lightbox } from './Lightbox';
 import { PhotoPlaceholder } from './PhotoPlaceholder';
 import { useLoadable } from './useLoadable';
@@ -52,7 +53,9 @@ export function RecipePhoto({
 
 /**
  * A recipe's photo as a small square beside its title; a tap shows it large. Nothing without one, or
- * when it fails to load. `caption` says whose photo it is when that is not the page's own (#176).
+ * when it fails to load online. Offline, a photo that fails to load is one this device did not keep:
+ * the plate stands in its place and says so (#412), so the cook knows it is not lost. `caption` says
+ * whose photo it is when that is not the page's own (#176).
  */
 export function RecipePhotoButton({
   url,
@@ -66,7 +69,16 @@ export function RecipePhotoButton({
   const [shown, fail] = useLoadable(url);
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
-  if (shown === null) return null;
+  const offline = useOffline();
+  if (shown === null) {
+    if (url === null || !offline) return null;
+    return (
+      <figure className="recipe-photo-missing">
+        <PhotoPlaceholder />
+        <figcaption className="muted">Photo not on this device</figcaption>
+      </figure>
+    );
+  }
   // The dialog and the button say it is a photo; the image itself only whose, as a screen reader
   // already says it is an image.
   const name = `Photo of ${title}`;

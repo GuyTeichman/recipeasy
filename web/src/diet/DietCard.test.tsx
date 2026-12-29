@@ -10,7 +10,7 @@ import type {
   UnrecordedFlagsOut,
 } from '../api/generated/recipeasy.schemas';
 import { fakeApi } from '../test/fakeApi';
-import { containsLine, dietDifference, dietSummary, fewOf } from './diet';
+import { checkLines, containsLine, dietDifference, dietSummary, fewOf, labelChecks } from './diet';
 import { DietCard } from './DietCard';
 
 // The backend's tags in its order (domain/derived_tags.py), the kosher ones assuming sourcing.
@@ -68,6 +68,133 @@ function derived(
 }
 
 const NOTHING = { contains: [], not: [], unknown: [], canBe: [], sourced: [] };
+
+/** An invented ingredient to check, as the API names one (#234). */
+const checked = (id: string, name: string, flags: string[], optional = false) => ({
+  ingredient_id: id,
+  name,
+  flags,
+  optional,
+});
+const CHOCOLATE_DAIRY = checked('i-dc', 'dark chocolate', ['dairy']);
+const CHOCOLATE_SOY = checked('i-dc', 'dark chocolate', ['soy']);
+const MARGARINE = checked('i-mg', 'margarine', ['dairy']);
+
+/**
+ * Invented olive-oil brownies (#234): flour, olive oil, dark chocolate (dairy and soy recorded
+ * Depends) and margarine (dairy Depends). Every tag reads as plain no would make it: gluten free
+ * is no; each yes tag that reads dairy or soy names what it rests on, worked out by hand from what
+ * each tag reads (TAGS above): Vegan and Dairy free both, Soy free the chocolate, Kosher none
+ * (milk fails Kosher only beside meat), and the parve label both.
+ */
+function brownies(): DerivedTagsOut {
+  const base = derived('yes', { gluten_free: 'no' }, ['vegetarian', 'pescatarian']);
+  const checks: Record<string, DerivedTagOut['check']> = {
+    vegan: [CHOCOLATE_DAIRY, MARGARINE],
+    dairy_free: [CHOCOLATE_DAIRY, MARGARINE],
+    soy_free: [CHOCOLATE_SOY],
+  };
+  return {
+    tags: base.tags.map((tag) => ({ ...tag, check: checks[tag.key] ?? [] })),
+    kosher_label: 'parve',
+    kosher_label_check: [CHOCOLATE_DAIRY, MARGARINE],
+  };
+}
+
+describe('labelChecks', () => {
+  it('names each ingredient to check once, with all its flags in the guide’s order', () => {
+    expect(labelChecks(brownies(), GUIDE)).toEqual([
+      {
+        ingredientId: 'i-dc',
+        name: 'dark chocolate',
+        flags: ['dairy', 'soy'],
+        optional: false,
+        for: ['Vegan', 'Dairy free', 'Soy free', 'parve'],
+      },
+      {
+        ingredientId: 'i-mg',
+        name: 'margarine',
+        flags: ['dairy'],
+        optional: false,
+        for: ['Vegan', 'Dairy free', 'parve'],
+      },
+    ]);
+  });
+
+  it('names nothing for a tag that is not yes, nor one the guide does not describe (rule 7)', () => {
+    const cake = brownies();
+    // A no or an unknown never rests on a product choice; a stray check on one is not shown.
+    const tags = cake.tags.map((tag) =>
+      tag.key === 'soy_free' ? { ...tag, value: 'unknown' as const } : tag,
+    );
+    const guide = { ...GUIDE, tags: GUIDE.tags.filter((tag) => tag.key !== 'dairy_free') };
+    expect(
+      labelChecks({ ...cake, tags, kosher_label: 'unknown' }, guide).map((c) => [
+        c.name,
+        c.flags,
+        c.for,
+      ]),
+    ).toEqual([
+      ['dark chocolate', ['dairy'], ['Vegan']],
+      ['margarine', ['dairy'], ['Vegan']],
+    ]);
+  });
+
+  it('marks an ingredient optional only when every use of it is', () => {
+    const cake = brownies();
+    const tags = cake.tags.map((tag) =>
+      tag.key === 'vegan' ? { ...tag, check: [{ ...MARGARINE, optional: true }] } : tag,
+    );
+    const marked = labelChecks({ ...cake, tags, kosher_label_check: [] }, GUIDE);
+    expect(marked.find((c) => c.name === 'margarine')?.optional).toBe(false);
+    const onlyOptional = labelChecks(
+      {
+        tags: tags.map((tag) => (tag.key === 'vegan' ? tag : { ...tag, check: [] })),
+        kosher_label: 'parve',
+      },
+      GUIDE,
+    );
+    expect(onlyOptional).toEqual([
+      { ingredientId: 'i-mg', name: 'margarine', flags: ['dairy'], optional: true, for: ['Vegan'] },
+    ]);
+  });
+
+  it('is empty when nothing rests on a product choice, or for a copy kept from before (#234)', () => {
+    expect(labelChecks(derived('yes'), GUIDE)).toEqual([]);
+  });
+});
+
+describe('checkLines', () => {
+  const CHOC = { ingredientId: 'i-dc', name: 'dark chocolate', optional: false };
+  const MARG = { ingredientId: 'i-mg', name: 'margarine', optional: false };
+
+  it('names, for each diet filter on, what its yes rests on', () => {
+    expect(checkLines(brownies(), GUIDE, ['dairy_free'])).toEqual([
+      { key: 'dairy_free', label: 'Dairy free', items: [CHOC, MARG] },
+    ]);
+    expect(checkLines(brownies(), GUIDE, ['soy_free', 'vegan'])).toEqual([
+      { key: 'soy_free', label: 'Soy free', items: [CHOC] },
+      { key: 'vegan', label: 'Vegan', items: [CHOC, MARG] },
+    ]);
+  });
+
+  it('marks an ingredient used only on optional lines, as the recipe card does', () => {
+    const cake = brownies();
+    const tags = cake.tags.map((tag) =>
+      tag.key === 'dairy_free' ? { ...tag, check: [{ ...MARGARINE, optional: true }] } : tag,
+    );
+    expect(checkLines({ ...cake, tags }, GUIDE, ['dairy_free'])).toEqual([
+      { key: 'dairy_free', label: 'Dairy free', items: [{ ...MARG, optional: true }] },
+    ]);
+  });
+
+  it('says nothing without a diet filter, for a filter with nothing to check, or hidden tags', () => {
+    expect(checkLines(brownies(), GUIDE, [])).toEqual([]);
+    expect(checkLines(brownies(), GUIDE, ['egg_free'])).toEqual([]);
+    expect(checkLines(null, GUIDE, ['dairy_free'])).toEqual([]);
+    expect(checkLines(brownies(), undefined, ['dairy_free'])).toEqual([]);
+  });
+});
 
 describe('dietSummary', () => {
   it('names what it contains, and what it can be', () => {
@@ -397,6 +524,89 @@ describe('DietCard', () => {
     expect(gap.closest('li')).toHaveTextContent('Test noodles: egg');
     expect(within(card).queryByText('Test soy sauce')).toBeNull();
     expect(within(card).getByText(GUIDE.disclaimer)).toBeVisible();
+  });
+
+  it('names what to check on the label, each ingredient once, under the best case (#234)', async () => {
+    const card = await show(brownies());
+    expect(lines(card)).toEqual([
+      'Contains: gluten',
+      'Vegan · Dairy free · Egg free · Nut free and 5 more with suitable products',
+      'Check the label: dark chocolate (dairy, soy), margarine (dairy)',
+      'Kosher · Halal: assumes suitably sourced ingredients.',
+    ]);
+  });
+
+  it('says an ingredient to check is optional, and shows a right-to-left name as itself', async () => {
+    const cake = brownies();
+    const hebrew = checked('i-he', 'שוקולד מריר', ['dairy'], true);
+    const tags = cake.tags.map((tag) =>
+      tag.key === 'dairy_free' ? { ...tag, check: [hebrew] } : { ...tag, check: [] },
+    );
+    const card = await show({ tags, kosher_label: 'parve' });
+    const line = card.querySelector('.check-line')!;
+    expect(line).toHaveTextContent('Check the label: optional שוקולד מריר (dairy)');
+    expect(within(line as HTMLElement).getByText('שוקולד מריר').tagName).toBe('BDI');
+  });
+
+  it('reads a view kept offline from before #234, with no check lists, as nothing to check', async () => {
+    // As the offline copy holds it: the tags without `check`, the label without its checks.
+    const old = derived('yes', { gluten_free: 'no' });
+    expect(old.tags.every((tag) => !('check' in tag))).toBe(true);
+    expect('kosher_label_check' in old).toBe(false);
+    expect(checkLines({ ...old, kosher_label: 'parve' }, GUIDE, ['dairy_free'])).toEqual([]);
+    const card = await show({ ...old, kosher_label: 'parve' });
+    expect(card.querySelector('.check-line')).toBeNull();
+    fireEvent.click(within(card).getByRole('button', { name: /^Details/ }));
+    expect(card).not.toHaveTextContent('check');
+    expect(within(card).getByText(/^Meat, dairy or parve/)).toHaveTextContent(
+      /^Meat, dairy or parve: parve$/,
+    );
+  });
+
+  it('has no check line when nothing rests on a product choice', async () => {
+    const card = await show(derived('yes'));
+    expect(card.querySelector('.check-line')).toBeNull();
+    expect(card).not.toHaveTextContent('Check the label');
+  });
+
+  it('marks the yes tags that rest on a check, and lists what to check in the details', async () => {
+    const card = await show(brownies());
+    fireEvent.click(within(card).getByRole('button', { name: /^Details/ }));
+    const tags = within(card).getByRole('list', { name: 'Diet and allergen tags' });
+    expect(within(tags).getByText(/^Dairy free/)).toHaveTextContent(
+      'Dairy free !: yes, check 2 ingredients',
+    );
+    expect(within(tags).getByText(/^Soy free/)).toHaveTextContent(
+      'Soy free !: yes, check 1 ingredient',
+    );
+    expect(within(tags).getByText(/^Egg free/)).toHaveTextContent('Egg free: yes');
+    expect(card).toHaveTextContent('! yes if the product is suitable: check it');
+    expect(within(card).getByText(/^Meat, dairy or parve/)).toHaveTextContent(
+      'Meat, dairy or parve: parve (check: dark chocolate, margarine)',
+    );
+    const list = within(card).getByRole('list', { name: 'To check on the label' });
+    expect(
+      within(list)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual([
+      'dark chocolate: dairy, soy — for Vegan, Dairy free, Soy free, parve',
+      'margarine: dairy — for Vegan, Dairy free, parve',
+    ]);
+    expect(within(list).getByRole('link', { name: 'margarine' })).toHaveAttribute(
+      'href',
+      '/ingredients/i-mg',
+    );
+  });
+
+  it('adds no check mark or list to the details when nothing rests on a product choice', async () => {
+    const card = await show(derived('yes'));
+    fireEvent.click(within(card).getByRole('button', { name: /^Details/ }));
+    expect(card).not.toHaveTextContent('check it');
+    expect(within(card).queryByRole('list', { name: 'To check on the label' })).toBeNull();
+    expect(within(card).getByText(/^Meat, dairy or parve/)).toHaveTextContent(
+      /^Meat, dairy or parve: unknown$/,
+    );
   });
 
   it('says why hidden tags are hidden, never the base’s', async () => {

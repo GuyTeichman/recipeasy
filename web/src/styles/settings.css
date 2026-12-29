@@ -308,3 +308,27 @@
     animation: none;
   }
 }
+
+/* Photos offline (#412): the Wi-Fi only hint under its box, the download's bar, and its buttons. */
+.settings-row-control .kept-photos-hint {
+  max-width: 22rem;
+  margin: 0;
+  margin-inline-start: 1.75rem; /* under the box's words, on either side */
+  font-size: 0.875rem;
+}
+.kept-photos-progress {
+  display: block;
+  width: 100%;
+  max-width: 22rem;
+  margin: 0 0 0.5rem;
+  accent-color: var(--accent);
+}
+.settings-row-more > .notice {
+  margin: 0;
+}
+.kept-photos-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.5rem 0 0;
+}

@@ -79,6 +79,7 @@ import type {
   ListReadersParams,
   LookupIngredientParams,
   ModelUsageOut,
+  OfflinePhotosOut,
   PasswordChangeIn,
   PastedLinesIn,
   PastedLinesOut,
@@ -5482,6 +5483,157 @@ export const useDeleteStepPhoto = <
 > => {
   return useMutation(getDeleteStepPhotoMutationOptions(options), queryClient);
 };
+
+export const getListOfflinePhotosUrl = () => {
+  return `/api/photos`;
+};
+
+/**
+ * List every photo of the library with its size, for keeping them all offline.
+ *
+ * Carries an ETag; sent back in If-None-Match while nothing changed, the answer is an empty 304.
+ * @summary List Offline Photos
+ */
+export const listOfflinePhotos = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<OfflinePhotosOut> => {
+  return apiFetch<OfflinePhotosOut>(getListOfflinePhotosUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getListOfflinePhotosQueryKey = () => {
+  const queryKey = [`/api/photos`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listOfflinePhotos>>,
+    ErrorType<void | HTTPValidationError>
+  >;
+};
+
+export const getListOfflinePhotosQueryOptions = <
+  TData = Awaited<ReturnType<typeof listOfflinePhotos>>,
+  TError = ErrorType<void | HTTPValidationError>,
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listOfflinePhotos>>, TError, TData>>;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListOfflinePhotosQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listOfflinePhotos>>> = ({ signal }) =>
+    listOfflinePhotos({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listOfflinePhotos>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listOfflinePhotos>>, TError> };
+};
+
+export type ListOfflinePhotosQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listOfflinePhotos>>
+>;
+export type ListOfflinePhotosQueryError = ErrorType<void | HTTPValidationError>;
+
+/**
+ * List every photo of the library with its size, for keeping them all offline.
+ *
+ * Carries an ETag; sent back in If-None-Match while nothing changed, the answer is an empty 304.
+ * @summary List Offline Photos
+ */
+export function useListOfflinePhotos<
+  TData = Awaited<ReturnType<typeof listOfflinePhotos>>,
+  TError = ErrorType<void | HTTPValidationError>,
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof listOfflinePhotos>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listOfflinePhotos>>,
+          TError,
+          Awaited<ReturnType<typeof listOfflinePhotos>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listOfflinePhotos>>, TError>;
+};
+/**
+ * List every photo of the library with its size, for keeping them all offline.
+ *
+ * Carries an ETag; sent back in If-None-Match while nothing changed, the answer is an empty 304.
+ * @summary List Offline Photos
+ */
+export function useListOfflinePhotos<
+  TData = Awaited<ReturnType<typeof listOfflinePhotos>>,
+  TError = ErrorType<void | HTTPValidationError>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listOfflinePhotos>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listOfflinePhotos>>,
+          TError,
+          Awaited<ReturnType<typeof listOfflinePhotos>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listOfflinePhotos>>, TError>;
+};
+/**
+ * List every photo of the library with its size, for keeping them all offline.
+ *
+ * Carries an ETag; sent back in If-None-Match while nothing changed, the answer is an empty 304.
+ * @summary List Offline Photos
+ */
+export function useListOfflinePhotos<
+  TData = Awaited<ReturnType<typeof listOfflinePhotos>>,
+  TError = ErrorType<void | HTTPValidationError>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listOfflinePhotos>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listOfflinePhotos>>, TError>;
+};
+/**
+ * List every photo of the library with its size, for keeping them all offline.
+ *
+ * Carries an ETag; sent back in If-None-Match while nothing changed, the answer is an empty 304.
+ * @summary List Offline Photos
+ */
+export function useListOfflinePhotos<
+  TData = Awaited<ReturnType<typeof listOfflinePhotos>>,
+  TError = ErrorType<void | HTTPValidationError>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listOfflinePhotos>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listOfflinePhotos>>, TError>;
+} {
+  const queryOptions = getListOfflinePhotosQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listOfflinePhotos>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
 
 export const getViewRecipeUrl = (recipeId: string, params?: ViewRecipeParams) => {
   const normalizedParams = new URLSearchParams();

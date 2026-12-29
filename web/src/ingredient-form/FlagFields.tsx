@@ -11,8 +11,13 @@ import { animalDerivedOnSave, flagValue, type FlagValue } from './draft';
 const FLAG_CHOICES: { value: FlagValue; label: string }[] = [
   { value: 'yes', label: 'Yes' },
   { value: 'no', label: 'No' },
+  // No only with a suitable product (#234): the recipes using it name it, to check the label.
+  { value: 'depends', label: 'Depends' },
   { value: 'unknown', label: 'Unknown' },
 ];
+
+/** What Depends does, said beside a flag chosen as it. */
+export const DEPENDS_HINT = 'Counts as no; recipes using it may say to check the label.';
 
 /** The category select's options: none, the categories, and a chosen one the list lacks. */
 export function CategoryOptions({
@@ -38,13 +43,14 @@ export function CategoryOptions({
 }
 
 /**
- * One flag's Yes / No / Unknown, with the note on animal-derived saying what saving will do. `id`
+ * One flag's Yes / No / Depends / Unknown, with the note on animal-derived saying what saving will do. `id`
  * names its inputs and their notes; `error` is the server's word on it, if any.
  */
 export function FlagChoice({
   id,
   flag,
   flags,
+  depends,
   rows,
   error,
   onChoose,
@@ -53,12 +59,14 @@ export function FlagChoice({
   flag: FlagOut;
   /** The draft's flags. */
   flags: Record<string, boolean>;
+  /** The draft's flags recorded Depends. */
+  depends: readonly string[];
   /** Every flag shown, for the labels the note names. */
   rows: readonly FlagOut[];
   error?: string;
   onChoose: (value: FlagValue) => void;
 }) {
-  const value = flagValue(flags, flag.key);
+  const value = flagValue(flags, flag.key, depends);
   const animal = flag.key === 'animal_derived' ? animalDerivedOnSave(flags) : null;
   const label = (key: string) => rows.find((row) => row.key === key)?.label ?? key;
   const because = animal && listed(animal.because.map(label));
@@ -69,7 +77,8 @@ export function FlagChoice({
         ? `Saved as yes, because ${because} is yes.`
         : `Saving will be refused: it cannot be no while ${because} is yes.`;
   const hintId = note === null ? undefined : `${id}-hint`;
-  const described = [hintId, error && `${id}-error`].filter(Boolean);
+  const dependsId = value === 'depends' ? `${id}-depends` : undefined;
+  const described = [hintId, dependsId, error && `${id}-error`].filter(Boolean);
   return (
     <fieldset
       className="flag-choice"
@@ -91,6 +100,11 @@ export function FlagChoice({
           </label>
         ))}
       </div>
+      {dependsId !== undefined && (
+        <p id={dependsId} className="field-hint">
+          {DEPENDS_HINT}
+        </p>
+      )}
       {note !== null && (
         <p id={hintId} className={animal?.outcome === 'refused' ? 'field-note' : 'field-hint'}>
           {note}
