@@ -192,6 +192,7 @@ SEED_CATCH_UP: Sequence[tuple[int, SeedCatchUp]] = (
     (curated_seed.MIGRATION, curated_seed.seed_curated),  # the curated catalogue (#233)
     # the starter taxonomy, batch by batch (#272, #497)
     *((batch.migration, partial(tags_repo.seed_starter_tags, batch=batch)) for batch in starter_tags.BATCHES),
+    (curated_seed.DEPENDS_MIGRATION, curated_seed.mark_depends),  # the curated depends values (#234)
 )
 """Migrations after the export's schema that seeded catalogue data, as (migration number, its seed step).
 
@@ -636,6 +637,7 @@ def _ingredient(doc: export_format.IngredientDoc) -> Ingredient:
         item_weights={(ItemSize(w.size), w.region): ItemWeight(w.weight_g, w.source) for w in doc.item_weights},
         aliases=tuple(doc.aliases),
         flags={key: value == 'yes' for key, value in doc.flags.items()},
+        depends=frozenset(key for key, value in doc.flags.items() if value == 'depends'),
         leavening=doc.leavening,
         measured_as=MeasuredAs(doc.measured),
         plural_name=doc.plural_name,

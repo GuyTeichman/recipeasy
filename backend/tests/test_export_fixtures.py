@@ -332,3 +332,24 @@ def test_a_fixture_with_a_variants_own_yields_imports_them_and_the_lines_taking_
     finally:
         conn.close()
     assert stored == {'Cupcakes': 2, 'Double batch': 2, 'Frosted': 2}
+
+
+# ---- "Depends" (#234) ----
+
+DARK_CHOCOLATE = '8cc60d06-7b86-49c3-a76c-fb9ab1f95107'
+POWDERED_SUGAR = '95d2f158-ed4b-4a73-83b3-ff8732aee3b7'
+
+
+@pytest.mark.parametrize('fixture', ['v1.zip', *PATCH_FIXTURES])
+def test_a_fixture_from_before_depends_gets_the_curated_depends_by_the_catch_up(tmp_path, fixture):
+    # Every fixture predates 0036 (schema 14 and 35). v1's dark chocolate records nothing (0026 fills it first); the
+    # later ones' record every flag no. Either way, the catch-up turns the approved nos into depends, as 0036 did.
+    with TestClient(create_app(data_dir=tmp_path / 'data')) as client:
+        data = (FIXTURES / fixture).read_bytes()
+        response = client.post('/api/export/import', files={'file': (fixture, data, 'application/zip')})
+        assert response.status_code == 201, response.text
+        chocolate = get(client, f'/api/ingredients/{DARK_CHOCOLATE}')
+        assert chocolate['depends'] == ['animal_derived', 'dairy', 'soy', 'kitniyot']
+        assert (chocolate['flags']['dairy'], chocolate['flags']['gluten']) == (False, False)
+        assert get(client, f'/api/ingredients/{POWDERED_SUGAR}')['depends'] == ['kitniyot']
+        assert get(client, f'/api/ingredients/{BUTTER}')['depends'] == []

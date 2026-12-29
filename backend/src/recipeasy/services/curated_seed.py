@@ -1,17 +1,21 @@
 """Filling ingredients from the curated catalogue (#233): 0026's seed, and the cook's own ingredients by name.
 
-Both only ever fill a flag that is unknown (no row): a value the cook recorded, yes or no, is never changed, and
-nothing is renamed or merged. Both keep the `animal_derived` save rule true: an animal flag is never filled yes
-beside a recorded `animal_derived` = no, nor `animal_derived` filled no beside an animal flag recorded yes.
+The seed and the plan only ever fill a flag that is unknown (no row): a value the cook recorded, yes or no, is never
+changed, and nothing is renamed or merged. The plan writes a curated depends value as 'depends' (#234); 0026's seed
+wrote no, as it shipped, and `mark_depends` (0036's step) changes it after. Both keep the `animal_derived` save rule
+true: an animal flag is never filled yes beside a recorded `animal_derived` = no, nor `animal_derived` filled no beside
+an animal flag recorded yes.
 
 - `seed_curated` is migration 0026's seed, by the migration's rules, for the import's seed catch-up
   (`library_import.SEED_CATCH_UP`) to re-apply to an export from before it.
+- `mark_depends` is migration 0036's step (#234): the curated no values that hold only with a suitable product
+  become 'depends', on entries still under their seeded id and name key; the import's seed catch-up re-applies it.
 - `plan_fills` and `apply_fills` back `recipeasy-ingredients fill-flags`: they match each ingredient to the curated
   list by its name or an alias, folded as name keys are, and fill what it leaves unknown.
 """
 
 import sqlite3
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
 
@@ -20,10 +24,25 @@ from recipeasy.curated_catalogue import CATEGORIES, INGREDIENTS, SEEDED_EARLIER,
 from recipeasy.domain.names import name_key
 from recipeasy.repositories import library_writes
 
-__all__ = ['MIGRATION', 'Ambiguous', 'Fill', 'Plan', 'apply_fills', 'fillable', 'plan_fills', 'seed_curated']
+__all__ = [
+    'DEPENDS_MIGRATION',
+    'MIGRATION',
+    'Ambiguous',
+    'Fill',
+    'Plan',
+    'apply_fills',
+    'fillable',
+    'mark_depends',
+    'plan_fills',
+    'seed_curated',
+]
 
 MIGRATION = 26
 """The migration that seeded the curated catalogue: an export from before it gets `seed_curated` on import."""
+
+DEPENDS_MIGRATION = 36
+"""The migration that marked the curated catalogue's depends values (#234): an export from before it gets
+`mark_depends` on import."""
 
 _IMPLY_ANIMAL_DERIVED = ('meat', 'fish', 'shellfish', 'slaughter_byproduct', 'dairy', 'egg')
 
@@ -51,11 +70,17 @@ def _recorded(conn: sqlite3.Connection, ingredient_id: str) -> dict[str, bool]:
     return {flag: value == 'yes' for flag, value in rows}
 
 
-def _write_flags(conn: sqlite3.Connection, ingredient_id: str, flags: Mapping[str, bool]) -> int:
+def _write_flags(
+    conn: sqlite3.Connection, ingredient_id: str, flags: Mapping[str, bool], depends: Collection[str] = ()
+) -> int:
+    """Record `flags` where still unknown, a no among `depends` as 'depends' (#234); return the rows written."""
     # OR IGNORE: a value recorded since the plan was made is kept, never overwritten.
     cursor = conn.executemany(
         'INSERT OR IGNORE INTO ingredient_flag (ingredient_id, flag, value) VALUES (?, ?, ?)',
-        [(ingredient_id, key, 'yes' if value else 'no') for key, value in flags.items()],
+        [
+            (ingredient_id, key, 'yes' if value else 'depends' if key in depends else 'no')
+            for key, value in flags.items()
+        ],
     )
     return cursor.rowcount
 
@@ -134,6 +159,23 @@ def _seed(conn: sqlite3.Connection) -> None:
         _write_flags(conn, entry.id, entry.flags)
 
 
+def mark_depends(conn: sqlite3.Connection) -> None:
+    """Migration 0036's step, by its rules: each curated depends flag recorded no becomes 'depends'.
+
+    Only on an entry still under its seeded id and name key; a yes or an unknown is never touched.
+    """
+    with library_writes.library_write(conn) as write:
+        write.everything()
+        for entry in INGREDIENTS:
+            if not entry.depends:
+                continue
+            conn.executemany(
+                "UPDATE ingredient_flag SET value = 'depends' WHERE ingredient_id = ? AND flag = ? AND value = 'no' "
+                'AND EXISTS (SELECT 1 FROM ingredient WHERE id = ? AND name_key = ?)',
+                [(entry.id, flag, entry.id, name_key(entry.name)) for flag in sorted(entry.depends)],
+            )
+
+
 @dataclass(frozen=True)
 class Fill:
     """What filling one ingredient would record: the flags it leaves unknown, from the curated entry it matches."""
@@ -142,9 +184,11 @@ class Fill:
     name: str
     curated: str
     flags: Mapping[str, bool]
+    depends: frozenset[str] = frozenset()  # those of `flags` no only with a suitable product (#234)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, 'flags', MappingProxyType(dict(self.flags)))
+        object.__setattr__(self, 'depends', frozenset(self.depends) & {k for k, v in self.flags.items() if not v})
 
 
 @dataclass(frozen=True)
@@ -184,7 +228,7 @@ def plan_fills(conn: sqlite3.Connection) -> Plan:
             for entry in matches.values():
                 found = fillable(_recorded(conn, row['id']), entry.flags)
                 if found:
-                    fills.append(Fill(row['id'], row['name'], entry.name, found))
+                    fills.append(Fill(row['id'], row['name'], entry.name, found, entry.depends))
     return Plan(tuple(fills), tuple(ambiguous))
 
 
@@ -196,7 +240,7 @@ def apply_fills(conn: sqlite3.Connection, fills: Sequence[Fill] | Iterable[Fill]
         for fill in fills:
             # Checked again against what is recorded now: the cook may have saved the ingredient since the plan.
             still = fillable(_recorded(conn, fill.ingredient_id), fill.flags)
-            count = _write_flags(conn, fill.ingredient_id, still)
+            count = _write_flags(conn, fill.ingredient_id, still, fill.depends)
             if count:
                 conn.execute(
                     f'UPDATE ingredient SET updated_at = {db.NOW} WHERE id = ?',

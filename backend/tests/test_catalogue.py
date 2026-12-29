@@ -175,3 +175,21 @@ def test_flags_without_an_animal_yes_are_left_as_they_are():
     # Alcohol and the religious flags do not imply animal_derived.
     assert with_animal_derived({'not_kosher': True, 'alcohol': True}) == {'not_kosher': True, 'alcohol': True}
     assert with_animal_derived({'dairy': True, 'animal_derived': True}) == {'dairy': True, 'animal_derived': True}
+
+
+# ---- "Depends" (#234): no, but only with a suitable product ----
+
+
+def test_a_depends_flag_reads_no():
+    chocolate = Ingredient(
+        id=new_id(), name='Test dark chocolate', flags={'dairy': False}, depends=frozenset({'dairy'})
+    )
+    assert chocolate.flag('dairy') is False
+    assert chocolate.depends == {'dairy'}
+
+
+@pytest.mark.parametrize('flags', [{'dairy': True}, {}], ids=['recorded yes', 'unknown'])
+def test_a_depends_flag_must_be_recorded_no(flags):
+    with pytest.raises(InvalidFieldError) as raised:
+        Ingredient(id=new_id(), name='Test dark chocolate', flags=flags, depends=frozenset({'dairy'}))
+    assert raised.value.loc == ('depends', 'dairy')

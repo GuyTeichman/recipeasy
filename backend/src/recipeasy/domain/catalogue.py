@@ -26,6 +26,8 @@ class ItemSize(StrEnum):
 # checks this against. Adding a region is a migration inserting its row, plus a key here. The API's
 # fields use this type too, so a request or response can only carry a known region.
 Region = Literal['us', 'eu']
+FlagValue = Literal['yes', 'no', 'depends']
+"""A flag as recorded: depends is no with a suitable product only (#234). Unknown has no value."""
 REGIONS: frozenset[Region] = frozenset(get_args(Region))
 
 
@@ -123,6 +125,9 @@ class Ingredient:
     measured_as: MeasuredAs = MeasuredAs.WEIGH
     # The plural a counted line shows ("loaves of bread"), as stored; None reads it by rule (domain.inflection).
     plural_name: str | None = None
+    # Flags recorded no only with a suitable product (#234, "Depends"): milk in dark chocolate. Each also reads no
+    # (False) in `flags`, so every tag counts it as no; a recipe's yes tags name the ingredient for the cook to check.
+    depends: frozenset[str] = frozenset()
 
     # Equal by value, but deliberately unhashable: the read-only mappings below are not hashable,
     # and an ingredient is identified by `id` wherever a key is needed.
@@ -145,6 +150,10 @@ class Ingredient:
             weights[normalised] = weight
         object.__setattr__(self, 'item_weights', MappingProxyType(weights))
         object.__setattr__(self, 'flags', MappingProxyType(dict(self.flags)))
+        object.__setattr__(self, 'depends', frozenset(self.depends))
+        for key in sorted(self.depends):
+            if self.flags.get(key) is not False:
+                raise InvalidFieldError(('depends', key), f'{key} must be recorded no to depend on the product')
 
     @property
     def name_key(self) -> str:
@@ -191,6 +200,13 @@ class Ingredient:
     def flag(self, key: str) -> bool | None:
         """Whether the ingredient has the flagged property: True, False, or None when unknown."""
         return self.flags.get(key)
+
+    def flag_value(self, key: str) -> FlagValue | None:
+        """The flag as recorded: 'yes', 'no', 'depends' (no with a suitable product, #234), or None when unknown."""
+        value = self.flags.get(key)
+        if value is None:
+            return None
+        return 'yes' if value else 'depends' if key in self.depends else 'no'
 
 
 def _weight_key(key: object) -> tuple[ItemSize, Region | None]:

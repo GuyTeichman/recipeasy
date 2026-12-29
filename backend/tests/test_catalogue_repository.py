@@ -478,3 +478,25 @@ def test_refused_write_inside_a_callers_transaction_leaves_the_rest_of_it(conn):
         assert conn.in_transaction
     assert repo.get_ingredient(conn, kept.id) == kept
     assert repo.find_ingredient(conn, 'angelica stems') is None
+
+
+# ---- "Depends" (#234) ----
+
+
+def test_a_depends_flag_is_stored_as_depends_and_read_back(conn):
+    flags = {'dairy': False, 'soy': False, 'gluten': False}
+    stored = add_ingredient(conn, 'Test dark chocolate', flags=flags, depends=frozenset({'dairy', 'soy'}))
+    rows = conn.execute('SELECT flag, value FROM ingredient_flag WHERE ingredient_id = ?', (stored.id,)).fetchall()
+    assert sorted(tuple(row) for row in rows) == [('dairy', 'depends'), ('gluten', 'no'), ('soy', 'depends')]
+    assert dict(stored.flags) == flags
+    assert stored.depends == {'dairy', 'soy'}
+    # An update that leaves it out records a plain no.
+    plain = repo.update_ingredient(conn, Ingredient(stored.id, stored.name, flags=flags))
+    assert (dict(plain.flags), plain.depends) == (flags, frozenset())
+
+
+def test_depends_beside_an_animal_flag_saves_with_animal_derived_no(conn):
+    # Depends reads no, so no save rule is broken: animal_derived may stay no beside it.
+    flags = {'dairy': False, 'animal_derived': False}
+    stored = add_ingredient(conn, 'Test margarine', flags=flags, depends=frozenset({'dairy'}))
+    assert (dict(stored.flags), stored.depends) == (flags, {'dairy'})

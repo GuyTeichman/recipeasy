@@ -17,6 +17,14 @@ cook's job. Two rules keep that from overclaiming:
   whether an extract made with alcohol is forbidden as halal; shellfish under the halal schools; almond extract's
   kernels; gluten in a sourdough starter.
 
+Some of those *no* values hold only with a suitable product, and recipes using the ingredient should say to check
+the brand: they are *depends* (#234), which every tag reads as *no*. These are the additives and processing only some
+brands use, where one product is free of all of an entry's depends flags at once: milk and soy lecithin in dark
+chocolate and chocolate chips, cornstarch in powdered sugar and baking powder, whey in margarine, wheat in tamari,
+animal rennet in cheddar, mozzarella and feta, fining agents in wine and beer, grain in white vinegar, and wheat, soy,
+maltodextrin (and in vegetable stock, milk) in stock cubes. Bone-char sugar is left out on purpose: it would put a
+check on nearly every vegan bake. Migration 0036 turned these into *depends*.
+
 Kitniyot follows the Ashkenazi definition the design doc gives: rice, corn, legumes (soy and peanuts included) and
 the seeds custom adds (sesame, poppy, sunflower, mustard, cumin, coriander seed, fennel). Oats keep the catalogue's
 `gluten` yes (the design doc: oats unless certified gluten free, and "oats" names no certification).
@@ -35,6 +43,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from types import MappingProxyType
 
+from recipeasy.domain.catalogue import FlagValue
 from recipeasy.domain.derived_tags import FLAG_KEYS
 from recipeasy.domain.names import name_key
 
@@ -62,7 +71,10 @@ class CuratedCategory:
 
 @dataclass(frozen=True)
 class CuratedIngredient:
-    """A curated ingredient: the flags it records yes and leaves unknown; every other flag is no."""
+    """A curated ingredient: the flags it records yes and leaves unknown; every other flag is no.
+
+    `depends` are some of its no flags: no only with a suitable product, for the cook to check (#234).
+    """
 
     id: str
     name: str
@@ -70,11 +82,24 @@ class CuratedIngredient:
     aliases: tuple[str, ...]
     yes: frozenset[str]
     unknown: frozenset[str]
+    depends: frozenset[str] = frozenset()
+
+    def __post_init__(self) -> None:
+        wrong = sorted(self.depends & (self.yes | self.unknown) | self.depends - set(FLAG_KEYS))
+        if wrong:
+            raise ValueError(f'{self.name}: only a no flag can depend on the product, not {", ".join(wrong)}')
 
     @property
     def flags(self) -> MappingProxyType[str, bool]:
-        """Every recorded flag, yes (True) or no (False); an unknown flag has no entry."""
+        """Every recorded flag, yes (True) or no (False, depends included); an unknown flag has no entry."""
         return MappingProxyType({key: key in self.yes for key in FLAG_KEYS if key not in self.unknown})
+
+    @property
+    def values(self) -> MappingProxyType[str, FlagValue]:
+        """Every recorded flag as stored: 'yes', 'no' or 'depends'; an unknown flag has no entry."""
+        return MappingProxyType(
+            {key: 'yes' if value else 'depends' if key in self.depends else 'no' for key, value in self.flags.items()}
+        )
 
 
 _CATEGORIES = (
@@ -124,6 +149,11 @@ KITNIYOT = ('kitniyot',)
 TREE_NUT = ('tree_nut',)
 SESAME = ('sesame', 'kitniyot')
 SOY = ('soy', 'kitniyot')
+# Depends that recur (#234): see the module docstring.
+CHOCOLATE_ADDITIVES = ('dairy', 'animal_derived', 'soy', 'kitniyot')  # milk solids, soy lecithin
+FINING = ('slaughter_byproduct', 'egg', 'dairy', 'animal_derived')  # isinglass, gelatin, egg white, casein
+RENNET = ('slaughter_byproduct',)
+STOCK_CUBE = ('gluten', 'chametz', 'soy', 'kitniyot')  # wheat, soy, maltodextrin
 # Unknowns that recur: see the module docstring.
 UNNAMED_OIL = ('soy', 'kitniyot')
 YEAST = ('chametz', 'kitniyot')
@@ -138,8 +168,11 @@ def _i(
     *,
     yes: Iterable[str] = (),
     unknown: Iterable[str] = (),
+    depends: Iterable[str] = (),
 ) -> CuratedIngredient:
-    return CuratedIngredient(ingredient_id, name, category, tuple(aliases), frozenset(yes), frozenset(unknown))
+    return CuratedIngredient(
+        ingredient_id, name, category, tuple(aliases), frozenset(yes), frozenset(unknown), frozenset(depends)
+    )
 
 
 # One line per entry, so the list reads as a table.
@@ -182,7 +215,7 @@ _INGREDIENTS = (
     _i('98c27193-e780-4932-825d-f2cd7c7d56df', 'Instant yeast', 'leavening', ('instant dry yeast', 'שמרים יבשים'), unknown=YEAST),
     _i('bb56486b-ac6a-4885-b99e-be6a16079093', 'Fresh yeast', 'leavening', ('cake yeast', 'compressed yeast', 'שמרים טריים'), unknown=YEAST),
     _i('ae179bbe-59fb-4d71-91be-dfb6819c4775', 'Sourdough starter', 'leavening', ('levain', 'מחמצת'), unknown=('gluten', 'chametz', 'kitniyot')),  # wheat or rye; or rice: gluten free
-    _i('7d0b4883-eb0e-46f9-b29c-65b6dd10fd4b', 'Baking powder', 'leavening', ('אבקת אפייה', 'אבקת אפיה')),
+    _i('7d0b4883-eb0e-46f9-b29c-65b6dd10fd4b', 'Baking powder', 'leavening', ('אבקת אפייה', 'אבקת אפיה'), depends=KITNIYOT),
     _i('33b406e9-619c-4cfd-8344-1da1fdb8a231', 'Baking soda', 'leavening', ('bicarbonate of soda', 'sodium bicarbonate', 'סודה לשתייה', 'סודה לשתיה')),
     _i('841275e6-54a1-47a4-aa2f-06e3a00307f6', 'Cream of tartar', 'leavening', ('קרם טרטר',)),
     # ---- Sugars and syrups ----
@@ -190,7 +223,7 @@ _INGREDIENTS = (
     _i('a1961c29-d2e3-449d-958f-fdf1efe089ed', 'Caster sugar', 'sugars', ('superfine sugar',)),
     _i('ee789098-6866-4292-893e-840cdfbfca93', 'Brown sugar', 'sugars', ('light brown sugar', 'סוכר חום')),
     _i('0309bc7b-cf10-4f6a-8958-d58742caba63', 'Dark brown sugar', 'sugars', ('סוכר חום כהה',)),
-    _i('95d2f158-ed4b-4a73-83b3-ff8732aee3b7', 'Powdered sugar', 'sugars', ('icing sugar', "confectioners' sugar", 'אבקת סוכר')),
+    _i('95d2f158-ed4b-4a73-83b3-ff8732aee3b7', 'Powdered sugar', 'sugars', ('icing sugar', "confectioners' sugar", 'אבקת סוכר'), depends=KITNIYOT),
     _i('95f6315f-46df-43e3-a5cc-3ec667fc2c4e', 'Honey', 'sugars', ('דבש',), yes=('animal_derived',)),
     _i('505a1122-cc2d-4073-9ae8-532eee2a8dbe', 'Maple syrup', 'sugars', ('סירופ מייפל',)),
     _i('4e9b180c-570f-4b0c-9567-e67c30bbeac9', 'Molasses', 'sugars', ('black treacle', 'מולסה')),
@@ -221,9 +254,9 @@ _INGREDIENTS = (
     _i('2fc20db9-4121-4096-834a-b75871140090', 'Labneh', 'cheese', ('labne', 'לבנה'), yes=MILK),
     _i('e995025e-e078-485b-b4be-98e1c26e3965', 'Cottage cheese', 'cheese', ("קוטג'",), yes=MILK),
     _i('4005b596-c40a-41fd-a0d7-d0c0bd977f92', 'Ricotta', 'cheese', ('ricotta cheese', 'ריקוטה'), yes=MILK),
-    _i('4bf08ae6-2455-4403-8a85-74c222f66a47', 'Cheddar', 'cheese', ('cheddar cheese', "צ'דר"), yes=MILK),
-    _i('7951492b-f873-472a-853c-3271a91b6090', 'Mozzarella', 'cheese', ('mozzarella cheese', 'מוצרלה'), yes=MILK),
-    _i('be2e6629-e457-45b5-98e3-4c86625206e7', 'Feta', 'cheese', ('feta cheese', 'פטה'), yes=MILK),
+    _i('4bf08ae6-2455-4403-8a85-74c222f66a47', 'Cheddar', 'cheese', ('cheddar cheese', "צ'דר"), yes=MILK, depends=RENNET),
+    _i('7951492b-f873-472a-853c-3271a91b6090', 'Mozzarella', 'cheese', ('mozzarella cheese', 'מוצרלה'), yes=MILK, depends=RENNET),
+    _i('be2e6629-e457-45b5-98e3-4c86625206e7', 'Feta', 'cheese', ('feta cheese', 'פטה'), yes=MILK, depends=RENNET),
     # Parmigiano Reggiano is made with animal rennet, a parmesan-style cheese need not be: no clear best case.
     _i('ef373305-c30a-407b-9440-444fdcae0c83', 'Parmesan', 'cheese', ('parmesan cheese', 'פרמזן'), yes=MILK, unknown=('slaughter_byproduct',)),
     # ---- Plant milks ----
@@ -245,14 +278,14 @@ _INGREDIENTS = (
     _i('e8b2b2b0-cd47-4f71-8f4e-d1d711e380a8', 'Peanut oil', 'oils', ('groundnut oil', 'שמן בוטנים'), yes=('peanut', 'kitniyot')),
     _i('0d6979de-a6f4-41f8-8686-8322af2ff7ef', 'Sesame oil', 'oils', ('toasted sesame oil', 'שמן שומשום'), yes=SESAME),
     _i('e6181c96-5769-491e-a1aa-226421c18c14', 'Shortening', 'oils', ('vegetable shortening',), unknown=UNNAMED_OIL),
-    _i('62dce32f-d1c4-47a5-9833-e0881990015b', 'Margarine', 'oils', ('מרגרינה',), unknown=UNNAMED_OIL),  # parve margarine is the best case
+    _i('62dce32f-d1c4-47a5-9833-e0881990015b', 'Margarine', 'oils', ('מרגרינה',), unknown=UNNAMED_OIL, depends=MILK),  # parve margarine is the best case
     _i('aa1c0466-5cdd-4197-b8e3-9e087a78f2e2', 'Lard', 'oils', ('שומן חזיר',), yes=PORK),
     # ---- Chocolate and cocoa ----
     _i('3658df1c-294a-4954-a574-a00dcc23c717', 'Cocoa powder', 'chocolate', ('cocoa', 'unsweetened cocoa', 'אבקת קקאו', 'קקאו')),
-    _i('8cc60d06-7b86-49c3-a76c-fb9ab1f95107', 'Dark chocolate', 'chocolate', ('שוקולד מריר',)),
+    _i('8cc60d06-7b86-49c3-a76c-fb9ab1f95107', 'Dark chocolate', 'chocolate', ('שוקולד מריר',), depends=CHOCOLATE_ADDITIVES),
     _i('bc825a88-da56-498d-918d-c05a0d42087c', 'Milk chocolate', 'chocolate', ('שוקולד חלב',), yes=MILK),
     _i('842ad9de-23c4-4817-bc9f-87ba41063ce2', 'White chocolate', 'chocolate', ('שוקולד לבן',), yes=MILK),
-    _i('ac6bb96c-0eb5-4c6c-b0ad-1a209e77e0e5', 'Chocolate chips', 'chocolate', ('chocolate chunks', 'שבבי שוקולד')),
+    _i('ac6bb96c-0eb5-4c6c-b0ad-1a209e77e0e5', 'Chocolate chips', 'chocolate', ('chocolate chunks', 'שבבי שוקולד'), depends=CHOCOLATE_ADDITIVES),
     # ---- Nuts ----
     _i('08dec10c-aeba-40b6-9f13-3231e7ecd1fa', 'Almonds', 'nuts', ('almond', 'whole almonds', 'שקדים'), yes=TREE_NUT),
     _i('e2635be4-4ee4-4927-93ce-8a77a678fbb3', 'Ground almonds', 'nuts', ('almond meal', 'שקדים טחונים'), yes=TREE_NUT),
@@ -363,7 +396,7 @@ _INGREDIENTS = (
     _i('17cea004-b255-4376-94e9-fca72fc0b2a5', 'Whole chicken', 'meat', ('chicken', 'עוף שלם'), yes=MEAT),
     _i('1336b1db-3a91-490c-ad07-3a41db4ae6f9', 'Ground beef', 'meat', ('minced beef', 'beef mince', 'בשר טחון'), yes=MEAT),
     _i('55b3c7f4-8363-44aa-89ea-e657361f3880', 'Beef', 'meat', ('stewing beef', 'בשר בקר'), yes=MEAT),
-    _i('249e8996-949b-4417-a8ae-d9bdb8e8957e', 'Chicken stock', 'meat', ('chicken broth', 'ציר עוף'), yes=MEAT),
+    _i('249e8996-949b-4417-a8ae-d9bdb8e8957e', 'Chicken stock', 'meat', ('chicken broth', 'ציר עוף'), yes=MEAT, depends=STOCK_CUBE),
     _i('92afbe01-6bf3-4971-8de1-121d582959aa', 'Pork', 'meat', ('pork shoulder', 'בשר חזיר'), yes=PORK),
     _i('bee91e9c-b575-4231-95ce-1723a1283b42', 'Bacon', 'meat', ('בייקון',), yes=PORK),
     # ---- Fish and seafood ----
@@ -376,18 +409,18 @@ _INGREDIENTS = (
     # ---- Condiments ----
     # Soy sauce is brewed with wheat (tamari, often without, is its own ingredient); both may hold a little alcohol.
     _i('55d6373a-fd18-4593-826d-2fb5d1ce2c81', 'Soy sauce', 'condiments', ('shoyu', 'רוטב סויה'), yes=(*SOY, *GRAIN), unknown=('alcohol',)),
-    _i('caf83f7f-4732-4f68-8637-4f2236e4585a', 'Tamari', 'condiments', yes=SOY, unknown=('alcohol',)),
+    _i('caf83f7f-4732-4f68-8637-4f2236e4585a', 'Tamari', 'condiments', yes=SOY, unknown=('alcohol',), depends=GRAIN),
     _i('b83a41b7-8395-4a1d-93e0-3fe503b92f33', 'Mayonnaise', 'condiments', ('mayo', 'מיונז'), yes=EGG, unknown=UNNAMED_OIL),
     _i('ab8ecec3-4424-41f6-9e04-3620d39b1477', 'Ketchup', 'condiments', ('tomato ketchup', 'קטשופ')),
     _i('0e5cafb6-3405-41af-af23-63c02862c7b2', 'Dijon mustard', 'condiments', ("חרדל דיז'ון",), yes=KITNIYOT, unknown=('alcohol',)),
-    _i('0f0faac7-9060-481f-819b-e9a8f0c982b1', 'White vinegar', 'condiments', ('distilled vinegar', 'vinegar', 'חומץ')),
+    _i('0f0faac7-9060-481f-819b-e9a8f0c982b1', 'White vinegar', 'condiments', ('distilled vinegar', 'vinegar', 'חומץ'), depends=('chametz',)),
     _i('6a62a3ad-1621-489a-9409-94ecfb20ba73', 'Apple cider vinegar', 'condiments', ('cider vinegar', 'חומץ תפוחים')),
     _i('fbcd5d2c-94ba-4774-a9f7-baf170b7d813', 'Balsamic vinegar', 'condiments', ('balsamic', 'חומץ בלסמי')),
-    _i('55d79bea-6470-43b7-ac90-cd664826adc1', 'Vegetable stock', 'condiments', ('vegetable broth', 'ציר ירקות')),
+    _i('55d79bea-6470-43b7-ac90-cd664826adc1', 'Vegetable stock', 'condiments', ('vegetable broth', 'ציר ירקות'), depends=(*STOCK_CUBE, *MILK)),
     # ---- Wines and spirits ----
-    _i('88b13c9d-f747-4f10-b2af-096dccad4898', 'Red wine', 'drinks', ('dry red wine', 'יין אדום'), yes=DRINK),
-    _i('dd61c41d-31a2-4f50-b0c2-a97605b848ec', 'White wine', 'drinks', ('dry white wine', 'יין לבן'), yes=DRINK),
-    _i('937cb447-435a-48e2-a38c-90743c201606', 'Beer', 'drinks', ('בירה',), yes=(*DRINK, *GRAIN)),
+    _i('88b13c9d-f747-4f10-b2af-096dccad4898', 'Red wine', 'drinks', ('dry red wine', 'יין אדום'), yes=DRINK, depends=FINING),
+    _i('dd61c41d-31a2-4f50-b0c2-a97605b848ec', 'White wine', 'drinks', ('dry white wine', 'יין לבן'), yes=DRINK, depends=FINING),
+    _i('937cb447-435a-48e2-a38c-90743c201606', 'Beer', 'drinks', ('בירה',), yes=(*DRINK, *GRAIN), depends=('slaughter_byproduct', 'animal_derived')),
     _i('8fa4a4c3-b5c7-493a-85a4-06aee5e93708', 'Rum', 'drinks', ('dark rum', 'רום'), yes=DRINK),
     _i('5bb9e802-b241-437a-b589-46224778e5ba', 'Brandy', 'drinks', ('cognac', 'ברנדי'), yes=DRINK),
     # ---- Water ----
