@@ -289,6 +289,7 @@ def test_a_full_batch_is_tagged_on_this_pc_for_nothing(client, app, data_dir):
     [asked] = ollama.asked
     assert asked['model'] == 'invented-words'
     assert asked['format'] == tag_suggestion.TASK.schema
+    assert asked['options']['num_predict'] == 1_700  # its reply limit on this PC: 200 + 30 x 50
     by_title = {s['title']: s['tag_ids'] for s in suggested['suggestions']}
     assert by_title == {
         title: [STARTER['Breads' if 'loaf' in title else 'Curds']] for title in titles

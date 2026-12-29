@@ -143,7 +143,7 @@ def suggest(
             return Suggested([], skipped)
         if not vocabulary.tags:
             raise NoTypeTagsError('there are no type tags to suggest from; add some first')
-        document = tagging.document_for(recipes, vocabulary, titles)
+        document = tagging.document_for(recipes, vocabulary, titles, local=extractor.local)
         extractor.check(document)
         tokens: int | None = None
         if not extractor.local:
@@ -169,5 +169,9 @@ def suggest(
         len(recipes), extractor.provider, reply.model, outcome, reply.input_tokens, reply.output_tokens,
     )  # fmt: skip
     if outcome != 'ok':
-        raise UnusableReplyError(_PROBLEMS[outcome])
+        problem = _PROBLEMS[outcome]
+        if outcome == 'truncated' and extractor.local:
+            # Its reply limit is the batch's: one that ran on may go well again, and Claude does not run on as often.
+            problem += ': try again, or suggest with Claude'
+        raise UnusableReplyError(problem)
     return Suggested([Suggestion(recipe, ids) for recipe, ids in zip(recipes, found, strict=True)], skipped)

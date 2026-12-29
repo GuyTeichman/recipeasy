@@ -10,6 +10,7 @@ Titles and names were typed or imported from anywhere, so they are untrusted: se
 suggestion the cook accepts, edits or skips; nothing here is stored. Pure: no database, no provider.
 """
 
+import dataclasses
 import json
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
@@ -94,6 +95,9 @@ OUTPUT_SCHEMA: dict[str, Any] = {
 TASK = ModelTask(
     system=SYSTEM_PROMPT, instruction=INSTRUCTION, schema=OUTPUT_SCHEMA, max_tokens=4_000, alike_entries=True
 )
+# On this PC the model does not think first, and a right answer is some 25 to 50 tokens a recipe: one that runs on is
+# stopped at this many, a minute or two, rather than at 4 000 with the model held all the while.
+LOCAL_BASE_TOKENS, LOCAL_TOKENS_A_RECIPE = 200, 50
 
 
 def typical_output_tokens(recipes: int) -> int:
@@ -153,10 +157,13 @@ def batches(recipes: Sequence[Recipe], titles: Mapping[str, str]) -> list[list[R
     return found
 
 
-def document_for(recipes: Sequence[Recipe], vocabulary: Vocabulary, titles: Mapping[str, str]) -> ModelDocument:
+def document_for(
+    recipes: Sequence[Recipe], vocabulary: Vocabulary, titles: Mapping[str, str], *, local: bool = False
+) -> ModelDocument:
     """The one document a call sends for these recipes, numbered from 1 in this order, with the tagging task.
 
-    `titles` gives the title of every recipe one of them uses as a sub-recipe, by its id.
+    `titles` gives the title of every recipe one of them uses as a sub-recipe, by its id. For a `local` model the
+    reply limit is the batch's (`LOCAL_BASE_TOKENS` and `LOCAL_TOKENS_A_RECIPE`), not the whole `TASK`'s.
     """
     number = {tag.id: n for n, tag in enumerate(vocabulary.tags, 1)}
     body = {
@@ -170,7 +177,10 @@ def document_for(recipes: Sequence[Recipe], vocabulary: Vocabulary, titles: Mapp
         ],
         'recipes': [[n, *_recipe_row(recipe, titles)] for n, recipe in enumerate(recipes, 1)],
     }
-    return ModelDocument('text', 'text/plain', text=wrap_text(_json(body)), task=TASK)
+    task = TASK
+    if local:
+        task = dataclasses.replace(TASK, max_tokens=LOCAL_BASE_TOKENS + LOCAL_TOKENS_A_RECIPE * len(recipes))
+    return ModelDocument('text', 'text/plain', text=wrap_text(_json(body)), task=task)
 
 
 def _known(value: Any, count: int) -> bool:

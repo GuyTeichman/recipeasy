@@ -9,7 +9,7 @@ import httpx
 import pytest
 from model_fakes import card
 
-from recipeasy.domain import local_reading, model_draft
+from recipeasy.domain import local_reading, model_draft, step_input_reading
 from recipeasy.domain.extractor import DocumentRefusedError, ExtractionFailedError, ModelDocument
 from recipeasy.domain.tag_suggestion import TASK
 from recipeasy.providers.ollama import MAX_IMAGE_BYTES, OllamaExtractor
@@ -644,6 +644,19 @@ def test_a_reading_that_lists_the_same_line_over_and_over_is_still_given_up():
     pieces = [said(text[at : at + 8]) for at in range(0, len(text), 8)]
     with pytest.raises(ExtractionFailedError, match='stuck repeating itself'):
         extractor(Recorder(stream(*pieces, {'done': True, 'done_reason': 'stop'}))).extract(TEXT)
+
+
+def test_a_task_whose_entries_are_not_alike_still_gives_up_a_reply_that_repeats_itself():
+    # The step inputs (#484) are no list of alike entries: their reply going round is given up as a reading's is.
+    entry = {'step': 'S1', 'starts_new': False, 'uses': [{'id': 'L1', 'fraction': None, 'evidence': ''}]}
+    text = json.dumps({'steps': [entry] * 200, 'unused': []}, indent=2)
+    pieces = [said(text[at : at + 8]) for at in range(0, len(text), 8)]
+    document = ModelDocument(
+        'text', 'text/plain', text='<document>\nS1: Bake.\n</document>', task=step_input_reading.TASK
+    )
+    assert not step_input_reading.TASK.alike_entries
+    with pytest.raises(ExtractionFailedError, match='stuck repeating itself'):
+        extractor(Recorder(stream(*pieces, {'done': True, 'done_reason': 'stop'}))).extract(document)
 
 
 # ---- which models are here (#442) ----
