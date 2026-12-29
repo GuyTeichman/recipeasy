@@ -607,9 +607,12 @@ changes) can be saved as a variant of it rather than as a recipe of its own. The
   so its reply goes through the same parser. Pictures go to one model (`RECIPEASY_OLLAMA_MODEL`) and text to another
   (`RECIPEASY_OLLAMA_TEXT_MODEL`), or both to one; a text model not installed is stood in for by the image model, which
   the draft says. A PDF is read by the isolated pypdf worker, never rendered: as the picture each page is when every
-  page is one upright image over at least 85% of it with nothing visible drawn over it, as text when every page has
-  some, else refused unsent (mixed, turned, right-to-left text, whose order a PDF does not keep; over 10 scans or 40 000
-  characters). Text that is not seen (a scanner's own, in render mode 3, with no opacity or under the picture) is never
+  page is one upright, solid image over at least 85% of it with nothing visible drawn over it, or one that is all the
+  page holds however little of it it covers (no other ink, no text seen or hidden, not faded, no annotation but a
+  link: the last page of a long screenshot a browser saved holds only its tail, #578); as text when every page has
+  some; else refused unsent, naming the pages it is refused for (a page that is neither, scans beside pages of text, a
+  scan whose picture cannot be read plainly, turned pages, right-to-left text, whose order a PDF does not keep; over
+  10 scans or 40 000 characters). Text that is not seen (a scanner's own, in render mode 3, with no opacity or under the picture) is never
   a page's text; white text is not told apart. One character without a meaning on a line with a number or a unit refuses
   the PDF, since it is often a fraction; elsewhere it is dropped, as an icon. Ingredient lines that copy the rows of a
   narrow column are joined where one can't stand alone (`domain/wrapped_lines.py`), else left. A translated reading

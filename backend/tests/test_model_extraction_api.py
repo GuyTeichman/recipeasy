@@ -14,10 +14,11 @@ import httpx2
 import pytest
 from fastapi.testclient import TestClient
 from images import encode
+from invented_pdfs import screenshot_pages
 from model_fakes import CARD, NO_RECIPE, FakeExtractor, OnlyReader, card, ok, recipes, translated, unreachable
 from PIL import Image
 from pypdf import PdfReader, PdfWriter
-from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, NameObject, NumberObject
 from reading import AsBefore
 
 from recipeasy import db
@@ -1487,6 +1488,15 @@ def test_a_scanned_pdf_goes_to_a_local_model_as_the_pictures_its_pages_are(clien
     assert response.json()['draft']['title'] == 'Invented honey cake'
 
 
+def test_a_long_screenshot_saved_as_a_pdf_goes_to_a_local_model_as_its_pictures(client, local):
+    # Letter pages each drawing a piece of it, and a last page its tail (0.178 of the page): every one is a scan.
+    response = extract_pdf(client, screenshot_pages(745, 745, 150))
+    assert response.status_code == 200, response.text
+    [sent] = local.sent
+    assert sent.kind == 'scan'
+    assert [Image.open(io.BytesIO(page)).size for page in sent.pages] == [(576, 745), (576, 745), (576, 150)]
+
+
 def blank_page() -> bytes:
     writer = PdfWriter()
     writer.add_blank_page(width=300, height=400)
@@ -1517,10 +1527,24 @@ def test_a_pdf_of_text_and_pictures_is_read_by_its_text_and_the_draft_says_so(cl
     assert 'anything written only in its pictures is not here, and a small one may be a fraction.' in response.text
 
 
+def remapped(data: bytes) -> bytes:
+    """The PDF with its picture's colours inverted by /Decode, so it cannot be read out as it is stored."""
+    writer = PdfWriter()
+    writer.append(io.BytesIO(data))
+    for ref in writer.pages[0]['/Resources']['/XObject'].values():
+        ref.get_object()[NameObject('/Decode')] = ArrayObject([NumberObject(n) for n in (1, 0, 1, 0, 1, 0)])
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
 @pytest.mark.parametrize(
     ('data', 'why'),
     [
-        (joined(pdf_page(words('200 g flour')), scanned_pdf('red')), 'page 2 is neither'),
+        (joined(pdf_page(words('200 g flour')), scanned_pdf('red')), 'and here page 2 is a scan and the rest text'),
+        # Only the page that is neither is named, not the scans beside it.
+        (joined(scanned_pdf('red', 'blue'), pdf_page(b'0 0 1 rg 20 20 200 200 re f')), 'and here page 3 is neither'),
+        (joined(scanned_pdf('red'), remapped(scanned_pdf('blue'))), 'page 2 is a scan whose picture could not be read'),
         (pdf_page(b'0 0 1 rg 20 20 200 200 re f'), 'page 1 is neither'),
         (blank_page(), 'no page with anything on it'),
         (scanned_pdf(*['red'] * 11), 'at most 10 scanned pages'),

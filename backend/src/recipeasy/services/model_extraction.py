@@ -673,8 +673,9 @@ def local_part(document: ModelDocument, data_dir: Path, *, max_scans: int) -> Pa
     """A PDF as a model takes it that reads only pictures and text (#442): the picture each page is, when every page is
     a scan, or its text, when every page has some. Read in the PDF worker; nothing is rendered.
 
-    Whole or not at all: DocumentRefusedError for a PDF of both kinds, or with a page that is neither (blank ones
-    aside), and for more than `max_scans` scanned pages, since a part of a recipe would pass for all of it.
+    Whole or not at all: DocumentRefusedError for a PDF of both kinds, with a page that is neither (blank ones aside)
+    or a scan whose picture cannot be read, and for more than `max_scans` scanned pages, since a part of a recipe would
+    pass for all of it. It names the pages it is refused for.
     """
     try:
         pages = pdf_pages.read_pages(document.data, data_dir, max_scans=max_scans + 1)
@@ -700,13 +701,25 @@ def local_part(document: ModelDocument, data_dir: Path, *, max_scans: int) -> Pa
             f'page {odd} has a character this PDF does not give the meaning of, which may be a fraction in an amount: '
             'read it with Claude, or import a photo of each page'
         )
-    unread = [str(number) for number, page in used if not page.text and not cut]
-    if unread or not used:
-        where = 'it has no page' if not used else f'page {", ".join(unread[:5])}{" and more" * (len(unread) > 5)}'
+    # Why it is not read: a page that is neither, a scan beside pages of text, or a scan whose picture is not plain.
+    neither = [number for number, page in used if not page.text and not page.scanned and not cut]
+    scanned = [number for number, page in used if page.scanned and not cut]
+    unread = [number for number, page in used if page.scanned and page.scan is None and not cut]
+    if neither or not used or (scanned and len(scanned) < len(used)):
+        if not used:
+            why = 'it has no page with anything on it'
+        elif neither:
+            why = f'{_pages(neither)} is neither'
+        else:
+            why = f'{_pages(scanned)} is a scan and the rest text'
         raise DocumentRefusedError(
-            'the local model reads a PDF whose pages are all scans or all text, and here '
-            + (f'{where} is neither' if unread else f'{where} with anything on it')
-            + ': read it with Claude, or import a photo of each page'
+            f'the local model reads a PDF whose pages are all scans or all text, and here {why}: read it with Claude, '
+            'or import a photo of each page'
+        )
+    if unread:
+        raise DocumentRefusedError(
+            f'{_pages(unread)} is a scan whose picture could not be read: read it with Claude, or import a photo of '
+            'each page'
         )
     written = '\n\n'.join(page.text for _, page in used)
     if is_right_to_left(written):
@@ -720,6 +733,11 @@ def local_part(document: ModelDocument, data_dir: Path, *, max_scans: int) -> Pa
         notes.append(DROPPED_CHARACTER)
     note = ' '.join(notes) or None
     return Part(dataclasses.replace(document, kind='text', media_type='text/plain', data=b'', text=text), note=note)
+
+
+def _pages(numbers: list[int]) -> str:
+    """'page 1, 2, 3', and of more than five only the first five 'and more'."""
+    return f'page {", ".join(str(n) for n in numbers[:5])}{" and more" * (len(numbers) > 5)}'
 
 
 def is_right_to_left(text: str) -> bool:
