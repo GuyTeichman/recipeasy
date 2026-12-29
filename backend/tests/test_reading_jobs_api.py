@@ -205,7 +205,14 @@ def test_a_reading_asked_for_while_tags_are_suggested_is_refused_saying_so(clien
         refused = client.post(f'/api/imports/{job["id"]}/extract?reader=anthropic')
     body = refused.json()
     assert (refused.status_code, body['code']) == (409, 'extraction_running')
-    assert body['busy'] == {'kind': 'tag_suggestions', 'import_id': None, 'title': None, 'elapsed_s': 240}
+    assert body['busy'] == {
+        'kind': 'tag_suggestions',
+        'import_id': None,
+        'title': None,
+        'elapsed_s': 240,
+        'batch': None,
+        'batches': None,
+    }  # the synchronous call names no batch
     assert client.get(f'/api/imports/{job["id"]}/reading').json()['state'] is None
     assert extractor.sent == []
 
@@ -217,7 +224,14 @@ def test_an_import_found_being_read_when_claimed_is_refused_naming_it(client, ex
     refused = client.post(f'/api/imports/{job["id"]}/extract?reader=anthropic')
     body = refused.json()
     assert (refused.status_code, body['code']) == (409, 'extraction_running')
-    assert body['busy'] == {'kind': 'import_reading', 'import_id': job['id'], 'title': 'card.png', 'elapsed_s': None}
+    assert body['busy'] == {
+        'kind': 'import_reading',
+        'import_id': job['id'],
+        'title': 'card.png',
+        'elapsed_s': None,
+        'batch': None,
+        'batches': None,
+    }
     assert extractor.sent == []
 
 

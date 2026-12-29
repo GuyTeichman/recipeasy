@@ -13,6 +13,11 @@ answer checked (`local_reading`). A text model that is not installed is stood in
 reply's note says so.
 
 The HTTP client is injected, so tests drive this over a mock transport and never reach the network.
+
+A call can be stopped while it runs (#584): `cancellable` makes a copy for one call with a client of its own. Once its
+event is set the call raises CallCancelledError, at the latest the next time it waits for a line of the answer; `close`
+closes that client, which ends a request still waiting for its answer to begin (Ollama reading the prompt). Leaving the
+answer closes it, and Ollama stops generating once the client is gone.
 """
 
 import base64
@@ -29,6 +34,7 @@ import httpx
 from recipeasy.config import is_cloud_model
 from recipeasy.domain import local_reading, model_draft
 from recipeasy.domain.extractor import (
+    CallCancelledError,
     DocumentRefusedError,
     ExtractionFailedError,
     ModelDocument,
@@ -48,6 +54,8 @@ MAX_TEXT_CHARS = (
 # A page takes about 2 100 tokens, whatever its pixels: ten, the prompt and the reply are under NUM_CTX.
 MAX_SCAN_PAGES = 10
 CHECK_TIMEOUT_S = 2.0  # for asking which models there are
+CANCEL_CHECK_S = 0.1  # how often a call that can be cancelled looks, while it waits for the answer's next line
+CANCELLED = 'The call to the local model was stopped'
 
 PDF_REFUSED = 'the local model reads pictures and text, not a PDF as it is'
 
@@ -81,15 +89,36 @@ class OllamaExtractor:
         timeout_s: float,
         text_model: str | None = None,
         http_client: httpx.Client | None = None,
+        transport: httpx.BaseTransport | None = None,
         clock: Callable[[], float] = time.monotonic,
+        cancel: threading.Event | None = None,
     ) -> None:
         self.model = model
         self.text_model = text_model or model
         self._host = host.rstrip('/')
         self._timeout_s = timeout_s
         self._clock = clock
+        self._transport = transport  # a client of the copies' own goes over it; None for the real network
+        self._cancel = cancel
+        self._client = http_client if http_client is not None else self._new_client()
+
+    def _new_client(self) -> httpx.Client:
         # No proxy from the environment or the system (one would carry the reading off this PC), and no redirects.
-        self._client = http_client if http_client is not None else httpx.Client(trust_env=False, follow_redirects=False)
+        return httpx.Client(transport=self._transport, trust_env=False, follow_redirects=False)
+
+    def cancellable(self, cancel: threading.Event) -> 'OllamaExtractor':
+        """A copy for one call, with a client of its own: `cancel` set stops its call, `close` cuts the client."""
+        return OllamaExtractor(
+            model=self.model, text_model=self.text_model, host=self._host, timeout_s=self._timeout_s,
+            http_client=self._new_client(), transport=self._transport, clock=self._clock, cancel=cancel,
+        )  # fmt: skip
+
+    def close(self) -> None:
+        """Close this copy's client: a request on it ends, even one still waiting for its answer to begin."""
+        self._client.close()
+
+    def _cancelled(self) -> bool:
+        return self._cancel is not None and self._cancel.is_set()
 
     def check(self, document: ModelDocument) -> None:
         """Refuse, unsent, what the local model can't take."""
@@ -301,7 +330,31 @@ class OllamaExtractor:
     ) -> _Answer:
         """One request's answer, read as it is written, so that one that never ends is given up early. `limit_s` is the
         time the deadline allows, if not the reading's; without `loops`, one that repeats itself is not looked for, as
-        a right answer does (`ModelTask.alike_entries`)."""
+        a right answer does (`ModelTask.alike_entries`). CallCancelledError once the call is stopped (#584)."""
+        if self._cancelled():
+            raise CallCancelledError(CANCELLED)
+        try:
+            return self._ask_once(model, system, user, schema, max_tokens, deadline, limit_s, loops=loops)
+        except CallCancelledError:
+            raise
+        except Exception as exc:
+            # Whatever the stop broke on its way (a closed client, an answer cut off) is the stop, not a failure.
+            if self._cancelled():
+                raise CallCancelledError(CANCELLED) from exc
+            raise
+
+    def _ask_once(
+        self,
+        model: str,
+        system: str,
+        user: dict[str, Any],
+        schema: dict[str, Any],
+        max_tokens: int,
+        deadline: float,
+        limit_s: float | None,
+        *,
+        loops: bool,
+    ) -> _Answer:
         body = {
             'model': model,
             'stream': True,
@@ -425,10 +478,18 @@ class OllamaExtractor:
         threading.Thread(target=read, name='ollama-answer', daemon=True).start()
         try:
             while True:
+                left = max(deadline - self._clock(), 0.001)
                 try:
-                    item = lines.get(timeout=max(deadline - self._clock(), 0.001))
+                    # A call that can be stopped looks now and then; one that can't waits out its time at once.
+                    item = lines.get(timeout=left if self._cancel is None else min(left, CANCEL_CHECK_S))
                 except queue.Empty:
-                    raise slow from None
+                    if self._cancelled():
+                        raise CallCancelledError(CANCELLED) from None
+                    if self._cancel is None or self._clock() >= deadline:
+                        raise slow from None
+                    continue
+                if self._cancelled():
+                    raise CallCancelledError(CANCELLED)
                 if item is None:
                     return
                 if isinstance(item, Exception):

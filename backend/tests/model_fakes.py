@@ -11,7 +11,7 @@ from fractions import Fraction
 
 from pypdf import PdfReader
 
-from recipeasy.domain import step_input_reading
+from recipeasy.domain import step_input_reading, tag_suggestion
 from recipeasy.domain.extractor import DocumentRefusedError, ExtractionFailedError, ModelDocument, ModelReply, Price
 from recipeasy.services.readers import Reader, Readers
 
@@ -166,3 +166,57 @@ def unreachable() -> ExtractionFailedError:
 def translated(*found: dict, language: str | None) -> str:
     """A translating reading's reply (#294): these recipes, and the language it says it translated from."""
     return json.dumps({'recipes': list(found), 'source_language': language}, ensure_ascii=False)
+
+
+def tag_document(document: ModelDocument) -> dict:
+    """What a type-tag call sent (#288): its tags as [number, name, above] and its recipes as [number, title, names]."""
+    return json.loads(document.text.removeprefix('<document>\n').removesuffix('\n</document>'))
+
+
+def tags_reply(document: ModelDocument, by_title: dict[str, list[str]], **kwargs) -> ModelReply:
+    """The reply giving these tags, by name, to these recipes, by title, with the numbers `document` gave them; a
+    recipe sent but not named gets none."""
+    sent = tag_document(document)
+    tag = {name: n for n, name, _ in sent['tags']}
+    suggestions = [
+        {'recipe': n, 'tags': [tag[name] for name in by_title.get(title, [])]} for n, title, _ in sent['recipes']
+    ]
+    return ok(json.dumps({'suggestions': suggestions}), **kwargs)
+
+
+@dataclass
+class TagModel(FakeExtractor):
+    """A model asked for type tags in calls one after another: it answers each with `tags` (tag names by recipe title).
+
+    `holds`: a call's number (from 1) to an event it waits on before answering; `reached` gets that call's number's
+    event set as it starts. `instead`: a call's number to what it gives instead, a ModelReply or an exception raised.
+    Anything else it is asked (an import's reading) it answers as `FakeExtractor` does, not counted in `calls`.
+    """
+
+    tags: dict = field(default_factory=dict)
+    holds: dict = field(default_factory=dict)
+    reached: dict = field(default_factory=dict)
+    instead: dict = field(default_factory=dict)
+    calls: int = 0
+    output_tokens: int = 100
+
+    def reach(self, n: int) -> threading.Event:
+        """The event set as call `n` starts."""
+        return self.reached.setdefault(n, threading.Event())
+
+    def extract(self, document: ModelDocument) -> ModelReply:
+        if document.task != tag_suggestion.TASK:
+            return super().extract(document)
+        self.calls += 1
+        n = self.calls
+        self.sent.append(document)
+        self.started.set()
+        self.reach(n).set()
+        if n in self.holds:
+            assert self.holds[n].wait(10), f'call {n} was held for good'
+        if n in self.instead:
+            given = self.instead[n]
+            if isinstance(given, Exception):
+                raise given
+            return given
+        return tags_reply(document, self.tags, input_tokens=self.input_tokens, output_tokens=self.output_tokens)

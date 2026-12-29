@@ -83,6 +83,7 @@ import type {
   PasswordChangeIn,
   PastedLinesIn,
   PastedLinesOut,
+  PendingSuggestionsOut,
   PutRecipePhotoParams,
   QuantityCheckIn,
   QuantityCheckOut,
@@ -120,6 +121,8 @@ import type {
   TagMergedOut,
   TagNodeOut,
   TagOut,
+  TagRunIn,
+  TagRunOut,
   TagSuggestionEstimate,
   TagSuggestionsIn,
   TagSuggestionsOut,
@@ -14351,17 +14354,167 @@ export function useEstimateTagSuggestions<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+export const getListTagSuggestionsUrl = () => {
+  return `/api/tag-suggestions`;
+};
+
+/**
+ * The suggestions waiting for the cook, by title. A recipe given a type tag since is left out, and its suggestion
+ * let go.
+ * @summary List Tag Suggestions
+ */
+export const listTagSuggestions = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<PendingSuggestionsOut> => {
+  return apiFetch<PendingSuggestionsOut>(getListTagSuggestionsUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getListTagSuggestionsQueryKey = () => {
+  const queryKey = [`/api/tag-suggestions`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listTagSuggestions>>,
+    ErrorType<unknown>
+  >;
+};
+
+export const getListTagSuggestionsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listTagSuggestions>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listTagSuggestions>>, TError, TData>>;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListTagSuggestionsQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listTagSuggestions>>> = ({ signal }) =>
+    listTagSuggestions({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listTagSuggestions>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTagSuggestions>>, TError> };
+};
+
+export type ListTagSuggestionsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listTagSuggestions>>
+>;
+export type ListTagSuggestionsQueryError = ErrorType<unknown>;
+
+/**
+ * The suggestions waiting for the cook, by title. A recipe given a type tag since is left out, and its suggestion
+ * let go.
+ * @summary List Tag Suggestions
+ */
+export function useListTagSuggestions<
+  TData = Awaited<ReturnType<typeof listTagSuggestions>>,
+  TError = ErrorType<unknown>,
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof listTagSuggestions>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listTagSuggestions>>,
+          TError,
+          Awaited<ReturnType<typeof listTagSuggestions>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTagSuggestions>>, TError>;
+};
+/**
+ * The suggestions waiting for the cook, by title. A recipe given a type tag since is left out, and its suggestion
+ * let go.
+ * @summary List Tag Suggestions
+ */
+export function useListTagSuggestions<
+  TData = Awaited<ReturnType<typeof listTagSuggestions>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listTagSuggestions>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listTagSuggestions>>,
+          TError,
+          Awaited<ReturnType<typeof listTagSuggestions>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTagSuggestions>>, TError>;
+};
+/**
+ * The suggestions waiting for the cook, by title. A recipe given a type tag since is left out, and its suggestion
+ * let go.
+ * @summary List Tag Suggestions
+ */
+export function useListTagSuggestions<
+  TData = Awaited<ReturnType<typeof listTagSuggestions>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listTagSuggestions>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTagSuggestions>>, TError>;
+};
+/**
+ * The suggestions waiting for the cook, by title. A recipe given a type tag since is left out, and its suggestion
+ * let go.
+ * @summary List Tag Suggestions
+ */
+export function useListTagSuggestions<
+  TData = Awaited<ReturnType<typeof listTagSuggestions>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listTagSuggestions>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTagSuggestions>>, TError>;
+} {
+  const queryOptions = getListTagSuggestionsQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTagSuggestions>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
 export const getSuggestTypeTagsUrl = () => {
   return `/api/tag-suggestions`;
 };
 
 /**
- * Have the model of `reader` suggest type tags for one batch of untagged recipes. Stores nothing.
+ * Have the model of `reader` suggest type tags for one batch of untagged recipes. Stores nothing. The older way,
+ * for the web app in use before runs (#584): `POST /api/tag-suggestions/runs` replaces it, and it goes with that page.
  *
  * What is sent is each recipe's title and the names of its ingredients and sub-recipes, and the names of the type tags
  * and how they are arranged; nothing else. Runs only when asked, one at a time with the reading of imports, under the
  * same cost caps. A refusal of the document or the per-call cap is a 422 with the code `document_refused` or
  * `over_import_cap`.
+ * @deprecated
  * @summary Suggest Type Tags
  */
 export const suggestTypeTags = async (
@@ -14424,12 +14577,14 @@ export type SuggestTypeTagsMutationError = ErrorType<
 export type SuggestTypeTagsMutationVariables = { data: TagSuggestionsIn };
 
 /**
- * Have the model of `reader` suggest type tags for one batch of untagged recipes. Stores nothing.
+ * Have the model of `reader` suggest type tags for one batch of untagged recipes. Stores nothing. The older way,
+ * for the web app in use before runs (#584): `POST /api/tag-suggestions/runs` replaces it, and it goes with that page.
  *
  * What is sent is each recipe's title and the names of its ingredients and sub-recipes, and the names of the type tags
  * and how they are arranged; nothing else. Runs only when asked, one at a time with the reading of imports, under the
  * same cost caps. A refusal of the document or the per-call cap is a 422 with the code `document_refused` or
  * `over_import_cap`.
+ * @deprecated
  * @summary Suggest Type Tags
  */
 export const useSuggestTypeTags = <
@@ -14455,6 +14610,79 @@ export const useSuggestTypeTags = <
   return useMutation(getSuggestTypeTagsMutationOptions(options), queryClient);
 };
 
+export const getClearTagSuggestionsUrl = () => {
+  return `/api/tag-suggestions`;
+};
+
+/**
+ * Let every suggestion waiting go, adding nothing.
+ * @summary Clear Tag Suggestions
+ */
+export const clearTagSuggestions = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getClearTagSuggestionsUrl(), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getClearTagSuggestionsMutationKey = () => ['clearTagSuggestions'] as const;
+
+export const getClearTagSuggestionsMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof clearTagSuggestions>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<Awaited<ReturnType<typeof clearTagSuggestions>>, TError, void, TContext> => {
+  const mutationKey = getClearTagSuggestionsMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof clearTagSuggestions>>,
+    void
+  > = () => {
+    return clearTagSuggestions(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ClearTagSuggestionsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof clearTagSuggestions>>
+>;
+
+export type ClearTagSuggestionsMutationError = ErrorType<unknown>;
+
+/**
+ * Let every suggestion waiting go, adding nothing.
+ * @summary Clear Tag Suggestions
+ */
+export const useClearTagSuggestions = <TError = ErrorType<unknown>, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof clearTagSuggestions>>,
+      TError,
+      void,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<Awaited<ReturnType<typeof clearTagSuggestions>>, TError, void, TContext> => {
+  return useMutation(getClearTagSuggestionsMutationOptions(options), queryClient);
+};
+
 export const getAcceptTypeTagsUrl = () => {
   return `/api/tag-suggestions/accept`;
 };
@@ -14463,6 +14691,7 @@ export const getAcceptTypeTagsUrl = () => {
  * Add existing type tags to recipes, changing nothing else of them but their revision (not `updated_at`).
  *
  * Each recipe is on its own: one saved since its suggestion is left as it is and said so, the others get their tags.
+ * A recipe that got them lets its waiting suggestion go, in the same transaction (#584).
  * @summary Accept Type Tags
  */
 export const acceptTypeTags = async (
@@ -14524,6 +14753,7 @@ export type AcceptTypeTagsMutationVariables = { data: AcceptTagsIn };
  * Add existing type tags to recipes, changing nothing else of them but their revision (not `updated_at`).
  *
  * Each recipe is on its own: one saved since its suggestion is left as it is and said so, the others get their tags.
+ * A recipe that got them lets its waiting suggestion go, in the same transaction (#584).
  * @summary Accept Type Tags
  */
 export const useAcceptTypeTags = <TError = ErrorType<HTTPValidationError>, TContext = unknown>(
@@ -14544,6 +14774,395 @@ export const useAcceptTypeTags = <TError = ErrorType<HTTPValidationError>, TCont
   TContext
 > => {
   return useMutation(getAcceptTypeTagsMutationOptions(options), queryClient);
+};
+
+export const getStartTagRunUrl = () => {
+  return `/api/tag-suggestions/runs`;
+};
+
+/**
+ * Start suggesting type tags for these batches in the background, a call each, one after another; answers at once.
+ *
+ * Poll `GET /api/tag-suggestions/run`; each batch's suggestions wait in `GET /api/tag-suggestions` as they arrive.
+ * What is sent is as `POST /api/tag-suggestions` says, under the same caps, one use of the model at a time:
+ * between two batches an import may be read first, and the run waits for it. Nothing is sent when it is refused.
+ * @summary Start Tag Run
+ */
+export const startTagRun = async (
+  tagRunIn: TagRunIn,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<TagRunOut> => {
+  return apiFetch<TagRunOut>(getStartTagRunUrl(), {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(tagRunIn),
+  });
+};
+
+export const getStartTagRunMutationKey = () => ['startTagRun'] as const;
+
+export const getStartTagRunMutationOptions = <
+  TError = ErrorType<CodedMessage | ExtractionRunningOut | HTTPValidationError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof startTagRun>>,
+    TError,
+    StartTagRunMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof startTagRun>>,
+  TError,
+  StartTagRunMutationVariables,
+  TContext
+> => {
+  const mutationKey = getStartTagRunMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof startTagRun>>,
+    StartTagRunMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return startTagRun(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type StartTagRunMutationResult = NonNullable<Awaited<ReturnType<typeof startTagRun>>>;
+export type StartTagRunMutationBody = TagRunIn;
+export type StartTagRunMutationError = ErrorType<
+  CodedMessage | ExtractionRunningOut | HTTPValidationError
+>;
+export type StartTagRunMutationVariables = { data: TagRunIn };
+
+/**
+ * Start suggesting type tags for these batches in the background, a call each, one after another; answers at once.
+ *
+ * Poll `GET /api/tag-suggestions/run`; each batch's suggestions wait in `GET /api/tag-suggestions` as they arrive.
+ * What is sent is as `POST /api/tag-suggestions` says, under the same caps, one use of the model at a time:
+ * between two batches an import may be read first, and the run waits for it. Nothing is sent when it is refused.
+ * @summary Start Tag Run
+ */
+export const useStartTagRun = <
+  TError = ErrorType<CodedMessage | ExtractionRunningOut | HTTPValidationError>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof startTagRun>>,
+      TError,
+      StartTagRunMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof startTagRun>>,
+  TError,
+  StartTagRunMutationVariables,
+  TContext
+> => {
+  return useMutation(getStartTagRunMutationOptions(options), queryClient);
+};
+
+export const getGetTagRunUrl = () => {
+  return `/api/tag-suggestions/run`;
+};
+
+/**
+ * The run started last, whatever its state; null if there was never one. One said to go on with nothing running
+ * it (the server stopped mid-run) is marked failed, as `interrupted`, first.
+ * @summary Get Tag Run
+ */
+export const getTagRun = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<TagRunOut | null> => {
+  return apiFetch<TagRunOut | null>(getGetTagRunUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getGetTagRunQueryKey = () => {
+  const queryKey = [`/api/tag-suggestions/run`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getTagRun>>,
+    ErrorType<unknown>
+  >;
+};
+
+export const getGetTagRunQueryOptions = <
+  TData = Awaited<ReturnType<typeof getTagRun>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getTagRun>>, TError, TData>>;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetTagRunQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getTagRun>>> = ({ signal }) =>
+    getTagRun({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getTagRun>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTagRun>>, TError> };
+};
+
+export type GetTagRunQueryResult = NonNullable<Awaited<ReturnType<typeof getTagRun>>>;
+export type GetTagRunQueryError = ErrorType<unknown>;
+
+/**
+ * The run started last, whatever its state; null if there was never one. One said to go on with nothing running
+ * it (the server stopped mid-run) is marked failed, as `interrupted`, first.
+ * @summary Get Tag Run
+ */
+export function useGetTagRun<
+  TData = Awaited<ReturnType<typeof getTagRun>>,
+  TError = ErrorType<unknown>,
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getTagRun>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getTagRun>>,
+          TError,
+          Awaited<ReturnType<typeof getTagRun>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTagRun>>, TError>;
+};
+/**
+ * The run started last, whatever its state; null if there was never one. One said to go on with nothing running
+ * it (the server stopped mid-run) is marked failed, as `interrupted`, first.
+ * @summary Get Tag Run
+ */
+export function useGetTagRun<
+  TData = Awaited<ReturnType<typeof getTagRun>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getTagRun>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getTagRun>>,
+          TError,
+          Awaited<ReturnType<typeof getTagRun>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTagRun>>, TError>;
+};
+/**
+ * The run started last, whatever its state; null if there was never one. One said to go on with nothing running
+ * it (the server stopped mid-run) is marked failed, as `interrupted`, first.
+ * @summary Get Tag Run
+ */
+export function useGetTagRun<
+  TData = Awaited<ReturnType<typeof getTagRun>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getTagRun>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTagRun>>, TError>;
+};
+/**
+ * The run started last, whatever its state; null if there was never one. One said to go on with nothing running
+ * it (the server stopped mid-run) is marked failed, as `interrupted`, first.
+ * @summary Get Tag Run
+ */
+export function useGetTagRun<
+  TData = Awaited<ReturnType<typeof getTagRun>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getTagRun>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTagRun>>, TError>;
+} {
+  const queryOptions = getGetTagRunQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTagRun>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getStopTagRunUrl = () => {
+  return `/api/tag-suggestions/run/stop`;
+};
+
+/**
+ * Stop the run going on: no batch after this one is asked about. On this PC the call in progress is cut off and
+ * nothing of it is kept; Claude's is let finish, as it is paid for, and kept. A run that has ended is left as it is.
+ * @summary Stop Tag Run
+ */
+export const stopTagRun = async (options?: Parameters<typeof apiFetch>[1]): Promise<TagRunOut> => {
+  return apiFetch<TagRunOut>(getStopTagRunUrl(), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getStopTagRunMutationKey = () => ['stopTagRun'] as const;
+
+export const getStopTagRunMutationOptions = <
+  TError = ErrorType<CodedMessage>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<Awaited<ReturnType<typeof stopTagRun>>, TError, void, TContext>;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<Awaited<ReturnType<typeof stopTagRun>>, TError, void, TContext> => {
+  const mutationKey = getStopTagRunMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<Awaited<ReturnType<typeof stopTagRun>>, void> = () => {
+    return stopTagRun(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type StopTagRunMutationResult = NonNullable<Awaited<ReturnType<typeof stopTagRun>>>;
+
+export type StopTagRunMutationError = ErrorType<CodedMessage>;
+
+/**
+ * Stop the run going on: no batch after this one is asked about. On this PC the call in progress is cut off and
+ * nothing of it is kept; Claude's is let finish, as it is paid for, and kept. A run that has ended is left as it is.
+ * @summary Stop Tag Run
+ */
+export const useStopTagRun = <TError = ErrorType<CodedMessage>, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<Awaited<ReturnType<typeof stopTagRun>>, TError, void, TContext>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<Awaited<ReturnType<typeof stopTagRun>>, TError, void, TContext> => {
+  return useMutation(getStopTagRunMutationOptions(options), queryClient);
+};
+
+export const getSkipTagSuggestionUrl = (recipeId: string) => {
+  return `/api/tag-suggestions/${recipeId}`;
+};
+
+/**
+ * Let one recipe's suggestion go, adding nothing; the same if it has none. It can be asked about again.
+ * @summary Skip Tag Suggestion
+ */
+export const skipTagSuggestion = async (
+  recipeId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getSkipTagSuggestionUrl(recipeId), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getSkipTagSuggestionMutationKey = () => ['skipTagSuggestion'] as const;
+
+export const getSkipTagSuggestionMutationOptions = <
+  TError = ErrorType<HTTPValidationError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof skipTagSuggestion>>,
+    TError,
+    SkipTagSuggestionMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof skipTagSuggestion>>,
+  TError,
+  SkipTagSuggestionMutationVariables,
+  TContext
+> => {
+  const mutationKey = getSkipTagSuggestionMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof skipTagSuggestion>>,
+    SkipTagSuggestionMutationVariables
+  > = (props) => {
+    const { recipeId } = props ?? {};
+
+    return skipTagSuggestion(recipeId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SkipTagSuggestionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof skipTagSuggestion>>
+>;
+
+export type SkipTagSuggestionMutationError = ErrorType<HTTPValidationError>;
+export type SkipTagSuggestionMutationVariables = { recipeId: string };
+
+/**
+ * Let one recipe's suggestion go, adding nothing; the same if it has none. It can be asked about again.
+ * @summary Skip Tag Suggestion
+ */
+export const useSkipTagSuggestion = <TError = ErrorType<HTTPValidationError>, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof skipTagSuggestion>>,
+      TError,
+      SkipTagSuggestionMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof skipTagSuggestion>>,
+  TError,
+  SkipTagSuggestionMutationVariables,
+  TContext
+> => {
+  return useMutation(getSkipTagSuggestionMutationOptions(options), queryClient);
 };
 
 export const getGetBackupStatusUrl = () => {

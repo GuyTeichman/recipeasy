@@ -10,7 +10,7 @@ import pytest
 from model_fakes import card
 
 from recipeasy.domain import local_reading, model_draft, step_input_reading
-from recipeasy.domain.extractor import DocumentRefusedError, ExtractionFailedError, ModelDocument
+from recipeasy.domain.extractor import CallCancelledError, DocumentRefusedError, ExtractionFailedError, ModelDocument
 from recipeasy.domain.tag_suggestion import TASK
 from recipeasy.providers.ollama import MAX_IMAGE_BYTES, OllamaExtractor
 
@@ -709,3 +709,95 @@ def test_a_task_with_its_own_time_limit_is_given_up_at_it():
     chunks = [said('{"steps": [')] * 10
     with pytest.raises(ExtractionFailedError, match='did not finish within 60 s'):
         extractor(Recorder(stream(*chunks)), clock=lambda: float(next(now))).extract(document)
+
+
+# ---- a call stopped while it runs (#584) ----
+
+TAGS_DOC = ModelDocument('text', 'text/plain', text='<document>\n{"tags": [], "recipes": []}\n</document>', task=TASK)
+
+
+class Closing(httpx.MockTransport):
+    """A mock transport that says when the client over it is closed, as a real one drops its connections then."""
+
+    def __init__(self, handler):
+        super().__init__(handler)
+        self.closed = threading.Event()
+
+    def close(self) -> None:
+        self.closed.set()
+
+
+class Stalling(httpx.SyncByteStream):
+    """An answer that starts, then says nothing more until it is closed."""
+
+    def __init__(self):
+        self.closed = threading.Event()
+
+    def __iter__(self):
+        yield json.dumps(said('{"suggestions": [')).encode() + b'\n'
+        self.closed.wait(20)
+
+    def close(self) -> None:
+        self.closed.set()
+
+
+def stop_soon(model: OllamaExtractor, cancel: threading.Event, after: threading.Event) -> threading.Thread:
+    """Stop the call as a run's Stop does, once `after` is set: the event, then the client closed."""
+
+    def stop():
+        assert after.wait(10)
+        cancel.set()
+        model.close()
+
+    thread = threading.Thread(target=stop, daemon=True)
+    thread.start()
+    return thread
+
+
+def test_a_call_stopped_mid_answer_raises_cancelled_and_closes_the_answer():
+    answer = Stalling()
+    asked = threading.Event()
+
+    def handler(request):
+        asked.set()
+        return httpx.Response(200, stream=answer)
+
+    base = OllamaExtractor(model='llava', host='http://127.0.0.1:11434', timeout_s=60, transport=Closing(handler))
+    cancel = threading.Event()
+    model = base.cancellable(cancel)
+    stop_soon(model, cancel, asked)
+    start = time.monotonic()
+    with pytest.raises(CallCancelledError):
+        model.extract(TAGS_DOC)
+    assert time.monotonic() - start < 5  # at once, not at the 60 s limit
+    assert answer.closed.wait(5)  # Ollama sees the answer dropped, and stops generating
+
+
+def test_a_call_stopped_before_its_answer_begins_raises_cancelled_when_its_client_is_closed():
+    # Ollama still reading the prompt: no answer has begun, so there is nothing to close but the connection.
+    asked = threading.Event()
+    transport = None
+
+    def handler(request):
+        asked.set()
+        assert transport.closed.wait(10), 'the client was never closed'
+        raise httpx.ReadError('connection closed', request=request)  # as a dropped connection answers
+
+    transport = Closing(handler)
+    base = OllamaExtractor(model='llava', host='http://127.0.0.1:11434', timeout_s=60, transport=transport)
+    cancel = threading.Event()
+    model = base.cancellable(cancel)
+    stop_soon(model, cancel, asked)
+    with pytest.raises(CallCancelledError):
+        model.extract(TAGS_DOC)
+    assert not base._client.is_closed  # only the call's own client: the reader's stays for the next
+
+
+def test_a_call_already_stopped_sends_nothing():
+    recorder = Recorder()
+    cancel = threading.Event()
+    cancel.set()
+    model = extractor(recorder).cancellable(cancel)
+    with pytest.raises(CallCancelledError):
+        model.extract(TAGS_DOC)
+    assert recorder.requests == []

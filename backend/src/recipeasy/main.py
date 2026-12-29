@@ -1,6 +1,8 @@
 import logging
+import sqlite3
 import sys
 import threading
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -49,15 +51,16 @@ from recipeasy.offsite import Offsite
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories import recipe_photos as photos_repo
 from recipeasy.repositories import resolved, users
-from recipeasy.services import export, model_budget, model_extraction, photo_suggestion, reading_jobs
+from recipeasy.services import export, model_budget, model_extraction, photo_suggestion, reading_jobs, tag_runs
 from recipeasy.services.readers import Readers
 
 log = logging.getLogger(__name__)
 
 
 # How long a stop waits for each thing still going on, in turn (#360): the requests open (uvicorn), then a model's
-# reading, then a backup. Their sum stays under the service's TimeoutStopSec (scripts/recipeasy.service), so a normal
-# stop is never cut short by a kill; a test holds them to it.
+# reading or a tag suggestion run (#584), which share the one wait as only one of them can hold the model, then a
+# backup. Their sum stays under the service's TimeoutStopSec (scripts/recipeasy.service), so a normal stop is never cut
+# short by a kill; a test holds them to it.
 REQUESTS_STOP_S = 10
 STOP_WAITS_S = (REQUESTS_STOP_S, reading_jobs.STOP_WAIT_S, backup.STOP_TIMEOUT_S)
 
@@ -65,14 +68,18 @@ STOP_WAITS_S = (REQUESTS_STOP_S, reading_jobs.STOP_WAIT_S, backup.STOP_TIMEOUT_S
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Run the nightly backup check while the server runs; only a served app starts it, never a bare create_app. On
-    the way out, a model's reading still going on is given a little while, then marked interrupted (#360)."""
+    the way out, a model's reading or tag run still going on is given a little while, then marked interrupted (#360,
+    #584). The run is told to stop first, so it starts no batch meanwhile; both share the one wait."""
     scheduler = app.state.backup_scheduler
     if scheduler is not None:
         scheduler.start()
     try:
         yield
     finally:
+        until = time.monotonic() + reading_jobs.STOP_WAIT_S
+        app.state.tag_runs.ask_to_stop()
         app.state.readings.stop()
+        app.state.tag_runs.stop(timeout=max(0.0, until - time.monotonic()))
         if scheduler is not None:
             scheduler.stop()
 
@@ -123,8 +130,9 @@ def create_app(
         # Sessions past their end are also deleted on each sign-in; this catches the ones nobody came back to.
         users.purge_expired(conn, now=datetime.now(UTC))
         # Model calls a crash left unsettled (#45): they count at their reservation, the safe side of the caps. First,
-        # readings a stop or a crash left going on are marked interrupted (#360), for the cook to try again.
-        model_extraction.settle_abandoned(conn, data_dir, interrupt=reading_jobs.interrupt_left_over)
+        # readings a stop or a crash left going on are marked interrupted (#360), for the cook to try again, and so are
+        # tag suggestion runs (#584), whose suggestions so far are kept.
+        model_extraction.settle_abandoned(conn, data_dir, interrupt=_interrupt_left_over)
     finally:
         conn.close()
     app.state.db_path = data_dir / db.DATABASE_FILENAME
@@ -145,8 +153,9 @@ def create_app(
     # Model extraction (#45): the readers there are (#442), and the one extraction allowed at a time, whichever reads.
     app.state.readers = Readers(settings)
     app.state.extraction = model_extraction.ExtractionSlot()
-    # Readings run as background jobs (#360), each holding that slot.
+    # Readings run as background jobs (#360), each holding that slot; tag suggestion runs too (#584), a batch at a time.
     app.state.readings = reading_jobs.ReadingJobs(app.state.db_path, data_dir, app.state.extraction)
+    app.state.tag_runs = tag_runs.TagRuns(app.state.db_path, data_dir, app.state.extraction)
     # The cloud's cost caps (#45), read on every paid call; a local model has none.
     app.state.budget = model_budget.Budget.from_settings(settings)
     app.state.backup = BackupService(
@@ -199,6 +208,12 @@ def create_app(
         web.install(app, settings.web_dir)
 
     return app
+
+
+def _interrupt_left_over(conn: sqlite3.Connection) -> None:
+    """At start-up: the readings and the tag runs a stop or a crash left going on, marked interrupted."""
+    reading_jobs.interrupt_left_over(conn)
+    tag_runs.interrupt_left_over(conn)
 
 
 def _serve_api_pages(app: FastAPI) -> None:
