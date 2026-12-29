@@ -38,8 +38,8 @@ def test_a_setting_changed_in_each_group_is_kept_after_a_reload(page: Page, serv
     page.goto(f'{server.url}/settings')
     sign_in(page, OLD_PASSWORD)
 
-    # The four groups are the page's only landmarks.
-    expect(page.locator('main').get_by_role('region')).to_have_count(4)
+    # The five groups are the page's only landmarks (This device: #412).
+    expect(page.locator('main').get_by_role('region')).to_have_count(5)
     kitchen = page.get_by_role('region', name='Kitchen', exact=True)
     eggs = row(page, 'Eggs you buy')
     unset = eggs.get_by_role('radio', name=re.compile('^Not set'))

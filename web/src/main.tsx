@@ -9,10 +9,16 @@ import { handleSessionChanges } from './auth/device';
 import { followOtherTabs, setSession } from './auth/session';
 import './index.css';
 import { askToBeClaimed } from './offline/claim';
-import { askServer, observeFetch, watchReachability } from './offline/connection';
+import {
+  askServer,
+  onConnectionChange,
+  observeFetch,
+  watchReachability,
+} from './offline/connection';
 import { mayFill, noteChanged, refreshOfflineNow, startOffline } from './offline/controller';
+import { browserDevice, mayDownloadPhotos, onNetworkChange } from './offline/deviceChecks';
 import { followPhotoSettingInOtherTabs } from './offline/photoSetting';
-import { startPhotoStore } from './offline/photoStore';
+import { resumeWhenAble, startPhotoStore } from './offline/photoStore';
 import { OFFLINE_CACHE, PHOTO_CACHE } from './offline/swFetch';
 import { reloadWhenSafe } from './offline/update';
 import { createQueryClient, refetchOnReconnect } from './queryClient';
@@ -44,8 +50,17 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator && 'caches' in window) 
     openCache: () => caches.open(PHOTO_CACHE),
     deleteCache: () => caches.delete(PHOTO_CACHE),
     mayFill,
-    // Always for now; Wi-Fi only, Data Saver and the free-space margin come with the setting's row.
-    mayDownload: () => null,
+    // Wi-Fi only (where the browser tells), Data Saver, and 50 MB left free for drafts.
+    mayDownload: () => mayDownloadPhotos(browserDevice()),
+  });
+  // Waiting for Wi-Fi, or stopped with the server out of reach: carry on once that changes.
+  resumeWhenAble(photos, (changed) => {
+    const stopNetwork = onNetworkChange(changed);
+    const stopReach = onConnectionChange(changed);
+    return () => {
+      stopNetwork();
+      stopReach();
+    };
   });
   // Turned off in another tab: stop here too, so this tab does not fill what that one deleted.
   followPhotoSettingInOtherTabs(() => {
