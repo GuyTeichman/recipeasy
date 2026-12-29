@@ -323,6 +323,8 @@ def test_the_refusal_says_which_import_holds_the_model_and_since_when(client, ap
         'import_id': job_id,
         'title': 'invented card.png',
         'elapsed_s': 150,
+        'batch': None,
+        'batches': None,
     }
     assert body['detail']  # the words older pages show
     assert model.sent == []
@@ -347,7 +349,14 @@ def test_the_refusal_while_a_batch_run_holds_the_model_says_so(client, app, mode
         response = suggest(client, recipe)
     body = response.json()
     assert (response.status_code, body['code']) == (409, 'extraction_running')
-    assert body['busy'] == {'kind': 'batch_import', 'import_id': None, 'title': None, 'elapsed_s': 420}
+    assert body['busy'] == {
+        'kind': 'batch_import',
+        'import_id': None,
+        'title': None,
+        'elapsed_s': 420,
+        'batch': None,
+        'batches': None,
+    }
     assert body['detail'] == 'a batch import on this PC is using the model; try again when it finishes'
     assert model.sent == []
 

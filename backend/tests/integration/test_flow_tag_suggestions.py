@@ -8,11 +8,14 @@ finds the recipes on their shelves.
 
 import json
 import sqlite3
+import threading
+import time
 
 import httpx
 import pytest
+from fastapi.testclient import TestClient
 from flows import get, ingredient, post, put, replace_body
-from model_fakes import FakeExtractor, OnlyReader
+from model_fakes import FakeExtractor, OnlyReader, TagModel
 from model_fakes import ok as reply
 
 from recipeasy.domain import tag_suggestion
@@ -315,3 +318,187 @@ def test_a_full_batch_is_tagged_on_this_pc_for_nothing(client, app, data_dir):
     assert len(under(client, 'Breads')) == 15
     assert len(under(client, 'Fillings')) == 15  # Curds is under Fillings
     assert get(client, '/api/tag-suggestions/estimate', reader='ollama')['batches'] == []
+
+
+# ---- as a run in the background (#584) ----
+
+
+def until(check, what, wait_s=10):
+    deadline = time.monotonic() + wait_s
+    while time.monotonic() < deadline:
+        if found := check():
+            return found
+        time.sleep(0.02)
+    raise AssertionError(f'never: {what}')
+
+
+def test_a_run_goes_on_without_the_page_and_its_suggestions_wait_to_be_reviewed(app, data_dir):
+    """The cook starts a run of two calls and leaves; another device finds it going on and the first call's
+    suggestions waiting. The cook edits one recipe meanwhile, then accepts two suggestions, skips one and clears the
+    rest; the recipes carry exactly the accepted tags, and what is left to ask about is only what was never asked."""
+    model = TagModel(
+        input_tokens=2_000,
+        output_tokens=300,
+        tags={
+            'Invented apple cake': ['Cakes'],
+            'Invented lemon curd': ['Curds'],
+            'Invented rye loaf': ['Breads'],
+            'Invented tomato sauce': ['Sauces'],
+            'Invented mystery': [],
+        },
+    )
+    app.state.readers = OnlyReader(model)
+    second = model.holds[2] = threading.Event()
+    with TestClient(app) as phone:
+        butter = ingredient(phone, 'Invented butter')
+
+        def make(title):
+            line = {'ingredient_id': butter['id'], 'quantity': 100, 'unit': 'g'}
+            return post(phone, '/api/recipes', {'title': title, 'lines': [line], 'steps': []})
+
+        cake, curd, loaf, sauce, mystery = (
+            make(t)
+            for t in (
+                'Invented apple cake',
+                'Invented lemon curd',
+                'Invented rye loaf',
+                'Invented tomato sauce',
+                'Invented mystery',
+            )
+        )
+        never = make('Invented zucchini fritters')
+        ids = {r['title']: r['id'] for r in (cake, curd, loaf, sauce, mystery, never)}
+
+        # The estimate is of all six, by title, in one call; the cook asks about them in the two calls the page shows.
+        [planned] = get(phone, '/api/tag-suggestions/estimate')['batches']
+        assert planned['recipe_ids'] == [ids[t] for t in sorted(ids)]  # by title: apple, lemon, mystery, rye, ...
+        first_call = [ids['Invented apple cake'], ids['Invented lemon curd'], ids['Invented mystery']]
+        second_call = [ids['Invented rye loaf'], ids['Invented tomato sauce']]
+        started = post(
+            phone, '/api/tag-suggestions/runs', {'reader': 'anthropic', 'batches': [first_call, second_call]}, 202
+        )
+        assert (started['batches'], started['recipes'], started['local']) == (2, 5, False)
+        assert model.reach(2).wait(10)
+        # The phone's page is closed here: it polls no more. Another device opens the page, the run still going on.
+        laptop = TestClient(app)
+        going = get(laptop, '/api/tag-suggestions/run')
+        assert (going['id'], going['state'], going['batches_done'], going['asking']) == (started['id'], 'running', 1, 2)
+        waiting = get(laptop, '/api/tag-suggestions')['suggestions']
+        assert [(s['title'], s['tag_ids'], s['changed']) for s in waiting] == [
+            ('Invented apple cake', [STARTER['Cakes']], False),
+            ('Invented lemon curd', [STARTER['Curds']], False),
+            ('Invented mystery', [], False),
+        ]
+        # The curd is saved again meanwhile: its suggestion was for the recipe as it was.
+        curd_now = get(laptop, f'/api/recipes/{ids["Invented lemon curd"]}')
+        put(
+            laptop,
+            f'/api/recipes/{curd_now["id"]}',
+            replace_body(curd_now, notes='Invented: less sugar', expected_revision=1),
+        )
+
+        second.set()
+        ended = until(lambda: (r := get(laptop, '/api/tag-suggestions/run'))['state'] != 'running' and r, 'run ends')
+        assert (ended['state'], ended['batches_done'], ended['asking'], ended['failures']) == ('done', 2, None, [])
+        # Each call is in the ledger: 2 000 x $1 + 4 000 x $5 a million reserved, 2 000 + 300 x 5 spent.
+        assert [(r['outcome'], r['reserved_microusd'], r['cost_microusd']) for r in ledger(data_dir)] == [
+            ('ok', 22_000, 3_500),
+            ('ok', 22_000, 3_500),
+        ]
+
+        waiting = {s['title']: s for s in get(laptop, '/api/tag-suggestions')['suggestions']}
+        assert list(waiting) == [
+            'Invented apple cake',
+            'Invented lemon curd',
+            'Invented mystery',
+            'Invented rye loaf',
+            'Invented tomato sauce',
+        ]
+        assert waiting['Invented lemon curd']['changed'] is True
+        assert waiting['Invented rye loaf']['tag_ids'] == [STARTER['Breads']]
+
+        # Accept the cake and the loaf, and the curd too: that one is refused, as it changed.
+        accepted = post(
+            laptop,
+            '/api/tag-suggestions/accept',
+            {
+                'recipes': [
+                    {'recipe_id': s['recipe_id'], 'revision': s['revision'], 'tag_ids': s['tag_ids']}
+                    for s in (
+                        waiting['Invented apple cake'],
+                        waiting['Invented rye loaf'],
+                        waiting['Invented lemon curd'],
+                    )
+                ]
+            },
+            200,
+        )
+        assert [r['status'] for r in accepted['results']] == ['added', 'added', 'changed']
+        # Skip the sauce; clear the rest (the curd and the mystery).
+        assert laptop.delete(f'/api/tag-suggestions/{ids["Invented tomato sauce"]}').status_code == 204
+        assert [s['title'] for s in get(laptop, '/api/tag-suggestions')['suggestions']] == [
+            'Invented lemon curd',
+            'Invented mystery',
+        ]
+        assert laptop.delete('/api/tag-suggestions').status_code == 204
+        assert get(laptop, '/api/tag-suggestions')['suggestions'] == []
+
+        # Read back: exactly the accepted tags, on their shelves; nothing on the others.
+        assert tag_names(laptop, ids['Invented apple cake']) == ['Cakes']
+        assert tag_names(laptop, ids['Invented rye loaf']) == ['Breads']
+        for title in ('Invented lemon curd', 'Invented tomato sauce', 'Invented mystery', 'Invented zucchini fritters'):
+            assert tag_names(laptop, ids[title]) == []
+        assert under(laptop, 'Cakes') == ['Invented apple cake']
+        assert under(laptop, 'Breads') == ['Invented rye loaf']
+        # Left to ask about: the four untagged, the skipped and cleared ones among them, in one call.
+        [left] = get(laptop, '/api/tag-suggestions/estimate')['batches']
+        assert left['recipe_ids'] == [
+            ids[t]
+            for t in ('Invented lemon curd', 'Invented mystery', 'Invented tomato sauce', 'Invented zucchini fritters')
+        ]
+
+
+def test_a_run_on_this_pc_is_stopped_mid_call_and_keeps_only_what_came_before(app, data_dir):
+    """The real local provider over a mock Ollama: the first call answers, the second never does until the cook stops
+    it; Stop cuts it off at once. Nothing of the second is kept, and nothing is in the ledger."""
+    ollama = Ollama()
+    stuck = threading.Event()
+    asked_second = threading.Event()
+
+    def chat(request):
+        if len(ollama.asked) == 1:  # the second call: Ollama still reading the prompt
+            ollama.asked.append(json.loads(request.content))
+            asked_second.set()
+            assert stuck.wait(10), 'the call was never cut off'
+            raise httpx.ReadError('connection closed', request=request)
+        return ollama(request)
+
+    class Transport(httpx.MockTransport):
+        def close(self):  # a call's own client closed: by Stop, while the second call waits, its connection goes
+            if asked_second.is_set():
+                stuck.set()
+
+    local = OllamaExtractor(
+        model='invented-eyes',
+        text_model='invented-words',
+        host='http://127.0.0.1:11434',
+        timeout_s=120,
+        transport=Transport(chat),
+    )
+    app.state.readers = OnlyReader(local)
+    with TestClient(app) as client:
+        butter = ingredient(client, 'Invented butter')
+        line = {'ingredient_id': butter['id'], 'quantity': 50, 'unit': 'g'}
+        loaf = post(client, '/api/recipes', {'title': 'Invented loaf 01', 'lines': [line], 'steps': []})
+        curd = post(client, '/api/recipes', {'title': 'Invented curd 02', 'lines': [line], 'steps': []})
+        post(client, '/api/tag-suggestions/runs', {'reader': 'ollama', 'batches': [[loaf['id']], [curd['id']]]}, 202)
+        assert asked_second.wait(10)
+        stopping = post(client, '/api/tag-suggestions/run/stop', {}, 200)
+        assert (stopping['local'], stopping['stop_requested']) == (True, True)
+        ended = until(lambda: (r := get(client, '/api/tag-suggestions/run'))['state'] != 'running' and r, 'run ends')
+        assert (ended['state'], ended['batches_done'], ended['error']) == ('stopped', 1, None)
+        assert [(s['title'], s['tag_ids']) for s in get(client, '/api/tag-suggestions')['suggestions']] == [
+            ('Invented loaf 01', [STARTER['Breads']])
+        ]
+        assert ledger(data_dir) == []
+        assert [asked['model'] for asked in ollama.asked] == ['invented-words', 'invented-words']

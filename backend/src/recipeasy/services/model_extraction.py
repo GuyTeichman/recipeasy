@@ -84,11 +84,14 @@ OTHER_RUNNING = 'another program on this PC is using the model; try again when i
 
 @dataclass(frozen=True)
 class Busy:
-    """What holds the model, and for how many whole seconds so far (None when it is not known)."""
+    """What holds the model, and for how many whole seconds so far (None when it is not known); for a tag suggestion
+    run (#584), the batch it is asking about, of how many."""
 
     kind: BusyKind
     import_id: str | None = None
     elapsed_s: int | None = None
+    batch: int | None = None
+    batches: int | None = None
 
 
 class ExtractionRunningError(ConflictError):
@@ -149,6 +152,7 @@ class _Held:
     job_id: str
     kind: BusyKind
     since: float  # on the slot's monotonic clock
+    batch: tuple[int, int] | None = None  # a tag suggestion run's batch, of how many (#584)
 
 
 class ExtractionSlot:
@@ -176,14 +180,15 @@ class ExtractionSlot:
         finally:
             self.give_back()
 
-    def take(self, job_id: str, *, kind: BusyKind = 'import_reading') -> bool:
+    def take(self, job_id: str, *, kind: BusyKind = 'import_reading', batch: tuple[int, int] | None = None) -> bool:
         """Take the slot for `job_id` if it is free; False at once if not. A background reading (#360) takes it in the
-        request and gives it back from its own thread, so it is a plain lock, which any thread may release."""
+        request and gives it back from its own thread, so it is a plain lock, which any thread may release. A tag
+        suggestion run (#584) names the `batch` it asks about, of how many."""
         if not self._lock.acquire(blocking=False):
             return False
         self.reading = False
         self.job_id = job_id
-        self._held = _Held(job_id, kind, self.clock())
+        self._held = _Held(job_id, kind, self.clock(), batch)
         return True
 
     def give_back(self) -> None:
@@ -199,7 +204,8 @@ class ExtractionSlot:
         if held is None:
             return None
         elapsed = max(0, math.floor(self.clock() - held.since))
-        return Busy(held.kind, held.job_id if held.kind == 'import_reading' else None, elapsed)
+        batch, batches = held.batch if held.batch is not None else (None, None)
+        return Busy(held.kind, held.job_id if held.kind == 'import_reading' else None, elapsed, batch, batches)
 
     def busy_with(self, job_id: str) -> bool:
         """Whether the slot alone says the model is at `job_id`: held for it, and not by a claimed reading."""

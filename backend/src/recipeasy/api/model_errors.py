@@ -53,6 +53,10 @@ class BusyOut(BaseModel):
         description="That import's title as the list of imports shows it; plain text from the import, untrusted"
     )
     elapsed_s: int | None = Field(description='How many seconds it has held the model; null when that is not known')
+    batch: int | None = Field(
+        default=None, description='For `tag_suggestions` run in the background (#584): the batch it asks about, from 1'
+    )
+    batches: int | None = Field(default=None, description='Of how many batches, with `batch`')
 
 
 class ExtractionRunningOut(BaseModel):
@@ -76,7 +80,10 @@ def busy_out(conn: sqlite3.Connection | None, busy: model_extraction.Busy | None
         title = imports_repo.job_title(conn, busy.import_id)
     if title is not None and len(title) > BUSY_TITLE_CHARS:  # a sentence, not a page: a long file name or title is cut
         title = title[:BUSY_TITLE_CHARS].rstrip() + '…'
-    return BusyOut(kind=busy.kind, import_id=busy.import_id, title=title, elapsed_s=busy.elapsed_s)
+    return BusyOut(
+        kind=busy.kind, import_id=busy.import_id, title=title, elapsed_s=busy.elapsed_s, batch=busy.batch,
+        batches=busy.batches,
+    )  # fmt: skip
 
 
 @contextmanager

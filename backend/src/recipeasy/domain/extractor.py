@@ -9,6 +9,7 @@ Pure: these are only the shapes.
 """
 
 import math
+import threading
 from dataclasses import dataclass
 from fractions import Fraction
 from typing import Any, Literal, Protocol
@@ -114,6 +115,10 @@ class ExtractionFailedError(Exception):
         self.for_server = for_server or message
 
 
+class CallCancelledError(Exception):
+    """The call was stopped while it ran (#584): nothing it read is kept, and a local model's call costs nothing."""
+
+
 @dataclass(frozen=True)
 class Price:
     """US dollars per million tokens, in and out: the same as millionths of a dollar per token."""
@@ -168,6 +173,19 @@ class LocalExtractor(Extractor, Protocol):
 
     def installed(self) -> dict[str, int | None]:
         """The models on this machine, by name; ExtractionFailedError if it does not answer. Asks no model."""
+        ...
+
+
+class CancellableExtractor(Extractor, Protocol):
+    """A provider whose call can be stopped while it runs (#584): a local model, which is charged nothing for it."""
+
+    def cancellable(self, cancel: threading.Event) -> 'CancellableExtractor':
+        """A copy for one call with a connection of its own: once `cancel` is set, its call raises CallCancelledError,
+        and `close` cuts the connection, even before an answer begins."""
+        ...
+
+    def close(self) -> None:
+        """Close the copy's own connection; a call on it then ends."""
         ...
 
 
