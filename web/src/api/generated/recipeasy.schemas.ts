@@ -332,6 +332,12 @@ export interface BaseChangeOut {
   base_then: string | YieldWas | ExtraYieldWas[] | null;
   /** What the base says now */
   base_now: string | YieldWas | ExtraYieldWas[] | null;
+  /** The variant's own value as the recipe page shows it, unscaled: a text as it is, a yield rounded as the page rounds it ('1.5 l'), one line per extra yield with its note and tin; [] for none */
+  own_shown: string[];
+  /** `base_then` shown as `own_shown` is */
+  then_shown: string[];
+  /** `base_now` shown as `own_shown` is */
+  now_shown: string[];
 }
 
 /**

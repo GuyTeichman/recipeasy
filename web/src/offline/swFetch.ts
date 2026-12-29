@@ -9,7 +9,7 @@
  * another meaning, or a new one a page cannot do without. The old copy is then dropped when the new
  * worker takes over, and filled again from the server. (e2e/test_offline_draft.py names it too.)
  */
-const OFFLINE_CACHE_VERSION = 1;
+const OFFLINE_CACHE_VERSION = 2;
 const OFFLINE_CACHE_PREFIX = 'recipeasy-offline-v';
 /** The one cache the offline copy lives in. */
 export const OFFLINE_CACHE = `${OFFLINE_CACHE_PREFIX}${OFFLINE_CACHE_VERSION}`;

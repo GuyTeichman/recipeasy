@@ -20,11 +20,13 @@ from recipeasy.domain.patch import (
     dump_operations,
     meta_overrides,
     own_details,
+    own_value,
     parse_operations,
     record_base_was,
     version_needed,
 )
 from recipeasy.domain.recipe import ExtraYield, Recipe
+from recipeasy.domain.recipe_display import detail_lines
 
 
 def uid(n: int) -> str:
@@ -369,3 +371,57 @@ def test_an_extra_yield_sent_back_with_its_unset_note_as_null_is_unchanged():
     }
     sent = {'op': 'set_meta', 'extra_yields': [{'quantity': 6.0, 'unit': 'cups', 'note': None, 'tin': None}]}
     assert recorded([sent], kept=[stored]) == [sent | {'base_was': {'extra_yields': []}}]
+
+
+# ---- the variant's own value beside the warning, and both as the page shows them (#287 Q4 banner) ----
+
+
+def test_own_value_is_the_last_setters_in_base_was_shape():
+    patch = ops(
+        {'op': 'set_meta', 'notes': 'Bake 15 minutes.'},
+        {
+            'op': 'set_meta',
+            'notes': OWN_NOTES,
+            'description': None,
+            'yield_quantity': 24,
+            'yield_unit': 'cupcakes',
+            'yield_label': None,
+            'extra_yields': [{'quantity': 1500, 'unit': 'ml', 'note': 'batter'}],
+        },
+    )
+    assert own_value(patch, 'notes') == OWN_NOTES
+    assert own_value(patch, 'description') is None
+    assert own_value(patch, 'main_yield') == {'quantity': 24, 'unit': 'cupcakes', 'label': None}
+    assert own_value(patch, 'extra_yields') == [{'quantity': 1500, 'unit': 'ml', 'note': 'batter', 'tin': None}]
+    assert own_value(patch, 'tin_size') is None  # not set at all
+
+
+def test_detail_lines_show_texts_as_they_are():
+    assert detail_lines('notes', 'Cool on a rack.\nThen frost.') == ('Cool on a rack.\nThen frost.',)
+    assert detail_lines('tin_size', None) == ()
+    # A blank text says nothing: shown as none, not as an empty box.
+    assert detail_lines('notes', '') == ()
+    assert detail_lines('description', '  \n ') == ()
+
+
+def test_detail_lines_show_a_main_yield_rounded_as_the_page_shows_it():
+    # A known unit is shown as any quantity is: 1500 ml reads 1.5 l, 1.5 cups 1½ cups, 333.333 g 333 g.
+    assert detail_lines('main_yield', {'quantity': 1500, 'unit': 'ml', 'label': None}) == ('1.5 l',)
+    assert detail_lines('main_yield', {'quantity': 1.5, 'unit': 'cup', 'label': None}) == ('1\u00bd cups',)
+    assert detail_lines('main_yield', {'quantity': 333.333, 'unit': 'g', 'label': None}) == ('333 g',)
+    # A free-text unit keeps two decimals; a label alone is itself; none is nothing.
+    assert detail_lines('main_yield', {'quantity': 31.25, 'unit': 'biscuits', 'label': None}) == ('31.25 biscuits',)
+    assert detail_lines('main_yield', {'quantity': None, 'unit': None, 'label': 'one big tray'}) == ('one big tray',)
+    assert detail_lines('main_yield', {'quantity': None, 'unit': None, 'label': None}) == ()
+
+
+def test_detail_lines_show_each_extra_yield_with_its_note_and_tin():
+    assert detail_lines(
+        'extra_yields',
+        [
+            {'quantity': 1500, 'unit': 'ml', 'note': 'to fill', 'tin': 'loaf tin'},
+            {'quantity': 30, 'unit': 'cupcakes', 'note': None, 'tin': 'muffin tin'},
+            {'quantity': 900, 'unit': 'g', 'note': '  ', 'tin': None},
+        ],
+    ) == ('1.5 l (to fill; loaf tin)', '30 cupcakes (muffin tin)', '900 g')
+    assert detail_lines('extra_yields', []) == ()

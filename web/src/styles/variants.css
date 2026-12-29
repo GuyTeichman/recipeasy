@@ -337,3 +337,83 @@
   flex: 1;
   max-width: 24rem;
 }
+
+/* The original changed a detail the variant set for itself (#287): one banner under the title, each
+   detail opening to compare the variant's own with the original's then and now. */
+.base-changed h2 {
+  margin: 0.25rem 0;
+  font-size: 1.125rem;
+}
+
+.base-changed > p {
+  margin: 0;
+}
+
+.base-changed details {
+  margin-top: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+  color: var(--ink);
+  background: var(--card);
+}
+
+.base-changed summary {
+  min-height: 2rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.base-compare {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 0.75rem;
+  margin: 0.5rem 0 0;
+}
+
+.base-compare dt {
+  padding-top: 0.25rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.base-compare dd {
+  margin: 0;
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.25rem;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+  white-space: pre-line; /* notes keep their line breaks, as on the page */
+}
+
+.base-compare ul {
+  margin: 0;
+  padding-inline-start: 1.25rem;
+}
+
+.base-changed-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.base-changed-note {
+  margin: 0.25rem 0 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.base-changed .notice-error {
+  margin: 0.5rem 0 0;
+}
+
+@media (max-width: 30rem) {
+  .base-compare {
+    grid-template-columns: 1fr;
+  }
+
+  .base-compare dt {
+    padding-top: 0.5rem;
+  }
+}
