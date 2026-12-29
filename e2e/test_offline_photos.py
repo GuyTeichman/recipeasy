@@ -104,7 +104,7 @@ def test_every_photo_is_kept_from_settings_and_a_recipe_never_opened_shows_them_
     # many photos there are and what they weigh, before anything downloads.
     page.goto(f'{server.url}/settings')
     row = photos_row(page)
-    expect(row).to_contain_text(f'3 photos, {short_size(total)}')
+    expect(row).to_contain_text(f'3 photos (2 dish, 1 step), {short_size(total)}')
     keep = row.get_by_role('checkbox', name='Keep every photo on this device')
     expect(keep).not_to_be_checked()
 

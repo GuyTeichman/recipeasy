@@ -111,7 +111,7 @@ describe('This device (#412)', () => {
     const { asked } = store();
     const row = await openRow();
     await waitFor(() =>
-      expect(row).toHaveTextContent('2 photos, 5 MB; this device has 18 GB free.'),
+      expect(row).toHaveTextContent('2 photos (2 dish, 0 step), 5 MB; 18 GB free for this app.'),
     );
     expect(row).toHaveTextContent('photos show offline only for the 10 recipes opened last');
     expect(keepBox(row)).not.toBeChecked();
@@ -122,7 +122,7 @@ describe('This device (#412)', () => {
     const confirm = vi.spyOn(window, 'confirm');
     const { asked } = store();
     const row = await openRow();
-    await waitFor(() => expect(row).toHaveTextContent('2 photos, 5 MB'));
+    await waitFor(() => expect(row).toHaveTextContent('2 photos (2 dish, 0 step), 5 MB'));
     fireEvent.click(keepBox(row));
     await waitFor(() =>
       expect(status(row)).toHaveTextContent('All 2 photos are on this device (5 MB).'),
@@ -140,11 +140,11 @@ describe('This device (#412)', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     const { asked } = store();
     const row = await openRow();
-    await waitFor(() => expect(row).toHaveTextContent('this device has 6 MB free'));
+    await waitFor(() => expect(row).toHaveTextContent('6 MB free for this app'));
     fireEvent.click(keepBox(row));
     expect(confirm).toHaveBeenCalledWith(
-      'Keep 2 photos (5 MB) on this device? They would take most of its free space (6 MB), ' +
-        'which drafts need too.',
+      'Keep 2 photos (5 MB) on this device? They would take most of the space free for this ' +
+        'app (6 MB), which drafts need too.',
     );
     expect(keepBox(row)).not.toBeChecked();
     expect(getPhotoSetting().on).toBe(false);
@@ -157,7 +157,7 @@ describe('This device (#412)', () => {
     store({ mayDownload: () => 'mobile-data' });
     updatePhotoSetting((now) => ({ ...now, wifiOnly: true }));
     const row = await openRow();
-    await waitFor(() => expect(row).toHaveTextContent('2 photos, 5 MB'));
+    await waitFor(() => expect(row).toHaveTextContent('2 photos (2 dish, 0 step), 5 MB'));
     fireEvent.click(keepBox(row));
     expect(confirm).not.toHaveBeenCalled();
     await waitFor(() => expect(status(row)).toHaveTextContent('Waiting for Wi-Fi (2 new photos).'));
@@ -183,7 +183,7 @@ describe('This device (#412)', () => {
       },
     });
     const row = await openRow();
-    await waitFor(() => expect(row).toHaveTextContent('2 photos, 5 MB'));
+    await waitFor(() => expect(row).toHaveTextContent('2 photos (2 dish, 0 step), 5 MB'));
     fireEvent.click(keepBox(row));
     await waitFor(() =>
       expect(status(row)).toHaveTextContent('Downloading 1 of 2 photos (3 MB of 5 MB)…'),
@@ -230,7 +230,7 @@ describe('This device (#412)', () => {
       },
     });
     const row = await openRow();
-    await waitFor(() => expect(row).toHaveTextContent('2 photos, 5 MB'));
+    await waitFor(() => expect(row).toHaveTextContent('2 photos (2 dish, 0 step), 5 MB'));
     fireEvent.click(keepBox(row));
     await waitFor(() =>
       expect(status(row)).toHaveTextContent(
@@ -250,7 +250,7 @@ describe('This device (#412)', () => {
   ])('waiting (%s), says why and how many photos are new', async (reason, text) => {
     store({ mayDownload: () => reason });
     const row = await openRow();
-    await waitFor(() => expect(row).toHaveTextContent('2 photos, 5 MB'));
+    await waitFor(() => expect(row).toHaveTextContent('2 photos (2 dish, 0 step), 5 MB'));
     fireEvent.click(keepBox(row));
     await waitFor(() => expect(status(row)).toHaveTextContent(text));
     expect(within(row).queryByRole('button')).toBeNull();
@@ -272,7 +272,7 @@ describe('This device (#412)', () => {
     cache.quota = 2;
     store({ openCache: async () => cache.asCache(), deleteCache: async () => true });
     const row = await openRow();
-    await waitFor(() => expect(row).toHaveTextContent('2 photos, 5 MB'));
+    await waitFor(() => expect(row).toHaveTextContent('2 photos (2 dish, 0 step), 5 MB'));
     fireEvent.click(keepBox(row));
     await waitFor(() =>
       expect(status(row)).toHaveTextContent(
@@ -299,7 +299,7 @@ describe('This device (#412)', () => {
       },
     });
     const row = await openRow();
-    await waitFor(() => expect(row).toHaveTextContent('2 photos, 5 MB'));
+    await waitFor(() => expect(row).toHaveTextContent('2 photos (2 dish, 0 step), 5 MB'));
     fireEvent.click(keepBox(row));
     const off = await within(row).findByRole('button', { name: 'Turn off and free 3 MB' });
     fireEvent.click(off);
@@ -319,11 +319,11 @@ describe('This device (#412)', () => {
       },
     });
     const row = await openRow();
-    await waitFor(() => expect(row).toHaveTextContent('2 photos, 5 MB'));
+    await waitFor(() => expect(row).toHaveTextContent('2 photos (2 dish, 0 step), 5 MB'));
     fireEvent.click(keepBox(row));
     await waitFor(() =>
       expect(status(row)).toHaveTextContent(
-        'Stopped: the server could not be reached. It carries on when it is back.',
+        'Stopped: the photos could not be checked. Try again later.',
       ),
     );
     down = false;
@@ -333,10 +333,28 @@ describe('This device (#412)', () => {
     );
   });
 
+  it('stopped part-way, says how far it got in neutral words', async () => {
+    store({
+      fetch: async (url) => {
+        if (url === PHOTO_LIST_URL) return Response.json(LIST);
+        throw new TypeError('Failed to fetch');
+      },
+    });
+    const row = await openRow();
+    await waitFor(() => expect(row).toHaveTextContent('2 photos (2 dish, 0 step), 5 MB'));
+    fireEvent.click(keepBox(row));
+    await waitFor(() =>
+      expect(status(row)).toHaveTextContent(
+        'Stopped at 0 of 2 photos (0 bytes of 5 MB): some photos could not be downloaded. ' +
+          'Try again later.',
+      ),
+    );
+  });
+
   it('turned off, deletes the photos and says how much that freed', async () => {
     const { cache } = store();
     const row = await openRow();
-    await waitFor(() => expect(row).toHaveTextContent('2 photos, 5 MB'));
+    await waitFor(() => expect(row).toHaveTextContent('2 photos (2 dish, 0 step), 5 MB'));
     fireEvent.click(keepBox(row));
     await waitFor(() => expect(status(row)).toHaveTextContent('All 2 photos'));
     fireEvent.click(keepBox(row));
@@ -347,7 +365,7 @@ describe('This device (#412)', () => {
     expect(keepBox(row)).not.toBeChecked();
   });
 
-  it('turned off when what they weighed cannot be read, still says they are deleted', async () => {
+  it('turned off when what they weighed cannot be read, says it is off', async () => {
     updatePhotoSetting((now) => ({ ...now, on: true }));
     const broken = new FakeCache();
     broken.entries.set(PHOTO_LIST_URL, new Response('not the list'));
@@ -361,9 +379,8 @@ describe('This device (#412)', () => {
     });
     const row = await openRow();
     fireEvent.click(keepBox(row));
-    await waitFor(() =>
-      expect(status(row)).toHaveTextContent('Turned off: deleted the photos kept on this device.'),
-    );
+    await waitFor(() => expect(status(row)).toHaveTextContent(/^Turned off\.$/));
+    expect(keepBox(row)).not.toBeChecked();
     expect(broken.paths()).toEqual([]);
   });
 
@@ -393,6 +410,98 @@ describe('This device (#412)', () => {
     connection({ type: 'wifi' });
     store();
     const row = await openRow();
-    expect(row).toHaveTextContent('Photos wait while this device is on mobile data.');
+    expect(row).toHaveTextContent('With this on, photos wait while this device is on mobile data.');
+  });
+  it('with the size unknown, on mobile data, asks about mobile data alone', async () => {
+    connection({ type: 'cellular' });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const { asked } = store();
+    fakeApi({ 'GET /api/photos': () => [500, { detail: 'invented failure' }] });
+    renderApp('/settings');
+    const row = await settingsRow('Photos offline');
+    fireEvent.click(keepBox(row));
+    expect(confirm).toHaveBeenCalledWith(
+      'Keep every photo on this device? This device is on mobile data, and downloading them ' +
+        'uses it.',
+    );
+    expect(keepBox(row)).not.toBeChecked();
+    expect(asked).toEqual([]);
+  });
+
+  it('with the size unknown, not on mobile data, turns on without asking', async () => {
+    // Little room: with the size known this would ask; unknown, the download checks for itself.
+    storage(1 * MB);
+    const confirm = vi.spyOn(window, 'confirm');
+    store();
+    fakeApi({ 'GET /api/photos': () => [500, { detail: 'invented failure' }] });
+    renderApp('/settings');
+    const row = await settingsRow('Photos offline');
+    fireEvent.click(keepBox(row));
+    expect(confirm).not.toHaveBeenCalled();
+    await waitFor(() => expect(status(row)).toHaveTextContent('All 2 photos'));
+    expect(keepBox(row)).toBeChecked();
+  });
+
+  it('keeps focus on one Pause button as it becomes Resume and back', async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    updatePhotoSetting((now) => ({ ...now, on: true, paused: true }));
+    const { store: started } = store({
+      fetch: async (url) => {
+        if (url === PHOTO_LIST_URL) return Response.json(LIST);
+        await held;
+        return photo();
+      },
+    });
+    const row = await openRow();
+    await act(() => started.sync());
+    const button = within(row).getByRole('button', { name: 'Resume' });
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() => expect(status(row)).toHaveTextContent('Downloading 0 of 2 photos'));
+    expect(button).toHaveAccessibleName('Pause');
+    expect(button).toHaveFocus();
+    fireEvent.click(button);
+    expect(button).toHaveAccessibleName('Resume');
+    expect(button).toHaveFocus();
+    release();
+  });
+
+  it('after Try again, puts focus on the status line, which says what happens next', async () => {
+    let down = true;
+    store({
+      fetch: async (url) => {
+        if (down) throw new TypeError('Failed to fetch');
+        return url === PHOTO_LIST_URL ? Response.json(LIST) : photo();
+      },
+    });
+    const row = await openRow();
+    await waitFor(() => expect(row).toHaveTextContent('2 photos (2 dish, 0 step), 5 MB'));
+    fireEvent.click(keepBox(row));
+    const retry = await within(row).findByRole('button', { name: 'Try again' });
+    down = false;
+    fireEvent.click(retry);
+    expect(status(row)).toHaveFocus();
+    await waitFor(() => expect(status(row)).toHaveTextContent('All 2 photos'));
+    expect(status(row)).toHaveFocus();
+  });
+
+  it('after Turn off and free, puts focus on the status line', async () => {
+    const cache = new FakeCache();
+    cache.quota = 2;
+    store({
+      openCache: async () => cache.asCache(),
+      deleteCache: async () => {
+        cache.entries.clear();
+        return true;
+      },
+    });
+    const row = await openRow();
+    await waitFor(() => expect(row).toHaveTextContent('2 photos (2 dish, 0 step), 5 MB'));
+    fireEvent.click(keepBox(row));
+    fireEvent.click(await within(row).findByRole('button', { name: 'Turn off and free 3 MB' }));
+    expect(status(row)).toHaveFocus();
+    await waitFor(() => expect(status(row)).toHaveTextContent('freeing 3 MB'));
+    expect(status(row)).toHaveFocus();
   });
 });

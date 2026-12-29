@@ -7,6 +7,7 @@ import {
   knowsConnectionType,
   mayDownloadPhotos,
   questionBeforeKeeping,
+  waitMayHaveCleared,
 } from './deviceChecks';
 
 const MB = 1_000_000;
@@ -68,6 +69,13 @@ describe('mayDownloadPhotos (#412)', () => {
     expect(await mayDownloadPhotos(enough)).toBeNull();
   });
 
+  it('leaves the margin after the batch about to download', async () => {
+    // 100 MB free: a 50 MB batch leaves exactly the margin; a 50.1 MB one would not.
+    const free100 = device({ estimate: async () => ({ quota: 1 * GB, usage: 900 * MB }) });
+    expect(await mayDownloadPhotos(free100, 50 * MB)).toBeNull();
+    expect(await mayDownloadPhotos(free100, 50.1 * MB)).toBe('low-storage');
+  });
+
   it('goes ahead when the free space cannot be told', async () => {
     expect(await mayDownloadPhotos(device({ estimate: undefined }))).toBeNull();
     expect(await mayDownloadPhotos(device({ estimate: async () => ({}) }))).toBeNull();
@@ -120,12 +128,32 @@ describe('questionBeforeKeeping (#412)', () => {
   });
 
   it('asks when they take more than 80% of the free space', () => {
-    // 214 MB is 80.75% of 265 MB, and 79.9% of 268 MB.
+    // 214 MB is 80.75% of 265 MB, and 79.9% of 268 MB; with that much free, 80% leaves more
+    // than the 50 MB margin.
     expect(questionBeforeKeeping(photos, { free: 268 * MB, mobileData: false })).toBeNull();
     expect(questionBeforeKeeping(photos, { free: 265 * MB, mobileData: false })).toBe(
-      'Keep 342 photos (214 MB) on this device? They would take most of its free space ' +
-        '(265 MB), which drafts need too.',
+      'Keep 342 photos (214 MB) on this device? They would take most of the space free for ' +
+        'this app (265 MB), which drafts need too.',
     );
+  });
+
+  it('asks when they would leave less than the 50 MB margin, where that is tighter than 80%', () => {
+    // 100 MB free: 80% is 80 MB, the margin allows 50 MB, so 50 MB is the limit.
+    const at = (bytes: number) =>
+      questionBeforeKeeping({ count: 10, bytes }, { free: 100 * MB, mobileData: false });
+    expect(at(50 * MB)).toBeNull();
+    expect(at(51 * MB)).toMatch(/^Keep 10 photos \(51 MB\) on this device\? They would take/);
+  });
+
+  it('on mobile data with the size unknown, asks about mobile data alone', () => {
+    expect(questionBeforeKeeping(null, { free: 18 * GB, mobileData: true })).toBe(
+      'Keep every photo on this device? This device is on mobile data, and downloading them ' +
+        'uses it.',
+    );
+  });
+
+  it('with the size unknown and not on mobile data, asks nothing: the download checks for itself', () => {
+    expect(questionBeforeKeeping(null, { free: 1 * MB, mobileData: false })).toBeNull();
   });
 
   it('asks on mobile data', () => {
@@ -137,9 +165,9 @@ describe('questionBeforeKeeping (#412)', () => {
 
   it('says both when both hold', () => {
     expect(questionBeforeKeeping(photos, { free: 200 * MB, mobileData: true })).toBe(
-      'Keep 342 photos (214 MB) on this device? They would take most of its free space ' +
-        '(200 MB), which drafts need too. This device is on mobile data, and downloading them ' +
-        'uses it.',
+      'Keep 342 photos (214 MB) on this device? They would take most of the space free for ' +
+        'this app (200 MB), which drafts need too. This device is on mobile data, and ' +
+        'downloading them uses it.',
     );
   });
 
@@ -147,5 +175,36 @@ describe('questionBeforeKeeping (#412)', () => {
     expect(
       questionBeforeKeeping({ count: 1, bytes: 3 * MB }, { free: 1 * MB, mobileData: false }),
     ).toMatch(/^Keep 1 photo \(3 MB\) on this device\?/);
+  });
+});
+
+describe('waitMayHaveCleared (#412)', () => {
+  it('waiting for Wi-Fi: only once the connection is no longer mobile data, or Wi-Fi only is off', async () => {
+    const cellular = { type: 'cellular', effectiveType: '3g' };
+    // Only the speed changed: still on mobile data.
+    const slower = device({ connection: () => cellular, wifiOnly: () => true });
+    expect(await waitMayHaveCleared(slower, 'mobile-data')).toBe(false);
+    const wifi = device({ connection: () => ({ type: 'wifi' }), wifiOnly: () => true });
+    expect(await waitMayHaveCleared(wifi, 'mobile-data')).toBe(true);
+    const anyConnection = device({ connection: () => cellular, wifiOnly: () => false });
+    expect(await waitMayHaveCleared(anyConnection, 'mobile-data')).toBe(true);
+  });
+
+  it('under Data Saver: only once the browser stops asking to save data', async () => {
+    const saving = device({ connection: () => ({ type: 'wifi', saveData: true }) });
+    expect(await waitMayHaveCleared(saving, 'data-saver')).toBe(false);
+    const notSaving = device({ connection: () => ({ type: 'wifi', saveData: false }) });
+    expect(await waitMayHaveCleared(notSaving, 'data-saver')).toBe(true);
+  });
+
+  it('short of space: only once a fresh look finds the margin free', async () => {
+    const tight = device({ estimate: async () => ({ quota: 1 * GB, usage: 960 * MB }) });
+    expect(await waitMayHaveCleared(tight, 'low-storage')).toBe(false);
+    const roomy = device({ estimate: async () => ({ quota: 1 * GB, usage: 900 * MB }) });
+    expect(await waitMayHaveCleared(roomy, 'low-storage')).toBe(true);
+  });
+
+  it('for a full offline copy: never, the copy restarts it', async () => {
+    expect(await waitMayHaveCleared(device(), 'copy-full')).toBe(false);
   });
 });

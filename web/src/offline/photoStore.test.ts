@@ -430,7 +430,7 @@ describe('carrying on by itself (#412)', () => {
     let reason: WaitReason | null = 'mobile-data';
     const { store } = setup({ mayDownload: () => reason });
     const connection = events();
-    const stop = resumeWhenAble(store, connection.watch);
+    const stop = resumeWhenAble(store, connection.watch, () => true);
     await store.sync();
     expect(getPhotoProgress().status).toBe('waiting');
     // On Wi-Fi now.
@@ -453,7 +453,7 @@ describe('carrying on by itself (#412)', () => {
       },
     });
     const connection = events();
-    resumeWhenAble(store, connection.watch);
+    resumeWhenAble(store, connection.watch, () => true);
     await store.sync();
     expect(getPhotoProgress().status).toBe('failed');
     down = false;
@@ -465,7 +465,7 @@ describe('carrying on by itself (#412)', () => {
     turnOn();
     const { store, asked } = setup();
     const connection = events();
-    resumeWhenAble(store, connection.watch);
+    resumeWhenAble(store, connection.watch, () => true);
     await store.sync();
     asked.length = 0;
     connection.fire();
@@ -474,11 +474,29 @@ describe('carrying on by itself (#412)', () => {
     expect(asked).toEqual([PHOTO_LIST_URL]);
   });
 
+  it('does not start a fill for a change that leaves the wait as it was (only the speed changed)', async () => {
+    turnOn();
+    const { store, asked } = setup({ mayDownload: () => 'mobile-data' });
+    const connection = events();
+    const reasons: WaitReason[] = [];
+    resumeWhenAble(store, connection.watch, (reason) => {
+      reasons.push(reason);
+      return false;
+    });
+    await store.sync();
+    asked.length = 0;
+    connection.fire();
+    await vi.waitFor(() => expect(reasons).toEqual(['mobile-data']));
+    await Promise.resolve();
+    expect(asked).toEqual([]);
+    expect(getPhotoProgress()).toMatchObject({ status: 'waiting', waiting: 'mobile-data' });
+  });
+
   it('leaves a store that gave way to a full offline copy for the copy to restart', async () => {
     let mayFill = false;
     const { store, asked } = setup({ mayFill: () => mayFill });
     const connection = events();
-    resumeWhenAble(store, connection.watch);
+    resumeWhenAble(store, connection.watch, () => true);
     // On, and not filled yet (offline when turned on): then the copy runs out of storage.
     await store.turnOn();
     await store.yieldToCopy();

@@ -16,7 +16,12 @@ import {
   watchReachability,
 } from './offline/connection';
 import { mayFill, noteChanged, refreshOfflineNow, startOffline } from './offline/controller';
-import { browserDevice, mayDownloadPhotos, onNetworkChange } from './offline/deviceChecks';
+import {
+  browserDevice,
+  mayDownloadPhotos,
+  onNetworkChange,
+  waitMayHaveCleared,
+} from './offline/deviceChecks';
 import { followPhotoSettingInOtherTabs } from './offline/photoSetting';
 import { resumeWhenAble, startPhotoStore } from './offline/photoStore';
 import { OFFLINE_CACHE, PHOTO_CACHE } from './offline/swFetch';
@@ -51,17 +56,21 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator && 'caches' in window) 
     deleteCache: () => caches.delete(PHOTO_CACHE),
     mayFill,
     // Wi-Fi only (where the browser tells), Data Saver, and 50 MB left free for drafts.
-    mayDownload: () => mayDownloadPhotos(browserDevice()),
+    mayDownload: (batchBytes) => mayDownloadPhotos(browserDevice(), batchBytes),
   });
   // Waiting for Wi-Fi, or stopped with the server out of reach: carry on once that changes.
-  resumeWhenAble(photos, (changed) => {
-    const stopNetwork = onNetworkChange(changed);
-    const stopReach = onConnectionChange(changed);
-    return () => {
-      stopNetwork();
-      stopReach();
-    };
-  });
+  resumeWhenAble(
+    photos,
+    (changed) => {
+      const stopNetwork = onNetworkChange(changed);
+      const stopReach = onConnectionChange(changed);
+      return () => {
+        stopNetwork();
+        stopReach();
+      };
+    },
+    (reason) => waitMayHaveCleared(browserDevice(), reason),
+  );
   // Turned off in another tab: stop here too, so this tab does not fill what that one deleted.
   followPhotoSettingInOtherTabs(() => {
     photos.changedElsewhere().catch((error: unknown) => console.error('Offline photos:', error));

@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useId, useState } from 'react';
+import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from 'react';
 import { useListOfflinePhotos } from '../api/generated/recipeasy';
 import { formatBytes } from '../backup/banner';
 import { SettingsGroup, SettingsRow } from '../pages/SettingsParts';
@@ -143,10 +143,10 @@ function statusText(progress: PhotoProgress, offline: boolean): string {
         'again, or turn this off to free what it took.'
       );
     case 'failed':
+      // Neutral: the server out of reach, signed out, an answer that was not a photo all end here.
       return total === 0
-        ? 'Stopped: the server could not be reached. It carries on when it is back.'
-        : `Stopped at ${ofTotal(progress)}: the server could not be reached. It carries on when ` +
-            'it is back.';
+        ? 'Stopped: the photos could not be checked. Try again later.'
+        : `Stopped at ${ofTotal(progress)}: some photos could not be downloaded. Try again later.`;
   }
 }
 
@@ -164,8 +164,10 @@ function KeptPhotosRow() {
   const [device] = useState(browserDevice);
   const hintId = useId();
   const [free, setFree] = useState<number | null>(null);
-  // What turning off did, or why it failed.
+  // What turning off did.
   const [said, setSaid] = useState<string | null>(null);
+  // Where focus goes once a button the cook pressed goes away with the state it belonged to.
+  const statusRef = useRef<HTMLParagraphElement>(null);
 
   useEffect(() => {
     let live = true;
@@ -180,15 +182,18 @@ function KeptPhotosRow() {
   const connection = device.connection();
   const turnOn = () => {
     setSaid(null);
-    const size = list.data && { count: list.data.photos.length, bytes: list.data.total_bytes };
-    const question =
-      size &&
-      questionBeforeKeeping(size, {
-        free,
-        // With Wi-Fi only, nothing downloads on mobile data: nothing to ask.
-        mobileData: onMobileData(connection) && !setting.wifiOnly,
-      });
-    if (question && !window.confirm(question)) return;
+    // Unknown while the list loads, failed or offline: then only mobile data is asked about, and
+    // the download's own checks (free space, Wi-Fi only) do the rest.
+    const size =
+      list.data === undefined
+        ? null
+        : { count: list.data.photos.length, bytes: list.data.total_bytes };
+    const question = questionBeforeKeeping(size, {
+      free,
+      // With Wi-Fi only, nothing downloads on mobile data: nothing to ask.
+      mobileData: onMobileData(connection) && !setting.wifiOnly,
+    });
+    if (question !== null && !window.confirm(question)) return;
     // Ask the browser not to clear what the app keeps under storage pressure; it may say no.
     void Promise.resolve(navigator.storage?.persist?.()).catch(() => undefined);
     // Not waited for: it settles only once the whole download ends; the row follows its progress.
@@ -204,8 +209,8 @@ function KeptPhotosRow() {
           : 'Turned off.',
       );
     } catch {
-      // Counting what they weighed failed; the photos are deleted all the same.
-      setSaid('Turned off: deleted the photos kept on this device.');
+      // Counting what they weighed failed; the store is deleted and the setting off all the same.
+      setSaid('Turned off.');
     }
   };
 
@@ -214,10 +219,12 @@ function KeptPhotosRow() {
   const full = progress.status === 'full';
   let line: ReactNode;
   if (!on) {
+    const dish = list.data?.photos.filter((photo) => photo.kind === 'dish').length ?? 0;
     const size =
       list.data !== undefined
-        ? ` ${plural(list.data.photos.length, 'photo')}, ${formatBytes(list.data.total_bytes)}` +
-          (free === null ? '.' : `; this device has ${formatBytes(free)} free.`)
+        ? ` ${plural(list.data.photos.length, 'photo')} (${dish} dish, ` +
+          `${list.data.photos.length - dish} step), ${formatBytes(list.data.total_bytes)}` +
+          (free === null ? '.' : `; ${formatBytes(free)} free for this app.`)
         : offline
           ? ' Their size shows once the server can be reached.'
           : '';
@@ -272,7 +279,7 @@ function KeptPhotosRow() {
           </label>
           <p id={hintId} className="muted kept-photos-hint">
             {knowsConnectionType(connection)
-              ? 'Photos wait while this device is on mobile data.'
+              ? 'With this on, photos wait while this device is on mobile data.'
               : 'This browser can’t tell Wi-Fi from mobile data, so photos download on any connection.'}
           </p>
         </>
@@ -287,68 +294,82 @@ function KeptPhotosRow() {
         />
       )}
       {/* Always mounted: a live region added together with its text is often not announced. */}
-      <p role="status" className={full ? 'live-status notice notice-warning' : 'live-status'}>
+      <p
+        ref={statusRef}
+        // Focus lands here once Try again or Turn off and free goes away with its state.
+        tabIndex={-1}
+        role="status"
+        className={full ? 'live-status notice notice-warning' : 'live-status'}
+      >
         {on ? status : (said ?? '')}
       </p>
       {on && (
-        <KeptPhotosActions progress={progress} offline={offline} onTurnOff={() => void turnOff()} />
+        <KeptPhotosActions
+          progress={progress}
+          paused={setting.paused}
+          offline={offline}
+          statusRef={statusRef}
+          onTurnOff={() => void turnOff()}
+        />
       )}
     </SettingsRow>
   );
 }
 
-/** Pause, Resume, or Try again, as the store stands. */
+/**
+ * Pause or Resume (one button, so focus stays on it as its label changes), and Try again or Turn
+ * off and free, as the store stands. Those two go away with the state they answer: focus moves to
+ * the status line, which then says what happened.
+ */
 function KeptPhotosActions({
   progress,
+  paused,
   offline,
+  statusRef,
   onTurnOff,
 }: {
   progress: PhotoProgress;
+  paused: boolean;
   offline: boolean;
+  statusRef: RefObject<HTMLParagraphElement | null>;
   onTurnOff: () => void;
 }) {
   const { status } = progress;
-  const buttons: ReactNode[] = [];
-  if (status === 'filling') {
-    buttons.push(
-      <button key="pause" type="button" className="button" onClick={pausePhotos}>
-        Pause
-      </button>,
-    );
-  }
-  if (status === 'paused') {
-    buttons.push(
-      <button
-        key="resume"
-        type="button"
-        className="button"
-        disabled={offline}
-        onClick={() => void resumePhotos()}
-      >
-        Resume
-      </button>,
-    );
-  }
-  if (status === 'full' || status === 'failed') {
-    buttons.push(
-      <button
-        key="retry"
-        type="button"
-        className="button"
-        disabled={offline}
-        onClick={() => void retryPhotos()}
-      >
-        Try again
-      </button>,
-    );
-  }
-  if (status === 'full') {
-    buttons.push(
-      <button key="off" type="button" className="button danger" onClick={onTurnOff}>
-        Turn off and free {formatBytes(progress.keptBytes)}
-      </button>,
-    );
-  }
-  if (buttons.length === 0) return null;
-  return <div className="kept-photos-actions">{buttons}</div>;
+  const then = (action: () => void) => () => {
+    action();
+    statusRef.current?.focus();
+  };
+  const pauseOrResume = status === 'filling' || status === 'paused';
+  const retry = status === 'full' || status === 'failed';
+  if (!pauseOrResume && !retry) return null;
+  return (
+    <div className="kept-photos-actions">
+      {pauseOrResume && (
+        <button
+          type="button"
+          className="button"
+          // Resuming needs the server; pausing never does.
+          disabled={paused && offline}
+          onClick={paused ? () => void resumePhotos() : pausePhotos}
+        >
+          {paused ? 'Resume' : 'Pause'}
+        </button>
+      )}
+      {retry && (
+        <button
+          type="button"
+          className="button"
+          disabled={offline}
+          onClick={then(() => void retryPhotos())}
+        >
+          Try again
+        </button>
+      )}
+      {status === 'full' && (
+        <button type="button" className="button danger" onClick={then(onTurnOff)}>
+          Turn off and free {formatBytes(progress.keptBytes)}
+        </button>
+      )}
+    </div>
+  );
 }

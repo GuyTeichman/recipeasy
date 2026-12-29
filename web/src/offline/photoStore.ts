@@ -72,7 +72,7 @@ export interface PhotoStoreEnv {
   /** Whether a fill may start at all: online, and someone signed in where sign-in is needed. */
   mayFill: () => boolean;
   /** Whether it may download now, asked before each batch (Wi-Fi only, Data Saver, free space: deviceChecks.ts). */
-  mayDownload: () => Promise<WaitReason | null> | WaitReason | null;
+  mayDownload: (batchBytes: number) => Promise<WaitReason | null> | WaitReason | null;
 }
 
 export interface PhotoStore {
@@ -280,17 +280,24 @@ export function createPhotoStore(env: PhotoStoreEnv): PhotoStore {
 /**
  * Carry on by itself after waiting or failing (#412): `watch` calls back on a change of network
  * (`navigator.connection`'s change) or of reachability (back online, the server answering again).
- * Waiting for a full offline copy is left to the copy's own refresh, which restarts the fill once it
- * fits. Returns a function that stops watching.
+ * A failed fill tries again; a waiting one only when `mayHaveCleared` says its reason may be over
+ * (off mobile data, Data Saver off, room again), so a change of speed alone fetches nothing. A full
+ * offline copy is left to the copy's own refresh. Returns a function that stops watching.
  */
 export function resumeWhenAble(
   store: Pick<PhotoStore, 'sync'>,
   watch: (changed: () => void) => () => void,
+  mayHaveCleared: (reason: WaitReason) => Promise<boolean> | boolean,
 ): () => void {
   return watch(() => {
     const { status, waiting } = progress;
-    if (status === 'failed' || (status === 'waiting' && waiting !== 'copy-full')) {
-      void store.sync();
+    if (status === 'failed') void store.sync();
+    else if (status === 'waiting' && waiting !== null && waiting !== 'copy-full') {
+      void Promise.resolve(mayHaveCleared(waiting)).then((cleared) => {
+        // Still waiting for the same reason: a fill may have started meanwhile.
+        const now = progress;
+        if (cleared && now.status === 'waiting' && now.waiting === waiting) void store.sync();
+      });
     }
   });
 }
