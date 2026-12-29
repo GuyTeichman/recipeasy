@@ -3,12 +3,15 @@ variant's changes, the cook's answers and edits in place → one save → the re
 
 The page is `pages/sponge-card.html`; the model is mocked at the `Extractor` (`serve_app.InventedModel`), answering
 with three recipes as a real model is told to: the base whole, each variant as its changes only. Every recipe is
-invented, and nothing is sent anywhere.
+invented, and nothing is sent anywhere. A scan of more pages than the local model takes is read by its first 10, and
+the page says so on every card before the save (#585).
 """
 
+import io
 import json
 import re
 
+from PIL import Image
 from playwright.sync_api import Locator, Page, expect
 
 from import_review import edit_line
@@ -89,6 +92,48 @@ def import_and_read(page: Page, start, tmp_path, *recipes: dict):
 
 def card(page: Page, name: str) -> Locator:
     return page.get_by_role('listitem', name=name)
+
+
+LEFT_OUT = (
+    'Only pages 1–10 of 12 were read: the recipe may go on after page 10, so check it against the original, or read it '
+    'with Claude.'
+)
+
+
+def test_a_scan_cut_to_ten_pages_says_so_on_every_card_before_the_save(page: Page, start, tmp_path):
+    reply = tmp_path / 'reply.json'
+    reply.write_text(json.dumps({'recipes': [SPONGE, LEMON]}), encoding='utf-8')
+    server = start(model_reply=reply)
+    # An invented scan of 12 pages, each a picture over all of it: the local model takes 10.
+    pictures, out = [Image.new('RGB', (600, 800), (250, 240, 230)) for _ in range(12)], io.BytesIO()
+    pictures[0].save(out, 'PDF', resolution=72, save_all=True, append_images=pictures[1:])
+    original = tmp_path / 'sponge-scan.pdf'
+    original.write_bytes(out.getvalue())
+    page.goto(f'{server.url}/imports')
+    page.get_by_role('radio', name='PDF or photo').check()
+    page.locator('#import-file').set_input_files(original)
+    page.get_by_role('button', name='Import', exact=True).click()
+    page.wait_for_url(re.compile(rf'/imports/{ID}$'))
+    page.get_by_role('button', name='Read with the local model').click()
+    expect(page.get_by_role('heading', name='Variants found with it (1)')).to_be_visible(timeout=20_000)
+
+    # Each draft says what was left out, the recipe's and the variant's, where the cook sees it before saving.
+    recipe = page.get_by_role('region', name='The recipe')
+    expect(recipe.locator('.notice-warning')).to_have_text(LEFT_OUT)
+    lemon = card(page, 'Invented lemon sponge')
+    expect(lemon.locator('.notice-warning').filter(has_text='Only pages')).to_contain_text(LEFT_OUT)
+    # And still after a reload: it is stored with each draft.
+    page.reload()
+    expect(page.get_by_role('region', name='The recipe').locator('.notice-warning')).to_have_text(LEFT_OUT)
+    lemon = card(page, 'Invented lemon sponge')
+    expect(lemon.locator('.notice-warning').filter(has_text='Only pages')).to_contain_text(LEFT_OUT)
+
+    lemon.get_by_label(WORDS_CHECKED).check()
+    page.get_by_role('button', name='Save recipe and 1 variant').click()
+    page.wait_for_url(re.compile(rf'/recipes/{ID}(\?.*)?$'))
+    [recipe] = server.api.get('/api/recipes').json()
+    variants = server.api.get(f'/api/recipes/{recipe["id"]}/variants').json()
+    assert [v['name'] for v in variants] == ['Invented lemon sponge']
 
 
 def test_a_base_and_its_variants_are_reviewed_and_saved_on_one_page(page: Page, start, tmp_path):
