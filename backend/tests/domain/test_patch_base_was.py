@@ -399,6 +399,9 @@ def test_own_value_is_the_last_setters_in_base_was_shape():
 def test_detail_lines_show_texts_as_they_are():
     assert detail_lines('notes', 'Cool on a rack.\nThen frost.') == ('Cool on a rack.\nThen frost.',)
     assert detail_lines('tin_size', None) == ()
+    # A blank text says nothing: shown as none, not as an empty box.
+    assert detail_lines('notes', '') == ()
+    assert detail_lines('description', '  \n ') == ()
 
 
 def test_detail_lines_show_a_main_yield_rounded_as_the_page_shows_it():

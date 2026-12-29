@@ -483,8 +483,9 @@ def yield_text_of(recipe: Recipe) -> str | None:
 
 def detail_lines(detail: str, value: Any) -> tuple[str, ...]:
     """An own detail's value (#287 Q4), in `base_was`'s JSON shape, as the recipe page shows it, unscaled: a text as
-    it is, the main yield as `display_yield` writes it ('1.5 l') or its label, each extra yield with what it is for
-    and its tin beside it ('1.5 l (to fill; loaf tin)', as the page's `yieldWithAside`). None is ()."""
+    it is (a blank one as none), the main yield as `display_yield` writes it ('1.5 l') or its label, each extra yield
+    with what it is for and its tin beside it ('1.5 l (to fill; loaf tin)', as the page's `yieldWithAside`). None is
+    ()."""
     if value is None:
         return ()
     if detail == 'main_yield':
@@ -497,7 +498,7 @@ def detail_lines(detail: str, value: Any) -> tuple[str, ...]:
             _with_aside(display_yield(extra['quantity'], extra['unit']), extra.get('note'), extra.get('tin'))
             for extra in value
         )
-    return (value,)
+    return (value,) if value.strip() else ()
 
 
 def _with_aside(text: str, *aside: str | None) -> str:
