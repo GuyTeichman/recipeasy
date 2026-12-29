@@ -8,6 +8,47 @@ and join `[Unreleased]` when the release is prepared.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-29
+
+### Added
+- A diet or allergen flag can be recorded as "Depends" (#234): no, but only with a suitable product, such as the milk
+  in dark chocolate. Every tag and filter reads it as no, so nothing a recipe is tagged or found by changes; a tag that
+  reads yes now names the ingredients whose brand to check, through sub-recipes and variants. The curated catalogue's
+  dark chocolate, chocolate chips, powdered sugar, baking powder, margarine, tamari, cheddar, mozzarella, feta, wine,
+  beer, white vinegar and stocks are marked so on upgrade, unless renamed.
+- The ingredient form, and the import review's "New ingredients" step, offer "Depends" beside Yes, No and Unknown for
+  each diet and allergen flag (#234), and saving an ingredient keeps it. A recipe page names the ingredients whose
+  label to check ("Check the label: Dark chocolate (animal-derived, dairy)"), its details mark the tags that rest on
+  them, and a search result names them under each diet filter in force ("Dairy free · check: Dark chocolate").
+- A variant's page warns when its original changes a detail the variant set for itself (#287): a banner under the
+  title lists each one, opening to compare yours with the original's then and now, with "Keep mine" and "Use the
+  original's".
+- Settings has a new group, *This device* (#412). Its *Photos offline* setting keeps every recipe's photos and step
+  photos on the device, so they show offline for any recipe, not only the 10 opened last. The row shows how many
+  photos there are and what they weigh before anything downloads, then the progress, with Pause. A *Download on Wi-Fi
+  only* choice works where the browser can tell (Chrome on Android). Downloads also wait under Data Saver, or with less
+  than 50 MB free. Turning it off deletes the photos and says how much space that freed. The group's *Offline copy* row
+  shows the copy's age, with *Save for offline now*. Offline, a recipe whose photo isn't on the device says "Photo not
+  on this device".
+
+### Changed
+- When the model is in use, Suggest tags and reading an import now say what holds it and since when (#583):
+  "The model is suggesting tags, started 4 minutes ago", the import being read by its title with a link to it, or a
+  batch import or another program on this PC.
+- Suggesting type tags runs on the server, batch after batch (#584). You can leave or reload the page,
+  or open it on another device, and find the run where it is ("batch 2 of 5"), what it waits for, and the
+  suggestions so far, kept until you add, skip or clear them. Stop says what it does: "Stop now" on this
+  PC, "Stop after this batch" with Claude, whose call is paid for anyway. A run the server stopped says it
+  was interrupted after so many batches, and asking about the rest starts a new run. A recipe saved since
+  its suggestion offers "Let go, to ask again", which puts it back among the recipes to ask about, at the
+  cost shown. The busy message names the batch: "type tags, batch 2 of 5".
+- A scanned PDF of more than 10 pages is no longer refused by the local model (#585): its first 10 pages are read,
+  and the review says which pages were left out, to check against the original or read with Claude.
+
+### Fixed
+- The page for a recipe imported with its variants shows what the reading says beside each draft, on the recipe's card
+  and on each variant's, such as pages of a scan left out (#585): before, only each one's own review showed it.
+
 ## [0.10.1] - 2026-12-29
 
 ### Added
