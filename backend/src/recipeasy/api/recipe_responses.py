@@ -223,6 +223,10 @@ def photo_url_of(recipe: Recipe) -> str | None:
     return recipe_photo_url(recipe.id, recipe.photo)
 
 
+@overload
+def recipe_photo_url(recipe_id: str, stored: str) -> str: ...
+@overload
+def recipe_photo_url(recipe_id: str, stored: str | None) -> str | None: ...
 def recipe_photo_url(recipe_id: str, stored: str | None) -> str | None:
     """Where to GET a recipe's photo stored as `stored`, versioned by that name; None without one."""
     if stored is None:

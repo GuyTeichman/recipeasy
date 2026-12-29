@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from images import encode
 from PIL import Image
 
+from recipeasy import db
 from recipeasy.main import create_app
 
 
@@ -55,29 +56,44 @@ def listed(client) -> dict:
     return ok(client.get('/api/photos'))
 
 
+def put_variant_photo(client, recipe, variant, color='green') -> None:
+    files = {'file': ('variant.jpg', jpeg(color), 'image/jpeg')}
+    ok(client.put(f'/api/recipes/{recipe["id"]}/variants/{variant["id"]}/photo', files=files))
+
+
+def stamp(data_dir, table, row_id, updated_at) -> None:
+    """Set a row's change time outright, so an order the test checks never hangs on two writes' milliseconds."""
+    conn = db.connect(data_dir / db.DATABASE_FILENAME)
+    try:
+        conn.execute(f'UPDATE {table} SET updated_at = ? WHERE id = ?', (updated_at, row_id))
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def test_an_empty_library_lists_no_photos(client):
     new_recipe(client, 'Test plain scones')  # a recipe without a photo adds nothing
 
     assert listed(client) == {'photos': [], 'total_bytes': 0}
 
 
-def test_it_lists_dish_variant_and_step_photos_with_their_sizes(client):
+def test_it_lists_dish_variant_and_step_photos_with_their_sizes(client, data_dir):
     recipe = new_recipe(client, 'Test lemon tart', steps=('Blind bake the case.', 'Fill and bake.'))
     put_photo(client, recipe, 'yellow')
     variant = ok(client.post(f'/api/recipes/{recipe["id"]}/variants', json={'name': 'Lime'}), 201)
-    variant_url = ok(
-        client.put(
-            f'/api/recipes/{recipe["id"]}/variants/{variant["id"]}/photo',
-            files={'file': ('lime.jpg', jpeg('green'), 'image/jpeg')},
-        )
-    )['photo_url']
+    put_variant_photo(client, recipe, variant, 'green')
     add_step_photo(client, recipe, 0, 'white')
     add_step_photo(client, recipe, 1, 'orange')
     add_step_photo(client, recipe, 1, 'brown')
-    shown = ok(client.get(f'/api/recipes/{recipe["id"]}'))  # what the recipe page links, after every change
+    stamp(data_dir, 'recipe', recipe['id'], '2026-03-01T10:00:00.000Z')
+    stamp(data_dir, 'variant', variant['id'], '2026-03-02T10:00:00.000Z')
+    # What the recipe page and the variant's page link, after every change.
+    shown = ok(client.get(f'/api/recipes/{recipe["id"]}/view'))
     dish_url = shown['photo_url']
     step_urls = [photo['url'] for step in shown['steps'] for photo in step['photos']]
     assert len(step_urls) == 3
+    variant_url = ok(client.get(f'/api/recipes/{recipe["id"]}/variants/{variant["id"]}/view'))['photo_url']
+    assert variant_url != dish_url  # the variant's own, not its base's
 
     body = listed(client)
 
@@ -92,7 +108,7 @@ def test_it_lists_dish_variant_and_step_photos_with_their_sizes(client):
         entry |= {
             'bytes': served_size(client, entry['url']),
             'recipe_id': recipe['id'],
-            'recipe_updated_at': shown['updated_at'],
+            'recipe_updated_at': '2026-03-02T10:00:00.000Z',  # the variant changed after the recipe
         }
     assert body['photos'] == expected
     assert body['total_bytes'] == sum(entry['bytes'] for entry in expected)
@@ -152,13 +168,38 @@ def test_a_photo_whose_file_is_gone_is_left_out(client, data_dir):
     assert body['total_bytes'] == body['photos'][0]['bytes']
 
 
-def test_the_recipe_changed_last_comes_first(client):
+def test_the_recipe_changed_last_comes_first(client, data_dir):
     older = new_recipe(client, 'Test almond cake')
     older_url = put_photo(client, older)['photo_url']
     newer = new_recipe(client, 'Test walnut cake')
-    newer_url = put_photo(client, newer)['photo_url']  # uploaded after the other's: changed later
+    newer_url = put_photo(client, newer)['photo_url']
+    stamp(data_dir, 'recipe', older['id'], '2026-05-01T08:00:00.000Z')
+    stamp(data_dir, 'recipe', newer['id'], '2026-05-01T08:00:00.001Z')  # one millisecond later is later
 
     assert [entry['url'] for entry in listed(client)['photos']] == [newer_url, older_url]
+
+
+def test_a_variant_changed_last_brings_its_recipe_first(client, data_dir):
+    # A variant's photo stamps only the variant, so the recipe's own time alone would leave it behind.
+    tart = new_recipe(client, 'Test plum tart')
+    tart_url = put_photo(client, tart)['photo_url']
+    variant = ok(client.post(f'/api/recipes/{tart["id"]}/variants', json={'name': 'Damson'}), 201)
+    put_variant_photo(client, tart, variant)
+    variant_url = ok(client.get(f'/api/recipes/{tart["id"]}/variants/{variant["id"]}/view'))['photo_url']
+    loaf = new_recipe(client, 'Test banana loaf')
+    loaf_url = put_photo(client, loaf)['photo_url']
+    stamp(data_dir, 'recipe', tart['id'], '2026-06-01T09:00:00.000Z')
+    stamp(data_dir, 'recipe', loaf['id'], '2026-06-02T09:00:00.000Z')
+    stamp(data_dir, 'variant', variant['id'], '2026-06-03T09:00:00.000Z')
+
+    photos = listed(client)['photos']
+
+    # The tart's group, carrying its variant's time, then the loaf.
+    assert [(p['url'], p['recipe_updated_at']) for p in photos] == [
+        (tart_url, '2026-06-03T09:00:00.000Z'),
+        (variant_url, '2026-06-03T09:00:00.000Z'),
+        (loaf_url, '2026-06-02T09:00:00.000Z'),
+    ]
 
 
 def test_an_unchanged_list_answers_304_to_its_etag(client):

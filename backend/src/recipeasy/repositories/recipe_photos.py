@@ -55,16 +55,20 @@ class LibraryPhoto:
 
 
 def library_photos(conn: sqlite3.Connection) -> list[LibraryPhoto]:
-    """Every recipe, variant and step photo (never an import's), the recipe changed last first; within a recipe its
-    own photo, its variants' photos, then its steps' photos in step and photo order."""
+    """Every recipe, variant and step photo (never an import's), the recipe changed last first (a change to one of its
+    variants counts); within a recipe its own photo, its variants' photos, then its steps' photos in step and photo
+    order. `recipe_updated_at` is that time: the later of the recipe's and its variants' `updated_at`."""
+    # A variant's photo stamps only the variant's row, so the recipe's own time alone would leave it far down the list.
     rows = conn.execute(
-        "SELECT 'dish' AS kind, id AS recipe_id, updated_at, photo AS path, NULL AS variant_id, NULL AS step_id, "
-        "NULL AS photo_id, 0 AS part, '' AS variant_order, 0 AS step_position, 0 AS photo_position "
-        'FROM recipe WHERE photo IS NOT NULL '
-        "UNION ALL SELECT 'dish', r.id, r.updated_at, v.photo, v.id, NULL, NULL, 1, v.created_at || v.id, 0, 0 "
-        'FROM variant v JOIN recipe r ON r.id = v.base_recipe_id WHERE v.photo IS NOT NULL '
-        "UNION ALL SELECT 'step', r.id, r.updated_at, p.path, NULL, s.id, p.id, 2, '', s.position, p.position "
-        'FROM step_photo p JOIN step s ON s.id = p.step_id JOIN recipe r ON r.id = s.recipe_id '
+        'WITH changed AS (SELECT r.id, max(r.updated_at, coalesce(max(v.updated_at), r.updated_at)) AS at '
+        'FROM recipe r LEFT JOIN variant v ON v.base_recipe_id = r.id GROUP BY r.id) '
+        "SELECT 'dish' AS kind, r.id AS recipe_id, c.at AS updated_at, r.photo AS path, NULL AS variant_id, "
+        "NULL AS step_id, NULL AS photo_id, 0 AS part, '' AS variant_order, 0 AS step_position, 0 AS photo_position "
+        'FROM recipe r JOIN changed c ON c.id = r.id WHERE r.photo IS NOT NULL '
+        "UNION ALL SELECT 'dish', v.base_recipe_id, c.at, v.photo, v.id, NULL, NULL, 1, v.created_at || v.id, 0, 0 "
+        'FROM variant v JOIN changed c ON c.id = v.base_recipe_id WHERE v.photo IS NOT NULL '
+        "UNION ALL SELECT 'step', s.recipe_id, c.at, p.path, NULL, s.id, p.id, 2, '', s.position, p.position "
+        'FROM step_photo p JOIN step s ON s.id = p.step_id JOIN changed c ON c.id = s.recipe_id '
         'ORDER BY updated_at DESC, recipe_id, part, variant_order, step_position, photo_position'
     )
     return [

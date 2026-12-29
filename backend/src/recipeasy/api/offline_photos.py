@@ -33,7 +33,9 @@ class OfflinePhotoOut(BaseModel):
     bytes: int = Field(description='The size of the stored file, as the URL serves it')
     kind: Literal['dish', 'step'] = Field(description="'dish': a recipe's or a variant's own photo; 'step': a step's")
     recipe_id: str = Field(description="The recipe it belongs to; a variant's photo belongs to its base")
-    recipe_updated_at: str = Field(description='When that recipe last changed, to fetch the newest first')
+    recipe_updated_at: str = Field(
+        description='When that recipe or one of its variants last changed, to fetch the newest first'
+    )
 
 
 class OfflinePhotosOut(BaseModel):
@@ -73,21 +75,19 @@ def list_offline_photos(
 
 def _entry(data_dir: Path, photo: LibraryPhoto) -> OfflinePhotoOut | None:
     """The photo as listed, or None if its file is gone."""
-    path = photos.locate(data_dir, photo.path)
-    if path is None:
+    # Only a path the app itself wrote is ever read, as when the photo is served.
+    if not photos.is_stored_path(photo.path):
         return None
     try:
-        size = path.stat().st_size
-    except FileNotFoundError:  # deleted since locate() saw it
+        size = (data_dir / photo.path).stat().st_size
+    except FileNotFoundError:
         return None
-    if photo.kind == 'step':
-        assert photo.step_id is not None and photo.photo_id is not None
+    if photo.step_id is not None and photo.photo_id is not None:
         url = step_photo_url(photo.recipe_id, photo.step_id, photo.photo_id, photo.path)
     elif photo.variant_id is not None:
         url = variant_photo_url(photo.recipe_id, photo.variant_id, photo.path)
     else:
         url = recipe_photo_url(photo.recipe_id, photo.path)
-        assert url is not None
     return OfflinePhotoOut(
         url=url, bytes=size, kind=photo.kind, recipe_id=photo.recipe_id, recipe_updated_at=photo.recipe_updated_at
     )

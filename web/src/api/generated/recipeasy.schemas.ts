@@ -2556,7 +2556,7 @@ export interface OfflinePhotoOut {
   kind: OfflinePhotoOutKind;
   /** The recipe it belongs to; a variant's photo belongs to its base */
   recipe_id: string;
-  /** When that recipe last changed, to fetch the newest first */
+  /** When that recipe or one of its variants last changed, to fetch the newest first */
   recipe_updated_at: string;
 }
 

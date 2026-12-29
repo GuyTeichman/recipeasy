@@ -13827,7 +13827,7 @@
           "recipe_updated_at": {
             "type": "string",
             "title": "Recipe Updated At",
-            "description": "When that recipe last changed, to fetch the newest first"
+            "description": "When that recipe or one of its variants last changed, to fetch the newest first"
           }
         },
         "type": "object",
