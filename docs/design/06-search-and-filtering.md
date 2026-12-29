@@ -43,7 +43,9 @@ certification and traces. In detail:
   names none: a recorded fact already rules it out, or the gaps list says what to record. A "Dairy free" filter still
   finds recipes that need a check (the best case). Only mark several flags of one ingredient *depends* when one
   product is free of all of them at once; otherwise the flag stays unknown (glucose syrup is wheat or corn). The cook
-  records it as a fourth choice in the ingredient form, labelled "Depends" (the screens come in #234's later PRs).
+  records it as a fourth choice in the ingredient form and the import review's "New ingredients" step, labelled
+  "Depends" (Yes / No / Depends / Unknown), with the hint "Counts as no; recipes using it say to check the label";
+  every save sends the list, so saving never turns it into a plain *no*.
   Stored as `'depends'` in `ingredient_flag`; the API keeps `flags` boolean (*depends* reads `false`) and lists these
   flags in `depends` beside it, and a recipe's `derived_tags` carry each tag's `check` and the label's
   `kosher_label_check`. Traces, cross-contact and kosher or
@@ -155,7 +157,12 @@ Further rules:
   "whether alcohol free"; tags that read *yes* are said "with suitable products", and Kosher, Kosher for Passover and
   Halal apart with their sourcing note. With every tag unknown it says so, and nothing else. *Details* lists every tag
   with its state, the implied ones too, and for the unknown ones each ingredient with the flags they read that are not
-  recorded (`unrecorded_flags` in the view reply).
+  recorded (`unrecorded_flags` in the view reply). Where a *yes* rests on a [Depends](#depends) flag, one line under
+  the summary names each ingredient to check once, with its flags: "Check the label: dark chocolate (dairy, soy),
+  margarine (dairy)" ("optional" before one used only on optional lines). *Details* marks each such *yes* chip "!"
+  (heard as "yes, check 2 ingredients", and explained in the legend), gives the kosher label's checks beside it
+  ("parve (check: dark chocolate)"), and lists each ingredient, a link to its page for a writer, with its flags and
+  what rests on it ("dark chocolate: dairy, soy — for Vegan, Dairy free, Soy free, parve").
 - **On a search result** (#379) one line says what the recipe contains, in the card's words, and what of that is not
   known ("Contains: gluten, egg · Not known: soy"; more than three not known are counted). No tag that reads *yes* is
   named, and no line means one thing only: every one of them is recorded, and it contains none (a plain "contains
@@ -163,7 +170,9 @@ Further rules:
   shown. A result whose tags are hidden, because a patch needs review or it could not be worked out, says "Contains: not
   known", as one with every tag unknown does. One line above the results says it is the best case, with suitable
   products, and to check brands and traces; with a diet filter in force it stands under the filters instead, whatever
-  the search finds, even nothing. The count above the results is of results, each variant one of its own.
+  the search finds, even nothing. The count above the results is of results, each variant one of its own. With a
+  diet filter in force, a card whose tag rests on a [Depends](#depends) flag adds a line for that filter: "Dairy free ·
+  check: dark chocolate, margarine"; without a diet filter there is none, since a card names no tag that reads *yes*.
 - **Flags are classified directly.** Apart from the `animal_derived` rule above, no flag is filled in from another; for
   example, `soy` = *yes* does not set `kitniyot`. A missing value reads unknown, so nothing unsafe follows.
 - **Pescatarian fails on fish gelatin and isinglass** because they sit under `slaughter_byproduct`. That is wrong in the
