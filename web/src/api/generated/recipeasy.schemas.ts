@@ -3435,10 +3435,25 @@ export interface SwitchSubVariant {
 }
 
 /**
- * A set_meta as sent: `base_was` is the server's own record (#287 Q4), so one a client sends is dropped unread.
+ * Override the given metadata fields; one given as null clears it. Fields left out keep the base's value.
  *
- * Dropped before validation, so a stale or malformed copy (one sent back with a detail it records since taken out of
- * the operation) is never refused; the save writes the record itself (`patch.record_base_was`).
+ * Servings are set as a pair: `servings_low` and `servings_high` both given (high null for one
+ * number, both null to clear), so a variant's range is never half its own and half its base's.
+ * No photo: a variant's own photo is a column of its row, outside the patch (#176, ADR-0003).
+ * The description, notes and tin size (v2, ADR-0007) replace the base's whole text; none is blank. Their
+ * length caps are save rules (`recipe_checks.check_patch_texts`), not the format's, so a later cap never makes a
+ * stored patch unreadable.
+ *
+ * The main yield (v2) is a group, as the servings are: `yield_quantity`, `yield_unit` and `yield_label` all given,
+ * a quantity and unit with the label null, a label with the other two null, or all three null. `extra_yields`
+ * replaces the base's whole list ([] for none) and is given whenever the main yield is, so a new batch never keeps
+ * extra yields that described the base's (#257); given alone, it keeps the base's main yield. The recipe's other
+ * yield rules are checked on save against the variant as resolved (`recipe.validate_yields`).
+ *
+ * `base_was` (v2, #287 Q4) records, for each own detail this operation sets, what the base said then; it is no
+ * override and changes nothing the variant resolves to (see `BaseWas`).
+ *
+ * A `base_was` sent is dropped unread: the server writes it on save (#287).
  */
 export interface SetMetaIn {
   op: 'set_meta';

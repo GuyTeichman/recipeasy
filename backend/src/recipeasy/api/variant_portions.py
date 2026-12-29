@@ -8,6 +8,7 @@ and stored as the body: an amount in that line's unit, which the patch then need
 the input changes; what is stored, and what a GET returns, is the format as ADR-0003 has it.
 """
 
+import inspect
 import math
 from collections.abc import Callable
 from typing import Annotated, Any, cast
@@ -112,6 +113,15 @@ class SetMetaIn(SetMeta):
     Dropped before validation, so a stale or malformed copy (one sent back with a detail it records since taken out of
     the operation) is never refused; the save writes the record itself (`patch.record_base_was`).
     """
+
+    # The request schema keeps SetMeta's own explanation (the servings pair, the yield group, the text caps), not this
+    # class's docstring, with a sentence on base_was added.
+    model_config = ConfigDict(
+        json_schema_extra={
+            'description': f'{inspect.cleandoc(SetMeta.__doc__ or "")}\n\nA `base_was` sent is dropped unread: the '
+            'server writes it on save (#287).'
+        }
+    )
 
     @model_validator(mode='before')
     @classmethod

@@ -253,6 +253,31 @@ def test_keep_mine_refreshes_base_was_to_the_bases_value_now():
     assert recorded([legacy], kept=[legacy], keep_own={'notes'}) == [legacy | {'base_was': {'notes': BASE_NOTES}}]
 
 
+def test_keep_mine_on_two_details_at_once_refreshes_both_and_leaves_the_rest():
+    # Notes and tin recorded when the base said other things; the description's record is left as it was.
+    stored = {
+        'op': 'set_meta',
+        'notes': OWN_NOTES,
+        'tin_size': 'muffin tin',
+        'description': None,
+        'base_was': {
+            'notes': 'Cool in the tin for 5 minutes.',
+            'tin_size': '22 cm round',
+            'description': 'A plain sponge.',
+        },
+    }
+    assert recorded([stored], kept=[stored], keep_own=('notes', 'tin_size')) == [
+        stored
+        | {
+            'base_was': {
+                'notes': 'Cool in the tin for 10 minutes.',
+                'tin_size': '20 cm round',
+                'description': 'A plain sponge.',
+            }
+        }
+    ]
+
+
 def test_the_last_set_meta_setting_a_detail_holds_its_base_was():
     first = {'op': 'set_meta', 'notes': 'Bake 15 minutes.', 'base_was': {'notes': 'old'}}
     last = {'op': 'set_meta', 'notes': OWN_NOTES, 'complexity': 2}

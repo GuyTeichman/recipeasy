@@ -159,6 +159,8 @@ approved storing the base's **content**, not a hash, on #287):
   - named by **keep mine** (`POST /api/recipes/{id}/variants/{vid}/keep-own` with `{"details": [...]}`, a save of the
     stored variant with those details refreshed): the base's value now; a detail the variant does not set is a 422;
   - no longer set by the patch: no entry.
+- **Keep mine records the base's value when it is saved**, not the value the page showed the cook: a base edit between
+  the two would be taken as seen. Accepted: one user, and a variant's PUT has no concurrency guard either.
 - **No record is invented.** A v2 patch stored without `base_was` (none was released; test data or the frozen fixtures
   may hold one) never warns, and an unchanged send-back records nothing for it; a detail of it gets a record (the
   base's value at that moment) only when the cook changes or keeps it. The frozen fixtures stay as they are, and still import.
