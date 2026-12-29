@@ -7480,12 +7480,32 @@
       }
     },
     "/api/tag-suggestions": {
+      "get": {
+        "tags": [
+          "tags"
+        ],
+        "summary": "List Tag Suggestions",
+        "description": "The suggestions waiting for the cook, by title. A recipe given a type tag since is left out, and its suggestion\nlet go.",
+        "operationId": "list_tag_suggestions",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendingSuggestionsOut"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [
           "tags"
         ],
         "summary": "Suggest Type Tags",
-        "description": "Have the model of `reader` suggest type tags for one batch of untagged recipes. Stores nothing.\n\nWhat is sent is each recipe's title and the names of its ingredients and sub-recipes, and the names of the type tags\nand how they are arranged; nothing else. Runs only when asked, one at a time with the reading of imports, under the\nsame cost caps. A refusal of the document or the per-call cap is a 422 with the code `document_refused` or\n`over_import_cap`.",
+        "description": "Have the model of `reader` suggest type tags for one batch of untagged recipes. Stores nothing. The older way,\nfor the web app in use before runs (#584): `POST /api/tag-suggestions/runs` replaces it, and it goes with that page.\n\nWhat is sent is each recipe's title and the names of its ingredients and sub-recipes, and the names of the type tags\nand how they are arranged; nothing else. Runs only when asked, one at a time with the reading of imports, under the\nsame cost caps. A refusal of the document or the per-call cap is a 422 with the code `document_refused` or\n`over_import_cap`.",
         "operationId": "suggest_type_tags",
         "requestBody": {
           "content": {
@@ -7566,6 +7586,20 @@
               }
             }
           }
+        },
+        "deprecated": true
+      },
+      "delete": {
+        "tags": [
+          "tags"
+        ],
+        "summary": "Clear Tag Suggestions",
+        "description": "Let every suggestion waiting go, adding nothing.",
+        "operationId": "clear_tag_suggestions",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
         }
       }
     },
@@ -7575,7 +7609,7 @@
           "tags"
         ],
         "summary": "Accept Type Tags",
-        "description": "Add existing type tags to recipes, changing nothing else of them but their revision (not `updated_at`).\n\nEach recipe is on its own: one saved since its suggestion is left as it is and said so, the others get their tags.",
+        "description": "Add existing type tags to recipes, changing nothing else of them but their revision (not `updated_at`).\n\nEach recipe is on its own: one saved since its suggestion is left as it is and said so, the others get their tags.\nA recipe that got them lets its waiting suggestion go, in the same transaction (#584).",
         "operationId": "accept_type_tags",
         "requestBody": {
           "content": {
@@ -7597,6 +7631,184 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tag-suggestions/runs": {
+      "post": {
+        "tags": [
+          "tags"
+        ],
+        "summary": "Start Tag Run",
+        "description": "Start suggesting type tags for these batches in the background, a call each, one after another; answers at once.\n\nPoll `GET /api/tag-suggestions/run`; each batch's suggestions wait in `GET /api/tag-suggestions` as they arrive.\nWhat is sent is as `POST /api/tag-suggestions` says, under the same caps, one use of the model at a time:\nbetween two batches an import may be read first, and the run waits for it. Nothing is sent when it is refused.",
+        "operationId": "start_tag_run",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TagRunIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagRunOut"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "`over_budget`: the first call could pass this month's cap",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`extraction_running`: the model is in use (`busy` says by what, and since when); `run_going_on`: a run is queued or running already; `no_type_tags`: there is nothing to suggest from",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ExtractionRunningOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CodedMessage"
+                    }
+                  ],
+                  "title": "Response 409 Start Tag Run"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`extraction_off`: no model is set up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tag-suggestions/run": {
+      "get": {
+        "tags": [
+          "tags"
+        ],
+        "summary": "Get Tag Run",
+        "description": "The run started last, whatever its state; null if there was never one. One said to go on with nothing running\nit (the server stopped mid-run) is marked failed, as `interrupted`, first.",
+        "operationId": "get_tag_run",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/TagRunOut"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Tag Run"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tag-suggestions/run/stop": {
+      "post": {
+        "tags": [
+          "tags"
+        ],
+        "summary": "Stop Tag Run",
+        "description": "Stop the run going on: no batch after this one is asked about. On this PC the call in progress is cut off and\nnothing of it is kept; Claude's is let finish, as it is paid for, and kept. A run that has ended is left as it is.",
+        "operationId": "stop_tag_run",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagRunOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedMessage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tag-suggestions/{recipe_id}": {
+      "delete": {
+        "tags": [
+          "tags"
+        ],
+        "summary": "Skip Tag Suggestion",
+        "description": "Let one recipe's suggestion go, adding nothing; the same if it has none. It can be asked about again.",
+        "operationId": "skip_tag_suggestion",
+        "parameters": [
+          {
+            "name": "recipe_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recipe Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -8647,6 +8859,30 @@
             ],
             "title": "Elapsed S",
             "description": "How many seconds it has held the model; null when that is not known"
+          },
+          "batch": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch",
+            "description": "For `tag_suggestions` run in the background (#584): the batch it asks about, from 1"
+          },
+          "batches": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batches",
+            "description": "Of how many batches, with `batch`"
           }
         },
         "type": "object",
@@ -14009,6 +14245,71 @@
           "lines"
         ],
         "title": "PastedLinesOut"
+      },
+      "PendingSuggestionOut": {
+        "properties": {
+          "recipe_id": {
+            "type": "string",
+            "title": "Recipe Id",
+            "description": "A lowercase uuid"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision",
+            "description": "The recipe as it was read: send it back to accept the tags"
+          },
+          "tag_ids": {
+            "items": {
+              "type": "string",
+              "description": "A lowercase uuid"
+            },
+            "type": "array",
+            "title": "Tag Ids",
+            "description": "Existing type tags, the most specific that fit; empty when the model suggested none"
+          },
+          "changed": {
+            "type": "boolean",
+            "title": "Changed",
+            "description": "The recipe was saved since: accepting is refused (`changed`) until it is asked again"
+          },
+          "lost": {
+            "type": "boolean",
+            "title": "Lost",
+            "description": "A tag suggested was deleted, merged or is no longer a type tag, so it is left out"
+          }
+        },
+        "type": "object",
+        "required": [
+          "recipe_id",
+          "title",
+          "revision",
+          "tag_ids",
+          "changed",
+          "lost"
+        ],
+        "title": "PendingSuggestionOut",
+        "description": "What the model suggested for one recipe, waiting for the cook."
+      },
+      "PendingSuggestionsOut": {
+        "properties": {
+          "suggestions": {
+            "items": {
+              "$ref": "#/components/schemas/PendingSuggestionOut"
+            },
+            "type": "array",
+            "title": "Suggestions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "suggestions"
+        ],
+        "title": "PendingSuggestionsOut",
+        "description": "The suggestions waiting, by title."
       },
       "PortionBody": {
         "properties": {
@@ -19679,6 +19980,197 @@
         "title": "TagOut",
         "description": "A stored manual tag."
       },
+      "TagRunIn": {
+        "properties": {
+          "reader": {
+            "type": "string",
+            "enum": [
+              "anthropic",
+              "ollama"
+            ],
+            "title": "Reader",
+            "description": "The reader to ask: the estimate's `provider`, as the cook was told"
+          },
+          "batches": {
+            "items": {
+              "items": {
+                "type": "string",
+                "description": "A lowercase uuid"
+              },
+              "type": "array",
+              "maxItems": 30,
+              "minItems": 1
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Batches",
+            "description": "The estimate's batches' `recipe_ids`, in order: a call each"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "reader",
+          "batches"
+        ],
+        "title": "TagRunIn",
+        "description": "The batches of an estimate, as the cook was shown their cost, and the reader they were shown for."
+      },
+      "TagRunOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "A lowercase uuid"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "stopped",
+              "failed"
+            ],
+            "title": "State"
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "anthropic",
+              "ollama"
+            ],
+            "title": "Provider"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "description": "The model that takes text, as it was when the run began"
+          },
+          "local": {
+            "type": "boolean",
+            "title": "Local",
+            "description": "On this PC: a stop cuts the call in progress off. Claude: a stop lets it finish, as it is paid for, and sends nothing more"
+          },
+          "batches": {
+            "type": "integer",
+            "title": "Batches",
+            "description": "How many calls it makes"
+          },
+          "recipes": {
+            "type": "integer",
+            "title": "Recipes",
+            "description": "How many recipes they are about"
+          },
+          "batches_done": {
+            "type": "integer",
+            "title": "Batches Done",
+            "description": "How many have been asked about, their replies used or not"
+          },
+          "asking": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asking",
+            "description": "The batch being asked about now, from 1; null unless it is running"
+          },
+          "stop_requested": {
+            "type": "boolean",
+            "title": "Stop Requested"
+          },
+          "skipped": {
+            "type": "integer",
+            "title": "Skipped",
+            "description": "Recipes not sent: tagged, deleted or suggested for since the run was planned"
+          },
+          "failures": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Failures",
+            "description": "Why replies could not be used, each once; their batches were not kept"
+          },
+          "waiting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BusyOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the run waits for, when the model is in use by something else"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error",
+            "description": "Why it failed, in plain words; only if `failed`"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code",
+            "description": "`interrupted` (the server stopped mid-run), `unusable_replies`, `over_budget`, `over_import_cap`, `document_refused`, `no_type_tags`, `model_unreachable`, `model_auth`, `model_failed`, `model_busy` or `failed`; only if `failed`"
+          },
+          "started_at": {
+            "type": "string",
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "state",
+          "provider",
+          "model",
+          "local",
+          "batches",
+          "recipes",
+          "batches_done",
+          "asking",
+          "stop_requested",
+          "skipped",
+          "failures",
+          "waiting",
+          "error",
+          "error_code",
+          "started_at",
+          "finished_at"
+        ],
+        "title": "TagRunOut",
+        "description": "A run of the model over untagged recipes, as far as it has gone."
+      },
       "TagSuggestionEstimate": {
         "properties": {
           "provider": {
@@ -19731,7 +20223,7 @@
             },
             "type": "array",
             "title": "Batches",
-            "description": "The recipes with no type tag, by title, as the calls a run makes one after another: send each to `POST /api/tag-suggestions`"
+            "description": "The recipes with no type tag and no suggestion waiting, by title, as the calls a run makes one after another: send them to `POST /api/tag-suggestions/runs`"
           },
           "likely_usd": {
             "anyOf": [

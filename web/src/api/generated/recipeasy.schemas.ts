@@ -465,6 +465,10 @@ export interface BusyOut {
   title: string | null;
   /** How many seconds it has held the model; null when that is not known */
   elapsed_s: number | null;
+  /** For `tag_suggestions` run in the background (#584): the batch it asks about, from 1 */
+  batch?: number | null;
+  /** Of how many batches, with `batch` */
+  batches?: number | null;
 }
 
 /**
@@ -2593,6 +2597,30 @@ export interface PastedLinesOut {
   lines: PastedLineOut[];
 }
 
+/**
+ * What the model suggested for one recipe, waiting for the cook.
+ */
+export interface PendingSuggestionOut {
+  /** A lowercase uuid */
+  recipe_id: string;
+  title: string;
+  /** The recipe as it was read: send it back to accept the tags */
+  revision: number;
+  /** Existing type tags, the most specific that fit; empty when the model suggested none */
+  tag_ids: string[];
+  /** The recipe was saved since: accepting is refused (`changed`) until it is asked again */
+  changed: boolean;
+  /** A tag suggested was deleted, merged or is no longer a type tag, so it is left out */
+  lost: boolean;
+}
+
+/**
+ * The suggestions waiting, by title.
+ */
+export interface PendingSuggestionsOut {
+  suggestions: PendingSuggestionOut[];
+}
+
 export type PortionBodyKind = (typeof PortionBodyKind)[keyof typeof PortionBodyKind];
 
 export const PortionBodyKind = {
@@ -4101,6 +4129,84 @@ export interface TagNodeOut {
 }
 
 /**
+ * The reader to ask: the estimate's `provider`, as the cook was told
+ */
+export type TagRunInReader = (typeof TagRunInReader)[keyof typeof TagRunInReader];
+
+export const TagRunInReader = {
+  anthropic: 'anthropic',
+  ollama: 'ollama',
+} as const;
+
+/**
+ * The batches of an estimate, as the cook was shown their cost, and the reader they were shown for.
+ */
+export interface TagRunIn {
+  /** The reader to ask: the estimate's `provider`, as the cook was told */
+  reader: TagRunInReader;
+  /**
+   * The estimate's batches' `recipe_ids`, in order: a call each
+   * @minItems 1
+   * @maxItems 1000
+   * @items.minItems 1
+   * @items.maxItems 30
+   */
+  batches: string[][];
+}
+
+export type TagRunOutState = (typeof TagRunOutState)[keyof typeof TagRunOutState];
+
+export const TagRunOutState = {
+  queued: 'queued',
+  running: 'running',
+  done: 'done',
+  stopped: 'stopped',
+  failed: 'failed',
+} as const;
+
+export type TagRunOutProvider = (typeof TagRunOutProvider)[keyof typeof TagRunOutProvider];
+
+export const TagRunOutProvider = {
+  anthropic: 'anthropic',
+  ollama: 'ollama',
+} as const;
+
+/**
+ * A run of the model over untagged recipes, as far as it has gone.
+ */
+export interface TagRunOut {
+  /** A lowercase uuid */
+  id: string;
+  state: TagRunOutState;
+  provider: TagRunOutProvider;
+  /** The model that takes text, as it was when the run began */
+  model: string;
+  /** On this PC: a stop cuts the call in progress off. Claude: a stop lets it finish, as it is paid for, and sends nothing more */
+  local: boolean;
+  /** How many calls it makes */
+  batches: number;
+  /** How many recipes they are about */
+  recipes: number;
+  /** How many have been asked about, their replies used or not */
+  batches_done: number;
+  /** The batch being asked about now, from 1; null unless it is running */
+  asking: number | null;
+  stop_requested: boolean;
+  /** Recipes not sent: tagged, deleted or suggested for since the run was planned */
+  skipped: number;
+  /** Why replies could not be used, each once; their batches were not kept */
+  failures: string[];
+  /** What the run waits for, when the model is in use by something else */
+  waiting: BusyOut | null;
+  /** Why it failed, in plain words; only if `failed` */
+  error: string | null;
+  /** `interrupted` (the server stopped mid-run), `unusable_replies`, `over_budget`, `over_import_cap`, `document_refused`, `no_type_tags`, `model_unreachable`, `model_auth`, `model_failed`, `model_busy` or `failed`; only if `failed` */
+  error_code: string | null;
+  started_at: string;
+  finished_at: string | null;
+}
+
+/**
  * Null when no model is configured
  */
 export type TagSuggestionEstimateProvider =
@@ -4122,7 +4228,7 @@ export interface TagSuggestionEstimate {
   local: boolean | null;
   /** How many type tags there are to suggest from */
   type_tags: number;
-  /** The recipes with no type tag, by title, as the calls a run makes one after another: send each to `POST /api/tag-suggestions` */
+  /** The recipes with no type tag and no suggestion waiting, by title, as the calls a run makes one after another: send them to `POST /api/tag-suggestions/runs` */
   batches: TagBatchOut[];
   /** All the batches together, worked out locally (nothing is sent): their input and a usual reply */
   likely_usd: number | null;
